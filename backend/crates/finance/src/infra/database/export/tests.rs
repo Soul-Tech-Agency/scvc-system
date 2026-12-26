@@ -1775,6 +1775,7 @@ const REIMBURSEMENTS_HEADER: &str =
     "Id;Id do título;Número da parcela;Id do parceiro a reembolsar;Pago em;Criado em;Desfeito em";
 const REFUNDS_HEADER: &str =
     "Id;Reembolso de;Id da origem;Id do lançamento do cartão;Data;Valor;Criado em;Estornado em";
+const INTERCOMPANY_REFUNDS_HEADER: &str = "Id;Id do pagamento;Lado;Outra companhia;Data;Valor;Valor abatido da dívida;Id do reembolso da despesa;Id do lançamento do cartão;Id da compensação;Id da conta gerada;Criado em;Estornado em";
 const CARD_CARRIES_HEADER: &str = "Id do lançamento da fatura;Id da fatura de origem;Valor";
 const CONTRACTS_HEADER: &str = "Id;Tipo;Número;Id do parceiro;Id do produto;Id da safra;\
                                 Quantidade (kg);Tipo de preço;Preço por saca;Adicional por saca;\
@@ -1911,7 +1912,7 @@ const STATEMENT_MATCHES_HEADER: &str = "Id da conciliação;Id do extrato;Id da 
 const ACCOUNT_CLOSES_HEADER: &str = "Id;Id da conta;Mês;Fechada por;Fechada em;Saldo do sistema;Saldo comparado;Origem do saldo comparado;Id do extrato;SHA-256 do extrato;Linhas conciliadas;Reaberta por;Reaberta em;Motivo da reabertura;Causa da reabertura";
 const MONTH_CLOSES_HEADER: &str = "Id;Mês;Fechado por;Fechado em;Causa do fechamento;Reaberto por;Reaberto em;Motivo da reabertura;Causa da reabertura";
 
-fn headers() -> [(&'static str, &'static str); 68] {
+fn headers() -> [(&'static str, &'static str); 69] {
     [
         ("financeiro/contas.csv", ACCOUNTS_HEADER),
         ("financeiro/cartoes.csv", CARDS_HEADER),
@@ -2040,6 +2041,10 @@ fn headers() -> [(&'static str, &'static str); 68] {
         ),
         ("financeiro/reembolsos.csv", REFUNDS_HEADER),
         (
+            "financeiro/reembolsos_entre_companhias.csv",
+            INTERCOMPANY_REFUNDS_HEADER,
+        ),
+        (
             "financeiro/cartoes_de_outras_pessoas.csv",
             CARD_LABELS_HEADER,
         ),
@@ -2084,7 +2089,7 @@ fn with_header(header: &str, rows: Vec<String>) -> String {
 }
 
 fn expected(s: &Ids) -> Vec<(String, String)> {
-    let rows: [Vec<String>; 68] = [
+    let rows: [Vec<String>; 69] = [
         vec![
             format!(
                 "{};Banco do Brasil;Banco;001;1234-5;98765-0;10000,00;01/03/2026;\
@@ -2458,6 +2463,7 @@ fn expected(s: &Ids) -> Vec<(String, String)> {
             s.partner_member,
             s.partner_member
         )],
+        Vec::new(),
         Vec::new(),
         Vec::new(),
         Vec::new(),

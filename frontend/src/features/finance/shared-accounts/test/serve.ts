@@ -4,12 +4,12 @@ import { server } from "@/test/msw/server";
 import type { components } from "@/lib/api/schema";
 
 export { sharedHttp };
+export { PAYMENT_ID } from "./card-payment";
 
 type Link = components["schemas"]["SharingLinkData"];
 
 export const LINK_ID = "5a000000-0000-4000-8000-000000000001";
 export const OFFERED_ID = "ac000000-0000-4000-8000-0000000000c1";
-export const PAYMENT_ID = "1c000000-0000-4000-8000-000000000001";
 
 export function aLink(overrides: Partial<Link> = {}): Link {
   return {
@@ -35,4 +35,13 @@ export function serveOffered(rows: components["schemas"]["OfferedAccountData"][]
   server.use(sharedHttp.get("/offered-accounts", ({ response }) => response(200).json({ data: rows })));
 }
 
-export const CARD_OFFER = { account_id: OFFERED_ID, account_name: "Cartão SCVC", company_name: "Fazenda São Carlos" };
+export const CARD_OFFER = { account_id: OFFERED_ID, account_name: "Cartão SCVC", company_name: "Fazenda São Carlos", credit_card: false };
+
+export const CREDIT_OFFER = {
+  account_id: OFFERED_ID,
+  account_name: "Cartão Exemplo",
+  company_name: "Fazenda Modelo",
+  credit_card: true,
+};
+
+export { aCardPayment } from "./card-payment";

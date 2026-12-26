@@ -816,8 +816,21 @@ struct TargetRow {
     visible_links: i64,
 }
 
+/// Whether the inter-company payment `pay` follows the payroll rule (ADR 0053 D10): by its mark,
+/// when it has none, or when the title it paid is a payroll one now.
+macro_rules! is_payroll_payment {
+    () => {
+        "(pay.payroll IS NOT FALSE
+          OR EXISTS (SELECT 1 FROM finance.settlements ps
+                     JOIN finance.payroll_titles pp
+                       ON pp.title_id = ps.title_id AND pp.company_id = ps.company_id
+                     WHERE ps.id = pay.settlement_id AND ps.company_id = pay.expense_company_id))"
+    };
+}
+
 /// Whether the bill `$bill` of the company $1 ever had a purchase of a payroll title, a charge of a
-/// payroll category, or a refund of either (ADR 0053 D5, as `finance.restricted_documents`).
+/// payroll category, a refund of either, or what another company paid or was refunded of a payroll
+/// title (ADR 0053 D5, as `finance.restricted_documents`).
 macro_rules! bill_has_payroll {
     ($bill:literal) => {
         concat!(
@@ -854,11 +867,21 @@ macro_rules! bill_has_payroll {
                       AND c.company_id = $1 AND c.is_payroll
                      WHERE i.company_id = $1 AND i.bill_id = ",
             $bill,
+            ")
+             OR EXISTS (SELECT 1 FROM finance.card_installments i
+                     JOIN finance.card_entries e ON e.id = i.entry_id
+                     JOIN finance.transactions x ON x.id = e.transaction_id AND x.origin = 'intercompany'
+                     JOIN finance.intercompany_payments pay
+                       ON pay.id = x.origin_id AND pay.account_company_id = $1
+                     WHERE i.company_id = $1 AND ",
+            is_payroll_payment!(),
+            " AND i.bill_id = ",
+            $bill,
             "))"
         )
     };
 }
-pub(super) use bill_has_payroll;
+pub(super) use {bill_has_payroll, is_payroll_payment};
 
 async fn target_rows(
     conn: &mut PgConnection,

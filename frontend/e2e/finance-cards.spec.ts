@@ -122,7 +122,15 @@ test.describe("debit cards @visual", () => {
       "GET /transactions": () => ({
         status: 200,
         body: pageOf([
-          aTransaction({ origin: "settlement", title_id: TITLE_ID, card: { id: card.id, kind: "debit", name: card.name } }),
+          aTransaction({
+            description: "Manutenção do secador e das máquinas da unidade de armazenagem, com peças e mão de obra",
+            account_name: "Conta da unidade de armazenagem",
+            amount: 12_345_678,
+            balance_after: 1_234_567_890,
+            origin: "settlement",
+            title_id: TITLE_ID,
+            card: { id: card.id, kind: "debit", name: card.name },
+          }),
         ]),
       }),
     });
@@ -132,5 +140,12 @@ test.describe("debit cards @visual", () => {
     await page.goto(`/financeiro/lancamentos?conta=${card.bank_account_id}`);
     await expect(page.getByText("Com Cartão da oficina").filter({ visible: true })).toBeVisible();
     expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
+    const date = page.locator("time").filter({ hasText: /^\d{2}\/\d{2}\/\d{4}$/, visible: true }).first();
+    const lines = await date.evaluate((element) => {
+      const text = document.createRange();
+      text.selectNodeContents(element);
+      return text.getClientRects().length;
+    });
+    expect(lines).toBe(1);
   });
 });

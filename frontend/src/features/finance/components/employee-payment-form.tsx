@@ -794,6 +794,7 @@ function EmployeePaymentForm() {
             onRegisterAsNew={() => {
               renewKey();
               sentPayment.forget();
+              if (cards.isGone(form.getValues("paidAccount"))) form.setValue("paidAccount", null);
               answerLost.current = false;
             }}
           />

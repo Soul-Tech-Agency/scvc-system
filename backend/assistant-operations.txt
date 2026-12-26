@@ -127,6 +127,7 @@ finance_board_price_get                    read       -        Consultar preço 
 finance_board_price_list                   read       -        Listar preços da lousa
 finance_board_price_register               write      -        Cadastrar preço da lousa
 finance_board_price_remove                 write      physical Remover preço da lousa
+finance_card_account_preview               closed     -        -
 finance_card_bill_carry                    closed     -        Levar saldo para a próxima fatura
 finance_card_bill_get                      read       -        Consultar fatura do cartão
 finance_card_bill_list                     read       -        Listar faturas do cartão
@@ -213,6 +214,8 @@ finance_intercompany_payment_get           read       -        Ver pagamento com
 finance_intercompany_payment_list          read       -        Listar pagamentos com conta de outra companhia
 finance_intercompany_payment_register      closed     -        Pagar com conta de outra companhia
 finance_intercompany_payment_remove        closed     soft     Estornar pagamento com conta de outra companhia
+finance_intercompany_refund_register       closed     -        Registrar reembolso de outra companhia
+finance_intercompany_refund_remove         closed     soft     Estornar reembolso de outra companhia
 finance_month_close                        closed     -        -
 finance_month_reopen                       closed     -        -
 finance_offered_account_list               full_read  -        Listar contas oferecidas por outras companhias

@@ -7,6 +7,7 @@ pub mod list;
 pub mod list_bills;
 pub mod move_entry;
 pub mod pay_bill;
+pub mod preview;
 pub mod purchase_bills;
 pub mod refund;
 pub mod register;
@@ -23,7 +24,9 @@ use shared_kernel::{Actor, RepositoryError, UseCaseError};
 use uuid::Uuid;
 
 use crate::application::repositories::traits::card_repository::CardView;
-use crate::application::repositories::traits::credit_card_repository::{CreditCardLock, EntryView};
+use crate::application::repositories::traits::credit_card_repository::{
+    CreditCardLock, EntryView, REFUND_OVER_PURCHASE,
+};
 use crate::application::repositories::traits::unit_of_work::{CARD_ACCOUNT_GONE, Changes, Stored};
 use crate::application::usecases::account::name_in_use;
 use crate::application::usecases::{Repositories, conflict, invalid, record_removed, rule};
@@ -271,15 +274,44 @@ pub async fn check_unpaid(
     }
 }
 
+pub fn purchase_has_refund() -> UseCaseError {
+    rule(
+        "card_purchase_has_refund",
+        "Esta compra tem reembolso. Estorne o reembolso antes.",
+    )
+}
+
+pub fn over_purchase() -> UseCaseError {
+    rule(
+        REFUND_OVER_PURCHASE,
+        "O reembolso passa do valor da compra.",
+    )
+}
+
 /// A purchase or a charge with a live refund stays (ADR 0053 D8).
 pub fn check_not_refunded(view: &EntryView) -> Result<(), UseCaseError> {
     if view.refunded > 0 {
-        return Err(rule(
-            "card_purchase_has_refund",
-            "Esta compra tem reembolso. Estorne o reembolso antes.",
-        ));
+        return Err(purchase_has_refund());
     }
     Ok(())
+}
+
+/// The entry a purchase with a credit card left on its bills, none of them with a payment.
+pub async fn purchase_to_undo(
+    repositories: &Repositories,
+    company_id: Uuid,
+    transaction_id: Uuid,
+) -> Result<Option<(CreditCardLock, CreditCard, CardEntry)>, UseCaseError> {
+    let credit_cards = &repositories.credit_cards;
+    let Some(entry) = credit_cards.entry_of(company_id, transaction_id).await? else {
+        return Ok(None);
+    };
+    if let Some(view) = credit_cards.entry(company_id, entry.id).await? {
+        check_not_refunded(&view)?;
+    }
+    check_unpaid(repositories, &entry).await?;
+    let (lock, card) = card_of_entry(repositories, company_id, entry.card_id).await?;
+    Ok(Some((lock, card, entry)))
 }
 
 fn moves_money(before: Option<&Transaction>, after: &Transaction) -> bool {
@@ -375,6 +407,10 @@ pub fn bills_of(card: &CreditCard, months: impl Iterator<Item = NaiveDate>) -> V
     months.map(|month| card.bill(month)).collect()
 }
 
+fn not_a_bank() -> UseCaseError {
+    invalid("bank_account_id", "Escolha uma conta do tipo Banco.")
+}
+
 async fn bank_account(
     repositories: &Repositories,
     company_id: Uuid,
@@ -386,10 +422,7 @@ async fn bank_account(
         .await?
         .ok_or(UseCaseError::NotFound("account"))?;
     if account.kind() != AccountKind::Bank {
-        return Err(invalid(
-            "bank_account_id",
-            "Escolha uma conta do tipo Banco.",
-        ));
+        return Err(not_a_bank());
     }
     Ok(account)
 }

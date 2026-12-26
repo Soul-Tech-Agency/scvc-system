@@ -161,6 +161,7 @@ pub async fn export_company(
         credit_cards::payments(&mut tx, company_id).await?,
         credit_cards::carries(&mut tx, company_id).await?,
         credit_cards::refunds(&mut tx, company_id).await?,
+        credit_cards::intercompany_refunds(&mut tx, company_id).await?,
         paid_by_other::labels(&mut tx, company_id).await?,
         paid_by_other::uses(&mut tx, company_id).await?,
         paid_by_other::reimbursements(&mut tx, company_id).await?,
@@ -472,7 +473,7 @@ async fn transactions(
                 CsvField::money(row.amount),
                 CsvField::date(row.occurred_on),
                 CsvField::text(row.description),
-                CsvField::text(labels::transaction_origin(origin)),
+                CsvField::text(labels::transaction_origin(origin, direction)),
                 origin.origin_id().map(CsvField::uuid).unwrap_or_default(),
                 origin.category_id().map(CsvField::uuid).unwrap_or_default(),
                 row.planting_id.map(CsvField::uuid).unwrap_or_default(),
@@ -668,6 +669,7 @@ enum ExportPurpose {
     TransactionLink,
     Ledger,
     PaidByOther,
+    IntercompanyRefund,
 }
 
 impl ExportPurpose {
@@ -683,6 +685,7 @@ impl ExportPurpose {
             "transaction_link" => Self::TransactionLink,
             "ledger" => Self::Ledger,
             "paid_by_other" => Self::PaidByOther,
+            "intercompany_refund" => Self::IntercompanyRefund,
             other => {
                 return Err(corrupt(DomainError::Invalid {
                     field: "purpose",
@@ -705,6 +708,7 @@ impl ExportPurpose {
             Self::TransactionLink => "Lançamento",
             Self::Ledger => "Conta corrente de sócios",
             Self::PaidByOther => "Pago com cartão de outra pessoa",
+            Self::IntercompanyRefund => "Reembolso entre companhias",
         }
     }
 

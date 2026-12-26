@@ -32,6 +32,7 @@ What an implementation must keep:
 
 | Query | Returns | Used by |
 |---|---|---|
+| `find_cards_naming_accounts(pool, company_id, account_ids)` | per member and account, how many saved cards name it, in a formula or a chart | `finance`'s preview of the card accounts, which counts current members only |
 | `find_company_dashboards(pool, company_id)` | every `CompanyDashboard` (`user_id`, layout, `updated_at`) in one reading, so one removed during the build leaves no other out | the company export |
 
 It also returns the dashboards of people who already left the company, until their row is deleted. `app`'s `DashboardCompanyData` keeps only the current members (`party::find_current_member_ids`, which also answers for a company already removed, as it is when the export is built) and writes `paineis/<user_id>.json` with `user_id`, `layout` and `updated_at`, never a value or a name.

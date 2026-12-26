@@ -93,7 +93,7 @@ describe("ChangeRecordPage", () => {
 
     expect(
       await screen.findByRole("link", { name: "Ver as outras alterações desta mesma requisição" }),
-    ).toHaveAttribute("href", "/auditoria/alteracoes?requisicao=rq1");
+    ).toHaveAttribute("href", "/auditoria/alteracoes?requisicao=rq1&periodo=personalizado&de=2026-10-07&ate=2026-10-21");
     expect(screen.getByRole("link", { name: "Ver o histórico deste registro" })).toHaveAttribute(
       "href",
       "/auditoria/alteracoes?entidade=partner&registro=p1",

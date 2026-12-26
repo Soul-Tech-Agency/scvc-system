@@ -553,6 +553,22 @@ mod tests {
         );
     }
 
+    /// Whoever opens one adds, to its preview, the refusal of an offered account that is a credit
+    /// card while the assistant doesn't have credit cards.
+    #[test]
+    fn what_pays_with_another_company_s_account_or_refunds_it_stays_closed_to_the_assistant() {
+        let lines = lines();
+
+        for id in [
+            "finance_intercompany_payment_register",
+            "finance_intercompany_payment_remove",
+            "finance_intercompany_refund_register",
+            "finance_intercompany_refund_remove",
+        ] {
+            assert_eq!(lines[id].class, Class::Closed, "{id}");
+        }
+    }
+
     #[test]
     fn a_class_fits_the_method_of_its_operation() {
         let lines = lines();

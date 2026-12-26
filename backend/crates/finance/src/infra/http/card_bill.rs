@@ -11,6 +11,7 @@ use uuid::Uuid;
 use super::card::CardBillData;
 use super::common::FinanceState;
 use super::statement::month;
+use super::transaction::TransactionIntercompanyData;
 use crate::application::repositories::traits::credit_card_repository::{
     BillCarry, BillDetail, BillLine, BillPaymentView,
 };
@@ -53,6 +54,8 @@ pub struct CardBillLineData {
     title_id: Option<Uuid>,
     #[schema(required = true)]
     settlement_id: Option<Uuid>,
+    /// The payment of another company with this card
+    intercompany: Option<TransactionIntercompanyData>,
     /// How many bills it was moved from the ones its date gives: -1, 0 or 1
     #[schema(example = 0)]
     shift: i16,
@@ -113,6 +116,13 @@ impl From<BillLine> for CardBillLineData {
             amount: line.amount,
             title_id: line.title_id,
             settlement_id: line.settlement_id,
+            intercompany: line.intercompany.map(|(payment_id, company_name)| {
+                TransactionIntercompanyData {
+                    payment_id,
+                    company_name,
+                    refund_id: line.intercompany_refund_id,
+                }
+            }),
             shift: line.shift,
             reversed: line.reversed,
         }

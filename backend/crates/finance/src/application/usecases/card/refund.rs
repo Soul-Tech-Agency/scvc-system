@@ -7,14 +7,16 @@ use shared_kernel::{Actor, RepositoryError, UseCaseError};
 use uuid::Uuid;
 
 use super::charge::CardEntryResponse;
-use super::{before_start, bill_touches, bills_of, card_to_enter, entry_json, shown};
+use super::{
+    before_start, bill_touches, bills_of, card_to_enter, entry_json, over_purchase, shown,
+};
 use crate::application::repositories::traits::credit_card_repository::{
     REFUND_OVER_PURCHASE, RefundChange,
 };
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::document::sees_payroll;
 use crate::application::usecases::transaction::transaction_json;
-use crate::application::usecases::{Repositories, attempt_of, invalid, period_lock, rule};
+use crate::application::usecases::{Repositories, attempt_of, invalid, period_lock};
 use crate::enterprise::entities::credit_card::{CardEntry, ExpenseRefund, RefundOrigin};
 use crate::enterprise::entities::transaction::{Transaction, TransactionDraft};
 use crate::enterprise::value_objects::card_entry_kind::CardEntryKind;
@@ -41,13 +43,6 @@ struct Refunded {
 
 pub struct RegisterRefundUseCase {
     repositories: Repositories,
-}
-
-fn over_purchase() -> UseCaseError {
-    rule(
-        REFUND_OVER_PURCHASE,
-        "O reembolso passa do valor da compra.",
-    )
 }
 
 /// Within the 200 characters of a transaction's description. A payroll expense isn't named: who

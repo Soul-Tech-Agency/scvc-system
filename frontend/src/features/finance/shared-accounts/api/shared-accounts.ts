@@ -6,7 +6,8 @@ import { isLostAnswer, refuseUnexpectedRepeat, useRegisterKeys } from "@/lib/api
 
 import type { components } from "@/lib/api/schema";
 import { SHARING_KEY, type SharingLink } from "@/lib/sharing-links";
-import { FINANCE_SCOPE, inCompany } from "../../api/keys";
+import { useRegisterWithKey } from "../../api/card-entries";
+import { FINANCE_SCOPE, financeKeys, inCompany } from "../../api/keys";
 import { REGISTER_SETTLEMENT_PATH, refreshAfterSettlement } from "../../api/settlements";
 
 export { SHARING_KEY, sharingLinksQueryOptions, useSharingLinks } from "@/lib/sharing-links";
@@ -34,17 +35,25 @@ export function offeredAccountsQueryOptions(companyId?: string) {
   });
 }
 
-export function intercompanyPaymentQueryOptions(id: string) {
+const INTERCOMPANY_PAYMENTS_KEY = [FINANCE_SCOPE, "intercompany-payments"] as const;
+
+export function intercompanyPaymentQueryOptions(id: string, companyId?: string) {
   return queryOptions({
-    queryKey: [FINANCE_SCOPE, "intercompany-payments", id] as const,
+    queryKey: inCompany([...INTERCOMPANY_PAYMENTS_KEY, id] as const, companyId),
     queryFn: async ({ signal }) => {
-      return dataOf(await api.GET("/intercompany-payments/{id}", { params: { path: { id } }, signal })).data;
+      return dataOf(
+        await api.GET("/intercompany-payments/{id}", {
+          params: { path: { id } },
+          signal,
+          headers: companyHeaders(companyId),
+        }),
+      ).data;
     },
   });
 }
 
-export function useIntercompanyPayment(id: string | null, { enabled = true }: { enabled?: boolean } = {}) {
-  return useQuery({ ...intercompanyPaymentQueryOptions(id ?? ""), enabled: enabled && id !== null, retry: false });
+export function useIntercompanyPayment(id: string | null, { enabled = true, companyId }: { enabled?: boolean; companyId?: string } = {}) {
+  return useQuery({ ...intercompanyPaymentQueryOptions(id ?? "", companyId), enabled: enabled && id !== null, retry: false });
 }
 
 export function useOfferedAccounts({ enabled = true, companyId }: { enabled?: boolean; companyId?: string } = {}) {
@@ -133,6 +142,34 @@ export function useRegisterIntercompanyPayment() {
   });
 }
 
+export const INTERCOMPANY_REFUND_PATH = "/intercompany-payments/{id}/refunds";
+
+export function leftToRefund(payment: Pick<IntercompanyPayment, "net" | "refunds">): number {
+  return payment.refunds.reduce((left, refund) => left - refund.amount, payment.net);
+}
+
+export function useRegisterIntercompanyRefund() {
+  return useRegisterWithKey(
+    INTERCOMPANY_REFUND_PATH,
+    async (id, body: components["schemas"]["RegisterIntercompanyRefundBody"], headers) => {
+      const result = await api.POST(INTERCOMPANY_REFUND_PATH, { params: { path: { id }, header: headers }, body, headers });
+      const status: number = result.response.status;
+      return { refund: dataOf(result).data, alreadySaved: status === 200 };
+    },
+  );
+}
+
+export function useRemoveIntercompanyRefund(companyId?: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (id: string) => {
+      await api.DELETE("/intercompany-refunds/{id}", { params: { path: { id } }, headers: companyHeaders(companyId) });
+    },
+    onError: (error) => refreshPermissionsOnForbidden(queryClient, error),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: financeKeys.all }),
+  });
+}
+
 export function useRemoveIntercompanyPayment(companyId?: string) {
   const queryClient = useQueryClient();
   return useMutation({
@@ -140,6 +177,10 @@ export function useRemoveIntercompanyPayment(companyId?: string) {
       await api.DELETE("/intercompany-payments/{id}", { params: { path: { id } }, headers: companyHeaders(companyId) });
     },
     onError: (error) => refreshPermissionsOnForbidden(queryClient, error),
-    onSettled: () => refreshAfterSettlement(queryClient),
+    onSettled: () =>
+      Promise.all([
+        refreshAfterSettlement(queryClient),
+        queryClient.invalidateQueries({ queryKey: INTERCOMPANY_PAYMENTS_KEY }),
+      ]),
   });
 }

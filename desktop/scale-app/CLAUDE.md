@@ -39,6 +39,7 @@ The core knows tickets, never tables. An adapter owns its SQL, the brand's rules
 - `app/src-tauri` and the screens on Windows are unverified until the Windows CI job (D4) builds them; `windows/PortugueseBR.nsh` is a copy of tauri-bundler 2.10.4's language file and must follow the bundler version CI uses.
 - Backlog progress needs `count_window` in each adapter (else the screen shows no total).
 - Facts from the scale computer (ADR 0006, "Facts needed"): units, time columns, trailer plates, avulsa flag, cancel flag, product name. The BJ adapter marks its assumptions until they arrive.
+- The updater's `requireSignedVersion` is off, so a signature that names no version is accepted. Turning it on is a separate change: it makes the app refuse any version signed without one, so first check the `.sig` of every version still offered (0.1.1 names its version).
 - Q-2, Q-4 to Q-9, Q-11 to Q-13 are provisional (Maestro, 2026-10-28).
 
 ## Topic files

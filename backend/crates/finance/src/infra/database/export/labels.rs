@@ -52,8 +52,12 @@ pub fn direction(direction: CashDirection) -> &'static str {
     }
 }
 
-pub fn transaction_origin(origin: TransactionOrigin) -> &'static str {
+/// What enters an account from another company's payment is its refund.
+pub fn transaction_origin(origin: TransactionOrigin, direction: CashDirection) -> &'static str {
     match origin {
+        TransactionOrigin::Intercompany(_) if direction == CashDirection::In => {
+            "Reembolso entre companhias"
+        }
         TransactionOrigin::Manual(_) => "Manual",
         TransactionOrigin::Settlement(_) => "Baixa",
         TransactionOrigin::Transfer(_) => "Transferência",
@@ -91,6 +95,8 @@ pub fn title_origin(origin: TitleOriginKind) -> &'static str {
         TitleOriginKind::EmployeePayment => "Pagamento a funcionário",
         TitleOriginKind::IntercompanyReceivable => "Acerto entre companhias (a receber)",
         TitleOriginKind::IntercompanyPayable => "Acerto entre companhias (a pagar)",
+        TitleOriginKind::IntercompanyRefundReceivable => "Reembolso entre companhias (a receber)",
+        TitleOriginKind::IntercompanyRefundPayable => "Reembolso entre companhias (a pagar)",
         TitleOriginKind::ServiceStatement => "Medição de contrato de serviço",
         TitleOriginKind::WaiverShortfallCharge => "Cobrança de isenção excedida",
     }
@@ -314,8 +320,18 @@ mod tests {
                 TransactionOrigin::Settlement(id),
                 TransactionOrigin::Transfer(id),
             ]
-            .map(transaction_origin),
+            .map(|origin| transaction_origin(origin, CashDirection::Out)),
             ["Manual", "Baixa", "Transferência"]
+        );
+        assert_eq!(
+            [CashDirection::Out, CashDirection::In].map(|direction| transaction_origin(
+                TransactionOrigin::Intercompany(id),
+                direction
+            )),
+            [
+                "Pagamento com conta de outra companhia",
+                "Reembolso entre companhias"
+            ]
         );
     }
 
@@ -337,6 +353,8 @@ mod tests {
                 "Pagamento a funcionário",
                 "Acerto entre companhias (a receber)",
                 "Acerto entre companhias (a pagar)",
+                "Reembolso entre companhias (a receber)",
+                "Reembolso entre companhias (a pagar)",
                 "Medição de contrato de serviço",
                 "Cobrança de isenção excedida",
             ]

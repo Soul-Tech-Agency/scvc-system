@@ -60,6 +60,9 @@ export const removedAccountKeys = {
     [FINANCE_SCOPE, "accounts", "removed", companyId ?? null, params] as const,
 };
 export const cardLabelKeys = resourceKeys<CardLabelListParams>("card-labels");
+export const cardAccountKeys = {
+  preview: (companyId: string | undefined) => [FINANCE_SCOPE, "card-accounts", "preview", companyId ?? null] as const,
+};
 export const cardKeys = resourceKeys<CardListParams>("cards");
 export type CardPurchaseParams = { amount: number; settled_on: string; installments: number };
 

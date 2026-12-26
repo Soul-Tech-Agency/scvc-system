@@ -267,17 +267,27 @@ impl TimePunchRepository for PgTimePunchRepository {
         punches(
             sqlx::query_as::<_, PunchRow>(concat!(
                 "WITH starts AS (
-                   SELECT employee_id, max(punched_at) AS start
-                   FROM (
-                     SELECT employee_id, punched_at,
-                            lag(punched_at) OVER (
-                              PARTITION BY employee_id ORDER BY punched_at, id) AS previous
-                     FROM staff.time_punches
-                     WHERE company_id = $1 AND employee_id = ANY($2) AND NOT disregarded
-                       AND punched_at < $3
+                   SELECT e.employee_id, chain.start
+                   FROM (SELECT DISTINCT unnest($2::uuid[]) AS employee_id) e
+                   CROSS JOIN LATERAL (
+                     SELECT a.punched_at AS start
+                     FROM staff.time_punches a
+                     LEFT JOIN LATERAL (
+                       SELECT b.punched_at
+                       FROM staff.time_punches b
+                       WHERE b.company_id = $1 AND b.employee_id = e.employee_id
+                         AND NOT b.disregarded AND b.punched_at <= a.punched_at
+                         AND (b.punched_at, b.id) < (a.punched_at, a.id)
+                       ORDER BY b.punched_at DESC, b.id DESC
+                       LIMIT 1
+                     ) previous ON true
+                     WHERE a.company_id = $1 AND a.employee_id = e.employee_id
+                       AND NOT a.disregarded AND a.punched_at < $3
+                       AND (previous.punched_at IS NULL
+                            OR a.punched_at - previous.punched_at > interval '24 hours')
+                     ORDER BY a.punched_at DESC
+                     LIMIT 1
                    ) chain
-                   WHERE previous IS NULL OR punched_at - previous > interval '24 hours'
-                   GROUP BY employee_id
                  )
                  SELECT ",
                 punch_columns!(),
@@ -794,6 +804,32 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(ids(&all), [entrada.id(), saida.id(), beyond.id()]);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn two_punches_at_the_start_of_a_chain_are_both_read_once(pool: PgPool) {
+        let pg = stored(&pool).await;
+        pg.punch(at(date("2026-10-01"), "07:00")).await;
+        let mut start = [
+            pg.punch(at(date("2026-10-05"), "07:00")).await.id(),
+            pg.punch(at(date("2026-10-05"), "07:00")).await.id(),
+        ];
+        start.sort();
+        let last = pg.punch(at(date("2026-10-06"), "07:00")).await;
+        let jose = pg.world.jose.id();
+
+        let loaded = pg
+            .punches
+            .for_pairing(
+                pg.world.company_id,
+                &[jose, jose],
+                at(date("2026-10-07"), "00:00"),
+                None,
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(ids(&loaded), [start[0], start[1], last.id()]);
     }
 
     #[sqlx::test(migrations = false)]

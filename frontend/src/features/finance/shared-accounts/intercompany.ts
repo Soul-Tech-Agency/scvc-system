@@ -18,8 +18,22 @@ export function paidWithLabel(label: IntercompanySettlementLabel): string {
   return `Paga com a conta ${label.account_name} da ${label.company_name}`;
 }
 
-export function transactionDescription(description: string, label: IntercompanyTransactionLabel | null): string {
-  return label ? `Pagamento da ${label.company_name}: ${description}` : description;
+export function transactionDescription(
+  description: string,
+  label: IntercompanyTransactionLabel | null,
+  direction = "out",
+): string {
+  return label && direction === "out" ? `Pagamento da ${label.company_name}: ${description}` : description;
+}
+
+export const REFUND_SETTLEMENT = "intercompany_refund";
+
+export type RefundRef = { id: string; paymentId: string; date: string; amount: number; company: string };
+
+export function refundTitleHref(refundId: string, receivable: boolean): string {
+  return receivable
+    ? `/financeiro/contas-a-receber?origem=intercompany_refund_receivable&origem_id=${refundId}`
+    : `/financeiro/contas-a-pagar?origem=intercompany_refund_payable&origem_id=${refundId}`;
 }
 
 export function payableSettlementHref(paymentId: string): string {

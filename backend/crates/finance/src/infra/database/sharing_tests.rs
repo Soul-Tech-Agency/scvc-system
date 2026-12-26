@@ -64,6 +64,7 @@ impl Pg {
             sharing: Sharing {
                 repositories: pg_repositories(pool),
                 owners: owners.clone(),
+                credit_offered: false,
             },
             owners,
             grain,

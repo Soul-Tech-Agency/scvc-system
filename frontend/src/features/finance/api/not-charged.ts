@@ -92,7 +92,14 @@ export function useReverseNotCharged() {
 
 const WITHHELD_TAX_KEY = "withheld_tax";
 
-const EXCLUDED_ORIGINS = ["employee_payment", "monthly_withholding", "intercompany_receivable", "intercompany_payable"];
+const EXCLUDED_ORIGINS = [
+  "employee_payment",
+  "monthly_withholding",
+  "intercompany_receivable",
+  "intercompany_payable",
+  "intercompany_refund_receivable",
+  "intercompany_refund_payable",
+];
 
 export function canOfferNotCharged(
   title: Pick<TitleDetail, "open_amount" | "origin" | "origin_status"> & {

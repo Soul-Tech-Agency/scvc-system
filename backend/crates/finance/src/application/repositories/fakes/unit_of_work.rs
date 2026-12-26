@@ -1219,6 +1219,7 @@ impl UnitOfWork for FakeFinance {
         let writes = !changes.sharing_links.is_empty()
             || !changes.account_offers.is_empty()
             || !changes.intercompany_payments.is_empty()
+            || !changes.intercompany_refunds.is_empty()
             || !changes.withholding_taxes.is_empty()
             || !changes.producer_withholdings.is_empty()
             || !changes.cleared_producer_withholdings.is_empty()
@@ -1278,6 +1279,7 @@ impl UnitOfWork for FakeFinance {
             account_offers,
             offer_uses: _,
             intercompany_payments,
+            intercompany_refunds,
             accounts,
             purged_accounts,
             cards,
@@ -1407,6 +1409,13 @@ impl UnitOfWork for FakeFinance {
                 .intercompany_payments
                 .retain(|stored| stored.id() != payment.id());
             state.intercompany_payments.push(payment);
+        }
+        for change in intercompany_refunds {
+            let refund = change.entity().clone();
+            state
+                .intercompany_refunds
+                .retain(|stored| stored.id != refund.id);
+            state.intercompany_refunds.push(refund);
         }
         for change in account_offers {
             let offer = *change.entity();

@@ -203,9 +203,9 @@ export function CardEditorForm({
     else draft.remove();
   }, [draft, isDirty, title, width, format, formula, kind, choice, model]);
 
-  const leave = () => {
+  const leave = (go = () => router.push(DASHBOARD_PATH)) => {
     draft.remove();
-    router.push(DASHBOARD_PATH);
+    go();
   };
   const discard = useDiscard(isDirty, leave);
 
@@ -507,7 +507,7 @@ export function CardEditorForm({
           confirming={discard.confirming}
           onConfirmingChange={discard.setConfirming}
           onCancel={discard.cancel}
-          onDiscard={leave}
+          onDiscard={discard.leave}
         />
       </Form>
       <ConflictDialog

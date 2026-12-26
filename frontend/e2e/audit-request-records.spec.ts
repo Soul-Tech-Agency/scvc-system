@@ -127,7 +127,7 @@ test.describe("Registro de requisições", () => {
     await expect(page.getByText("Registro: p1")).toBeVisible();
     await expect(page.getByRole("link", { name: "Ver as alterações feitas por esta requisição" })).toHaveAttribute(
       "href",
-      "/auditoria/alteracoes?requisicao=rq2",
+      "/auditoria/alteracoes?requisicao=rq2&periodo=personalizado&de=2026-10-07&ate=2026-10-21",
     );
     await expectAccessible(page);
   });

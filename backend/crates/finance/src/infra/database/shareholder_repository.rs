@@ -83,6 +83,7 @@ struct TitleLineRow {
     description: String,
     origin: String,
     category_name: Option<String>,
+    payroll: bool,
     amount: Decimal,
     settled_amount: Decimal,
     open_amount: Decimal,
@@ -100,6 +101,7 @@ struct PaidBillRow {
     partner_id: Uuid,
     payee_id: Option<Uuid>,
     description: String,
+    payroll: bool,
     marked_by: Uuid,
     marked_at: DateTime<Utc>,
     last_settled_on: Option<NaiveDate>,
@@ -179,6 +181,7 @@ fn title_line(row: TitleLineRow) -> Result<TitleLine, RepositoryError> {
         description: row.description,
         origin: row.origin.parse::<TitleOriginKind>().map_err(corrupt)?,
         category_name: row.category_name,
+        payroll: row.payroll,
         next_due_on: row.next_due_on,
         amount: wide(row.amount)?,
         settled_amount: wide(row.settled_amount)?,
@@ -211,6 +214,8 @@ async fn title_lines(
          )
          SELECT r.id, r.partner_id, r.kind, r.description, r.origin, r.category_name, r.amount,
                 r.settled_amount, r.open_amount, r.next_due_on,
+                EXISTS (SELECT 1 FROM finance.payroll_titles y
+                        WHERE y.company_id = $1 AND y.title_id = r.id) AS payroll,
                 p.id AS purchase_id, p.purchased_on,
                 (SELECT COALESCE(SUM(pi.value::numeric), 0) FROM finance.purchase_items pi
                  WHERE pi.purchase_id = p.id) AS gross_value,
@@ -263,7 +268,9 @@ async fn paid_bills(
            FROM bills
          )
          SELECT mark_id, title_id, partner_id, payee_id, description, marked_by, marked_at,
-                last_settled_on, paid_amount
+                last_settled_on, EXISTS (SELECT 1 FROM finance.payroll_titles y
+                        WHERE y.company_id = $1 AND y.title_id = ranked.title_id) AS payroll,
+                paid_amount
          FROM ranked WHERE position <= $3
          ORDER BY partner_id, position"
     );
@@ -371,6 +378,7 @@ impl ShareholderRepository for PgShareholderRepository {
                     partner_id: row.partner_id,
                     payee_id: row.payee_id,
                     description: row.description,
+                    payroll: row.payroll,
                     last_settled_on: row.last_settled_on,
                     paid_amount: wide(row.paid_amount)?,
                     marked_by: row.marked_by,

@@ -14,6 +14,7 @@ import {
 } from "@/features/dashboard/test/dashboard-factories";
 
 import { wcagViolations } from "./support/axe";
+import { pressBack } from "./support/back";
 import { waitForHydration } from "./support/hydration";
 import { horizontalOverflow, mockApi, owner, signedIn, storeActiveCompany } from "./support/mock-api";
 
@@ -406,6 +407,71 @@ test.describe("Editar on the dashboard's grid (G3b)", () => {
     await panel.getByRole("button", { name: "Mais alto" }).click();
     await page.screenshot({ path: info.outputPath("text-200-buttons.png") });
     expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
+  });
+
+  test("asks before the browser's Back leaves an edit not saved", async ({ page }) => {
+    await open(page, PLACED);
+    await page.getByRole("link", { name: "Saldos", exact: true }).first().click();
+    await expect(page).toHaveURL(/\/estoque\/saldos$/);
+    await page.getByRole("link", { name: "Dashboard", exact: true }).first().click();
+    await page.getByRole("button", { name: "Editar", exact: true }).click();
+    await page.getByRole("button", { name: "Mover: Saldo das contas" }).focus();
+    for (const key of ["Enter", "ArrowDown", "Enter"]) await page.keyboard.press(key);
+    const save = page.getByRole("button", { name: "Salvar", exact: true });
+    await expect(save).toBeEnabled();
+
+    await pressBack(page);
+    const question = page.getByRole("alertdialog", { name: "Descartar as alterações?" });
+    await question.getByRole("button", { name: "Voltar" }).click();
+    await expect(question).toBeHidden();
+    await expect(save).toBeEnabled();
+
+    await pressBack(page);
+    await question.getByRole("button", { name: "Descartar" }).click();
+    await expect(page).toHaveURL(/\/estoque\/saldos$/);
+  });
+
+  test("asks only once when the page was reloaded before the edit", async ({ page }) => {
+    await open(page, PLACED);
+    await page.getByRole("link", { name: "Saldos", exact: true }).first().click();
+    await expect(page).toHaveURL(/\/estoque\/saldos$/);
+    await page.getByRole("link", { name: "Dashboard", exact: true }).first().click();
+    await expect(page).toHaveURL(/\/painel$/);
+    await page.reload();
+    await waitForHydration(page);
+    await page.getByRole("button", { name: "Editar", exact: true }).click();
+    await page.getByRole("button", { name: "Mover: Saldo das contas" }).focus();
+    for (const key of ["Enter", "ArrowDown", "Enter"]) await page.keyboard.press(key);
+    await expect(page.getByRole("button", { name: "Salvar", exact: true })).toBeEnabled();
+    const questions: string[] = [];
+    page.on("dialog", (dialog) => {
+      questions.push(dialog.type());
+      return dialog.accept();
+    });
+
+    await pressBack(page);
+    const question = page.getByRole("alertdialog", { name: "Descartar as alterações?" });
+    await question.getByRole("button", { name: "Descartar" }).click();
+    await expect(page).toHaveURL(/\/estoque\/saldos$/);
+    expect(questions).toEqual([]);
+  });
+
+  test("asks before the browser's Back leaves a card not saved", async ({ page }) => {
+    await open(page, PLACED);
+    await page.getByRole("link", { name: "Adicionar card", exact: true }).click();
+    await expect(page).toHaveURL(/\/painel\/novo$/);
+    const title = page.getByRole("textbox", { name: "Título" });
+    await title.fill("Caixa de hoje");
+
+    await pressBack(page);
+    const question = page.getByRole("alertdialog", { name: "Descartar as alterações?" });
+    await question.getByRole("button", { name: "Continuar editando" }).click();
+    await expect(question).toBeHidden();
+    await expect(title).toHaveValue("Caixa de hoje");
+
+    await pressBack(page);
+    await question.getByRole("button", { name: "Descartar" }).click();
+    await expect(page).toHaveURL(/\/painel$/);
   });
 
   test("keeps 24 cards sound at every step of a resize", async ({ page }) => {

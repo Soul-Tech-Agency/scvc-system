@@ -45,6 +45,14 @@ fn owed_to(title: &Title, partner_id: Uuid) -> Vec<&Installment> {
         .collect()
 }
 
+fn is_payroll(state: &State, title: &Title) -> bool {
+    matches!(title.origin(), TitleOrigin::EmployeePayment(_))
+        || state
+            .categories
+            .iter()
+            .any(|category| category.id() == title.category_id() && category.is_payroll())
+}
+
 fn title_line(state: &State, title: &Title, partner_id: Uuid) -> TitleLine {
     let owed = owed_to(title, partner_id);
     let sum = |figure: fn(&Installment) -> i64| -> i128 {
@@ -81,6 +89,7 @@ fn title_line(state: &State, title: &Title, partner_id: Uuid) -> TitleLine {
             .iter()
             .find(|category| category.id() == title.category_id())
             .map(|category| category.name().to_string()),
+        payroll: is_payroll(state, title),
         next_due_on: owed
             .iter()
             .filter(|installment| installment.open() > 0)
@@ -128,6 +137,7 @@ fn paid_bill(state: &State, mark: &ShareholderBillMark) -> Option<PaidBillLine> 
         partner_id: mark.partner_id(),
         payee_id: title.partner_id(),
         description: title.description().to_string(),
+        payroll: is_payroll(state, title),
         last_settled_on: paid.iter().map(|settlement| settlement.settled_on()).max(),
         paid_amount: paid
             .iter()
