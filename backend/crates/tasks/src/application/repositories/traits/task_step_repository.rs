@@ -1,6 +1,7 @@
 use async_trait::async_trait;
 use shared_kernel::RepositoryError;
 use shared_kernel::events::ActionPerformed;
+use shared_kernel::idempotency::{Attempt, Stored};
 use uuid::Uuid;
 
 use crate::enterprise::entities::task_step::{StepMove, TaskStep};
@@ -28,8 +29,16 @@ pub trait TaskStepRepository: Send + Sync {
         task_id: Uuid,
     ) -> Result<Vec<TaskStep>, RepositoryError>;
 
-    /// Adds it last; `false` when the task already has the most steps it can.
-    async fn add(&self, step: &TaskStep, action: ActionPerformed) -> Result<bool, RepositoryError>;
+    /// What an earlier request with this key saved.
+    async fn saved_by(&self, attempt: &Attempt) -> Result<Option<Stored>, RepositoryError>;
+
+    /// Adds it last; `false`, keeping no key, when the task already has the most steps it can.
+    async fn add(
+        &self,
+        step: &TaskStep,
+        action: ActionPerformed,
+        attempt: Option<&Attempt>,
+    ) -> Result<bool, RepositoryError>;
 
     /// `Conflict` when the step changed since it was read, or when the order isn't the one the
     /// move was asked on.

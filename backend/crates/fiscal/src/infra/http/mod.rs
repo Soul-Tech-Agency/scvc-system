@@ -726,12 +726,20 @@ mod tests {
             content_type: &str,
             body: Body,
         ) -> (StatusCode, Vec<u8>) {
-            let mut request = Request::builder()
+            let request = Request::builder()
                 .method(method)
                 .uri(uri)
                 .header("content-type", content_type)
                 .body(body)
                 .unwrap();
+            self.request(granted, request).await
+        }
+
+        async fn request(
+            &self,
+            granted: Option<&[&str]>,
+            mut request: Request<Body>,
+        ) -> (StatusCode, Vec<u8>) {
             let extensions = request.extensions_mut();
             extensions.insert(Caller::new(None, CallerKind::User(self.user_id)));
             extensions.insert(Actor::user(
@@ -792,6 +800,29 @@ mod tests {
                     Body::from(multipart(parts)),
                 )
                 .await;
+            (
+                status,
+                serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+            )
+        }
+
+        async fn attach(
+            &self,
+            granted: Option<&[&str]>,
+            key: &str,
+            parts: &[(&str, &[u8])],
+        ) -> (StatusCode, Value) {
+            let request = Request::builder()
+                .method(Method::POST)
+                .uri("/invoices")
+                .header(
+                    "content-type",
+                    format!("multipart/form-data; boundary={BOUNDARY}"),
+                )
+                .header("idempotency-key", key)
+                .body(Body::from(multipart(parts)))
+                .unwrap();
+            let (status, bytes) = self.request(granted, request).await;
             (
                 status,
                 serde_json::from_slice(&bytes).unwrap_or(Value::Null),
@@ -1113,6 +1144,118 @@ mod tests {
             .owner(Method::POST, &format!("/invoices/{id}/purge"), None)
             .await;
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    }
+
+    fn typed_note<'a>(pdf: &'a [u8], number: &'a [u8]) -> Vec<(&'a str, &'a [u8])> {
+        vec![
+            ("pdf", pdf),
+            ("kind", b"other"),
+            ("number", number),
+            ("issuer_name", b"Ana Souza"),
+            ("issuer_document", FARMER_CPF.as_bytes()),
+            ("issued_on", b"2026-10-01"),
+            ("total", b"2196000"),
+        ]
+    }
+
+    async fn notes_and_keys(pool: &PgPool) -> (i64, i64) {
+        sqlx::query_as(
+            "SELECT (SELECT count(*) FROM fiscal.invoices),
+                    (SELECT count(*) FROM fiscal.write_idempotency)",
+        )
+        .fetch_one(pool)
+        .await
+        .unwrap()
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_note_sent_again_with_its_key_is_attached_once(pool: PgPool) {
+        let api = api(&pool).await;
+        let key = Uuid::now_v7().to_string();
+        let parts = typed_note(b"%PDF-1.4 nota", b"123");
+
+        let (first, second) = tokio::join!(
+            api.attach(None, &key, &parts),
+            api.attach(None, &key, &parts)
+        );
+        let (later, repeated) = api.attach(None, &key, &parts).await;
+
+        let mut statuses = [first.0, second.0];
+        statuses.sort();
+        assert_eq!(statuses, [StatusCode::OK, StatusCode::CREATED]);
+        assert_eq!(first.1, second.1);
+        assert_eq!((later, &repeated), (StatusCode::OK, &first.1));
+        assert_eq!(repeated["restored"], false);
+        assert_eq!(repeated["ignored"], json!([]));
+        assert_eq!(notes_and_keys(&pool).await, (1, 1));
+
+        for other in [
+            typed_note(b"%PDF-1.4 outra", b"123"),
+            typed_note(b"%PDF-1.4 nota", b"124"),
+        ] {
+            let (status, reused) = api.attach(None, &key, &other).await;
+            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+            assert_eq!(reused["error"]["code"], "idempotency_key_reused");
+        }
+        let (denied, _) = api.attach(Some(&[]), &key, &parts).await;
+        let (malformed, _) = api.attach(None, "abc", &parts).await;
+        assert_eq!(denied, StatusCode::FORBIDDEN);
+        assert_eq!(malformed, StatusCode::BAD_REQUEST);
+
+        let uri = format!("/invoices/{}", repeated["data"]["id"].as_str().unwrap());
+        let (removed, _) = api.owner(Method::DELETE, &uri, None).await;
+        assert_eq!(removed, StatusCode::OK);
+        let (status, gone) = api.attach(None, &key, &parts).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(gone["error"]["code"], "idempotency_record_removed");
+        assert_eq!(notes_and_keys(&pool).await, (1, 1));
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_refused_note_leaves_its_key_free(pool: PgPool) {
+        let api = api(&pool).await;
+        let key = Uuid::now_v7().to_string();
+        for _ in 0..2 {
+            let (status, refused) = api
+                .attach(None, &key, &typed_note(b"not a pdf", b"123"))
+                .await;
+            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+            assert_eq!(refused["error"]["field"], "pdf");
+        }
+        assert_eq!(notes_and_keys(&pool).await, (0, 0));
+
+        let (status, _) = api
+            .attach(None, &key, &typed_note(b"%PDF-1.4 nota", b"123"))
+            .await;
+
+        assert_eq!(status, StatusCode::CREATED);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_note_changed_since_is_answered_only_to_who_reads_the_notes(pool: PgPool) {
+        let api = api(&pool).await;
+        let key = Uuid::now_v7().to_string();
+        let parts = typed_note(b"%PDF-1.4 nota", b"123");
+        let blind: Option<&[&str]> = Some(&["invoice:create"]);
+        let (created, note) = api.attach(blind, &key, &parts).await;
+        let (unchanged, _) = api.attach(blind, &key, &parts).await;
+        let uri = format!("/invoices/{}", note["data"]["id"].as_str().unwrap());
+        let (changed, _) = api
+            .owner(Method::PATCH, &uri, Some(json!({ "number": "999" })))
+            .await;
+
+        let (refused, reused) = api.attach(blind, &key, &parts).await;
+        let (shown, now) = api
+            .attach(Some(&["invoice:create", "invoice:read"]), &key, &parts)
+            .await;
+
+        assert_eq!(created, StatusCode::CREATED);
+        assert_eq!(unchanged, StatusCode::OK);
+        assert_eq!(changed, StatusCode::OK);
+        assert_eq!(refused, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(reused["error"]["code"], "idempotency_key_reused");
+        assert_eq!(shown, StatusCode::OK);
+        assert_eq!(now["data"]["number"], "999");
     }
 
     #[sqlx::test(migrations = false)]

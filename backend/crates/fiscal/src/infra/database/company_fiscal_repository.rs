@@ -31,7 +31,8 @@ impl CompanyFiscalRepository for PgCompanyFiscalRepository {
             invoices,
             invoice_imports,
             invoice_import_idempotency,
-        ): (i64, i64, i64, i64, i64, i64, i64, i64) = sqlx::query_as(
+            write_idempotency,
+        ): (i64, i64, i64, i64, i64, i64, i64, i64, i64) = sqlx::query_as(
             "SELECT
                (SELECT count(*) FROM fiscal.profiles WHERE company_id = $1),
                (SELECT count(*) FROM fiscal.product_taxes WHERE company_id = $1),
@@ -40,7 +41,8 @@ impl CompanyFiscalRepository for PgCompanyFiscalRepository {
                (SELECT count(*) FROM fiscal.tax_rules WHERE company_id = $1),
                (SELECT count(*) FROM fiscal.invoices WHERE company_id = $1),
                (SELECT count(*) FROM fiscal.invoice_imports WHERE company_id = $1),
-               (SELECT count(*) FROM fiscal.invoice_import_idempotency WHERE company_id = $1)",
+               (SELECT count(*) FROM fiscal.invoice_import_idempotency WHERE company_id = $1),
+               (SELECT count(*) FROM fiscal.write_idempotency WHERE company_id = $1)",
         )
         .bind(company_id)
         .fetch_one(&self.pool)
@@ -54,6 +56,7 @@ impl CompanyFiscalRepository for PgCompanyFiscalRepository {
             invoices,
             invoice_imports,
             invoice_import_idempotency,
+            write_idempotency,
         })
     }
 
@@ -70,6 +73,8 @@ impl CompanyFiscalRepository for PgCompanyFiscalRepository {
         sqlx::query(
             "WITH idempotency AS (
                DELETE FROM fiscal.invoice_import_idempotency WHERE company_id = $1),
+             keys AS (
+               DELETE FROM fiscal.write_idempotency WHERE company_id = $1),
              tombstones AS (
                DELETE FROM fiscal.pending_object_deletions WHERE company_id = $1)
              DELETE FROM fiscal.invoice_imports WHERE company_id = $1",
@@ -175,6 +180,16 @@ mod tests {
         .await
         .unwrap();
         sqlx::query(
+            "INSERT INTO fiscal.write_idempotency
+               (company_id, caller_kind, caller_id, key, request_hash, record_id, created_at)
+             VALUES ($1, 'user', $2, $2, repeat('a', 64), $2, now())",
+        )
+        .bind(company_id)
+        .bind(Uuid::now_v7())
+        .execute(pool)
+        .await
+        .unwrap();
+        sqlx::query(
             "INSERT INTO fiscal.pending_object_deletions (storage_key, company_id, reason, created_at)
              VALUES ('fiscal/' || $1 || '/' || $2, $1, 'batch_expiry', now())",
         )
@@ -247,6 +262,7 @@ mod tests {
                     bytes: b"%PDF".to_vec(),
                 }],
                 &action(invoice.id()),
+                None,
             )
             .await
             .unwrap();
@@ -273,6 +289,7 @@ mod tests {
                 invoices: 2,
                 invoice_imports: 1,
                 invoice_import_idempotency: 1,
+                write_idempotency: 1,
             }
         );
         assert!(

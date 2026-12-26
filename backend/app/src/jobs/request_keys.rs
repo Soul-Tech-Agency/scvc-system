@@ -11,6 +11,7 @@ pub fn job() -> Job {
                 staff::sweep_write_idempotency(&pool).await,
                 procurement::sweep_write_idempotency(&pool).await,
                 tasks::sweep_write_idempotency(&pool).await,
+                fiscal::sweep_write_idempotency(&pool).await,
             ]
             .into_iter()
             .sum::<Result<u64, _>>()?;
@@ -26,7 +27,7 @@ mod tests {
     use super::*;
     use crate::jobs::{Outcome, run_once};
 
-    const TABLES: [&str; 7] = [
+    const TABLES: [&str; 8] = [
         "inventory.write_idempotency",
         "weighing.write_idempotency",
         "farming.write_idempotency",
@@ -34,6 +35,7 @@ mod tests {
         "staff.write_idempotency",
         "procurement.write_idempotency",
         "tasks.write_idempotency",
+        "fiscal.write_idempotency",
     ];
 
     async fn old_and_recent_keys(pool: &PgPool) {
@@ -44,6 +46,7 @@ mod tests {
         staff::migrate(pool).await.unwrap();
         procurement::migrate(pool).await.unwrap();
         tasks::migrate(pool).await.unwrap();
+        fiscal::migrate(pool).await.unwrap();
         for table in TABLES {
             for age in ["7 days 1 hour", "6 days 23 hours"] {
                 sqlx::query(AssertSqlSafe(format!(

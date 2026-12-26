@@ -32,7 +32,7 @@ use crate::application::ports::fakes::partner_directory::FakePartnerDirectory;
 use crate::application::repositories::traits::import_repository::ClaimOutcome;
 use crate::application::usecases::fixtures::{COMPANY_CNPJ, member};
 use crate::application::usecases::invoice::attach::{
-    AttachInvoiceRequest, AttachInvoiceUseCase, AttachOutcome, TypedFields,
+    AttachInvoiceRequest, AttachInvoiceResponse, AttachInvoiceUseCase, AttachOutcome, TypedFields,
 };
 use crate::application::usecases::invoice::hand_restore::AttachRefusal;
 use crate::enterprise::entities::invoice_import::{Decision, ImportBatch};
@@ -1916,6 +1916,92 @@ async fn a_key_hand_attach_of_a_new_note_with_a_valid_signature_is_kept(pool: Pg
         .await
         .unwrap();
     assert!(matches!(key_answer, AttachOutcome::Saved(_)));
+}
+
+fn retry() -> Option<shared_kernel::idempotency::RequestKey> {
+    Some(shared_kernel::idempotency::RequestKey {
+        key: Uuid::now_v7(),
+        request_hash: "a".repeat(64),
+    })
+}
+
+fn saved(answer: AttachOutcome) -> AttachInvoiceResponse {
+    match answer {
+        AttachOutcome::Saved(saved) => *saved,
+        AttachOutcome::Refused(refusal) => panic!("refused: {refusal:?}"),
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_restore_sent_again_with_its_key_restores_once(pool: PgPool) {
+    let world = world(&pool).await;
+    let (_, bytes) = received_xml(63);
+    let invoice_id = removed_import(&world, bytes.clone()).await;
+    let usecase = attach_usecase(&world);
+    let retry = retry();
+    let request = || AttachInvoiceRequest {
+        xml: Some(bytes.clone()),
+        retry: retry.clone(),
+        ..AttachInvoiceRequest::default()
+    };
+
+    let (one, two) = tokio::join!(
+        usecase.attach(&world.actor, request()),
+        usecase.attach(&world.actor, request())
+    );
+    let (one, two) = (saved(one.unwrap()), saved(two.unwrap()));
+    let later = saved(usecase.attach(&world.actor, request()).await.unwrap());
+
+    assert_ne!(one.replayed, two.replayed);
+    for answer in [&one, &two] {
+        assert_eq!(answer.data.id(), invoice_id);
+        assert_eq!(answer.restored, !answer.replayed);
+    }
+    assert!(later.replayed && !later.restored && later.ignored.is_empty());
+    assert_eq!(later.data.id(), invoice_id);
+    assert!(live(&world, invoice_id).await);
+    let restores = "SELECT count(*) FROM outbox.events
+         WHERE payload::text LIKE '%fiscal.invoice.restore%'";
+    assert_eq!(world.scalar(restores).await, 1);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_refused_restore_leaves_its_key_free(pool: PgPool) {
+    let world = world(&pool).await;
+    let (key, bytes) = received_xml(64);
+    let usecase = attach_usecase(&world);
+    let typed = saved(
+        usecase
+            .attach(&world.actor, pdf_with_key(&key))
+            .await
+            .unwrap(),
+    );
+    sqlx::query("UPDATE fiscal.invoices SET deleted_at = now() WHERE id = $1")
+        .bind(typed.data.id())
+        .execute(&pool)
+        .await
+        .unwrap();
+    let retry = retry();
+    let request = |keep_unverified_signature| AttachInvoiceRequest {
+        xml: Some(bytes.clone()),
+        keep_unverified_signature,
+        retry: retry.clone(),
+        ..AttachInvoiceRequest::default()
+    };
+
+    for _ in 0..2 {
+        let refused = usecase.attach(&world.actor, request(false)).await.unwrap();
+        assert!(matches!(
+            refused,
+            AttachOutcome::Refused(AttachRefusal::SignatureNotVerified { .. })
+        ));
+    }
+    let keys = "SELECT count(*) FROM fiscal.write_idempotency";
+    assert_eq!(world.scalar(keys).await, 0);
+    let restored = saved(usecase.attach(&world.actor, request(true)).await.unwrap());
+
+    assert!(restored.restored && !restored.replayed);
+    assert_eq!(world.scalar(keys).await, 1);
 }
 
 #[sqlx::test(migrations = false)]

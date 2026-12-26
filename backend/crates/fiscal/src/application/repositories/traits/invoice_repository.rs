@@ -3,6 +3,7 @@ use std::collections::HashMap;
 use async_trait::async_trait;
 use chrono::{DateTime, NaiveDate, Utc};
 use shared_kernel::events::ActionPerformed;
+use shared_kernel::idempotency::{Attempt, Stored};
 use shared_kernel::{Page, PageRequest, RepositoryError, UseCaseError};
 
 use super::import_repository::{KeyedNote, NoteOutcome, NoteWrite, TitleGuard};
@@ -155,11 +156,14 @@ pub trait InvoiceRepository: Send + Sync {
         kind: FileKind,
     ) -> Result<Option<StoredFile>, RepositoryError>;
 
+    async fn saved_by(&self, attempt: &Attempt) -> Result<Option<Stored>, RepositoryError>;
+
     async fn register_received(
         &self,
         invoice: &Invoice,
         files: &[NewFile],
         action: &ActionPerformed,
+        attempt: Option<&Attempt>,
     ) -> Result<(), RepositoryError>;
 
     async fn register_issued(
@@ -211,5 +215,6 @@ pub trait InvoiceRepository: Send + Sync {
         write: &NoteWrite,
         guard: &dyn TitleGuard,
         actions: &[ActionPerformed],
+        claim: Option<(&Attempt, Uuid)>,
     ) -> Result<NoteOutcome, UseCaseError>;
 }

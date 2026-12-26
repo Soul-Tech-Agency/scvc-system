@@ -1807,7 +1807,7 @@ impl Db {
     async fn step(&self, task: &Task, text: &str) -> TaskStep {
         let step = TaskStep::new(self.company_id, task.id(), text, Uuid::now_v7()).unwrap();
         let added = PgTaskStepRepository::new(self.pool.clone())
-            .add(&step, audit(step.id()))
+            .add(&step, audit(step.id()), None)
             .await
             .unwrap();
         assert!(added);
@@ -1882,7 +1882,7 @@ async fn two_simultaneous_steps_never_pass_the_limit(pool: PgPool) {
                (id, company_id, task_id, text, position, created_by, created_at)
              SELECT gen_random_uuid(), company_id, id, 'Outro', 1000, requester_id, now()
              FROM tasks.tasks WHERE id = $1",
-            async move { steps.add(&last, audit(last.id())).await },
+            async move { steps.add(&last, audit(last.id()), None).await },
         )
         .await;
 

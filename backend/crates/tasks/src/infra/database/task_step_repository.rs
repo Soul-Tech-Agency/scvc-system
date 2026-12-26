@@ -1,11 +1,13 @@
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use shared_kernel::events::ActionPerformed;
+use shared_kernel::idempotency::{self, Attempt, Stored};
 use shared_kernel::{RepositoryError, outbox};
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
 use super::conflict;
+use super::write_idempotency::{self, WRITE_IDEMPOTENCY};
 use crate::application::repositories::traits::task_step_repository::{TaskStepRepository, placed};
 use crate::enterprise::entities::task_step::{
     MAX_STEPS, StepDone, StepMove, TaskStep, TaskStepRecord, moved,
@@ -112,8 +114,20 @@ impl TaskStepRepository for PgTaskStepRepository {
         Ok(rows.into_iter().map(Into::into).collect())
     }
 
-    async fn add(&self, step: &TaskStep, action: ActionPerformed) -> Result<bool, RepositoryError> {
+    async fn saved_by(&self, attempt: &Attempt) -> Result<Option<Stored>, RepositoryError> {
+        write_idempotency::find(&self.pool, attempt).await
+    }
+
+    async fn add(
+        &self,
+        step: &TaskStep,
+        action: ActionPerformed,
+        attempt: Option<&Attempt>,
+    ) -> Result<bool, RepositoryError> {
         let mut tx = self.pool.begin().await?;
+        if let Some(attempt) = attempt {
+            idempotency::claim(&mut tx, WRITE_IDEMPOTENCY, attempt, step.id()).await?;
+        }
         lock_task(&mut tx, step.company_id(), step.task_id()).await?;
         let (taken, last): (i64, i32) = sqlx::query_as(
             "SELECT count(*), COALESCE(max(position), 0) FROM tasks.task_steps WHERE task_id = $1",

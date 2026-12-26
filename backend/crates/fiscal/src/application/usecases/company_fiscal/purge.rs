@@ -71,6 +71,7 @@ impl PurgeCompanyFiscalUseCase {
             "invoices": counts.invoices,
             "invoice_imports": counts.invoice_imports,
             "invoice_import_idempotency": counts.invoice_import_idempotency,
+            "write_idempotency": counts.write_idempotency,
         }));
         let purged = self
             .company_fiscal_repository
@@ -105,6 +106,7 @@ mod tests {
             invoices: 7,
             invoice_imports: 2,
             invoice_import_idempotency: 5,
+            write_idempotency: 4,
         }
     }
 
@@ -150,6 +152,7 @@ mod tests {
             action.after.as_ref().unwrap()["invoice_import_idempotency"],
             5
         );
+        assert_eq!(action.after.as_ref().unwrap()["write_idempotency"], 4);
         assert!(action.before.is_none());
     }
 

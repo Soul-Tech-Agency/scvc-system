@@ -1,10 +1,14 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { api, dataOf } from "@/lib/api/client";
+import { useRegisterKey } from "@/lib/api/register-key";
 import type { components } from "@/lib/api/schema";
 
 import { taskKeys } from "./keys";
 import { responsibleSchema, type Responsible } from "./people";
+import { sendOnce, type RetryKey } from "./send-once";
+
+const STEPS_PATH = "/tasks/{id}/steps";
 
 type TaskStepData = components["schemas"]["TaskStepData"];
 type TaskStepListBody = components["schemas"]["TaskStepListBody"];
@@ -25,13 +29,16 @@ function moved(steps: TaskStep[], id: string, position: number): TaskStep[] {
 }
 
 async function fetchTaskSteps(taskId: string, signal: AbortSignal): Promise<TaskStep[]> {
-  return toSteps(dataOf(await api.GET("/tasks/{id}/steps", { params: { path: { id: taskId } }, signal })));
+  return toSteps(dataOf(await api.GET(STEPS_PATH, { params: { path: { id: taskId } }, signal })));
 }
 
-async function changeSteps(taskId: string, change: StepChange): Promise<TaskStep[]> {
+async function changeSteps(taskId: string, change: StepChange, key: RetryKey): Promise<TaskStep[]> {
   if (change.kind === "add") {
+    const { text } = change;
     return toSteps(
-      dataOf(await api.POST("/tasks/{id}/steps", { params: { path: { id: taskId } }, body: { text: change.text } })),
+      await sendOnce(key, async (header) =>
+        dataOf(await api.POST(STEPS_PATH, { params: { path: { id: taskId }, header }, body: { text } })),
+      ),
     );
   }
   const params = { path: { id: taskId, step_id: change.id } };
@@ -52,11 +59,12 @@ export function useTaskSteps(taskId: string) {
 export function useChangeSteps(taskId: string) {
   const queryClient = useQueryClient();
   const queryKey = taskKeys.steps(taskId);
+  const key = useRegisterKey(STEPS_PATH, taskId);
   const isLast = () => queryClient.isMutating({ mutationKey: queryKey }) === 1;
   return useMutation({
     mutationKey: queryKey,
     scope: { id: queryKey.join("/") },
-    mutationFn: (change: StepChange) => changeSteps(taskId, change),
+    mutationFn: (change: StepChange) => changeSteps(taskId, change, key),
     onMutate: async (change) => {
       await queryClient.cancelQueries({ queryKey });
       if (change.kind !== "update") return;

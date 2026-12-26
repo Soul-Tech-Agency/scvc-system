@@ -43243,6 +43243,8 @@ export interface operations {
             header?: {
                 /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
                 "X-Company-Id"?: components["parameters"]["XCompanyId"];
+                /** @description Optional: a UUID per note, sent again with every retry of the same request. For 7 days, the same key, fields and files answer the note the first request saved, and save nothing */
+                "Idempotency-Key"?: string | null;
             };
             path?: never;
             cookie?: never;
@@ -43254,7 +43256,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description A removed note with this access key came back (`restored: true`); `ignored` lists what was sent and not used (`fields`, `xml`, `pdf`) */
+            /** @description A removed note with this access key came back (`restored: true`); `ignored` lists what was sent and not used (`fields`, `xml`, `pdf`). Or the same `Idempotency-Key`, fields and files again: the note the first request saved or restored, as it is now, always with `restored: false` and `ignored` empty; nothing is saved */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -43272,7 +43274,7 @@ export interface operations {
                     "application/json": components["schemas"]["AttachInvoiceBody"];
                 };
             };
-            /** @description Not a multipart form, an unknown part, a malformed `operation_id` (`bad_request`), or no active company (`company_required`) */
+            /** @description Not a multipart form, an unknown part, a malformed `operation_id` or `Idempotency-Key` (`bad_request`), or no active company (`company_required`) */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -43317,7 +43319,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description No file, a file too big, an XML that is not a readable NF-e or CT-e or contradicts the fields sent, `keep_unverified_signature` from an integration key, or invalid data (`invalid`, with `field`); an unverified XML added to a removed note without `keep_unverified_signature=true` (`signature_not_verified` on `xml`, with `reason`); a link to an operation of a note whose title exists (`invoice_has_title`) */
+            /** @description No file, a file too big, an XML that is not a readable NF-e or CT-e or contradicts the fields sent, `keep_unverified_signature` from an integration key, or invalid data (`invalid`, with `field`); an unverified XML added to a removed note without `keep_unverified_signature=true` (`signature_not_verified` on `xml`, with `reason`); a link to an operation of a note whose title exists (`invoice_has_title`); the `Idempotency-Key` already saved another note, or one changed since for a caller without `invoice:read` (`idempotency_key_reused`), or that note was removed since (`idempotency_record_removed`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -69025,6 +69027,8 @@ export interface operations {
             header?: {
                 /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
                 "X-Company-Id"?: components["parameters"]["XCompanyId"];
+                /** @description Optional: a UUID per step, sent again with every retry of the same request. For 7 days, the same key and body answer the task's steps as they are now, and save nothing */
+                "Idempotency-Key"?: string | null;
             };
             path: {
                 /** @description The task's id */
@@ -69039,6 +69043,15 @@ export interface operations {
             };
         };
         responses: {
+            /** @description The same `Idempotency-Key`, task and body again: every step of the task as it is now, with the one the first request saved; nothing is saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskStepListBody"];
+                };
+            };
             /** @description Every step of the task, in order, with the new one */
             201: {
                 headers: {
@@ -69048,7 +69061,7 @@ export interface operations {
                     "application/json": components["schemas"]["TaskStepListBody"];
                 };
             };
-            /** @description Malformed request or an unknown field (`bad_request`), or no active company (`company_required`) */
+            /** @description Malformed request or `Idempotency-Key`, or an unknown field (`bad_request`), or no active company (`company_required`) */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -69084,7 +69097,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Invalid text (`invalid`, with `field`) or the task already has 50 steps (`task_step_limit`) */
+            /** @description Invalid text (`invalid`, with `field`), the task already has 50 steps (`task_step_limit`), the `Idempotency-Key` already saved a step with another body (`idempotency_key_reused`), or that step was removed since (`idempotency_record_removed`) */
             422: {
                 headers: {
                     [name: string]: unknown;

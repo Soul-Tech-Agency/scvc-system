@@ -34,6 +34,7 @@ type RegisterPath =
   | "/fixations"
   | "/movements"
   | "/grain-debts/charge"
+  | "/invoices"
   | "/manual-tickets"
   | "/field-applications"
   | "/harvest-records"
@@ -49,6 +50,12 @@ type RegisterPath =
   | "/employees/{id}/time-punches";
 type Confirmation = { flag: string; code: string; button: string };
 
+function partsOf(form: FormData): Body {
+  return Object.fromEntries(
+    [...form.entries()].map(([name, value]) => [name, typeof value === "string" ? value : value.name]),
+  );
+}
+
 export function serveRegister(path: RegisterPath, data: Body, confirmation?: Confirmation) {
   const world = {
     sent: [] as Sent[],
@@ -63,7 +70,8 @@ export function serveRegister(path: RegisterPath, data: Body, confirmation?: Con
   server.use(
     http.post(path, async ({ request, response }) => {
       const key = String(request.headers.get("Idempotency-Key"));
-      const body = (await request.json()) as Body;
+      const multipart = request.headers.get("Content-Type")?.startsWith("multipart/");
+      const body = multipart ? partsOf(await request.formData()) : ((await request.json()) as Body);
       const text = JSON.stringify(body);
       world.sent.push({ key, company: request.headers.get("X-Company-Id"), body });
       await world.wait;

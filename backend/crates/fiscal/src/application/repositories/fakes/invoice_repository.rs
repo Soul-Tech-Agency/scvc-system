@@ -5,6 +5,7 @@ use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use sha2::{Digest, Sha256};
 use shared_kernel::events::ActionPerformed;
+use shared_kernel::idempotency::{Attempt, Stored};
 use shared_kernel::{Page, PageRequest, RepositoryError};
 use uuid::Uuid;
 
@@ -364,6 +365,7 @@ impl InvoiceRepository for FakeInvoiceRepository {
         _write: &crate::application::repositories::traits::import_repository::NoteWrite,
         _guard: &dyn crate::application::repositories::traits::import_repository::TitleGuard,
         _actions: &[ActionPerformed],
+        _claim: Option<(&Attempt, Uuid)>,
     ) -> Result<
         crate::application::repositories::traits::import_repository::NoteOutcome,
         shared_kernel::UseCaseError,
@@ -554,11 +556,16 @@ impl InvoiceRepository for FakeInvoiceRepository {
             }))
     }
 
+    async fn saved_by(&self, _attempt: &Attempt) -> Result<Option<Stored>, RepositoryError> {
+        Ok(None)
+    }
+
     async fn register_received(
         &self,
         invoice: &Invoice,
         files: &[NewFile],
         action: &ActionPerformed,
+        _attempt: Option<&Attempt>,
     ) -> Result<(), RepositoryError> {
         let mut invoices = self.invoices.lock().unwrap();
         if Self::key_conflict(&invoices, invoice) {

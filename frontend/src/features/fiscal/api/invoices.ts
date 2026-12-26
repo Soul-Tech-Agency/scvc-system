@@ -6,8 +6,8 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 
-import { api, dataOf } from "@/lib/api/client";
-import { singleUpload } from "@/lib/api/upload";
+import { api, companyHeaders, dataOf } from "@/lib/api/client";
+import { refuseUnexpectedRepeat, useRegisterKey } from "@/lib/api/register-key";
 import type { components } from "@/lib/api/schema";
 import {
   fetchInvoices,
@@ -18,6 +18,8 @@ import {
   type InvoiceListParams,
 } from "@/lib/records/invoices";
 import { ANOTHER_MODULE_WINDOW, useWaitWindow } from "@/lib/wait-window";
+
+export const ATTACH_INVOICE_PATH = "/invoices";
 
 export type UpdateInvoiceBody = components["schemas"]["UpdateInvoiceBody"];
 export type AttachInvoiceForm = components["schemas"]["AttachInvoiceForm"];
@@ -64,10 +66,21 @@ export function attachFormData({ xml, pdf, fields }: AttachInvoiceParts): FormDa
   return form;
 }
 
-export async function attachInvoice(parts: AttachInvoiceParts): Promise<Invoice> {
+export async function attachInvoice(
+  parts: AttachInvoiceParts,
+  key: string,
+  companyId?: string,
+): Promise<{ invoice: Invoice; alreadySaved: boolean }> {
   const form = attachFormData(parts);
   const body: AttachInvoiceForm = {};
-  return dataOf(await singleUpload(api.POST("/invoices", { body, bodySerializer: () => form }))).data;
+  const result = await api.POST(ATTACH_INVOICE_PATH, {
+    body,
+    bodySerializer: () => form,
+    params: { header: { "Idempotency-Key": key } },
+    headers: companyHeaders(companyId),
+  });
+  const { data, restored } = dataOf(result);
+  return { invoice: data, alreadySaved: result.response.status === 200 && !restored };
 }
 
 export function invoiceQueryOptions(id: string) {
@@ -128,7 +141,16 @@ export function useUpdateInvoice(id: string) {
 }
 
 export function useAttachInvoice() {
-  return useInvoiceMutation(attachInvoice);
+  const queryClient = useQueryClient();
+  const { companyId, send } = useRegisterKey(ATTACH_INVOICE_PATH);
+  return useMutation({
+    mutationFn: ({ answerLost, ...parts }: AttachInvoiceParts & { answerLost?: boolean }) =>
+      send(async (key) => refuseUnexpectedRepeat(await attachInvoice(parts, key, companyId), answerLost)),
+    onSuccess: ({ invoice, alreadySaved }) => {
+      if (!alreadySaved) queryClient.setQueryData(invoiceKeys.detail(invoice.id), invoice);
+    },
+    onSettled: () => queryClient.invalidateQueries({ queryKey: invoiceKeys.lists() }),
+  });
 }
 
 export function useRemoveInvoice() {

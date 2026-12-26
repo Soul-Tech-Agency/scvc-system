@@ -20,7 +20,7 @@ configure({ asyncUtilTimeout: 5_000 });
 
 const URL_STEPS = `${API_URL}/tasks/${TASK_ID}/steps`;
 type Step = ReturnType<typeof aStep>;
-type Sent = { method: string; id?: string; body?: unknown };
+type Sent = { method: string; id?: string; body?: unknown; key?: string | null };
 
 function serveSteps(initial: Step[]) {
   const state = { steps: initial, sent: [] as Sent[], refuse: null as null | (() => Response), hold: null as null | Promise<void>, reads: 0 };
@@ -37,7 +37,7 @@ function serveSteps(initial: Step[]) {
     }),
     mswHttp.post(URL_STEPS, async ({ request }) => {
       const body = (await request.json()) as { text: string };
-      state.sent.push({ method: "POST", body });
+      state.sent.push({ method: "POST", body, key: request.headers.get("Idempotency-Key") });
       const response = refused();
       if (response) return response;
       state.steps = [...state.steps, aStep(body.text)];
@@ -228,6 +228,43 @@ describe("the steps of a task (AC-25, AC-26)", () => {
     await waitFor(() => expect(screen.queryByText(limit) !== null || vi.mocked(notify.error).mock.calls.flat().includes(limit)).toBe(true));
     expect(field).toHaveValue("Mais um");
     expect(screen.getByText("0 de 50")).toBeInTheDocument();
+  });
+
+  it("adds once a step whose answer was lost, with the same key", async () => {
+    const state = await open([aStep("Medir")]);
+    const field = screen.getByRole("textbox", { name: "Novo passo" });
+    state.refuse = () => {
+      state.steps = [...state.steps, aStep("Cotar")];
+      return HttpResponse.error();
+    };
+    await userEvent.type(field, "Cotar{Enter}");
+    expect(await screen.findByText(/nada será duplicado/)).toBeInTheDocument();
+    await waitFor(() => expect(names()).toEqual(["Medir", "Cotar"]));
+    expect(field).toHaveValue("Cotar");
+
+    state.refuse = () => HttpResponse.json({ data: state.steps }, { status: 200 });
+    await userEvent.click(screen.getByRole("button", { name: "Adicionar" }));
+    await waitFor(() => expect(field).toHaveValue(""));
+    expect(names()).toEqual(["Medir", "Cotar"]);
+    expect(state.sent).toHaveLength(2);
+    expect(state.sent[0].key).toMatch(/^[0-9a-f-]{36}$/);
+    expect(state.sent[1].key).toBe(state.sent[0].key);
+  });
+
+  it("adds another step with a new key when the earlier one was already saved", async () => {
+    const state = await open([aStep("Medir")]);
+    const field = screen.getByRole("textbox", { name: "Novo passo" });
+    state.refuse = () => HttpResponse.error();
+    await userEvent.type(field, "Cotar{Enter}");
+    await screen.findByText(/nada será duplicado/);
+    state.refuse = () =>
+      HttpResponse.json(errorJson("idempotency_record_removed", "Este registro já tinha sido salvo."), { status: 422 });
+    await userEvent.click(screen.getByRole("button", { name: "Adicionar" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Registrar outro" }));
+
+    await waitFor(() => expect(field).toHaveValue(""));
+    expect(names()).toEqual(["Medir", "Cotar"]);
+    expect(state.sent[2].key).not.toBe(state.sent[1].key);
   });
 
   it("keeps the focus on the block when the requester removes the last step", async () => {

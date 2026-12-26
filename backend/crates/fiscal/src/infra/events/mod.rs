@@ -78,7 +78,7 @@ mod tests {
         let company_id = Uuid::now_v7();
         let invoice = received(company_id, None);
         PgInvoiceRepository::new(pool.clone())
-            .register_received(&invoice, &[], &action(invoice.id()))
+            .register_received(&invoice, &[], &action(invoice.id()), None)
             .await
             .unwrap();
         let envelope = EventEnvelope::new(

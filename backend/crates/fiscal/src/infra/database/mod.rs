@@ -10,6 +10,7 @@ pub mod partner_tax_profile_repository;
 pub mod product_tax_repository;
 pub mod public_queries;
 pub mod tax_rule_repository;
+pub mod write_idempotency;
 
 use shared_kernel::{DomainError, RepositoryError};
 

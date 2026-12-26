@@ -1,13 +1,15 @@
 use std::sync::Arc;
 
 use chrono::NaiveDate;
+use serde_json::json;
 use shared_kernel::events::ActionPerformed;
+use shared_kernel::idempotency::{Attempt, Outcome, RequestKey, key_reused, once, record_removed};
 use shared_kernel::value_objects::{Document, capped_money};
 use shared_kernel::{Actor, DomainError, RepositoryError, UseCaseError};
 use uuid::Uuid;
 
 use super::hand_restore::{
-    AttachRefusal, NOT_AN_NFE, RestoreInput, RestoreSources, Restored, restore_removed,
+    AttachRefusal, NOT_AN_NFE, RestoreInput, RestoreSources, Restored, restore_removed, sha256,
 };
 use super::{PERSONAL_FIELDS, invoice_json, received_xml};
 use crate::application::gateways::note_reader::NoteReader;
@@ -28,7 +30,7 @@ use shared_kernel::storage::FileStorage;
 pub use shared_kernel::nfe::MAX_XML_BYTES;
 pub const MAX_PDF_BYTES: usize = 5 * 1024 * 1024;
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct TypedFields {
     pub kind: Option<String>,
     pub access_key: Option<String>,
@@ -63,12 +65,79 @@ pub struct AttachInvoiceRequest {
     pub operation: Option<String>,
     pub operation_id: Option<Uuid>,
     pub keep_unverified_signature: bool,
+    pub retry: Option<RequestKey>,
+}
+
+impl AttachInvoiceRequest {
+    /// The caller's attempt, with the fields and each file's SHA-256 in its hash: a multipart
+    /// body never repeats byte by byte.
+    fn attempt(&self, actor: &Actor) -> Result<Option<Attempt>, UseCaseError> {
+        let Some(retry) = &self.retry else {
+            return Ok(None);
+        };
+        let fields = &self.fields;
+        let parts = json!({
+            "request": retry.request_hash,
+            "xml": self.xml.as_deref().map(sha256),
+            "pdf": self.pdf.as_deref().map(sha256),
+            "kind": fields.kind,
+            "access_key": fields.access_key,
+            "number": fields.number,
+            "series": fields.series,
+            "issuer_name": fields.issuer_name,
+            "issuer_document": fields.issuer_document,
+            "recipient_document": fields.recipient_document,
+            "issued_on": fields.issued_on,
+            "total": fields.total,
+            "operation": self.operation,
+            "operation_id": self.operation_id,
+            "keep_unverified_signature": self.keep_unverified_signature,
+        });
+        Attempt::new(
+            actor,
+            RequestKey {
+                key: retry.key,
+                request_hash: sha256(parts.to_string().as_bytes()),
+            },
+        )
+        .map(Some)
+    }
 }
 
 pub struct AttachInvoiceResponse {
     pub data: Invoice,
     pub restored: bool,
     pub ignored: Vec<&'static str>,
+    /// An earlier request with the same key saved it; this one saved nothing.
+    pub replayed: bool,
+}
+
+/// What a caller without `invoice:read` sent: the replay shows him no change made since.
+struct Sent {
+    typed: Option<TypedFields>,
+    operation: Option<(String, Uuid)>,
+}
+
+impl Sent {
+    fn of(request: &AttachInvoiceRequest) -> Self {
+        Self {
+            typed: request.xml.is_none().then(|| request.fields.clone()),
+            operation: request.operation.clone().zip(request.operation_id),
+        }
+    }
+
+    fn is_still(self, invoice: &Invoice) -> bool {
+        let operation = invoice
+            .operation()
+            .map(|operation| (operation.kind().as_str().to_string(), operation.id()));
+        let same_data = self.typed.is_none_or(|typed| {
+            typed_data(typed)
+                .ok()
+                .and_then(|data| Invoice::received(invoice.company_id(), data, None).ok())
+                .is_some_and(|typed| typed.received_data() == invoice.received_data())
+        });
+        operation == self.operation && same_data
+    }
 }
 
 pub enum AttachOutcome {
@@ -324,6 +393,51 @@ impl AttachInvoiceUseCase {
         {
             return Ok(AttachOutcome::Refused(AttachRefusal::LinkNotAllowed));
         }
+        let attempt = request.attempt(actor)?;
+        let seen = (!actor.has("invoice:read")).then(|| Sent::of(&request));
+        let mut refusal = None;
+        let outcome = once(
+            attempt.as_ref(),
+            |attempt| self.invoice_repository.saved_by(attempt),
+            async {
+                match self.save(actor, request, attempt.as_ref()).await? {
+                    AttachOutcome::Saved(response) => Ok(response),
+                    AttachOutcome::Refused(refused) => {
+                        refusal = Some(refused.clone());
+                        Err(refused.into_error())
+                    }
+                }
+            },
+        )
+        .await;
+        match outcome {
+            Ok(Outcome::Saved(response)) => Ok(AttachOutcome::Saved(response)),
+            Ok(Outcome::Replayed(id)) => {
+                let data = self
+                    .invoice_repository
+                    .find_by_id(actor.company_id(), id)
+                    .await?
+                    .ok_or_else(record_removed)?;
+                if seen.is_some_and(|sent| !sent.is_still(&data)) {
+                    return Err(key_reused());
+                }
+                Ok(AttachOutcome::Saved(Box::new(AttachInvoiceResponse {
+                    data,
+                    restored: false,
+                    ignored: Vec::new(),
+                    replayed: true,
+                })))
+            }
+            Err(error) => refusal.map(AttachOutcome::Refused).ok_or(error),
+        }
+    }
+
+    async fn save(
+        &self,
+        actor: &Actor,
+        request: AttachInvoiceRequest,
+        attempt: Option<&Attempt>,
+    ) -> Result<AttachOutcome, UseCaseError> {
         let fields_sent = !request.fields.is_empty();
         let xml_sent = request.xml.clone();
         let pdf_sent = request.pdf.clone();
@@ -409,16 +523,19 @@ impl AttachInvoiceUseCase {
                         && actor.user_id().is_some(),
                     link: operation,
                 };
-                return Ok(match restore_removed(&sources, actor, note, input).await? {
-                    Restored::Done { data, ignored } => {
-                        AttachOutcome::Saved(Box::new(AttachInvoiceResponse {
-                            data: *data,
-                            restored: true,
-                            ignored,
-                        }))
-                    }
-                    Restored::Refused(refusal) => AttachOutcome::Refused(refusal),
-                });
+                return Ok(
+                    match restore_removed(&sources, actor, note, input, attempt).await? {
+                        Restored::Done { data, ignored } => {
+                            AttachOutcome::Saved(Box::new(AttachInvoiceResponse {
+                                data: *data,
+                                restored: true,
+                                ignored,
+                                replayed: false,
+                            }))
+                        }
+                        Restored::Refused(refusal) => AttachOutcome::Refused(refusal),
+                    },
+                );
             }
         }
         if actor.user_id().is_none()
@@ -433,13 +550,14 @@ impl AttachInvoiceUseCase {
             .after(invoice_json(&invoice))
             .personal_fields(PERSONAL_FIELDS);
         self.invoice_repository
-            .register_received(&invoice, &files, &action)
+            .register_received(&invoice, &files, &action, attempt)
             .await?;
 
         Ok(AttachOutcome::Saved(Box::new(AttachInvoiceResponse {
             data: invoice,
             restored: false,
             ignored: Vec::new(),
+            replayed: false,
         })))
     }
 }

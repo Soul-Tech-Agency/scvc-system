@@ -4,6 +4,7 @@ use async_trait::async_trait;
 use chrono::{DateTime, NaiveDate, Utc};
 use sha2::{Digest, Sha256};
 use shared_kernel::events::ActionPerformed;
+use shared_kernel::idempotency::{self, Attempt, Stored};
 use shared_kernel::value_objects::Document;
 use shared_kernel::{Page, PageRequest, RepositoryError, UseCaseError, outbox};
 use sqlx::{PgConnection, PgPool};
@@ -11,6 +12,7 @@ use uuid::Uuid;
 
 use super::import_repository::{keyed_notes, tombstone};
 use super::note_writes::{apply, caller_of, lock_title_link, note_changed};
+use super::write_idempotency::{self, WRITE_IDEMPOTENCY};
 use super::{conflict, corrupt};
 use crate::application::repositories::traits::import_repository::{
     KeyedNote, NoteOutcome, NoteWrite, TitleGuard,
@@ -1030,13 +1032,21 @@ impl InvoiceRepository for PgInvoiceRepository {
         .transpose()
     }
 
+    async fn saved_by(&self, attempt: &Attempt) -> Result<Option<Stored>, RepositoryError> {
+        write_idempotency::find(&self.pool, attempt).await
+    }
+
     async fn register_received(
         &self,
         invoice: &Invoice,
         files: &[NewFile],
         action: &ActionPerformed,
+        attempt: Option<&Attempt>,
     ) -> Result<(), RepositoryError> {
         let mut tx = self.pool.begin().await?;
+        if let Some(attempt) = attempt {
+            idempotency::claim(&mut tx, WRITE_IDEMPOTENCY, attempt, invoice.id()).await?;
+        }
         insert_invoice(&mut tx, invoice).await?;
         write_files(&mut tx, invoice.id(), files).await?;
         let event = note_changed(
@@ -1153,11 +1163,15 @@ impl InvoiceRepository for PgInvoiceRepository {
         write: &NoteWrite,
         guard: &dyn TitleGuard,
         actions: &[ActionPerformed],
+        claim: Option<(&Attempt, Uuid)>,
     ) -> Result<NoteOutcome, UseCaseError> {
         let Some(first) = actions.first() else {
             return Err(RepositoryError::Unexpected("a restore needs its audit".into()).into());
         };
         let mut tx = self.pool.begin().await.map_err(RepositoryError::from)?;
+        if let Some((attempt, invoice_id)) = claim {
+            idempotency::claim(&mut tx, WRITE_IDEMPOTENCY, attempt, invoice_id).await?;
+        }
         let applied = apply(&mut tx, &caller_of(first), company_id, write, Some(guard)).await?;
         let NoteOutcome::Written { .. } = applied.outcome else {
             return Ok(applied.outcome);
@@ -1964,7 +1978,7 @@ mod tests {
         let received = received(setup.company_id, None);
         setup
             .repository
-            .register_received(&received, &[], &action(received.id()))
+            .register_received(&received, &[], &action(received.id()), None)
             .await
             .unwrap();
         clear_production_counter(&pool).await;
@@ -2004,7 +2018,7 @@ mod tests {
         let received = received(setup.company_id, None);
         setup
             .repository
-            .register_received(&received, &[], &action(received.id()))
+            .register_received(&received, &[], &action(received.id()), None)
             .await
             .unwrap();
         clear_production_counter(&pool).await;
@@ -2529,7 +2543,7 @@ mod tests {
         let received = received(setup.company_id, None);
         setup
             .repository
-            .register_received(&received, &[], &action(received.id()))
+            .register_received(&received, &[], &action(received.id()), None)
             .await
             .unwrap();
         revert_n2(&pool).await.unwrap();
@@ -2617,7 +2631,7 @@ mod tests {
 
         setup
             .repository
-            .register_received(&received, &[], &action(received.id()))
+            .register_received(&received, &[], &action(received.id()), None)
             .await
             .unwrap();
 
@@ -2914,6 +2928,7 @@ mod tests {
                     },
                 ],
                 &action(invoice.id()),
+                None,
             )
             .await
             .unwrap();
@@ -2958,6 +2973,7 @@ mod tests {
                     bytes: b"%PDF-1.7".to_vec(),
                 }],
                 &action(invoice.id()),
+                None,
             )
             .await
             .unwrap();
@@ -2997,6 +3013,7 @@ mod tests {
                     bytes: b"<nfeProc/>".to_vec(),
                 }],
                 &action(invoice.id()),
+                None,
             )
             .await
             .unwrap();
@@ -3075,6 +3092,7 @@ mod tests {
                     bytes: b"<nfeProc/>".to_vec(),
                 }],
                 &action(linked.id()),
+                None,
             )
             .await
             .unwrap();
@@ -3082,14 +3100,14 @@ mod tests {
         assert!(matches!(
             setup
                 .repository
-                .register_received(&twin, &[], &action(twin.id()))
+                .register_received(&twin, &[], &action(twin.id()), None)
                 .await,
             Err(RepositoryError::Conflict(constraint)) if constraint == "invoices_access_key_key"
         ));
         let other = Invoice::received(setup.company_id, received_data(2), None).unwrap();
         setup
             .repository
-            .register_received(&other, &[], &action(other.id()))
+            .register_received(&other, &[], &action(other.id()), None)
             .await
             .unwrap();
         let page = PageRequest::new(None, None).unwrap();
@@ -3150,7 +3168,7 @@ mod tests {
         );
         setup
             .repository
-            .register_received(&twin, &[], &action(twin.id()))
+            .register_received(&twin, &[], &action(twin.id()), None)
             .await
             .unwrap();
         setup

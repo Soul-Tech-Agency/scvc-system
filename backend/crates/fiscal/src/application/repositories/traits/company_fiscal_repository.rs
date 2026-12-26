@@ -13,6 +13,7 @@ pub struct CompanyFiscalCounts {
     pub invoices: i64,
     pub invoice_imports: i64,
     pub invoice_import_idempotency: i64,
+    pub write_idempotency: i64,
 }
 
 impl CompanyFiscalCounts {
