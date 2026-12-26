@@ -210,12 +210,14 @@
   --hairline: var(--line) solid #bbbbbb;
   position: relative;
   border-bottom: var(--hairline);
-  padding: max(0px, calc(4 * var(--gap) - var(--trim-top) * 1em)) calc(4.252 * var(--page)) max(0px, calc(5.5 * var(--gap) - var(--trim-bottom) * 1em - var(--line)));
+  --over: calc(4 * var(--gap) - var(--trim-top) * 1em);
+  --under: calc(5.5 * var(--gap) - var(--trim-bottom) * 1em - var(--line));
+  padding: max(0px, var(--over)) calc(4.252 * var(--page)) max(0px, var(--under));
   vertical-align: top;
 }
 
 .document-body [data-table] td p {
-  margin: 0;
+  margin: min(0px, var(--over)) 0 min(0px, var(--under));
 }
 
 .document-body [data-table] td:nth-child(1) {
