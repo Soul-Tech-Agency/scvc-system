@@ -346,18 +346,41 @@ stopped error=migration 20261224120000 was previously applied but is missing in 
 Restart não resolve. O `backup-gate` também não avisa: ele termina com `ok`, porque o backup funcionou. Há dois caminhos:
 
 - **Corrigir para a frente (prefira este).** Faça o Deploy de um commit novo com a correção. Se a `api` já caiu porque você voltou só o código, o Deploy da versão nova outra vez põe o sistema no ar. **Nada se perde.**
-- **Restaurar o dump junto com o commit antigo. PERDE tudo o que foi gravado depois do Deploy da versão nova.** Só use se não der para corrigir para a frente. O passo a passo está logo abaixo. Além da perda:
+- **Trocar o banco pelo de antes, junto com o commit antigo. PERDE tudo o que foi gravado depois do dump**, que passa a existir só no banco guardado. Só use se não der para corrigir para a frente. O passo a passo está logo abaixo. Além da perda:
   - **Notas fiscais:** as autorizadas depois do dump continuam valendo na SEFAZ, mas somem do sistema, e os números delas seriam usados de novo.
   - **Acessos:** membros removidos depois do dump voltam a ter acesso, e senhas trocadas voltam a ser as antigas.
   - **Mensagens:** as que estavam pendentes na hora do dump podem ser enviadas outra vez.
 
 Exceção: quando todas as migrações que aparecem são de um módulo novo, cuja pasta não existe no commit antigo, a `api` antiga inicia. Na dúvida, trate como o item 3 e pergunte ao Maestro.
 
-**Restaurar o dump junto com o commit antigo**
+**Emergência: trocar o banco pelo de antes, junto com o commit antigo**
 
-Faça tudo longe das 06:00 e das 06:30 UTC (03:00 e 03:30 em Brasília), quando rodam o backup e a cópia dos arquivos. Antes do passo 1, com o sistema ainda como está, ache o dump e confira as notas. São só leituras, no "Console do banco (psql, somente leitura)".
+O banco de antes é restaurado ao lado, com outro nome, e só então os nomes são trocados. O banco que falhou fica guardado inteiro. É o único jeito de voltar no servidor em uso; o `restore ... replace` serve só para um servidor vazio ou perdido ("Desastre").
 
-**Ache o dump certo.** A lista mistura os dumps dos Deploys com os diários e os manuais, então escolha pela hora da migração:
+Regras:
+
+- Quem decide é o responsável pelo sistema, com o Maestro acompanhando. Antes de parar qualquer serviço, o Maestro diz o que foi gravado desde o dump (passo 3). **Se houver dinheiro pago, carga que saiu ou nota autorizada, a regra é corrigir para a frente.**
+- Rode `bash` antes de tudo, em toda janela nova: o `read -rs` do passo 7 falha no `sh` puro. Se depois de colar um comando aparecer só um `>`, aperte Ctrl+C e cole de novo, inteiro.
+- **Nunca entre 05:55 e 06:45 UTC** (02:55 e 03:45 em Brasília), quando rodam o backup e a cópia dos arquivos. Comece com folga para terminar antes.
+- O servidor pode ter outros sistemas. Todo comando que lista ou para contêineres filtra pelo projeto deste sistema; nunca procure só por `api` ou `web`.
+- Se a resposta de um passo não for a esperada, pare e fale com o Maestro. Até o passo 9, o banco `scvc` não mudou. Para desistir no meio, veja "Se for preciso desistir", depois do passo 12.
+
+**1. Confira o projeto e o espaço em disco.** O nome do projeto entra no lugar de `<projeto>` nos passos seguintes. Copie exatamente a resposta: o nome de outro sistema pararia o outro sistema.
+
+```
+docker inspect -f '{{index .Config.Labels "com.docker.compose.project"}}' scvc-postgres
+```
+
+Depois, o tamanho do banco e o espaço livre:
+
+```
+docker exec scvc-postgres psql -X -At -U scvc -d postgres -c "SELECT pg_size_pretty(pg_database_size('scvc'))"
+docker exec scvc-postgres df -h /var/lib/postgresql/data
+```
+
+O espaço livre (`Avail`) precisa ser pelo menos o tamanho do banco mais 1,5 GB. Com menos, não comece.
+
+**2. Ache o dump certo.** A lista mistura os dumps dos Deploys com os diários e os manuais, então escolha pela hora da migração. As consultas deste passo e do 3 só leem e são feitas no "Console do banco (psql, somente leitura)".
 
 - Para **cada** arquivo que apareceu na comparação, rode a consulta abaixo. O `<módulo>` é a pasta logo depois de `backend/crates/` (para `backend/app/migrations/`, use `outbox`), e o `<número>` é o do começo do nome do arquivo:
 
@@ -371,7 +394,16 @@ Faça tudo longe das 06:00 e das 06:30 UTC (03:00 e 03:30 em Brasília), quando 
 
 Exemplo: se a migração mais antiga rodou às `19:52:29` e a lista tem dumps das `19:52:23`, `19:52:26` e `19:52:49`, o certo é o das `19:52:26`.
 
-**Liste as notas emitidas desde o dump**, com a data e a hora do nome dele nos três lugares:
+**3. Veja o que se perderia e confira as notas fiscais,** com o sistema ainda no ar. Primeiro, o que foi feito desde o dump, com a data e a hora do nome dele, e as linhas de cada tabela agora:
+
+```
+docker exec scvc-postgres psql -X -U scvc -d scvc -c "SELECT action, count(*) FROM audit.change_records WHERE occurred_at >= '<AAAA-MM-DD HH:MM:SS>+00' GROUP BY 1 ORDER BY 1"
+docker exec scvc-backup sh /backup-db.sh counts scvc
+```
+
+`(0 rows)` na primeira não prova que nada foi gravado: confirme com as pessoas. As contagens só têm com o que ser comparadas depois da restauração (passo 7).
+
+Depois, as notas emitidas desde o dump, com a mesma data e hora nos três lugares:
 
 ```
 SELECT i.company_id, i.series, i.number, s.status, s.environment
@@ -386,39 +418,145 @@ WHERE i.created_at >= '<AAAA-MM-DD HH:MM:SS>+00'
 ORDER BY i.company_id, i.series, i.number;
 ```
 
-**Se aparecer alguma nota, não restaure sem o Maestro.** Guarde a lista: depois da restauração, ela não existe mais no sistema.
+**Se aparecer alguma nota, não continue sem o Maestro.** Guarde a lista: depois da troca, essas notas só existem no banco que falhou, e os números delas seriam usados de novo. Se a volta seguir mesmo assim, ninguém emite nota até o Maestro acertar a numeração.
 
-Agora os passos:
+Mande as três respostas ao Maestro, em particular, e só passe ao passo 4 com a decisão tomada.
 
-1. No EasyPanel, pare `api`, `mcp` e `web`, para ninguém gravar mais nada. No servidor, confirme que os três pararam:
+**4. Pare `api`, `mcp` e `web`,** nesta ordem, para ninguém gravar mais nada:
 
-   ```
-   docker ps --format '{{.Label "com.docker.compose.service"}} {{.Names}}' | grep -E '^(api|mcp|web) '
-   ```
+```
+docker stop -t 45 $(docker ps -q --filter label=com.docker.compose.project=<projeto> --filter label=com.docker.compose.service=api --filter label=com.docker.compose.oneoff=False)
+docker stop -t 45 $(docker ps -q --filter label=com.docker.compose.project=<projeto> --filter label=com.docker.compose.service=mcp --filter label=com.docker.compose.oneoff=False)
+docker stop -t 45 $(docker ps -q --filter label=com.docker.compose.project=<projeto> --filter label=com.docker.compose.service=web --filter label=com.docker.compose.oneoff=False)
+```
 
-   Nenhum contêiner deste sistema pode aparecer (se houver outro sistema no servidor, veja pelo nome). Com os três parados, repita a consulta das notas: alguma pode ter saído nesse meio-tempo.
-2. Guarde o banco como está agora: `docker exec scvc-backup sh /backup-db.sh predeploy`. Só continue com `pre-deploy backup: ok`.
-3. Confira o nome do dump escolhido. **Não é o mais recente:** o do passo 2 e o de uma tentativa de voltar já têm o banco mudado.
-4. Troque o banco pelo dump. Primeiro rode **só** esta linha, digite a `POSTGRES_PASSWORD` (ela não aparece) e tecle Enter:
+Confira o que continua de pé:
 
-   ```
-   read -rs RESTORE_POSTGRES_PASSWORD
-   ```
+```
+docker ps --filter label=com.docker.compose.project=<projeto> --format '{{.Label "com.docker.compose.service"}} {{.Names}}' | sort
+```
 
-   Depois rode o resto:
+Têm de aparecer `backup`, `backup-files` e `postgres` (e `rustfs` ou `tailscale`, se estiverem em uso), e **não** podem aparecer `api`, `mcp` nem `web`. Uma lista vazia quer dizer nome de projeto errado, não que tudo parou. Se um `docker stop` responder `requires at least 1 argument`, aquela linha não parou nada: o nome do projeto está errado ou o serviço já estava parado.
 
-   ```
-   export RESTORE_POSTGRES_PASSWORD
-   docker exec -e RESTORE_POSTGRES_PASSWORD -e CONFIRM_REPLACE=scvc scvc-backup sh /backup-db.sh restore <nome do dump> scvc replace
-   unset RESTORE_POSTGRES_PASSWORD
-   ```
+**5. Confira as notas de novo.** Repita a consulta do passo 3: alguma pode ter saído nesse meio-tempo. Vale a mesma regra. Depois, feche o console do banco.
 
-   Só continue com `restore: ok`.
+**6. Guarde o banco como está agora:**
 
-   Em seguida, com a `api` ainda parada, restaure os arquivos ("Arquivos: restaurar tudo"), com as pastas `deleted/` a partir do dia do dump, inclusive. Não inicie a `api` à mão no fim: quem a inicia é o passo 5.
-5. Com o Maestro, faça o Deploy do **commit antigo**, confira no EasyPanel o SHA que subiu e depois o `/health`. Não faça o Deploy da versão nova aqui: ela mudaria o banco de novo.
+```
+docker exec scvc-backup sh /backup-db.sh predeploy
+```
 
-Se algo der errado depois do passo 5 e as pessoas já tiverem gravado dados, não restaure direto outra vez: pare os três serviços de novo, repita a consulta das notas e recomece do passo 2, para guardar o que foi gravado.
+Só continue com `pre-deploy backup: ok`. A mensagem diz que já pode clicar em Deploy: **não clique**. Anote o nome do dump; ele não é o que será restaurado.
+
+**7. Restaure o dump do passo 2 num banco novo, ao lado.** Primeiro rode **só** esta linha, digite a `POSTGRES_PASSWORD` (ela não aparece) e tecle Enter:
+
+```
+read -rs RESTORE_POSTGRES_PASSWORD
+```
+
+Se aparecer `Illegal option -s`, **não digite a senha**: rode `bash` e repita o `read`. Depois rode o resto:
+
+```
+export RESTORE_POSTGRES_PASSWORD
+docker exec -e RESTORE_POSTGRES_PASSWORD scvc-backup sh /backup-db.sh restore <nome do dump> scvc_volta
+unset RESTORE_POSTGRES_PASSWORD
+```
+
+Aparecem `restore: downloading ...`, `restore: loading into scvc_volta_restoring ...` e, no fim, a linha que permite continuar: `restore: ok, <nome do dump> is now the database scvc_volta`.
+
+- Se a janela fechar aqui, não apague nada: a restauração continua sozinha. Abra outra, rode `bash` e a lista do passo 9, de minuto em minuto. O `scvc_volta` só aparece quando ficou completo: aí, siga para a comparação. Se em 10 minutos não aparecer, fale com o Maestro.
+- Com `another backup or restore is running`, ainda está rodando: espere alguns minutos e olhe a lista do passo 9 antes de repetir.
+- Com `the database scvc_volta already exists`, ele já foi restaurado, ou sobrou de uma tentativa anterior: fale com o Maestro ("Se for preciso desistir"). **Nunca use o `replace`** que a mensagem sugere.
+
+Compare os dois bancos, para confirmar que o dump foi carregado direito:
+
+```
+docker exec scvc-backup sh /backup-db.sh counts scvc > /tmp/c-atual.txt
+docker exec scvc-backup sh /backup-db.sh counts scvc_volta > /tmp/c-volta.txt
+diff /tmp/c-atual.txt /tmp/c-volta.txt
+```
+
+As diferenças esperadas são as tabelas novas, as `_sqlx_migrations` e o que foi gravado depois do dump. Se uma tabela tiver **menos** linhas em `scvc` do que em `scvc_volta`, ou se ninguém souber explicar uma diferença, pare.
+
+**8. Pare o backup e confira que ninguém está ligado ao banco:**
+
+```
+docker stop scvc-backup
+docker exec scvc-postgres psql -X -U scvc -d postgres -c "SELECT usename, datname, count(*) FROM pg_stat_activity WHERE datname LIKE 'scvc%' GROUP BY 1,2"
+```
+
+A consulta tem de responder `(0 rows)`.
+
+**9. Troque os nomes,** com a data de hoje no lugar de `<AAAAMMDD>`. Um comando de cada vez; cada um responde `ALTER DATABASE`:
+
+```
+docker exec scvc-postgres psql -X -U scvc -d postgres -c 'ALTER DATABASE scvc RENAME TO scvc_failed_<AAAAMMDD>'
+```
+
+Se aparecer `is being accessed by other users`, nada mudou: repita a consulta do passo 8, feche a sessão que ela mostrar e tente de novo com `(0 rows)`.
+
+```
+docker exec scvc-postgres psql -X -U scvc -d postgres -c 'ALTER DATABASE scvc_volta RENAME TO scvc'
+```
+
+Se o segundo falhar, ou se a janela fechar entre os dois, rode primeiro a lista logo abaixo. Se ela não mostrar `scvc`, devolva o nome ao banco que falhou e pare:
+
+```
+docker exec scvc-postgres psql -X -U scvc -d postgres -c 'ALTER DATABASE scvc_failed_<AAAAMMDD> RENAME TO scvc'
+```
+
+Confira:
+
+```
+docker exec scvc-postgres psql -X -At -U scvc -d postgres -c "SELECT datname FROM pg_database WHERE datname LIKE 'scvc%' ORDER BY 1"
+```
+
+Têm de aparecer `scvc` e `scvc_failed_<AAAAMMDD>`, e não `scvc_volta`.
+
+**10. Restaure os arquivos,** com a `api` ainda parada. O Maestro dá os comandos prontos ("Arquivos: restaurar tudo"), com as pastas `deleted/` a partir do dia do dump, inclusive. Não inicie a `api` à mão no fim: quem a inicia é o passo 11.
+
+**11. Ponha o commit antigo no ar.** Enquanto `build/first-round` apontar para a versão nova, **não faça Deploy**: ele mudaria o banco de novo. A branch volta antes, e só o Maestro faz isso, com a ordem do responsável pelo sistema. **Este passo nunca foi testado pelo EasyPanel.** Depois do Deploy, confira:
+
+- no EasyPanel, que o SHA que subiu é o do commit antigo;
+- no log do `backup-gate`, `backup gate: ok` (`docker ps -a --filter label=com.docker.compose.project=<projeto> --filter label=com.docker.compose.service=backup-gate --format '{{.Names}}'` e `docker logs <nome>`);
+- o `/health` e o login;
+- com a lista do passo 4, que `api`, `mcp`, `web` e `backup` estão de pé: é o Deploy que liga o `backup` de novo.
+
+Se o log do `backup-gate` disser `under 50% of the previous good one`, o banco restaurado tem menos da metade do tamanho do último dump bom, e a `api` não sobe. Não repita o Deploy: fale com o Maestro. Só com a ordem dele, use `BACKUP_PREDEPLOY_FORCE` com a data de hoje em UTC ("Emergência: Deploy com o backup falhando"), faça o Deploy e apague a variável logo depois.
+
+**12. Guarde o banco que falhou.** Nunca apague o `scvc_failed_<AAAAMMDD>`: só ele tem o que foi gravado depois do dump. O backup diário cobre só o `scvc`, e o dump do passo 6 é apagado depois de `BACKUP_KEEP_DAYS` dias. Por isso, no mesmo dia, baixe o dump do passo 6 no painel do R2 (bucket → objeto → Download) e guarde o arquivo, **ainda criptografado**, num lugar privado fora do servidor e fora desse bucket. Sem a `BACKUP_ENCRYPTION_PASSPHRASE` daquele dia ele não abre: confira que ela está no cofre de senhas.
+
+**Se for preciso desistir**
+
+- **Antes do passo 9** (o banco não mudou), veja primeiro o que está parado. Este comando só lê:
+
+  ```
+  docker ps -a --filter label=com.docker.compose.project=<projeto> --filter label=com.docker.compose.oneoff=False --format '{{.Label "com.docker.compose.service"}} | {{.Status}} | {{.Names}}' | sort
+  ```
+
+  Tem de haver exatamente uma linha que começa com `api`, uma com `mcp` e uma com `web`, as três com `Exited`; pode haver outras linhas, como `backup-gate`, `backup-role` e `rustfs-setup`, também com `Exited`. Com duas ou nenhuma de um deles, não ligue nada e mande a lista ao Maestro. `Up` quer dizer que esse não chegou a ser parado: pule o comando dele. Depois, ligue tudo de novo, um comando de cada vez:
+
+  ```
+  docker start $(docker ps -aq --filter label=com.docker.compose.project=<projeto> --filter label=com.docker.compose.service=api --filter label=com.docker.compose.oneoff=False)
+  docker start $(docker ps -aq --filter label=com.docker.compose.project=<projeto> --filter label=com.docker.compose.service=mcp --filter label=com.docker.compose.oneoff=False)
+  docker start $(docker ps -aq --filter label=com.docker.compose.project=<projeto> --filter label=com.docker.compose.service=web --filter label=com.docker.compose.oneoff=False)
+  docker start scvc-backup
+  ```
+
+  Com a lista do passo 4, confira que `api`, `mcp`, `web` e `backup` estão de pé.
+- **Depois do passo 9 e antes do Deploy do passo 11,** rode primeiro a lista do passo 9. Se ela não mostrar `scvc`, a troca parou entre os dois comandos: use só o comando do passo 9 que devolve o nome ao banco que falhou. Se mostrar `scvc` e `scvc_failed_<AAAAMMDD>`, devolva os nomes primeiro e confira com a lista do passo 9 (`scvc` e `scvc_volta`); depois, siga o item acima, a partir da lista do que está parado. Se a branch já tinha voltado para o commit antigo, avise o Maestro: ela precisa voltar para a versão nova, e até lá ninguém faz Deploy. Os nomes:
+
+  ```
+  docker exec scvc-postgres psql -X -U scvc -d postgres -c 'ALTER DATABASE scvc RENAME TO scvc_volta'
+  docker exec scvc-postgres psql -X -U scvc -d postgres -c 'ALTER DATABASE scvc_failed_<AAAAMMDD> RENAME TO scvc'
+  ```
+
+- **Depois do Deploy do passo 11,** não dá para desfazer sem mudar a branch antes: fale com o Maestro.
+- **O `scvc_volta` que sobra** impede a próxima restauração. Só com a ordem do Maestro, e depois de a lista do passo 9 mostrar que o `scvc` está lá, apague-o: `docker exec scvc-postgres dropdb -U scvc scvc_volta`.
+
+Se algo der errado depois do passo 11 e as pessoas já tiverem gravado dados, não troque de novo por conta própria: fale com o Maestro e recomece do passo 1, com outro nome para o banco guardado.
+
+Ensaiado em 2026-12-26, numa máquina de teste fora do EasyPanel, com este compose e dados fictícios. Primeiro, os passos 6 a 9, de `26cb3b504` para `c932c3791` e de volta: as contagens e os dados de todas as tabelas ficaram iguais aos de antes, e a `api` antiga iniciou sem erros. Depois, os passos 1 a 9 em sequência e todos os caminhos de desistência, com um segundo projeto no mesmo servidor, que não foi tocado; nesse, o `mcp` e a `web` eram substitutos. Não foram ensaiados: devolver os arquivos (passo 10), os passos 11 e 12, o EasyPanel e o Cloudflare R2.
 
 Testado em 2026-12-24, fora do EasyPanel, com este compose, o binário de cada versão e dados fictícios:
 
@@ -437,8 +575,6 @@ A escolha do dump pela hora da migração foi testada do mesmo jeito, com dumps 
 | de `58393eec` para `e6bad9c0` | o do Deploy de `58393eec` | iniciou, com o que existia antes daquele Deploy |
 | a mesma, com o dump extra feito depois do Deploy de `58393eec` | nenhum: serve de contraprova | **não iniciou** |
 | de `58393eec` para `203508ea`, passando por `e6bad9c0` | o do Deploy de `e6bad9c0`, o primeiro que mudou o banco | iniciou, com o que existia antes daquele Deploy |
-
-Não foram testados nesta sequência: a restauração dos arquivos e o Deploy de um commit antigo pelo EasyPanel.
 
 **O que ainda não foi verificado (confirme no primeiro Deploy de produção com o `backup-gate`)**
 
@@ -544,7 +680,7 @@ unset RESTORE_POSTGRES_PASSWORD
 
 O `replace` só mexe no `scvc` atual **depois** que o backup inteiro carregou sem erro em `scvc_restoring`. Aí ele renomeia o `scvc` para `scvc_replaced`, o `scvc_restoring` para `scvc` e só então apaga o `scvc_replaced`; se a troca falhar no meio, ele tenta desfazê-la e diz onde está cada cópia. Se sobrar um `scvc_replaced` de uma tentativa anterior, o comando para e explica o que fazer antes de rodar de novo (nunca apaga essa cópia sozinho).
 
-Em seguida, **com `api`, `mcp` e `web` ainda paradas**, restaure os arquivos ("Arquivos: restaurar tudo") e confira que o comando terminou. Só então clique em **Deploy**: o `backup-gate` faz o dump do banco restaurado (passa na proteção de tamanho, pois é parecido com o último dump bom), a `api` aplica as migrações mais novas que o backup, se houver, e depois sobem `mcp` e `web`: assim ninguém vê anexos faltando. Não inicie a `api` à mão: isso migraria sem backup. Não faça a restauração do banco nem a dos arquivos perto das 06:00 e 06:30 UTC (03:00 e 03:30 em Brasília), quando rodam o backup e a cópia agendados: a cópia das 06:30 pode mover para `deleted/` arquivos que ainda não voltaram. Nunca use `replace` no servidor em produção para "voltar no tempo": restaure num banco de teste e decida com calma. A única exceção é voltar para uma versão anterior quando a nova mudou o banco, com os passos de "Voltar para uma versão anterior".
+Em seguida, **com `api`, `mcp` e `web` ainda paradas**, restaure os arquivos ("Arquivos: restaurar tudo") e confira que o comando terminou. Só então clique em **Deploy**: o `backup-gate` faz o dump do banco restaurado (passa na proteção de tamanho, pois é parecido com o último dump bom), a `api` aplica as migrações mais novas que o backup, se houver, e depois sobem `mcp` e `web`: assim ninguém vê anexos faltando. Não inicie a `api` à mão: isso migraria sem backup. Não faça a restauração do banco nem a dos arquivos perto das 06:00 e 06:30 UTC (03:00 e 03:30 em Brasília), quando rodam o backup e a cópia agendados: a cópia das 06:30 pode mover para `deleted/` arquivos que ainda não voltaram. Nunca use `replace` no servidor em produção para "voltar no tempo": restaure num banco de teste e decida com calma. Para voltar para uma versão anterior quando a nova mudou o banco, use os passos de "Emergência: trocar o banco pelo de antes, junto com o commit antigo", que não usam o `replace`.
 
 ### Arquivos: como funciona
 
@@ -755,7 +891,7 @@ Os três segredos (`MEDIA_AUTH_SECRET`, `MEDIA_REMUX_SECRET`, `MEDIA_VIEWER_TOKE
 6. **Deploy pelo GitHub:** Actions → **Deploy** → **Run workflow**, com "Use workflow from" em `build/first-round` (outra branch é recusada). O workflow confere que `Backend` e `Frontend` estão verdes para o SHA atual de `build/first-round` (ou, num commit só de `docs/`, para o commit anterior com execuções e código idêntico) e só então chama o webhook de Deploy do EasyPanel; se algo não estiver verde, ou a API do GitHub falhar, ele para com o motivo no log e nada sobe. Ele também exige a suíte completa verde para esse código: uma execução de **Tests nightly** com o job `Full suites green at <sha>` com sucesso. Se não houver, o erro manda rodar à mão: Actions → **Tests nightly** → **Run workflow** em `build/first-round`; espere ficar verde e rode o Deploy de novo. Não faça push em `build/first-round` enquanto ele roda (o EasyPanel sobe a ponta da branch). Uma vez, **antes do primeiro Deploy**: no GitHub → Settings → Environments, crie o ambiente `production`; em "Deployment branches and tags" escolha "Selected branches and tags" e deixe só `build/first-round`; se quiser aprovar cada Deploy, marque "Required reviewers" com o seu usuário; e, dentro desse ambiente, cadastre o segredo `EASYPANEL_WEBHOOK` com a URL do webhook de Deploy do serviço Compose (copiada no EasyPanel). Tem de ser segredo **do ambiente**, não do repositório (um segredo do repositório pode ser lido por qualquer workflow de qualquer branch). O Auto Deploy do EasyPanel continua desligado. O build roda no servidor; o Compose recria a `api` (o contêiner antigo cai com `SIGTERM`, até 45 s para terminar as requisições), o `backup-gate` faz o backup e só com `backup gate: ok` a `api` nova inicia e aplica as migrações. **A `api` fica fora do ar durante o backup (`took Ns`) mais as migrações.** Acompanhe o log do `backup-gate` e anote o `took Ns` e o tamanho do dump no registro de entrega. Se ele falhar, o sistema fica fora do ar até um Deploy que passe: use a tabela de "Backup automático no Deploy".
 7. Confira `/health`, o login e o `mcp` como no primeiro boot.
 8. Confira no EasyPanel o SHA que subiu (tem de ser o do resumo da execução Deploy) e atualize a variável do repositório `PRODUCTION_REF` (GitHub → Settings → Secrets and variables → Actions → Variables) para o SHA que acabou de ir para produção: é dele que o `migration-gate` parte no próximo push.
-9. Se algo falhar: **não volte para o commit antigo sem antes comparar as migrações** ("Voltar para uma versão anterior"). Sem migração nova, e se o registro da versão não diz "só para a frente", volte com o Maestro. Com uma ou mais, voltar só o código deixa o sistema fora do ar: corrija com um novo commit (a regra do projeto é só avançar) ou restaure o dump daquele Deploy junto com o commit antigo, o que **perde o que foi gravado depois dele**. Se o problema for o próprio backup, veja "Emergência: Deploy com o backup falhando".
+9. Se algo falhar: **não volte para o commit antigo sem antes comparar as migrações** ("Voltar para uma versão anterior"). Sem migração nova, e se o registro da versão não diz "só para a frente", volte com o Maestro. Com uma ou mais, voltar só o código deixa o sistema fora do ar: corrija com um novo commit (a regra do projeto é só avançar) ou, só em emergência e com o Maestro, troque o banco pelo de antes, o que **perde o que foi gravado depois do dump** ("Emergência: trocar o banco pelo de antes, junto com o commit antigo"). Se o problema for o próprio backup, veja "Emergência: Deploy com o backup falhando".
 
 ### Conferir os modelos de documento
 
