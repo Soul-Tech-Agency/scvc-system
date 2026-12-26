@@ -11,7 +11,7 @@
   --gap: calc(var(--factor) * var(--page));
   width: var(--sheet);
   min-height: calc(var(--sheet) * 297 / 210);
-  padding: calc(70.866 * var(--page)) calc(70.866 * var(--page)) calc(28.346 * var(--page));
+  padding: calc(70.866 * var(--page) - 1px) calc(70.866 * var(--page) - 1px) calc(28.346 * var(--page));
   font-family: var(--family);
   font-size: calc(10.5 * var(--page));
   line-height: var(--lead);
