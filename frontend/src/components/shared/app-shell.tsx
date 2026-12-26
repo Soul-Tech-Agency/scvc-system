@@ -47,7 +47,7 @@ export function AppShell({
       <div className="relative flex min-w-0 flex-1 flex-col bg-background">
         <AppHeader companySwitcher={companySwitcher} userMenu={userMenu} />
         <AppBanner>{banner}</AppBanner>
-        <main id={MAIN_CONTENT_ID} className="flex-1 p-4 pb-[calc(1rem+var(--bottom-bar-height,0px))] md:p-6">
+        <main id={MAIN_CONTENT_ID} className="flex-1 p-4 pb-[calc(var(--page-end,1rem)+var(--bottom-bar-height,0px))] md:p-6">
           {children}
         </main>
         <BottomBar kind={kind} membership={membership} />

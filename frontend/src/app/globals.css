@@ -310,6 +310,10 @@ body:has([data-bottom-actions]) {
   }
 }
 
+body:has(main [data-bottom-actions]:not(.fixed)) {
+  --page-end: 0px;
+}
+
 @media (max-height: 479.98px) {
   body {
     --bottom-bar-height: 0px;

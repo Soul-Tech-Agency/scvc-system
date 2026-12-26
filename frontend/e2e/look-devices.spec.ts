@@ -25,4 +25,15 @@ test.describe("a computer and a phone", () => {
     await openAs(page, "/balanca/tickets");
     await expect(page.getByRole("searchbox")).toHaveCSS("font-size", "14px");
   });
+
+  test("keeps the action bar of a form at the edge of the phone at the end of the page", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 660 });
+    await open(page, "/comercial/contratos/novo", SHORT);
+    const gap = () =>
+      page.locator("main [data-bottom-actions]").evaluate((bar) => window.innerHeight - bar.getBoundingClientRect().bottom);
+    expect(await gap()).toBeCloseTo(0, 0);
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+    expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+    expect(await gap()).toBeCloseTo(0, 0);
+  });
 });

@@ -53,6 +53,8 @@ body:has([data-bottom-actions]) [data-slot="bottom-bar"] { display: none; }
 body:has(:is(textarea, [contenteditable="true"], input:not([type="checkbox"], [type="radio"], [type="file"])):focus) [data-slot="bottom-bar"] { visibility: hidden; transition-delay: 0s; }
 ```
 
+A sticky action bar stays at the edge of the screen at the end of the page too: the page gives up its own bottom padding (`--page-end`).
+
 | Screen | Bar |
 |---|---|
 | Lists, details, Dashboard, Meu ponto, task lists, settings without unsaved changes | shown |
