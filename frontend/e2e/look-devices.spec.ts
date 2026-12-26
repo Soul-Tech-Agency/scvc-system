@@ -36,4 +36,12 @@ test.describe("a computer and a phone", () => {
     expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
     expect(await gap()).toBeCloseTo(0, 0);
   });
+
+  test("draws a link button as an underlined text in forced colors, with no box", async ({ page }) => {
+    await page.emulateMedia({ forcedColors: "active" });
+    await open(page, `/comercial/contratos/${CONTRACT_ID}`, SHORT);
+    const link = page.getByRole("button", { name: "Dar um número" });
+    await expect(link).toHaveCSS("border-top-style", "none");
+    await expect(link).toHaveCSS("text-decoration-line", "underline");
+  });
 });
