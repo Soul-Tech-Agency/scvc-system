@@ -638,8 +638,8 @@ async fn a_repeated_request_id_answers_the_first_document_and_takes_no_number(po
     let different = world
         .issue_with(As::IssuerAll, request, template, Some(uuid(5)), json!({}))
         .await;
-    assert_eq!(different.status, StatusCode::OK);
-    assert_eq!(different.data()["id"], first.data()["id"]);
+    assert_eq!(different.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(different.code(), "idempotency_key_reused");
     assert_eq!(world.rows().await, 1);
     assert_eq!(world.counter(template).await, Some(1));
     assert_eq!(world.pdfs.inner.keys().len(), 1);

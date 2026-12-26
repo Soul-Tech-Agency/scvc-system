@@ -54054,7 +54054,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The same request_id was already issued: that document */
+            /** @description The same `request_id` with the same data was already issued: that document; with other data it answers 422 `idempotency_key_reused` */
             200: {
                 headers: {
                     [name: string]: unknown;

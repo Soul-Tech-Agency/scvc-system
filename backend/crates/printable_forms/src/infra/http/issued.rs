@@ -362,7 +362,7 @@ pub async fn contracts(
     request_body = IssueBody,
     responses(
         (status = 201, description = "Issued, numbered and stored", body = IssuedFormBody),
-        (status = 200, description = "The same request_id was already issued: that document", body = IssuedFormBody),
+        (status = 200, description = "The same `request_id` with the same data was already issued: that document; with other data it answers 422 `idempotency_key_reused`", body = IssuedFormBody),
         (status = 400, description = "A malformed body (`bad_request`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing issue or the record permission (`forbidden`)", body = ErrorBody),
