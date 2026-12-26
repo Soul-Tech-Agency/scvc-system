@@ -313,44 +313,45 @@ impl CategoryRepository for PgCategoryRepository {
             expense_refunds!(),
             ", ",
             refunded_by_category!("$2", "$3"),
-            " SELECT c.id,
-                    COALESCE((
-                      SELECT SUM(i.amount) FROM finance.titles t
-                      JOIN finance.installments i ON i.title_id = t.id
-                      WHERE t.category_id = c.id AND t.deleted_at IS NULL
-                        AND i.due_on BETWEEN $2 AND $3), 0)::bigint AS due,
-                    (COALESCE((
-                      SELECT SUM(",
+            ", due AS MATERIALIZED (
+               SELECT t.category_id, SUM(i.amount) AS amount
+               FROM finance.titles t
+               JOIN finance.installments i ON i.title_id = t.id
+               WHERE t.company_id = $1 AND t.deleted_at IS NULL AND i.due_on BETWEEN $2 AND $3
+               GROUP BY t.category_id
+             ), settled AS MATERIALIZED (
+               SELECT t.category_id, SUM(",
             settled_amount!(),
-            ") FROM finance.titles t
-                      JOIN finance.settlements s ON s.title_id = t.id
-                      LEFT JOIN finance.offsets o
-                        ON o.id = s.offset_id AND o.company_id = s.company_id
-                      WHERE t.category_id = c.id AND t.deleted_at IS NULL
-                        AND t.company_id = $1 AND s.company_id = $1
-                        AND s.deleted_at IS NULL AND s.settled_on BETWEEN $2 AND $3
-                        AND ",
+            ") FILTER (WHERE ",
             is_charged!(),
-            "), 0)
-                     + COALESCE((
-                      SELECT SUM(x.amount) FROM finance.transactions x
-                      WHERE x.category_id = c.id AND x.deleted_at IS NULL
-                        AND x.occurred_on BETWEEN $2 AND $3), 0)
-                     - COALESCE((
-                      SELECT r.amount FROM refunded r WHERE r.category_id = c.id), 0))::bigint AS done,
-                    COALESCE((
-                      SELECT SUM(s.amount) FROM finance.titles t
-                      JOIN finance.settlements s ON s.title_id = t.id
-                      JOIN finance.offsets o
-                        ON o.id = s.offset_id AND o.company_id = s.company_id
-                      WHERE t.category_id = c.id AND t.deleted_at IS NULL
-                        AND t.company_id = $1 AND s.company_id = $1
-                        AND s.deleted_at IS NULL AND o.deleted_at IS NULL
-                        AND s.settled_on BETWEEN $2 AND $3
-                        AND o.purpose IN ('not_charged', 'creditor_forgave',
-                                          'intercompany_not_charged')), 0)::bigint
-                      AS not_charged
+            ") AS amount,
+                      SUM(s.amount) FILTER (
+                        WHERE o.deleted_at IS NULL
+                          AND o.purpose IN ('not_charged', 'creditor_forgave',
+                                            'intercompany_not_charged')) AS not_charged
+               FROM finance.titles t
+               JOIN finance.settlements s ON s.title_id = t.id
+               LEFT JOIN finance.offsets o ON o.id = s.offset_id AND o.company_id = s.company_id
+               WHERE t.company_id = $1 AND t.deleted_at IS NULL
+                 AND s.company_id = $1 AND s.deleted_at IS NULL AND s.settled_on BETWEEN $2 AND $3
+               GROUP BY t.category_id
+             ), manual AS MATERIALIZED (
+               SELECT x.category_id, SUM(x.amount) AS amount
+               FROM finance.transactions x
+               WHERE x.company_id = $1 AND x.category_id IS NOT NULL AND x.deleted_at IS NULL
+                 AND x.occurred_on BETWEEN $2 AND $3
+               GROUP BY x.category_id
+             )
+             SELECT c.id,
+                    COALESCE(due.amount, 0)::bigint AS due,
+                    (COALESCE(settled.amount, 0) + COALESCE(manual.amount, 0)
+                     - COALESCE(refunded.amount, 0))::bigint AS done,
+                    COALESCE(settled.not_charged, 0)::bigint AS not_charged
              FROM finance.categories c
+             LEFT JOIN due ON due.category_id = c.id
+             LEFT JOIN settled ON settled.category_id = c.id
+             LEFT JOIN manual ON manual.category_id = c.id
+             LEFT JOIN refunded ON refunded.category_id = c.id
              WHERE c.company_id = $1 AND c.deleted_at IS NULL
                AND ",
             is_own_category!(),
