@@ -44,5 +44,5 @@ A name in use is refused without `conflicting_template_id`. The receipt (`DraftR
 `GET /printable-forms/assistant/template-texts?ids=` (`assistant_router`, mounted only when the assistant is on) answers, for 1 to 100 document templates, every text of the draft and of the newest published version, once each: the name, the body, the cells, the header, the footer, the free fields' names, the signatures and the names of the images. `DocumentDefinition::joined_texts` joins the runs of a paragraph, an item, a cell or a label; a chip or a line break counts as a space.
 
 - A template of another company, one that isn't a document, or one that can't be read whole (a newer format, an image that is gone) isn't in the answer.
-- The texts of one answer go up to 900 KB; a template that doesn't fit comes with `texts: null`, and the server asks for it again.
+- The texts of one answer go up to 900 KB; a template that doesn't fit comes with `texts: null`, and the server asks for it again. They are read in the order of the ids, 10 at a time, and the reading stops once something was answered and something didn't fit: the ones after it are `null` too.
 - It is `internal`: the MCP server checks the employees' names over it and never shows it. It counts in the assistant's limits, and no text of it goes to a log.

@@ -47,6 +47,7 @@ pub const NOT_YET: &str = "O assistente ainda não muda modelos. Faça isso na t
 const NEW_LOOK: &str = "Este modelo vai usar o novo visual. As versões já publicadas e os documentos emitidos não mudam.";
 const ONLY_DOCUMENTS: &str = "O assistente só cria modelos de documento.";
 const BAD_PAGE: &str = "page começa em 1 e per_page vai de 1 a 100.";
+pub const DRAFT_OPEN: &str = "Este modelo já tem um rascunho. Leia o modelo e mude esse rascunho.";
 const UNEXPECTED: &str = "O sistema respondeu algo inesperado.";
 
 pub fn is_template_operation(operation_id: &str) -> bool {
@@ -351,6 +352,9 @@ impl Assistant {
             &[Token::Text(template["name"].as_str().unwrap_or_default())],
         );
         if operation_id == DRAFT_START {
+            if !template["draft"].is_null() {
+                return Err(ToolFailure::new(DRAFT_OPEN));
+            }
             if let Some(version) = template["published_version"].as_i64() {
                 lines.push(format!("O rascunho começa igual à versão {version}"));
             }
@@ -359,7 +363,7 @@ impl Assistant {
                 ..Enriched::default()
             });
         }
-        let preview = match self
+        let mut preview = match self
             .state
             .api
             .post(
@@ -377,6 +381,11 @@ impl Assistant {
             Err(ApiError::TooLarge) => return Err(ToolFailure::new(TOO_MANY_CHANGES)),
             Err(error) => return Err(error.into()),
         };
+        if preview["updated_by_another"] != true
+            || employees.written_in(&preview["updated_by_name"])
+        {
+            preview["updated_by_name"] = Value::Null;
+        }
         if employees.written_in(&preview) {
             return Err(unavailable());
         }
@@ -718,6 +727,27 @@ fn number(value: &Value) -> Result<u64, ToolFailure> {
     value.as_u64().ok_or_else(unexpected)
 }
 
+/// Neighbouring nodes with the same mark, and where they are in what the line says.
+#[derive(Clone)]
+struct Run<'a> {
+    said: std::ops::Range<usize>,
+    tokens: Vec<Token<'a>>,
+}
+
+/// Which occurrence of the same text the run is, when there is more than one.
+fn which_time(said: &str, run: std::ops::Range<usize>) -> Option<usize> {
+    let text = &said[run.clone()];
+    if said.find(text) == said.rfind(text) {
+        return None;
+    }
+    let before = said
+        .char_indices()
+        .take_while(|(at, _)| *at < run.start)
+        .filter(|(at, _)| said[*at..].starts_with(text))
+        .count();
+    Some(before + 1)
+}
+
 /// One side of one change, each line saying whether it leaves or enters.
 struct Shown<'w> {
     words: &'w Words,
@@ -739,14 +769,21 @@ impl Shown<'_> {
     /// Several contents on one line (the cells of a row), then what of them is marked.
     fn contents(&mut self, label: &str, contents: &[&Value]) -> Result<(), ToolFailure> {
         let mut tokens = Vec::new();
-        let mut marked: Vec<Vec<Token<'_>>> = vec![Vec::new(); MARKS.len()];
+        let mut marked: Vec<Vec<Run<'_>>> = vec![Vec::new(); MARKS.len()];
+        let mut said = String::new();
         for (index, content) in contents.iter().enumerate() {
             if index > 0 {
                 tokens.push(Token::Plain("|".to_owned()));
+                said.push('|');
             }
             let mut last = [false; MARKS.len()];
             for node in items(content)? {
                 let token = self.words.token(self.side, node)?;
+                let start = said.len();
+                said.push_str(match &token {
+                    Token::Plain(text) => text,
+                    Token::Text(text) => text,
+                });
                 let marks = match &node["marks"] {
                     Value::Null => &Vec::new(),
                     marks => items(marks)?,
@@ -757,10 +794,16 @@ impl Shown<'_> {
                 for (at, (mark, _)) in MARKS.iter().enumerate() {
                     let on = marks.iter().any(|given| given == mark);
                     if on {
-                        if !last[at] && !marked[at].is_empty() {
-                            marked[at].push(Token::Plain("·".to_owned()));
+                        match marked[at].last_mut() {
+                            Some(run) if last[at] => {
+                                run.said.end = said.len();
+                                run.tokens.push(token.clone());
+                            }
+                            _ => marked[at].push(Run {
+                                said: start..said.len(),
+                                tokens: vec![token.clone()],
+                            }),
                         }
-                        marked[at].push(token.clone());
                     }
                     last[at] = on;
                 }
@@ -768,9 +811,19 @@ impl Shown<'_> {
             }
         }
         self.write(label, &tokens);
-        for ((_, name), tokens) in MARKS.iter().zip(&marked) {
+        for ((_, name), runs) in MARKS.iter().zip(marked) {
+            let mut tokens = Vec::new();
+            for run in runs {
+                if !tokens.is_empty() {
+                    tokens.push(Token::Plain("·".to_owned()));
+                }
+                tokens.extend(run.tokens);
+                if let Some(time) = which_time(&said, run.said) {
+                    tokens.push(Token::Plain(format!("({time}ª vez)")));
+                }
+            }
             if !tokens.is_empty() {
-                self.write(name, tokens);
+                self.write(name, &tokens);
             }
         }
         Ok(())
@@ -910,7 +963,11 @@ impl Shown<'_> {
                 self.optional_text("Texto", &part["text"])
             }
             "set_signatures" => {
-                for (index, line) in items(&part["lines"])?.iter().enumerate() {
+                let lines = items(&part["lines"])?;
+                if lines.is_empty() {
+                    self.say("Nenhuma assinatura");
+                }
+                for (index, line) in lines.iter().enumerate() {
                     self.contents(&format!("Assinatura {}", index + 1), &[&line["label"]])?;
                     self.contents(&format!("Legenda {}", index + 1), &[&line["caption"]])?;
                 }
@@ -1236,6 +1293,40 @@ mod tests {
                 json!({ "format": 2 })
             ),
             [format!("1. {NEW_LOOK}")]
+        );
+    }
+
+    #[test]
+    fn a_mark_moved_between_equal_words_and_signatures_taken_out_are_seen() {
+        let bold = json!({ "type": "text", "text": "sim", "marks": ["bold"] });
+        let op = json!({ "op": "replace_block", "position": 0 });
+        assert_eq!(
+            lines(
+                op,
+                paragraph(json!([bold, text(" ou sim")])),
+                paragraph(json!([text("sim ou "), bold])),
+            )[1..],
+            [
+                "Sai · Parágrafo, à esquerda",
+                "Sai · Texto: \"sim ou sim\"",
+                "Sai · Negrito: \"sim\" (1ª vez)",
+                "Entra · Parágrafo, à esquerda",
+                "Entra · Texto: \"sim ou sim\"",
+                "Entra · Negrito: \"sim\" (2ª vez)",
+            ]
+        );
+        let signatures = json!({ "lines": [{ "label": [text("VENDEDOR")], "caption": [] }] });
+        assert_eq!(
+            lines(
+                json!({ "op": "set_signatures" }),
+                signatures,
+                json!({ "lines": [] }),
+            )[1..],
+            [
+                "Sai · Assinatura 1: \"VENDEDOR\"",
+                "Sai · Legenda 1: (vazio)",
+                "Entra · Nenhuma assinatura",
+            ]
         );
     }
 

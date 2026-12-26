@@ -140,6 +140,13 @@ pub trait TemplateRepository: Send + Sync {
         ids: &[Uuid],
     ) -> Result<Vec<TemplateTexts>, RepositoryError>;
 
+    /// The ids of `ids` that are document templates of the company.
+    async fn documents_among(
+        &self,
+        company_id: Uuid,
+        ids: &[Uuid],
+    ) -> Result<Vec<Uuid>, RepositoryError>;
+
     async fn active_name_holder(
         &self,
         company_id: Uuid,
