@@ -130,7 +130,7 @@ export function PaidMonthsDialog({
         <p role="status" className="sr-only">
           {copied ? PAID_DIALOG.copiedStatus : ""}
         </p>
-        <DialogFooter className="max-sm:[&>*]:h-11 max-sm:[&>*]:w-full">
+        <DialogFooter className="max-sm:[&>*]:w-full">
           <Button type="button" variant="outline" onClick={() => void copy()}>
             {copied ? PAID_DIALOG.copied : PAID_DIALOG.copy}
           </Button>
