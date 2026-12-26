@@ -393,11 +393,7 @@ impl RegisterIntercompanyPaymentUseCase {
             .check_expense_month(repositories, &changes)
             .await?;
         counterparties.check(repositories, &changes).await?;
-        repositories
-            .unit_of_work
-            .commit(changes)
-            .await
-            .map_err(|error| counterparties.commit_error(error))?;
+        counterparties.commit(repositories, changes).await?;
 
         repositories
             .sharing

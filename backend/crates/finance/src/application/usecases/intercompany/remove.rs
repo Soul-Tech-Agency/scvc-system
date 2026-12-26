@@ -211,11 +211,7 @@ impl RemoveIntercompanyPaymentUseCase {
             changes.credit.entries.push(Stored::Changed(entry));
         }
         counterparties.check(repositories, &changes).await?;
-        repositories
-            .unit_of_work
-            .commit(changes)
-            .await
-            .map_err(|error| counterparties.commit_error(error))?;
+        counterparties.commit(repositories, changes).await?;
         Ok(())
     }
 }
