@@ -84,13 +84,6 @@ impl Api {
         })
     }
 
-    async fn count(&self, table: &str) -> i64 {
-        sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT count(*) FROM {table}")))
-            .fetch_one(&self.pool)
-            .await
-            .unwrap()
-    }
-
     async fn entry_of_transaction(&self, transaction: &Value) -> String {
         sqlx::query_scalar::<_, Uuid>(
             "SELECT id FROM finance.card_entries WHERE transaction_id = $1",
@@ -124,7 +117,7 @@ async fn ac_27_a_receivable_on_a_credit_card_lowers_its_bill_and_is_one_income(p
     assert_eq!(api.balance_of(&bank["id"]).await, banked);
     assert_eq!(api.january_of("Venda de grão").await, 30_000);
     assert_eq!(api.january_of("Energia").await, 100_000);
-    assert_eq!(api.count("finance.expense_refunds").await, 0);
+    assert_eq!(api.count("expense_refunds").await, 0);
     let read = api.ok(Method::GET, &at("titles", &title), None).await;
     assert_eq!(read["data"]["installments"][0]["open"], 0);
     api.assert_the_bills_are_the_balance(&card).await;
@@ -184,7 +177,7 @@ async fn ac_26_a_lancamento_on_a_credit_card_is_a_purchase_of_its_own(pool: PgPo
         ])
     );
     assert_eq!(api.january_of("Energia").await, 3_000);
-    assert_eq!(api.count("finance.titles").await, 0);
+    assert_eq!(api.count("titles").await, 0);
     api.assert_the_bills_are_the_balance(&card).await;
 
     let entry = api.entry_of_transaction(&saved).await;
@@ -286,8 +279,8 @@ async fn every_way_to_pay_with_a_card_refuses_the_same_and_writes_nothing(pool: 
         .await,
         refused("period_closed")
     );
-    assert_eq!(api.count("finance.card_entries").await, 0);
-    assert_eq!(api.count("finance.transactions").await, 0);
+    assert_eq!(api.count("card_entries").await, 0);
+    assert_eq!(api.count("transactions").await, 0);
 }
 
 #[sqlx::test(migrations = false)]
@@ -300,7 +293,7 @@ async fn the_same_payment_with_a_card_sent_again_enters_the_bills_once(pool: PgP
             assert_eq!(answered, status, "{uri} {answer}");
         }
     }
-    assert_eq!(api.count("finance.card_entries").await, 3);
+    assert_eq!(api.count("card_entries").await, 3);
 }
 
 #[sqlx::test(migrations = false)]
