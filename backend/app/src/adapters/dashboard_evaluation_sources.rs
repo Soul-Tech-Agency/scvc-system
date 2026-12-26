@@ -64,7 +64,7 @@ impl dashboard::EvaluationSources for DashboardEvaluationSources {
 struct Snapshot {
     transaction: Transaction<'static, Postgres>,
     at: DateTime<Utc>,
-    accounts_balance: Option<i64>,
+    accounts_balance: Option<(Uuid, i64)>,
 }
 
 impl Snapshot {
@@ -119,7 +119,7 @@ impl dashboard::FinanceFigures for Snapshot {
     ) -> Result<Result<i128, AccountProblem>, UseCaseError> {
         let balance = source_call!(self, call, finance::find_account_balance_total, account_id)?;
         if account_id.is_none() {
-            self.accounts_balance = balance.ok();
+            self.accounts_balance = balance.ok().map(|balance| (call.company_id, balance));
         }
         Ok(balance.map(i128::from).map_err(account_problem))
     }
@@ -199,11 +199,15 @@ impl dashboard::FinanceFigures for Snapshot {
                 quantity: balance.quantity,
             })
             .collect();
+        let accounts_balance = self
+            .accounts_balance
+            .filter(|(company_id, _)| *company_id == call.company_id)
+            .map(|(_, balance)| balance);
         let capacity = source_call!(
             self,
             call,
             finance::find_receiving_capacity_totals,
-            self.accounts_balance,
+            accounts_balance,
             &balances,
             self.at
         )?;
