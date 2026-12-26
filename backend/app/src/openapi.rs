@@ -14,6 +14,8 @@ pub const COMPANY_HEADER_PARAMETER: &str = "XCompanyId";
 const TIMEOUT_RESPONSE: &str = "Timeout";
 const UPLOADS: &str = "/uploads";
 const TIMEOUT_OR_BUSY_RESPONSE: &str = "TimeoutOrBusy";
+const TOO_MANY_UNFINISHED_RESPONSE: &str = "TooManyUnfinishedUploads";
+const OWN_429_UNFINISHED: &str = "; or more than 10 uploads that did not finish, by this caller in 10 minutes (`too_many_requests`)";
 const OWN_503_TIMEOUT: &str = "; or the request took longer than its time limit and was canceled (`timeout`, with the kernel's `ErrorBody`)";
 const OUTSIDE_THE_MIDDLEWARE: [&str; 1] = ["/health"];
 
@@ -154,6 +156,12 @@ fn document_the_timeout(spec: &mut utoipa::openapi::OpenApi) {
             "The request took longer than its time limit and was canceled (`timeout`), or the server already takes the most uploads it handles at once (`busy`)",
         )),
     );
+    responses.insert(
+        TOO_MANY_UNFINISHED_RESPONSE.to_string(),
+        RefOr::T(unavailable_response(
+            "More than 10 uploads that did not finish, by this caller in 10 minutes (`too_many_requests`)",
+        )),
+    );
 
     for (path, item) in spec.paths.paths.iter_mut() {
         if OUTSIDE_THE_MIDDLEWARE.contains(&path.as_str()) {
@@ -172,6 +180,20 @@ fn document_the_timeout(spec: &mut utoipa::openapi::OpenApi) {
                 "503".to_string(),
                 RefOr::Ref(Ref::from_response_name(TIMEOUT_OR_BUSY_RESPONSE)),
             );
+        }
+        if let Some(upload) = item.post.as_mut()
+            && crate::middleware::is_file_upload(&axum::http::Method::POST, path)
+        {
+            match upload.responses.responses.get_mut("429") {
+                Some(RefOr::T(own)) => own.description.push_str(OWN_429_UNFINISHED),
+                Some(RefOr::Ref(_)) => {}
+                None => {
+                    upload.responses.responses.insert(
+                        "429".to_string(),
+                        RefOr::Ref(Ref::from_response_name(TOO_MANY_UNFINISHED_RESPONSE)),
+                    );
+                }
+            }
         }
         let operations = [
             &mut item.get,
@@ -683,6 +705,11 @@ mod tests {
             ("/purchase-requests/{id}/mark", "post"),
             ("/purchase-requests/{id}/unmark", "post"),
             ("/observations", "post"),
+            ("/invoices", "post"),
+            ("/payroll/imports", "post"),
+            ("/payroll/runs/{id}/documents", "post"),
+            ("/tasks/{id}/files", "post"),
+            ("/accounts/{id}/statements/{month}", "post"),
         ] {
             assert!(has(path, method, "429"), "{method} {path} has no 429");
         }

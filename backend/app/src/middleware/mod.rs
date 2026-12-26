@@ -39,7 +39,7 @@ pub use assistant_rate_limit::TOO_MANY as ASSISTANT_TOO_MANY;
 #[cfg(test)]
 pub use audit::VIEW_START_ROUTE;
 pub use caller::ConnectionCompanies;
-pub use timeout::is_upload;
+pub use timeout::{is_file_upload, is_upload};
 #[cfg(test)]
 pub use user_rate_limit::NoRender;
 

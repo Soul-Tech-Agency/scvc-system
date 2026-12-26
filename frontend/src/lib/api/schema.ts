@@ -21021,6 +21021,15 @@ export interface components {
                 "application/json": components["schemas"]["ErrorBody"];
             };
         };
+        /** @description More than 10 uploads that did not finish, by this caller in 10 minutes (`too_many_requests`) */
+        TooManyUnfinishedUploads: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["ErrorBody"];
+            };
+        };
     };
     parameters: {
         /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
@@ -22508,6 +22517,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyUnfinishedUploads"];
             /** @description Unexpected error (`internal`) */
             500: {
                 headers: {
@@ -37124,7 +37134,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description More than 5 certificates sent by this user in 10 minutes (`too_many_requests`) */
+            /** @description More than 5 certificates sent by this user in 10 minutes (`too_many_requests`); or more than 10 uploads that did not finish, by this caller in 10 minutes (`too_many_requests`) */
             429: {
                 headers: {
                     [name: string]: unknown;
@@ -41926,6 +41936,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyUnfinishedUploads"];
             /** @description Unexpected error (`internal`) */
             500: {
                 headers: {
@@ -50688,6 +50699,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyUnfinishedUploads"];
             /** @description Unexpected error (`internal`) */
             500: {
                 headers: {
@@ -52407,6 +52419,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyUnfinishedUploads"];
             /** @description Unexpected error (`internal`) */
             500: {
                 headers: {
@@ -66728,6 +66741,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyUnfinishedUploads"];
             /** @description Unexpected error (`internal`) */
             500: {
                 headers: {

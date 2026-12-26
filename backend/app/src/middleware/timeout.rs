@@ -1,5 +1,4 @@
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use axum::body::{Body, Bytes};
@@ -19,6 +18,25 @@ const PART: Duration = Duration::from_secs(50);
 const INTERNAL: Duration = Duration::from_secs(5);
 const BODY_WAIT: Duration = Duration::from_secs(30);
 const BODY_BYTES_PER_SECOND: u64 = 18 * 1024;
+
+enum Cut {
+    Late,
+    Broken,
+}
+
+/// How an upload's body ended, put in the request's extensions for the layers inside.
+#[derive(Clone, Default)]
+pub struct BodyEnd(Arc<OnceLock<Cut>>);
+
+impl BodyEnd {
+    pub fn was_cut(&self) -> bool {
+        self.0.get().is_some()
+    }
+
+    fn was_late(&self) -> bool {
+        matches!(self.0.get(), Some(Cut::Late))
+    }
+}
 
 #[derive(Clone, Copy)]
 pub struct Timeouts {
@@ -175,15 +193,17 @@ fn is_invoice_action(path: &str, action: &str) -> bool {
 
 pub async fn limit(State(timeouts): State<Timeouts>, request: Request, next: Next) -> Response {
     let timeout = timeouts.for_request(request.method(), request.uri().path());
-    let late = Arc::new(AtomicBool::new(false));
+    let end = BodyEnd::default();
     let request = if is_upload(request.method(), request.uri().path()) {
-        request.map(|body| Body::from_stream(paced(body, Arc::clone(&late))))
+        let mut request = request.map(|body| Body::from_stream(paced(body, end.clone())));
+        request.extensions_mut().insert(end.clone());
+        request
     } else {
         request
     };
 
     match tokio::time::timeout(timeout, next.run(request)).await {
-        Ok(_) if late.load(Ordering::Relaxed) => timeout_response(),
+        Ok(_) if end.was_late() => timeout_response(),
         Ok(response) => response,
         Err(_) => timed_out(timeout),
     }
@@ -191,12 +211,13 @@ pub async fn limit(State(timeouts): State<Timeouts>, request: Request, next: Nex
 
 /// An upload's body, ended with an error when no byte comes for `BODY_WAIT`, or when the time
 /// spent waiting for it passes `BODY_WAIT` plus what its bytes take at `BODY_BYTES_PER_SECOND`.
-/// Only the wait for the client counts, never the time the handler takes between two reads.
-fn paced(body: Body, late: Arc<AtomicBool>) -> impl Stream<Item = Result<Bytes, axum::Error>> {
+/// The time the handler takes between two reads doesn't count, but on a form part of it does: the
+/// parser asks for the next bytes before it hands over the ones it has.
+fn paced(body: Body, end: BodyEnd) -> impl Stream<Item = Result<Bytes, axum::Error>> {
     stream::try_unfold(
         (body.into_data_stream(), 0_u64, Duration::ZERO),
         move |(mut chunks, received, waited)| {
-            let late = Arc::clone(&late);
+            let end = end.clone();
             async move {
                 let earned = Duration::from_millis(received * 1000 / BODY_BYTES_PER_SECOND);
                 let left = (BODY_WAIT + earned).saturating_sub(waited).min(BODY_WAIT);
@@ -204,12 +225,14 @@ fn paced(body: Body, late: Arc<AtomicBool>) -> impl Stream<Item = Result<Bytes, 
                 match tokio::time::timeout(left, chunks.next()).await {
                     Ok(None) => Ok(None),
                     Ok(Some(chunk)) => {
-                        let chunk = chunk?;
+                        let chunk = chunk.inspect_err(|_| {
+                            let _ = end.0.set(Cut::Broken);
+                        })?;
                         let received = received + chunk.len() as u64;
                         Ok(Some((chunk, (chunks, received, waited + asked.elapsed()))))
                     }
                     Err(_) => {
-                        late.store(true, Ordering::Relaxed);
+                        let _ = end.0.set(Cut::Late);
                         tracing::warn!(received, "the upload's body stopped or came too slowly");
                         Err(axum::Error::new(std::io::Error::from(
                             std::io::ErrorKind::TimedOut,

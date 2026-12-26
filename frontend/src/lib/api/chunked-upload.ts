@@ -381,6 +381,7 @@ class PartsUpload {
           continue;
         }
         if (isNetworkError(error) || error.status >= 500) throw this.interrupted(error);
+        if (error.code === TOO_MANY_REQUESTS_CODE) throw this.fail("retry", error.message, error);
         if (error.code === "upload_expired") throw this.fail("restart", UPLOAD_TEXTS.expired, error);
         if (error.code === "upload_corrupt") throw this.fail("restart", UPLOAD_TEXTS.corrupt, error);
         if (error.field === "upload_id") {
