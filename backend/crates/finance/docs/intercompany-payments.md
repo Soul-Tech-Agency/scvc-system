@@ -61,6 +61,8 @@ Whatever A's card refuses (its month or a bill's month closed, a date before `co
 
 A payment with a credit card, and its reversal by either side, is refused when B's month of the payment date is closed: `period_closed`, scope `intercompany`, with B's name (AC-36). A payment with any other account doesn't check B's month yet: that belongs to #129 (Not here).
 
+While credit cards aren't offered (`CREDIT_CARDS_OFFERED`), paying with one and recording a refund answer 422 `credit_cards_not_offered`; reversing a payment and undoing a refund stay open.
+
 `intercompany_payments.payroll` keeps whether the title paid was a payroll one at the payment. Null, on a payment without a known mark, follows the payroll rule.
 
 ## Audit (Decision 7)

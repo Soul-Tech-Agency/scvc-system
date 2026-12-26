@@ -133,6 +133,7 @@ mod tests {
         RestoreAccountUseCase::new(Sharing {
             repositories: kit.repositories.clone(),
             owners: Arc::new(owners),
+            credit_offered: false,
         })
         .handle(actor, RestoreAccountRequest { id, version })
         .await

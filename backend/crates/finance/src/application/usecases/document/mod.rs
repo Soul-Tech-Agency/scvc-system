@@ -59,6 +59,9 @@ pub fn visibility(actor: &Actor) -> Visibility {
     }
 }
 
+/// What who has no Folha reads instead of a payroll title's description.
+pub const PAYROLL_LINE: &str = "Pagamento de pessoal";
+
 /// Decision 9, and #111 AC-8c: the assistant never sees the payroll, whatever the member may.
 pub fn sees_payroll(actor: &Actor) -> bool {
     actor.caller().assistant_connection_id().is_none()

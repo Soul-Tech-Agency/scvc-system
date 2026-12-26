@@ -369,3 +369,25 @@ async fn the_board_price_is_the_one_at_the_evaluations_moment(pool: PgPool) {
         assert_eq!(capacity.total, Some(0));
     }
 }
+
+#[sqlx::test(migrations = false)]
+async fn the_accounts_balance_is_reused_only_for_its_own_company(pool: PgPool) {
+    finance::migrate(&pool).await.unwrap();
+    let limit = call(LIMIT);
+    let mut snapshot = DashboardEvaluationSources::new(pool)
+        .begin(now())
+        .await
+        .unwrap();
+    snapshot
+        .account_balance(limit, None)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(snapshot.accounts_balance, Some((limit.company_id, 0)));
+
+    for (company_id, total) in [(Uuid::now_v7(), 0), (limit.company_id, 70_000)] {
+        snapshot.accounts_balance = Some((company_id, 70_000));
+        let capacity = snapshot.receiving_capacity(limit, &[]).await.unwrap();
+        assert_eq!(capacity.total, Some(total));
+    }
+}

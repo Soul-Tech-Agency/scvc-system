@@ -12,7 +12,7 @@ use super::{
 };
 use crate::application::repositories::traits::sharing_repository::{OfferState, PaymentView};
 use crate::application::repositories::traits::unit_of_work::{Changes, OfferUse, Stored};
-use crate::application::usecases::card::{bill_touches, bills_of, credit_lock};
+use crate::application::usecases::card::{bill_touches, bills_of, credit_lock, credit_not_offered};
 use crate::application::usecases::settlement::settlement_json;
 use crate::application::usecases::sharing::{SHARED_ACCOUNT_USE, Sharing, both_companies};
 use crate::application::usecases::system_category_of;
@@ -171,6 +171,9 @@ impl RegisterIntercompanyPaymentUseCase {
             .of_accounts(account_company, &[account.id()])
             .await?
             .pop();
+        if card.is_some() && !self.sharing.credit_offered {
+            return Err(credit_not_offered());
+        }
         let lock = match &card {
             Some(card) => Some(
                 repositories

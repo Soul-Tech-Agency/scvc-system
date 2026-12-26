@@ -439,6 +439,13 @@ describe("uploadWithProgress on a route enabled for parts", () => {
     expect(api.partCalls).toHaveLength(2);
   });
 
+  it("offers to send again when the final call is refused for too many tries, without repeating it", async () => {
+    const message = "Muitas tentativas. Tente novamente mais tarde.";
+    replies = [refusal(429, "too_many_requests", message)];
+    expect(await failureOf(send())).toMatchObject({ outcome: "retry", message });
+    expect(posted).toHaveLength(1);
+  });
+
   it("waits while another tab attaches the same upload", async () => {
     replies = [refusal(409, "upload_in_use", "x")];
     const seen: UploadSnapshot[] = [];

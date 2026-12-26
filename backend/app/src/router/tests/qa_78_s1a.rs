@@ -384,7 +384,10 @@ async fn ac9_ac1_ac21_ac22_offers_and_removal_across_the_real_app(pool: PgPool) 
     assert_eq!(item["company_name"], "Cerealista Pioneiro");
     let mut keys: Vec<&String> = item.as_object().unwrap().keys().collect();
     keys.sort();
-    assert_eq!(keys, ["account_id", "account_name", "company_name"]);
+    assert_eq!(
+        keys,
+        ["account_id", "account_name", "company_name", "credit_card"]
+    );
     assert!(!body.to_string().contains(&w.a), "{body}");
     // A does not list it as offered to it, and the link of B shows it as offered to B
     let (_, body) = send(api, "GET", "/offered-accounts", &w.dora.token, &w.a).await;

@@ -89,6 +89,7 @@ pub struct TransactionIntercompanyData {
     #[schema(example = "Cerealista Pioneiro")]
     pub(super) company_name: String,
     /// The live refund this is (`DELETE /intercompany-refunds/{id}`), `null` for the payment and for a refund already undone
+    #[schema(required = true)]
     pub(super) refund_id: Option<Uuid>,
 }
 

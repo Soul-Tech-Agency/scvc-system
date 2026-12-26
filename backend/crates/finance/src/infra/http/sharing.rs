@@ -15,6 +15,7 @@ use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::application::ports::owner_directory::OwnerDirectory;
+use crate::application::usecases::card::CREDIT_CARDS_OFFERED;
 use crate::application::usecases::sharing::list_links::ListSharingLinksUseCase;
 use crate::application::usecases::sharing::list_offered::{
     ListOfferedAccountsUseCase, OfferedToCompany,
@@ -39,10 +40,24 @@ pub type SharingState = State<Arc<Sharing>>;
 /// The sharing routes, the inter-company payments' (ADR 0025 S1-A, S1-B) and the account restore,
 /// which withdraws the account's offers. `app` merges this router beside `router`, with the party ownership port.
 pub fn sharing_router(pool: PgPool, owners: Arc<dyn OwnerDirectory>) -> Router {
-    let state = Sharing {
+    routes(Sharing {
         repositories: repositories(&pool),
         owners,
-    };
+        credit_offered: CREDIT_CARDS_OFFERED,
+    })
+}
+
+/// The same routes as they answer once credit cards are offered.
+#[cfg(test)]
+pub fn sharing_router_offering_credit(pool: PgPool, owners: Arc<dyn OwnerDirectory>) -> Router {
+    routes(Sharing {
+        repositories: repositories(&pool),
+        owners,
+        credit_offered: true,
+    })
+}
+
+fn routes(state: Sharing) -> Router {
     Router::new()
         .route("/sharing-links", get(list_links).post(register_link))
         .route("/sharing-links/{id}", delete(remove_link))

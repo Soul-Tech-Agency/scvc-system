@@ -2760,7 +2760,7 @@ export interface paths {
         };
         get: operations["finance_intercompany_payment_list"];
         put?: never;
-        /** @description Pays a payable of the active company (B) with an account another company (A) offered to it (ADR 0025). One commit: B's settlement (kind `intercompany`), A's `Out` of `net` on that account, A's inter-company receivable and B's inter-company payable of `net`, due `settled_on`; audited in both companies. Checks in this order: 403, 404 title, 422 kind/origin, 404/422 account, 422 shared owner, 422 opening date, 409 version, 422 amounts. No refusal shows the other company's data. */
+        /** @description Pays a payable of the active company (B) with an account another company (A) offered to it (ADR 0025). One commit: B's settlement (kind `intercompany`), A's `Out` of `net` on that account, A's inter-company receivable and B's inter-company payable of `net`, due `settled_on`; audited in both companies. Checks in this order: 403, 404 title, 422 kind/origin, 404/422 account, 422 shared owner, 422 credit card not offered, 422 opening date, 409 version, 422 amounts. No refusal shows the other company's data. */
         post: operations["finance_intercompany_payment_register"];
         delete?: never;
         options?: never;
@@ -19798,7 +19798,7 @@ export interface components {
              * Format: uuid
              * @description The same origins only: the payment to open with `GET /intercompany-payments/{id}`; for a refund's titles, the payment it refunds
              */
-            intercompany_payment_id?: string | null;
+            intercompany_payment_id: string | null;
             /** @example payable */
             kind: string;
             /** Format: date */
@@ -20242,7 +20242,7 @@ export interface components {
              * Format: uuid
              * @description The live refund this is (`DELETE /intercompany-refunds/{id}`), `null` for the payment and for a refund already undone
              */
-            refund_id?: string | null;
+            refund_id: string | null;
         };
         TransactionListBody: {
             data: components["schemas"]["TransactionData"][];
@@ -21661,6 +21661,15 @@ export interface components {
         };
         /** @description The request took longer than its time limit and was canceled (`timeout`), or the server already takes the most uploads it handles at once (`busy`) */
         TimeoutOrBusy: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["ErrorBody"];
+            };
+        };
+        /** @description This caller's uploads kept the server waiting for more than 5 minutes in 10 (`too_many_requests`) */
+        UploadWaitingTooLong: {
             headers: {
                 [name: string]: unknown;
             };
@@ -23155,6 +23164,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["UploadWaitingTooLong"];
             /** @description Unexpected error (`internal`) */
             500: {
                 headers: {
@@ -38608,7 +38618,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description More than 5 certificates sent by this user in 10 minutes (`too_many_requests`) */
+            /** @description More than 5 certificates sent by this user in 10 minutes (`too_many_requests`); or this caller's uploads kept the server waiting for more than 5 minutes in 10 (`too_many_requests`) */
             429: {
                 headers: {
                     [name: string]: unknown;
@@ -42212,7 +42222,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description A receivable (`intercompany_payable_only`); an inter-company title (`intercompany_title_own_account`); the offer withdrawn, its link removed, the account or the other company removed, or the two companies no longer share an owner (`account_not_offered`, one body for all); a date before the account's opening (`invalid`, field `settled_on`, without the date); more than the installment owes (`settlement_exceeds_installment`); invalid amounts or installment (`invalid`); `installments` on an account that isn't a credit card, or out of range (`invalid`); what the other company's credit card refuses, whatever the reason (`card_unavailable_in_other_company`); paid with a credit card, the month of `settled_on` closed in the paying company (`period_closed`); the `Idempotency-Key` already saved a record with another body (`idempotency_key_reused`), or the payment was removed since (`idempotency_record_removed`) */
+            /** @description A receivable (`intercompany_payable_only`); an inter-company title (`intercompany_title_own_account`); the offer withdrawn, its link removed, the account or the other company removed, or the two companies no longer share an owner (`account_not_offered`, one body for all); a credit card while they are not offered yet (`credit_cards_not_offered`); a date before the account's opening (`invalid`, field `settled_on`, without the date); more than the installment owes (`settlement_exceeds_installment`); invalid amounts or installment (`invalid`); `installments` on an account that isn't a credit card, or out of range (`invalid`); what the other company's credit card refuses, whatever the reason (`card_unavailable_in_other_company`); paid with a credit card, the month of `settled_on` closed in the paying company (`period_closed`); the `Idempotency-Key` already saved a record with another body (`idempotency_key_reused`), or the payment was removed since (`idempotency_record_removed`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -42477,7 +42487,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The other company was purged (`intercompany_payment_side_purged`); side expense: the companies no longer share an owner (`account_not_offered`); a payment without a credit card (`intercompany_refund_card_only`); an invalid amount or a date before the payment (`invalid`); more than what is left of the payment (`card_refund_over_purchase`); the month of the refund closed in the expense's company (`period_closed`); side expense: what the card refuses, whatever the reason (`card_unavailable_in_other_company`); side account: the card closed for the date (`period_closed`) or removed (`card_removed`); the `Idempotency-Key` already saved a record with another body (`idempotency_key_reused`), or the refund was reversed since (`idempotency_record_removed`) */
+            /** @description Credit cards are not offered yet (`credit_cards_not_offered`); the other company was purged (`intercompany_payment_side_purged`); side expense: the companies no longer share an owner (`account_not_offered`); a payment without a credit card (`intercompany_refund_card_only`); an invalid amount or a date before the payment (`invalid`); more than what is left of the payment (`card_refund_over_purchase`); the month of the refund closed in the expense's company (`period_closed`); side expense: what the card refuses, whatever the reason (`card_unavailable_in_other_company`); side account: the card closed for the date (`period_closed`) or removed (`card_removed`); the `Idempotency-Key` already saved a record with another body (`idempotency_key_reused`), or the refund was reversed since (`idempotency_record_removed`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -43603,6 +43613,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["UploadWaitingTooLong"];
             /** @description Unexpected error (`internal`) */
             500: {
                 headers: {
@@ -52365,6 +52376,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["UploadWaitingTooLong"];
             /** @description Unexpected error (`internal`) */
             500: {
                 headers: {
@@ -54084,6 +54096,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["UploadWaitingTooLong"];
             /** @description Unexpected error (`internal`) */
             500: {
                 headers: {
@@ -60662,6 +60675,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["UploadWaitingTooLong"];
             /** @description Unexpected error (`internal`) */
             500: {
                 headers: {
@@ -68865,6 +68879,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["UploadWaitingTooLong"];
             /** @description Unexpected error (`internal`) */
             500: {
                 headers: {
@@ -73349,7 +73364,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The month of `paid_on` is closed (`period_closed`); invalid data (`invalid`, with `field`): a date after today, no such installment, or a `label_id` or `partner_id` that doesn't go with `reimburse`; a receivable or an inter-company title (`paid_by_other_title`); nothing open (`installment_settled`); the installment is already owed to someone (`title_has_settlements`); a payroll or tax payment to be paid back (`reimbursement_origin_excluded`); the `Idempotency-Key` already saved a record with another body (`idempotency_key_reused`); what it saved was undone since (`idempotency_record_removed`) */
+            /** @description Credit cards are not offered yet (`credit_cards_not_offered`); the month of `paid_on` is closed (`period_closed`); invalid data (`invalid`, with `field`): a date after today, no such installment, or a `label_id` or `partner_id` that doesn't go with `reimburse`; a receivable or an inter-company title (`paid_by_other_title`); nothing open (`installment_settled`); the installment is already owed to someone (`title_has_settlements`); a payroll or tax payment to be paid back (`reimbursement_origin_excluded`); the `Idempotency-Key` already saved a record with another body (`idempotency_key_reused`); what it saved was undone since (`idempotency_record_removed`) */
             422: {
                 headers: {
                     [name: string]: unknown;
