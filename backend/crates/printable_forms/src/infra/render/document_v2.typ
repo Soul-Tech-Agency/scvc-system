@@ -27,6 +27,7 @@
 #let below-footer = 10mm
 #let box-inset = 8pt
 #let signatures-gap = 24pt
+#let closing-gap = 12pt
 #let lines-kept-whole = 5
 #let narrowest-column = 11mm
 #let widest-glyph = 2.1
@@ -167,12 +168,21 @@
   box(width: 0pt, height: space, baseline: space)
 }
 
+#let above-paragraph(data) = {
+  let first = tree.blocks.find(item => item.at("closing", default: false))
+  if first != none and first.index == data.index and data.runs.len() > 0 {
+    calc.max(closing-gap, gap(6pt))
+  } else {
+    gap(6pt)
+  }
+}
+
 #let paragraph(data, width, whole: false, reserved: 0pt) = {
   set par(justify: data.align == "justify")
   block(
     breakable: not whole,
     sticky: data.at("closing", default: false),
-    above: gap(6pt),
+    above: above-paragraph(data),
     below: gap(6pt),
     width: 100%,
     align(alignment(data.align))[#marker(data.index)#line-runs(data.runs, width: width)#reserve(reserved)],
@@ -323,7 +333,7 @@
     signature-block(tree.signatures)
   })
   let boxed = width < text-width
-  let before = if closing.len() == 0 { signatures-gap } else { gap(6pt) }
+  let before = if closing.len() == 0 { signatures-gap } else { above-paragraph(closing.first()) }
   let space = measure(width: text-width, ending).height + if boxed {
     calc.max(before, gap(12pt)) + box-inset
   } else {
