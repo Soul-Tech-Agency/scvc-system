@@ -2094,6 +2094,8 @@ fn every_operation_documents_the_responses_it_can_give() {
                     || path == "/cards/{id}"
                     || path == "/card-bill-payments/{id}"
                     || path == "/card-entries/{id}"
+                    || path == "/card-labels/{id}"
+                    || path == "/titles/{id}/paid-by-other/{number}"
                     || path.starts_with("/sharing-links/")
                     || path == "/intercompany-payments/{id}")
             {

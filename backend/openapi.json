@@ -69794,7 +69794,7 @@
             }
           },
           "409": {
-            "description": "The title changed since `version`, or at the same time (`conflict`); the month of `paid_on` is closed (`period_closed`)",
+            "description": "The title changed since `version`, or at the same time (`conflict`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -69804,7 +69804,7 @@
             }
           },
           "422": {
-            "description": "Invalid data (`invalid`, with `field`): a date after today, no such installment, or a `label_id` or `partner_id` that doesn't go with `reimburse`; a receivable or an inter-company title (`paid_by_other_title`); nothing open (`installment_settled`); the installment is already owed to someone (`title_has_settlements`); a payroll or tax payment to be paid back (`reimbursement_origin_excluded`); the `Idempotency-Key` already saved a record with another body (`idempotency_key_reused`); what it saved was undone since (`idempotency_record_removed`)",
+            "description": "The month of `paid_on` is closed (`period_closed`); invalid data (`invalid`, with `field`): a date after today, no such installment, or a `label_id` or `partner_id` that doesn't go with `reimburse`; a receivable or an inter-company title (`paid_by_other_title`); nothing open (`installment_settled`); the installment is already owed to someone (`title_has_settlements`); a payroll or tax payment to be paid back (`reimbursement_origin_excluded`); the `Idempotency-Key` already saved a record with another body (`idempotency_key_reused`); what it saved was undone since (`idempotency_record_removed`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -69914,7 +69914,7 @@
             }
           },
           "409": {
-            "description": "The title changed at the same time (`conflict`); the month of the payment is closed (`period_closed`)",
+            "description": "The title changed at the same time (`conflict`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -69924,7 +69924,7 @@
             }
           },
           "422": {
-            "description": "The company already paid something back (`reimbursement_has_payment`)",
+            "description": "The month of the payment is closed (`period_closed`); the company already paid something back (`reimbursement_has_payment`)",
             "content": {
               "application/json": {
                 "schema": {
