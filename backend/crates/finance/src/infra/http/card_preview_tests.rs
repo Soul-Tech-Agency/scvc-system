@@ -323,6 +323,41 @@ async fn the_answers_are_checked(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = false)]
+async fn a_transfer_never_reads_the_side_of_another_company(pool: PgPool) {
+    let old = Old::new(&pool).await;
+    old.transfers(&old.bank, &old.card, 10_000, "2026-01-20")
+        .await;
+    let body = old.credit(json!([{ "month": "2026-01", "amount": 30_000 }]));
+    let before = old.preview(body.clone()).await;
+    assert_eq!(
+        before["accounts"][0]["payments"],
+        json!({ "count": 1, "amount": 10_000 })
+    );
+
+    let another = old.api.another_company();
+    another.ok(Method::GET, "/categories", None).await;
+    let bank = another.paying_bank().await;
+    let copied = sqlx::query(
+        "INSERT INTO finance.transactions
+           (id, company_id, account_id, direction, amount, occurred_on, description, origin,
+            origin_id, created_at)
+         SELECT gen_random_uuid(), $1, $2, 'out', t.amount, t.occurred_on, 'x', 'transfer',
+                t.origin_id, now()
+         FROM finance.transactions t
+         WHERE t.account_id = $3 AND t.origin = 'transfer'",
+    )
+    .bind(another.company_id)
+    .bind(id(&bank).parse::<Uuid>().unwrap())
+    .bind(id(&old.card).parse::<Uuid>().unwrap())
+    .execute(&pool)
+    .await
+    .unwrap();
+    assert_eq!(copied.rows_affected(), 1);
+
+    assert_eq!(old.preview(body).await, before);
+}
+
+#[sqlx::test(migrations = false)]
 async fn only_an_owner_in_their_own_session_sees_it(pool: PgPool) {
     let old = Old::new(&pool).await;
     let bad = json!({ "cards": [{ "account_id": old.card["id"], "kind": "debit" }] });

@@ -47,8 +47,9 @@ const MOVEMENTS: &str =
      JOIN finance.transactions t ON t.account_id = s.account_id AND t.occurred_on >= s.starts_on
      LEFT JOIN finance.transactions o
        ON t.origin = 'transfer' AND o.origin = 'transfer' AND o.origin_id = t.origin_id
-      AND o.id <> t.id AND o.deleted_at IS NULL
-     LEFT JOIN finance.accounts side ON side.id = o.account_id
+      AND o.id <> t.id AND o.deleted_at IS NULL AND o.company_id = t.company_id
+     LEFT JOIN finance.accounts side
+       ON side.id = o.account_id AND side.company_id = t.company_id
      WHERE t.company_id = $1 AND t.deleted_at IS NULL
      ORDER BY t.occurred_on, t.created_at, t.id";
 
