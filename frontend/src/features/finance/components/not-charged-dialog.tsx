@@ -344,11 +344,12 @@ function NotChargedFlow({
   }, [step, shown, problem]);
 
   useEffect(() => {
+    if (pending) return;
     if (problem?.action === "refresh" || problem?.action === "recheck" || problem?.action === "resend")
       problemAction.current?.focus();
     else if (problem?.action === "another") backButton.current?.focus();
     else if (problem?.action === null) confirmButton.current?.focus();
-  }, [problem]);
+  }, [problem, pending]);
 
   const toField = (field: keyof NotChargedFormInput, message: string) => {
     setStep(1);
