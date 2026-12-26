@@ -397,6 +397,30 @@ describe("the contas a refund touches", () => {
     expect(new Set(asked)).toEqual(new Set([PAYMENT_ID]));
   });
 
+  it("reads the origin in the page's company", async () => {
+    act(() => setActiveCompanyId("company-1"));
+    const companies: (string | null)[] = [];
+    payment = aCardPayment({ refunds: [aRefund()] });
+    server.use(
+      http.get("/intercompany-payments/{id}", ({ request, response }) => {
+        companies.push(request.headers.get("X-Company-Id"));
+        return response(200).json({ data: payment });
+      }),
+    );
+    serveTitle(() => {
+      act(() => setActiveCompanyId("company-2"));
+      return aTitle({
+        kind: "receivable",
+        origin: "intercompany_refund_receivable",
+        origin_id: REFUND_ID,
+        intercompany_payment_id: PAYMENT_ID,
+      });
+    });
+    renderPage(<TitlePage id={TITLE_ID} kind="receivable" />);
+    expect(await screen.findByText("Reembolso de 10/11/2026")).toBeInTheDocument();
+    expect(new Set(companies)).toEqual(new Set(["company-1"]));
+  });
+
   it("never offers 'Não cobrado' on them", () => {
     for (const origin of ["intercompany_refund_payable", "intercompany_refund_receivable"]) {
       expect(canOfferNotCharged(aTitle({ origin }), true)).toBe(false);
