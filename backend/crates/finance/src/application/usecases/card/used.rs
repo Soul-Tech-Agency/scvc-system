@@ -65,10 +65,6 @@ impl UsedCard {
         }))
     }
 
-    pub fn is_credit(&self) -> bool {
-        self.credit.is_some()
-    }
-
     /// Puts the transaction on the card: what goes out of a credit card is a purchase in its
     /// bills, what comes in is a credit on the bill of the date, and a debit card is a mark.
     /// Answers what the audit says of it.

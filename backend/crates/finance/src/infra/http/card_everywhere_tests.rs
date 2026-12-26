@@ -174,6 +174,69 @@ async fn ac_27_a_receivable_on_a_debit_card_enters_its_bank_account(pool: PgPool
 
     assert_eq!(saved["card"]["name"], "Débito");
     assert_eq!(api.balance_of(&bank["id"]).await, banked + 30_000);
+
+    let less = json!({ "amount": 10_000, "settled_on": "2026-01-21" });
+    let edited = api
+        .ok(Method::PATCH, &at("settlements", &saved), Some(less))
+        .await;
+    assert_eq!(edited["data"]["card"]["id"], debit["id"]);
+    assert_eq!(api.balance_of(&bank["id"]).await, banked + 10_000);
+    assert_eq!(api.january_of("Venda de grão").await, 10_000);
+
+    api.ok(Method::DELETE, &at("settlements", &saved), None)
+        .await;
+    assert_eq!(api.balance_of(&bank["id"]).await, banked);
+    let read = api.ok(Method::GET, &at("titles", &title), None).await;
+    assert_eq!(read["data"]["installments"][0]["open"], 30_000);
+}
+
+#[sqlx::test(migrations = false)]
+async fn ac_26_a_manual_entry_of_money_names_no_card(pool: PgPool) {
+    let (api, bank, card) = with_card(&pool).await;
+    let debit = api.debit_on(&bank).await;
+    let income = api.category("Venda de grão").await;
+
+    for (card, account_id) in [
+        (&card, &card["credit"]["account_id"]),
+        (&debit, &bank["id"]),
+    ] {
+        let body = json!({
+            "account_id": account_id, "card_id": card["id"], "direction": "in", "amount": 100,
+            "occurred_on": DAY, "description": "Entrada", "category_id": income
+        });
+        let (status, answer) = api.owner(Method::POST, "/transactions", Some(body)).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(answer["error"]["field"], "card_id");
+    }
+    assert_eq!(api.count("transactions").await, 0);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_debit_card_pays_only_from_the_account_it_debits_now(pool: PgPool) {
+    let (api, bank, _) = with_card(&pool).await;
+    let debit = api.debit_on(&bank).await;
+    let cash = api
+        .created(
+            "/accounts",
+            json!({
+                "name": "Caixa", "kind": "cash", "opening_balance": 0, "opening_on": "2026-01-01"
+            }),
+        )
+        .await;
+
+    for (uri, mut body) in api.paid_with_a_card(&debit, DAY).await {
+        let paid = match body.get("paid_from") {
+            Some(_) => &mut body["paid_from"],
+            None => &mut body,
+        };
+        paid["account_id"] = cash["id"].clone();
+        assert_eq!(
+            api.error(Method::POST, uri, Some(body)).await,
+            (StatusCode::CONFLICT, "card_account_changed".to_string()),
+            "{uri}"
+        );
+    }
+    assert_eq!(api.count("transactions").await, 0);
 }
 
 #[sqlx::test(migrations = false)]
