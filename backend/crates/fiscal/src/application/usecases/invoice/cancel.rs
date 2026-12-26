@@ -1074,6 +1074,8 @@ pub(crate) mod tests {
                 &system(world.company_id),
                 CheckProcessingInvoicesRequest {
                     now: Utc::now() + chrono::TimeDelta::minutes(4),
+                    until: None,
+                    after: None,
                 },
             )
             .await

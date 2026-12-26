@@ -13,6 +13,8 @@ pub struct ExpireCompanyExportsRequest;
 
 pub struct ExpireCompanyExportsResponse {
     pub data: Vec<CompanyExport>,
+    /// Why the others are still there: one export's failure doesn't stop the rest.
+    pub failures: Vec<UseCaseError>,
 }
 
 pub struct ExpireCompanyExportsUseCase {
@@ -44,6 +46,7 @@ impl ExpireCompanyExportsUseCase {
             .list_due_for_expiry(now)
             .await?;
         let mut expired = Vec::with_capacity(due.len());
+        let mut failures = Vec::new();
         for mut export in due
             .into_iter()
             .filter(|export| export.is_due_for_expiry_at(now))
@@ -64,17 +67,23 @@ impl ExpireCompanyExportsUseCase {
             .await;
             match result {
                 Ok(()) => expired.push(export),
-                Err(error) => span.in_scope(|| {
-                    tracing::error!(
-                        export_id = %export.id(),
-                        error = %error,
-                        "the export could not be expired; the next run tries again"
-                    );
-                }),
+                Err(error) => {
+                    span.in_scope(|| {
+                        tracing::error!(
+                            export_id = %export.id(),
+                            error = %error,
+                            "the export could not be expired; the next run tries again"
+                        );
+                    });
+                    failures.push(error);
+                }
             }
         }
 
-        Ok(ExpireCompanyExportsResponse { data: expired })
+        Ok(ExpireCompanyExportsResponse {
+            data: expired,
+            failures,
+        })
     }
 }
 

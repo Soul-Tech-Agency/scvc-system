@@ -281,13 +281,17 @@ Não há passo manual. Como a `api` antiga já está parada durante o backup, ni
 
 - De 1 a 2 minutos depois de subir pode haver uns 5 segundos de demora ou um erro; depois passa sozinho. Espere 3 minutos antes de testar as telas ou decidir voltar. Vale também depois de uma volta.
 - Não reinicie a `api` só por isso: cada subida repete o mesmo minuto.
-- Passados os 3 minutos, procure no log da `api` a linha `job finished` com cada nome da tabela. `job stopped` não prova nada: aparece também quando a tarefa falhou. Se aparecer `job failed` ou `job could not get a connection`, avise o Maestro.
+- Passados os 3 minutos, procure no log da `api` a linha `job finished` com cada nome da tabela. `job stopped` não prova nada: aparece também quando a tarefa falhou.
+- As tarefas tentam de novo sozinhas: `job failed` ou `job could not get a connection`, seguido de `job will be tried again`, só pede para esperar o `job finished` com o mesmo nome. Avise o Maestro, com o nome da tarefa (`job`), se `job failed` vier sem essa segunda linha ou se aparecer uma destas:
+  - `job gave up trying again`: a tarefa falhou 7 vezes seguidas pelo mesmo motivo. A diária volta no próximo horário; a que roda uma vez na subida, só na próxima subida.
+  - `job failed` com `limit_secs`: a tarefa passou de 2 minutos e foi interrompida, e o que ela não terminou foi desfeito. Uma vez só não é problema; repetida, é.
+  - `job is taking too long; it goes on`: uma tarefa demorada (nota, arquivo ou exportação) passou do tempo esperado e continua. Ninguém reinicia a API por isso: a reinicialização pode cortar um envio no meio.
 
 | Tarefa | Quem a cobre se falhar | O que fazer |
 |---|---|---|
 | `salary_launch_startup` | `salary_launch`, todo dia às 00:05; lança todos os meses que faltam | Nada à mão. |
 | `employee_terminations_startup` | `employee_terminations`, todo dia às 00:05; pega todo desligamento vencido e não publicado | Só se o sistema estava fora às 00:05: confira à mão o acesso de quem foi desligado naquele dia. |
-| `scale_auto_reversal_summaries_startup` | `scale_auto_reversal_summaries`, todo dia às 07:00, só para o dia anterior | Nada, se o sistema estava no ar às 07:00; se não, o resumo daquele dia não sai. |
+| `scale_auto_reversal_summaries_startup` | `scale_auto_reversal_summaries`, todo dia às 07:00, só para o dia anterior | Nada à mão: o resumo das 07:00 seguintes também manda o do dia que se perdeu. |
 | `fiscal_note_snapshots` | Nenhuma diária; roda na próxima subida | Nada à mão, só anote. |
 
 **Onde ler o log:** nos logs do serviço Compose no EasyPanel, no contêiner `backup-gate`; ou, no servidor, `docker ps -a --format '{{.Names}}' | grep backup-gate` e `docker logs <nome>`. (Ainda não foi visto no EasyPanel: veja a lista no fim desta seção.)

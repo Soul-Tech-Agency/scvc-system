@@ -14,6 +14,7 @@ mod invoice_import_expiry;
 mod invoice_import_zips;
 mod notes_in_processing;
 mod request_keys;
+mod run_pool;
 mod salary_launch;
 mod scale_auto_reversal_summaries;
 mod scale_removals;
@@ -39,11 +40,13 @@ use sqlx::PgPool;
 use tokio::sync::Semaphore;
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
+use tokio_util::task::AbortOnDropHandle;
 use tracing::Instrument;
 use uuid::Uuid;
 
 use crate::config::Config;
 use crate::gateways::Gateways;
+use run_pool::RunPool;
 
 const MINUTE: Duration = Duration::from_secs(60);
 const HOUR: Duration = Duration::from_secs(60 * 60);
@@ -56,6 +59,12 @@ const RETRY_SPREAD_SECS: u64 = 30;
 /// How many times a failure that is not a lost connection is tried again, about half an hour in
 /// all: a defect in one record repeats itself, and must not run forever.
 const RETRIES_OF_A_DEFECT: u32 = 6;
+/// A quick run that takes this long is cut: the other quick jobs wait behind it.
+const QUICK_RUN_AT_MOST: Duration = Duration::from_secs(2 * 60);
+/// The other runs are never cut, because they may be in the middle of a file or of an answer from
+/// another system. After this long they only log an error, once a run.
+const EXTERNAL_RUN_EXPECTED_WITHIN: Duration = Duration::from_secs(15 * 60);
+const LONG_RUN_EXPECTED_WITHIN: Duration = Duration::from_secs(2 * 60 * 60);
 /// How many jobs of one lane run at once. A run holds the connection of its lock while its usecase
 /// takes others from the same pool, so what all the lanes hold, plus the outbox dispatcher, must
 /// stay below `MIN_DATABASE_MAX_CONNECTIONS`.
@@ -99,6 +108,14 @@ impl Lanes {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum RunLimit {
+    /// The run is cut: what it had open in the database is undone and its lock is released.
+    CutAfter(Duration),
+    /// The run goes on, and an error is logged.
+    ErrorAfter(Duration),
+}
+
 pub struct Job {
     name: &'static str,
     first_run_after: Duration,
@@ -106,6 +123,7 @@ pub struct Job {
     /// Runs after `first_run_after`, with the retries, and is not rescheduled.
     once: bool,
     lane: Lane,
+    limit: RunLimit,
     /// Logs a success at debug and a repeated failure at most once a minute.
     quiet: Option<Mutex<FailureLog>>,
     run: Run,
@@ -157,6 +175,7 @@ impl Job {
             every,
             once: false,
             lane: Lane::Long,
+            limit: RunLimit::ErrorAfter(LONG_RUN_EXPECTED_WITHIN),
             quiet: None,
             run: Arc::new(run),
         }
@@ -169,11 +188,13 @@ impl Job {
 
     fn quick(mut self) -> Self {
         self.lane = Lane::Quick;
+        self.limit = RunLimit::CutAfter(QUICK_RUN_AT_MOST);
         self
     }
 
     fn external(mut self) -> Self {
         self.lane = Lane::External;
+        self.limit = RunLimit::ErrorAfter(EXTERNAL_RUN_EXPECTED_WITHIN);
         self
     }
 
@@ -419,30 +440,71 @@ pub async fn run_once(pool: &PgPool, job: &Job) -> Outcome {
     let span = tracing::info_span!("job", job = job.name, request_id = %request_id);
 
     async {
-        let mut connection = match pool.acquire().await {
-            Ok(connection) => connection,
-            Err(error) => {
-                tracing::error!(error = %error, "job could not get a connection");
-                return Outcome::NoConnection;
+        match job.limit {
+            RunLimit::CutAfter(limit) => {
+                let run = RunPool::new(pool, request_id);
+                match tokio::time::timeout(limit, locked_run(run.pool(), job, request_id)).await {
+                    Ok(outcome) => {
+                        run.close().await;
+                        outcome
+                    }
+                    Err(_) => {
+                        run.cut(pool).await;
+                        tracing::error!(
+                            limit_secs = limit.as_secs(),
+                            error = "the run took too long and was cut",
+                            "job failed"
+                        );
+                        Outcome::Incomplete
+                    }
+                }
             }
-        };
-        let locked = sqlx::query_scalar::<_, bool>("SELECT pg_try_advisory_lock($1)")
-            .bind(job.lock_key())
-            .fetch_one(&mut *connection)
-            .await;
-        match locked {
-            Ok(true) => {}
-            Ok(false) => {
-                tracing::info!("job skipped: another instance is running it");
-                return Outcome::Skipped;
-            }
-            Err(error) => {
-                tracing::error!(error = %error, "job could not take its lock");
-                return failure(&error);
+            RunLimit::ErrorAfter(limit) => {
+                let mut run = std::pin::pin!(locked_run(pool, job, request_id));
+                match tokio::time::timeout(limit, &mut run).await {
+                    Ok(outcome) => outcome,
+                    Err(_) => {
+                        tracing::error!(
+                            limit_secs = limit.as_secs(),
+                            "job is taking too long; it goes on"
+                        );
+                        run.await
+                    }
+                }
             }
         }
+    }
+    .instrument(span)
+    .await
+}
 
-        let outcome = match tokio::spawn((job.run)(pool.clone(), Some(request_id))).await {
+async fn locked_run(pool: &PgPool, job: &Job, request_id: Uuid) -> Outcome {
+    let mut connection = match pool.acquire().await {
+        Ok(connection) => connection,
+        Err(error) => {
+            tracing::error!(error = %error, "job could not get a connection");
+            return Outcome::NoConnection;
+        }
+    };
+    let locked = sqlx::query_scalar::<_, bool>("SELECT pg_try_advisory_lock($1)")
+        .bind(job.lock_key())
+        .fetch_one(&mut *connection)
+        .await;
+    match locked {
+        Ok(true) => {}
+        Ok(false) => {
+            tracing::info!("job skipped: another instance is running it");
+            return Outcome::Skipped;
+        }
+        Err(error) => {
+            tracing::error!(error = %error, "job could not take its lock");
+            return failure(&error);
+        }
+    }
+
+    let outcome =
+        match AbortOnDropHandle::new(tokio::spawn((job.run)(pool.clone(), Some(request_id)))).await
+        {
             Ok(Ok(count)) => {
                 job.finished(count);
                 Outcome::Ran(count)
@@ -468,18 +530,15 @@ pub async fn run_once(pool: &PgPool, job: &Job) -> Outcome {
             }
         };
 
-        let unlocked = sqlx::query("SELECT pg_advisory_unlock($1)")
-            .bind(job.lock_key())
-            .execute(&mut *connection)
-            .await;
-        if let Err(error) = unlocked {
-            tracing::error!(error = %error, "job could not release its lock; closing the connection");
-            let _ = connection.close().await;
-        }
-        outcome
+    let unlocked = sqlx::query("SELECT pg_advisory_unlock($1)")
+        .bind(job.lock_key())
+        .execute(&mut *connection)
+        .await;
+    if let Err(error) = unlocked {
+        tracing::error!(error = %error, "job could not release its lock; closing the connection");
+        let _ = connection.close().await;
     }
-    .instrument(span)
-    .await
+    outcome
 }
 
 #[cfg(test)]
@@ -825,6 +884,14 @@ mod tests {
     }
 
     #[test]
+    fn only_the_quick_runs_are_cut() {
+        for job in all(&gateways(), HOURLY, false, true) {
+            let cut = matches!(job.limit, RunLimit::CutAfter(limit) if limit == 2 * MINUTE);
+            assert_eq!(cut, job.lane == Lane::Quick, "{}", job.name);
+        }
+    }
+
+    #[test]
     fn a_run_without_a_connection_is_tried_again_before_its_next_schedule() {
         let daily = Job::new("test.daily", MINUTE, DAY, |_, _| Box::pin(async { Ok(0) }));
 
@@ -1130,6 +1197,112 @@ mod tests {
         for handle in handles {
             handle.await.unwrap();
         }
+    }
+
+    /// Writes a row in a transaction, then waits for a table another session holds.
+    fn stuck_job(limit: Duration) -> Job {
+        let mut job = Job::new("test.stuck", Duration::ZERO, DAY, |pool, _| {
+            Box::pin(async move {
+                let work = async {
+                    let mut tx = pool.begin().await?;
+                    sqlx::query("INSERT INTO test_written VALUES (1)")
+                        .execute(&mut *tx)
+                        .await?;
+                    sqlx::query("SELECT * FROM test_held")
+                        .execute(&mut *tx)
+                        .await?;
+                    tx.commit().await
+                };
+                work.await.map_err(shared_kernel::RepositoryError::from)?;
+                Ok(1)
+            })
+        })
+        .quick();
+        job.limit = RunLimit::CutAfter(limit);
+        job
+    }
+
+    async fn hold_a_table(pool: &PgPool) -> sqlx::Transaction<'static, sqlx::Postgres> {
+        for statement in [
+            "CREATE TABLE test_written (n int)",
+            "CREATE TABLE test_held (n int)",
+        ] {
+            sqlx::query(statement).execute(pool).await.unwrap();
+        }
+        let mut holder = pool.begin().await.unwrap();
+        sqlx::query("LOCK TABLE test_held")
+            .execute(&mut *holder)
+            .await
+            .unwrap();
+        holder
+    }
+
+    #[sqlx::test]
+    async fn a_quick_run_that_takes_too_long_is_undone_and_frees_its_lock(pool: PgPool) {
+        let holder = hold_a_table(&pool).await;
+        let job = stuck_job(Duration::from_millis(500));
+
+        assert_eq!(run_once(&pool, &job).await, Outcome::Incomplete);
+
+        let left: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM pg_stat_activity
+             WHERE datname = current_database() AND application_name LIKE 'scvc-job-%'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(left, 0);
+        let mut other_instance = pool.acquire().await.unwrap();
+        let locked: bool = sqlx::query_scalar("SELECT pg_try_advisory_lock($1)")
+            .bind(job.lock_key())
+            .fetch_one(&mut *other_instance)
+            .await
+            .unwrap();
+        assert!(locked);
+        sqlx::query("LOCK TABLE test_written NOWAIT")
+            .execute(&mut *pool.begin().await.unwrap())
+            .await
+            .unwrap();
+        holder.commit().await.unwrap();
+        let written: i64 = sqlx::query_scalar("SELECT count(*) FROM test_written")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(written, 0);
+    }
+
+    #[sqlx::test]
+    async fn the_next_quick_job_runs_right_after_one_is_cut(pool: PgPool) {
+        let _holder = hold_a_table(&pool).await;
+        let done = Arc::new(AtomicUsize::new(0));
+        let mut next = working_job("test.next", Lane::Quick, done.clone());
+        next.first_run_after = Duration::from_millis(100);
+        let shutdown = CancellationToken::new();
+        let started = Instant::now();
+        let handles = start(
+            pool,
+            vec![stuck_job(Duration::from_secs(1)), next],
+            shutdown.clone(),
+        );
+
+        while done.load(Ordering::SeqCst) == 0 {
+            assert!(started.elapsed() < Duration::from_secs(5), "it waited");
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        assert!(started.elapsed() >= Duration::from_secs(1));
+
+        shutdown.cancel();
+        for handle in handles {
+            handle.await.unwrap();
+        }
+    }
+
+    #[sqlx::test]
+    async fn a_run_of_another_lane_goes_on_after_its_limit(pool: PgPool) {
+        let mut job = working_job("test.slow", Lane::Long, Arc::new(AtomicUsize::new(0)));
+        job.limit = RunLimit::ErrorAfter(Duration::from_millis(1));
+
+        assert_eq!(run_once(&pool, &job).await, Outcome::Ran(1));
     }
 
     #[sqlx::test]

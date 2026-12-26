@@ -43,7 +43,7 @@ pub use infra::gateways::icp_brasil_signature::{
 };
 pub use infra::http::{ApiDoc, router, router_with_history};
 pub use infra::jobs::{
-    RETENTION_PURGE_DEFAULT, alert_expiring_certificates, check_processing_invoices,
+    ChecksCursor, RETENTION_PURGE_DEFAULT, alert_expiring_certificates, check_processing_invoices,
     expand_invoice_import_zips, expire_invoice_imports, move_invoice_files,
     publish_fiscal_note_snapshots, purge_expired_fiscal_notes,
 };

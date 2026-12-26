@@ -1578,7 +1578,7 @@ async fn a_failed_object_delete_is_retried_by_the_next_run(pool: PgPool) {
         .await
         .unwrap();
 
-    assert_eq!(first.purged, 1);
+    assert_eq!((first.purged, first.failures.len()), (1, 1));
     assert!(docs.kit.storage.object(&note.view.current.key()).is_some());
     let pending: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM finance.document_versions
@@ -1597,6 +1597,7 @@ async fn a_failed_object_delete_is_retried_by_the_next_run(pool: PgPool) {
         .unwrap();
 
     assert_eq!((second.purged, second.objects_retried), (0, 1));
+    assert!(second.failures.is_empty());
     assert!(docs.kit.storage.object(&note.view.current.key()).is_none());
 }
 

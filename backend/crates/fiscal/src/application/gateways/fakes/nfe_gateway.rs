@@ -105,6 +105,7 @@ pub struct FakeNfeGateway {
     danfe_fails: bool,
     held_transmission: Mutex<Option<Arc<Hold>>>,
     held_cancellation: Mutex<Option<Arc<Hold>>>,
+    silent_queries: bool,
     yields: bool,
 }
 
@@ -119,6 +120,12 @@ impl FakeNfeGateway {
         let hold = Arc::new(Hold::default());
         *self.held_cancellation.lock().unwrap() = Some(hold.clone());
         hold
+    }
+
+    /// The queries never answer.
+    pub fn silent_queries(mut self) -> Self {
+        self.silent_queries = true;
+        self
     }
 
     pub fn yielding(mut self) -> Self {
@@ -284,6 +291,9 @@ impl NfeGateway for FakeNfeGateway {
     ) -> Result<QueryReply, UseCaseError> {
         self.pause().await;
         self.record(Call::Query);
+        if self.silent_queries {
+            std::future::pending::<()>().await;
+        }
         Ok(self
             .queries
             .lock()

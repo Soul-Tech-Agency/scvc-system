@@ -3,7 +3,7 @@
 //! retry failed deletes, and sweep the documents' idempotency rows older than 24 h and the
 //! registers' older than 7 days.
 use chrono::{Duration, NaiveDate, Utc};
-use shared_kernel::{Actor, UseCaseError};
+use shared_kernel::{Actor, RepositoryError, UseCaseError};
 use uuid::Uuid;
 
 use super::link::{delete_purged_objects, purge_action};
@@ -20,11 +20,12 @@ use shared_kernel::retention::purgeable_through;
 
 pub const BATCH: i64 = 500;
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Default)]
 pub struct PurgeReport {
     pub purged: usize,
     pub skipped: usize,
-    pub failed: usize,
+    /// One for each document not purged and each purged version whose objects are still stored.
+    pub failures: Vec<UseCaseError>,
     pub objects_retried: usize,
     pub idempotency_swept: u64,
     pub write_idempotency_swept: u64,
@@ -86,8 +87,8 @@ impl PurgeExpiredDocumentsUseCase {
                     }
                     Ok(None) => report.skipped += 1,
                     Err(error) => {
-                        tracing::warn!(%document_id, error = %error, "could not purge an expired document; it is retried tomorrow");
-                        report.failed += 1;
+                        tracing::warn!(%document_id, error = %error, "could not purge an expired document; the next run tries again");
+                        report.failures.push(error.into());
                     }
                 }
             }
@@ -96,7 +97,7 @@ impl PurgeExpiredDocumentsUseCase {
                 break;
             }
         }
-        report.objects_retried = self.retry_objects().await?;
+        report.objects_retried = self.retry_objects(&mut report.failures).await?;
         report.idempotency_swept = repository
             .sweep_idempotency(Utc::now() - Duration::hours(24))
             .await?;
@@ -106,7 +107,7 @@ impl PurgeExpiredDocumentsUseCase {
 
     /// The second pass: purged versions whose objects were not deleted (a missing object
     /// counts as deleted).
-    async fn retry_objects(&self) -> Result<usize, UseCaseError> {
+    async fn retry_objects(&self, failures: &mut Vec<UseCaseError>) -> Result<usize, UseCaseError> {
         let repository = &self.documents;
         let mut after = None;
         let mut retried = 0;
@@ -116,6 +117,13 @@ impl PurgeExpiredDocumentsUseCase {
             for version in &pending {
                 if delete_version_objects(&*self.file_storage, version).await {
                     deleted.push(version.id);
+                } else {
+                    failures.push(
+                        RepositoryError::Unexpected(
+                            "a purged document's file is still stored".into(),
+                        )
+                        .into(),
+                    );
                 }
             }
             retried += deleted.len();
