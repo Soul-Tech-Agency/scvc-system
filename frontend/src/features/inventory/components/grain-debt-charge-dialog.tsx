@@ -2,6 +2,7 @@
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { CircleAlert, Info, TriangleAlert } from "lucide-react";
+import Link from "next/link";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useForm, useWatch, type UseFormReturn } from "react-hook-form";
 
@@ -29,16 +30,25 @@ import {
 } from "@/components/ui/dialog";
 import { useCan } from "@/lib/account/active-company-context";
 import { errorMessage, isApiError } from "@/lib/api/api-error";
+import {
+  REGISTER_AS_NEW_LABEL,
+  isEarlierRecordError,
+  isFirstAnswerLost,
+  useRegisterKey,
+} from "@/lib/api/register-key";
 import { formatCalendarDate, formatMoney } from "@/lib/formatters";
 import { notify } from "@/lib/notify";
 import { todayInBrasilia } from "@/lib/period";
 import { formatQuantity } from "@/lib/units";
+import { useRegisterOutcome } from "@/lib/use-register-outcome";
 import { useReturnFocus } from "@/lib/use-return-focus";
 import { useThrottledValue } from "@/lib/use-throttled-value";
 import { isCalendarDate } from "@/lib/validators";
 import { valueOf } from "@/lib/grain-value";
 
 import {
+  CHARGE_GRAIN_DEBT_PATH,
+  chargeFormOf,
   useBoardPriceAt,
   useChargeGrainDebt,
   useRefreshGrainDebts,
@@ -76,6 +86,7 @@ export const CHARGE_TEXTS = {
   resolved: "Esta dívida já foi resolvida.",
   seeCompanyBalance: "Ver o saldo da companhia",
   registerMovement: "Registrar movimento",
+  seeHistory: "Ver o histórico",
 };
 
 export function chargeTitle(debt: GrainDebt): string {
@@ -115,6 +126,7 @@ export function chargedToast(action: Pick<GrainDebtAction, "quantity" | "price_p
 type Blocking =
   | { kind: "message"; message: string }
   | { kind: "changed" }
+  | { kind: "earlier"; message: string }
   | { kind: "insufficient"; quantity: number }
   | { kind: "below"; reference: number | null };
 
@@ -149,10 +161,12 @@ function BlockingAlert({
   blocking,
   debt,
   onRefresh,
+  onRegisterAsNew,
 }: {
   blocking: Blocking;
   debt: GrainDebt;
   onRefresh: () => void;
+  onRegisterAsNew: () => void;
 }) {
   const canSeeBalances = useCan("stock_balance:read");
   const canRegister = useCan("movement:create");
@@ -165,6 +179,26 @@ function BlockingAlert({
           <Button type="button" variant="outline" className="text-foreground" onClick={onRefresh}>
             {CHARGE_TEXTS.refresh}
           </Button>
+        </AlertDescription>
+      </Alert>
+    );
+  }
+  if (blocking.kind === "earlier") {
+    return (
+      <Alert variant="destructive" role="alert">
+        <CircleAlert aria-hidden="true" />
+        <AlertDescription className="flex flex-col items-start gap-3">
+          <p>{blocking.message}</p>
+          <div className="flex flex-wrap gap-2">
+            <Button asChild variant="outline" className="text-foreground">
+              <Link href={`/estoque/dividas-de-grao?aba=historico&dono=${debt.owner_id}`} target="_blank" rel="noopener">
+                {CHARGE_TEXTS.seeHistory} <span className="sr-only">(abre em outra aba)</span>
+              </Link>
+            </Button>
+            <Button type="button" variant="outline" className="text-foreground" onClick={onRegisterAsNew}>
+              {REGISTER_AS_NEW_LABEL}
+            </Button>
+          </div>
         </AlertDescription>
       </Alert>
     );
@@ -398,6 +432,7 @@ function ChargeReview({
   onCancel,
   onConfirm,
   onRefresh,
+  onRegisterAsNew,
 }: {
   debt: GrainDebt;
   values: ChargeFormValues;
@@ -407,6 +442,7 @@ function ChargeReview({
   onCancel: () => void;
   onConfirm: () => void;
   onRefresh: () => void;
+  onRegisterAsNew: () => void;
 }) {
   const back = useRef<HTMLButtonElement>(null);
   const lines = chargePreviewLines(debt, values.quantity, values.price_per_sack, values.due_on);
@@ -417,7 +453,9 @@ function ChargeReview({
 
   return (
     <div className="flex flex-col gap-4">
-      {blocking ? <BlockingAlert blocking={blocking} debt={debt} onRefresh={onRefresh} /> : null}
+      {blocking ? (
+        <BlockingAlert blocking={blocking} debt={debt} onRefresh={onRefresh} onRegisterAsNew={onRegisterAsNew} />
+      ) : null}
       <LabeledValueList>
         <LabeledValue
           label={CHARGE_TEXTS.quantity}
@@ -449,7 +487,7 @@ function ChargeReview({
           type="button"
           pending={pending}
           pendingLabel={CHARGE_TEXTS.pending}
-          disabled={blocking?.kind === "changed"}
+          disabled={blocking?.kind === "changed" || blocking?.kind === "earlier"}
           onClick={onConfirm}
         >
           {CHARGE_TEXTS.submit}
@@ -473,6 +511,9 @@ function ChargeFlow({
   onStepChange: (step: DialogStep) => void;
 }) {
   const refresh = useRefreshGrainDebts();
+  const { renew: renewKey } = useRegisterKey(CHARGE_GRAIN_DEBT_PATH, chargeFormOf(debt));
+  const outcome = useRegisterOutcome();
+  const answerLost = useRef(false);
   const [today] = useState(() => todayInBrasilia());
   const [boardAt] = useState(() => new Date().toISOString());
   const schema = useMemo(() => chargeFormSchema({ open: debt.open_quantity, today }), [debt.open_quantity, today]);
@@ -494,7 +535,8 @@ function ChargeFlow({
   const confirm = async (values: ChargeFormValues) => {
     setBlocking(null);
     try {
-      const action = await charge.mutateAsync({
+      const { action, alreadySaved } = await charge.mutateAsync({
+        answerLost: answerLost.current,
         owner_id: debt.owner_id,
         product_id: debt.product_id,
         harvest_id: debt.harvest_id,
@@ -504,11 +546,17 @@ function ChargeFlow({
         due_on: values.due_on,
         confirmed: true,
       });
-      notify.success(chargedToast(action, values.price_per_sack));
-      onCharged(action);
+      outcome.saved(alreadySaved, chargedToast(action, values.price_per_sack));
+      if (!outcome.hasLeft()) onCharged(action);
     } catch (error) {
+      if (outcome.refusedAfterLeaving(error)) return;
+      if (isFirstAnswerLost(error)) answerLost.current = true;
       if (!isApiError(error)) {
         setBlocking({ kind: "message", message: errorMessage(error) });
+        return;
+      }
+      if (isEarlierRecordError(error.code)) {
+        setBlocking({ kind: "earlier", message: error.message });
         return;
       }
       const field = error.field ? FIELD_OF[error.field] : undefined;
@@ -558,6 +606,11 @@ function ChargeFlow({
         }}
         onCancel={onClose}
         onConfirm={() => void confirm(reviewed)}
+        onRegisterAsNew={() => {
+          renewKey();
+          answerLost.current = false;
+          void confirm(reviewed);
+        }}
         onRefresh={() => {
           void refresh();
           onClose();
