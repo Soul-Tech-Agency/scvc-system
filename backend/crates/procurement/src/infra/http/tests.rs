@@ -21,6 +21,8 @@ use crate::enterprise::value_objects::expense_link::ExpenseOrigin;
 use crate::infra::database::testing::{migrate, outbox_types};
 use crate::infra::events::subscribers;
 
+mod retries;
+
 struct Api {
     pool: PgPool,
     router: Router,
@@ -1822,7 +1824,7 @@ async fn registering_a_quote_answers_created(pool: PgPool) {
     let document = serde_json::to_value(ApiDoc::openapi()).unwrap();
     let responses = &document["paths"]["/purchase-requests/{id}/quotes"]["post"]["responses"];
     assert!(responses.get("201").is_some());
-    assert!(responses.get("200").is_none());
+    assert!(responses.get("200").is_some());
 }
 
 #[sqlx::test(migrations = false)]

@@ -61,7 +61,7 @@ export const SUMMARY_TEXTS = {
   noPayment: "sem pagamento",
 };
 
-const STICKY = "sticky left-0 z-10 bg-background";
+const STICKY = "sticky left-0 z-10 bg-card";
 
 function monthListPath(month: string): string {
   return `${OPERATION_PATHS.employeePayments}?periodo=personalizado&mes_de=${month}&mes_ate=${month}`;
@@ -124,7 +124,7 @@ function SummaryTable({
       <h2 id={headingId} className="text-lg font-semibold">
         {heading}
       </h2>
-      <div className="rounded-lg border [&_[data-slot=table-container]]:pb-2">
+      <div className="surface [&_[data-slot=table-container]]:pb-2">
         <Table>
           <caption className="sr-only">{caption}</caption>
           <TableHeader>
@@ -241,7 +241,7 @@ function SummaryReport() {
     content = <ErrorAlert message={errorMessage(summary.error)} onRetry={() => void summary.refetch()} />;
   } else if (summary.data.length === 0) {
     content = (
-      <div className="rounded-lg border">
+      <div className="surface">
         <EmptyState
           icon={WalletCards}
           title={SUMMARY_TEXTS.emptyTitle}

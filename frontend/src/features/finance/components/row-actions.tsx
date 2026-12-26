@@ -64,7 +64,7 @@ export function RowActions({
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         {visibleLabel ? (
-          <Button type="button" variant="outline" className="max-sm:h-11">
+          <Button type="button" variant="outline">
             <MoreHorizontal aria-hidden="true" data-icon="inline-start" />
             {label}
           </Button>

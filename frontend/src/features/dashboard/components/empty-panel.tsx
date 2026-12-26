@@ -15,7 +15,7 @@ export type EmptyPanelState = "no_permission" | "preparing" | "failed" | "no_val
 
 function AddCard() {
   return (
-    <Button asChild variant="outline" className="max-md:h-11">
+    <Button asChild variant="outline">
       <Link href={NEW_CARD_PATH}>{ADD_CARD}</Link>
     </Button>
   );
@@ -23,7 +23,7 @@ function AddCard() {
 
 export function EmptyPanel({ state, onPrepare }: { state: EmptyPanelState; onPrepare: () => void }) {
   if (state === "no_permission") {
-    return <EmptyState icon={Lock} {...NOTHING_TO_READ} headingLevel={3} className="border" />;
+    return <EmptyState icon={Lock} {...NOTHING_TO_READ} headingLevel={3} className="surface" />;
   }
   if (state === "preparing") {
     return (
@@ -46,11 +46,11 @@ export function EmptyPanel({ state, onPrepare }: { state: EmptyPanelState; onPre
       icon={LayoutDashboard}
       {...(state === "removed" ? READY.removed : READY.noValues)}
       headingLevel={3}
-      className="border"
+      className="surface"
       action={
         <div className="flex w-full flex-col justify-center gap-2 sm:flex-row">
           {state === "removed" ? (
-            <Button type="button" className="max-md:h-11" onClick={onPrepare}>
+            <Button type="button" onClick={onPrepare}>
               {PANEL.restore}
             </Button>
           ) : null}

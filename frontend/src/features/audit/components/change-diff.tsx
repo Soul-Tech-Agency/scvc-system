@@ -48,7 +48,7 @@ function FieldsTable({
         {rows.map((row) => (
           <li
             key={row.id}
-            className={cn("rounded-lg border p-4", !row.changed && "text-muted-foreground")}
+            className={cn("surface p-4", !row.changed && "text-muted-foreground")}
           >
             <h3 className="mb-3 text-base font-semibold break-words">
               <FieldName path={row.path} />
@@ -69,7 +69,7 @@ function FieldsTable({
   }
 
   return (
-    <div className="rounded-lg border">
+    <div className="surface">
       <Table className="table-fixed">
         <caption className="sr-only">{caption}</caption>
         <TableHeader>

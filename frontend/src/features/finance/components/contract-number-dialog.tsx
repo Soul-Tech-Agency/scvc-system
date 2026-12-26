@@ -140,10 +140,10 @@ function NumberForm({
         )}
       />
       <DialogFooter>
-        <Button type="button" variant="outline" onClick={onCancel} className="max-sm:h-11">
+        <Button type="button" variant="outline" onClick={onCancel}>
           {CANCEL_LABEL}
         </Button>
-        <SubmitButton pendingLabel={CONTRACT_NUMBER_TEXTS.pending} className="max-sm:h-11">
+        <SubmitButton pendingLabel={CONTRACT_NUMBER_TEXTS.pending}>
           {CONTRACT_NUMBER_TEXTS.submit}
         </SubmitButton>
       </DialogFooter>

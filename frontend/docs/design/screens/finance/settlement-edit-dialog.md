@@ -56,7 +56,7 @@ Conta a receber, desktop:
 +--------------------------------------------------------------+
 ```
 
-A conta a pagar says "Pagar com", "Valor pago", "Sai da conta …". `sm:max-w-lg`; below 640 px full width with 16 px margins and a stacked footer, the confirm on top (6.4).
+A conta a pagar says "Pagar com", "Valor pago", "Sai da conta …". `sm:max-w-lg`; below 640 px full width at the bottom, with rounded top corners and a stacked footer, the confirm on top (6.4).
 
 ## Components
 

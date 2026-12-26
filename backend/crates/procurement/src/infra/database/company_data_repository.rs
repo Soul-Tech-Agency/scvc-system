@@ -9,7 +9,8 @@ use crate::application::repositories::traits::company_data_repository::{
     CompanyDataRepository, CompanyProcurementCounts,
 };
 
-const PURGE_ORDER: [&str; 9] = [
+const PURGE_ORDER: [&str; 10] = [
+    "DELETE FROM procurement.write_idempotency WHERE company_id = $1",
     "DELETE FROM procurement.request_marks WHERE request_id IN
        (SELECT id FROM procurement.purchase_requests WHERE company_id = $1)",
     "DELETE FROM procurement.request_choices WHERE request_id IN

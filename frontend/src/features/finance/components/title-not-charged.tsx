@@ -103,7 +103,7 @@ function NotChargedSection({
       >
         {NOT_CHARGED_TEXTS.section}
       </h2>
-      <ul aria-labelledby={NOT_CHARGED_SECTION_ID} className="flex flex-col divide-y rounded-lg border">
+      <ul aria-labelledby={NOT_CHARGED_SECTION_ID} className="flex flex-col divide-y surface">
         {entries.map((entry) => (
           <NotChargedLine
             key={entry.offset_id}

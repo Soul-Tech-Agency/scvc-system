@@ -1,7 +1,19 @@
 import { expect, test, type Page, type Request } from "@playwright/test";
 
 import { PARTNER_CONTRACT_ID, aPartnerContract } from "@/features/finance/partner-contracts/test/factories";
-import { aMovement, aPartner, aProduct, errorBody, pageOf } from "@/test/factories";
+import { ME_ID as BUYER_ID, aRequest, quoting } from "@/features/procurement/test/factories";
+import {
+  ANA,
+  JOAO,
+  ME_ID,
+  OBSERVATION_ID,
+  SECTOR_ID,
+  aSector,
+  aTask,
+  anArea,
+  anObservation,
+} from "@/features/tasks/test/factories";
+import { aMovement, aPartner, aProduct, aUser, errorBody, pageOf } from "@/test/factories";
 
 import { nextNumberReads } from "./finance-brokerage-world";
 import { SHORT, baseHandlers, worldOf } from "./finance-commerce-world";
@@ -9,7 +21,7 @@ import { serviceHandlers, serviceState } from "./finance-service-contracts-world
 import { HARVEST_RECORD_ID, application, farmOwner, farming } from "./farming-mock";
 import { wcagViolations } from "./support/axe";
 import { waitForHydration } from "./support/hydration";
-import { horizontalOverflow, mockApi, owner, storeActiveCompany, type Handlers, type Reply } from "./support/mock-api";
+import { horizontalOverflow, mockApi, owner, signedIn, storeActiveCompany, type Handlers, type Reply } from "./support/mock-api";
 import { posted, weighing } from "./weighing-mock";
 
 const LOST =
@@ -46,7 +58,7 @@ type Register = {
 
 type Confirmation = { flag: RegExp; code: string };
 
-async function openPage(page: Page, form: Register, confirmation?: Confirmation) {
+async function openPage(page: Page, form: Pick<Register, "path" | "api" | "company" | "handlers" | "data">, confirmation?: Confirmation) {
   const world = { saved: new Map<string, string>(), sent: [] as string[] };
   const save = (request: Request): Reply => {
     const key = request.headers()["idempotency-key"] ?? "";
@@ -336,6 +348,115 @@ for (const form of FORMS) {
       await expect(page.getByText(form.done).first()).toBeVisible();
       expect(world.saved.size).toBe(2);
     });
+  });
+}
+
+const bareRequest = quoting({ quotes: [] });
+const buying: Handlers = {
+  ...signedIn({ user: aUser({ id: BUYER_ID, name: "Ana Souza" }) }),
+  "GET /procurement/settings": () => ({ status: 200, body: { data: { approval_required: false, version: 1 } } }),
+  "GET /purchase-requests/store-names": () => ({ status: 200, body: { data: [] } }),
+  "GET /purchase-requests/person-names": () => ({ status: 200, body: { data: [] } }),
+  "GET /purchase-requests/*": () => ({ status: 200, body: { data: bareRequest } }),
+};
+const task = aTask({ id: "new-task", responsibles: [JOAO] });
+const observation = anObservation({ situation: "ok", opened_task: null });
+const working: Handlers = {
+  ...signedIn({ user: aUser({ id: ME_ID, name: "Ana Souza" }) }),
+  "GET /areas": () => ({ status: 200, body: pageOf([anArea()]) }),
+  "GET /areas/*": () => ({ status: 200, body: { data: anArea() } }),
+  "GET /sectors": () => ({ status: 200, body: pageOf([aSector()]) }),
+  "GET /sectors/*": () => ({ status: 200, body: { data: aSector() } }),
+  "GET /member-names": () => ({
+    status: 200,
+    body: pageOf([ANA, JOAO].map((person) => ({ user_id: person.user_id, name: person.name ?? "" }))),
+  }),
+  "GET /tasks/people": () => ({
+    status: 200,
+    body: { data: [ANA, JOAO].map((person) => ({ kind: "member", id: person.user_id, name: person.name, access: true })) },
+  }),
+  "GET /tasks/*": () => ({ status: 200, body: { data: task } }),
+  "GET /tasks/*/files": () => ({ status: 200, body: { data: [] } }),
+  "GET /tasks/*/steps": () => ({ status: 200, body: { data: [] } }),
+  "GET /observations/*": () => ({ status: 200, body: { data: observation } }),
+};
+
+const OFFICE: (Omit<Register, "done" | "link"> & { name: string; saved: (page: Page) => Promise<void> })[] = [
+  {
+    name: "purchase request",
+    path: "/comercial/compras/pedidos/novo",
+    api: "/purchase-requests",
+    company: owner.id,
+    handlers: buying,
+    data: { data: aRequest() },
+    submit: "Registrar pedido",
+    fill: async (page) => {
+      await page.getByRole("textbox", { name: "Item ou serviço" }).fill("Cimento CP-II 50 kg");
+      await page.getByRole("textbox", { name: "Quantidade" }).fill("10");
+      await choose(page, "Unidade", /^Saco/);
+    },
+    saved: (page) => expect(page).toHaveURL(/\/comercial\/compras\/pedidos\/request-12$/),
+  },
+  {
+    name: "quote",
+    path: "/comercial/compras/pedidos/request-12",
+    api: "/purchase-requests/request-12/quotes",
+    company: owner.id,
+    handlers: buying,
+    data: { data: quoting() },
+    submit: "Salvar cotação",
+    fill: async (page) => {
+      await page.getByRole("button", { name: "Adicionar cotação" }).first().click();
+      const dialog = page.getByRole("dialog", { name: "Adicionar cotação" });
+      await dialog.getByRole("combobox", { name: "Loja" }).fill("Loja B");
+      await page.keyboard.press("Tab");
+      await dialog.getByRole("textbox", { name: /^Preço por unidade/ }).fill("41,00");
+    },
+    saved: (page) => expect(page.getByRole("dialog")).toHaveCount(0),
+  },
+  {
+    name: "task",
+    path: "/tarefas/nova",
+    api: "/tasks",
+    company: owner.id,
+    handlers: working,
+    data: { data: task },
+    submit: "Registrar tarefa",
+    fill: async (page) => {
+      await page.getByRole("textbox", { name: "Tarefa" }).fill("Limpar a moega");
+      await expect(page.getByRole("combobox", { name: "Área" })).toHaveText(/Silos e Armazenagem/);
+      await page.getByRole("button", { name: "Continuar" }).click();
+      await page.getByRole("combobox", { name: "Responsáveis" }).click();
+      await page.getByRole("option", { name: "João Silva" }).click();
+      await page.keyboard.press("Escape");
+    },
+    saved: (page) => expect(page).toHaveURL(/\/tarefas\/new-task$/),
+  },
+  {
+    name: "observation",
+    path: `/tarefas/observacoes/nova?setor=${SECTOR_ID}&situacao=ok`,
+    api: "/observations",
+    company: owner.id,
+    handlers: working,
+    data: { data: observation },
+    submit: "Registrar observação",
+    fill: (page) => page.getByLabel("O que você viu ou fez").fill("Tudo em ordem"),
+    saved: (page) => expect(page).toHaveURL(new RegExp(`/tarefas/observacoes/${OBSERVATION_ID}$`)),
+  },
+];
+
+for (const form of OFFICE) {
+  test(`a ${form.name} sent again after the answer was lost says it was already saved and saves one`, async ({ page }) => {
+    const world = await openPage(page, form);
+    await form.fill(page);
+    await submitOf(page, form).click();
+    await expectFocusedAlert(page, LOST);
+
+    await submitOf(page, form).click();
+    await expect(page.getByText(ALREADY_SAVED)).toBeVisible();
+    await form.saved(page);
+    expect(world.sent).toHaveLength(2);
+    expect(world.saved.size).toBe(1);
   });
 }
 

@@ -222,11 +222,10 @@ export function StatementUploadDialog({
               variant="outline"
               disabled={pending}
               onClick={() => onOpenChange(false)}
-              className="max-sm:h-11"
             >
               {DIALOG_TEXTS.cancel}
             </Button>
-            <SubmitButton pendingLabel={DIALOG_TEXTS.sending} className="max-sm:h-11">
+            <SubmitButton pendingLabel={DIALOG_TEXTS.sending}>
               {replacing ? DIALOG_TEXTS.replace : DIALOG_TEXTS.send}
             </SubmitButton>
           </DialogFooter>

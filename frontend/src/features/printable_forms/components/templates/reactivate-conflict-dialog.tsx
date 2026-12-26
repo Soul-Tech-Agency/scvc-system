@@ -84,10 +84,10 @@ function RenameStep({
         render={({ field, controlProps }) => <Input {...controlProps} {...field} autoFocus autoComplete="off" className="max-sm:h-11" />}
       />
       <DialogFooter>
-        <Button type="button" variant="outline" onClick={onBack} className="max-sm:h-11">
+        <Button type="button" variant="outline" onClick={onBack}>
           {REACTIVATE_TEXTS.back}
         </Button>
-        <SubmitButton pendingLabel={DIALOG_TEXTS.renaming} className="max-sm:h-11">
+        <SubmitButton pendingLabel={DIALOG_TEXTS.renaming}>
           {REACTIVATE_TEXTS.renameAndReactivate}
         </SubmitButton>
       </DialogFooter>
@@ -125,14 +125,13 @@ export function ReactivateConflictDialog({ conflict, onClose }: { conflict: Reac
               <AlertDescription>{failure}</AlertDescription>
             </Alert>
             <DialogFooter>
-              <Button type="button" variant="outline" onClick={close} className="max-sm:h-11">
+              <Button type="button" variant="outline" onClick={close}>
                 {CANCEL_LABEL}
               </Button>
               <PendingButton
                 type="button"
                 pending={pending}
                 pendingLabel={REACTIVATE_TEXTS.reactivating}
-                className="max-sm:h-11"
                 onClick={async () => {
                   setPending(true);
                   try {
@@ -162,7 +161,7 @@ export function ReactivateConflictDialog({ conflict, onClose }: { conflict: Reac
               </Button>
             ) : null}
             <DialogFooter>
-              <Button type="button" variant="outline" onClick={close} className="max-sm:h-11">
+              <Button type="button" variant="outline" onClick={close}>
                 {CANCEL_LABEL}
               </Button>
             </DialogFooter>

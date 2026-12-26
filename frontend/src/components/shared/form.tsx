@@ -247,7 +247,7 @@ export function Form<
         <fieldset
           disabled={isSubmitting}
           className={cn(
-            "flex min-w-0 flex-col gap-8 [&_*]:scroll-mt-16 max-md:[&_*]:scroll-mb-24",
+            "flex min-w-0 flex-col gap-8 [&_*]:scroll-mt-header max-md:[&_*]:scroll-mb-24",
             className,
           )}
         >

@@ -57,7 +57,7 @@ With "Outro":
 | 52/500                                                         |
 ```
 
-Phone (360 px): the dialog is full width with 16 px margins; the fields at 44 px; the footer stacks with the main button on top ("Salvar motivo"), "Salvar e próximo" under it only when it exists, "Cancelar" last. The picker of the new ticket opens as a bottom `Sheet` (6.12).
+Phone (360 px): the dialog is full width at the bottom, with rounded top corners; the fields at 44 px; the footer stacks with the main button on top ("Salvar motivo"), "Salvar e próximo" under it only when it exists, "Cancelar" last. The picker of the new ticket opens as a bottom `Sheet` (6.12).
 
 The same fields, as part of "Estornar do estoque" or "Manter no sistema" (`scale-review.md`), appear under the sentence of consequences, with the label "Motivo da exclusão" and no extra footer button.
 

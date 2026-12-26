@@ -289,6 +289,13 @@ fn upsert<T: Clone>(items: &mut Vec<T>, change: &Stored<T>, id: impl Fn(&T) -> U
 
 #[async_trait]
 impl UnitOfWork for FakeStore {
+    async fn saved_by(
+        &self,
+        _attempt: &shared_kernel::idempotency::Attempt,
+    ) -> Result<Option<shared_kernel::idempotency::Stored>, RepositoryError> {
+        Ok(None)
+    }
+
     async fn commit(&self, changes: Changes) -> Result<(), RepositoryError> {
         self.check(&changes)?;
         {

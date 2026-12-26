@@ -183,14 +183,14 @@ function StatementView({ statement, contract }: { statement: ServiceStatement; c
         actions={
           <>
             {canReverse && confirmed && !settled ? (
-              <Button ref={reverseButton} type="button" variant="outline" className="max-sm:h-11" onClick={() => setDialog("reverse")}>
+              <Button ref={reverseButton} type="button" variant="outline" onClick={() => setDialog("reverse")}>
                 <Undo2 aria-hidden="true" />
                 {STATEMENT_TEXTS.reverse}
               </Button>
             ) : null}
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
-                <Button type="button" variant="outline" className="max-sm:h-11">
+                <Button type="button" variant="outline">
                   {STATEMENT_TEXTS.more}
                   <MoreHorizontal aria-hidden="true" />
                 </Button>

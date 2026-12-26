@@ -159,11 +159,10 @@ export function ProductTaxDialog({
               variant="outline"
               disabled={pending}
               onClick={() => onOpenChange(false)}
-              className="max-sm:h-11"
             >
               {PRODUCT_TAX_TEXTS.cancel}
             </Button>
-            <SubmitButton pendingLabel={PRODUCT_TAX_TEXTS.saving} className="max-sm:h-11">
+            <SubmitButton pendingLabel={PRODUCT_TAX_TEXTS.saving}>
               {PRODUCT_TAX_TEXTS.save}
             </SubmitButton>
           </DialogFooter>

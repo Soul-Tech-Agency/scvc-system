@@ -90,7 +90,7 @@ function Buttons({ children }: { children: ReactNode }) {
   return <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:flex-wrap">{children}</div>;
 }
 
-const BUTTON = "max-sm:h-11 max-sm:w-full";
+const BUTTON = "max-sm:w-full";
 const OUTLINE = cn(BUTTON, "text-foreground");
 
 function namedOrCode(name: string | null, code: string | null): string {

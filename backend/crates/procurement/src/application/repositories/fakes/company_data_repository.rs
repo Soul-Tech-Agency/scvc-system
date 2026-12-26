@@ -51,6 +51,9 @@ impl CompanyDataRepository for FakeProcurement {
         state
             .settings
             .retain(|settings| settings.company_id() != company_id);
+        state
+            .attempts
+            .retain(|(attempt, _)| attempt.company_id != company_id);
         state.actions.push(action.clone());
         Ok(true)
     }

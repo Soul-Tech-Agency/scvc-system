@@ -83,7 +83,7 @@ function ServiceBlock({ form, type, announce }: { form: Form; type: ServiceType;
   };
 
   return (
-    <FieldSet className="gap-3 rounded-lg border p-4">
+    <FieldSet className="gap-3 surface p-4">
       <legend className="sr-only">{SERVICE_TYPE_LABELS[type]}</legend>
       <label className="flex min-h-11 items-center gap-3 text-base font-medium">
         <Checkbox checked={line.on} onCheckedChange={(checked) => toggle(checked === true)} />

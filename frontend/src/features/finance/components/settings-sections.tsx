@@ -282,7 +282,7 @@ export function ShareholdersSection({ settings, grainMerchant }: { settings: Fin
       ) : null}
       <form onSubmit={handleSubmit} noValidate className="flex flex-col gap-3">
         {list.length > 0 ? (
-          <ul className="flex flex-col divide-y rounded-lg border">
+          <ul className="flex flex-col divide-y surface">
             {list.map((item, index) => (
               <li key={item.partner_id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
                 <span className={item.partner_name === null ? "text-muted-foreground" : undefined}>{nameOf(item)}</span>
@@ -341,7 +341,7 @@ export function ShareholdersSection({ settings, grainMerchant }: { settings: Fin
             pending={update.isPending}
             pendingLabel="Salvando…"
             disabled={!dirty}
-            className="max-md:h-11 max-md:w-full"
+            className="max-md:w-full"
           >
             Salvar{" "}<span className="sr-only">sócios</span>
           </PendingButton>
@@ -511,7 +511,7 @@ export function TermsSection({ settings }: { settings: FinanceSettings }) {
         />
         <p className="max-w-prose text-sm text-muted-foreground">{SETTINGS_SECTION_TEXTS.termsNote}</p>
         <div className="flex md:justify-end">
-          <SubmitButton pendingLabel="Salvando…" className="max-md:h-11 max-md:w-full">
+          <SubmitButton pendingLabel="Salvando…" className="max-md:w-full">
             Salvar{" "}<span className="sr-only">prazos</span>
           </SubmitButton>
         </div>

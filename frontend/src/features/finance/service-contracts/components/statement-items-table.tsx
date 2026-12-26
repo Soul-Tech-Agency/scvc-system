@@ -121,7 +121,7 @@ export function StatementItemsTable({
 
   return (
     <div className="flex flex-col gap-3">
-      <div className="rounded-lg border max-md:hidden">
+      <div className="surface max-md:hidden">
         <Table>
           <caption className="sr-only">{caption}</caption>
           <TableHeader>
@@ -202,7 +202,7 @@ export function StatementItemsTable({
           </TableFooter>
         </Table>
       </div>
-      <ul className="divide-y rounded-lg border md:hidden">
+      <ul className="divide-y surface md:hidden">
         {shown.map((group) => (
           <li key={group.ticketId} className="flex flex-col gap-1 p-3">
             <div className="flex items-start justify-between gap-2">

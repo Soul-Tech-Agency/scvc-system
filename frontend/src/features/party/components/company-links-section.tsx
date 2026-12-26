@@ -201,7 +201,7 @@ export function CompanyLinksSection({
   const title = onMerchant ? COMPANY_LINKS_TEXTS.merchantTitle : COMPANY_LINKS_TEXTS.farmTitle;
   const intro = onMerchant ? COMPANY_LINKS_TEXTS.merchantIntro : COMPANY_LINKS_TEXTS.farmIntro;
   const linkButton = (
-    <Button type="button" className="max-sm:h-11 max-sm:w-full" onClick={() => setLinking(true)}>
+    <Button type="button" className="max-sm:w-full" onClick={() => setLinking(true)}>
       {LINK_FARM_LABEL}
     </Button>
   );

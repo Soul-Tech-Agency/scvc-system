@@ -38,7 +38,7 @@ A quote is fixed or removed only while no store is chosen (Em cotação and Não
 +--------------------------------------------------------------+
 ```
 
-Phone: full width with 16 px margins, every field full width at 44 px, the footer stacked with the confirm on top ("Salvar cotação", then "Salvar e adicionar outra" as `secondary`, then "Voltar"). The suggestions of "Loja" open as a list under the field, not as a sheet, so the on-screen keyboard stays up while the person types.
+Phone: full width at the bottom, with rounded top corners, every field full width at 44 px, the footer stacked with the confirm on top ("Salvar cotação", then "Salvar e adicionar outra" as `secondary`, then "Voltar"). The suggestions of "Loja" open as a list under the field, not as a sheet, so the on-screen keyboard stays up while the person types.
 
 Correct: the same dialog with the title "Corrigir cotação", the fields filled, and only "Voltar" and "Salvar". There is no "Salvar e adicionar outra".
 
@@ -88,8 +88,20 @@ Every call answers the whole request.
 | 409 `conflict` | the same `Alert` with "Atualizar", which reads the request again and keeps the dialog open with what was typed; the fields not touched take the new values, and an `Alert` (info) "O pedido mudou. O que você digitou continua aqui." lists what changed. The dialog always sends the version of the request it shows. In "Remover a cotação…" the message leaves only "Fechar", and the page shows the request read again |
 | 404 `not_found` (the request or the quote is gone) | toast with the API's message; the dialog closes and the page reads the request again (not found: the state of 6.7) |
 | 403 `forbidden` | toast with the API's message; the member's permissions are refreshed (section 8) |
-| Network failure | toast "Sem conexão com o servidor. Confira a internet e tente de novo."; the dialog stays with what was typed |
+| Lost answer on a new quote (no response, a timeout, a 5xx) | `Alert` destructive at the top of the dialog, focused: "Não recebemos a resposta do servidor. O registro pode ter sido salvo. Envie de novo: se já foi salvo, nada será duplicado."; what was typed stays (see "Sending again") |
+| Already saved (200), in the form that lost the answer of the key's first request | info toast "Este registro já tinha sido salvo. Nada foi duplicado.", then as a success |
+| Already saved (200) in any other case, 422 `idempotency_key_reused`, `idempotency_record_removed` | `Alert` destructive at the top of the dialog, focused, with "Este registro já tinha sido salvo. Nada foi duplicado." or the API's message; under it, the button "Registrar outro"; the request is read again; what was typed stays |
+| Network failure (correct, remove) | toast "Sem conexão com o servidor. Confira a internet e tente de novo."; the dialog stays with what was typed |
 | Success | the toasts above |
+
+## Sending again
+
+The same rules as in `../finance/title-form.md`, "Sending again". What is particular here:
+
+- The pending key is of the path `/purchase-requests/{id}/quotes` and the request. The first quote of a task registers a request, so its key is of `/purchase-requests` and the task.
+- **The version goes with the key:** while a key is pending, the quote goes with the request's version of its first try, also when the dialog was opened again over a newer request. A `conflict` then means the quote was not saved: the key is renewed, "Atualizar" reads the request again, and the next save goes with the version of now.
+- When the earlier quote was saved, the dialog takes the request as it is now, so "Registrar outro" sends the new `version`.
+- "Registrar outro" after "Salvar e adicionar outra" keeps the dialog open for another.
 
 ## Responsive
 

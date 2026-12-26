@@ -110,15 +110,15 @@ export function ImportResult({
     <section aria-label="Resultado da importação" className="flex flex-col gap-4">
       <ImportResultHeading ref={headingRef} rows={rows} />
       <div className="flex flex-wrap gap-2">
-        <PendingButton type="button" variant="outline" pending={downloading} pendingLabel="Baixando…" onClick={() => void download()} className="max-md:h-11">
+        <PendingButton type="button" variant="outline" pending={downloading} pendingLabel="Baixando…" onClick={() => void download()}>
           Baixar resumo (CSV)
         </PendingButton>
         {canReadInvoices ? (
-          <Button asChild variant="outline" className="max-md:h-11">
+          <Button asChild variant="outline">
             <Link href="/fiscal/notas?operacao=none&periodo=todos">Ver notas sem operação</Link>
           </Button>
         ) : null}
-        <Button asChild className="max-md:h-11">
+        <Button asChild>
           <Link href="/fiscal/importar">Importar mais notas</Link>
         </Button>
       </div>

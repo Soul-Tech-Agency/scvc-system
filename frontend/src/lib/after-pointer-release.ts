@@ -1,6 +1,13 @@
 let pressed = false;
 let listening = false;
+let isFocusMoving = false;
 const waiting: (() => void)[] = [];
+const arriving: (() => void)[] = [];
+
+function arrive(): void {
+  isFocusMoving = false;
+  for (const callback of arriving.splice(0)) callback();
+}
 
 function release(): void {
   pressed = false;
@@ -23,6 +30,15 @@ function listen(): void {
   );
   window.addEventListener("pointerup", release, true);
   window.addEventListener("pointercancel", release, true);
+  window.addEventListener(
+    "focusout",
+    (event) => {
+      isFocusMoving = event.relatedTarget !== null;
+      if (isFocusMoving) window.setTimeout(arrive, 0);
+    },
+    true,
+  );
+  window.addEventListener("focusin", arrive, true);
 }
 
 export function isPointerPressed(): boolean {
@@ -36,5 +52,6 @@ export function watchPointer(): void {
 export function afterPointerRelease(callback: () => void): void {
   listen();
   if (pressed) waiting.push(callback);
+  else if (isFocusMoving) arriving.push(callback);
   else callback();
 }

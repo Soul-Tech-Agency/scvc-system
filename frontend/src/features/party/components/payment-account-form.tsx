@@ -442,7 +442,7 @@ function ReadOnlyAccount({
       </Alert>
       <PaymentAccountSummary account={account} partnerName={partnerName} />
       <div>
-        <Button asChild variant="outline" className="max-md:h-11">
+        <Button asChild variant="outline">
           <Link href={backHref}>Voltar</Link>
         </Button>
       </div>

@@ -6,7 +6,7 @@ import { useState, type ReactNode } from "react";
 
 import { DataTable, createDataTableColumnHelper } from "@/components/shared/data-table";
 import { EmptyState } from "@/components/shared/empty-state";
-import { CLEAR_FILTERS_LABEL, FilterBar } from "@/components/shared/filter-bar";
+import { CLEAR_FILTERS_LABEL, FilterBar, useFilterOnPaper } from "@/components/shared/filter-bar";
 import { FilterField } from "@/components/shared/filter-field";
 import { FilterSelect } from "@/components/shared/filter-select";
 import { ForbiddenState } from "@/components/shared/forbidden-state";
@@ -171,6 +171,7 @@ function ServiceLines({ contract }: { contract: ServiceContract }) {
 function NumberSearch({ value, onSearch }: { value: string; onSearch: (value: string) => void }) {
   const [text, setText] = useState(value);
   const [synced, setSynced] = useState(value);
+  useFilterOnPaper("Busca", value ? `“${value}”` : null);
   if (value !== synced) {
     setSynced(value);
     setText(value);

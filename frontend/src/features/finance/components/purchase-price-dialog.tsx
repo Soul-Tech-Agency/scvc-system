@@ -200,10 +200,10 @@ function PriceForm({
         {polite}
       </p>
       <DialogFooter>
-        <Button type="button" variant="outline" onClick={onCancel} className="max-sm:h-11">
+        <Button type="button" variant="outline" onClick={onCancel}>
           {CANCEL_LABEL}
         </Button>
-        <SubmitButton pendingLabel={PURCHASE_PRICE_DIALOG_TEXTS.pending} disabled={blocking?.closes === true} className="max-sm:h-11">
+        <SubmitButton pendingLabel={PURCHASE_PRICE_DIALOG_TEXTS.pending} disabled={blocking?.closes === true}>
           {PURCHASE_PRICE_DIALOG_TEXTS.submit}
         </SubmitButton>
       </DialogFooter>

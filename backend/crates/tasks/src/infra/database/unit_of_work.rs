@@ -1,10 +1,12 @@
 use async_trait::async_trait;
 use shared_kernel::events::ActionPerformed;
+use shared_kernel::idempotency::{self, Attempt};
 use shared_kernel::{CallerKind, RepositoryError, outbox};
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
 use super::conflict;
+use super::write_idempotency::{self, WRITE_IDEMPOTENCY};
 use crate::application::repositories::traits::unit_of_work::{
     Changes, Stored, TaskToNumber, UnitOfWork,
 };
@@ -363,8 +365,18 @@ async fn update_task(conn: &mut PgConnection, task: &Task) -> Result<(), Reposit
 
 #[async_trait]
 impl UnitOfWork for PgUnitOfWork {
+    async fn saved_by(
+        &self,
+        attempt: &Attempt,
+    ) -> Result<Option<idempotency::Stored>, RepositoryError> {
+        write_idempotency::find(&self.pool, attempt).await
+    }
+
     async fn commit(&self, changes: Changes) -> Result<(), RepositoryError> {
         let mut tx = self.pool.begin().await?;
+        if let Some((attempt, id)) = &changes.attempt {
+            idempotency::claim(&mut tx, WRITE_IDEMPOTENCY, attempt, *id).await?;
+        }
         for change in &changes.areas {
             write_area(&mut tx, change).await?;
         }

@@ -162,7 +162,7 @@ function BlockingAlert({
         <CircleAlert aria-hidden="true" />
         <AlertDescription className="flex flex-col items-start gap-3">
           <p>{CHARGE_TEXTS.changed}</p>
-          <Button type="button" variant="outline" className="text-foreground max-sm:h-11" onClick={onRefresh}>
+          <Button type="button" variant="outline" className="text-foreground" onClick={onRefresh}>
             {CHARGE_TEXTS.refresh}
           </Button>
         </AlertDescription>
@@ -378,10 +378,10 @@ function ChargeForm({
         </Alert>
       ) : null}
       <DialogFooter>
-        <Button type="button" variant="outline" onClick={onCancel} className="max-sm:h-11">
+        <Button type="button" variant="outline" onClick={onCancel}>
           {CANCEL_LABEL}
         </Button>
-        <SubmitButton pendingLabel={CHARGE_TEXTS.review} className="max-sm:h-11">
+        <SubmitButton pendingLabel={CHARGE_TEXTS.review}>
           {CHARGE_TEXTS.review}
         </SubmitButton>
       </DialogFooter>
@@ -439,10 +439,10 @@ function ChargeReview({
         <AlertDescription>{CHARGE_TEXTS.noReversal}</AlertDescription>
       </Alert>
       <DialogFooter>
-        <Button ref={back} type="button" variant="ghost" disabled={pending} onClick={onBack} className="max-sm:h-11">
+        <Button ref={back} type="button" variant="ghost" disabled={pending} onClick={onBack}>
           {CHARGE_TEXTS.back}
         </Button>
-        <Button type="button" variant="outline" disabled={pending} onClick={onCancel} className="max-sm:h-11">
+        <Button type="button" variant="outline" disabled={pending} onClick={onCancel}>
           {CANCEL_LABEL}
         </Button>
         <PendingButton
@@ -451,7 +451,6 @@ function ChargeReview({
           pendingLabel={CHARGE_TEXTS.pending}
           disabled={blocking?.kind === "changed"}
           onClick={onConfirm}
-          className="max-sm:h-11"
         >
           {CHARGE_TEXTS.submit}
         </PendingButton>

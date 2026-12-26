@@ -38,7 +38,7 @@ export function ImportConfirmDialog({
   return (
     <Dialog open={open} onOpenChange={(next) => (!next && !running ? onCancel() : undefined)}>
       <DialogContent
-        className="grid-cols-[minmax(0,1fr)] max-sm:h-dvh max-sm:max-w-none max-sm:overflow-y-auto max-sm:rounded-none sm:max-w-lg"
+        className="grid-cols-[minmax(0,1fr)] max-sm:h-dvh max-sm:max-h-dvh max-sm:max-w-none max-sm:overflow-y-auto max-sm:rounded-none sm:max-w-lg"
         onEscapeKeyDown={(event) => running && event.preventDefault()}
         onInteractOutside={(event) => running && event.preventDefault()}
       >
@@ -75,10 +75,10 @@ export function ImportConfirmDialog({
           </Alert>
         ) : null}
         <DialogFooter className="max-sm:flex-col-reverse">
-          <Button type="button" variant="outline" disabled={running} onClick={onCancel} className="max-md:h-11">
+          <Button type="button" variant="outline" disabled={running} onClick={onCancel}>
             Voltar
           </Button>
-          <PendingButton type="button" pending={running} pendingLabel="Importando…" onClick={onConfirm} className="max-md:h-11">
+          <PendingButton type="button" pending={running} pendingLabel="Importando…" onClick={onConfirm}>
             {importButtonLabel(count)}
           </PendingButton>
         </DialogFooter>

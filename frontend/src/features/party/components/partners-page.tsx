@@ -8,7 +8,7 @@ import { useId, useState } from "react";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { DataTable, createDataTableColumnHelper } from "@/components/shared/data-table";
 import { EmptyState } from "@/components/shared/empty-state";
-import { CLEAR_FILTERS_LABEL, FilterBar } from "@/components/shared/filter-bar";
+import { CLEAR_FILTERS_LABEL, FilterBar, useFilterOnPaper } from "@/components/shared/filter-bar";
 import { FilterField } from "@/components/shared/filter-field";
 import { FilterSelect } from "@/components/shared/filter-select";
 import { ForbiddenState } from "@/components/shared/forbidden-state";
@@ -102,6 +102,7 @@ function IncompleteOnlySwitch({
   onChange: (checked: boolean) => void;
 }) {
   const id = useId();
+  useFilterOnPaper(PARTNER_INCOMPLETE_TEXTS.onlyIncomplete, checked ? "" : null);
   return (
     <div className="flex min-h-11 items-center gap-2 md:min-h-10">
       <Switch id={id} checked={checked} onCheckedChange={onChange} />

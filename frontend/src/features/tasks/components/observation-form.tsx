@@ -8,6 +8,7 @@ import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { Controller, useForm, useWatch, type UseFormReturn } from "react-hook-form";
 
 import { DateInput } from "@/components/shared/date-input";
+import { EarlierRecordActions } from "@/components/shared/earlier-record-actions";
 import { ErrorAlert } from "@/components/shared/error-state";
 import { ForbiddenState } from "@/components/shared/forbidden-state";
 import { FieldErrorMessage, FormField } from "@/components/shared/form-field";
@@ -24,13 +25,21 @@ import { Input } from "@/components/ui/input";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
-import { useCan } from "@/lib/account/active-company-context";
-import { isApiError } from "@/lib/api/api-error";
+import { useActiveCompany, useCan } from "@/lib/account/active-company-context";
+import { ApiError, isApiError } from "@/lib/api/api-error";
+import {
+  REGISTER_KEY_ERRORS,
+  RENEWED_CODE,
+  isFirstAnswerLost,
+  useRegisterKey,
+} from "@/lib/api/register-key";
+import { getActiveCompanyId } from "@/lib/active-company";
 import type { ApiErrorOptions } from "@/lib/form-errors";
 import { formatCalendarDate } from "@/lib/formatters";
 import { notify } from "@/lib/notify";
 import { todayInBrasilia } from "@/lib/period";
 import { useFormRouter } from "@/lib/use-form-router";
+import { useRegisterOutcome } from "@/lib/use-register-outcome";
 import { cn } from "@/lib/utils";
 import { isCalendarDate } from "@/lib/validators";
 
@@ -38,6 +47,7 @@ import { fetchSector, useSectors, type Sector } from "../api/areas";
 import { sectorKeys, tasksKeys } from "../api/keys";
 import {
   useObservation,
+  REGISTER_OBSERVATION_PATH,
   useRegisterObservation,
   useUpdateObservation,
   type Observation,
@@ -106,7 +116,7 @@ const SITUATION_VALUES = ["ok", "done", "minor", "moderate", "severe"] as const;
 
 const API_ERRORS: ApiErrorOptions<ObservationFormInput> = {
   fields: { action: "openTask" },
-  codes: { not_found: "none", forbidden: "none" },
+  codes: { not_found: "none", forbidden: "none", ...REGISTER_KEY_ERRORS },
 };
 
 type Form = UseFormReturn<ObservationFormInput>;
@@ -312,7 +322,7 @@ function ObservationFields({
       {dateAsCollapsible ? (
         <Collapsible open={open} onOpenChange={setOpened}>
           <CollapsibleTrigger asChild>
-            <Button type="button" variant="ghost" className="group -ml-2 self-start max-sm:min-h-11">
+            <Button type="button" variant="ghost" className="group -ml-2 self-start">
               <ChevronRight aria-hidden="true" className="transition-transform group-data-[state=open]:rotate-90" />
               Foi em outro dia?
             </Button>
@@ -519,6 +529,10 @@ const urlParsers = {
 };
 
 export function NewObservationPage() {
+  return <NewObservation key={useActiveCompany()?.company.id} />;
+}
+
+function NewObservation() {
   const [url] = useQueryStates(urlParsers);
   const canCreate = useCan("observation:create");
   const task = useQuery({ ...taskQueryOptions(url.tarefa ?? ""), enabled: url.tarefa !== null });
@@ -558,7 +572,11 @@ function NewObservationForm({
 }) {
   const router = useFormRouter();
   const queryClient = useQueryClient();
-  const register = useRegisterObservation();
+  const register = useRegisterObservation(task?.id);
+  const { companyId, renew: renewKey } = useRegisterKey(REGISTER_OBSERVATION_PATH, task?.id);
+  const outcome = useRegisterOutcome();
+  const answerLost = useRef(false);
+  const canRead = useCan("observation:read");
   const [today] = useState(() => todayInBrasilia());
   const [locked, setLocked] = useState(sectorPreset !== null && task === null);
   const [top, setTop] = useState<TopAlert | null>(null);
@@ -611,16 +629,34 @@ function NewObservationForm({
       ...(opensTask(values) ? { action: actionBody(values.action) } : {}),
     };
     try {
-      const observation = await register.mutateAsync(body);
-      notify.success(savedToast(observation));
+      const { observation, alreadySaved } = await register.mutateAsync({ ...body, answerLost: answerLost.current });
+      answerLost.current = false;
+      outcome.saved(alreadySaved, savedToast(observation));
+      const activeCompanyId = getActiveCompanyId();
+      if (activeCompanyId && activeCompanyId !== companyId) {
+        router.push(OBSERVATIONS_PATH);
+        return;
+      }
       router.push(task ? taskHref(task.id) : observationHref(observation.id));
     } catch (error) {
+      if (isFirstAnswerLost(error)) answerLost.current = true;
       if (isApiError(error) && error.status === 404) setTop({ message: error.message, refresh: true });
       if (isApiError(error) && error.status === 403) setTop({ message: error.message, refresh: false });
+      if (outcome.refusedAfterLeaving(error)) throw new ApiError({ status: 422, code: RENEWED_CODE, message: "" });
       throw error;
     }
   };
 
+  const earlierRecordActions = (
+    <EarlierRecordActions
+      href={task ? taskHref(task.id) : canRead ? OBSERVATIONS_PATH : undefined}
+      label={task ? "Ver a tarefa" : "Ver observações"}
+      onRegisterAsNew={() => {
+        renewKey();
+        answerLost.current = false;
+      }}
+    />
+  );
   const contextLine = task ? `Na tarefa nº ${task.number}: ${task.title}` : INSPECTION_LINE;
   const action = (
     <ActionFields
@@ -640,23 +676,26 @@ function NewObservationForm({
       title: "A observação",
       fields: ["sector_id", "point", "situation", "text", "date"],
       render: () => (
-        <ObservationFields
-          form={form}
-          today={today}
-          dateAsCollapsible
-          onSituation={finding.applySituation}
-          sector={
-            <SectorField
-              form={form}
-              required={inspection}
-              locked={locked ? (lockedSector.data ?? null) : null}
-              lockedLoading={locked && lockedSector.isPending}
-              onUnlock={() => setLocked(false)}
-              selectedLabel={current?.name ?? task?.sector?.name ?? null}
-              onSector={finding.applySector}
-            />
-          }
-        />
+        <>
+          {earlierRecordActions}
+          <ObservationFields
+            form={form}
+            today={today}
+            dateAsCollapsible
+            onSituation={finding.applySituation}
+            sector={
+              <SectorField
+                form={form}
+                required={inspection}
+                locked={locked ? (lockedSector.data ?? null) : null}
+                lockedLoading={locked && lockedSector.isPending}
+                onUnlock={() => setLocked(false)}
+                selectedLabel={current?.name ?? task?.sector?.name ?? null}
+                onSector={finding.applySector}
+              />
+            }
+          />
+        </>
       ),
     },
     {
@@ -665,7 +704,12 @@ function NewObservationForm({
       description: SEVERE_REASON,
       fields: actionFields,
       appliesWhen: (values) => values.situation === "severe",
-      render: () => action,
+      render: () => (
+        <>
+          {earlierRecordActions}
+          {action}
+        </>
+      ),
     },
     {
       id: "tarefa",
@@ -673,7 +717,12 @@ function NewObservationForm({
       optional: true,
       fields: actionFields,
       appliesWhen: (values) => values.situation === "minor" || values.situation === "moderate",
-      render: () => action,
+      render: () => (
+        <>
+          {earlierRecordActions}
+          {action}
+        </>
+      ),
     },
   ];
 

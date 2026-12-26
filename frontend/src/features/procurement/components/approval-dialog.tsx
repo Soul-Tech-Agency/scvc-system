@@ -132,10 +132,10 @@ function ApprovalForm({
       </p>
       <StaleAlert message={stale.message} onRefresh={onRefresh} />
       <DialogFooter>
-        <Button type="button" variant="outline" onClick={onClose} disabled={form.formState.isSubmitting} className="max-sm:h-11">
+        <Button type="button" variant="outline" onClick={onClose} disabled={form.formState.isSubmitting}>
           {BACK_LABEL}
         </Button>
-        <SubmitButton pendingLabel={approve ? "Aprovando…" : "Registrando…"} className="max-sm:h-11">
+        <SubmitButton pendingLabel={approve ? "Aprovando…" : "Registrando…"}>
           {approve ? "Aprovar" : "Não aprovar"}
         </SubmitButton>
       </DialogFooter>

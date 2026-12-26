@@ -33,6 +33,7 @@ import type { ApiErrorOptions } from "@/lib/form-errors";
 import { formatCalendarDate } from "@/lib/formatters";
 import { notify } from "@/lib/notify";
 import { todayInBrasilia } from "@/lib/period";
+import { useInitialFocus } from "@/lib/use-initial-focus";
 import { plantingKeys } from "@/lib/records/plantings";
 
 import { useAccount, useSavedAccountState, type Account } from "../api/accounts";
@@ -307,11 +308,7 @@ function EditForm({
   ];
   const sides = sidesOf(saved);
 
-  const detecting = side.pending;
-  useEffect(() => {
-    if (detecting) return;
-    form.setFocus(removed ? "date" : "amount");
-  }, [form, removed, detecting]);
+  useInitialFocus(!side.pending, () => form.setFocus(removed ? "date" : "amount"));
 
   useEffect(() => {
     if (conflict || removedRefusal) alertRef.current?.focus();
@@ -590,7 +587,7 @@ function FromSettlement({ transaction, back }: { transaction: VersionedTransacti
           ) : null}
         </AlertDescription>
       </Alert>
-      <Button type="button" variant="outline" className="max-md:h-11 max-md:w-full" onClick={() => router.push(back ?? LIST_PATH)}>
+      <Button type="button" variant="outline" className="max-md:w-full" onClick={() => router.push(back ?? LIST_PATH)}>
         {TRANSACTION_EDIT_TEXTS.back}
       </Button>
     </div>

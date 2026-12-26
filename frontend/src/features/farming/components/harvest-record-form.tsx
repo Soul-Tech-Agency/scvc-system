@@ -423,7 +423,7 @@ function CreateBody({ preset, presetLoading = false }: { preset: Planting | null
             label="Talhão"
             render={({ field, controlProps }) =>
               presetLoading ? (
-                <Skeleton data-testid="planting-preset-skeleton" className="h-9 w-full max-md:h-11" />
+                <Skeleton data-testid="planting-preset-skeleton" className="h-11 w-full md:h-10" />
               ) : (
                 <PlantingCombobox
                   {...controlProps}

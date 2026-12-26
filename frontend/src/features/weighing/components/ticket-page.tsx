@@ -222,7 +222,7 @@ function TicketView({ ticket, timedOut, refreshing, onRefresh, onGone, extra }: 
           <div className="flex w-full items-center gap-2 sm:w-auto">
             {canCorrect && held ? (
               <span className="flex flex-col items-start max-sm:flex-1">
-                <Button type="button" variant="outline" disabled aria-describedby="corrigir-bloqueado" className="max-sm:h-11 max-sm:w-full">
+                <Button type="button" variant="outline" disabled aria-describedby="corrigir-bloqueado" className="max-sm:w-full">
                   Corrigir
                 </Button>
                 <span id="corrigir-bloqueado" className="text-xs text-muted-foreground">
@@ -230,7 +230,7 @@ function TicketView({ ticket, timedOut, refreshing, onRefresh, onGone, extra }: 
                 </span>
               </span>
             ) : canCorrect ? (
-              <Button asChild variant="outline" className="max-sm:h-11 max-sm:flex-1">
+              <Button asChild variant="outline" className="max-sm:flex-1">
                 <Link href={correctionHref(ticket.id)}>Corrigir</Link>
               </Button>
             ) : null}

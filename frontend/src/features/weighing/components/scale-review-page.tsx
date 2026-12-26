@@ -111,7 +111,7 @@ function ReviewMoreMenu({ code, entries }: { code: string; entries: readonly Men
           type="button"
           variant="outline"
           aria-label={`Mais ações: ticket ${code}`}
-          className="max-md:h-11 max-md:w-full md:size-9 md:px-0"
+          className="max-md:w-full md:size-9 md:px-0"
         >
           <MoreHorizontal aria-hidden="true" />
           <span className="md:sr-only">Mais ações</span>
@@ -179,7 +179,7 @@ function ReviewItem({
   entries.push({ kind: "link", label: "Ver ticket", href: ticketHref(ticket.id) });
 
   return (
-    <section aria-label={`Ticket ${code}`} className="flex flex-col gap-3 rounded-lg border p-4">
+    <section aria-label={`Ticket ${code}`} className="flex flex-col gap-3 surface p-4">
       <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
         <div className="flex flex-wrap items-center gap-2">
           <h2 id={headingId} tabIndex={-1} className="text-base font-semibold">
@@ -256,7 +256,7 @@ function ReviewItem({
           <Button
             type="button"
             variant="outline"
-            className="max-md:h-11 max-md:w-full"
+            className="max-md:w-full"
             aria-label={`${revertLabel(ticket)}: ticket ${code}`}
             onClick={() => onDecide(ticket, "revert")}
           >
@@ -267,7 +267,7 @@ function ReviewItem({
           <Button
             type="button"
             variant="outline"
-            className="max-md:h-11 max-md:w-full"
+            className="max-md:w-full"
             aria-label={`Manter no sistema: ticket ${code}`}
             onClick={() => onDecide(ticket, "keep")}
           >
@@ -279,7 +279,7 @@ function ReviewItem({
             <Button
               type="button"
               variant="outline"
-              className="max-md:h-11 max-md:w-full"
+              className="max-md:w-full"
               aria-label={`Aplicar alteração: ticket ${code}`}
               onClick={() => onChange(ticket, "apply")}
             >
@@ -288,7 +288,7 @@ function ReviewItem({
             <Button
               type="button"
               variant="outline"
-              className="max-md:h-11 max-md:w-full"
+              className="max-md:w-full"
               aria-label={`Manter versão do sistema: ticket ${code}`}
               onClick={() => onChange(ticket, "decline")}
             >
@@ -528,7 +528,6 @@ function ReviewQueue() {
                   type="button"
                   variant={show === value ? "secondary" : "outline"}
                   aria-pressed={show === value}
-                  className="max-md:h-11"
                   onClick={() => change({ mostrar: value })}
                 >
                   {value === "revisar"

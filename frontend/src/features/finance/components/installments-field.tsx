@@ -188,7 +188,7 @@ function Generator({
         type="button"
         variant="outline"
         onClick={divide}
-        className="max-md:h-11 max-md:w-full md:mt-8"
+        className="max-md:w-full md:mt-8"
       >
         {INSTALLMENTS_TEXTS.divide}
       </Button>
@@ -415,7 +415,7 @@ export function InstallmentsField({
         }}
       />
       {isDesktop ? (
-        <div className="rounded-lg border">
+        <div className="surface">
           <Table>
             <caption className="sr-only">{INSTALLMENTS_TEXTS.caption}</caption>
             <TableHeader>
@@ -451,7 +451,7 @@ export function InstallmentsField({
       ) : (
         <ul aria-label={INSTALLMENTS_TEXTS.caption} className="flex flex-col gap-3">
           {fields.map((row, index) => (
-            <li key={row.id} className="flex flex-col gap-3 rounded-lg border p-3">
+            <li key={row.id} className="flex flex-col gap-3 surface p-3">
               <p className="text-sm font-medium">{`Parcela ${index + 1}`}</p>
               {dueField(index, false)}
               {amountField(index, false)}
@@ -461,7 +461,7 @@ export function InstallmentsField({
         </ul>
       )}
       <div>
-        <Button type="button" variant="outline" onClick={add} className="max-md:h-11 max-md:w-full">
+        <Button type="button" variant="outline" onClick={add} className="max-md:w-full">
           <Plus aria-hidden="true" data-icon="inline-start" />
           {INSTALLMENTS_TEXTS.add}
         </Button>
@@ -486,7 +486,7 @@ export function InstallmentsTable({
   caption?: string;
 }) {
   return (
-    <div className="rounded-lg border">
+    <div className="surface">
       <Table>
         <caption className="sr-only">{caption}</caption>
         <TableHeader>
