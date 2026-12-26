@@ -1229,15 +1229,20 @@ mod ledger_and_totals {
     use shared_kernel::value_objects::MovementKind;
 
     use super::*;
+    use crate::application::repositories::traits::credit_card_repository::PaymentChange;
     use crate::application::repositories::traits::transaction_repository::{
         TransactionEntry, TransactionFilter,
     };
+    use crate::enterprise::entities::account::BankDetails;
     use crate::enterprise::entities::board_price::BoardPrice;
+    use crate::enterprise::entities::card::Card;
     use crate::enterprise::entities::contract_link::ContractLink;
+    use crate::enterprise::entities::credit_card::{BillDays, BillPayment, CreditCard};
     use crate::enterprise::entities::purchase::{Purchase, PurchaseDraft};
     use crate::enterprise::entities::sale::{Sale, SaleDraft};
     use crate::enterprise::entities::settlement::{Settlement, SettlementDraft};
     use crate::enterprise::entities::transaction::{Transaction, TransactionDraft};
+    use crate::enterprise::value_objects::card_kind::CardKind;
     use crate::enterprise::value_objects::cash_direction::CashDirection;
     use crate::enterprise::value_objects::transaction_origin::TransactionOrigin;
 
@@ -1411,7 +1416,48 @@ mod ledger_and_totals {
         let pg = Pg::new(&pool).await;
         let categories = pg.categories().await;
         let cash = pg.account("Caixa", 10_000).await;
-        let bank = pg.account("Banco", 0).await;
+        let bank = Account::new(
+            pg.company_id(),
+            "Banco",
+            AccountKind::Bank,
+            Some(BankDetails::new("001", "1234", "56789").unwrap()),
+            0,
+            date("2026-01-01"),
+        )
+        .unwrap();
+        let mut changes = pg.audited(bank.id());
+        changes.accounts.push(Stored::New(bank.clone()));
+        pg.save(changes).await;
+        let card = Card::new(
+            CardKind::Credit,
+            pg.company_id(),
+            "Cartão",
+            "Bandeira Exemplo",
+            "0000",
+            bank.id(),
+        )
+        .unwrap();
+        let on_card = Account::new(
+            pg.company_id(),
+            card.name(),
+            AccountKind::Card,
+            None,
+            0,
+            date("2026-01-01"),
+        )
+        .unwrap();
+        let credit = CreditCard::new(
+            card.id(),
+            pg.company_id(),
+            on_card.id(),
+            date("2026-01-01"),
+            None,
+            BillDays::new(25, 5).unwrap(),
+            std::iter::empty(),
+        )
+        .unwrap();
+        let bill = credit.bill(date("2026-03-01"));
+        let payment_id = Uuid::now_v7();
         let transaction = |account: &Account,
                            direction: CashDirection,
                            amount: i64,
@@ -1489,9 +1535,44 @@ mod ledger_and_totals {
                 "2026-03-06",
                 TransactionOrigin::Transfer(transfer_id),
             ),
+            transaction(
+                &bank,
+                CashDirection::Out,
+                1_500,
+                "2026-03-07",
+                TransactionOrigin::CardBill(payment_id),
+            ),
+            transaction(
+                &on_card,
+                CashDirection::In,
+                1_500,
+                "2026-03-07",
+                TransactionOrigin::CardBill(payment_id),
+            ),
             removed,
         ];
+        let payment = BillPayment {
+            id: payment_id,
+            company_id: pg.company_id(),
+            card_id: card.id(),
+            bill_id: bill.id,
+            amount: 1_500,
+            paid_on: date("2026-03-07"),
+            bank_transaction_id: rows[5].id(),
+            card_transaction_id: rows[6].id(),
+            interest_transaction_id: None,
+            created_at: Utc::now(),
+            reversed_at: None,
+        };
         let mut changes = pg.audited(cash.id());
+        changes.accounts.push(Stored::New(on_card.clone()));
+        changes.cards.push(Stored::New(card));
+        changes.credit.cards.push(credit);
+        changes.credit.bills.push(bill);
+        changes.credit.payments.push(PaymentChange::Paid {
+            payment,
+            expected_open_amount: 0,
+        });
         changes.settlements.push(Stored::New(settlement.clone()));
         for row in &rows {
             changes.transactions.push(Stored::New(row.clone()));
@@ -1501,7 +1582,9 @@ mod ledger_and_totals {
         changes.titles.push(Stored::Changed(settled_title.clone()));
         pg.save(changes).await;
         pg.kit.store.seed(|state| {
-            state.accounts.extend([cash.clone(), bank.clone()]);
+            state
+                .accounts
+                .extend([cash.clone(), bank.clone(), on_card.clone()]);
             state.titles.push(settled_title.clone());
             state.settlements.push(settlement.clone());
             state.transactions.extend(rows.iter().cloned());
@@ -1516,6 +1599,10 @@ mod ledger_and_totals {
             },
             TransactionFilter {
                 account_id: Some(bank.id()),
+                ..TransactionFilter::default()
+            },
+            TransactionFilter {
+                account_id: Some(on_card.id()),
                 ..TransactionFilter::default()
             },
             TransactionFilter {
