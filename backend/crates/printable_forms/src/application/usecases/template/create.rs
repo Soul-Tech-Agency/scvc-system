@@ -3,8 +3,9 @@ use std::sync::Arc;
 use shared_kernel::{Actor, Detailed, DetailedStatus, PathMessage, UseCaseError};
 
 use super::{
-    TemplateDetails, by_assistant, ensure_name_free, load, on_name_conflict, require_manage_draft,
-    saved, template_action, template_name, template_snapshot, wait_for_the_design,
+    TemplateDetails, WrittenDraft, by_assistant, ensure_name_free, load, on_name_conflict,
+    require_manage_draft, saved, template_action, template_name, template_snapshot,
+    wait_for_the_design,
 };
 use crate::application::repositories::template_repository::TemplateRepository;
 use crate::enterprise::entities::template::{Template, TemplateVersion};
@@ -20,6 +21,7 @@ pub struct CreateTemplateRequest {
 #[derive(Debug)]
 pub struct CreateTemplateResponse {
     pub data: TemplateDetails,
+    pub written: WrittenDraft,
 }
 
 pub struct CreateTemplateUseCase {
@@ -81,6 +83,7 @@ impl CreateTemplateUseCase {
         }
         let state = load(repository, actor, template.id()).await?;
         Ok(CreateTemplateResponse {
+            written: WrittenDraft::of(template.id(), &draft),
             data: TemplateDetails {
                 draft_unreadable: false,
                 state,

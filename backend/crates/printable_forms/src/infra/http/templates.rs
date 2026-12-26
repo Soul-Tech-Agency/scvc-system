@@ -164,7 +164,11 @@ pub async fn create(
         .await?;
     Ok((
         StatusCode::CREATED,
-        Json(WrittenTemplateBody::new(&actor, &response.data)),
+        Json(WrittenTemplateBody::new(
+            &actor,
+            &response.data,
+            response.written,
+        )),
     ))
 }
 
@@ -339,7 +343,11 @@ pub async fn start_draft(
         .await?;
     Ok((
         StatusCode::CREATED,
-        Json(WrittenTemplateBody::new(&actor, &response.data)),
+        Json(WrittenTemplateBody::new(
+            &actor,
+            &response.data,
+            response.written,
+        )),
     ))
 }
 

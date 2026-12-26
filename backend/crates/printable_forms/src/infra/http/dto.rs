@@ -8,12 +8,10 @@ use uuid::Uuid;
 use crate::application::definition::changes::{DraftChange, ShownChange};
 use crate::application::definition::json::document_definition_json;
 use crate::application::repositories::template_repository::StatusFilter;
-use crate::application::usecases::template::edit_draft::{
-    EditTemplateDraftResponse, PreviewDraftEditResponse,
-};
+use crate::application::usecases::template::edit_draft::PreviewDraftEditResponse;
 use crate::application::usecases::template::list::ListedTemplate;
 use crate::application::usecases::template::preview::DocumentBuilderPreview;
-use crate::application::usecases::template::{TemplateDetails, by_assistant};
+use crate::application::usecases::template::{TemplateDetails, WrittenDraft, by_assistant};
 use crate::enterprise::entities::template::{DraftIdentity, TemplateVersion};
 use crate::enterprise::value_objects::document_catalog::DocumentCatalog;
 use crate::enterprise::value_objects::document_definition::DataSource;
@@ -418,8 +416,8 @@ pub struct DraftReceiptData {
     draft: DraftReceiptVersionData,
 }
 
-impl From<EditTemplateDraftResponse> for DraftReceiptData {
-    fn from(saved: EditTemplateDraftResponse) -> Self {
+impl From<WrittenDraft> for DraftReceiptData {
+    fn from(saved: WrittenDraft) -> Self {
         Self {
             id: saved.id,
             draft: DraftReceiptVersionData {
@@ -444,21 +442,15 @@ pub enum WrittenTemplateBody {
 }
 
 impl WrittenTemplateBody {
-    pub fn new(actor: &Actor, details: &TemplateDetails) -> Self {
-        match details.state.draft.as_ref().filter(|_| by_assistant(actor)) {
-            Some(draft) => Self::Receipt(DraftReceiptBody {
-                data: DraftReceiptData {
-                    id: details.state.template.id(),
-                    draft: DraftReceiptVersionData {
-                        number: draft.number,
-                        row_version: draft.row_version,
-                    },
-                },
-            }),
-            None => Self::Template(Box::new(TemplateBody {
-                data: TemplateData::new(details),
-            })),
+    pub fn new(actor: &Actor, details: &TemplateDetails, written: WrittenDraft) -> Self {
+        if by_assistant(actor) {
+            return Self::Receipt(DraftReceiptBody {
+                data: written.into(),
+            });
         }
+        Self::Template(Box::new(TemplateBody {
+            data: TemplateData::new(details),
+        }))
     }
 }
 

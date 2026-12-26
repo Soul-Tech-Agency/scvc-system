@@ -3,7 +3,9 @@ use std::collections::BTreeSet;
 use utoipa::OpenApi;
 
 use super::*;
+use crate::application::usecases::template::{WrittenDraft, testing};
 use crate::infra::http::ApiDoc;
+use crate::infra::http::dto::WrittenTemplateBody;
 
 const OPEN: [&str; 11] = [
     "printable_forms_document_catalog",
@@ -74,6 +76,42 @@ async fn an_assistant_reaches_only_the_operations_of_the_draft(pool: PgPool) {
     }
     assert!(operations > OPEN.len());
     assert_eq!(reached, OPEN.map(str::to_string).into());
+}
+
+#[test]
+fn an_assistants_answer_is_the_written_draft_even_when_the_template_has_none_any_more() {
+    let details = TemplateDetails {
+        draft_unreadable: false,
+        state: TemplateState {
+            template: Template::new(
+                testing::company(),
+                TemplateKind::Document,
+                TemplateName::new("Contrato").unwrap(),
+                None,
+                testing::user(),
+                DateTime::UNIX_EPOCH,
+            ),
+            published: Some(testing::published(1, ac_72())),
+            draft: None,
+            issued_count: 3,
+        },
+        show_draft: true,
+        show_issued_count: true,
+    };
+    let id = details.state.template.id();
+    let written = WrittenDraft {
+        id,
+        number: 2,
+        row_version: 1,
+    };
+    let answer = |actor: &Actor| {
+        serde_json::to_value(WrittenTemplateBody::new(actor, &details, written)).unwrap()
+    };
+    assert_eq!(
+        answer(&testing::assistant()),
+        json!({ "data": { "id": id, "draft": { "number": 2, "row_version": 1 } } })
+    );
+    assert_eq!(answer(&testing::manager())["data"]["name"], "Contrato");
 }
 
 #[sqlx::test(migrations = false)]

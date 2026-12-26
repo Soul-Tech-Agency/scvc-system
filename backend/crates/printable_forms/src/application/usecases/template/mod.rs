@@ -32,7 +32,9 @@ use crate::application::ports::document_pages::PagesFailure;
 use crate::application::repositories::template_repository::{
     DRAFT_CHANGED, NAME_TAKEN, NEWER_FORMAT, PublishedTemplate, TemplateRepository, Written,
 };
-use crate::enterprise::entities::template::{Template, TemplateName, TemplateState};
+use crate::enterprise::entities::template::{
+    Template, TemplateName, TemplateState, TemplateVersion,
+};
 use crate::enterprise::services::record_permissions::required_permissions;
 use crate::enterprise::value_objects::designed_tree::DocumentTree;
 use crate::enterprise::value_objects::document_definition::DataSource;
@@ -103,6 +105,24 @@ pub fn require_any(actor: &Actor, permissions: &[&'static str]) -> Result<(), Us
 pub fn require_manage(actor: &Actor) -> Result<(), UseCaseError> {
     guard(actor)?;
     actor.require(MANAGE)
+}
+
+/// The draft a write has just stored, without its text: all an assistant is answered.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WrittenDraft {
+    pub id: Uuid,
+    pub number: i32,
+    pub row_version: i64,
+}
+
+impl WrittenDraft {
+    pub fn of(id: Uuid, draft: &TemplateVersion) -> Self {
+        Self {
+            id,
+            number: draft.number,
+            row_version: draft.row_version,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

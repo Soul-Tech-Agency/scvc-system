@@ -4,7 +4,7 @@ use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
 use super::{
-    TemplateDetails, draft_changed, hide_forms, load, not_found, on_draft_conflict,
+    TemplateDetails, WrittenDraft, draft_changed, hide_forms, load, not_found, on_draft_conflict,
     require_manage_draft, template_action,
 };
 use crate::application::repositories::template_repository::TemplateRepository;
@@ -17,6 +17,7 @@ pub struct StartTemplateDraftRequest {
 #[derive(Debug)]
 pub struct StartTemplateDraftResponse {
     pub data: TemplateDetails,
+    pub written: WrittenDraft,
 }
 
 pub struct StartTemplateDraftUseCase {
@@ -58,6 +59,7 @@ impl StartTemplateDraftUseCase {
             .map_err(on_draft_conflict)?;
         let state = load(repository, actor, request.id).await?;
         Ok(StartTemplateDraftResponse {
+            written: WrittenDraft::of(request.id, &draft),
             data: TemplateDetails {
                 draft_unreadable: false,
                 state,

@@ -6,7 +6,7 @@ use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
 use super::{
-    draft_changed, load, not_found, on_draft_conflict, require_manage_draft, saved,
+    WrittenDraft, draft_changed, load, not_found, on_draft_conflict, require_manage_draft, saved,
     template_action, wait_for_the_design,
 };
 use crate::application::definition::changes::{DraftChange, ShownChange, apply_changes};
@@ -168,13 +168,6 @@ pub struct EditTemplateDraftRequest {
     pub changes: Vec<DraftChange>,
 }
 
-#[derive(Debug, PartialEq, Eq)]
-pub struct EditTemplateDraftResponse {
-    pub id: Uuid,
-    pub number: i32,
-    pub row_version: i64,
-}
-
 pub struct EditTemplateDraftUseCase {
     editor: DraftEditor,
 }
@@ -188,7 +181,7 @@ impl EditTemplateDraftUseCase {
         &self,
         actor: &Actor,
         request: EditTemplateDraftRequest,
-    ) -> Result<EditTemplateDraftResponse, UseCaseError> {
+    ) -> Result<WrittenDraft, UseCaseError> {
         let edited = self
             .editor
             .edit(actor, request.id, Some(&request.draft), &request.changes)
@@ -218,7 +211,7 @@ impl EditTemplateDraftUseCase {
             .await
             .map_err(on_draft_conflict)?;
         saved(written)?;
-        Ok(EditTemplateDraftResponse {
+        Ok(WrittenDraft {
             id: request.id,
             number: draft.number,
             row_version,
@@ -308,7 +301,7 @@ mod tests {
             id: Uuid,
             draft: DraftIdentity,
             changes: Value,
-        ) -> Result<EditTemplateDraftResponse, UseCaseError> {
+        ) -> Result<WrittenDraft, UseCaseError> {
             EditTemplateDraftUseCase::new(self.editor())
                 .handle(
                     actor,
