@@ -21,7 +21,7 @@ use uuid::Uuid;
 
 use crate::application::usecases::{Repositories, invalid, rule};
 use crate::enterprise::entities::offset::{NotChargedDraft, Offset, PlannedOffset};
-use crate::enterprise::entities::title::Title;
+use crate::enterprise::entities::title::{Title, title_has_reimbursement};
 use crate::enterprise::value_objects::calendar::{date_of, today};
 use crate::enterprise::value_objects::commission_origin::CommissionOrigin;
 use crate::enterprise::value_objects::commission_status::CommissionStatus;
@@ -174,6 +174,9 @@ async fn excluded(
 ) -> Result<Option<UseCaseError>, UseCaseError> {
     if title.origin().is_intercompany() {
         return Ok(Some(rule("offset_title_intercompany", TITLE_INTERCOMPANY)));
+    }
+    if title.is_reimbursed() {
+        return Ok(Some(title_has_reimbursement().into()));
     }
     let category = repositories
         .categories

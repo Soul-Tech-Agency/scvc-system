@@ -6778,7 +6778,7 @@ async fn a_planting_on_payables_and_outs_is_stored_filtered_and_read_as_its_expe
         )
         .await
         .unwrap();
-    RemoveTitleUseCase::new(pg.repositories.clone())
+    RemoveTitleUseCase::new(pg.repositories.clone(), pg.ports())
         .handle(&owner, RemoveTitleRequest { id: removed.id() })
         .await
         .unwrap();
@@ -6786,6 +6786,8 @@ async fn a_planting_on_payables_and_outs_is_stored_filtered_and_read_as_its_expe
         .handle(
             &owner,
             RegisterTransactionRequest {
+                card_id: None,
+                installments: None,
                 retry: None,
                 account_id: account.id(),
                 direction: "out".to_string(),
@@ -7020,6 +7022,8 @@ async fn planting_expenses_count_a_title_once_at_its_total_and_skip_removed_clea
         .handle(
             &owner,
             RegisterTransactionRequest {
+                card_id: None,
+                installments: None,
                 retry: None,
                 account_id: account.id(),
                 direction: "out".to_string(),
@@ -7104,6 +7108,7 @@ mod barter {
     use std::sync::Arc;
 
     use super::*;
+    use crate::application::usecases::commercial::undo_sale;
     use crate::application::usecases::sale::update::{UpdateSaleRequest, UpdateSaleUseCase};
     use crate::application::usecases::settlement::remove::{
         RemoveSettlementRequest, RemoveSettlementUseCase,
@@ -7423,7 +7428,7 @@ mod barter {
             .unwrap();
         assert_eq!(by_account.total, 0);
 
-        RemoveSettlementUseCase::new(pg.repositories.clone())
+        RemoveSettlementUseCase::new(pg.repositories.clone(), pg.ports())
             .handle(&pg.owner(), RemoveSettlementRequest { id: sides[1].id() })
             .await
             .unwrap();
@@ -7453,6 +7458,82 @@ mod barter {
             .await,
             0
         );
+    }
+
+    /// The mark lands after the reversal read the payable to check it, and before it reads the
+    /// contract, on the way to writing the payable.
+    #[sqlx::test(migrations = false)]
+    async fn a_mark_made_during_the_reversal_of_a_barter_is_not_lost(pool: PgPool) {
+        let pg = Pg::new(&pool).await;
+        let expense = expense(&pg).await;
+        let barter = barter(&pg, &expense, 12_000_000).await;
+        let delivered = sale(&pg, 600).await;
+        UpdateSaleUseCase::new(pg.repositories.clone(), pg.ports())
+            .handle(&pg.owner(), priced(&delivered, &barter.contract))
+            .await
+            .unwrap();
+        let delivered = pg
+            .repositories
+            .sales
+            .find(pg.company_id(), delivered.id())
+            .await
+            .unwrap()
+            .unwrap();
+        let mut marking = pool.begin().await.unwrap();
+        sqlx::query("LOCK TABLE finance.contracts IN ACCESS EXCLUSIVE MODE")
+            .execute(&mut *marking)
+            .await
+            .unwrap();
+        let (repositories, owner) = (pg.repositories.clone(), pg.owner());
+        let mut changes = pg.audited(delivered.id());
+        let reversal = tokio::spawn(async move {
+            undo_sale(&repositories, &owner, delivered, &mut changes)
+                .await
+                .unwrap();
+            repositories.unit_of_work.commit(changes).await
+        });
+        wait_until_a_read_waits_on_a_lock(&pool).await;
+        sqlx::query(
+            "INSERT INTO finance.title_reimbursements
+               (id, company_id, title_id, installment_number, partner_id, paid_on, created_at)
+             VALUES ($1, $2, $3, 1, $4, '2026-03-21', now())",
+        )
+        .bind(Uuid::now_v7())
+        .bind(pg.company_id())
+        .bind(barter.payable.id())
+        .bind(Uuid::now_v7())
+        .execute(&mut *marking)
+        .await
+        .unwrap();
+        sqlx::query("UPDATE finance.titles SET version = version + 1 WHERE id = $1")
+            .bind(barter.payable.id())
+            .execute(&mut *marking)
+            .await
+            .unwrap();
+        marking.commit().await.unwrap();
+
+        assert!(matches!(
+            reversal.await.unwrap(),
+            Err(shared_kernel::RepositoryError::Conflict(_))
+        ));
+        assert_eq!(live_offsets(&pool, barter.contract.id()).await, 7_200_000);
+    }
+
+    async fn wait_until_a_read_waits_on_a_lock(pool: &PgPool) {
+        for _ in 0..500 {
+            let waiting: bool = sqlx::query_scalar(
+                "SELECT EXISTS (SELECT 1 FROM pg_stat_activity
+                 WHERE datname = current_database() AND wait_event_type = 'Lock')",
+            )
+            .fetch_one(pool)
+            .await
+            .unwrap();
+            if waiting {
+                return;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        panic!("no read waited on a lock");
     }
 
     const BARTER_VERSION: i64 = 20261027180000;
@@ -7505,7 +7586,7 @@ mod barter {
             .await
             .unwrap();
         let side = settlement_rows(&pool).await[0].0;
-        RemoveSettlementUseCase::new(pg.repositories.clone())
+        RemoveSettlementUseCase::new(pg.repositories.clone(), pg.ports())
             .handle(&pg.owner(), RemoveSettlementRequest { id: side })
             .await
             .unwrap();
@@ -7778,7 +7859,7 @@ mod barter {
                 .unwrap()[0]
                 .clone();
             let second = sale(&pg, 700).await;
-            let estornos = RemoveSettlementUseCase::new(pg.repositories.clone());
+            let estornos = RemoveSettlementUseCase::new(pg.repositories.clone(), pg.ports());
 
             let (estorno, delivery) = tokio::join!(
                 estornos.handle(&owner, RemoveSettlementRequest { id: side.id() }),
@@ -8115,7 +8196,7 @@ mod barter {
             .await
             .unwrap()
             .remove(0);
-        RemoveSettlementUseCase::new(pg.repositories.clone())
+        RemoveSettlementUseCase::new(pg.repositories.clone(), pg.ports())
             .handle(&pg.owner(), RemoveSettlementRequest { id: side.id() })
             .await
             .unwrap();

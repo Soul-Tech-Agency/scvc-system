@@ -1,5 +1,5 @@
 use chrono::NaiveDate;
-use serde_json::json;
+use serde_json::{Value, json};
 use shared_kernel::events::{
     ActionPerformed, EventEnvelope, InputPurchaseItem as EventItem, InputPurchaseRegistered,
 };
@@ -10,12 +10,14 @@ use uuid::Uuid;
 
 use super::{input_purchase_json, label_ids};
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
+use crate::application::usecases::card::used::with_card;
 pub use crate::application::usecases::commercial::PaidFromInput;
 use crate::application::usecases::commercial::{GeneratedTitle, generated, settle_paid};
 use crate::application::usecases::period_lock;
 use crate::application::usecases::purchase_request_expense::{
     has_expense_refusal, input_purchase_changed, refuse_payroll, require_bought,
 };
+use crate::application::usecases::settlement::card_race;
 use crate::application::usecases::title::{InstallmentInput, capped_installments, drafts};
 use crate::application::usecases::{
     Labels, Ports, Repositories, attempt_of, invalid, load_labels, record_removed, require_partner,
@@ -223,10 +225,18 @@ impl RegisterInputPurchaseUseCase {
             installments,
         })?;
         let mut changes = Changes::default();
+        let mut paid_card = Value::Null;
         if let Some(paid_from) = request.paid_from {
-            settle_paid(&self.repositories, &mut title, paid_from, &mut changes).await?;
+            paid_card =
+                settle_paid(&self.repositories, &mut title, paid_from, &mut changes).await?;
         }
 
+        let mut after = json!({
+            "input_purchase": input_purchase_json(&purchase),
+            "title_id": title.id(),
+            "paid": request.paid_from.is_some(),
+        });
+        with_card(&mut after, paid_card);
         changes.actions.push(
             ActionPerformed::new(
                 actor,
@@ -234,11 +244,7 @@ impl RegisterInputPurchaseUseCase {
                 "input_purchase",
                 purchase.id(),
             )
-            .after(json!({
-                "input_purchase": input_purchase_json(&purchase),
-                "title_id": title.id(),
-                "paid": request.paid_from.is_some(),
-            }))
+            .after(after)
             .subject_ids([purchase.supplier_id()]),
         );
         changes.events.push(EventEnvelope::new(
@@ -266,7 +272,7 @@ impl RegisterInputPurchaseUseCase {
         changes.titles.push(Stored::New(title));
         period_lock::commit(&self.repositories, changes)
             .await
-            .map_err(|error| has_expense_refusal(purchase_request.as_ref(), error))?;
+            .map_err(|error| has_expense_refusal(purchase_request.as_ref(), card_race(error)))?;
 
         self.respond(actor, purchase, false).await
     }
@@ -358,6 +364,8 @@ mod tests {
                     invoice_number: None,
                     installments: None,
                     paid_from: Some(PaidFromInput {
+                        card_id: None,
+                        installments: None,
                         account_id: account.id(),
                         settled_on: date("2026-03-10"),
                     }),

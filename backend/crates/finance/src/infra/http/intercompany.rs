@@ -313,7 +313,7 @@ pub async fn get(
         (status = 403, description = "Side expense without `settlement:delete` or `shared_account:use`; side account and not an owner; an integration key (`forbidden`)", body = ErrorBody),
         (status = 404, description = "Not a payment of the active company, or already reversed (`not_found`)", body = ErrorBody),
         (status = 409, description = "A change at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "The other company was purged (`intercompany_payment_side_purged`); side expense only: the two companies no longer share an owner (`account_not_offered`); an inter-company title has a settlement (`intercompany_title_has_settlements`)", body = ErrorBody),
+        (status = 422, description = "The other company was purged (`intercompany_payment_side_purged`); side expense only: the two companies no longer share an owner (`account_not_offered`); an inter-company title has a settlement (`intercompany_title_has_settlements`); settled before the installment was marked to be paid back to a person (`installment_marked_for_reimbursement`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]

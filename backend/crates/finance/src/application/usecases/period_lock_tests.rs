@@ -99,6 +99,8 @@ impl Locked {
 
     fn register_request(&self, occurred_on: &str) -> RegisterTransactionRequest {
         RegisterTransactionRequest {
+            card_id: None,
+            installments: None,
             retry: None,
             account_id: self.cash.id(),
             direction: "out".to_string(),
@@ -487,14 +489,15 @@ async fn the_estorno_of_a_settlement_in_a_closed_month_is_refused() {
     let settlement = locked.settle(&title, "2026-10-10").await.unwrap();
     locked.close(&locked.cash, "2026-10-01");
 
-    let refused = RemoveSettlementUseCase::new(locked.kit.repositories.clone())
-        .handle(
-            &locked.owner(),
-            RemoveSettlementRequest {
-                id: settlement.id(),
-            },
-        )
-        .await;
+    let refused =
+        RemoveSettlementUseCase::new(locked.kit.repositories.clone(), locked.kit.ports.clone())
+            .handle(
+                &locked.owner(),
+                RemoveSettlementRequest {
+                    id: settlement.id(),
+                },
+            )
+            .await;
 
     assert_eq!(refused_text(refused), LOCKED_TEXT);
     let state = locked.kit.store.state();
@@ -524,6 +527,8 @@ async fn an_input_purchase_paid_from_a_closed_month_is_refused() {
                 }],
                 installments: None,
                 paid_from: Some(PaidFromInput {
+                    card_id: None,
+                    installments: None,
                     account_id: locked.cash.id(),
                     settled_on: date("2026-10-10"),
                 }),
@@ -558,6 +563,8 @@ async fn an_employee_payment_paid_from_a_closed_month_is_refused() {
                 notes: None,
                 due_on: None,
                 paid_from: Some(PaidFromInput {
+                    card_id: None,
+                    installments: None,
                     account_id: locked.cash.id(),
                     settled_on: date("2026-10-05"),
                 }),

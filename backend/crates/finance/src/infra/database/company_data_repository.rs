@@ -20,7 +20,7 @@ const PAYMENT_EXPENSE_SIDE: &str = "UPDATE finance.intercompany_payments
      SET expense_company_id = NULL, settlement_id = NULL, payable_title_id = NULL, link_id = NULL
      WHERE expense_company_id = $1";
 
-const PURGE_ORDER: [&str; 88] = [
+const PURGE_ORDER: [&str; 91] = [
     // ADR 0025 S1-B (Delta 4 D4.3): the company's payment rows locked first, in id order, so the
     // purges of both sides and a reversal take them in one order.
     "SELECT id FROM finance.intercompany_payments
@@ -51,7 +51,9 @@ const PURGE_ORDER: [&str; 88] = [
      WHERE p.closing_id = c.id AND c.company_id = $1",
     "DELETE FROM finance.harvest_closings WHERE company_id = $1",
     "DELETE FROM finance.settlements WHERE company_id = $1",
+    "DELETE FROM finance.offset_card_labels WHERE company_id = $1",
     "DELETE FROM finance.offsets WHERE company_id = $1",
+    "DELETE FROM finance.card_labels WHERE company_id = $1",
     "DELETE FROM finance.barter_purchases WHERE company_id = $1",
     "DELETE FROM finance.statement_auto_exclusions WHERE company_id = $1",
     "DELETE FROM finance.statement_match_transactions WHERE company_id = $1",
@@ -78,6 +80,7 @@ const PURGE_ORDER: [&str; 88] = [
     // installments_title_company_fkey (composite, NO ACTION): children before the titles.
     "DELETE FROM finance.installments WHERE company_id = $1",
     "DELETE FROM finance.shareholder_bill_marks WHERE company_id = $1",
+    "DELETE FROM finance.title_reimbursements WHERE company_id = $1",
     "DELETE FROM finance.titles WHERE company_id = $1",
     // D4.3 step 3, after the settlements that reference the rows: a row whose other side is
     // already gone is deleted; the others lose this company's side and the link.
@@ -269,7 +272,7 @@ impl CompanyDataRepository for PgCompanyDataRepository {
         .bind(company_id)
         .fetch_one(&self.pool)
         .await?;
-        let cards: (i64, i64, i64, i64, i64, i64, i64) = sqlx::query_as(
+        let cards: (i64, i64, i64, i64, i64, i64, i64, i64, i64) = sqlx::query_as(
             "SELECT
                (SELECT count(*) FROM finance.cards WHERE company_id = $1),
                (SELECT count(*) FROM finance.transaction_cards WHERE company_id = $1),
@@ -277,7 +280,9 @@ impl CompanyDataRepository for PgCompanyDataRepository {
                (SELECT count(*) FROM finance.card_bills WHERE company_id = $1),
                (SELECT count(*) FROM finance.card_entries WHERE company_id = $1),
                (SELECT count(*) FROM finance.card_bill_payments WHERE company_id = $1),
-               (SELECT count(*) FROM finance.expense_refunds WHERE company_id = $1)",
+               (SELECT count(*) FROM finance.expense_refunds WHERE company_id = $1),
+               (SELECT count(*) FROM finance.card_labels WHERE company_id = $1),
+               (SELECT count(*) FROM finance.title_reimbursements WHERE company_id = $1)",
         )
         .bind(company_id)
         .fetch_one(&self.pool)
@@ -296,6 +301,8 @@ impl CompanyDataRepository for PgCompanyDataRepository {
             card_entries: cards.4,
             card_bill_payments: cards.5,
             expense_refunds: cards.6,
+            card_labels: cards.7,
+            title_reimbursements: cards.8,
             write_idempotency,
             shareholder_reference_prices: shareholder.0,
             shareholder_bill_marks: shareholder.1,

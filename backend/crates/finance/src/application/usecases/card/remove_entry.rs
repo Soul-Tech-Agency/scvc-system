@@ -27,8 +27,9 @@ impl RemoveCardEntryUseCase {
         Self { repositories }
     }
 
-    /// Reverses a charge, a refund, or the rest of a bill with all its parts. A purchase is
-    /// reversed by its settlement, and what was owed at the start never is.
+    /// Reverses a charge, a refund, a lançamento, or the rest of a bill with all its parts. What
+    /// pays or receives a title is reversed by its settlement, and what was owed at the start
+    /// never is.
     pub async fn handle(
         &self,
         actor: &Actor,
@@ -46,10 +47,16 @@ impl RemoveCardEntryUseCase {
             .await?
             .ok_or(UseCaseError::NotFound("card_entry"))?;
         match view.entry.kind {
-            CardEntryKind::Charge | CardEntryKind::Credit => actor.require(OF_MONEY)?,
             CardEntryKind::Carry => actor.require(OF_THE_REST)?,
-            CardEntryKind::Purchase | CardEntryKind::Opening => {
-                return Err(UseCaseError::NotFound("card_entry"));
+            CardEntryKind::Opening => return Err(UseCaseError::NotFound("card_entry")),
+            CardEntryKind::Purchase | CardEntryKind::Charge | CardEntryKind::Credit => {
+                if !matches!(
+                    view.origin,
+                    Some(TransactionOrigin::Manual(_) | TransactionOrigin::CardRefund(_))
+                ) {
+                    return Err(UseCaseError::NotFound("card_entry"));
+                }
+                actor.require(OF_MONEY)?;
             }
         }
         check_not_refunded(&view)?;

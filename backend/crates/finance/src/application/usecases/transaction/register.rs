@@ -8,7 +8,10 @@ use uuid::Uuid;
 use super::{label_ids, transaction_json};
 use crate::application::repositories::traits::transaction_repository::TransactionEntry;
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
+use crate::application::usecases::card::no_money_in;
+use crate::application::usecases::card::used::{CardUse, UsedCard, with_card};
 use crate::application::usecases::period_lock;
+use crate::application::usecases::settlement::card_race;
 use crate::application::usecases::{
     Labels, Ports, Repositories, attempt_of, load_labels, record_removed, require_planting,
 };
@@ -18,6 +21,9 @@ use crate::enterprise::value_objects::transaction_origin::TransactionOrigin;
 
 pub struct RegisterTransactionRequest {
     pub account_id: Uuid,
+    pub card_id: Option<Uuid>,
+    /// On a credit card only: how many bills the purchase falls in, one when absent.
+    pub installments: Option<i16>,
     pub direction: String,
     pub amount: i64,
     pub occurred_on: NaiveDate,
@@ -131,22 +137,44 @@ impl RegisterTransactionUseCase {
             .await?
             .ok_or(UseCaseError::NotFound("category"))?;
         direction.check_category(category.kind())?;
+        if direction == CashDirection::In && request.card_id.is_some() {
+            return Err(no_money_in());
+        }
+        let card = UsedCard::find(
+            &self.repositories,
+            actor.company_id(),
+            CardUse {
+                card_id: request.card_id,
+                installments: request.installments,
+                account_id: account.id(),
+                direction,
+                on: request.occurred_on,
+            },
+        )
+        .await?;
         account.check_date(request.occurred_on, "occurred_on")?;
         let transaction = request.transaction(actor.company_id(), direction)?;
         require_planting(&self.ports, actor.company_id(), request.planting_id).await?;
 
+        let mut after = transaction_json(&transaction);
+        let mut changes = Changes::default();
+        if let Some(card) = card {
+            with_card(&mut after, card.enter(&transaction, &mut changes)?);
+        }
         let action = ActionPerformed::new(
             actor,
             "finance.transaction.register",
             "transaction",
             transaction.id(),
         )
-        .after(transaction_json(&transaction))
+        .after(after)
         .personal_fields(["/description"]);
-        let mut changes = Changes::audited(action);
+        changes.actions.push(action);
         changes.idempotency = attempt.map(|attempt| (attempt.clone(), transaction.id()));
         changes.transactions.push(Stored::New(transaction.clone()));
-        period_lock::commit(&self.repositories, changes).await?;
+        period_lock::commit(&self.repositories, changes)
+            .await
+            .map_err(card_race)?;
 
         let entry = self
             .repositories
@@ -187,6 +215,8 @@ mod tests {
 
     fn request(account_id: Uuid, direction: &str, category_id: Uuid) -> RegisterTransactionRequest {
         RegisterTransactionRequest {
+            card_id: None,
+            installments: None,
             retry: None,
             account_id,
             direction: direction.to_string(),

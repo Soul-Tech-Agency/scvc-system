@@ -459,7 +459,7 @@ async fn a_correction_racing_its_estorno_never_leaves_the_installment_out_of_ste
     let brasil = pg.account("Banco do Brasil PF").await;
     let owner = pg.owner();
     let correction = pg.correction();
-    let remove = RemoveSettlementUseCase::new(pg.repositories.clone());
+    let remove = RemoveSettlementUseCase::new(pg.repositories.clone(), pg.kit.ports.clone());
 
     for round in 0..ROUNDS {
         let title = pg.receivable(5_000_000).await;
