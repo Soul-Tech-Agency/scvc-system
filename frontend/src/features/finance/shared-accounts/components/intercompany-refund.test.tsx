@@ -391,9 +391,34 @@ describe("the contas a refund touches", () => {
       }),
     );
     renderPage(<TitlePage id={TITLE_ID} kind={kind} />);
-    expect(await screen.findByText("Reembolso de 10/11/2026 do pagamento de «Peças do secador»")).toBeInTheDocument();
+    expect(await screen.findByText("Reembolso de 10/11/2026")).toBeInTheDocument();
+    expect(screen.queryByText(/Peças do secador/)).not.toBeInTheDocument();
     expect(screen.getByText("Reembolso entre companhias")).toBeInTheDocument();
     expect(new Set(asked)).toEqual(new Set([PAYMENT_ID]));
+  });
+
+  it("reads the origin in the page's company", async () => {
+    act(() => setActiveCompanyId("company-1"));
+    const companies: (string | null)[] = [];
+    payment = aCardPayment({ refunds: [aRefund()] });
+    server.use(
+      http.get("/intercompany-payments/{id}", ({ request, response }) => {
+        companies.push(request.headers.get("X-Company-Id"));
+        return response(200).json({ data: payment });
+      }),
+    );
+    serveTitle(() => {
+      act(() => setActiveCompanyId("company-2"));
+      return aTitle({
+        kind: "receivable",
+        origin: "intercompany_refund_receivable",
+        origin_id: REFUND_ID,
+        intercompany_payment_id: PAYMENT_ID,
+      });
+    });
+    renderPage(<TitlePage id={TITLE_ID} kind="receivable" />);
+    expect(await screen.findByText("Reembolso de 10/11/2026")).toBeInTheDocument();
+    expect(new Set(companies)).toEqual(new Set(["company-1"]));
   });
 
   it("never offers 'Não cobrado' on them", () => {

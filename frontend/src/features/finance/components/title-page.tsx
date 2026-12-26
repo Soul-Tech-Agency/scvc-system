@@ -1000,7 +1000,7 @@ function TitleView({
             label="Origem"
             value={
               isIntercompanyOrigin(title.origin) ? (
-                <IntercompanyOrigin title={title} />
+                <IntercompanyOrigin title={title} companyId={companyId} />
               ) : (
                 <TitleOrigin title={title} withFixation />
               )

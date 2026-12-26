@@ -25,22 +25,25 @@ export function CounterpartValue({ name }: { name: string }) {
 
 export function IntercompanyOrigin({
   title,
+  companyId,
 }: {
   title: { origin: string; origin_id: string | null; intercompany_payment_id?: string | null };
+  companyId: string | undefined;
 }) {
   const canRead = useCan("settlement:read");
   const canReadTransactions = useCan("transaction:read");
   const payment = useIntercompanyPayment(title.intercompany_payment_id ?? (isRefundOrigin(title.origin) ? null : title.origin_id), {
     enabled: canRead,
+    companyId,
   });
   const data = payment.data;
   const refund = isRefundOrigin(title.origin) ? data?.refunds.find((each) => each.id === title.origin_id) : undefined;
   return (
     <span className="flex flex-col gap-1">
       <span>{titleOriginLabel(title.origin)}</span>
-      {data && refund ? (
+      {refund ? (
         <span className="text-sm text-muted-foreground wrap-anywhere">
-          {refundOriginLine(formatCalendarDate(refund.refunded_on), data.description)}
+          {refundOriginLine(formatCalendarDate(refund.refunded_on))}
         </span>
       ) : data && !isRefundOrigin(title.origin) ? (
         <span className="text-sm text-muted-foreground wrap-anywhere">

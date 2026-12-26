@@ -122,7 +122,7 @@ Parts that are zero are left out. The last part links "Ver a conta a receber" (w
 | Title page | "Receber de" the company, "Outra companhia" | "Pagar a" the company, "Outra companhia" |
 | Dar baixa | own accounts | own accounts of A only, never an offered one |
 
-Title page "Origem": "Reembolso de {data} do pagamento de «{descrição}»", read with `intercompany_payment_id` (not `origin_id`, which is the refund's). "Remover" is not offered; neither is "marcar para reembolso de sócio" on the payable, nor "Não cobrado" on either.
+Title page "Origem": "Reembolso de {data}", without the payment's description, read with `intercompany_payment_id` (not `origin_id`, which is the refund's). "Remover" is not offered; neither is "marcar para reembolso de sócio" on the payable, nor "Não cobrado" on either.
 
 The two origins are in the filters only while `CREDIT_CARDS_OFFERED` is on.
 

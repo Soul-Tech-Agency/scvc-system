@@ -240,8 +240,8 @@ export function refundOf(company: string): string {
   return `Reembolso de uma compra da ${company}`;
 }
 
-export function refundOriginLine(date: string, description: string): string {
-  return `Reembolso de ${date} do pagamento de «${description}»`;
+export function refundOriginLine(date: string): string {
+  return `Reembolso de ${date}`;
 }
 
 export const TITLE_TEXTS = {
