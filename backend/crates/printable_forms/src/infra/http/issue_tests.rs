@@ -1017,7 +1017,14 @@ async fn without_the_designed_format_only_the_builder_preview_takes_it(pool: PgP
     assert_eq!(limits.data()["designed_format"], false);
     assert_eq!(
         limits.data()["designed"],
-        json!({ "table_columns": 6, "table_rows": 60, "table_cells": 200, "document_cells": 400 })
+        json!({
+            "images": 10,
+            "image_width_mm": { "min": 10, "max": 160 },
+            "table_columns": 6,
+            "table_rows": 60,
+            "table_cells": 200,
+            "document_cells": 400,
+        })
     );
     let drafted = world
         .call(

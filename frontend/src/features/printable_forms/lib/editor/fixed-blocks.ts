@@ -100,7 +100,7 @@ export function insertImage(imageId: string): Command {
   return (state, dispatch) => {
     if (!dispatch) return true;
     const pos = isDocEmpty(state.doc) ? 0 : afterSelection(state);
-    const node = schema.nodes.image.create({ image_id: imageId, width_mm: IMAGE_WIDTH.default, align: "center" });
+    const node = schema.nodes.image.create({ image_id: imageId, width_mm: IMAGE_WIDTH, align: "center" });
     const tr = state.tr.insert(pos, node);
     const end = pos + node.nodeSize;
     if (end === tr.doc.content.size) tr.insert(end, schema.nodes.paragraph.create());

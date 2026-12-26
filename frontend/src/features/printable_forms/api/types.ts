@@ -132,7 +132,9 @@ export type DocumentLimits = {
 
 export type TableLimits = { table_columns: number; table_rows: number; table_cells: number; document_cells: number };
 
-export type TemplateLimits = { lengths?: { name?: number }; document: DocumentLimits; designed?: TableLimits; designed_format?: boolean } & Record<string, unknown>;
+export type DesignedLimits = TableLimits & { images: number; image_width_mm: { min: number; max: number } };
+
+export type TemplateLimits = { lengths?: { name?: number }; document: DocumentLimits; designed?: DesignedLimits; designed_format?: boolean } & Record<string, unknown>;
 
 export type CatalogVariable = { key: string; label: string; sample?: string; sources: DataSource[] };
 export type CatalogGroup = { key: CatalogGroupKey; label: string | null; variables: CatalogVariable[] };

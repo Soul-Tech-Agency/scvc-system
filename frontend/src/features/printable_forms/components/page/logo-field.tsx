@@ -23,6 +23,7 @@ export const LOGO_FIELD_TEXTS = {
   send: "Enviar logotipo",
   replace: "Trocar logotipo",
   library: "Escolher entre os já enviados",
+  size: "O logotipo sai com no máximo 45 × 18 mm, sem perder a proporção.",
 };
 
 export type LogoInfo = {
@@ -63,7 +64,7 @@ export function LogoField({
         value={logo.source}
         disabled={disabled}
         aria-labelledby={`${id}-legend`}
-        aria-describedby={message ? `${id}-error` : undefined}
+        aria-describedby={message ? `${id}-error ${id}-size` : `${id}-size`}
         onValueChange={(source) => source !== logo.source && onChange(source === "template" ? { source, logo_id: null } : { source: source as "company" | "none" })}
         className="gap-0"
       >
@@ -74,6 +75,7 @@ export function LogoField({
           </FieldLabel>
         ))}
       </RadioGroup>
+      <FieldDescription id={`${id}-size`}>{LOGO_FIELD_TEXTS.size}</FieldDescription>
       {message ? <FieldError id={`${id}-error`}>{message}</FieldError> : null}
       {logo.source === "company" ? (
         info.company.exists ? (

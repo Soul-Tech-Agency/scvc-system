@@ -50,13 +50,13 @@ import { convertDefinition, fetchTemplate, usePublishTemplate } from "../../api/
 import type {
   DataSource,
   DocumentCatalog,
+  DesignedLimits,
   DocumentDefinition,
   DocumentLimits,
   FreeField,
   PartnerRole,
   PathMessage,
   SignatureLine,
-  TableLimits,
   TableLook,
   Template,
 } from "../../api/types";
@@ -71,7 +71,7 @@ import {
   type ToolbarState,
 } from "../../lib/editor/commands";
 import { bodyToDoc, chipsOf, countDoc, docToBody, isDocEmpty, pathToRange, plainChipCount } from "../../lib/editor/convert";
-import { MAX_IMAGES, PRESETS, designFields, designFrom, designOf, isAdjusted, newFooter, newHeader, type Design } from "../../lib/design";
+import { PRESETS, designFields, designFrom, designOf, isAdjusted, newFooter, newHeader, type Design } from "../../lib/design";
 import { imageAt, imageIds, insertImage, moveSelectedBlock, removeSelectedBlock, setImage } from "../../lib/editor/fixed-blocks";
 import { pageMarks, type PageLook } from "../../lib/editor/page-look";
 import { SUMMARY_SOURCES, summaryTable } from "../../lib/editor/summary-table";
@@ -198,7 +198,7 @@ export const EDITOR_TEXTS = {
   forbidden: "Você não pode mais mudar modelos. Suas mudanças não foram salvas. Peça a um dono da companhia.",
   refreshed: "Rascunho atualizado.",
   insertImage: "Inserir imagem",
-  imagesLimit: `O documento pode ter no máximo ${MAX_IMAGES} imagens.`,
+  imagesLimit: (max: number) => `O documento pode ter no máximo ${max} imagens.`,
   imageRemoved: "Imagem removida do documento.",
   imageKept: `Para tirar, use ${IMAGE_TEXTS.remove}.`,
   imageProblem: (name: string) => `Imagem ${name}`,
@@ -268,7 +268,7 @@ export function DocumentWorkbench({
   catalog,
   limits,
   designed = false,
-  tableLimits = null,
+  designedLimits = null,
   grainMerchant,
   readOnly: closed,
   onReload,
@@ -280,7 +280,7 @@ export function DocumentWorkbench({
   catalog: DocumentCatalog;
   limits: DocumentLimits;
   designed?: boolean;
-  tableLimits?: TableLimits | null;
+  designedLimits?: DesignedLimits | null;
   grainMerchant: boolean;
   readOnly: boolean;
   onReload: () => void;
@@ -671,8 +671,8 @@ export function DocumentWorkbench({
   };
 
   const tableActions = (place: "card" | "menu"): CardAction[] => {
-    if (!table || !tableLimits) return [];
-    const add = addProblems(doc.current, table, tableLimits);
+    if (!table || !designedLimits) return [];
+    const add = addProblems(doc.current, table, designedLimits);
     const index = doc.current.resolve(table.pos).index(0);
     const change = (command: Command) => () => {
       toText.current = place === "menu";
@@ -870,10 +870,10 @@ export function DocumentWorkbench({
     </div>
   );
 
-  const otherCells = tableLimits ? cellCount(doc.current) : 0;
+  const otherCells = designedLimits ? cellCount(doc.current) : 0;
   const contractSource = dataSource === "purchase_contract" || dataSource === "sale_contract";
-  const tableReason = tableLimits && (table ? TOOLBAR_TEXTS.notInTable : sizeProblem(1, 1, otherCells, tableLimits));
-  const summaryReason = !contractSource ? EDITOR_TEXTS.summaryNeedsContract : tableLimits && sizeProblem(2, 10, otherCells, tableLimits);
+  const tableReason = designedLimits && (table ? TOOLBAR_TEXTS.notInTable : sizeProblem(1, 1, otherCells, designedLimits));
+  const summaryReason = !contractSource ? EDITOR_TEXTS.summaryNeedsContract : designedLimits && sizeProblem(2, 10, otherCells, designedLimits);
   const menuItem = (key: string, label: string, reason: string | null, onSelect: () => void, disabled = false, destructive = false) => (
     <DropdownMenuItem key={key} variant={destructive ? "destructive" : "default"} disabled={disabled || reason !== null} onSelect={onSelect} className="flex-col items-start gap-0 max-md:min-h-11 max-md:justify-center">
       {label}
@@ -904,9 +904,11 @@ export function DocumentWorkbench({
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" className="w-auto max-w-72 min-w-56" onCloseAutoFocus={focusTextOnClose}>
-        {menuItem("image", EDITOR_TEXTS.insertImage, usedImages.length >= MAX_IMAGES ? EDITOR_TEXTS.imagesLimit : null, () => openLibrary("image", "send", null))}
-        {tableLimits ? menuItem("table", EDITOR_TEXTS.insertTable, tableReason, () => setTableDialog(true)) : null}
-        {tableLimits && (!contractSource || SUMMARY_SOURCES.includes(dataSource)) ? menuItem("summary", EDITOR_TEXTS.insertSummary, summaryReason, insertSummary) : null}
+        {designedLimits
+          ? menuItem("image", EDITOR_TEXTS.insertImage, usedImages.length >= designedLimits.images ? EDITOR_TEXTS.imagesLimit(designedLimits.images) : null, () => openLibrary("image", "send", null))
+          : null}
+        {designedLimits ? menuItem("table", EDITOR_TEXTS.insertTable, tableReason, () => setTableDialog(true)) : null}
+        {designedLimits && (!contractSource || SUMMARY_SOURCES.includes(dataSource)) ? menuItem("summary", EDITOR_TEXTS.insertSummary, summaryReason, insertSummary) : null}
         {menuItem("page-break", TOOLBAR_TEXTS.pageBreak, null, actions.pageBreak)}
         {menuItem("header", EDITOR_TEXTS.insertHeader, null, () => selectPart("header"))}
         {menuItem("footer", EDITOR_TEXTS.insertFooter, null, () => selectPart("footer"))}
@@ -999,7 +1001,7 @@ export function DocumentWorkbench({
               onUnknownBlock={(event) => (event === "removed" ? offerUndo(EDITOR_TEXTS.unknownRemoved) : setPasteNotice(EDITOR_TEXTS.unknownKept))}
               images={images}
               onImage={onImage}
-              tables={design && tableLimits ? { limits: tableLimits, look: tableLook } : null}
+              tables={design && designedLimits ? { limits: designedLimits, look: tableLook } : null}
               onToolbar={() => toolbar.current?.querySelector<HTMLElement>("button, [role=combobox]")?.focus()}
               onAnnounce={announce}
               className="min-h-56"
@@ -1146,9 +1148,10 @@ export function DocumentWorkbench({
         disabled={readOnly || convertingDraft}
         onChange={(footer, typing) => changeDesign((value) => ({ ...value, footer }), { typing })}
       />
-    ) : image ? (
+    ) : image && designedLimits ? (
       <ImageCard
         image={image}
+        range={designedLimits.image_width_mm}
         name={images[image.image_id]?.name ?? null}
         message={images[image.image_id]?.missing ? IMAGE_TEXTS.missing : (images[image.image_id]?.message ?? null)}
         actions={imageActions()}
@@ -1607,11 +1610,11 @@ export function DocumentWorkbench({
         onConfirm={() => (converting ? convert(converting) : undefined)}
         onCloseAutoFocus={focusTextOnClose}
       />
-      {tableLimits ? (
+      {designedLimits ? (
         <InsertTableDialog
           open={tableDialog}
           onOpenChange={setTableDialog}
-          limits={tableLimits}
+          limits={designedLimits}
           otherCells={otherCells}
           onInsert={({ columns, rows, headerRow }) => {
             setTableDialog(false);

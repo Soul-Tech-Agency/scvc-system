@@ -270,6 +270,23 @@ describe("images in the designed editor", () => {
     expect(within(editor).getByRole("img", { name: "Fachada" })).toBeInTheDocument();
   });
 
+  it("follows the server's limits of images", async () => {
+    const user = userEvent.setup();
+    serveImages([FRONT]);
+    const images = { ...LIMITS.designed, images: 1, image_width_mm: { min: 20, max: 120 } };
+    server.use(http.get(url("/printable-forms/limits"), () => HttpResponse.json({ data: { ...LIMITS, designed: images, designed_format: true } })));
+    await openEditor(designed());
+    await insertFront(user);
+    const card = within(screen.getByRole("region", { name: "Imagem" }));
+    await user.click(card.getByRole("button", { name: "Largura toda" }));
+    const width = card.getByRole("textbox", { name: "Largura (mm)" });
+    expect(width).toHaveValue("120");
+    fireEvent.change(width, { target: { value: "15" } });
+    expect(card.getByText("A largura da imagem deve ficar entre 20 e 120 mm.")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Inserir" }));
+    expect(await screen.findByRole("menuitem", { name: /O documento pode ter no máximo 1 imagens\./ })).toHaveAttribute("aria-disabled", "true");
+  });
+
   it("takes no more than 10 images", async () => {
     const user = userEvent.setup();
     serveImages([FRONT]);
@@ -305,6 +322,7 @@ describe("the header's logo", () => {
     });
     await user.click(screen.getByRole("button", { name: "Cabeçalho: CONTRATO" }));
     expect(await screen.findByText("A companhia não tem logotipo.")).toBeInTheDocument();
+    expect(screen.getByRole("radiogroup", { name: "Logotipo" })).toHaveAccessibleDescription("O logotipo sai com no máximo 45 × 18 mm, sem perder a proporção.");
     expect(screen.getByRole("link", { name: "Abrir os dados da companhia" })).toHaveAttribute("href", "/companhia#logotipo");
   });
 

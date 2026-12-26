@@ -262,6 +262,31 @@ test.describe("The designed editor", () => {
     expect(await wcagViolations(page)).toEqual([]);
   });
 
+  test("draws the logo and the images with the measures of the print", async ({ page }) => {
+    const { body } = aDesigned();
+    await openDesigned(
+      page,
+      aDesigned({
+        style: PRESETS.classico,
+        header: { logo: { source: "template", logo_id: MARK.id }, title: "CONTRATO", subtitle: "Safra 2026/27" },
+        body: [body[0], picture("left", 40), body[3], picture("center", 160), ...body.slice(3)],
+      }),
+      serveImages,
+    );
+    const measured = () =>
+      page.locator("[data-sheet]").evaluate((sheet) => {
+        const point = sheet.getBoundingClientRect().width / 595.276;
+        const box = (element: Element) => element.getBoundingClientRect();
+        const [logo] = sheet.querySelectorAll('[data-page-part="header"] img');
+        const title = logo.nextElementSibling as Element;
+        const [small, large] = sheet.querySelectorAll("[data-document-image] > img");
+        const text = sheet.querySelector(".ProseMirror") as Element;
+        const points = [box(logo).width, box(logo).height, box(title).left - box(logo).right, box(small).width].map((size) => size / point);
+        return [...points, (100 * box(large).width) / box(text).width];
+      });
+    await expect.poll(async () => (await measured()).map(Math.round)).toEqual([128, 43, 12, 113, 100]);
+  });
+
   for (const colorScheme of ["light", "dark"] as const) {
     test(`sends an image, and chooses one already sent, in ${colorScheme}`, { tag: "@visual" }, async ({ page }) => {
       await page.emulateMedia({ colorScheme });

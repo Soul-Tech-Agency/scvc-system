@@ -20,8 +20,7 @@ export const HEADER_TITLE_MAX = 60;
 export const HEADER_SUBTITLE_MAX = 120;
 export const FOOTER_TEXT_MAX = 120;
 
-export const MAX_IMAGES = 10;
-export const IMAGE_WIDTH = { min: 10, max: 160, default: 80 };
+export const IMAGE_WIDTH = 80;
 
 const MIN_CONTRAST = 4.5;
 

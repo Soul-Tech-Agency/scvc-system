@@ -267,6 +267,7 @@ class ImageView implements NodeView {
       img.src = this.url;
       img.alt = name;
       img.draggable = false;
+      img.addEventListener("load", () => img.style.setProperty("--image-ratio", String(img.naturalWidth / img.naturalHeight)));
       picture = img;
     } else {
       picture = document.createElement("div");

@@ -33,7 +33,7 @@ export const DOCUMENT_LIMITS: DocumentLimits = {
   signature_caption: 60,
 };
 
-export const LIMITS: TemplateLimits = { lengths: { name: 60 }, document: DOCUMENT_LIMITS, designed: { table_columns: 6, table_rows: 60, table_cells: 200, document_cells: 400 } };
+export const LIMITS: TemplateLimits = { lengths: { name: 60 }, document: DOCUMENT_LIMITS, designed: { images: 10, image_width_mm: { min: 10, max: 160 }, table_columns: 6, table_rows: 60, table_cells: 200, document_cells: 400 } };
 
 const ALL = ["none", "partner", "purchase_contract", "sale_contract"] as const;
 const RECORD = ["partner", "purchase_contract", "sale_contract"] as const;
