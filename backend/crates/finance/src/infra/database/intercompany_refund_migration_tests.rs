@@ -4,6 +4,8 @@ use uuid::Uuid;
 use super::testing::{migrate, reapply_after, revert_after};
 
 const BEFORE: &str = "20261226100500";
+const M4: &str =
+    include_str!("../../../migrations/20261226100400_add_card_labels_and_reimbursements.up.sql");
 const UP: &str = include_str!("../../../migrations/20261226100600_add_intercompany_refunds.up.sql");
 const DOWN: &str =
     include_str!("../../../migrations/20261226100600_add_intercompany_refunds.down.sql");
@@ -58,6 +60,13 @@ async fn checks(pool: &PgPool) -> Vec<(String, bool)> {
     for (name, _) in CHECKS {
         found.push(check(&mut conn, name).await);
     }
+    let guard = sqlx::query_scalar(
+        "SELECT pg_get_functiondef('finance.assert_offsets_checks_known()'::regprocedure)",
+    )
+    .fetch_one(&mut *conn)
+    .await
+    .unwrap();
+    found.push((guard, true));
     found
 }
 
@@ -188,6 +197,12 @@ async fn every_check_gains_the_refunds_is_validated_next_and_goes_back_to_its_te
     for (definition, validated) in &before {
         assert!(*validated && !definition.contains("refund"), "{definition}");
     }
+    let guard = &M4[M4.find("CREATE OR REPLACE FUNCTION").unwrap()
+        ..M4.find("REVOKE EXECUTE ON FUNCTION").unwrap()];
+    run(&mut pool.acquire().await.unwrap(), guard)
+        .await
+        .unwrap();
+    assert_eq!(checks(&pool).await, before);
     let mut tx = pool.begin().await.unwrap();
     run(&mut tx, UP).await.unwrap();
     for (name, _) in CHECKS {

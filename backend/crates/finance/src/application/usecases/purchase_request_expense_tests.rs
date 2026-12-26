@@ -175,14 +175,14 @@ async fn update(kit: &Kit, title: Uuid, amount: Option<i64>, description: Option
 }
 
 async fn remove(kit: &Kit, title: Uuid) {
-    RemoveTitleUseCase::new(kit.repositories.clone())
+    RemoveTitleUseCase::new(kit.repositories.clone(), kit.ports.clone())
         .handle(&kit.owner(), RemoveTitleRequest { id: title })
         .await
         .unwrap();
 }
 
 async fn purge(kit: &Kit, title: Uuid) {
-    PurgeTitleUseCase::new(kit.repositories.clone())
+    PurgeTitleUseCase::new(kit.repositories.clone(), kit.ports.clone())
         .handle(&kit.owner(), PurgeTitleRequest { id: title })
         .await
         .unwrap();

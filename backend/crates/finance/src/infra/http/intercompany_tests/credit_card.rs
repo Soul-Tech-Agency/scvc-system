@@ -362,3 +362,31 @@ async fn ac_36_b_s_closed_month_refuses_the_card_and_is_read_before_a_s(pool: Pg
     let (status, body) = api.pay_as(PAYER, with_an_account).await;
     assert_eq!(status, StatusCode::CREATED, "{body}");
 }
+
+#[sqlx::test(migrations = false)]
+async fn a_card_payment_made_before_a_reimbursement_mark_is_not_reversed(pool: PgPool) {
+    let api = Api::new(&pool).await;
+    let card = api.offered_card().await;
+    let title = api.payable(9_000).await;
+    let (status, body) = api
+        .pay_as(PAYER, purchase(title, &card, 4_000, "2026-01-20", 1))
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    sqlx::query(
+        "INSERT INTO finance.title_reimbursements
+           (id, company_id, title_id, installment_number, partner_id, created_at)
+         VALUES (gen_random_uuid(), $1, $2, 1, gen_random_uuid(), now())",
+    )
+    .bind(api.grain)
+    .bind(title)
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    for (company, who) in [(api.grain, REVERSER), (api.farm, Who::Owner)] {
+        let (status, body) = api.reverse(company, who, &body["data"]["id"]).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+        assert_eq!(code(&body), "installment_marked_for_reimbursement");
+    }
+    api.owes(&card, 4_000).await;
+}

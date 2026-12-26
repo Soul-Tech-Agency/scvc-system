@@ -155,7 +155,7 @@ impl Pg {
     }
 
     async fn reverse(&self, settlement: &Settlement) {
-        RemoveSettlementUseCase::new(self.repositories.clone())
+        RemoveSettlementUseCase::new(self.repositories.clone(), self.kit.ports.clone())
             .handle(
                 &self.kit.owner(),
                 RemoveSettlementRequest {

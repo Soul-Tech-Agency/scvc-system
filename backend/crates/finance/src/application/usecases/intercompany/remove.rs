@@ -7,6 +7,7 @@ use uuid::Uuid;
 use super::{Counterparties, OnTheirCard, account_not_offered, side_purged, title_has_settlements};
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::card::{bill_touches, purchase_to_undo};
+use crate::application::usecases::paid_by_other::installment_marked;
 use crate::application::usecases::sharing::{SHARED_ACCOUNT_USE, Sharing, both_companies};
 use crate::enterprise::entities::intercompany_payment::PaymentSide;
 use crate::enterprise::value_objects::period_touch::PeriodTouch;
@@ -114,6 +115,12 @@ impl RemoveIntercompanyPaymentUseCase {
             by_account_side: side == PaymentSide::Account,
         };
 
+        if expense_title
+            .owed_after(settlement.installment_number(), settlement.created_at())
+            .is_some()
+        {
+            return Err(installment_marked(""));
+        }
         expense_title.unsettle(settlement.installment_number(), settlement.amount())?;
         settlement.remove();
         transaction.remove();

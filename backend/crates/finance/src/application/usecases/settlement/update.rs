@@ -7,6 +7,7 @@ use uuid::Uuid;
 
 use super::{card_race, check_card, label_ids, settlement_json};
 use crate::application::repositories::traits::unit_of_work::{CardMark, Changes, Stored};
+use crate::application::usecases::paid_by_other::{check_reversal, settlement_paid_by_other};
 use crate::application::usecases::period_lock;
 use crate::application::usecases::title::check_version;
 use crate::application::usecases::transaction::transaction_json;
@@ -15,6 +16,7 @@ use crate::enterprise::entities::account::Account;
 use crate::enterprise::entities::offset::Offset;
 use crate::enterprise::entities::settlement::{Settlement, SettlementCorrection};
 use crate::enterprise::value_objects::card_kind::CardKind;
+use crate::enterprise::value_objects::offset_purpose::OffsetPurpose;
 
 pub const NOT_CHARGED_NOT_EDITABLE: &str =
     "Este Não cobrado não pode ser editado. Estorne-o e registre de novo.";
@@ -65,16 +67,21 @@ impl UpdateSettlementUseCase {
             .find(actor.company_id(), request.id)
             .await?
             .ok_or(UseCaseError::NotFound("settlement"))?;
-        if let Some(offset_id) = first.offset_id()
-            && self
+        if let Some(offset_id) = first.offset_id() {
+            let offsets = self
                 .repositories
                 .settlements
                 .offsets(actor.company_id(), &[offset_id])
-                .await?
+                .await?;
+            if offsets.iter().any(Offset::is_not_charged) {
+                return Err(rule("settlement_is_offset", NOT_CHARGED_NOT_EDITABLE));
+            }
+            if offsets
                 .iter()
-                .any(Offset::is_not_charged)
-        {
-            return Err(rule("settlement_is_offset", NOT_CHARGED_NOT_EDITABLE));
+                .any(|offset| offset.purpose() == OffsetPurpose::PaidByOther)
+            {
+                return Err(settlement_paid_by_other());
+            }
         }
         first.check_correctable()?;
         if self
@@ -130,6 +137,9 @@ impl UpdateSettlementUseCase {
             || settlement.settled_on() != stored.settled_on()
         {
             account.check_date(settlement.settled_on(), "settled_on")?;
+        }
+        if settlement.amount() != stored.amount() {
+            check_reversal(&self.repositories, &self.ports, actor, &title, &stored).await?;
         }
         title.resettle(
             stored.installment_number(),

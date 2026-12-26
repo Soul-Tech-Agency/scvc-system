@@ -446,8 +446,9 @@ impl Book {
             (Some(due_on), None) if target > 0 => Ok(Some((due_on, target))),
             (None, Some(mut payable)) => {
                 if payable.has_settlements() {
+                    let refusal = payable.settled_refusal();
                     self.payable = Some(payable);
-                    return Err(title_has_settlements().into());
+                    return Err(refusal.into());
                 }
                 payable.remove();
                 self.removed_payable = Some(payable);
@@ -610,7 +611,8 @@ async fn payable_refusal(repositories: &Repositories, book: &Book) -> UseCaseErr
         repositories,
         book.contract.company_id(),
         &ids,
-        title_has_settlements(),
+        book.payable()
+            .map_or_else(title_has_settlements, Title::settled_refusal),
     )
     .await
 }

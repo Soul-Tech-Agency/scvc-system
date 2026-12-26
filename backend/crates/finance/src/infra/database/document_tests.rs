@@ -395,7 +395,7 @@ impl Docs {
     }
 
     pub async fn reverse(&self, settlement: &Settlement) {
-        RemoveSettlementUseCase::new(self.repositories.clone())
+        RemoveSettlementUseCase::new(self.repositories.clone(), self.kit.ports.clone())
             .handle(
                 &self.owner(),
                 RemoveSettlementRequest {
@@ -1429,7 +1429,7 @@ async fn retained_after_title_removal(docs: &Docs, doc_type: DocType) -> Documen
             pdf(&format!("{doc_type}-{}", Uuid::now_v7())),
         )
         .await;
-    RemoveTitleUseCase::new(docs.repositories.clone())
+    RemoveTitleUseCase::new(docs.repositories.clone(), docs.kit.ports.clone())
         .handle(&docs.owner(), RemoveTitleRequest { id: title.id() })
         .await
         .unwrap();
@@ -1614,7 +1614,7 @@ async fn purging_a_title_with_a_reversed_settlement_that_has_a_receipt_unlinks_i
         .await;
     docs.reverse(&settlement).await;
 
-    PurgeTitleUseCase::new(docs.repositories.clone())
+    PurgeTitleUseCase::new(docs.repositories.clone(), docs.kit.ports.clone())
         .handle(&docs.owner(), PurgeTitleRequest { id: title.id() })
         .await
         .unwrap();
@@ -2659,7 +2659,7 @@ async fn an_upgrade_request_without_the_link_right_links_on_the_proof(pool: PgPo
 }
 
 async fn purge_manual_title(docs: &Docs, title: &Title) {
-    PurgeTitleUseCase::new(docs.repositories.clone())
+    PurgeTitleUseCase::new(docs.repositories.clone(), docs.kit.ports.clone())
         .handle(&docs.owner(), PurgeTitleRequest { id: title.id() })
         .await
         .unwrap();

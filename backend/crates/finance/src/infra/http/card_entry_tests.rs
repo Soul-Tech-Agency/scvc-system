@@ -1452,3 +1452,6 @@ async fn a_charge_or_a_refund_of_the_payroll_restricts_the_documents_of_its_bill
     assert_eq!(shown(payroll_reader).await, [false; 4]);
     assert_eq!(opened(docs.owner()).await, [true; 4]);
 }
+
+#[path = "paid_by_other_tests.rs"]
+mod paid_by_other_tests;

@@ -158,6 +158,10 @@ pub struct CategoryReportLineData {
     /// settled in the period on its titles; never inside `done` (#140)
     #[schema(example = 0)]
     not_charged: i64,
+    /// The part of `done` paid with someone else's card that the company will not pay back
+    /// (ADR 0053)
+    #[schema(example = 0)]
+    paid_by_other: i64,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -380,7 +384,7 @@ pub async fn remove(
     security(("session" = []), ("integration_key" = [])),
     params(CategoryReportQuery),
     responses(
-        (status = 200, description = "Every category not removed, by kind, then name: `due`, the installments of its titles due in the period; `done`, what was settled in the period on its titles (amount + interest − discount) plus its manual transactions in the period, never a \"Não cobrar\"; `not_charged`, the live \"Não cobrado\" and \"Perdoado pelo credor\" settled in the period on its titles", body = CategoryReportBody),
+        (status = 200, description = "Every category not removed, by kind, then name: `due`, the installments of its titles due in the period; `done`, what was settled in the period on its titles (amount + interest − discount) plus its manual transactions in the period, never a \"Não cobrar\"; `not_charged`, the live \"Não cobrado\" and \"Perdoado pelo credor\" settled in the period on its titles; `paid_by_other`, the part of `done` paid with someone else's card and not paid back", body = CategoryReportBody),
         (status = 400, description = "Malformed query or a missing date (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `finance_report:read` (`forbidden`)", body = ErrorBody),
@@ -417,6 +421,7 @@ pub async fn report(
                 due: line.due,
                 done: line.done,
                 not_charged: line.not_charged,
+                paid_by_other: line.paid_by_other,
             })
             .collect(),
     }))

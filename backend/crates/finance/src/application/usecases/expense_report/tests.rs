@@ -304,6 +304,7 @@ fn amounts(paid: i64, due: i64, previous_paid: i64, year_before_paid: i64) -> Ex
         previous_paid,
         year_before_paid,
         offset_paid: 0,
+        paid_by_other: 0,
         forgiven: ForgivenAmounts::default(),
     }
 }

@@ -3,7 +3,7 @@ use shared_kernel::DomainError;
 use uuid::Uuid;
 
 use crate::enterprise::entities::settlement::Settlement;
-use crate::enterprise::entities::title::Title;
+use crate::enterprise::entities::title::{Title, title_has_reimbursement};
 use crate::enterprise::value_objects::money::{GRAMS_PER_SACK, cents, round_div};
 use crate::enterprise::value_objects::not_charged_reason::NotChargedReason;
 use crate::enterprise::value_objects::offset_purpose::OffsetPurpose;
@@ -56,6 +56,15 @@ pub struct NotChargedDraft {
     pub reason: NotChargedReason,
     pub created_by: Uuid,
 }
+
+pub struct PaidByOtherDraft {
+    pub installment_number: i16,
+    pub paid_on: NaiveDate,
+    pub created_by: Uuid,
+}
+
+const PAID_BY_OTHER: &str = "Pago com cartão de outra pessoa.";
+const PAID_BY_OTHER_UNDONE: &str = "Pagamento com cartão de outra pessoa desfeito.";
 
 pub fn not_charged_purpose(kind: TitleKind) -> OffsetPurpose {
     match kind {
@@ -134,7 +143,7 @@ impl Offset {
         }
         let mut payables: Vec<&mut Title> = payables
             .iter_mut()
-            .filter(|title| !title.origin().is_intercompany())
+            .filter(|title| !title.origin().is_intercompany() && !title.is_reimbursed())
             .collect();
         let payables_open: i128 = payables
             .iter()
@@ -222,6 +231,9 @@ impl Offset {
         if draft.amount > title.open_amount() {
             return Err(exceeds_open());
         }
+        if title.is_reimbursed() {
+            return Err(title_has_reimbursement());
+        }
         let offset = Offset {
             id: Uuid::now_v7(),
             company_id: draft.company_id,
@@ -251,6 +263,51 @@ impl Offset {
             offset,
             settlements,
         })
+    }
+
+    /// ADR 0053 D9: closes all that is open on one installment, with no account and no transaction.
+    pub fn pay_by_other(
+        draft: PaidByOtherDraft,
+        title: &mut Title,
+    ) -> Result<PlannedOffset, DomainError> {
+        let installment = title.owed_installment(draft.installment_number)?;
+        let amount = installment.open();
+        title.settle(draft.installment_number, amount)?;
+        let offset = Offset {
+            id: Uuid::now_v7(),
+            company_id: title.company_id(),
+            purpose: OffsetPurpose::PaidByOther,
+            contract_id: None,
+            sale_id: None,
+            amount,
+            settled_on: draft.paid_on,
+            created_at: Utc::now(),
+            deleted_at: None,
+            reason: Some(PAID_BY_OTHER.to_string()),
+            created_by: Some(draft.created_by),
+            reversed_by: None,
+            reversal_reason: None,
+        };
+        let settlement = Settlement::offset(
+            offset.company_id,
+            offset.id,
+            title.id(),
+            draft.installment_number,
+            amount,
+            offset.settled_on,
+        )?;
+        Ok(PlannedOffset {
+            offset,
+            settlements: vec![settlement],
+        })
+    }
+
+    pub fn undo_paid_by_other(&mut self, by: Uuid) {
+        if self.deleted_at.is_none() {
+            self.deleted_at = Some(Utc::now());
+            self.reversed_by = Some(by);
+            self.reversal_reason = Some(PAID_BY_OTHER_UNDONE.to_string());
+        }
     }
 
     pub fn is_not_charged(&self) -> bool {

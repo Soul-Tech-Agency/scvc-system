@@ -507,6 +507,40 @@ async fn every_earlier_refusal_answers_before_the_closed_period() {
 }
 
 #[tokio::test]
+async fn a_payment_made_before_a_reimbursement_mark_is_not_reversed_by_either_side() {
+    let kit = Kit::new().await;
+    let title = kit.title(kit.grain, TitleKind::Payable);
+    let in_part = RegisterIntercompanyPaymentRequest {
+        amount: 400,
+        ..kit.request(title.id(), kit.card)
+    };
+    let view = kit
+        .register(&kit.owner_in(kit.grain), in_part)
+        .await
+        .unwrap();
+    kit.store.seed(|state| {
+        state
+            .titles
+            .iter_mut()
+            .find(|stored| stored.id() == title.id())
+            .unwrap()
+            .reimburse(1, Uuid::now_v7(), date("2026-11-11"))
+            .unwrap();
+    });
+
+    for company in [kit.grain, kit.farm] {
+        let refused = RemoveIntercompanyPaymentUseCase::new(kit.sharing.clone())
+            .handle(
+                &kit.owner_in(company),
+                RemoveIntercompanyPaymentRequest { id: view.id },
+            )
+            .await;
+        assert_eq!(rule_code(&refused), "installment_marked_for_reimbursement");
+    }
+    assert!(!kit.store.state().intercompany_payments[0].is_reversed());
+}
+
+#[tokio::test]
 async fn a_reversal_on_a_locked_date_is_refused_and_keeps_the_payment() {
     let kit = Kit::new().await;
     let title = kit.title(kit.grain, TitleKind::Payable);

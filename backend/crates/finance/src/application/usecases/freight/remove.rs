@@ -8,7 +8,6 @@ use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::Repositories;
 use crate::application::usecases::commercial::title_of;
 use crate::enterprise::entities::freight::Freight;
-use crate::enterprise::entities::title::title_has_settlements;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
 
 pub struct RemoveFreightRequest {
@@ -53,7 +52,7 @@ impl RemoveFreightUseCase {
                     &self.repositories,
                     actor.company_id(),
                     &[settled.id()],
-                    title_has_settlements(),
+                    settled.settled_refusal(),
                 )
                 .await,
             );

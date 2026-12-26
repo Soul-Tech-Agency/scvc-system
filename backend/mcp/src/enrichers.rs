@@ -11,9 +11,11 @@ use crate::tools::Assistant;
 use crate::corrections::{self, Batch, SETTLEMENT_REGISTER, SETTLEMENT_UPDATE, TRANSACTION_UPDATE};
 const SETTLEMENT_REMOVE: &str = "finance_settlement_remove";
 const ACCOUNT_TRANSFER: &str = "finance_account_transfer";
-const NAMED_WITHOUT_CARD_NUMBER: [&str; 4] = [
+const NAMED_WITHOUT_CARD_NUMBER: [&str; 6] = [
     "finance_account_register",
     "finance_account_update",
+    "finance_card_label_register",
+    "finance_card_label_update",
     "finance_card_register",
     "finance_card_update",
 ];
