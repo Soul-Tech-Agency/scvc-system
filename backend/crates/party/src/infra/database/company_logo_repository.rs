@@ -501,7 +501,7 @@ mod tests {
         );
         assert_eq!(
             s.repository.find_many(&[s.company.id()]).await.unwrap(),
-            [logo.clone()]
+            std::slice::from_ref(&logo)
         );
         let files = export_company(&s.pool, s.company.id()).await.unwrap();
         let exported = files.last().unwrap();

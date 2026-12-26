@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use bytes::Bytes;
-use chrono::Utc;
+use chrono::{SubsecRound, Utc};
 use futures_util::StreamExt;
 use sha2::{Digest, Sha256};
 use shared_kernel::events::ActionPerformed;
@@ -62,7 +62,7 @@ impl SetCompanyLogoUseCase {
             size_bytes: print.bytes().len(),
             sha256: Sha256::digest(print.bytes()).to_vec(),
             updated_by,
-            updated_at: Utc::now(),
+            updated_at: Utc::now().trunc_subsecs(6),
         };
         let action = ActionPerformed::new(
             actor,

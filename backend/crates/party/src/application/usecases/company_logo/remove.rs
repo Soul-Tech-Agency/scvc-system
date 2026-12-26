@@ -111,7 +111,7 @@ mod tests {
 
         assert_eq!(
             *harness.logos.logos.lock().unwrap(),
-            [harness.other.clone()]
+            std::slice::from_ref(&harness.other)
         );
         assert_eq!(harness.storage.keys(), harness.other.keys());
         let actions = harness.logos.actions.lock().unwrap();
