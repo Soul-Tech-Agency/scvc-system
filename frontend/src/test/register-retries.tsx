@@ -387,6 +387,22 @@ export function describeRegisterRetries(cases: readonly RegisterCase[]) {
       await finished(form);
       expect(world.saved.size).toBe(3);
     });
+
+    it("leaves with the main button after Registrar outro got no answer", async () => {
+      form.serve();
+      const world = serveRegister(form.path, form.data);
+      open(form.page);
+      await form.fill();
+      await lose(world, form.another ?? "");
+      await form.edit();
+      await press(form.another ?? "");
+      await waitFor(() => expect(formAlert()).toHaveTextContent(REUSED));
+      await lose(world, "Registrar outro");
+
+      await press(form.submit);
+      await finished(form, form.repeated ?? form.detail);
+      expect(world.saved.size).toBe(2);
+    });
   });
 
   describe.each(withPage)("%s and another company", (_path, form) => {

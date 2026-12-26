@@ -4,7 +4,7 @@ import { NuqsTestingAdapter } from "nuqs/adapters/testing";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import { setActiveCompanyId } from "@/lib/active-company";
-import { resetNavigation, router } from "@/test/navigation";
+import { resetNavigation } from "@/test/navigation";
 import { describeRegisterRetries, formAlert, lose, open, press, serveRegister, type } from "@/test/register-retries";
 
 import { tasksKeys } from "../api/keys";
@@ -99,21 +99,6 @@ describeRegisterRetries([
     edit: () => see("Tudo limpo"),
   },
 ]);
-
-it("opens the task with the main button after Registrar outro got no answer", async () => {
-  serve();
-  const world = serveRegister("/tasks", wire({ data: aTask({ id: "new-task" }) }));
-  open(<TaskCreatePage />);
-  await fillTask();
-  await lose(world, "Registrar e adicionar outra");
-  await raisePriority();
-  await press("Registrar e adicionar outra");
-  await screen.findByRole("button", { name: "Registrar outro" });
-  await lose(world, "Registrar outro");
-
-  await press("Registrar tarefa");
-  await waitFor(() => expect(router.push).toHaveBeenCalledWith("/tarefas/new-task"));
-});
 
 it("offers the task, and a key of its own, in the observation of a task", async () => {
   serve();

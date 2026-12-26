@@ -29,7 +29,6 @@ import {
   ALREADY_SAVED_MESSAGE,
   REGISTER_KEY_ERRORS,
   RENEWED_CODE,
-  isEarlierRecordError,
   isFirstAnswerLost,
   useRegisterKey,
 } from "@/lib/api/register-key";
@@ -581,7 +580,6 @@ function EmployeePaymentForm() {
   const { companyId, renew: renewKey } = useRegisterKey(REGISTER_EMPLOYEE_PAYMENT_PATH);
   const outcome = useRegisterOutcome();
   const answerLost = useRef(false);
-  const [repeatAnother, setRepeatAnother] = useState(false);
   const canReadPartners = useCan("partner:read");
   const canReadCategories = useCan("category:read");
   const canReadAccounts = useCan("account:read");
@@ -660,7 +658,6 @@ function EmployeePaymentForm() {
       });
     } catch (error) {
       if (isFirstAnswerLost(error)) answerLost.current = true;
-      if (isApiError(error) && isEarlierRecordError(error.code)) setRepeatAnother(context.another);
       if (isApiError(error) && (error.status === 404 || error.status === 409 || error.code === "category_kind_mismatch")) {
         void refreshPickers();
       }
@@ -668,7 +665,6 @@ function EmployeePaymentForm() {
       throw error;
     }
     answerLost.current = false;
-    setRepeatAnother(false);
     if (outcome.signedOut()) return;
     const { alreadySaved } = saved;
     const duplicate = saved.salary_duplicate ?? null;
@@ -683,7 +679,7 @@ function EmployeePaymentForm() {
       router.push(leavePath);
       return;
     }
-    if (!context.another && !repeatAnother) {
+    if (!context.another) {
       router.push(canReadPayments && !alreadySaved ? employeePaymentPath(saved.data.id) : leavePath);
       return;
     }
@@ -763,7 +759,6 @@ function EmployeePaymentForm() {
         onCancel={() => router.push(leavePath)}
         apiErrors={API_ERRORS}
         submitDisabled={blockers.length > 0}
-        restartOnSave={repeatAnother ? { announcement: () => announcement.current } : undefined}
         another={{
           label: EMPLOYEE_PAYMENT_FORM_TEXTS.another,
           pendingLabel: EMPLOYEE_PAYMENT_FORM_TEXTS.pending,
