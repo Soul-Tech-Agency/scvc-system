@@ -3,7 +3,7 @@
 ## Entities
 
 - `Template`: `id`, `company_id`, `kind` (never changes), `name` (`TemplateName`: trimmed, 1–60 characters, no control or invisible characters; `name_key` = `normalize_for_search`, or the lowercased text when that is empty), `archived_at`, `copied_from_id`.
-- `TemplateVersion`: `number`, `status` (`draft` or `published`), `definition` (`DocumentDefinition`), `layout_revision` (1 for `format: 1`, 2 for `format: 2`, set at publish from the definition being published), `row_version` (draft concurrency).
+- `TemplateVersion`: `number`, `status` (`draft` or `published`), `definition` (`DocumentDefinition`), `layout_revision` (1 for `format: 1`, 2 for `format: 2`, set at publish from the definition being published), `row_version` (draft concurrency), `definition_hash` (the content that was read; publish and the draft edit compare it), `edited_by_assistant` (`docs/assistant.md`).
 - `DocumentDefinition.design` tells the format: absent is `format: 1`, present is `format: 2` (`DocumentDesign`: style, header, footer).
 - At most one draft per template; a published version never changes (database guard).
 
@@ -50,6 +50,7 @@
 | get | `GET /printable-forms/templates/{id}` | M (with the draft); I or R (published; archived answers 200) |
 | rename, delete | `PATCH`, `DELETE /printable-forms/templates/{id}` | M |
 | draft save, start, discard | `PUT`, `POST`, `DELETE .../{id}/draft` | M |
+| draft edit, its preview, image link | `PATCH .../{id}/draft`, `POST .../{id}/draft/edit-preview`, `GET .../{id}/image-link` (`docs/assistant.md`) | M |
 | publish | `POST .../{id}/publish` | M |
 | archive, reactivate, copy | `POST .../{id}/archive`, `/reactivate`, `/copy` | M |
 | version | `GET .../{id}/versions/{n}` | M, I or R |
@@ -57,8 +58,8 @@
 | conversion to the designed format | `POST /printable-forms/templates/convert-definition` (stores nothing) | M |
 | images: upload, list, thumbnail, delete | `POST`, `GET /printable-forms/images`, `GET .../{id}/thumbnail`, `DELETE .../{id}` (`docs/images.md`) | M |
 
-Rename, archive and reactivate write a single field on the row locked in their transaction; reactivate checks the name under that lock. Audit actions: `printable_forms.template.create`, `.rename`, `.archive`, `.reactivate`, `.copy`, `.delete`, `.publish`, `.draft.start`, `.draft.discard`; draft saves and previews are not audited.
+Rename, archive and reactivate write a single field on the row locked in their transaction; reactivate checks the name under that lock. Audit actions: `printable_forms.template.create`, `.rename`, `.archive`, `.reactivate`, `.copy`, `.delete`, `.publish`, `.draft.start`, `.draft.discard`, `.draft.edit`; draft saves and previews are not audited.
 
 ## Errors
 
-`invalid` (with `details`), `template_name_in_use` (409, with `conflicting_template_id`), `conflict` (409, a stale draft), `not_found`, `forbidden`, `render_busy` (503). Texts in ADR 0035 A2.11 and the usecases.
+`invalid` (with `details`), `template_name_in_use` (409, with `conflicting_template_id`), `conflict` (409, a stale draft), `template_archived`, `not_found`, `forbidden`, `render_busy` (503). Texts in ADR 0035 A2.11 and the usecases.

@@ -10,7 +10,7 @@
 | `PartnerPrintSource::find` | `PartnerPrint`, removed included | `party::find_partners_for_print` |
 | `ContractPrintSource::find` | `ContractPrint`, removed included, with `brokerage.broker_id` and the broker's name | `finance::find_contract_for_print`, `inventory`, `party` |
 | `ContractPicker::search` | `ContractPick` pages, newest first | `finance::search_contracts_for_print`, `party::search_partner_ids` |
-| `MemberNames::names` | the members' names by user id, for the export and the issuer name of the issued list, the issued document and the issue's answer (`PrintableFormsPorts::members`) | `party`'s member names |
+| `MemberNames::names` | the members' names by user id, for the export and the issuer name of the issued list, the issued document and the issue's answer, and who last changed a draft in the preview of its edit (`PrintableFormsPorts::members`) | `party`'s member names |
 | `FileStorage` (the kernel's, `PrintableFormsPorts::file_storage`) | put, get and delete of the images' files | the platform's storage |
 | `PdfStore` | put (answers SHA-256 and size), get, delete by prefix | the kernel's `FileStorage` |
 
@@ -18,7 +18,7 @@ The module's own adapters: `TypesetFontCoverage` (`typeset::first_uncovered`) an
 
 ## Wiring
 
-`printable_forms::router(pool, PrintableFormsPorts { .. }, typesetter)`, `printable_forms::subscribers(pool, pdfs, file_storage)`, `printable_forms::migrate`, `ApiDoc`, and the export source `printable_forms::export_company_page(pool, members, company_id, page)` (folder `formularios`).
+`printable_forms::router(pool, PrintableFormsPorts { .. }, typesetter, designed_format, app_url)` (`app_url` builds the link to send an image), `printable_forms::subscribers(pool, pdfs, file_storage)`, `printable_forms::migrate`, `ApiDoc`, and the export source `printable_forms::export_company_page(pool, members, company_id, page)` (folder `formularios`).
 
 ## Events
 

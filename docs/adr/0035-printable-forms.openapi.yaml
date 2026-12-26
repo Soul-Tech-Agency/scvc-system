@@ -3,8 +3,9 @@
 # Limits are not repeated here: the screens read GET /printable-forms/limits. The variable catalog: GET /printable-forms/document-catalog.
 # Slice 1 builds the document routes (Amendment 2, A2.10); the fichas' routes (options, fill-preview, blank, duplicate, logos, templates/preview)
 # and party's logo come with slices 3 and 2.
-# Every route: session users only; assistants and integration keys 403 (D12). Body limit 256 KB on JSON writes and previews (413);
-# 512 KB on draft save, publish and the document builder preview (A2.7).
+# Every route: session users only; integration keys 403 (D12), and assistants 403 except, with M, on (A3.9, V-9): limits, document-catalog,
+# the template list, get, create and version, the draft start, edit and edit-preview, the image list and the image link. Body limit 256 KB on JSON writes and previews (413);
+# 512 KB on draft save, edit and edit-preview, publish and the document builder preview (A2.7).
 # Envelope (backend/docs/http.md, A2.16 round 3): every JSON success body is { data: ... }; a list is { data: [...], meta: PageMeta };
 # request bodies, PDFs and images are bare; errors are { error: ... }.
 # OpenAPI 3.1 fragment for the backend and MSW. Synthetic ids. Decimals are canonical strings ("1.7": dot, no exponent).
@@ -215,9 +216,29 @@ paths:
         "409": { $ref: '#/components/responses/Conflict' }
         "413": { $ref: '#/components/responses/TooLarge' }
         "422": { $ref: '#/components/responses/Invalid' }
+    patch:
+      operationId: printable_forms_template_draft_edit
+      description: >-
+        M (A3.9). Applies the changes to the draft that was read, all or none, with the validation of a save, and marks the draft as changed
+        by the assistant. Never publishes. 409 when any part of the identity differs; 404 for a template that isn't a document; 413 over 512 KB.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [draft, changes]
+              properties: { draft: { $ref: '#/components/schemas/DraftIdentity' }, changes: { $ref: '#/components/schemas/DraftChanges' } }
+      responses:
+        "200": { description: Saved, content: { application/json: { schema: { type: object, required: [data], properties: { data: { $ref: '#/components/schemas/DraftReceipt' } } } } } }
+        "404": { $ref: '#/components/responses/NotFound' }
+        "409": { $ref: '#/components/responses/Conflict' }
+        "413": { $ref: '#/components/responses/TooLarge' }
+        "422": { $ref: '#/components/responses/Invalid' }
     post:
       operationId: printable_forms_template_draft_start
-      description: M. "Editar" — a new draft (newest published number + 1) copied from the newest published version. 409 if a draft exists.
+      description: An assistant gets a DraftReceipt (A3.9), here and on the create. M. "Editar" — a new draft (newest published number + 1) copied from the newest published version. 409 if a draft exists.
       responses:
         "201": { description: Created, content: { application/json: { schema: { type: object, required: [data], properties: { data: { $ref: '#/components/schemas/Template' } } } } } }
         "409": { $ref: '#/components/responses/Conflict' }
@@ -232,6 +253,57 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/ErrorBody' }
               example: { error: { code: invalid, message: "Este modelo ainda não foi publicado. Para descartá-lo, use Excluir modelo." } }
+  /printable-forms/templates/{id}/draft/edit-preview:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    post:
+      operationId: printable_forms_template_draft_edit_preview
+      description: M (A3.9). Computes the changes with the program of the edit and saves nothing.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [changes]
+              properties: { changes: { $ref: '#/components/schemas/DraftChanges' } }
+      responses:
+        "200":
+          description: What each change takes out and puts in, whole, and the identity to send back
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [draft, updated_at, updated_by_another, updated_by_name, changes]
+                    properties:
+                      draft: { $ref: '#/components/schemas/DraftIdentity' }
+                      updated_at: { type: string, format: date-time }
+                      updated_by_another: { type: boolean }
+                      updated_by_name: { type: [string, "null"] }
+                      changes:
+                        type: array
+                        items:
+                          type: object
+                          required: [before, after]
+                          properties: { before: { type: [object, "null"] }, after: { type: [object, "null"] } }
+        "404": { $ref: '#/components/responses/NotFound' }
+        "413": { $ref: '#/components/responses/TooLarge' }
+        "422": { $ref: '#/components/responses/Invalid' }
+  /printable-forms/templates/{id}/image-link:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    get:
+      operationId: printable_forms_template_image_link
+      description: >-
+        M (A3.9). The address of the page that receives an image for this document; null when the server has no address of the screens.
+        404 for another company's template or one that isn't a document; 422 template_archived for an archived one.
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [data], properties: { data: { type: object, required: [url], properties: { url: { type: [string, "null"] } } } } } } } }
+        "404": { $ref: '#/components/responses/NotFound' }
+        "422": { $ref: '#/components/responses/Invalid' }
   /printable-forms/templates/{id}/publish:
     parameters: [{ $ref: '#/components/parameters/Id' }]
     post:
@@ -389,7 +461,7 @@ paths:
   /printable-forms/images:
     get:
       operationId: printable_forms_image_list
-      description: M (A3.5, V-5b). The company's images and logos, newest first.
+      description: M (A3.5, V-5b). The company's images and logos, newest first. An assistant doesn't get media_type and size_bytes (A3.9).
       parameters:
         - { name: purpose, in: query, schema: { enum: [logo, image] } }
         - { name: page, in: query, schema: { type: integer } }
@@ -826,12 +898,37 @@ components:
         - { type: object, required: [source], properties: { source: { const: none } }, additionalProperties: false }
     DraftBody:
       type: object
-      required: [number, definition, row_version, updated_at]
+      required: [number, definition, row_version, updated_at, edited_by_assistant]
       properties:
         number: { type: integer }
         definition: { $ref: '#/components/schemas/Definition' }
         row_version: { type: integer }
         updated_at: { type: string, format: date-time }
+        edited_by_assistant: { type: boolean, description: "A3.9: the assistant changed this draft, whoever saved it afterwards" }
+    DraftIdentity:
+      type: object
+      additionalProperties: false
+      required: [number, row_version, definition_sha256]
+      properties:
+        number: { type: integer }
+        row_version: { type: integer }
+        definition_sha256: { type: string, description: The SHA-256 of the stored definition, in lower-case hexadecimal }
+    DraftChanges:
+      type: array
+      minItems: 1
+      maxItems: 30
+      description: >-
+        A3.9, all or none, each with its op: insert_block (position, block), replace_block (position, block), remove_block (position),
+        set_data_source (data_source, partner_role), set_style (style), set_header (header or null), set_footer (footer or null),
+        set_signatures (signatures or null), set_free_field (field), remove_free_field (id), convert_to_designed (alone or first).
+        A position is the one of the draft as it was read.
+      items: { type: object, required: [op], properties: { op: { type: string } } }
+    DraftReceipt:
+      type: object
+      required: [id, draft]
+      properties:
+        id: { type: string, format: uuid }
+        draft: { type: object, required: [number, row_version], properties: { number: { type: integer }, row_version: { type: integer } } }
     Definition:
       description: "A2.2: a template's definition, by kind; the kind equals the template's."
       oneOf:

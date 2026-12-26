@@ -5,7 +5,9 @@ pub mod copy;
 pub mod create;
 pub mod delete;
 pub mod discard_draft;
+pub mod edit_draft;
 pub mod get;
+pub mod image_link;
 pub mod limits;
 pub mod list;
 pub mod preview;
@@ -30,11 +32,14 @@ use crate::application::ports::document_pages::PagesFailure;
 use crate::application::repositories::template_repository::{
     DRAFT_CHANGED, NAME_TAKEN, NEWER_FORMAT, PublishedTemplate, TemplateRepository, Written,
 };
-use crate::enterprise::entities::template::{Template, TemplateName, TemplateState};
+use crate::enterprise::entities::template::{
+    Template, TemplateName, TemplateState, TemplateVersion,
+};
 use crate::enterprise::services::record_permissions::required_permissions;
 use crate::enterprise::value_objects::designed_tree::DocumentTree;
 use crate::enterprise::value_objects::document_definition::DataSource;
 use crate::enterprise::value_objects::layout_revision::LayoutRevision;
+use crate::enterprise::value_objects::template_kind::TemplateKind;
 
 pub const MANAGE: &str = "printable_form_template:manage";
 pub const ISSUE: &str = "printable_form:issue";
@@ -52,8 +57,42 @@ pub fn guard(actor: &Actor) -> Result<(), UseCaseError> {
     Ok(())
 }
 
+pub fn by_assistant(actor: &Actor) -> bool {
+    actor.caller().assistant_connection_id().is_some()
+}
+
+/// Only for the operations an assistant may reach (ADR 0035 A3.9). It needs `manage` on reads too.
+pub fn guard_draft(actor: &Actor) -> Result<(), UseCaseError> {
+    actor.caller().require_user()?;
+    if by_assistant(actor) {
+        actor.require(MANAGE)?;
+    }
+    Ok(())
+}
+
+pub fn require_manage_draft(actor: &Actor) -> Result<(), UseCaseError> {
+    guard_draft(actor)?;
+    actor.require(MANAGE)
+}
+
+/// To an assistant, a template that isn't a document doesn't exist.
+pub fn hide_forms(actor: &Actor, kind: TemplateKind) -> Result<(), UseCaseError> {
+    if by_assistant(actor) && kind != TemplateKind::Document {
+        return Err(not_found());
+    }
+    Ok(())
+}
+
+/// An assistant writes only in the designed format, so not before it is on (ADR 0035 A3.10).
+pub fn wait_for_the_design(actor: &Actor, designed_format: bool) -> Result<(), UseCaseError> {
+    if by_assistant(actor) && !designed_format {
+        return Err(UseCaseError::Forbidden("assistant"));
+    }
+    Ok(())
+}
+
 pub fn require_any(actor: &Actor, permissions: &[&'static str]) -> Result<(), UseCaseError> {
-    guard(actor)?;
+    guard_draft(actor)?;
     if permissions.iter().any(|permission| actor.has(permission)) {
         Ok(())
     } else {
@@ -66,6 +105,24 @@ pub fn require_any(actor: &Actor, permissions: &[&'static str]) -> Result<(), Us
 pub fn require_manage(actor: &Actor) -> Result<(), UseCaseError> {
     guard(actor)?;
     actor.require(MANAGE)
+}
+
+/// The draft a write has just stored, without its text: all an assistant is answered.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WrittenDraft {
+    pub id: Uuid,
+    pub number: i32,
+    pub row_version: i64,
+}
+
+impl WrittenDraft {
+    pub fn of(id: Uuid, draft: &TemplateVersion) -> Self {
+        Self {
+            id,
+            number: draft.number,
+            row_version: draft.row_version,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

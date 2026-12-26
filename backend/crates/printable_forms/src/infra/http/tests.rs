@@ -28,11 +28,13 @@ use crate::enterprise::services::fixtures::{ac_71, ac_72, designed};
 use crate::enterprise::value_objects::document_definition::DataSource;
 use crate::enterprise::value_objects::template_kind::TemplateKind;
 
+mod assistant;
 mod images;
 
 const MANAGE: &str = "printable_form_template:manage";
 const ISSUE: &str = "printable_form:issue";
 const READ: &str = "printable_form:read";
+const APP_URL: &str = "https://app.example.com";
 
 struct Directory(CompanyKind);
 
@@ -107,6 +109,7 @@ async fn api(pool: PgPool) -> Api {
             },
             typesetter.clone(),
             true,
+            Some(APP_URL.to_string()),
         ),
         pool,
         typesetter,
@@ -299,6 +302,14 @@ fn text_document(paragraphs: Vec<Value>) -> Value {
     definition
 }
 
+fn unread_draft() -> Value {
+    json!({ "number": 1, "row_version": 1, "definition_sha256": "0".repeat(64) })
+}
+
+fn text_insertion(text: &str) -> Value {
+    json!({ "op": "insert_block", "position": 0, "block": paragraph(text) })
+}
+
 fn paragraph(text: &str) -> Value {
     json!({ "type": "paragraph", "align": "justify", "content": [ { "type": "text", "text": text } ] })
 }
@@ -310,8 +321,15 @@ async fn the_permission_matrix_of_every_route(pool: PgPool) {
     let template = format!("/printable-forms/templates/{id}");
     let empty = empty_document();
     let routes: Vec<(Method, String, Option<Value>, Vec<As>)> = {
-        let any = vec![As::Owner, As::Manager, As::Issuer, As::Reader];
+        let any = vec![
+            As::Owner,
+            As::Manager,
+            As::Issuer,
+            As::Reader,
+            As::Assistant,
+        ];
         let manage = vec![As::Owner, As::Manager];
+        let drafting = vec![As::Owner, As::Manager, As::Assistant];
         vec![
             (
                 Method::GET,
@@ -335,7 +353,7 @@ async fn the_permission_matrix_of_every_route(pool: PgPool) {
                 Method::POST,
                 "/printable-forms/templates".into(),
                 Some(json!({ "name": "Outro", "kind": "document" })),
-                manage.clone(),
+                drafting.clone(),
             ),
             (Method::GET, template.clone(), None, any.clone()),
             (
@@ -355,7 +373,25 @@ async fn the_permission_matrix_of_every_route(pool: PgPool) {
                 Method::POST,
                 format!("{template}/draft"),
                 None,
-                manage.clone(),
+                drafting.clone(),
+            ),
+            (
+                Method::PATCH,
+                format!("{template}/draft"),
+                Some(json!({ "draft": unread_draft(), "changes": [text_insertion("Novo")] })),
+                drafting.clone(),
+            ),
+            (
+                Method::POST,
+                format!("{template}/draft/edit-preview"),
+                Some(json!({ "changes": [text_insertion("Novo")] })),
+                drafting.clone(),
+            ),
+            (
+                Method::GET,
+                format!("{template}/image-link"),
+                None,
+                drafting,
             ),
             (
                 Method::DELETE,
@@ -492,7 +528,13 @@ async fn the_success_shapes_are_data_and_data_with_meta(pool: PgPool) {
     assert_eq!(created.data()["required_permissions"], json!([]));
     assert_eq!(
         keys(&created.data()["draft"]),
-        ["definition", "number", "row_version", "updated_at"]
+        [
+            "definition",
+            "edited_by_assistant",
+            "number",
+            "row_version",
+            "updated_at"
+        ]
     );
     assert_eq!(created.data()["draft"]["number"], 1);
     assert_eq!(created.data()["draft"]["definition"], empty_document());
@@ -1555,7 +1597,13 @@ async fn a_purchase_contract_on_a_farm_is_404_on_draft_save_publish_and_preview(
     let api = api(pool.clone()).await;
     let id = api.create("Contrato").await;
     let farm = Api {
-        router: router(pool, ports(CompanyKind::Farm), api.typesetter.clone(), true),
+        router: router(
+            pool,
+            ports(CompanyKind::Farm),
+            api.typesetter.clone(),
+            true,
+            None,
+        ),
         pool: api.pool.clone(),
         typesetter: api.typesetter.clone(),
         company: api.company,

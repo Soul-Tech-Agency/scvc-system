@@ -38,14 +38,14 @@ Every transaction that writes images or stores a definition with one is READ COM
 |---|---|---|---|
 | sending | exclusive | 5 s | 503 `busy` |
 | deletion | exclusive | 2 s | 503 `render_busy` |
-| draft save, copy | shared, only when the definition has images | 5 s | 503 `render_busy` |
+| draft save, draft edit, copy | shared, only when the definition has images | 5 s | 503 `render_busy` |
 | the company's purge | exclusive | 5 s | the event is retried |
 
-Draft save and copy look the ids up in `logos` under the lock, by company and by purpose (a logo only in the header, an image only in the text), and answer 422 `invalid` "Imagem não encontrada. Envie a imagem de novo." with each path. So a deletion either finds the image in use, or the save that comes later doesn't find it. Publish and draft start take no lock: the row they start from already holds the ids.
+Draft save, draft edit and copy look the ids up in `logos` under the lock, by company and by purpose (a logo only in the header, an image only in the text), and answer 422 `invalid` "Imagem não encontrada. Envie a imagem de novo." with each path. So a deletion either finds the image in use, or the save that comes later doesn't find it. Publish and draft start take no lock: the row they start from already holds the ids.
 
 ## List, thumbnail and deletion
 
-- `GET /printable-forms/images?purpose=&page=&per_page=`: newest first.
+- `GET /printable-forms/images?purpose=&page=&per_page=`: newest first. An assistant gets fewer fields (`docs/assistant.md`).
 - `GET /printable-forms/images/{id}/thumbnail`: the preview file, `no-store`, `nosniff`, with a fixed file name.
 - `DELETE /printable-forms/images/{id}`: for good. `printable_forms.image_in_use` searches every version of every template of the company, published or draft, archived templates included: 409 `image_in_use`. The row, the audit event and `PrintImageDeleted` go in one transaction; the module's own subscriber then deletes both files. It changes no table, so it keeps no inbox entry; a missing file counts as deleted, and one that fails for good stays in the queue for `requeue-failed`.
 - An unknown image, one already deleted and another company's answer 404, with no audit event.

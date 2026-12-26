@@ -1,16 +1,18 @@
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use shared_kernel::{PageMeta, PathMessage};
+use shared_kernel::{Actor, PageMeta, PathMessage};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
+use crate::application::definition::changes::{DraftChange, ShownChange};
 use crate::application::definition::json::document_definition_json;
 use crate::application::repositories::template_repository::StatusFilter;
-use crate::application::usecases::template::TemplateDetails;
+use crate::application::usecases::template::edit_draft::PreviewDraftEditResponse;
 use crate::application::usecases::template::list::ListedTemplate;
 use crate::application::usecases::template::preview::DocumentBuilderPreview;
-use crate::enterprise::entities::template::TemplateVersion;
+use crate::application::usecases::template::{TemplateDetails, WrittenDraft, by_assistant};
+use crate::enterprise::entities::template::{DraftIdentity, TemplateVersion};
 use crate::enterprise::value_objects::document_catalog::DocumentCatalog;
 use crate::enterprise::value_objects::document_definition::DataSource;
 use crate::enterprise::value_objects::template_kind::TemplateKind;
@@ -196,6 +198,8 @@ pub struct DraftData {
     definition: Value,
     row_version: i64,
     updated_at: DateTime<Utc>,
+    /// Whether the assistant changed this draft, whoever saved it afterwards
+    edited_by_assistant: bool,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -290,6 +294,7 @@ impl TemplateData {
                     definition: document_definition_json(&draft.definition),
                     row_version: draft.row_version,
                     updated_at: draft.updated_at,
+                    edited_by_assistant: draft.edited_by_assistant,
                 }),
             copied_from_id: template.copied_from_id(),
         }
@@ -299,6 +304,177 @@ impl TemplateData {
 #[derive(Debug, Serialize, ToSchema)]
 pub struct TemplateBody {
     pub data: TemplateData,
+}
+
+/// The content of a draft: a difference in any part answers 409 `conflict`
+#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct DraftIdentityData {
+    #[schema(example = 2)]
+    number: i32,
+    #[schema(example = 7)]
+    row_version: i64,
+    /// The SHA-256 of the stored definition, in lower-case hexadecimal, as the preview answers it
+    definition_sha256: String,
+}
+
+impl From<DraftIdentityData> for DraftIdentity {
+    fn from(draft: DraftIdentityData) -> Self {
+        Self {
+            number: draft.number,
+            row_version: draft.row_version,
+            definition_hash: draft.definition_sha256,
+        }
+    }
+}
+
+impl From<DraftIdentity> for DraftIdentityData {
+    fn from(draft: DraftIdentity) -> Self {
+        Self {
+            number: draft.number,
+            row_version: draft.row_version,
+            definition_sha256: draft.definition_hash,
+        }
+    }
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct DraftEditPreviewBody {
+    /// 1 to 30 changes, all or none, each with its `op`: `insert_block` (`position`, `block`; before the position, or at the end), `replace_block` (`position`, `block`), `remove_block` (`position`), `set_data_source` (`data_source`, `partner_role`), `set_style` (`style`), `set_header` (`header` or `null`), `set_footer` (`footer` or `null`), `set_signatures` (`signatures` or `null`), `set_free_field` (`field`; replaces the one with its `id` or adds it), `remove_free_field` (`id`) and `convert_to_designed` (alone or first). Each part has the shape it has in the definition. A position is always the one in the draft as it was read.
+    #[schema(value_type = Vec<Object>, min_items = 1, max_items = 30, example = json!([{ "op": "remove_block", "position": 3 }]))]
+    pub changes: Vec<DraftChange>,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct EditDraftBody {
+    pub draft: DraftIdentityData,
+    /// The changes of `edit-preview`, in the same form
+    #[schema(value_type = Vec<Object>, min_items = 1, max_items = 30, example = json!([{ "op": "remove_block", "position": 3 }]))]
+    pub changes: Vec<DraftChange>,
+}
+
+/// What a change takes out and what it puts in, whole; `null` when there is nothing on that side
+#[derive(Debug, Serialize, ToSchema)]
+pub struct ShownChangeData {
+    #[schema(value_type = Option<Object>, required = true)]
+    before: Option<Value>,
+    #[schema(value_type = Option<Object>, required = true)]
+    after: Option<Value>,
+}
+
+impl From<ShownChange> for ShownChangeData {
+    fn from(change: ShownChange) -> Self {
+        Self {
+            before: change.before,
+            after: change.after,
+        }
+    }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct DraftEditPreviewData {
+    draft: DraftIdentityData,
+    updated_at: DateTime<Utc>,
+    /// Whether the last change of the draft was another person's
+    updated_by_another: bool,
+    /// `null` when who made it is no longer a member
+    #[schema(required = true, example = "Ana Souza")]
+    updated_by_name: Option<String>,
+    /// One per change, in the order they were sent
+    changes: Vec<ShownChangeData>,
+}
+
+impl From<PreviewDraftEditResponse> for DraftEditPreviewData {
+    fn from(preview: PreviewDraftEditResponse) -> Self {
+        Self {
+            draft: preview.draft.into(),
+            updated_at: preview.updated_at,
+            updated_by_another: preview.updated_by_another,
+            updated_by_name: preview.updated_by_name,
+            changes: preview.changes.into_iter().map(Into::into).collect(),
+        }
+    }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct DraftEditPreviewResponseBody {
+    pub data: DraftEditPreviewData,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct DraftReceiptVersionData {
+    number: i32,
+    row_version: i64,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct DraftReceiptData {
+    /// The template
+    id: Uuid,
+    draft: DraftReceiptVersionData,
+}
+
+impl From<WrittenDraft> for DraftReceiptData {
+    fn from(saved: WrittenDraft) -> Self {
+        Self {
+            id: saved.id,
+            draft: DraftReceiptVersionData {
+                number: saved.number,
+                row_version: saved.row_version,
+            },
+        }
+    }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct DraftReceiptBody {
+    pub data: DraftReceiptData,
+}
+
+/// An assistant's write answers no text of the template (ADR 0035 A3.9).
+#[derive(Debug, Serialize)]
+#[serde(untagged)]
+pub enum WrittenTemplateBody {
+    Template(Box<TemplateBody>),
+    Receipt(DraftReceiptBody),
+}
+
+impl WrittenTemplateBody {
+    pub fn new(actor: &Actor, details: &TemplateDetails, written: WrittenDraft) -> Self {
+        if by_assistant(actor) {
+            return Self::Receipt(DraftReceiptBody {
+                data: written.into(),
+            });
+        }
+        Self::Template(Box::new(TemplateBody {
+            data: TemplateData::new(details),
+        }))
+    }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct ImageLinkData {
+    /// The page that receives an image for this template; `null` when the server has no address of the screens
+    #[schema(
+        required = true,
+        example = "https://app.example.com/formularios/modelos/01980000-0000-7000-8000-000000000001/imagens/enviar?empresa=01980000-0000-7000-8000-000000000002"
+    )]
+    url: Option<String>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct ImageLinkBody {
+    pub data: ImageLinkData,
+}
+
+impl ImageLinkBody {
+    pub fn new(url: Option<String>) -> Self {
+        Self {
+            data: ImageLinkData { url },
+        }
+    }
 }
 
 #[derive(Debug, Serialize, ToSchema)]

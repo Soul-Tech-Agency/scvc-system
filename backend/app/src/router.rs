@@ -296,6 +296,11 @@ fn api_routes(
     gateways: &Gateways,
 ) -> Result<Router, crate::BoxError> {
     let catalog = permission_catalog(config.cameras_enabled);
+    let app_url = config
+        .assistant
+        .as_ref()
+        .map(|settings| settings.app_url.clone())
+        .or_else(|| config.notification.app_url.clone());
     let users = Arc::new(PartyUserDirectory::new(pool.clone()));
     let actors = Arc::new(PartyAuthActorDirectory::new(pool.clone()));
     let partners = Arc::new(PartyPartnerDirectory::new(pool.clone()));
@@ -470,15 +475,7 @@ fn api_routes(
             finance::COMPANY_KINDS,
         ))
         .merge(company_kind::serving(
-            finance::attach_targets_router(
-                pool.clone(),
-                partners.clone(),
-                config
-                    .assistant
-                    .as_ref()
-                    .map(|settings| settings.app_url.clone())
-                    .or_else(|| config.notification.app_url.clone()),
-            ),
+            finance::attach_targets_router(pool.clone(), partners.clone(), app_url.clone()),
             finance::COMPANY_KINDS,
         ))
         .merge(company_kind::serving(
@@ -557,6 +554,7 @@ fn api_routes(
                 printable_forms_ports(&pool, gateways.file_storage.clone()),
                 gateways.typesetter.clone(),
                 config.environment == Environment::Development,
+                app_url,
             )),
             printable_forms::COMPANY_KINDS,
         ))

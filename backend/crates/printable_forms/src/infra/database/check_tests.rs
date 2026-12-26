@@ -12,6 +12,7 @@ use uuid::Uuid;
 
 use super::issued_form_repository::PgIssuedFormRepository;
 use super::template_repository::PgTemplateRepository;
+use super::template_repository_tests::stored_hash;
 use crate::application::ports::company_logo_source::FoundLogo;
 use crate::application::ports::fakes::member_names::FakeMemberNames;
 use crate::application::ports::fakes::pdf_store::FakePdfStore;
@@ -102,6 +103,7 @@ impl Harness {
         let publication = Publication {
             number: 1,
             expected_row_version: 1,
+            expected_hash: stored_hash(&self.templates, company(), template.id()).await,
             layout_revision: LayoutRevision::of(&draft.definition).number(),
             published_by: Uuid::nil(),
             published_at: Utc::now(),

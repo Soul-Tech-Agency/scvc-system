@@ -4,8 +4,8 @@ use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
 use super::{
-    TemplateDetails, draft_changed, load, not_found, on_draft_conflict, require_manage,
-    template_action,
+    TemplateDetails, WrittenDraft, draft_changed, hide_forms, load, not_found, on_draft_conflict,
+    require_manage_draft, template_action,
 };
 use crate::application::repositories::template_repository::TemplateRepository;
 use crate::enterprise::entities::template::TemplateVersion;
@@ -17,6 +17,7 @@ pub struct StartTemplateDraftRequest {
 #[derive(Debug)]
 pub struct StartTemplateDraftResponse {
     pub data: TemplateDetails,
+    pub written: WrittenDraft,
 }
 
 pub struct StartTemplateDraftUseCase {
@@ -35,9 +36,10 @@ impl StartTemplateDraftUseCase {
         actor: &Actor,
         request: StartTemplateDraftRequest,
     ) -> Result<StartTemplateDraftResponse, UseCaseError> {
-        require_manage(actor)?;
+        require_manage_draft(actor)?;
         let repository = self.template_repository.as_ref();
         let state = load(repository, actor, request.id).await?;
+        hide_forms(actor, state.template.kind())?;
         if state.draft.is_some() {
             return Err(draft_changed());
         }
@@ -57,6 +59,7 @@ impl StartTemplateDraftUseCase {
             .map_err(on_draft_conflict)?;
         let state = load(repository, actor, request.id).await?;
         Ok(StartTemplateDraftResponse {
+            written: WrittenDraft::of(request.id, &draft),
             data: TemplateDetails {
                 draft_unreadable: false,
                 state,
@@ -96,6 +99,29 @@ mod tests {
         let draft = started.state.draft.unwrap();
         assert_eq!((draft.number, draft.definition), (3, ac_72()));
         assert_eq!(repository.actions().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn an_assistant_starts_an_unmarked_draft_but_not_one_of_a_form() {
+        let repository = Arc::new(FakeTemplateRepository::default());
+        let marked = TemplateVersion {
+            edited_by_assistant: true,
+            ..published(1, ac_72())
+        };
+        let id = seed(&repository, company(), "Ficha", vec![marked], false);
+        let form = seed_form(&repository, "Formulário", vec![published(1, ac_72())]);
+        let usecase = StartTemplateDraftUseCase::new(repository);
+        let started = usecase
+            .handle(&assistant(), StartTemplateDraftRequest { id })
+            .await
+            .unwrap()
+            .data;
+        assert!(!started.state.draft.unwrap().edited_by_assistant);
+        let hidden = usecase
+            .handle(&assistant(), StartTemplateDraftRequest { id: form })
+            .await
+            .unwrap_err();
+        assert_eq!(code(&hidden), "not_found");
     }
 
     #[tokio::test]

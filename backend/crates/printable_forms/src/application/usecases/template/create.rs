@@ -3,8 +3,9 @@ use std::sync::Arc;
 use shared_kernel::{Actor, Detailed, DetailedStatus, PathMessage, UseCaseError};
 
 use super::{
-    TemplateDetails, ensure_name_free, load, on_name_conflict, require_manage, saved,
-    template_action, template_name, template_snapshot,
+    TemplateDetails, WrittenDraft, by_assistant, ensure_name_free, load, on_name_conflict,
+    require_manage_draft, saved, template_action, template_name, template_snapshot,
+    wait_for_the_design,
 };
 use crate::application::repositories::template_repository::TemplateRepository;
 use crate::enterprise::entities::template::{Template, TemplateVersion};
@@ -20,16 +21,19 @@ pub struct CreateTemplateRequest {
 #[derive(Debug)]
 pub struct CreateTemplateResponse {
     pub data: TemplateDetails,
+    pub written: WrittenDraft,
 }
 
 pub struct CreateTemplateUseCase {
     template_repository: Arc<dyn TemplateRepository>,
+    designed_format: bool,
 }
 
 impl CreateTemplateUseCase {
-    pub fn new(template_repository: Arc<dyn TemplateRepository>) -> Self {
+    pub fn new(template_repository: Arc<dyn TemplateRepository>, designed_format: bool) -> Self {
         Self {
             template_repository,
+            designed_format,
         }
     }
 
@@ -38,7 +42,8 @@ impl CreateTemplateUseCase {
         actor: &Actor,
         request: CreateTemplateRequest,
     ) -> Result<CreateTemplateResponse, UseCaseError> {
-        require_manage(actor)?;
+        require_manage_draft(actor)?;
+        wait_for_the_design(actor, self.designed_format)?;
         if request.kind == TemplateKind::Form {
             return Err(Detailed::new(
                 DetailedStatus::UnprocessableEntity,
@@ -55,7 +60,12 @@ impl CreateTemplateUseCase {
         let user = actor.caller().require_user()?;
         let now = shared_kernel::now();
         let template = Template::new(actor.company_id(), request.kind, name, None, user, now);
-        let draft = TemplateVersion::draft(1, DocumentDefinition::empty(), user, now);
+        let definition = if by_assistant(actor) {
+            DocumentDefinition::empty().into_designed()
+        } else {
+            DocumentDefinition::empty()
+        };
+        let draft = TemplateVersion::draft(1, definition, user, now);
         let action =
             template_action(actor, "create", &template).after(template_snapshot(&template));
         match repository.create(&template, &draft, &action).await {
@@ -73,6 +83,7 @@ impl CreateTemplateUseCase {
         }
         let state = load(repository, actor, template.id()).await?;
         Ok(CreateTemplateResponse {
+            written: WrittenDraft::of(template.id(), &draft),
             data: TemplateDetails {
                 draft_unreadable: false,
                 state,
@@ -90,7 +101,7 @@ mod tests {
     use crate::application::usecases::template::testing::*;
 
     fn usecase(repository: &Arc<FakeTemplateRepository>) -> CreateTemplateUseCase {
-        CreateTemplateUseCase::new(repository.clone())
+        CreateTemplateUseCase::new(repository.clone(), true)
     }
 
     fn request(name: &str) -> CreateTemplateRequest {
@@ -210,7 +221,28 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn needs_manage_and_refuses_assistants_and_keys() {
+    async fn an_assistant_starts_in_the_designed_format_once_it_is_on() {
+        let repository = Arc::new(FakeTemplateRepository::default());
+        let created = usecase(&repository)
+            .handle(&assistant(), request("Contrato"))
+            .await
+            .unwrap()
+            .data;
+        let draft = created.state.draft.unwrap();
+        assert_eq!(
+            draft.definition,
+            DocumentDefinition::empty().into_designed()
+        );
+        assert!(!draft.edited_by_assistant);
+        let early = CreateTemplateUseCase::new(repository, false)
+            .handle(&assistant(), request("Outro"))
+            .await
+            .unwrap_err();
+        assert_eq!(code(&early), "forbidden");
+    }
+
+    #[tokio::test]
+    async fn needs_manage_and_refuses_a_reading_assistant_and_keys() {
         let repository = Arc::new(FakeTemplateRepository::default());
         for actor in [issuer(), reader()] {
             let error = usecase(&repository)
@@ -221,7 +253,7 @@ mod tests {
         }
         assert_forbidden_to_assistants_and_keys([
             usecase(&repository)
-                .handle(&assistant(), request("A"))
+                .handle(&reading_assistant(), request("A"))
                 .await
                 .map(|_| ()),
             usecase(&repository)

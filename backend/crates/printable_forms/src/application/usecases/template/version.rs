@@ -3,7 +3,10 @@ use std::sync::Arc;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
-use super::{ISSUE, MANAGE, READ, not_found, on_read_error, require_any};
+use super::{
+    ISSUE, MANAGE, READ, by_assistant, hide_forms, load_to_issue, not_found, on_read_error,
+    require_any,
+};
 use crate::application::repositories::template_repository::TemplateRepository;
 use crate::enterprise::entities::template::TemplateVersion;
 
@@ -34,6 +37,10 @@ impl GetTemplateVersionUseCase {
         request: GetTemplateVersionRequest,
     ) -> Result<GetTemplateVersionResponse, UseCaseError> {
         require_any(actor, &[MANAGE, READ, ISSUE])?;
+        if by_assistant(actor) {
+            let found = load_to_issue(self.template_repository.as_ref(), actor, request.id).await?;
+            hide_forms(actor, found.template.kind())?;
+        }
         let version = self
             .template_repository
             .find_published(actor.company_id(), request.id, request.number)
@@ -101,5 +108,20 @@ mod tests {
             .await
             .unwrap_err();
         assert_eq!(code(&error), "forbidden");
+    }
+
+    #[tokio::test]
+    async fn an_assistant_that_manages_reads_a_version_of_a_document_only() {
+        let repository = Arc::new(FakeTemplateRepository::default());
+        let versions = || vec![published(1, ac_72())];
+        let id = seed(&repository, company(), "Ficha", versions(), false);
+        let form = seed_form(&repository, "Formulário", versions());
+        let usecase = GetTemplateVersionUseCase::new(repository);
+        let request = |id| GetTemplateVersionRequest { id, number: 1 };
+        assert!(usecase.handle(&assistant(), request(id)).await.is_ok());
+        let hidden = usecase.handle(&assistant(), request(form)).await;
+        assert_eq!(code(&hidden.unwrap_err()), "not_found");
+        let refused = usecase.handle(&reading_assistant(), request(id)).await;
+        assert_eq!(code(&refused.unwrap_err()), "forbidden");
     }
 }

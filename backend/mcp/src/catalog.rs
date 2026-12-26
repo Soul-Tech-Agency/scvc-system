@@ -788,6 +788,42 @@ mod tests {
     }
 
     #[test]
+    fn the_operations_of_a_template_draft_ask_for_the_right_to_manage_templates() {
+        let spec: Value = serde_json::from_str(OPENAPI).unwrap();
+        let asked: BTreeMap<&str, Option<String>> = spec["paths"]
+            .as_object()
+            .unwrap()
+            .values()
+            .flat_map(|path| path.as_object().unwrap().values())
+            .filter_map(|operation| {
+                let id = operation["operationId"].as_str()?;
+                let forbidden = &operation["responses"]["403"]["description"];
+                Some((id, permission(forbidden)))
+            })
+            .collect();
+
+        for id in [
+            "printable_forms_document_catalog",
+            "printable_forms_image_list",
+            "printable_forms_limits",
+            "printable_forms_template_create",
+            "printable_forms_template_draft_edit",
+            "printable_forms_template_draft_edit_preview",
+            "printable_forms_template_draft_start",
+            "printable_forms_template_get",
+            "printable_forms_template_image_link",
+            "printable_forms_template_list",
+            "printable_forms_template_version_get",
+        ] {
+            assert_eq!(
+                asked[id].as_deref(),
+                Some("printable_form_template:manage"),
+                "{id}"
+            );
+        }
+    }
+
+    #[test]
     fn an_operation_open_to_a_responsible_is_offered_without_a_permission() {
         let spec: Value = serde_json::from_str(OPENAPI).unwrap();
         let conditional: BTreeSet<&str> = spec["paths"]

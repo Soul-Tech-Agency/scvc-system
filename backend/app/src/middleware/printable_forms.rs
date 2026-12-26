@@ -21,6 +21,7 @@ pub const ISSUE_BODY_LIMIT: usize = 256 * 1024;
 pub const DOCUMENT_PREVIEW_PATH: &str = "/printable-forms/templates/document-preview";
 const CONVERT_PATH: &str = "/printable-forms/templates/convert-definition";
 const DRAFT_PATH: &str = "/printable-forms/templates/{id}/draft";
+const EDIT_PREVIEW_PATH: &str = "/printable-forms/templates/{id}/draft/edit-preview";
 const PUBLISH_PATH: &str = "/printable-forms/templates/{id}/publish";
 const ISSUE_PREVIEW_PATH: &str = "/printable-forms/templates/{id}/issue-preview";
 const ISSUE_PATH: &str = "/printable-forms/issued";
@@ -46,7 +47,8 @@ fn matched(request: &Request) -> Option<&str> {
 
 fn body_limit(method: &Method, path: &str) -> Option<usize> {
     match (method, path) {
-        (&Method::PUT, DRAFT_PATH)
+        (&Method::PUT | &Method::PATCH, DRAFT_PATH)
+        | (&Method::POST, EDIT_PREVIEW_PATH)
         | (&Method::POST, PUBLISH_PATH)
         | (&Method::POST, DOCUMENT_PREVIEW_PATH)
         | (&Method::POST, CONVERT_PATH) => Some(DEFINITION_BODY_LIMIT),
@@ -237,7 +239,12 @@ mod tests {
                 )
                 .route(
                     DRAFT_PATH,
-                    put(|body: axum::body::Bytes| async move { body.len().to_string() }),
+                    put(|body: axum::body::Bytes| async move { body.len().to_string() })
+                        .patch(|body: axum::body::Bytes| async move { body.len().to_string() }),
+                )
+                .route(
+                    EDIT_PREVIEW_PATH,
+                    post(|body: axum::body::Bytes| async move { body.len().to_string() }),
                 )
                 .route(
                     PUBLISH_PATH,
@@ -281,6 +288,16 @@ mod tests {
             (
                 Method::PUT,
                 format!("/printable-forms/templates/{ID}/draft"),
+                DEFINITION_BODY_LIMIT,
+            ),
+            (
+                Method::PATCH,
+                format!("/printable-forms/templates/{ID}/draft"),
+                DEFINITION_BODY_LIMIT,
+            ),
+            (
+                Method::POST,
+                format!("/printable-forms/templates/{ID}/draft/edit-preview"),
                 DEFINITION_BODY_LIMIT,
             ),
             (

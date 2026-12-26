@@ -927,6 +927,57 @@ mod tests {
     }
 
     #[test]
+    fn every_printable_forms_operation_names_the_permission_it_asks_for() {
+        let spec = serde_json::to_value(openapi::spec()).unwrap();
+        let mut checked = 0;
+        for operation in operations() {
+            if !operation.id.starts_with("printable_forms_") {
+                continue;
+            }
+            let method = operation.method.to_ascii_lowercase();
+            let forbidden =
+                &spec["paths"][&operation.path][method]["responses"]["403"]["description"];
+            let forbidden = forbidden.as_str().unwrap_or_default();
+            let named: Vec<&str> = forbidden
+                .split('`')
+                .skip(1)
+                .step_by(2)
+                .filter(|part| part.contains(':'))
+                .collect();
+            let of_issued = operation.path.starts_with("/printable-forms/issued");
+            let expected = if of_issued && operation.method == "GET" {
+                "printable_form:read"
+            } else if of_issued
+                || operation.path.ends_with("/issue-preview")
+                || operation.path.ends_with("/contracts")
+            {
+                "printable_form:issue"
+            } else {
+                "printable_form_template:manage"
+            };
+
+            assert_eq!(named.first(), Some(&expected), "{}", operation.id);
+            for permission in named {
+                assert!(
+                    printable_forms::PERMISSIONS.contains(&permission),
+                    "{}: {permission}",
+                    operation.id
+                );
+            }
+            if operation.method != "GET" {
+                assert_eq!(
+                    Requirement::of(Some(forbidden)),
+                    Requirement::Permission(expected.to_string()),
+                    "{}",
+                    operation.id
+                );
+            }
+            checked += 1;
+        }
+        assert_eq!(checked, 30);
+    }
+
+    #[test]
     fn a_line_shown_to_the_member_has_a_label_in_portuguese() {
         for (id, line) in lines() {
             if matches!(line.class, Class::Closed | Class::Purge | Class::Internal) {

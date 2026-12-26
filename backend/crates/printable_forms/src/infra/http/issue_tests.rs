@@ -235,6 +235,7 @@ async fn world_accepting(pool: PgPool, designed_format: bool) -> Arc<World> {
         },
         typesetter.clone(),
         designed_format,
+        None,
     );
     Arc::new(World {
         router,

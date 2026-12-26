@@ -46,7 +46,7 @@ mod tests {
         }
         assert_forbidden_to_assistants_and_keys([
             GetDocumentCatalogUseCase::new()
-                .handle(&assistant(), GetDocumentCatalogRequest)
+                .handle(&reading_assistant(), GetDocumentCatalogRequest)
                 .await
                 .map(|_| ()),
             GetDocumentCatalogUseCase::new()

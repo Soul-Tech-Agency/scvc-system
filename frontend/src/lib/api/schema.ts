@@ -4728,6 +4728,38 @@ export interface paths {
         delete: operations["printable_forms_template_draft_discard"];
         options?: never;
         head?: never;
+        patch: operations["printable_forms_template_draft_edit"];
+        trace?: never;
+    };
+    "/printable-forms/templates/{id}/draft/edit-preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["printable_forms_template_draft_edit_preview"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/printable-forms/templates/{id}/image-link": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["printable_forms_template_image_link"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
         patch?: never;
         trace?: never;
     };
@@ -10491,6 +10523,8 @@ export interface components {
         };
         DraftData: {
             definition: Record<string, never>;
+            /** @description Whether the assistant changed this draft, whoever saved it afterwards */
+            edited_by_assistant: boolean;
             /** Format: int32 */
             number: number;
             /** Format: int64 */
@@ -10500,6 +10534,35 @@ export interface components {
         };
         DraftDefaultsBody: {
             data: components["schemas"]["DraftEmployeeData"][];
+        };
+        DraftEditPreviewBody: {
+            /**
+             * @description 1 to 30 changes, all or none, each with its `op`: `insert_block` (`position`, `block`; before the position, or at the end), `replace_block` (`position`, `block`), `remove_block` (`position`), `set_data_source` (`data_source`, `partner_role`), `set_style` (`style`), `set_header` (`header` or `null`), `set_footer` (`footer` or `null`), `set_signatures` (`signatures` or `null`), `set_free_field` (`field`; replaces the one with its `id` or adds it), `remove_free_field` (`id`) and `convert_to_designed` (alone or first). Each part has the shape it has in the definition. A position is always the one in the draft as it was read.
+             * @example [
+             *       {
+             *         "op": "remove_block",
+             *         "position": 3
+             *       }
+             *     ]
+             */
+            changes: Record<string, never>[];
+        };
+        DraftEditPreviewData: {
+            /** @description One per change, in the order they were sent */
+            changes: components["schemas"]["ShownChangeData"][];
+            draft: components["schemas"]["DraftIdentityData"];
+            /** Format: date-time */
+            updated_at: string;
+            /** @description Whether the last change of the draft was another person's */
+            updated_by_another: boolean;
+            /**
+             * @description `null` when who made it is no longer a member
+             * @example Ana Souza
+             */
+            updated_by_name: string | null;
+        };
+        DraftEditPreviewResponseBody: {
+            data: components["schemas"]["DraftEditPreviewData"];
         };
         DraftEmployeeData: {
             /** Format: int64 */
@@ -10514,11 +10577,43 @@ export interface components {
             /** Format: uuid */
             partner_id: string;
         };
+        /** @description The content of a draft: a difference in any part answers 409 `conflict` */
+        DraftIdentityData: {
+            /** @description The SHA-256 of the stored definition, in lower-case hexadecimal, as the preview answers it */
+            definition_sha256: string;
+            /**
+             * Format: int32
+             * @example 2
+             */
+            number: number;
+            /**
+             * Format: int64
+             * @example 7
+             */
+            row_version: number;
+        };
         DraftPartnerData: {
             /** Format: uuid */
             id: string;
             name: string;
             removed: boolean;
+        };
+        DraftReceiptBody: {
+            data: components["schemas"]["DraftReceiptData"];
+        };
+        DraftReceiptData: {
+            draft: components["schemas"]["DraftReceiptVersionData"];
+            /**
+             * Format: uuid
+             * @description The template
+             */
+            id: string;
+        };
+        DraftReceiptVersionData: {
+            /** Format: int32 */
+            number: number;
+            /** Format: int64 */
+            row_version: number;
         };
         DroppedMatchData: {
             /** @example 1 */
@@ -10631,6 +10726,19 @@ export interface components {
             duplicates: components["schemas"]["DuplicateData"][];
             /** @description Matches the caller may not see in detail */
             restricted_count: number;
+        };
+        EditDraftBody: {
+            /**
+             * @description The changes of `edit-preview`, in the same form
+             * @example [
+             *       {
+             *         "op": "remove_block",
+             *         "position": 3
+             *       }
+             *     ]
+             */
+            changes: Record<string, never>[];
+            draft: components["schemas"]["DraftIdentityData"];
         };
         EligibleSellerData: {
             /** @example Marco */
@@ -11762,6 +11870,16 @@ export interface components {
             purchase_id: string;
             /** @example out_of_range */
             reason: string;
+        };
+        ImageLinkBody: {
+            data: components["schemas"]["ImageLinkData"];
+        };
+        ImageLinkData: {
+            /**
+             * @description The page that receives an image for this template; `null` when the server has no address of the screens
+             * @example https://app.example.com/formularios/modelos/01980000-0000-7000-8000-000000000001/imagens/enviar?empresa=01980000-0000-7000-8000-000000000002
+             */
+            url: string | null;
         };
         /**
          * @description `logo` is offered only in the header, `image` only in the text
@@ -18259,6 +18377,11 @@ export interface components {
             ticket_scale_code: string | null;
             /** Format: uuid */
             withdrawal_id: string | null;
+        };
+        /** @description What a change takes out and what it puts in, whole; `null` when there is nothing on that side */
+        ShownChangeData: {
+            after: Record<string, never> | null;
+            before: Record<string, never> | null;
         };
         SiloBody: {
             data: components["schemas"]["SiloData"];
@@ -54290,7 +54413,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description None of manage, issue or read, an assistant or an integration key (`forbidden`) */
+            /** @description None of `printable_form_template:manage`, `printable_form:issue` or `printable_form:read`, an assistant without `printable_form_template:manage`, or an integration key (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -54327,7 +54450,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The company's images and logos, newest first */
+            /** @description The company's images and logos, newest first. An assistant doesn't get `media_type` and `size_bytes` */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -54354,7 +54477,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Missing `printable_form_template:manage`, an integration key, or the assistant (`forbidden`) */
+            /** @description Missing `printable_form_template:manage`, or an integration key (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -54712,7 +54835,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Missing both read and issue, an assistant or an integration key (`forbidden`) */
+            /** @description Neither `printable_form:read` nor `printable_form:issue`, an assistant or an integration key (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -54794,7 +54917,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Missing issue or the record permission (`forbidden`) */
+            /** @description Missing `printable_form:issue`, or the record permission (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -54910,7 +55033,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Missing both read and issue, an assistant or an integration key (`forbidden`) */
+            /** @description Neither `printable_form:read` nor `printable_form:issue`, an assistant or an integration key (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -54982,7 +55105,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Missing both read and issue, an assistant or an integration key (`forbidden`) */
+            /** @description Neither `printable_form:read` nor `printable_form:issue`, an assistant or an integration key (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -55051,7 +55174,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description None of manage, issue or read, an assistant or an integration key (`forbidden`) */
+            /** @description None of `printable_form_template:manage`, `printable_form:issue` or `printable_form:read`, an assistant without `printable_form_template:manage`, or an integration key (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -55119,7 +55242,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description None of manage, issue or read, an assistant or an integration key (`forbidden`) */
+            /** @description None of `printable_form_template:manage`, `printable_form:issue` or `printable_form:read`, an assistant without `printable_form_template:manage`, or an integration key (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -55165,7 +55288,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The template with its empty draft 1 */
+            /** @description The template with its empty draft 1. An assistant gets only its id and the draft's number and `row_version` (`DraftReceiptBody`) */
             201: {
                 headers: {
                     [name: string]: unknown;
@@ -55192,7 +55315,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Missing manage, an assistant or an integration key (`forbidden`) */
+            /** @description Missing `printable_form_template:manage`, an integration key, or an assistant while the designed format is off (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -55274,7 +55397,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Missing manage, an assistant or an integration key (`forbidden`) */
+            /** @description Missing `printable_form_template:manage`, an assistant or an integration key (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -55365,7 +55488,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Missing manage, an assistant or an integration key (`forbidden`) */
+            /** @description Missing `printable_form_template:manage`, an assistant or an integration key (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -55472,7 +55595,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description None of manage, issue or read, an assistant or an integration key (`forbidden`) */
+            /** @description None of `printable_form_template:manage`, `printable_form:issue` or `printable_form:read`, an assistant without `printable_form_template:manage`, or an integration key (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -55551,7 +55674,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Missing manage, an assistant or an integration key (`forbidden`) */
+            /** @description Missing `printable_form_template:manage`, an assistant or an integration key (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -55636,7 +55759,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Missing manage, an assistant or an integration key (`forbidden`) */
+            /** @description Missing `printable_form_template:manage`, an assistant or an integration key (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -55726,7 +55849,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Missing manage, an assistant or an integration key (`forbidden`) */
+            /** @description Missing `printable_form_template:manage`, an assistant or an integration key (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -55801,7 +55924,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Missing issue or the record permission (`forbidden`) */
+            /** @description Missing `printable_form:issue`, or the record permission (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -55887,7 +56010,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Missing manage, an assistant or an integration key (`forbidden`) */
+            /** @description Missing `printable_form_template:manage`, an assistant or an integration key (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -55989,7 +56112,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Missing manage, an assistant or an integration key (`forbidden`) */
+            /** @description Missing `printable_form_template:manage`, an assistant or an integration key (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -56069,7 +56192,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description A new draft copied from the newest published version */
+            /** @description A new draft copied from the newest published version. An assistant gets only the template's id and the draft's number and `row_version` (`DraftReceiptBody`) */
             201: {
                 headers: {
                     [name: string]: unknown;
@@ -56096,7 +56219,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Missing manage, an assistant or an integration key (`forbidden`) */
+            /** @description Missing `printable_form_template:manage`, or an integration key (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -56175,7 +56298,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Missing manage, an assistant or an integration key (`forbidden`) */
+            /** @description Missing `printable_form_template:manage`, an assistant or an integration key (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -56203,6 +56326,292 @@ export interface operations {
                 };
             };
             /** @description The only draft of a never-published template (`invalid`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    printable_forms_template_draft_edit: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The template */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EditDraftBody"];
+            };
+        };
+        responses: {
+            /** @description Every change saved, and the draft marked as changed by the assistant. It never publishes */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DraftReceiptBody"];
+                };
+            };
+            /** @description A malformed body or an unknown change (`bad_request`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `printable_form_template:manage`, an integration key, or an assistant while the designed format is off (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Another company's template, one that isn't a document, no draft, or purchase_contract on a farm (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The draft is not the one that was read (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Over 512 KB (`payload_too_large`) */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description A change that doesn't fit the draft (`invalid`, on `changes.<index>`), or a result a draft save refuses (`invalid`, with `details` on the paths of the result); nothing is saved */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Another change of the company's images or of this draft is under way (`render_busy`); or the request took longer than its time limit and was canceled (`timeout`, with the kernel's `ErrorBody`) */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    printable_forms_template_draft_edit_preview: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The template */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DraftEditPreviewBody"];
+            };
+        };
+        responses: {
+            /** @description What each change takes out and puts in, and the draft it was computed on; nothing is saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DraftEditPreviewResponseBody"];
+                };
+            };
+            /** @description A malformed body or an unknown change (`bad_request`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `printable_form_template:manage`, an integration key, or an assistant while the designed format is off (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Another company's template, one that isn't a document, no draft, or purchase_contract on a farm (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Over 512 KB (`payload_too_large`) */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description What the saving would refuse (`invalid`, with `details`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    printable_forms_template_image_link: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The template */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The address of the page that receives an image. It holds ids only and gives no access by itself */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImageLinkBody"];
+                };
+            };
+            /** @description A malformed path, query, header or body (`bad_request`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `printable_form_template:manage`, or an integration key (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Another company's template, or one that isn't a document (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description An archived template (`template_archived`), or one of a newer layout (`template_newer_format`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -56269,7 +56678,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Missing issue or the record permission (`forbidden`, "Você não tem permissão para ver contratos." / "... parceiros.") */
+            /** @description Missing `printable_form:issue`, or the record permission (`forbidden`, "Você não tem permissão para ver contratos." / "... parceiros.") */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -56389,7 +56798,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Missing manage, an assistant or an integration key (`forbidden`) */
+            /** @description Missing `printable_form_template:manage`, an assistant or an integration key (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -56505,7 +56914,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Missing manage, an assistant or an integration key (`forbidden`) */
+            /** @description Missing `printable_form_template:manage`, an assistant or an integration key (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -56588,7 +56997,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Neither read nor issue, an assistant or an integration key (`forbidden`) */
+            /** @description None of `printable_form_template:manage`, `printable_form:issue` or `printable_form:read`, an assistant without `printable_form_template:manage`, or an integration key (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;
