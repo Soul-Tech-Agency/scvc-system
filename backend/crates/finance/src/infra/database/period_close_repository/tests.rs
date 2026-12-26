@@ -31,6 +31,7 @@ use crate::enterprise::value_objects::category_kind::CategoryKind;
 use crate::enterprise::value_objects::reopen_reason::ReopenReason;
 use crate::enterprise::value_objects::transaction_origin::TransactionOrigin;
 use crate::infra::database::bank_statement_repository::PgBankStatementRepository;
+use crate::infra::database::period_lock_tests::wait_for_a_lock;
 use crate::infra::database::testing::migrate;
 use crate::infra::database::unit_of_work::PgUnitOfWork;
 
@@ -263,23 +264,6 @@ async fn bounded<T>(task: tokio::task::JoinHandle<T>) -> T {
         .unwrap()
 }
 
-async fn wait_for_a_lock(pool: &PgPool) {
-    for _ in 0..500 {
-        let waiting: i64 = sqlx::query_scalar(
-            "SELECT count(*) FROM pg_stat_activity
-             WHERE datname = current_database() AND wait_event_type = 'Lock'",
-        )
-        .fetch_one(pool)
-        .await
-        .unwrap();
-        if waiting > 0 {
-            return;
-        }
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
-    panic!("nothing waited for the lock");
-}
-
 fn is_conflict(result: &Result<impl std::fmt::Debug, RepositoryError>) -> bool {
     matches!(result, Err(RepositoryError::Conflict(_)))
 }
@@ -416,7 +400,7 @@ async fn a_close_waits_for_a_writer_holding_the_key_and_then_answers_conflict(po
             .close_period(&close, &expected, &intent(), &action(close.id), &[])
             .await
     });
-    wait_for_a_lock(&pool).await;
+    let closing = wait_for_a_lock(&pool, closing).await;
     writer.commit().await.unwrap();
 
     let written = bounded(closing).await;
@@ -460,7 +444,7 @@ async fn a_close_waits_for_an_earlier_month_writer_holding_the_account_and_then_
             .close_period(&close, &expected, &intent(), &action(close.id), &[])
             .await
     });
-    wait_for_a_lock(&pool).await;
+    let closing = wait_for_a_lock(&pool, closing).await;
     writer.commit().await.unwrap();
 
     let written = bounded(closing).await;
@@ -604,7 +588,7 @@ async fn a_reopen_waits_for_a_close_holding_the_account_and_then_answers_conflic
             .reopen_period(&reopen, &expected, &action(july), &[])
             .await
     });
-    wait_for_a_lock(&pool).await;
+    let reopening = wait_for_a_lock(&pool, reopening).await;
     closer.commit().await.unwrap();
 
     let written = bounded(reopening).await;
@@ -645,7 +629,7 @@ async fn a_close_waits_for_a_reopen_holding_the_account_and_then_answers_conflic
             .close_period(&close, &expected, &intent(), &action(close.id), &[])
             .await
     });
-    wait_for_a_lock(&pool).await;
+    let closing = wait_for_a_lock(&pool, closing).await;
     reopener.commit().await.unwrap();
 
     let written = bounded(closing).await;
@@ -677,7 +661,7 @@ async fn the_reopen_holds_only_the_keys_of_the_closed_months(pool: PgPool) {
             .reopen_period(&reopen, &expected, &action(july), &[])
             .await
     });
-    wait_for_a_lock(&pool).await;
+    let reopening = wait_for_a_lock(&pool, reopening).await;
     let advisory: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM pg_locks
          WHERE locktype = 'advisory' AND granted
@@ -936,7 +920,7 @@ async fn a_close_waits_for_a_settings_change_holding_the_account_and_then_answer
             .close_period(&close, &expected, &intent(), &action(close.id), &[])
             .await
     });
-    wait_for_a_lock(&pool).await;
+    let closing = wait_for_a_lock(&pool, closing).await;
     settings.commit().await.unwrap();
 
     let written = bounded(closing).await;
@@ -974,7 +958,7 @@ async fn an_upload_waits_for_a_switch_to_without_statement_and_then_is_refused(p
             .create(&statement, &bytes, &action(statement.id()))
             .await
     });
-    wait_for_a_lock(&pool).await;
+    let uploading = wait_for_a_lock(&pool, uploading).await;
     settings.commit().await.unwrap();
 
     let written = bounded(uploading).await.unwrap();
