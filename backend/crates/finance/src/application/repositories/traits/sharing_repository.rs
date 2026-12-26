@@ -65,6 +65,9 @@ pub struct PaymentView {
     pub expense: Option<ExpenseView>,
     pub account: Option<AccountSide>,
     pub created_at: DateTime<Utc>,
+    /// Paid with a credit card: only such a payment takes a refund. False once the card's company
+    /// was purged.
+    pub credit_card: bool,
     /// The live refunds, filled by the use cases that show the payment by itself.
     pub refunds: Vec<IntercompanyRefund>,
 }
@@ -188,10 +191,11 @@ pub trait SharingRepository: Send + Sync {
         payment_ids: &[Uuid],
     ) -> Result<Vec<IntercompanyRefund>, RepositoryError>;
 
-    /// The other company's name in each of those refunds where the company is a side.
-    async fn intercompany_refund_companies(
+    /// The payment of each of those refunds where the company is a side, and the other company's
+    /// name.
+    async fn intercompany_refund_payments(
         &self,
         company_id: Uuid,
         ids: &[Uuid],
-    ) -> Result<HashMap<Uuid, String>, RepositoryError>;
+    ) -> Result<HashMap<Uuid, (Uuid, String)>, RepositoryError>;
 }

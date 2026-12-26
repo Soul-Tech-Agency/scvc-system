@@ -473,7 +473,7 @@ async fn transactions(
                 CsvField::money(row.amount),
                 CsvField::date(row.occurred_on),
                 CsvField::text(row.description),
-                CsvField::text(labels::transaction_origin(origin)),
+                CsvField::text(labels::transaction_origin(origin, direction)),
                 origin.origin_id().map(CsvField::uuid).unwrap_or_default(),
                 origin.category_id().map(CsvField::uuid).unwrap_or_default(),
                 row.planting_id.map(CsvField::uuid).unwrap_or_default(),

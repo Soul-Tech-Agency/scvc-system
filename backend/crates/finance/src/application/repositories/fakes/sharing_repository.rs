@@ -53,6 +53,7 @@ impl FakeFinance {
                 PaymentSide::Expense => None,
             },
             created_at: payment.created_at(),
+            credit_card: false,
             refunds: Vec::new(),
         })
     }
@@ -339,11 +340,11 @@ impl SharingRepository for FakeFinance {
         Ok(refunds)
     }
 
-    async fn intercompany_refund_companies(
+    async fn intercompany_refund_payments(
         &self,
         company_id: Uuid,
         ids: &[Uuid],
-    ) -> Result<HashMap<Uuid, String>, RepositoryError> {
+    ) -> Result<HashMap<Uuid, (Uuid, String)>, RepositoryError> {
         let state = self.state();
         Ok(state
             .intercompany_refunds
@@ -355,7 +356,10 @@ impl SharingRepository for FakeFinance {
                     .intercompany_payments
                     .iter()
                     .find(|payment| payment.id() == refund.payment_id)?;
-                Some((refund.id, payment.other_company_name(side).to_string()))
+                Some((
+                    refund.id,
+                    (payment.id(), payment.other_company_name(side).to_string()),
+                ))
             })
             .collect())
     }

@@ -120,6 +120,7 @@ impl From<BillLine> for CardBillLineData {
                 TransactionIntercompanyData {
                     payment_id,
                     company_name,
+                    refund_id: line.intercompany_refund_id,
                 }
             }),
             shift: line.shift,

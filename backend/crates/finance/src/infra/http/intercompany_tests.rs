@@ -589,7 +589,7 @@ async fn ac11_each_company_reads_its_view_with_the_other_by_name_and_none_of_its
     assert_eq!(line["description"], "Peças do secador");
     assert_eq!(
         line["intercompany"],
-        json!({ "payment_id": payment_id, "company_name": "Cerealista Pioneiro" })
+        json!({ "payment_id": payment_id, "company_name": "Cerealista Pioneiro", "refund_id": null })
     );
     assert_absent(&statement, &[title, settlement_id], "A's statement");
 

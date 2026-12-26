@@ -294,12 +294,12 @@ impl SharingRepository for PgSharingRepository {
         payments::refunds_of(&self.pool, company_id, payment_ids).await
     }
 
-    async fn intercompany_refund_companies(
+    async fn intercompany_refund_payments(
         &self,
         company_id: Uuid,
         ids: &[Uuid],
-    ) -> Result<HashMap<Uuid, String>, RepositoryError> {
-        payments::refund_companies(&self.pool, company_id, ids).await
+    ) -> Result<HashMap<Uuid, (Uuid, String)>, RepositoryError> {
+        payments::refund_payments(&self.pool, company_id, ids).await
     }
 }
 
