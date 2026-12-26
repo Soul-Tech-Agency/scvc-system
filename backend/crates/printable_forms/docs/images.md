@@ -65,7 +65,7 @@ Draft save and copy look the ids up in `logos` under the lock, by company and by
 - All the files together take at most 10 s, or 503 `render_busy`.
 - The print files of a definition weigh at most 6 MiB together, 1 MiB of it kept for the company's logo. Both previews answer at most 8 MB of SVG.
 - An issued document keeps its images inside its PDF, so a later replacement or deletion changes nothing in it.
-- **The company's logo** comes from `CompanyLogoSource`, always the current one. With none, its space stays empty, nothing is refused, and the builder's preview warns on `header.logo`: "A companhia não tem logotipo. Cadastre-o nas configurações da companhia.". Its file gone: 422 `invalid`, "O logotipo da companhia não foi encontrado. Envie-o de novo nas configurações da companhia.". `issued_forms.logo_sha256` records the one printed.
+- **The company's logo** comes from `CompanyLogoSource`, always the current one. With none, the title starts at the margin, nothing is refused, and the builder's preview warns on `header.logo`: "A companhia não tem logotipo. Cadastre-o nas configurações da companhia.". Its file gone: 422 `invalid`, "O logotipo da companhia não foi encontrado. Envie-o de novo nas configurações da companhia.". `issued_forms.logo_sha256` records the one printed.
 
 **Names already stored:** `ImageName::new` also runs when a row is read. A stricter rule later must apply only to new names and keep reading the stored ones, or the library, the previews and the export of a company would fail.
 

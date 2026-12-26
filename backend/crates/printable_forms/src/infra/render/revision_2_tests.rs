@@ -20,7 +20,7 @@ use super::document::{
 use crate::application::definition::json::{
     document_definition_json, parse_any_definition, parse_document_definition,
 };
-use crate::application::usecases::image::testing::{pages_of, picture, printed};
+use crate::application::usecases::image::testing::{pages_of, picture, printed, see_through};
 use crate::enterprise::services::render_tree_builder::{RenderValues, build_document_tree};
 use crate::enterprise::value_objects::designed_tree::DocumentTree;
 use crate::enterprise::value_objects::document_definition::{
@@ -1150,11 +1150,12 @@ fn logo_header(logo: HeaderLogo) -> DocumentDefinition {
 }
 
 #[tokio::test]
-async fn the_logo_fits_its_box_on_the_first_page_only() {
+async fn the_logo_keeps_its_proportions_up_to_45_by_18_mm_on_the_first_page_only() {
     for (width, height, printed) in [
-        (600, 300, (50.7, 25.35)),
-        (300, 600, (31.0, 62.0)),
-        (60, 30, (50.7, 25.35)),
+        (600, 100, (127.56, 21.26)),
+        (300, 300, (51.02, 51.02)),
+        (300, 600, (25.51, 51.02)),
+        (60, 10, (127.56, 21.26)),
     ] {
         let [logo, _] = pages_of(&magenta(width, height, ImagePurpose::Logo).await);
         let images = PageImages {
@@ -1172,21 +1173,27 @@ async fn the_logo_fits_its_box_on_the_first_page_only() {
 }
 
 #[tokio::test]
-async fn without_a_logo_its_space_stays_empty_and_the_title_keeps_its_place() {
-    let [logo, _] = pages_of(&magenta(300, 300, ImagePurpose::Logo).await);
-    let place = |logo: PageLogo| {
+async fn the_title_starts_right_after_the_logo_or_at_the_margin_without_one() {
+    let place = |logo: PageLogo, source: HeaderLogo| {
         let images = PageImages {
             logo,
             ..PageImages::default()
         };
-        let tree = tree(&logo_header(HeaderLogo::Company)).with_images(images);
+        let tree = tree(&logo_header(source)).with_images(images);
         let pages = page_spans(document_job(&tree, "Nº 0001", false)).unwrap();
         let title = pages[0].iter().find(|span| span.text.contains("Contrato"));
         title.map(|span| (span.left, span.top)).unwrap()
     };
-    let with_logo = place(PageLogo::Printed(logo));
-    assert_eq!(place(PageLogo::Empty), with_logo);
-    assert!(with_logo.0 > LEFT_EDGE + 50.0);
+    for (width, printed) in [(300, 51.02), (150, 25.51), (1_200, 127.56)] {
+        let [logo, _] = pages_of(&magenta(width, 300, ImagePurpose::Logo).await);
+        let (left, _) = place(PageLogo::Printed(logo), HeaderLogo::Company);
+        assert_near(left, LEFT_EDGE + printed + 12.0, "title");
+    }
+    let without = place(PageLogo::default(), HeaderLogo::None);
+    assert_near(without.0, LEFT_EDGE, "title");
+    for source in [HeaderLogo::Company, HeaderLogo::Template(None)] {
+        assert_eq!(place(PageLogo::Empty, source), without);
+    }
 }
 
 #[test]
@@ -1229,9 +1236,8 @@ async fn a_document_with_images_issues_the_same_bytes_each_time() {
     assert_eq!(issued(&tree).await, issued(&tree).await);
 }
 
-#[tokio::test]
-#[cfg_attr(debug_assertions, ignore = "the 3 s cap holds in release builds")]
-async fn the_worst_case_of_images_renders_under_the_compile_cap() {
+/// The most and heaviest images a definition admits, with the company's logo.
+async fn heaviest(transparent: bool) -> DocumentTree {
     let [logo, _] = pages_of(&printed(600, 600, ImagePurpose::Logo).await);
     let mut images = PageImages {
         logo: PageLogo::Printed(logo),
@@ -1240,8 +1246,12 @@ async fn the_worst_case_of_images_renders_under_the_compile_cap() {
     let mut body = Vec::new();
     let mut bytes = 0;
     for index in 0..10_u8 {
-        let file = picture(1_600, 1_600, index * 20).into();
-        let made = print_image(file, ImagePurpose::Image).await.unwrap();
+        let file = if transparent {
+            see_through(1_600, 1_600, index)
+        } else {
+            picture(1_600, 1_600, index * 20)
+        };
+        let made = print_image(file.into(), ImagePurpose::Image).await.unwrap();
         let [print, _] = pages_of(&made);
         if bytes + print.file.len() > MAX_FILE_BYTES - PRINT_BYTES {
             break;
@@ -1256,28 +1266,33 @@ async fn the_worst_case_of_images_renders_under_the_compile_cap() {
         }));
         body.push(paragraph(&"palavra ".repeat(100)));
     }
+    println!("{} images of {bytes} bytes", images.body.len());
     let mut definition = logo_header(HeaderLogo::Company);
     definition.body = body;
-    let tree = tree(&definition).with_images(images);
-    let renderer = DocumentRenderer::new(Typesetter::new(DEFAULT_CONCURRENCY).unwrap());
-    let permit = renderer
-        .permit(Uuid::now_v7(), RenderWait::Issue)
-        .await
-        .unwrap();
-    let at = Utc.with_ymd_and_hms(2026, 12, 21, 13, 0, 0).unwrap();
-    let started = std::time::Instant::now();
-    let issued = renderer
-        .issue(permit, &tree, "Nº 0001", Uuid::from_u128(71), at)
-        .await;
-    println!(
-        "{} images of {bytes} bytes: {:?}",
-        definition.body.len() / 2,
-        started.elapsed()
-    );
-    let pages = match issued {
-        Ok(IssueRender::Pdf { page_count, .. }) => page_count,
-        Ok(IssueRender::TooLong { page_count }) => panic!("{page_count} pages"),
-        Err(failure) => panic!("{failure:?}"),
-    };
-    assert!(pages <= 10);
+    tree(&definition).with_images(images)
+}
+
+#[tokio::test]
+#[cfg_attr(debug_assertions, ignore = "the 3 s cap holds in release builds")]
+async fn the_worst_cases_of_images_render_under_the_compile_cap() {
+    for transparent in [false, true] {
+        let tree = heaviest(transparent).await;
+        let renderer = DocumentRenderer::new(Typesetter::new(DEFAULT_CONCURRENCY).unwrap());
+        let permit = renderer
+            .permit(Uuid::now_v7(), RenderWait::Issue)
+            .await
+            .unwrap();
+        let at = Utc.with_ymd_and_hms(2026, 12, 21, 13, 0, 0).unwrap();
+        let started = std::time::Instant::now();
+        let issued = renderer
+            .issue(permit, &tree, "Nº 0001", Uuid::from_u128(71), at)
+            .await;
+        println!("transparent {transparent}: {:?}", started.elapsed());
+        let pages = match issued {
+            Ok(IssueRender::Pdf { page_count, .. }) => page_count,
+            Ok(IssueRender::TooLong { page_count }) => panic!("{page_count} pages"),
+            Err(failure) => panic!("{failure:?}"),
+        };
+        assert!(pages <= 10);
+    }
 }

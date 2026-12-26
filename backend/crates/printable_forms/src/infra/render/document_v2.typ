@@ -31,7 +31,8 @@
 #let closing-gap = 12pt
 #let lines-kept-whole = 5
 #let narrowest-column = 11mm
-#let logo-box = (width: 50.7pt, height: 62pt, gap: 12pt)
+#let largest-logo = (width: 45mm, height: 18mm)
+#let logo-gap = 12pt
 #let widest-glyph = 2.1
 #let most-spaced-bytes = 500
 
@@ -404,24 +405,21 @@
   }
 ]
 
-#let logo-picture(logo) = if logo.file != none {
-  let scale = calc.min(logo-box.width / logo.width, logo-box.height / logo.height)
-  picture(sys.inputs.files.at(logo.file), logo.width * scale, logo.height * scale)
-}
-
 #let document-header(data) = block(
   width: 100%,
   above: 0pt,
   below: 14pt,
   stroke: (bottom: 1pt + accent),
   inset: (bottom: 8pt),
-  if "logo" in data {
+  if data.logo != none {
+    let scale = calc.min(largest-logo.width / data.logo.width, largest-logo.height / data.logo.height)
+    let (width, height) = (data.logo.width * scale, data.logo.height * scale)
     grid(
-      columns: (logo-box.width, 1fr),
-      column-gutter: logo-box.gap,
+      columns: (width, 1fr),
+      column-gutter: logo-gap,
       align: left + horizon,
-      block(width: logo-box.width, height: logo-box.height, align(left + horizon, logo-picture(data.logo))),
-      header-texts(data, text-width - logo-box.width - logo-box.gap),
+      picture(sys.inputs.files.at(data.logo.file), width, height),
+      header-texts(data, text-width - width - logo-gap),
     )
   } else {
     header-texts(data, text-width)

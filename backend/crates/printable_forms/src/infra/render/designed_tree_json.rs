@@ -156,26 +156,19 @@ fn picture_json(index: usize, block: &ImageBlock, images: &PageImages) -> Value 
 }
 
 fn header_json(header: &DocumentHeader, images: &PageImages) -> Value {
-    let mut json = json!({
+    let logo = match (&header.logo, &images.logo) {
+        (HeaderLogo::None, _)
+        | (HeaderLogo::Company | HeaderLogo::Template(None), PageLogo::Empty) => None,
+        (_, PageLogo::Printed(logo)) => Some((0, logo.width_px, logo.height_px)),
+        (_, PageLogo::Empty | PageLogo::NotLoaded) => Some((no_file(images), 1, 1)),
+    };
+    json!({
+        "logo": logo.map(|(file, width, height)| {
+            json!({ "file": file, "width": width, "height": height })
+        }),
         "title": plain_json(&header.title),
         "subtitle": header.subtitle.as_deref().map(plain_json),
-    });
-    if header.logo != HeaderLogo::None {
-        json["logo"] = match &images.logo {
-            PageLogo::Empty if !matches!(header.logo, HeaderLogo::Template(Some(_))) => {
-                json!({ "file": null })
-            }
-            PageLogo::Printed(logo) => json!({
-                "file": 0,
-                "width": logo.width_px,
-                "height": logo.height_px,
-            }),
-            PageLogo::Empty | PageLogo::NotLoaded => {
-                json!({ "file": no_file(images), "width": 1, "height": 1 })
-            }
-        };
-    }
-    json
+    })
 }
 
 fn table_json(index: usize, table: &DesignedTable) -> Value {

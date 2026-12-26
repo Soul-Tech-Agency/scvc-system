@@ -14,7 +14,7 @@ pub enum PageLogo {
     /// Nobody looked for it: a header with a logo doesn't render.
     #[default]
     NotLoaded,
-    /// The company has none, or the template's isn't chosen yet: its space stays empty.
+    /// The company has none, or the template's isn't chosen yet: the header prints without a logo.
     Empty,
     Printed(PageImage),
 }

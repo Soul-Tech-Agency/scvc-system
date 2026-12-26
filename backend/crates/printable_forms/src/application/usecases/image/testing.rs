@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use bytes::Bytes;
 use futures_util::StreamExt;
-use image::{DynamicImage, ImageFormat, Rgb, RgbImage};
+use image::{DynamicImage, ImageFormat, Rgb, RgbImage, Rgba, RgbaImage};
 use sha2::{Digest, Sha256};
 use shared_kernel::print_image::{ImagePurpose, PrintFormat, PrintImage, StoredImage, print_image};
 use shared_kernel::storage::{FileStorage, InMemoryFileStorage};
@@ -49,6 +49,17 @@ pub fn picture(width: u32, height: u32, shade: u8) -> Vec<u8> {
         .write_to(&mut jpeg, ImageFormat::Jpeg)
         .unwrap();
     jpeg.into_inner()
+}
+
+/// A picture kept as PNG for its transparency, `shade` making each one different.
+pub fn see_through(width: u32, height: u32, shade: u8) -> Vec<u8> {
+    let pixels = RgbaImage::from_fn(width, height, |x, y| {
+        let (across, down) = ((x * 255 / width) as u8, (y * 255 / height) as u8);
+        Rgba([across, down, shade * 20, across.max(down)])
+    });
+    let mut png = Cursor::new(Vec::new());
+    pixels.write_to(&mut png, ImageFormat::Png).unwrap();
+    png.into_inner()
 }
 
 pub async fn printed(width: u32, height: u32, purpose: ImagePurpose) -> PrintImage {
