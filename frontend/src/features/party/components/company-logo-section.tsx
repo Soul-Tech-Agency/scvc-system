@@ -226,6 +226,12 @@ function LogoControls({ companyId, logo }: { companyId: string; logo: CompanyLog
               </p>
             </div>
           </div>
+          {failure ? (
+            <Alert variant="destructive" role="alert">
+              <CircleAlert aria-hidden="true" />
+              <AlertDescription>{failure.message}</AlertDescription>
+            </Alert>
+          ) : null}
           <div className="flex flex-col gap-2 sm:flex-row">
             <PendingButton
               ref={saveButton}
@@ -298,12 +304,6 @@ function LogoControls({ companyId, logo }: { companyId: string; logo: CompanyLog
         <p id={`${id}-error`} role="alert" className="text-sm text-destructive">
           {fieldError}
         </p>
-      ) : null}
-      {failure ? (
-        <Alert variant="destructive" role="alert">
-          <CircleAlert aria-hidden="true" />
-          <AlertDescription>{failure.message}</AlertDescription>
-        </Alert>
       ) : null}
       {found ? (
         <Alert variant="info" role="status">

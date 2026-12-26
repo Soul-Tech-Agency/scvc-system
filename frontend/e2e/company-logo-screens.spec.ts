@@ -98,6 +98,7 @@ test.describe("Logotipo da companhia", () => {
     await section.getByRole("button", { name: "Salvar logotipo" }).click();
 
     await expect(section.getByRole("alert")).toHaveText(busy);
+    await expect(section.getByRole("alert")).toBeInViewport({ ratio: 1 });
     await expect(section.getByRole("button", { name: "Salvar logotipo" })).toBeFocused();
     expect(await wcagViolations(page)).toEqual([]);
   });
