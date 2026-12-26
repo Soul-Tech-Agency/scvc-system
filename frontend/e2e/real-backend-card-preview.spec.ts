@@ -161,6 +161,7 @@ test("the preview shows what the statement and the balance say, and changes noth
   await signUp(request, "card-preview");
   const world = { request, companyId: await createCompany(request) };
   await chooseCompany(page, world.companyId);
+  const beforeTheCards = financeFingerprint();
   const cards = await setUpCards(world);
 
   const accounts = await call<Account[]>(world, "get", "/accounts?per_page=100");
@@ -178,6 +179,7 @@ test("the preview shows what the statement and the balance say, and changes noth
 
   const read = await everythingRead(world, cards.old);
   const stored = financeFingerprint();
+  if (PSQL) expect(stored).not.toBe(beforeTheCards);
 
   await page.goto(PREVIEW_PATH);
   await waitForHydration(page);
@@ -242,11 +244,18 @@ test("a member who is not an owner is refused, on the screen and by the server",
   const context = await browser.newContext({ locale: "pt-BR", timezoneId: "America/Sao_Paulo" });
   const other = await context.newPage();
   const contact = await signUp(context.request, "card-preview-member");
-  await call(world, "post", "/members", {
-    contact,
-    role: "restricted",
-    permissions: ["account:read", "account:update", "transaction:read"],
-  });
+  await expect
+    .poll(
+      async () => {
+        const added = await request.post(`${API_URL}/members`, {
+          headers: headers(world),
+          data: { contact, role: "restricted", permissions: ["account:read", "account:update", "transaction:read"] },
+        });
+        return added.status();
+      },
+      { timeout: 20_000, intervals: [500, 1_000, 2_000] },
+    )
+    .toBe(201);
   await chooseCompany(other, world.companyId);
   const asked: string[] = [];
   other.on("request", (sent) => {
