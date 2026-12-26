@@ -392,22 +392,40 @@ const PAYABLES_TOTALS: &str = " SELECT count(*), COALESCE(SUM(open_amount), 0)::
             COALESCE(SUM(overdue_amount), 0)::bigint
      FROM payable";
 
+/// Whether the transaction `t`, or the expense it refunds, is of a payroll title or category. Takes
+/// the settlement `s` of `t` and the joins of `refunded_expense!`.
+macro_rules! is_payroll_entry {
+    () => {
+        "(EXISTS (SELECT 1 FROM finance.payroll_titles p
+                  WHERE p.company_id = $1 AND p.title_id IN (s.title_id, fs.title_id))
+          OR EXISTS (SELECT 1 FROM finance.categories c
+                     WHERE c.company_id = $1 AND c.is_payroll
+                       AND c.id IN (t.category_id, ft.category_id,
+                                    CASE f.origin WHEN 'category' THEN f.origin_id END)))"
+    };
+}
+
+macro_rules! refunded_expense {
+    () => {
+        " LEFT JOIN finance.expense_refunds f ON t.origin = 'card_refund' AND f.id = t.origin_id
+         LEFT JOIN finance.settlements fs ON f.origin = 'settlement' AND fs.id = f.origin_id
+         LEFT JOIN finance.transactions ft ON f.origin = 'transaction' AND ft.id = f.origin_id "
+    };
+}
+
 macro_rules! select_bill_lines {
     () => {
-        "SELECT e.id AS entry_id, e.kind,
+        concat!(
+            "SELECT e.id AS entry_id, e.kind,
                 COALESCE(title.description, t.description) AS description, t.occurred_on,
                 origin.due_on AS carried_from, e.shift,
                 i.number AS installment,
                 (SELECT count(*) FROM finance.card_installments n WHERE n.entry_id = e.id)
                   AS installments,
                 i.amount, s.title_id, s.id AS settlement_id,
-                (EXISTS (SELECT 1 FROM finance.payroll_titles p
-                         WHERE p.company_id = $1 AND p.title_id IN (s.title_id, fs.title_id))
-                 OR EXISTS (SELECT 1 FROM finance.categories c
-                            WHERE c.company_id = $1 AND c.is_payroll
-                              AND c.id IN (t.category_id, ft.category_id,
-                                           CASE f.origin WHEN 'category' THEN f.origin_id END)))
-                  AS payroll,
+                ",
+            is_payroll_entry!(),
+            " AS payroll,
                 e.reversed_at IS NOT NULL AS reversed, b.due_on
          FROM finance.card_installments i
          JOIN finance.card_entries e ON e.id = i.entry_id
@@ -415,12 +433,12 @@ macro_rules! select_bill_lines {
          LEFT JOIN finance.transactions t ON t.id = e.transaction_id
          LEFT JOIN finance.settlements s ON t.origin = 'settlement' AND s.id = t.origin_id
          LEFT JOIN finance.titles title ON title.id = s.title_id
-         LEFT JOIN finance.expense_refunds f ON t.origin = 'card_refund' AND f.id = t.origin_id
-         LEFT JOIN finance.settlements fs ON f.origin = 'settlement' AND fs.id = f.origin_id
-         LEFT JOIN finance.transactions ft ON f.origin = 'transaction' AND ft.id = f.origin_id
-         LEFT JOIN finance.card_carries r ON r.entry_id = e.id
+",
+            refunded_expense!(),
+            "         LEFT JOIN finance.card_carries r ON r.entry_id = e.id
          LEFT JOIN finance.card_bills origin ON origin.id = r.from_bill_id
          WHERE i.company_id = $1"
+        )
     };
 }
 
@@ -759,11 +777,9 @@ impl CreditCardRepository for PgCreditCardRepository {
                array_agg(b.due_on ORDER BY i.number) AS due_dates,
                t.occurred_on, COALESCE(title.description, t.description) AS description,
                t.origin, t.origin_id, t.category_id,
-               (EXISTS (SELECT 1 FROM finance.payroll_titles p
-                        WHERE p.company_id = $1 AND p.title_id = title.id)
-                OR EXISTS (SELECT 1 FROM finance.categories c
-                           WHERE c.company_id = $1 AND c.id = t.category_id AND c.is_payroll))
-                 AS payroll,
+               ",
+            is_payroll_entry!(),
+            " AS payroll,
                COALESCE((
                  SELECT SUM(r.amount) FROM finance.expense_refunds r
                  WHERE r.company_id = $1 AND r.reversed_at IS NULL
@@ -777,9 +793,10 @@ impl CreditCardRepository for PgCreditCardRepository {
              LEFT JOIN finance.transactions t ON t.id = e.transaction_id
              LEFT JOIN finance.settlements s
                ON t.origin = 'settlement' AND s.id = t.origin_id AND s.company_id = $1
-             LEFT JOIN finance.titles title ON title.id = s.title_id AND title.company_id = $1
-             WHERE e.company_id = $1 AND e.id = $2 AND e.reversed_at IS NULL
-             GROUP BY e.id, t.id, title.id"
+             LEFT JOIN finance.titles title ON title.id = s.title_id AND title.company_id = $1",
+            refunded_expense!(),
+            "WHERE e.company_id = $1 AND e.id = $2 AND e.reversed_at IS NULL
+             GROUP BY e.id, t.id, s.id, title.id, f.id, fs.id, ft.id"
         ))
         .bind(company_id)
         .bind(id)

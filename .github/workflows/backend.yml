@@ -31,6 +31,21 @@ jobs:
           (cd ../frontend && corepack enable && pnpm install --frozen-lockfile >/dev/null && pnpm run api:types && pnpm run typecheck) || failed=1
           git diff --exit-code --stat -- openapi.json ../frontend/src/lib/api/schema.ts || failed=1
           exit $failed
+      - name: The new tests fail on the old code
+        if: always()
+        working-directory: backend
+        run: |
+          BASE=599348839636b2f12898f9d433dd1b88ccec215e
+          git fetch -q --depth 1 origin $BASE
+          git diff --name-only --relative $BASE HEAD -- crates/finance/src | grep -v 'tests\.rs$' > /tmp/old-files
+          cat /tmp/old-files
+          xargs git checkout -q $BASE -- < /tmp/old-files
+          missed=0
+          for t in the_position_uses_the_personnel_description_without_payroll_read a_payroll_entry_is_removed_only_with_payroll_read a_payroll_entry_is_moved_only_with_payroll_read a_refund_of_a_payroll_expense_is_a_payroll_entry; do
+            cargo test -p finance --lib --locked $t > /tmp/out 2>&1 || true
+            if grep -q "0 passed; 1 failed" /tmp/out; then echo "OLD CODE FAILS AS EXPECTED $t"; grep -A3 "panicked at" /tmp/out | head -4; else echo "OLD CODE DID NOT FAIL $t"; tail -30 /tmp/out; missed=1; fi
+          done
+          exit $missed
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:

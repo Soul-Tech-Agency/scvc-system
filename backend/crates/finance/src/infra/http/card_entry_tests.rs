@@ -1009,6 +1009,65 @@ async fn a_payroll_entry_is_removed_only_with_payroll_read(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = false)]
+async fn a_payroll_entry_is_moved_only_with_payroll_read(pool: PgPool) {
+    let (api, _, card) = with_card(&pool).await;
+    let charge = api.charge(&card, 200, "2026-01-21").await;
+    api.make_energy_payroll().await;
+    let uri = format!("{}/move", at("card-entries", &charge));
+    let moved = async |granted: Option<&'static [&'static str]>, shift: i16| {
+        api.call(granted, Method::POST, &uri, Some(json!({ "shift": shift })))
+            .await
+    };
+    let clerk: Option<&'static [&'static str]> = Some(&["settlement:update", "title:read"]);
+
+    for shift in [0, 1] {
+        assert_eq!(code(moved(clerk, shift).await), not_found());
+    }
+    let (status, answer) = moved(Some(&["settlement:update", "payroll:read"]), 1).await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_refund_of_a_payroll_expense_is_a_payroll_entry(pool: PgPool) {
+    let (api, _, card) = with_card(&pool).await;
+    let bought = api.bought(&card, 1_000, "2026-01-20", 1).await;
+    let charge = api.charge(&card, 200, "2026-01-21").await;
+    let mut refunds = Vec::new();
+    for entry in [api.entry_of(&bought).await, id(&charge)] {
+        refunds.push(id(&api.refund(&card, &entry, 50, "2026-01-22").await));
+    }
+    let of_category = json!({
+        "amount": 50, "refunded_on": "2026-01-22", "category_id": api.category("Energia").await
+    });
+    let (status, answer) = api.try_entry(&card, "refunds", of_category).await;
+    assert_eq!(status, StatusCode::CREATED, "{answer}");
+    refunds.push(id(&answer["data"]));
+    api.make_energy_payroll().await;
+    let clerk: Option<&[&str]> = Some(&["transaction:delete", "settlement:update"]);
+    let payroll: Option<&[&str]> = Some(&["transaction:delete", "payroll:read"]);
+
+    for refund in &refunds {
+        let uri = format!("/card-entries/{refund}");
+        let shift = Some(json!({ "shift": 1 }));
+        assert_eq!(
+            code(
+                api.call(clerk, Method::POST, &format!("{uri}/move"), shift)
+                    .await
+            ),
+            not_found()
+        );
+        assert_eq!(
+            code(api.call(clerk, Method::DELETE, &uri, None).await),
+            not_found()
+        );
+        assert_eq!(
+            code(api.call(payroll, Method::DELETE, &uri, None).await),
+            ok_code()
+        );
+    }
+}
+
+#[sqlx::test(migrations = false)]
 async fn only_who_sees_the_payroll_refunds_a_payroll_purchase_or_charge(pool: PgPool) {
     let (api, bank, card) = with_card(&pool).await;
     let bought = api.bought(&card, 1_000, "2026-01-20", 1).await;
