@@ -455,6 +455,37 @@ async fn a_refund_changes_only_by_its_reversal_once(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = false)]
+async fn a_transaction_is_of_one_standing_refund(pool: PgPool) {
+    migrate(&pool).await;
+    let pair = Pair::new();
+    let payment = pair.payment(&pool, Uuid::now_v7()).await;
+    let transaction = Uuid::now_v7();
+    let refund = pair.refund(payment).replace(
+        &format!("'{}',\n                 gen_random_uuid()", pair.card),
+        &format!("'{}', '{transaction}'", pair.card),
+    );
+    assert!(refund.contains(&transaction.to_string()), "{refund}");
+    let mut tx = pool.begin().await.unwrap();
+    run(&mut tx, &refund).await.unwrap();
+
+    let refused = refusal(&mut tx, &refund).await;
+    assert!(
+        refused.contains("intercompany_refunds_transaction_live_key"),
+        "{refused}"
+    );
+    run(
+        &mut tx,
+        "UPDATE finance.intercompany_refunds SET reversed_at = now(), reversed_by = id",
+    )
+    .await
+    .unwrap();
+    run(&mut tx, &refund).await.unwrap();
+
+    run(&mut tx, &purging(pair.card)).await.unwrap();
+    run(&mut tx, CARD_SIDE_GONE).await.unwrap();
+}
+
+#[sqlx::test(migrations = false)]
 async fn a_purge_clears_only_its_side_and_the_last_side_takes_the_row(pool: PgPool) {
     migrate(&pool).await;
     let pair = Pair::new();

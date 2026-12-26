@@ -279,7 +279,7 @@ pub(crate) mod testing {
         crate::migrate(pool).await.unwrap();
     }
 
-    const LATEST: [(&str, &str, &str); 21] = [
+    const LATEST: [(&str, &str, &str); 22] = [
         (
             "20261202100000",
             include_str!(
@@ -431,6 +431,15 @@ pub(crate) mod testing {
             ),
             include_str!(
                 "../../../migrations/20261226100800_restrict_bills_with_intercompany_payroll.down.sql"
+            ),
+        ),
+        (
+            "20261226100900",
+            include_str!(
+                "../../../migrations/20261226100900_refund_one_intercompany_transaction_once.up.sql"
+            ),
+            include_str!(
+                "../../../migrations/20261226100900_refund_one_intercompany_transaction_once.down.sql"
             ),
         ),
     ];
