@@ -44,6 +44,7 @@ export type ConfirmDialogProps = {
   codeHints?: Partial<Record<string, ReactNode>>;
   blockingCodes?: Partial<Record<string, ReactNode>>;
   notice?: ReactNode;
+  confirmDisabled?: boolean;
   onError?: (error: unknown) => void;
   onCloseAutoFocus?: (event: Event) => void;
 };
@@ -70,6 +71,7 @@ export function ConfirmDialog({
   codeHints,
   blockingCodes,
   notice,
+  confirmDisabled = false,
   onError,
   onCloseAutoFocus,
 }: ConfirmDialogProps) {
@@ -119,7 +121,7 @@ export function ConfirmDialog({
   };
 
   const confirm = async () => {
-    if (pending || !matches) return;
+    if (pending || confirmDisabled || !matches) return;
     setError(null);
     setHint(null);
     setPending(true);
@@ -202,7 +204,7 @@ export function ConfirmDialog({
                 variant={variant}
                 pending={pending}
                 pendingLabel={pendingLabel ?? confirmLabel}
-                disabled={!matches}
+                disabled={confirmDisabled || !matches}
                 onClick={() => void confirm()}
               >
                 {confirmLabel}

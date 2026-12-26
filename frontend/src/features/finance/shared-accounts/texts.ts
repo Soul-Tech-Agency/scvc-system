@@ -116,6 +116,8 @@ export const REVERSE_TEXTS = {
   expenseConfirm: "Estornar baixa",
   accountConfirm: "Estornar pagamento",
   pending: "Estornando…",
+  loading: "Carregando o pagamento…",
+  loadError: "Não foi possível carregar o pagamento.",
   expenseDone: "Baixa estornada.",
   accountDone: "Pagamento estornado.",
   expenseGone: "Essa baixa não existe mais.",

@@ -9,6 +9,7 @@ import { useForm, useFormState, useWatch } from "react-hook-form";
 import { CANCEL_LABEL, ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { DateInput } from "@/components/shared/date-input";
 import { EarlierRecordActions } from "@/components/shared/earlier-record-actions";
+import { ErrorAlert } from "@/components/shared/error-state";
 import { Form } from "@/components/shared/form";
 import { FieldLabelText, FormField } from "@/components/shared/form-field";
 import { MoneyInput } from "@/components/shared/money-input";
@@ -111,7 +112,7 @@ import {
 import { intercompanySettlementOf } from "../shared-accounts/intercompany";
 import { ReverseIntercompanyDialog } from "../shared-accounts/components/reverse-intercompany-dialog";
 import { PERIOD_CLOSED } from "../period-close/lib/errors";
-import { expenseCardReverseDescription, expenseReverseDescription, expenseReverseTitle } from "../shared-accounts/texts";
+import { REVERSE_TEXTS, expenseCardReverseDescription, expenseReverseDescription, expenseReverseTitle } from "../shared-accounts/texts";
 import { AccountSelect } from "./account-select";
 import { CardPurchasePreview } from "./card-purchase-preview";
 import { InfoNotice, RefreshAlert } from "./detail-parts";
@@ -957,6 +958,9 @@ export function ReverseSettlementDialog({
   const canReadPayment = useCan("settlement:read") && CREDIT_CARDS_OFFERED;
   const payment = useIntercompanyPayment(intercompany?.payment_id ?? null, { enabled: open && canReadPayment, companyId });
   if (settlement && intercompany) {
+    const unread = canReadPayment && !payment.data;
+    const failed = unread && payment.isError && !payment.isFetching;
+    const describe = payment.data?.credit_card ? expenseCardReverseDescription : expenseReverseDescription;
     return (
       <ReverseIntercompanyDialog
         side="expense"
@@ -964,11 +968,15 @@ export function ReverseSettlementDialog({
         companyId={companyId}
         company={intercompany.company_name}
         title={expenseReverseTitle(formatCalendarDate(settlement.settled_on))}
-        description={(payment.data?.credit_card ? expenseCardReverseDescription : expenseReverseDescription)(
-          intercompany.account_name,
-          intercompany.company_name,
-          settlement.installment_number,
-        )}
+        description={
+          failed
+            ? ""
+            : unread
+              ? REVERSE_TEXTS.loading
+              : describe(intercompany.account_name, intercompany.company_name, settlement.installment_number)
+        }
+        notice={failed ? <ErrorAlert message={REVERSE_TEXTS.loadError} onRetry={() => void payment.refetch()} /> : null}
+        confirmDisabled={unread}
         open={open}
         onOpenChange={onOpenChange}
         onReversed={onReversed}

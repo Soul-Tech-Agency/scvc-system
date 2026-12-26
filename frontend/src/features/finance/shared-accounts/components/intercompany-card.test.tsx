@@ -289,13 +289,41 @@ describe("undoing the payment in the company that paid", () => {
     ).toBeInTheDocument();
   });
 
+  it("waits for the payment before it can be confirmed, and reads it again after a failure", async () => {
+    const calls = serveReversal();
+    let fail = () => {};
+    const held = new Promise<void>((resolve) => (fail = resolve));
+    let reads = 0;
+    server.use(
+      http.get("/intercompany-payments/{id}", async ({ response }) => {
+        reads += 1;
+        if (reads > 1) return response(200).json({ data: aCardPayment() });
+        await held;
+        return response.untyped(failure(500, "internal", "Erro interno."));
+      }),
+    );
+    renderPage(dialog());
+    expect(await screen.findByText("Carregando o pagamento…")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Estornar baixa" })).toBeDisabled();
+    fail();
+    expect(await screen.findByText("Não foi possível carregar o pagamento.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Estornar baixa" })).toBeDisabled();
+    expect(screen.queryByText(/lançamento sai da conta/)).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Tentar de novo" }));
+    expect(await screen.findByText(/^A compra sai do cartão/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Estornar baixa" }));
+    await waitFor(() => expect(calls).toHaveLength(1));
+  });
+
   it("only closes when the purchase has a refund, and shows the card's refusal", async () => {
     const message = "Este pagamento não pode ser estornado agora. Fale com um dono da Fazenda Modelo.";
     const refund = "Esta compra tem um reembolso. Estorne o reembolso antes.";
     let answer = failure(422, "card_unavailable_in_other_company", message);
     serveReversal(() => answer);
     renderPage(dialog());
-    await userEvent.click(await screen.findByRole("button", { name: "Estornar baixa" }));
+    await screen.findByText(/^A compra sai do cartão/);
+    await userEvent.click(screen.getByRole("button", { name: "Estornar baixa" }));
     expect(await screen.findByText(message)).toBeInTheDocument();
     answer = failure(422, "card_purchase_has_refund", refund);
     await userEvent.click(screen.getByRole("button", { name: "Estornar baixa" }));

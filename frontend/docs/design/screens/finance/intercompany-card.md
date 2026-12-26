@@ -149,6 +149,8 @@ Files to change for the two origins: `ORIGINS` (`titles-page.tsx`), `NOT_MARKABL
 | Estornar reembolso (B) | "Estornar o reembolso de {data}?" | "{valor} voltam a contar como despesa e o que ele abateu volta a ser devido. O que ele criou a receber da {A} é removido." | `DELETE /intercompany-refunds/{id}` |
 | Estornar reembolso (A) | the same | "O crédito sai da fatura e continua nela como estornado. O que ele abateu volta a ser devido. A conta a pagar à {B} que ele criou é removida." | the same |
 
+On B's side, "Estornar" the baixa waits for the payment to be read, because the text depends on it: "Carregando o pagamento…" with the confirm disabled; on failure, "Não foi possível carregar o pagamento." with "Tentar de novo".
+
 The sentence about the account created is left out when `owed_amount` is zero (when the dialog has that data). Toasts: "Baixa estornada.", "Pagamento estornado.", "Reembolso estornado." A 404: close, "Isso já foi estornado.", reload.
 
 ## 7. Refusals
