@@ -16,7 +16,7 @@ import type { TableLimits, TableLook } from "../../api/types";
 import type { ChipCatalog, ChipInfo } from "../../lib/catalog";
 import { enterCommand, lineBreakCommand, markCommand } from "../../lib/editor/commands";
 import type { Design } from "../../lib/design";
-import { dropsUnknownBlock, imageAt, moveSelectedBlock, removeSelectedBlock, selectImageBeside, startAfterBlock, type ImageAt } from "../../lib/editor/fixed-blocks";
+import { dropsSelectedBlock, dropsUnknownBlock, eraseBeside, imageAt, moveSelectedBlock, removeSelectedBlock, startAfterBlock, type ImageAt } from "../../lib/editor/fixed-blocks";
 import { closingStart, pageStartText, sectionBoxes, type PageLook } from "../../lib/editor/page-look";
 import { cleanPastedHtml, cleanSlice, cleanText } from "../../lib/editor/paste";
 import { UNKNOWN_BLOCK_LABEL, documentSchema, lineSchema } from "../../lib/editor/schema";
@@ -529,8 +529,8 @@ export function ProseEditor({
     const keys: Record<string, Command> =
       variant === "document"
         ? {
-            ...onKeysOf(baseKeymap.Backspace, selectImageBeside(-1)),
-            ...onKeysOf(baseKeymap.Delete, selectImageBeside(1)),
+            ...onKeysOf(baseKeymap.Backspace, eraseBeside(-1)),
+            ...onKeysOf(baseKeymap.Delete, eraseBeside(1)),
             Enter: enterCommand,
             "Shift-Enter": lineBreakCommand,
             "Mod-b": markCommand("bold"),
@@ -608,7 +608,11 @@ export function ProseEditor({
           return false;
         },
         beforeinput: (inputView, event) => {
-          if (event.inputType !== "insertText" || !event.data || !typeAfterBlock(inputView, event.data)) return false;
+          const done =
+            event.inputType === "deleteContentBackward"
+              ? inputView.state.selection instanceof NodeSelection && eraseBeside(-1)(inputView.state, inputView.dispatch)
+              : event.inputType === "insertText" && !!event.data && typeAfterBlock(inputView, event.data);
+          if (!done) return false;
           event.preventDefault();
           return true;
         },
@@ -657,6 +661,10 @@ export function ProseEditor({
           view.updateState(before);
           Object.assign(pasted.current, { dropped: false, over: false });
           props.current.onUnknownBlock?.("kept");
+          return;
+        }
+        if (dropsSelectedBlock(before, tr)) {
+          view.updateState(before);
           return;
         }
         const next = before.apply(tr);

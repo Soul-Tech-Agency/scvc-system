@@ -238,6 +238,24 @@ describe("images in the designed editor", () => {
     expect(regions).toContain(go.closest('[role="status"]'));
   });
 
+  it.each([
+    ["copied and pasted", '<div data-document-image="center" data-pm-slice="0 0 []"></div>'],
+    ["replaced by a picture from elsewhere", '<img src="https://example.com/a.png">'],
+  ])("keeps the selected image when it is %s", async (_name, html) => {
+    const user = userEvent.setup();
+    serveImages([FRONT]);
+    const { editor } = await openEditor(designed());
+    await insertFront(user);
+    const clipboardData = { getData: (type: string) => (type === "text/html" ? html : ""), setData: () => undefined, clearData: () => undefined, files: [], items: [] };
+    fireEvent.copy(editor, { clipboardData });
+    fireEvent.paste(editor, { clipboardData });
+    expect(await screen.findByText(/imagens ficaram de fora/)).toBeInTheDocument();
+    fireEvent.cut(editor, { clipboardData });
+    expect(within(editor).getByRole("img", { name: "Fachada" })).toBeInTheDocument();
+    fireEvent.keyDown(editor, { key: "Delete", keyCode: 46 });
+    expect(within(editor).queryByRole("img", { name: "Fachada" })).not.toBeInTheDocument();
+  });
+
   it("puts a variable after the selected image", async () => {
     const user = userEvent.setup();
     serveImages([FRONT]);

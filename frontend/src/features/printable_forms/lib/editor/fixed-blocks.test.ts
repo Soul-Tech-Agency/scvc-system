@@ -1,11 +1,12 @@
 import { history, undo } from "prosemirror-history";
+import { Slice } from "prosemirror-model";
 import { AllSelection, EditorState, NodeSelection, TextSelection, type Command, type Transaction } from "prosemirror-state";
 import { describe, expect, it } from "vitest";
 
 import type { BodyBlock } from "../../api/types";
 import { insertPageBreak } from "./commands";
 import { bodyPositions, bodyToDoc, countDoc, docToBody, pathToRange } from "./convert";
-import { dropsUnknownBlock, imageAt, insertImage, moveSelectedBlock, removeSelectedBlock, selectImageBeside, setImage, startAfterBlock } from "./fixed-blocks";
+import { dropsSelectedBlock, dropsUnknownBlock, eraseBeside, imageAt, insertImage, moveSelectedBlock, removeSelectedBlock, setImage, startAfterBlock } from "./fixed-blocks";
 
 const text = (value: string) => [{ type: "text" as const, text: value }];
 const paragraph = (value: string): BodyBlock => ({ type: "paragraph", align: "justify", content: text(value) });
@@ -156,6 +157,23 @@ describe("images", () => {
     expect(editor.run(startAfterBlock).done).toBe(false);
   });
 
+  it.each([["an image", IMAGE], ["an unknown block", CHART], ["a page break", block({ type: "page_break" })]])("leave, when selected, only by a command that says so: %s", (_name, fixed) => {
+    const editor = editorOf([paragraph("um"), fixed, paragraph("dois")]);
+    editor.select(4);
+    const { state } = editor;
+    expect(dropsSelectedBlock(state, state.tr.deleteSelection())).toBe(true);
+    expect(dropsSelectedBlock(state, state.tr.replaceSelection(Slice.empty))).toBe(true);
+    expect(dropsSelectedBlock(state, state.tr.insertText("a"))).toBe(true);
+    expect(dropsSelectedBlock(state, state.tr.insertText("a", 1))).toBe(false);
+    for (const command of [moveSelectedBlock(1), moveSelectedBlock(-1), setImage({ width_mm: 40 }), removeSelectedBlock]) {
+      command(state, (tr) => expect(dropsSelectedBlock(state, tr)).toBe(false));
+    }
+    expect(eraseBeside(-1)(state)).toBe(fixed !== CHART);
+    editor.run(removeSelectedBlock);
+    expect(editor.body()).toHaveLength(2);
+    undo(editor.state, (tr) => expect(dropsSelectedBlock(editor.state, tr)).toBe(false));
+  });
+
   it("use the empty paragraph that is already after them", () => {
     const editor = editorOf([]);
     editor.run(insertImage("a"));
@@ -172,13 +190,13 @@ describe("images", () => {
         return true;
       });
     cursor(7);
-    expect(editor.run(selectImageBeside(-1)).done).toBe(false);
+    expect(editor.run(eraseBeside(-1)).done).toBe(false);
     cursor(6);
-    expect(editor.run(selectImageBeside(1)).done).toBe(false);
-    expect(editor.run(selectImageBeside(-1)).done).toBe(true);
+    expect(editor.run(eraseBeside(1)).done).toBe(false);
+    expect(editor.run(eraseBeside(-1)).done).toBe(true);
     expect(imageAt(editor.state)?.pos).toBe(4);
     cursor(3);
-    expect(editor.run(selectImageBeside(1)).done).toBe(true);
+    expect(editor.run(eraseBeside(1)).done).toBe(true);
     expect(imageAt(editor.state)?.pos).toBe(4);
     expect(editor.body()).toHaveLength(3);
   });

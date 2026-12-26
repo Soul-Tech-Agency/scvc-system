@@ -9,6 +9,7 @@ import { isDocEmpty } from "./convert";
 import { documentSchema as schema } from "./schema";
 
 const REMOVAL = "fixed-block-removal";
+const FIXED = [schema.nodes.unknown_block, schema.nodes.image, schema.nodes.page_break];
 
 function unknownBlocks(doc: PmNode): unknown[] {
   return doc.children.filter((node) => node.type === schema.nodes.unknown_block).map((node) => node.attrs.block as unknown);
@@ -21,12 +22,18 @@ export function dropsUnknownBlock(before: PmNode, tr: Transaction): boolean {
 }
 
 function selectedBlock({ selection }: EditorState): NodeSelection | null {
-  return selection instanceof NodeSelection && [schema.nodes.unknown_block, schema.nodes.image].includes(selection.node.type) ? selection : null;
+  return selection instanceof NodeSelection && FIXED.includes(selection.node.type) ? selection : null;
+}
+
+export function dropsSelectedBlock(before: EditorState, tr: Transaction): boolean {
+  const selection = selectedBlock(before);
+  if (!selection || !tr.docChanged || tr.getMeta(REMOVAL) || isHistoryTransaction(tr)) return false;
+  return tr.mapping.mapResult(selection.from).deletedAfter && !tr.doc.children.includes(selection.node);
 }
 
 export const startAfterBlock: Command = (state, dispatch) => {
-  const { selection } = state;
-  if (!(selection instanceof NodeSelection) || !(selectedBlock(state) || selection.node.type === schema.nodes.page_break)) return false;
+  const selection = selectedBlock(state);
+  if (!selection) return false;
   const { to } = selection;
   const next = state.doc.nodeAt(to);
   const tr = state.tr;
@@ -35,8 +42,10 @@ export const startAfterBlock: Command = (state, dispatch) => {
   return true;
 };
 
-export function selectImageBeside(step: -1 | 1): Command {
+export function eraseBeside(step: -1 | 1): Command {
   return (state, dispatch) => {
+    const selected = selectedBlock(state);
+    if (selected) return selected.node.type !== schema.nodes.unknown_block && removeSelectedBlock(state, dispatch);
     const { $from, empty } = state.selection;
     const { size } = $from.parent.content;
     if (!empty || $from.depth !== 1 || size === 0 || $from.parentOffset !== (step < 0 ? 0 : size)) return false;

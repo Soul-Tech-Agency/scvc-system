@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 
 import type { DocumentDefinition } from "@/features/printable_forms/api/types";
 import { PRESETS } from "@/features/printable_forms/lib/design";
@@ -289,35 +289,69 @@ test.describe("The designed editor", () => {
   }
 
   async function openWithImage(page: Page) {
-    const [title, parties] = aDesigned().body;
-    await openDesigned(page, aDesigned({ body: [title, picture("left", 40), parties] }), serveImages);
+    const [title, ...rest] = aDesigned().body;
+    await openDesigned(page, aDesigned({ body: [title, picture("left", 40), ...rest] }), serveImages);
     const text = page.getByRole("textbox", { name: "Texto do documento" });
     const image = text.getByRole("img", { name: "Fachada" });
     await expect(image).toBeVisible();
-    const blocks = () => text.evaluate((node) => [...node.children].map((child) => (child.hasAttribute("data-document-image") ? "image" : (child.textContent ?? ""))));
+    const blocks = () =>
+      text.evaluate((node) => {
+        const all = [...node.children].map((child) => (child.hasAttribute("data-document-image") ? "image" : (child.textContent ?? "")));
+        return all.slice(0, all.findIndex((content) => content.startsWith("VENDEDOR")) + 1);
+      });
     const [first, , last] = await blocks();
+    expect(last).toContain("VENDEDOR");
     return { text, image, blocks, first, last };
   }
 
-  for (const selected of [false, true]) {
-    test(`leaves an image where it is when it is dragged inside the page, ${selected ? "selected" : "not selected"}`, async ({ page, isMobile }) => {
-      test.skip(isMobile, "there is no mouse to drag with");
-      const { text, image, blocks, first, last } = await openWithImage(page);
-      if (selected) await image.click();
-      const [from, to] = [await image.boundingBox(), await text.locator("p").first().boundingBox()];
-      if (!from || !to) throw new Error("nothing to drag");
-      await page.evaluate(() => {
-        for (const name of ["dragstart", "drop"]) document.addEventListener(name, () => document.body.setAttribute(`data-${name}`, "seen"), true);
-      });
-      await page.mouse.move(from.x + 20, from.y + 20);
-      await page.mouse.down();
-      await page.mouse.move(to.x + 10, to.y + 5, { steps: 8 });
-      await page.mouse.move(to.x + 30, to.y + 5, { steps: 4 });
-      await page.mouse.up();
-      await expect(page.locator("body[data-dragstart][data-drop]")).toBeAttached();
-      expect(await blocks()).toEqual([first, "image", last]);
+  async function dragInside(page: Page, from: { x: number; y: number }, to: { x: number; y: number }) {
+    await page.evaluate(() => {
+      for (const name of ["dragstart", "drop"]) document.addEventListener(name, () => document.body.setAttribute(`data-${name}`, "seen"), true);
     });
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move(to.x - 20, to.y, { steps: 8 });
+    await page.mouse.move(to.x, to.y, { steps: 4 });
+    await page.mouse.up();
+    await expect(page.locator("body[data-dragstart][data-drop]")).toBeAttached();
   }
+
+  const middleOf = (word: Locator) =>
+    word.evaluate((node) => {
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      const { x, y, width, height } = range.getClientRects()[0];
+      return { x: x + width / 2, y: y + height / 2 };
+    });
+
+  test("changes nothing when the selected image is dragged inside the page", async ({ page }) => {
+    test.skip((page.viewportSize()?.width ?? 0) < 768, "there is no mouse to drag with");
+    const { text, image, blocks, first, last } = await openWithImage(page);
+    await image.click();
+    await dragInside(page, await middleOf(image.locator("..")), await middleOf(text.locator("[data-heading]").first()));
+    expect(await blocks()).toEqual([first, "image", last]);
+  });
+
+  test("changes nothing when a selection with an image in it is dropped inside the page", async ({ page }) => {
+    const { text, blocks, first, last } = await openWithImage(page);
+    await text.locator("[data-heading]").first().click();
+    await page.keyboard.press("ControlOrMeta+a");
+    await expect.poll(() => page.evaluate(() => getSelection()?.toString())).toContain("VENDEDOR");
+    const [from, to] = [await middleOf(text.locator("strong", { hasText: "VENDEDOR" }).first()), await middleOf(text.locator("[data-heading]").first())];
+    const carried = await text.evaluate(
+      (node, points) => {
+        const dataTransfer = new DataTransfer();
+        const send = (type: string, { x, y }: { x: number; y: number }) =>
+          (document.elementFromPoint(x, y) ?? node).dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y, dataTransfer }));
+        send("dragstart", points.from);
+        send("drop", points.to);
+        return dataTransfer.getData("text/html");
+      },
+      { from, to },
+    );
+    expect(carried).toContain("data-document-image");
+    expect(await blocks()).toEqual([first, "image", last]);
+  });
 
   test("puts what is typed after the selected image", async ({ page }) => {
     const { image, blocks, first, last } = await openWithImage(page);
@@ -329,13 +363,29 @@ test.describe("The designed editor", () => {
   test("puts composed and dictated text after the selected image", async ({ page }) => {
     const { image, blocks, first, last } = await openWithImage(page);
     const session = await page.context().newCDPSession(page);
-    await image.click();
-    await session.send("Input.imeSetComposition", { text: "´", selectionStart: 1, selectionEnd: 1 });
-    await session.send("Input.insertText", { text: "é" });
-    await expect.poll(blocks).toEqual([first, "image", "é", last]);
+    const written: string[] = [];
+    for (const [accent, letter] of [["´", "é"], ["~", "ã"], ["^", "ê"]]) {
+      await image.click();
+      await session.send("Input.imeSetComposition", { text: accent, selectionStart: 1, selectionEnd: 1 });
+      await session.send("Input.insertText", { text: letter });
+      written.unshift(letter);
+      await expect.poll(blocks).toEqual([first, "image", ...written, last]);
+    }
     await image.click();
     await session.send("Input.insertText", { text: "ok" });
-    await expect.poll(blocks).toEqual([first, "image", "ok", "é", last]);
+    await expect.poll(blocks).toEqual([first, "image", "ok", ...written, last]);
+  });
+
+  test("keeps the selected image when it is copied, pasted, cut or followed by Enter", async ({ page }) => {
+    const { image, blocks } = await openWithImage(page);
+    await image.click();
+    for (const key of ["ControlOrMeta+c", "ControlOrMeta+v", "ControlOrMeta+x", "ControlOrMeta+v", "Enter"]) {
+      await page.keyboard.press(key);
+      expect(await blocks()).toContain("image");
+    }
+    await image.click();
+    await page.keyboard.press("Delete");
+    await expect.poll(blocks).not.toContain("image");
   });
 
   test("selects the image before Backspace removes it", async ({ page }) => {
