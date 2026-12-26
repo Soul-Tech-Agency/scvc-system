@@ -15,7 +15,7 @@ use sqlx::PgPool;
 use tower::ServiceExt;
 use uuid::Uuid;
 
-use super::{documents_router, router, sharing_router};
+use super::{documents_router, router, sharing_router, sharing_router_offering_credit};
 use crate::application::ports::fakes::fiscal_note_directory::FakeFiscalNoteDirectory;
 use crate::application::ports::fakes::harvest_catalog::FakeHarvestCatalog;
 use crate::application::ports::fakes::member_directory::FakeMemberDirectory;
@@ -27,7 +27,10 @@ use crate::application::ports::fakes::purchase_request_directory::FakePurchaseRe
 use crate::application::ports::fakes::stock_directory::FakeStockDirectory;
 use crate::application::ports::fakes::ticket_directory::FakeTicketDirectory;
 use crate::application::repositories::traits::company_data_repository::CompanyDataRepository;
-use crate::application::repositories::traits::unit_of_work::{Changes, Stored, UnitOfWork};
+use crate::application::repositories::traits::credit_card_repository::CreditCardLock;
+use crate::application::repositories::traits::unit_of_work::{
+    Changes, OfferUse, Stored, UnitOfWork,
+};
 use crate::application::usecases::fixtures::{date, inbox};
 use crate::enterprise::entities::account::Account;
 use crate::enterprise::entities::category::Category;
@@ -37,8 +40,11 @@ use crate::enterprise::value_objects::category_kind::CategoryKind;
 use crate::enterprise::value_objects::title_kind::TitleKind;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
 use crate::infra::database::company_data_repository::PgCompanyDataRepository;
+use crate::infra::database::repositories;
 use crate::infra::database::testing::migrate;
 use crate::infra::database::unit_of_work::PgUnitOfWork;
+
+mod credit_card;
 
 const NOT_OFFERED: &str = "Esta conta não está disponível para esta companhia.";
 const PAY: &str = "/intercompany-payments";
@@ -126,7 +132,7 @@ impl Api {
         );
         let mut api = Self {
             pool: pool.clone(),
-            sharing: sharing_router(pool.clone(), owners.clone()),
+            sharing: sharing_router_offering_credit(pool.clone(), owners.clone()),
             finance,
             docs,
             owners,
@@ -583,7 +589,7 @@ async fn ac11_each_company_reads_its_view_with_the_other_by_name_and_none_of_its
     assert_eq!(line["description"], "Peças do secador");
     assert_eq!(
         line["intercompany"],
-        json!({ "payment_id": payment_id, "company_name": "Cerealista Pioneiro" })
+        json!({ "payment_id": payment_id, "company_name": "Cerealista Pioneiro", "refund_id": null })
     );
     assert_absent(&statement, &[title, settlement_id], "A's statement");
 
@@ -1145,7 +1151,7 @@ async fn ac12_the_picker_lists_the_offered_account_by_name_for_holders_of_the_pe
     assert_eq!(status, StatusCode::OK);
     assert_eq!(
         body["data"],
-        json!([{ "account_id": api.card, "account_name": "Cartão SCVC", "company_name": "Fazenda São Carlos" }])
+        json!([{ "account_id": api.card, "account_name": "Cartão SCVC", "company_name": "Fazenda São Carlos", "credit_card": false }])
     );
     let (status, _) = api
         .call(
@@ -2081,6 +2087,191 @@ async fn a_reversal_racing_a_settlement_of_the_debt_never_lets_both_through(pool
         0,
         "no live settlement on a removed debt"
     );
+}
+
+const PAYMENT_ROW: &str = "SELECT 1 FROM finance.intercompany_payments WHERE id = $1 FOR UPDATE";
+const LINK_ROW: &str = "SELECT 1 FROM finance.sharing_links WHERE id = $1 FOR UPDATE";
+const CARD_ROW: &str = "SELECT 1 FROM finance.credit_cards WHERE card_id = $1 FOR UPDATE";
+const TITLE_ROW: &str = "SELECT 1 FROM finance.titles WHERE id = $1 FOR UPDATE";
+
+/// Holds one row, as another commit would, until the transaction ends.
+async fn held(pool: &PgPool, row: &'static str, id: Uuid) -> sqlx::PgTransaction<'static> {
+    let mut holder = pool.begin().await.unwrap();
+    sqlx::query(row)
+        .bind(id)
+        .execute(&mut *holder)
+        .await
+        .unwrap();
+    holder
+}
+
+async fn is_taken(pool: &PgPool, row: &'static str, id: Uuid) -> bool {
+    sqlx::query(sqlx::AssertSqlSafe(format!("{row} NOWAIT")))
+        .bind(id)
+        .execute(pool)
+        .await
+        .is_err()
+}
+
+/// Until so many commits wait for a row another one holds.
+async fn waiting(pool: &PgPool, commits: i64) {
+    let reached = async {
+        while sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM pg_stat_activity
+             WHERE datname = current_database() AND wait_event_type = 'Lock'",
+        )
+        .fetch_one(pool)
+        .await
+        .unwrap()
+            < commits
+        {
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+    };
+    tokio::time::timeout(std::time::Duration::from_secs(10), reached)
+        .await
+        .unwrap();
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_card_is_taken_after_the_inter_company_rows_and_before_the_titles(pool: PgPool) {
+    let api = Api::new(&pool).await;
+    let (_, paid) = api.pay(100).await;
+    let account = api.account(api.farm, "Cartão Exemplo", "2026-01-01").await;
+    let card = Uuid::now_v7();
+    for sql in [
+        "INSERT INTO finance.cards
+           (id, company_id, kind, brand, last_digits, bank_account_id, created_at)
+         VALUES ($1, $2, 'credit', 'Bandeira Exemplo', '0000', $3, now())",
+        "INSERT INTO finance.credit_cards (card_id, company_id, account_id, controlled_from)
+         VALUES ($1, $2, $3, '2026-01-01')",
+    ] {
+        sqlx::query(sql)
+            .bind(card)
+            .bind(api.farm)
+            .bind(account)
+            .execute(&pool)
+            .await
+            .unwrap();
+    }
+    let offer: Uuid = sqlx::query_scalar("SELECT id FROM finance.account_offers")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    let repositories = repositories(&pool);
+    let payment_id = id(&paid["id"]);
+    let title_id = id(&paid["expense"]["payable_title_id"]);
+    let title = repositories
+        .titles
+        .find_any(api.grain, title_id)
+        .await
+        .unwrap()
+        .unwrap();
+    let with_card = || {
+        let mut changes = Api::audited();
+        changes.titles.push(Stored::Changed(title.clone()));
+        changes.credit.locks.push(CreditCardLock {
+            card_id: card,
+            company_id: api.farm,
+            version: 0,
+            nothing_owed: false,
+        });
+        changes
+    };
+    let mut payment = with_card();
+    payment.offer_uses.push(OfferUse {
+        link_id: api.link,
+        offer_id: offer,
+        offered_to_company_id: api.grain,
+    });
+    let mut reversed = repositories
+        .sharing
+        .intercompany_payment(api.grain, payment_id)
+        .await
+        .unwrap()
+        .unwrap();
+    reversed.reverse(api.owner, chrono::Utc::now());
+    let mut reversal = with_card();
+    reversal
+        .intercompany_payments
+        .push(Stored::Changed(reversed));
+
+    for (row, row_id, changes) in [
+        (LINK_ROW, api.link, payment),
+        (PAYMENT_ROW, payment_id, reversal),
+    ] {
+        let first = held(&pool, row, row_id).await;
+        let unit_of_work = PgUnitOfWork::new(pool.clone());
+        let commit = tokio::spawn(async move { unit_of_work.commit(changes).await });
+        waiting(&pool, 1).await;
+        assert!(!is_taken(&pool, CARD_ROW, card).await, "{row}");
+
+        let second = held(&pool, CARD_ROW, card).await;
+        first.rollback().await.unwrap();
+        let taken = async {
+            while !is_taken(&pool, row, row_id).await {
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+        };
+        tokio::time::timeout(std::time::Duration::from_secs(10), taken)
+            .await
+            .unwrap();
+        waiting(&pool, 1).await;
+        assert!(!is_taken(&pool, TITLE_ROW, title_id).await, "{row}");
+
+        commit.abort();
+        assert!(commit.await.unwrap_err().is_cancelled());
+        second.rollback().await.unwrap();
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn two_reversals_and_a_payment_of_one_title_at_once_end_in_both_orders(pool: PgPool) {
+    let api = Api::new(&pool).await;
+    let title = api.payable(300).await;
+    let body = || Api::body(title, api.card, 100);
+    let (status, first) = api.pay_as(PAYER, body()).await;
+    assert_eq!(status, StatusCode::CREATED, "{first}");
+    let payment = &first["data"]["id"];
+    let both = async || {
+        let ((b, _), (a, _)) = tokio::join!(
+            api.reverse(api.grain, REVERSER, payment),
+            api.reverse(api.farm, Who::Owner, payment),
+        );
+        let mut statuses = [b, a];
+        statuses.sort();
+        statuses
+    };
+
+    let row = held(&pool, PAYMENT_ROW, id(payment)).await;
+    let (refused, ()) = tokio::join!(both(), async {
+        waiting(&pool, 2).await;
+        let (status, answer) = api.pay_as(PAYER, body()).await;
+        assert_eq!(status, StatusCode::CREATED, "{answer}");
+        row.rollback().await.unwrap();
+    });
+    assert_eq!(refused, [StatusCode::CONFLICT, StatusCode::CONFLICT]);
+    assert_eq!(api.balance(api.card).await, -260);
+
+    let link = held(&pool, LINK_ROW, api.link).await;
+    let ((status, answer), ()) = tokio::join!(api.pay_as(PAYER, body()), async {
+        waiting(&pool, 1).await;
+        assert_eq!(
+            both().await,
+            [StatusCode::NO_CONTENT, StatusCode::NOT_FOUND]
+        );
+        link.rollback().await.unwrap();
+    });
+    assert_eq!(status, StatusCode::CONFLICT, "{answer}");
+    assert_eq!(api.balance(api.card).await, -130);
+
+    let settled: i64 =
+        sqlx::query_scalar("SELECT settled FROM finance.installments WHERE title_id = $1")
+            .bind(title)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(settled, 100);
 }
 
 async fn paid_and_reversed(api: &Api) -> (Value, Value) {

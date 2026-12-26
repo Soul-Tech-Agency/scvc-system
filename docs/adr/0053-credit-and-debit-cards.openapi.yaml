@@ -1,4 +1,4 @@
-# OpenAPI 3.1 fragment for ADR 0053 (credit and debit cards, #146): C1, C2 and the reads of D11. C3 to C6 join before each slice starts.
+# OpenAPI 3.1 fragment for ADR 0053 (credit and debit cards, #146): C1, C2, the reads of D11 and C6's preview. The rest joins before each slice starts.
 # Synthetic ids and figures. Money in cents. Nullable fields are required (sent as null). Every body refuses unknown fields (400).
 # Assistant classes: reads follow finance_account_list; card writes follow finance_account_register; payments follow finance_settlement_register.
 openapi: 3.1.0
@@ -188,6 +188,16 @@ paths:
         "403": { description: forbidden }
         "404": { description: "not_found (card, or a debit card)" }
         "422": { description: "card_before_start; invalid, with field (amount, installments)" }
+  /card-accounts/preview:
+    post:
+      operationId: finance_card_account_preview
+      description: C6. What each card account with no bills would become, by what the owner says it is. Read only; nothing sent is saved and nothing converts. An owner's own session, never an integration key. Class closed for the assistant.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/PreviewCardAccounts' } } } }
+      responses:
+        "200": { description: One block for each card account not removed and with no bills, content: { application/json: { schema: { $ref: '#/components/schemas/CardAccountsPreviewBody' } } } }
+        "403": { description: "forbidden (a member, an integration key or the assistant)" }
+        "404": { description: "not_found (account_id, bank_account_id)" }
+        "422": { description: "invalid, with field as cards.<account_id>.<field> (account_id sent twice, kind, credit, bank_account_id, name, brand, last_digits, closing_day, due_day, opening)" }
   /card-bills/{id}:
     parameters: [ { $ref: '#/components/parameters/Id' } ]
     get:
@@ -551,6 +561,119 @@ components:
       properties:
         parts: { type: integer, minimum: 1, maximum: 99, default: 1 }
         expected_open_amount: { $ref: '#/components/schemas/Money', description: "what the screen showed as open, all of it taken" }
+    PreviewCardAccounts:
+      type: object
+      properties:
+        cards:
+          type: array
+          default: []
+          items:
+            type: object
+            required: [account_id, kind]
+            properties:
+              account_id: { type: string, format: uuid }
+              kind: { type: string, enum: [credit, other_person, keep] }
+              credit:
+                description: required with kind credit, refused with the others
+                type: object
+                required: [bank_account_id, brand, last_digits, closing_day, due_day]
+                properties:
+                  bank_account_id: { type: string, format: uuid }
+                  brand: { type: string }
+                  last_digits: { type: string, pattern: '^[0-9]{4}$' }
+                  closing_day: { type: integer, minimum: 1, maximum: 31 }
+                  due_day: { type: integer, minimum: 1, maximum: 31 }
+                  opening:
+                    type: array
+                    default: []
+                    items:
+                      type: object
+                      required: [month, amount]
+                      properties: { month: { type: string, example: 2026-01 }, amount: { $ref: '#/components/schemas/Money' } }
+    CardAccountGroup:
+      type: object
+      required: [count, amount]
+      properties: { count: { type: integer }, amount: { $ref: '#/components/schemas/Money' } }
+    CardAccountsPreviewBody:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: object
+          required: [accounts_balance, open_payables, accounts]
+          properties:
+            accounts_balance: { $ref: '#/components/schemas/Money' }
+            open_payables: { $ref: '#/components/schemas/Money' }
+            accounts: { type: array, items: { $ref: '#/components/schemas/CardAccountPreview' } }
+    CardAccountPreview:
+      type: object
+      required: [account_id, name, balance, opening_on, last_closed_month, starts_on, starting_debt, movements, purchases, payments, undecided, undecided_movements, dashboard_cards, answer, conversion]
+      properties:
+        account_id: { type: string, format: uuid }
+        name: { type: string }
+        balance: { $ref: '#/components/schemas/Money', description: negative when it owes }
+        opening_on: { type: string, format: date }
+        last_closed_month: { type: [string, 'null'] }
+        starts_on: { type: string, format: date }
+        starting_debt: { $ref: '#/components/schemas/Money', description: negative when the account started with money in it }
+        movements: { type: integer, description: how many entries from starts_on on }
+        purchases: { oneOf: [ { $ref: '#/components/schemas/CardAccountGroup' }, { type: 'null' } ], description: null with the answer other_person, as payments and undecided }
+        payments: { oneOf: [ { $ref: '#/components/schemas/CardAccountGroup' }, { type: 'null' } ] }
+        undecided: { oneOf: [ { $ref: '#/components/schemas/CardAccountGroup' }, { type: 'null' } ] }
+        undecided_movements:
+          description: the first 200, by date; empty with the answer other_person
+          type: array
+          items:
+            type: object
+            required: [transaction_id, occurred_on, direction, amount, description, reason]
+            properties:
+              transaction_id: { type: string, format: uuid }
+              occurred_on: { type: string, format: date }
+              direction: { type: string, enum: [in, out] }
+              amount: { $ref: '#/components/schemas/Money' }
+              description: { type: string }
+              reason: { type: string, enum: [income, receipt, transfer_out, transfer_from_card, other] }
+        dashboard_cards: { type: integer }
+        answer: { type: [string, 'null'], enum: [credit, other_person, keep, null] }
+        conversion:
+          description: only with the answer credit
+          oneOf: [ { $ref: '#/components/schemas/CardAccountConversion' }, { type: 'null' } ]
+    CardAccountConversion:
+      type: object
+      required: [bills, payments, entries, open_amount, credit_left, difference, convertible, blockers, accounts_balance_after, open_payables_after]
+      properties:
+        bills:
+          type: array
+          items:
+            type: object
+            required: [month, closes_on, due_on, total, paid, credit_in, credit_out, open_amount]
+            properties:
+              month: { type: string }
+              closes_on: { type: string, format: date }
+              due_on: { type: string, format: date }
+              total: { $ref: '#/components/schemas/Money' }
+              paid: { $ref: '#/components/schemas/Money' }
+              credit_in: { $ref: '#/components/schemas/Money' }
+              credit_out: { $ref: '#/components/schemas/Money' }
+              open_amount: { $ref: '#/components/schemas/Money' }
+        payments:
+          type: array
+          items:
+            type: object
+            required: [transaction_id, paid_on, amount, bill_month]
+            properties:
+              transaction_id: { type: string, format: uuid }
+              paid_on: { type: string, format: date }
+              amount: { $ref: '#/components/schemas/Money' }
+              bill_month: { type: string }
+        entries: { type: integer }
+        open_amount: { $ref: '#/components/schemas/Money' }
+        credit_left: { $ref: '#/components/schemas/Money' }
+        difference: { $ref: '#/components/schemas/Money' }
+        convertible: { type: boolean }
+        blockers: { type: array, items: { type: string, enum: [undecided, starting_credit, credit_left, difference] } }
+        accounts_balance_after: { $ref: '#/components/schemas/Money' }
+        open_payables_after: { $ref: '#/components/schemas/Money' }
     CardEntryBody:
       type: object
       required: [data]

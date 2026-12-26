@@ -1,9 +1,10 @@
 use shared_kernel::{Actor, PageMeta, UseCaseError};
 
 use crate::application::repositories::traits::account_repository::{AccountTotals, AccountView};
-use crate::application::usecases::{Repositories, page};
+use crate::application::usecases::{Repositories, page, parse};
 
 pub struct ListAccountsRequest {
+    pub kind: Option<String>,
     pub page: Option<u32>,
     pub per_page: Option<u32>,
 }
@@ -29,12 +30,13 @@ impl ListAccountsUseCase {
         request: ListAccountsRequest,
     ) -> Result<ListAccountsResponse, UseCaseError> {
         actor.require("account:read")?;
+        let kind = parse(request.kind.as_deref())?;
         let page = page(request.page, request.per_page)?;
 
         let accounts = self
             .repositories
             .accounts
-            .list(actor.company_id(), &page)
+            .list(actor.company_id(), kind, &page)
             .await?;
         let totals = self
             .repositories
@@ -66,6 +68,7 @@ mod tests {
             .handle(
                 &kit.member(&["account:read"]),
                 ListAccountsRequest {
+                    kind: None,
                     page: None,
                     per_page: None,
                 },
@@ -92,6 +95,7 @@ mod tests {
                 .handle(
                     &kit.member(&[]),
                     ListAccountsRequest {
+                        kind: None,
                         page: None,
                         per_page: None
                     }
@@ -104,6 +108,7 @@ mod tests {
                 .handle(
                     &kit.owner(),
                     ListAccountsRequest {
+                        kind: None,
                         page: Some(0),
                         per_page: None
                     }

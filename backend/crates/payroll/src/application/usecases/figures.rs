@@ -179,6 +179,12 @@ pub struct Ledger {
     pub profiles: Vec<ChargeProfile>,
 }
 
+#[derive(Default)]
+struct EmployeeMonths {
+    variable: BTreeMap<Competence, i64>,
+    months: BTreeMap<Competence, (EmployeeFigures, Vec<(i64, i64)>)>,
+}
+
 pub struct LedgerSources<'a> {
     pub runs: &'a dyn RunRepository,
     pub rubrics: &'a dyn RubricRepository,
@@ -226,37 +232,45 @@ impl Ledger {
 
     pub fn provision_months(
         &self,
-        employee_id: Uuid,
+        only: Option<Uuid>,
         from: Competence,
         to: Competence,
-    ) -> Vec<MonthFacts> {
-        let mut variable: BTreeMap<Competence, i64> = BTreeMap::new();
-        let mut months: BTreeMap<Competence, (EmployeeFigures, Vec<(i64, i64)>)> = BTreeMap::new();
+    ) -> BTreeMap<Uuid, Vec<MonthFacts>> {
+        let mut employees: BTreeMap<Uuid, EmployeeMonths> = BTreeMap::new();
         for (run, version) in &self.runs {
-            let Some(figures) = figures_of(run, version, &self.catalog).remove(&employee_id) else {
-                continue;
-            };
-            if run.run_type() == RunType::Monthly {
-                *variable.entry(run.competence()).or_default() += figures.variable;
-            }
-            let entry = months.entry(run.competence()).or_default();
-            entry.1.push((figures.vacation, figures.thirteenth));
-            merge(&mut entry.0, &figures);
-        }
-        months
-            .into_iter()
-            .filter(|(competence, _)| *competence >= from && *competence <= to)
-            .map(|(competence, (figures, consumed))| {
-                let (average, counted) = variable_average(&variable, competence);
-                let monthly = figures.monthly_base_salary.is_some();
-                MonthFacts {
-                    competence,
-                    base_salary: figures.monthly_base_salary,
-                    variable_average: if monthly { average } else { 0 },
-                    months_counted: if monthly { counted } else { 0 },
-                    consumed,
-                    rates: self.rates(competence),
+            for (employee_id, figures) in figures_of(run, version, &self.catalog)
+                .into_iter()
+                .filter(|(employee_id, _)| only.is_none_or(|only| only == *employee_id))
+            {
+                let employee = employees.entry(employee_id).or_default();
+                if run.run_type() == RunType::Monthly {
+                    *employee.variable.entry(run.competence()).or_default() += figures.variable;
                 }
+                let entry = employee.months.entry(run.competence()).or_default();
+                entry.1.push((figures.vacation, figures.thirteenth));
+                merge(&mut entry.0, &figures);
+            }
+        }
+        employees
+            .into_iter()
+            .map(|(employee_id, EmployeeMonths { variable, months })| {
+                let facts = months
+                    .into_iter()
+                    .filter(|(competence, _)| *competence >= from && *competence <= to)
+                    .map(|(competence, (figures, consumed))| {
+                        let (average, counted) = variable_average(&variable, competence);
+                        let monthly = figures.monthly_base_salary.is_some();
+                        MonthFacts {
+                            competence,
+                            base_salary: figures.monthly_base_salary,
+                            variable_average: if monthly { average } else { 0 },
+                            months_counted: if monthly { counted } else { 0 },
+                            consumed,
+                            rates: self.rates(competence),
+                        }
+                    })
+                    .collect();
+                (employee_id, facts)
             })
             .collect()
     }

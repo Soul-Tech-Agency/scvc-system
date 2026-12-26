@@ -18,11 +18,7 @@ import { deviceName } from "@/lib/user-agent";
 
 import { useRequestRecord } from "../api/request-records";
 import type { RequestRecord } from "../api/types";
-import {
-  REQUEST_RECORDS_PATH,
-  REQUEST_RECORDS_TITLE,
-  changeRecordsHref,
-} from "../lib/audit-params";
+import { REQUEST_RECORDS_PATH, REQUEST_RECORDS_TITLE, requestChangesHref } from "../lib/audit-params";
 import { methodType, methodWord, paramPairs, requestTitle, statusText } from "../lib/request-labels";
 import { ActorName } from "./actor-name";
 import { AssistantDetail } from "./assistant-detail";
@@ -152,7 +148,7 @@ function RequestRecordDetail({ id }: { id: string }) {
       {showChanges ? (
         <Section id="relacionado" title="Relacionado">
           <TextLink
-            href={changeRecordsHref({ requisicao: data.request_id })}
+            href={requestChangesHref(data.request_id, data.occurred_at)}
             className="self-start max-md:py-3"
           >
             Ver as alterações feitas por esta requisição

@@ -106,6 +106,8 @@ export const TITLE_ORIGINS = [
   "employee_payment",
   "intercompany_payable",
   "intercompany_receivable",
+  "intercompany_refund_payable",
+  "intercompany_refund_receivable",
 ] as const;
 export type TitleOrigin = (typeof TITLE_ORIGINS)[number];
 
@@ -126,6 +128,8 @@ export const TITLE_ORIGIN_LABELS: Readonly<Record<TitleOrigin, string>> = {
   employee_payment: "Pagamento a funcionário",
   intercompany_payable: "Acerto entre companhias",
   intercompany_receivable: "Acerto entre companhias",
+  intercompany_refund_payable: "Reembolso entre companhias",
+  intercompany_refund_receivable: "Reembolso entre companhias",
 };
 
 export function titleOriginLabel(origin: string): string {
@@ -134,15 +138,19 @@ export function titleOriginLabel(origin: string): string {
 
 type OriginWords = { indefinite: string; definite: string };
 
-type OperationOrigin = Exclude<
-  TitleOrigin,
-  "manual" | "monthly_withholding" | "brokerage" | "intercompany_payable" | "intercompany_receivable"
->;
+type RefundOrigin = "intercompany_refund_payable" | "intercompany_refund_receivable";
+type IntercompanyOrigin = "intercompany_payable" | "intercompany_receivable" | RefundOrigin;
+
+type OperationOrigin = Exclude<TitleOrigin, "manual" | "monthly_withholding" | "brokerage" | IntercompanyOrigin>;
 
 export const WITHHELD_TAX_ORIGIN = "monthly_withholding";
 
-export function isIntercompanyOrigin(origin: string): origin is "intercompany_payable" | "intercompany_receivable" {
-  return origin === "intercompany_payable" || origin === "intercompany_receivable";
+export function isRefundOrigin(origin: string): origin is RefundOrigin {
+  return origin === "intercompany_refund_payable" || origin === "intercompany_refund_receivable";
+}
+
+export function isIntercompanyOrigin(origin: string): origin is IntercompanyOrigin {
+  return origin === "intercompany_payable" || origin === "intercompany_receivable" || isRefundOrigin(origin);
 }
 
 export const WITHHELD_TAX_TOTAL_NOTICE =

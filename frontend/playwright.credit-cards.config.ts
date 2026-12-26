@@ -9,7 +9,7 @@ const PORT = Number(process.env.E2E_PORT ?? 3471);
 // Builds the app with CREDIT_CARDS_OFFERED on, for the credit card specs only. Goes away when the constant is true.
 export default defineConfig({
   ...base,
-  testMatch: /(finance-credit-cards|real-backend-cards)\.spec\.ts$/,
+  testMatch: /(finance-credit-cards|real-backend-cards(-shared)?)\.spec\.ts$/,
   projects: base.projects?.filter((project) => project.name === "desktop" || project.name === "mobile"),
   webServer: {
     command: `pnpm build && pnpm start --port ${PORT}`,

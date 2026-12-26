@@ -20,6 +20,7 @@ use crate::application::ports::fakes::partner_directory::FakePartnerDirectory;
 use crate::application::ports::fakes::planting_directory::FakePlantingDirectory;
 use crate::application::ports::fakes::product_catalog::FakeProductCatalog;
 use crate::application::ports::fakes::purchase_request_directory::FakePurchaseRequestDirectory;
+use crate::application::ports::fakes::saved_dashboard_cards::FakeSavedDashboardCards;
 use crate::application::ports::fakes::stock_directory::FakeStockDirectory;
 use crate::application::ports::fakes::ticket_directory::FakeTicketDirectory;
 use crate::application::ports::harvest_catalog::HarvestInfo;
@@ -168,6 +169,10 @@ async fn api(pool: &PgPool) -> Api {
         .merge(sharing_router(
             pool.clone(),
             Arc::new(FakeOwnerDirectory::default()),
+        ))
+        .merge(super::card_preview_router(
+            pool.clone(),
+            Arc::new(FakeSavedDashboardCards),
         )),
         shareholders: shareholder_router(
             pool.clone(),
@@ -2081,6 +2086,7 @@ fn every_operation_documents_the_responses_it_can_give() {
                 && path != "/service-statements/preview"
                 && path != "/service-statements/{id}/reverse"
                 && path != "/titles/{id}/not-charged/preview"
+                && path != "/card-accounts/preview"
                 && path != "/offsets/{id}/reverse"
                 && !path.ends_with("/recompute-competence")
                 && !path.ends_with("/approve")
@@ -2097,7 +2103,8 @@ fn every_operation_documents_the_responses_it_can_give() {
                     || path == "/card-labels/{id}"
                     || path == "/titles/{id}/paid-by-other/{number}"
                     || path.starts_with("/sharing-links/")
-                    || path == "/intercompany-payments/{id}")
+                    || path == "/intercompany-payments/{id}"
+                    || path == "/intercompany-refunds/{id}")
             {
                 "204"
             } else {
@@ -2159,6 +2166,7 @@ fn every_operation_documents_the_responses_it_can_give() {
                     "/settlements",
                     "/transactions",
                     "/intercompany-payments",
+                    "/intercompany-payments/{id}/refunds",
                     "/accounts/{id}/transfer",
                     "/purchases",
                     "/employee-payments",
@@ -2176,6 +2184,7 @@ fn every_operation_documents_the_responses_it_can_give() {
                     "/cards/{id}/refunds",
                     "/card-labels",
                     "/titles/{id}/paid-by-other",
+                    "/titles/{id}/not-charged",
                 ]
                 .contains(&path.as_str())
                     && method == "post"
@@ -2202,7 +2211,7 @@ fn every_operation_documents_the_responses_it_can_give() {
     operation_ids.sort();
     operation_ids.dedup();
     assert_eq!(operation_ids.len(), total);
-    assert_eq!(total, 191);
+    assert_eq!(total, 194);
 }
 
 impl Api {
@@ -8204,6 +8213,66 @@ async fn shareholder_case(pool: &PgPool) -> ShareholderCase {
         title: id(&title),
         api,
     }
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_position_uses_the_personnel_description_without_payroll_read(pool: PgPool) {
+    let ShareholderCase { api, title } = shareholder_case(&pool).await;
+    api.created(
+        "/shareholder-bill-marks",
+        json!({ "title_id": title, "partner_id": api.producer }),
+    )
+    .await;
+    for (category, description, due_on) in [
+        ("Energia", "Conta dele", "2026-05-10"),
+        ("Impostos", "Guia dele", "2026-05-11"),
+    ] {
+        api.created(
+            "/titles",
+            json!({
+                "kind": "payable", "partner_id": api.producer, "description": description,
+                "category_id": api.category(category).await,
+                "installments": [{ "due_on": due_on, "amount": 1_000 }]
+            }),
+        )
+        .await;
+    }
+    let uri = format!("/shareholder-positions/{}", api.producer);
+    let read = async |granted: Option<&'static [&'static str]>| {
+        let (status, body) = api.call(granted, Method::GET, &uri, None).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        body["data"].clone()
+    };
+    let clerk: Option<&'static [&'static str]> = Some(&["shareholder_account:read"]);
+    let before = read(clerk).await;
+    assert_eq!(
+        before["company_owes"]["open_payables"][0]["description"],
+        "Conta dele"
+    );
+
+    sqlx::query(
+        "UPDATE finance.categories SET is_payroll = true
+         WHERE company_id = $1 AND name = 'Energia'",
+    )
+    .bind(api.company_id)
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let mut expected = before.clone();
+    let line = &mut expected["company_owes"]["open_payables"][0];
+    line["description"] = json!("Pagamento de pessoal");
+    line["category_name"] = Value::Null;
+    let bill = &mut expected["shareholder_owes"]["paid_bills"]["items"][0];
+    assert_eq!(bill["description"], "Energia de março");
+    bill["description"] = json!("Pagamento de pessoal");
+    bill["payee_name"] = Value::Null;
+    assert_eq!(read(clerk).await, expected);
+    assert_eq!(
+        read(Some(&["shareholder_account:read", "payroll:read"])).await,
+        before
+    );
+    assert_eq!(read(None).await, before);
 }
 
 #[sqlx::test(migrations = false)]

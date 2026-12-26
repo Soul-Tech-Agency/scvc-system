@@ -692,6 +692,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/card-accounts/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description What each card account from before the bills would become as a credit card with bills (ADR 0053 D12), by what the owner says it is. It only reads: nothing is saved, and nothing converts an account. An account with no answer comes with its figures alone, and someone else's card without the reading of its entries. */
+        post: operations["finance_card_account_preview"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/card-bill-payments/{id}": {
         parameters: {
             query?: never;
@@ -2760,7 +2777,7 @@ export interface paths {
         };
         get: operations["finance_intercompany_payment_list"];
         put?: never;
-        /** @description Pays a payable of the active company (B) with an account another company (A) offered to it (ADR 0025). One commit: B's settlement (kind `intercompany`), A's `Out` of `net` on that account, A's inter-company receivable and B's inter-company payable of `net`, due `settled_on`; audited in both companies. Checks in this order: 403, 404 title, 422 kind/origin, 404/422 account, 422 shared owner, 422 opening date, 409 version, 422 amounts. No refusal shows the other company's data. */
+        /** @description Pays a payable of the active company (B) with an account another company (A) offered to it (ADR 0025). One commit: B's settlement (kind `intercompany`), A's `Out` of `net` on that account, A's inter-company receivable and B's inter-company payable of `net`, due `settled_on`; audited in both companies. Checks in this order: 403, 404 title, 422 kind/origin, 404/422 account, 422 shared owner, 422 credit card not offered, 422 opening date, 409 version, 422 amounts. No refusal shows the other company's data. */
         post: operations["finance_intercompany_payment_register"];
         delete?: never;
         options?: never;
@@ -2780,6 +2797,40 @@ export interface paths {
         post?: never;
         /** @description Estorno (ADR 0025 Delta 2 D2.2), answered by the active company's side. Side expense (B): `settlement:delete` and `shared_account:use`; 403, 404, 422 side purged, 422 no shared owner, 422 settled debt. Side account (A): an owner of A only (no permission grants it); 403, 404, 422 side purged, 422 settled debt. One commit removes B's settlement (its installment is open again), A's transaction and both inter-company titles; audited in both companies with the side that reversed. Allowed after the offer was withdrawn or the link removed. */
         delete: operations["finance_intercompany_payment_remove"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/intercompany-payments/{id}/refunds": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description A refund printed on the other company's card bill (ADR 0053 D10), recorded by either side in one commit: a credit on the card's bill of its date, no income in either company; the expense's company's expense lowered on that date; the debt between the two lowered on both sides by the smaller open amount; and, for what is left, an account the card's company owes to the expense's, due on the refund date. */
+        post: operations["finance_intercompany_refund_register"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/intercompany-refunds/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** @description Takes back every part of a refund between two companies, on both sides, in one commit. */
+        delete: operations["finance_intercompany_refund_remove"];
         options?: never;
         head?: never;
         patch?: never;
@@ -8057,6 +8108,243 @@ export interface components {
             /** @example Não precisa mais */
             reason: string;
         };
+        CardAccountAnswerBody: {
+            /** Format: uuid */
+            account_id: string;
+            credit?: components["schemas"]["CardAccountCreditBody"] | null;
+            /**
+             * @description `credit` (a credit card, with `credit`), `other_person` (someone else's card: nothing is converted for it) or `keep` (leave it as it is)
+             * @example credit
+             */
+            kind: string;
+        };
+        CardAccountBillData: {
+            /** Format: date */
+            closes_on: string;
+            /**
+             * Format: int64
+             * @description The credit left by the bill before
+             * @example 0
+             */
+            credit_in: number;
+            /**
+             * Format: int64
+             * @description What passes this bill and lowers the next one
+             * @example 0
+             */
+            credit_out: number;
+            /** Format: date */
+            due_on: string;
+            /**
+             * @description The calendar month the bill closes in, `yyyy-MM`
+             * @example 2026-02
+             */
+            month: string;
+            /**
+             * Format: int64
+             * @example 40000
+             */
+            open_amount: number;
+            /**
+             * Format: int64
+             * @example 60000
+             */
+            paid: number;
+            /**
+             * Format: int64
+             * @example 100000
+             */
+            total: number;
+        };
+        CardAccountConversionData: {
+            /**
+             * Format: int64
+             * @description "Saldo das contas" if only this account were converted
+             * @example 1000000
+             */
+            accounts_balance_after: number;
+            bills: components["schemas"]["CardAccountBillData"][];
+            /** @description `undecided`, `starting_credit`, `credit_left` and `difference` */
+            blockers: string[];
+            /** @description Whether nothing stops it. This route converts nothing */
+            convertible: boolean;
+            /**
+             * Format: int64
+             * @description A credit after the last bill
+             * @example 0
+             */
+            credit_left: number;
+            /**
+             * Format: int64
+             * @description What the bills say is owed minus what the balance says; it must be zero
+             * @example 0
+             */
+            difference: number;
+            /**
+             * @description How many entries the bills would have: the starting debts and the purchases
+             * @example 14
+             */
+            entries: number;
+            /**
+             * Format: int64
+             * @description All that the bills would have open
+             * @example 40000
+             */
+            open_amount: number;
+            /**
+             * Format: int64
+             * @description "A pagar em aberto" if only this account were converted
+             * @example 540000
+             */
+            open_payables_after: number;
+            /** @description The first 200, by date; the account's `payments.count` has them all */
+            payments: components["schemas"]["CardAccountPaymentData"][];
+        };
+        CardAccountCreditBody: {
+            /**
+             * Format: uuid
+             * @description The bank account that pays the bills
+             */
+            bank_account_id: string;
+            /** @example Mastercard */
+            brand: string;
+            /**
+             * Format: int32
+             * @example 25
+             */
+            closing_day: number;
+            /**
+             * Format: int32
+             * @example 5
+             */
+            due_day: number;
+            /**
+             * @description Only the last 4 digits, never the whole number
+             * @example 1234
+             */
+            last_digits: string;
+            /** @description The starting debt, by bill. It must add up to the account's `starting_debt` */
+            opening?: components["schemas"]["OpeningDebtBody"][];
+        };
+        CardAccountGroupData: {
+            /**
+             * Format: int64
+             * @description Always positive, except in `undecided`: there, what came in less what went out
+             * @example 340000
+             */
+            amount: number;
+            /** @example 12 */
+            count: number;
+        };
+        /** @description A transfer from a bank or cash account, read as the payment of a bill */
+        CardAccountPaymentData: {
+            /**
+             * Format: int64
+             * @example 60000
+             */
+            amount: number;
+            /**
+             * @description The month of the bill it would pay, the oldest one that owes, `yyyy-MM`
+             * @example 2026-02
+             */
+            bill_month: string;
+            /** Format: date */
+            paid_on: string;
+            /** Format: uuid */
+            transaction_id: string;
+        };
+        CardAccountPreviewData: {
+            /** Format: uuid */
+            account_id: string;
+            /**
+             * @description The answer sent: `credit`, `other_person`, `keep`, or `null` without one
+             * @example credit
+             */
+            answer: string | null;
+            /**
+             * Format: int64
+             * @description Negative when the card owes
+             * @example -40000
+             */
+            balance: number;
+            conversion: components["schemas"]["CardAccountConversionData"] | null;
+            /**
+             * Format: int64
+             * @description How many cards saved on the dashboards of the company's members name this account
+             * @example 2
+             */
+            dashboard_cards: number;
+            /**
+             * @description `yyyy-MM`; `null` when no month was ever closed on the account
+             * @example 2026-01
+             */
+            last_closed_month: string | null;
+            /**
+             * @description How many entries the account has from `starts_on` on
+             * @example 15
+             */
+            movements: number;
+            /** @example Cartão da fazenda */
+            name: string;
+            /** Format: date */
+            opening_on: string;
+            payments: components["schemas"]["CardAccountGroupData"] | null;
+            purchases: components["schemas"]["CardAccountGroupData"] | null;
+            /**
+             * Format: int64
+             * @description What was owed before `starts_on`, to be split by bill in `opening`; negative when the account had money in it
+             * @example 15000
+             */
+            starting_debt: number;
+            /**
+             * Format: date
+             * @description The day the bills would start: the first one after the last closed month, or the account's opening
+             */
+            starts_on: string;
+            undecided: components["schemas"]["CardAccountGroupData"] | null;
+            /** @description The first 200, by date; empty with the answer `other_person` */
+            undecided_movements: components["schemas"]["CardAccountUndecidedData"][];
+        };
+        CardAccountUndecidedData: {
+            /**
+             * Format: int64
+             * @example 5000
+             */
+            amount: number;
+            description: string;
+            /**
+             * @description `in` or `out`
+             * @example in
+             */
+            direction: string;
+            /** Format: date */
+            occurred_on: string;
+            /**
+             * @description `income` (manual income), `receipt` (what a receivable brought), `transfer_out`, `transfer_from_card` or `other`
+             * @example income
+             */
+            reason: string;
+            /** Format: uuid */
+            transaction_id: string;
+        };
+        CardAccountsPreviewBody: {
+            data: components["schemas"]["CardAccountsPreviewData"];
+        };
+        CardAccountsPreviewData: {
+            accounts: components["schemas"]["CardAccountPreviewData"][];
+            /**
+             * Format: int64
+             * @description "Saldo das contas" now
+             * @example 960000
+             */
+            accounts_balance: number;
+            /**
+             * Format: int64
+             * @description "A pagar em aberto" now
+             * @example 500000
+             */
+            open_payables: number;
+        };
         /** @description The rest of the bill, taken to the next ones */
         CardBillCarryData: {
             /**
@@ -8152,6 +8440,7 @@ export interface components {
              * @example 3
              */
             installments: number;
+            intercompany?: components["schemas"]["TransactionIntercompanyData"] | null;
             /**
              * @description `opening` (already owed when the card started), `purchase`, `charge`, `credit` or `carry`
              * @example purchase
@@ -12239,6 +12528,8 @@ export interface components {
             amount: number | null;
             /** Format: date-time */
             created_at: string;
+            /** @description Paid with a credit card, so it may be refunded, also after the account is no longer offered; nothing else of the card is shown. False once the card's company was deleted */
+            credit_card: boolean;
             /**
              * @description The B title's description
              * @example Peças do secador
@@ -12269,6 +12560,8 @@ export interface components {
              */
             other_company_name: string;
             other_company_purged: boolean;
+            /** @description The live refunds, by date; only a payment with a credit card has them */
+            refunds: components["schemas"]["IntercompanyRefundData"][];
             reversed: boolean;
             /**
              * Format: date
@@ -12281,6 +12574,40 @@ export interface components {
         IntercompanyPaymentListBody: {
             data: components["schemas"]["IntercompanyPaymentData"][];
             meta: components["schemas"]["PageMeta"];
+        };
+        IntercompanyRefundBody: {
+            data: components["schemas"]["IntercompanyRefundData"];
+        };
+        /** @description A refund of what was paid with the other company's credit card, the same for both companies */
+        IntercompanyRefundData: {
+            /**
+             * Format: int64
+             * @example 10000
+             */
+            amount: number;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: uuid */
+            id: string;
+            /**
+             * Format: int64
+             * @description The rest, which the account's company came to owe to the expense's
+             * @example 7000
+             */
+            owed_amount: number;
+            /** Format: uuid */
+            payment_id: string;
+            /**
+             * Format: int64
+             * @description How much of it lowered the debt between the companies
+             * @example 3000
+             */
+            reduced_amount: number;
+            /**
+             * Format: date
+             * @example 2026-02-10
+             */
+            refunded_on: string;
         };
         IntrospectForm: {
             token?: string | null;
@@ -13356,6 +13683,8 @@ export interface components {
             account_name: string;
             /** @example Fazenda São Carlos */
             company_name: string;
+            /** @description A payment with it may have `installments`; nothing else of the card is shown */
+            credit_card: boolean;
         };
         OfferedAccountListBody: {
             data: components["schemas"]["OfferedAccountData"][];
@@ -14514,6 +14843,10 @@ export interface components {
             resulting: number;
             /** @example kilogram */
             unit: string;
+        };
+        /** @description What the owner says each account is. Nothing of it is saved */
+        PreviewCardAccountsBody: {
+            cards?: components["schemas"]["CardAccountAnswerBody"][];
         };
         PreviewMonthData: {
             /** @example 2026-11 */
@@ -16098,6 +16431,12 @@ export interface components {
              */
             installment_number: number;
             /**
+             * Format: int32
+             * @description Only on a credit card (`credit_card` in `GET /offered-accounts`): how many bills the payment falls in, one when absent
+             * @example 3
+             */
+            installments?: number | null;
+            /**
              * Format: int64
              * @example 0
              */
@@ -16119,6 +16458,19 @@ export interface components {
              * @example 3
              */
             version?: number | null;
+        };
+        RegisterIntercompanyRefundBody: {
+            /**
+             * Format: int64
+             * @example 10000
+             */
+            amount: number;
+            /**
+             * Format: date
+             * @description The day the bank printed it, not before the payment
+             * @example 2026-02-10
+             */
+            refunded_on: string;
         };
         RegisterLoginCodeBody: {
             /** @example ana@example.com */
@@ -18267,7 +18619,7 @@ export interface components {
             offset_id: string | null;
             /**
              * @description Kind `offset`: its offset's purpose (`barter`, `encontro`, `not_charged`, `creditor_forgave`,
-             *     `intercompany_not_charged`, `paid_by_other`), `null` otherwise
+             *     `intercompany_not_charged`, `paid_by_other`, `intercompany_refund`), `null` otherwise
              * @example not_charged
              */
             offset_purpose: string | null;
@@ -19687,7 +20039,7 @@ export interface components {
             category_name: string | null;
             category_system_key: string | null;
             /**
-             * @description Origins `intercompany_receivable`/`intercompany_payable` only (ADR 0025): the other company's name as it was at the payment; `partner_id` is then `null`
+             * @description Origins `intercompany_receivable`/`intercompany_payable` (ADR 0025) and `intercompany_refund_receivable`/`intercompany_refund_payable` (ADR 0053) only: the other company's name as it was at the payment; `partner_id` is then `null`
              * @example Fazenda São Carlos
              */
             counterpart_company_name: string | null;
@@ -19700,6 +20052,11 @@ export interface components {
             /** Format: uuid */
             id: string;
             installments: components["schemas"]["InstallmentData"][];
+            /**
+             * Format: uuid
+             * @description The same origins only: the payment to open with `GET /intercompany-payments/{id}`; for a refund's titles, the payment it refunds
+             */
+            intercompany_payment_id: string | null;
             /** @example payable */
             kind: string;
             /** Format: date */
@@ -20107,7 +20464,7 @@ export interface components {
             /** Format: date */
             occurred_on: string;
             /**
-             * @description `manual`, `settlement`, `transfer`, `intercompany` (another company's payment from this account, ADR 0025), `card_bill` (the payment of a credit card's bill, ADR 0053) or `card_refund` (a refund on a credit card)
+             * @description `manual`, `settlement`, `transfer`, `intercompany` (another company's payment from this account, ADR 0025, or with `direction` `in` its refund, ADR 0053), `card_bill` (the payment of a credit card's bill, ADR 0053) or `card_refund` (a refund on a credit card)
              * @example manual
              */
             origin: string;
@@ -20127,8 +20484,9 @@ export interface components {
             version: number;
         };
         /**
-         * @description ADR 0025 AC-11: the `Out` of a payment another company made with this company's account; the
-         *     screen labels it "Pagamento da {company_name}: {description}"
+         * @description ADR 0025 AC-11: the `Out` of a payment another company made with this company's account, which
+         *     the screen labels "Pagamento da {company_name}: {description}", or the `In` of a refund of it on
+         *     the credit card, whose `description` already says it (ADR 0053 D10)
          */
         TransactionIntercompanyData: {
             /**
@@ -20138,6 +20496,11 @@ export interface components {
             company_name: string;
             /** Format: uuid */
             payment_id: string;
+            /**
+             * Format: uuid
+             * @description The live refund this is (`DELETE /intercompany-refunds/{id}`), `null` for the payment and for a refund already undone
+             */
+            refund_id: string | null;
         };
         TransactionListBody: {
             data: components["schemas"]["TransactionData"][];
@@ -21616,6 +21979,11 @@ export interface operations {
     finance_account_list: {
         parameters: {
             query?: {
+                /**
+                 * @description Only the accounts of this kind: `bank`, `cash` or `card`. The totals stay of the whole company
+                 * @example card
+                 */
+                kind?: string;
                 /** @example 1 */
                 page?: number;
                 /** @example 20 */
@@ -21666,7 +22034,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Invalid page (`invalid`, with `field`) */
+            /** @description Invalid page or kind (`invalid`, with `field`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -26231,6 +26599,88 @@ export interface operations {
                 };
             };
             /** @description Unexpected error, or the view start could not be recorded (`internal`); no token was issued */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    finance_card_account_preview: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PreviewCardAccountsBody"];
+            };
+        };
+        responses: {
+            /** @description One block for each card account not removed and with no bills, by name */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CardAccountsPreviewBody"];
+                };
+            };
+            /** @description Malformed request, or an unknown field (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not an owner in their own session: a member, an integration key or the assistant (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description An `account_id` that isn't one of these accounts, or a bank account that doesn't exist in the company (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Invalid data (`invalid`, with `field` as `cards.<account_id>.<field>`): the same account twice (`account_id`), `kind`, `credit`, `bank_account_id` of another kind, `brand`, `last_digits`, `closing_day`, `due_day`, `opening`, or the account's own name with a card number (`name`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
             500: {
                 headers: {
                     [name: string]: unknown;
@@ -42128,7 +42578,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description A receivable (`intercompany_payable_only`); an inter-company title (`intercompany_title_own_account`); the offer withdrawn, its link removed, the account or the other company removed, or the two companies no longer share an owner (`account_not_offered`, one body for all); a date before the account's opening (`invalid`, field `settled_on`, without the date); more than the installment owes (`settlement_exceeds_installment`); invalid amounts or installment (`invalid`); the `Idempotency-Key` already saved a record with another body (`idempotency_key_reused`), or the payment was removed since (`idempotency_record_removed`) */
+            /** @description A receivable (`intercompany_payable_only`); an inter-company title (`intercompany_title_own_account`); the offer withdrawn, its link removed, the account or the other company removed, or the two companies no longer share an owner (`account_not_offered`, one body for all); a credit card while they are not offered yet (`credit_cards_not_offered`); a date before the account's opening (`invalid`, field `settled_on`, without the date); more than the installment owes (`settlement_exceeds_installment`); invalid amounts or installment (`invalid`); `installments` on an account that isn't a credit card, or out of range (`invalid`); what the other company's credit card refuses, whatever the reason (`card_unavailable_in_other_company`); paid with a credit card, the month of `settled_on` closed in the paying company (`period_closed`); the `Idempotency-Key` already saved a record with another body (`idempotency_key_reused`), or the payment was removed since (`idempotency_record_removed`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -42288,7 +42738,200 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The other company was purged (`intercompany_payment_side_purged`); side expense only: the two companies no longer share an owner (`account_not_offered`); an inter-company title has a settlement (`intercompany_title_has_settlements`); settled before the installment was marked to be paid back to a person (`installment_marked_for_reimbursement`) */
+            /** @description The other company was purged (`intercompany_payment_side_purged`); side expense only: the two companies no longer share an owner (`account_not_offered`); an inter-company title has a settlement (`intercompany_title_has_settlements`); a refund stands (`card_purchase_has_refund`); settled before the installment was marked to be paid back to a person (`installment_marked_for_reimbursement`); paid with a credit card: the month of the payment closed in the paying company (`period_closed`); side expense: what the card refuses, whatever the reason (`card_unavailable_in_other_company`); side account: a bill with a payment (`card_bill_has_payment`) or the card removed (`card_removed`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    finance_intercompany_refund_register: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+                /** @description Required: a UUID per refund, sent again with every retry of the same request. For 7 days, the same key and body answer the refund the first request saved, and save nothing */
+                "Idempotency-Key": string;
+            };
+            path: {
+                /** @description The payment's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RegisterIntercompanyRefundBody"];
+            };
+        };
+        responses: {
+            /** @description The same `Idempotency-Key` and body again: the refund the first request saved; nothing is saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IntercompanyRefundBody"];
+                };
+            };
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IntercompanyRefundBody"];
+                };
+            };
+            /** @description Malformed request, or `Idempotency-Key` missing or malformed (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Side expense without `settlement:create` or `shared_account:use`, or not an owner once the account is no longer offered; side account and not an owner; an integration key (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not a live payment of the active company (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description A change at the same time (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Credit cards are not offered yet (`credit_cards_not_offered`); the other company was purged (`intercompany_payment_side_purged`); side expense: the companies no longer share an owner (`account_not_offered`); a payment without a credit card (`intercompany_refund_card_only`); an invalid amount or a date before the payment (`invalid`); more than what is left of the payment (`card_refund_over_purchase`); the month of the refund closed in the expense's company (`period_closed`); side expense: what the card refuses, whatever the reason (`card_unavailable_in_other_company`); side account: the card closed for the date (`period_closed`) or removed (`card_removed`); the `Idempotency-Key` already saved a record with another body (`idempotency_key_reused`), or the refund was reversed since (`idempotency_record_removed`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    finance_intercompany_refund_remove: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The refund's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Reversed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Malformed id (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Side expense without `settlement:delete` or `shared_account:use`, or not an owner once the account is no longer offered; side account and not an owner; an integration key (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not a refund of the active company, or already reversed (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description A change at the same time (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The other company was purged (`intercompany_payment_side_purged`); side expense: the companies no longer share an owner (`account_not_offered`); what the refund left to pay has a settlement (`intercompany_title_has_settlements`); the month of the refund closed in the expense's company (`period_closed`); side expense: what the card refuses, whatever the reason (`card_unavailable_in_other_company`); side account: a bill with a payment (`card_bill_has_payment`), the card closed for the date (`period_closed`) or removed (`card_removed`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -72811,6 +73454,8 @@ export interface operations {
             header?: {
                 /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
                 "X-Company-Id"?: components["parameters"]["XCompanyId"];
+                /** @description Optional: a UUID per register, sent again with every retry of the same request. For 7 days, the same key and body answer what the first request saved, and save nothing */
+                "Idempotency-Key"?: string | null;
             };
             path: {
                 /** @description The title's id */
@@ -72824,6 +73469,15 @@ export interface operations {
             };
         };
         responses: {
+            /** @description The same `Idempotency-Key` and body again, whatever happened since to the title's version, what it owes or the preview's token: the title as it is now; nothing is saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotChargedTitleBody"];
+                };
+            };
             /** @description One title, one request. One offset (`not_charged` on a receivable, `creditor_forgave` on a payable) and its settlements over the open installments, oldest due date first; no account and no transaction. The title as `finance_title_get` answers it */
             201: {
                 headers: {
@@ -72833,7 +73487,7 @@ export interface operations {
                     "application/json": components["schemas"]["NotChargedTitleBody"];
                 };
             };
-            /** @description Malformed request or an unknown field (`bad_request`), or no active company (`company_required`) */
+            /** @description Malformed request or `Idempotency-Key`, or an unknown field (`bad_request`), or no active company (`company_required`) */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -72878,7 +73532,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description As the preview */
+            /** @description As the preview; the `Idempotency-Key` already saved a register with another body (`idempotency_key_reused`), or that one was reversed since (`idempotency_record_removed`) */
             422: {
                 headers: {
                     [name: string]: unknown;

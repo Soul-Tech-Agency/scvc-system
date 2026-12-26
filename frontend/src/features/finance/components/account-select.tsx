@@ -71,7 +71,7 @@ export function AccountSelect({
   const canUseShared = useCan("shared_account:use");
   const wantsOffered = offered && canRead && (isOwner || canUseShared);
   const offeredList = useOfferedAccounts({ enabled: wantsOffered, companyId });
-  const offeredRows = offeredList.data ?? [];
+  const offeredRows = (offeredList.data ?? []).filter((row) => creditCards || !row.credit_card);
   const accounts = list.data?.data ?? [];
   const listed = value ? accounts.find((account) => account.id === value) : undefined;
   const wantsCards = cards && canRead;
@@ -122,7 +122,7 @@ export function AccountSelect({
             <span key="company" className="flex items-center gap-1">
               <Building2 aria-hidden="true" className="size-3.5 shrink-0" />
               <span className="sr-only">da </span>
-              {row.company_name}
+              {row.credit_card ? `${row.company_name} · ${CARD_TEXTS.credit}` : row.company_name}
             </span>,
           ],
         }));

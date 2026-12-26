@@ -1,5 +1,6 @@
 "use client";
 
+import { REFUND_SETTLEMENT } from "../shared-accounts/intercompany";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQueryClient } from "@tanstack/react-query";
 import { ChevronRight, CircleAlert } from "lucide-react";
@@ -108,8 +109,10 @@ export function settlementActionName(
   return sameDate ? `${base}, parcela ${settlement.installment_number}` : base;
 }
 
-export function canEditSettlement(settlement: Pick<EditableSettlement, "kind" | "offset" | "card">): boolean {
-  return settlement.card?.kind !== "credit" && settlement.kind !== "offset" && settlement.kind !== "intercompany" && settlement.offset === null;
+export function canEditSettlement(
+  settlement: Pick<EditableSettlement, "kind" | "offset" | "card"> & { offset_purpose?: string | null },
+): boolean {
+  return settlement.offset_purpose !== REFUND_SETTLEMENT && settlement.card?.kind !== "credit" && settlement.kind !== "offset" && settlement.kind !== "intercompany" && settlement.offset === null;
 }
 
 

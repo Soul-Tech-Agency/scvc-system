@@ -268,7 +268,7 @@ describe("Não cobrar: step 2 and the register", () => {
     expect(within(dialog).getByText("Perdoado pelo credor")).toBeInTheDocument();
   });
 
-  it("keeps step 2 with Confirmar enabled after a 500 on the register, with a toast", async () => {
+  it("keeps step 2 with Confirmar enabled after a 500 on the register, and says it may have been saved", async () => {
     const error = vi.spyOn(notify, "error").mockImplementation(() => 1);
     serveTitle(() => receivable());
     serveNotCharged({ title: () => receivable() });
@@ -277,7 +277,10 @@ describe("Não cobrar: step 2 and the register", () => {
     const dialog = await openDialog();
     await toReview(dialog);
     await userEvent.click(within(dialog).getByRole("button", { name: "Confirmar" }));
-    await waitFor(() => expect(error).toHaveBeenCalledWith("Erro inesperado. Tente de novo."));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+      "Não recebemos a resposta do servidor. O registro pode ter sido salvo. Envie de novo: se já foi salvo, nada será duplicado.",
+    );
+    expect(error).not.toHaveBeenCalled();
     expect(within(dialog).getByRole("heading", { name: "Confira antes de confirmar" })).toBeInTheDocument();
     expect(within(dialog).getByRole("button", { name: "Confirmar" })).toBeEnabled();
     await userEvent.click(within(dialog).getByRole("button", { name: "Voltar" }));
@@ -297,7 +300,7 @@ describe("Não cobrar: step 2 and the register", () => {
     expect(within(dialog).getByRole("button", { name: "Conferir" })).toBeEnabled();
   });
 
-  it("shows the network alert on the register and keeps step 2", async () => {
+  it("says on a network failure of the register that it may have been saved, and keeps step 2", async () => {
     serveTitle(() => receivable());
     serveNotCharged({ title: () => receivable(), register: "network" });
     renderPage(<TitlePage id={TITLE_ID} kind="receivable" />);
@@ -305,7 +308,7 @@ describe("Não cobrar: step 2 and the register", () => {
     await toReview(dialog);
     await userEvent.click(within(dialog).getByRole("button", { name: "Confirmar" }));
     expect(await within(dialog).findByRole("alert")).toHaveTextContent(
-      "Sem conexão com o servidor. Confira a internet e tente de novo.",
+      "Não recebemos a resposta do servidor. O registro pode ter sido salvo. Envie de novo: se já foi salvo, nada será duplicado.",
     );
     expect(within(dialog).getByRole("button", { name: "Confirmar" })).toBeEnabled();
   });

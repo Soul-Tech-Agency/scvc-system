@@ -12,6 +12,7 @@ const BILLS: &str = "financeiro/faturas_dos_cartoes.csv";
 const ENTRIES: &str = "financeiro/lancamentos_das_faturas.csv";
 const PAYMENTS: &str = "financeiro/pagamentos_das_faturas.csv";
 const REFUNDS: &str = "financeiro/reembolsos.csv";
+const INTERCOMPANY_REFUNDS: &str = "financeiro/reembolsos_entre_companhias.csv";
 const CARRIES: &str = "financeiro/saldos_passados_entre_faturas.csv";
 
 fn entry_kind(kind: &str) -> Result<&'static str, RepositoryError> {
@@ -367,4 +368,93 @@ pub async fn refunds(
     )
     .await?;
     csv.finish(REFUNDS).map_err(corrupt)
+}
+
+#[derive(FromRow)]
+struct IntercompanyRefundRow {
+    id: Uuid,
+    payment_id: Uuid,
+    expense_side: bool,
+    other_company_name: String,
+    refunded_on: NaiveDate,
+    amount: i64,
+    reduced_amount: i64,
+    expense_refund_id: Option<Uuid>,
+    transaction_id: Option<Uuid>,
+    offset_id: Option<Uuid>,
+    title_id: Option<Uuid>,
+    created_at: DateTime<Utc>,
+    reversed_at: Option<DateTime<Utc>>,
+}
+
+/// The refunds shared with another company (ADR 0053 D10): only this company's own ids, and the
+/// other one by its name.
+pub async fn intercompany_refunds(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+) -> Result<ExportEntry, RepositoryError> {
+    let mut csv = CsvWriter::new([
+        "Id",
+        "Id do pagamento",
+        "Lado",
+        "Outra companhia",
+        "Data",
+        "Valor",
+        "Valor abatido da dívida",
+        "Id do reembolso da despesa",
+        "Id do lançamento do cartão",
+        "Id da compensação",
+        "Id da conta gerada",
+        "Criado em",
+        "Estornado em",
+    ]);
+    each_row(
+        conn,
+        "SELECT r.id, r.payment_id, side.expense AS expense_side,
+                CASE WHEN side.expense THEN p.account_company_name
+                     ELSE p.expense_company_name END AS other_company_name,
+                r.refunded_on, r.amount, r.reduced_amount,
+                CASE WHEN side.expense THEN r.expense_refund_id END AS expense_refund_id,
+                CASE WHEN NOT side.expense THEN r.account_transaction_id END AS transaction_id,
+                CASE WHEN side.expense THEN r.expense_reduction_id
+                     ELSE r.account_reduction_id END AS offset_id,
+                CASE WHEN side.expense THEN r.expense_receivable_id
+                     ELSE r.account_payable_id END AS title_id,
+                r.created_at, r.reversed_at
+         FROM finance.intercompany_refunds r
+         JOIN finance.intercompany_payments p ON p.id = r.payment_id
+         CROSS JOIN LATERAL (SELECT r.expense_company_id IS NOT DISTINCT FROM $1 AS expense) side
+         WHERE (r.expense_company_id = $1 OR r.account_company_id = $1) AND r.id > $2
+         ORDER BY r.id
+         LIMIT $3",
+        company_id,
+        Uuid::nil(),
+        |row: &IntercompanyRefundRow| row.id,
+        |row: IntercompanyRefundRow| {
+            csv.row([
+                CsvField::uuid(row.id),
+                CsvField::uuid(row.payment_id),
+                CsvField::text(if row.expense_side {
+                    "Despesa"
+                } else {
+                    "Cartão"
+                }),
+                CsvField::text(row.other_company_name),
+                CsvField::date(row.refunded_on),
+                CsvField::money(row.amount),
+                CsvField::money(row.reduced_amount),
+                row.expense_refund_id
+                    .map(CsvField::uuid)
+                    .unwrap_or_default(),
+                row.transaction_id.map(CsvField::uuid).unwrap_or_default(),
+                row.offset_id.map(CsvField::uuid).unwrap_or_default(),
+                row.title_id.map(CsvField::uuid).unwrap_or_default(),
+                CsvField::date_time(row.created_at),
+                removal(row.reversed_at),
+            ]);
+            Ok(())
+        },
+    )
+    .await?;
+    csv.finish(INTERCOMPANY_REFUNDS).map_err(corrupt)
 }

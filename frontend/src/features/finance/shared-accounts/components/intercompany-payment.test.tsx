@@ -35,6 +35,8 @@ const PAYMENT = {
   net: 184_000,
   settled_on: "2026-11-11",
   other_company_purged: false,
+  credit_card: false,
+  refunds: [],
   reversed: false,
   created_at: "2026-11-11T12:00:00Z",
   expense: { settlement_id: "s1", title_id: "t-exp", installment_number: 1, payable_title_id: "t-pay" },

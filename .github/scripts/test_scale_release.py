@@ -148,6 +148,27 @@ class ScaleReleaseTest(unittest.TestCase):
                     release.updater_endpoint(base)
                 self.assertTrue(self.check(base))
 
+    def test_the_version_is_published_only_here_until_the_address_names_another_repository(self):
+        here = "Soul-Tech-Agency/scvc-system"
+        ours = f"https://github.com/{here}/releases"
+        for also_here in ("", "false", "true"):
+            self.assertEqual(release.plan(ours, here.lower(), also_here), {"elsewhere": False, "here": True})
+        self.assertEqual(release.plan(BASE, here, ""), {"elsewhere": True, "here": False})
+        self.assertEqual(release.plan(BASE, here, "true"), {"elsewhere": True, "here": True})
+        for base, also_here in ((BASE, "sim"), (BASE + "/", "")):
+            with self.assertRaises(release.ReleaseError):
+                release.plan(base, here, also_here)
+
+    def test_the_transition_files_are_the_same_installer_with_the_other_address(self):
+        ours = "https://github.com/Soul-Tech-Agency/scvc-system/releases"
+        folder = release.write(self.tmp / "here", VERSION, ours, self.folder / NAME, "2026-10-31T12:00:00Z")
+        self.assertEqual(release.check(self.tmp / "here", VERSION, ours), [])
+        for same in (NAME, NAME + ".sig", "SHA256SUMS"):
+            self.assertEqual((folder / same).read_bytes(), (self.folder / same).read_bytes())
+        there, here = (json.loads((f / "latest.json").read_text())["platforms"]["windows-x86_64"] for f in (self.folder, folder))
+        self.assertEqual(here["signature"], there["signature"])
+        self.assertEqual((there["url"], here["url"]), (f"{PREFIX}/{NAME}", f"{ours}/download/{TAG}/{NAME}"))
+
     def test_write_refuses_bad_inputs(self):
         with self.assertRaises(release.ReleaseError):
             release.write(self.tmp / "x", VERSION, "http://github.com/LvDias/scvc-balanca-releases/releases", self.installer, "")

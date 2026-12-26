@@ -146,7 +146,7 @@ pub struct SettlementData {
     #[schema(required = true)]
     offset_id: Option<Uuid>,
     /// Kind `offset`: its offset's purpose (`barter`, `encontro`, `not_charged`, `creditor_forgave`,
-    /// `intercompany_not_charged`, `paid_by_other`), `null` otherwise
+    /// `intercompany_not_charged`, `paid_by_other`, `intercompany_refund`), `null` otherwise
     #[schema(required = true, example = "not_charged")]
     offset_purpose: Option<String>,
     /// Purpose `paid_by_other` only (ADR 0053): whose card paid it, also when the label was

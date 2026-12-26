@@ -331,7 +331,7 @@ test.describe("A side: statement label and Estornar pagamento (AC-11, AC-30, AC-
   const entry = aTransaction({
     description: "Energia de setembro",
     origin: "intercompany",
-    ...({ intercompany: { payment_id: PAYMENT_ID, company_name: "Cerealista Pioneiro" } } as object),
+    ...({ intercompany: { payment_id: PAYMENT_ID, company_name: "Cerealista Pioneiro", refund_id: null } } as object),
   } as never);
   const statement = (extra: Handlers = {}) =>
     baseHandlers([ownerCompany, farmOwned], {

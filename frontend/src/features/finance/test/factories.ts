@@ -164,6 +164,85 @@ export function aDebitCard(overrides: Partial<CardData> = {}): CardData {
 export const CREDIT_CARD_ID = "01960000-0000-7000-8000-0000000000c6";
 export const CARD_BILL_ID = "01960000-0000-7000-8000-0000000000c7";
 
+export function aCardAccountPreview(
+  overrides: Partial<components["schemas"]["CardAccountPreviewData"]> = {},
+): components["schemas"]["CardAccountPreviewData"] {
+  return {
+    account_id: CARD_ID,
+    name: "Cartão da fazenda",
+    answer: null,
+    balance: -40_000,
+    conversion: null,
+    dashboard_cards: 0,
+    last_closed_month: "2026-09",
+    movements: 5,
+    opening_on: "2026-01-01",
+    payments: { amount: 40_000, count: 2 },
+    purchases: { amount: 50_000, count: 3 },
+    starting_debt: 30_000,
+    starts_on: "2026-10-01",
+    undecided: { amount: 0, count: 0 },
+    undecided_movements: [],
+    ...overrides,
+  };
+}
+
+export function aCardAccountConversion(
+  overrides: Partial<components["schemas"]["CardAccountConversionData"]> = {},
+): components["schemas"]["CardAccountConversionData"] {
+  return {
+    accounts_balance_after: 1_000_000,
+    bills: [
+      {
+        month: "2026-10",
+        closes_on: "2026-10-20",
+        due_on: "2026-10-30",
+        credit_in: 0,
+        credit_out: 0,
+        total: 30_000,
+        paid: 30_000,
+        open_amount: 0,
+      },
+      {
+        month: "2026-11",
+        closes_on: "2026-11-20",
+        due_on: "2026-11-30",
+        credit_in: 0,
+        credit_out: 0,
+        total: 50_000,
+        paid: 10_000,
+        open_amount: 40_000,
+      },
+    ],
+    blockers: [],
+    convertible: true,
+    credit_left: 0,
+    difference: 0,
+    entries: 4,
+    open_amount: 40_000,
+    open_payables_after: 540_000,
+    payments: [
+      {
+        amount: 30_000,
+        bill_month: "2026-10",
+        paid_on: "2026-10-28",
+        transaction_id: "01960000-0000-7000-8000-0000000000e1",
+      },
+      {
+        amount: 10_000,
+        bill_month: "2026-11",
+        paid_on: "2026-11-28",
+        transaction_id: "01960000-0000-7000-8000-0000000000e2",
+      },
+    ],
+    ...overrides,
+  };
+}
+
+export function cardAccountsPreviewOf(accounts: components["schemas"]["CardAccountPreviewData"][]) {
+  return { data: { accounts, accounts_balance: 960_000, open_payables: 500_000 } };
+}
+
 export function aCardBill(overrides: Partial<components["schemas"]["CardBillData"]> = {}) {
   return {
     id: CARD_BILL_ID,
@@ -349,6 +428,7 @@ export function aTitle(overrides: Partial<TitleDetailData> = {}): TitleDetailDat
     partner_payment_account: null,
     shareholder_mark: null,
     counterpart_company_name: null,
+    intercompany_payment_id: null,
     not_charged_amount: 0,
     not_charged: [],
     purchase_request_id: null,

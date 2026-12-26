@@ -1,7 +1,7 @@
 "use client";
 
 import { useQueryClient } from "@tanstack/react-query";
-import { Building2, TriangleAlert } from "lucide-react";
+import { Building2, CreditCard, TriangleAlert } from "lucide-react";
 import Link from "next/link";
 import { useRef, useState } from "react";
 
@@ -12,6 +12,7 @@ import { ForbiddenState } from "@/components/shared/forbidden-state";
 import { LoadingState } from "@/components/shared/loading-state";
 import { PageBreadcrumb } from "@/components/shared/page-breadcrumb";
 import { PageHeader } from "@/components/shared/page-header";
+import { StatusBadge } from "@/components/shared/status-badge";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -25,6 +26,8 @@ import { notify } from "@/lib/notify";
 
 import { useAccounts, type Account } from "../../api/accounts";
 import { AccountKindBadge } from "../../components/finance-badges";
+import { CARD_TEXTS } from "../../lib/card-texts";
+import { CREDIT_CARDS_OFFERED } from "../../lib/credit-cards";
 import { isForbidden, isNotFound } from "../../lib/page-errors";
 import { FINANCE_PATHS } from "../../lib/paths";
 import {
@@ -74,7 +77,11 @@ function OfferRow({
     <li aria-busy={pending || undefined} className="flex min-h-11 items-center justify-between gap-3">
       <label htmlFor={id} className="flex min-w-0 flex-1 flex-wrap items-center gap-2 py-2">
         <span className="wrap-anywhere">{account.name}</span>
-        <AccountKindBadge kind={account.kind} />
+        {account.has_bills ? (
+          <StatusBadge variant="outline" icon={CreditCard} label={CARD_TEXTS.credit} />
+        ) : (
+          <AccountKindBadge kind={account.kind} />
+        )}
       </label>
       <span className="flex items-center gap-2">
         {pending ? <Spinner aria-hidden="true" role={undefined} aria-label={undefined} /> : null}
@@ -107,6 +114,9 @@ function LinkCard({
   const [pending, setPending] = useState<ReadonlySet<string>>(new Set());
   const other = link.other_company.name;
   const offered = new Set(link.offered_by_us.map((row) => row.account_id));
+  const offerable = accounts.filter(
+    (account) => CREDIT_CARDS_OFFERED || !account.has_bills || offered.has(account.id),
+  );
   const helpId = `offer-help-${link.id}`;
 
   const settle = (accountId: string, busy: boolean) =>
@@ -184,7 +194,7 @@ function LinkCard({
           <p id={helpId} className="text-sm text-muted-foreground">
             {offerHelp(other)}
           </p>
-          {accountsLoaded && accounts.length === 0 ? (
+          {accountsLoaded && offerable.length === 0 ? (
             <p className="text-sm">
               {TEXTS.noAccounts}{" "}
               <Link href={FINANCE_PATHS.newAccount} className="underline underline-offset-4">
@@ -193,7 +203,7 @@ function LinkCard({
             </p>
           ) : (
             <ul aria-describedby={helpId} className="flex flex-col">
-              {accounts.map((account) => {
+              {offerable.map((account) => {
                 const on = offered.has(account.id);
                 return (
                   <OfferRow

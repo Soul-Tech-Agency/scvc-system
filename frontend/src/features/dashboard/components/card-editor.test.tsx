@@ -1,9 +1,10 @@
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { toast, Toaster } from "sonner";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { seriousAxeViolations } from "@/test/axe";
+import { fakeNavigation } from "@/test/browser-navigation";
 import { resetNavigation, router } from "@/test/navigation";
 import { renderInCompany, restrictedTo } from "@/test/render";
 
@@ -407,6 +408,25 @@ describe("editing a card", () => {
     await user.click(button("Cancelar"));
     await user.click(await screen.findByRole("button", { name: "Descartar" }));
     await waitFor(() => expect(router.push).toHaveBeenCalledWith("/painel"));
+    expect(window.sessionStorage).toHaveLength(0);
+  });
+
+  it("asks before the browser's Back leaves, only with changes", async () => {
+    const navigation = fakeNavigation();
+    fakeDashboard(cards());
+    const { user } = open(cardId(1));
+    await screen.findByRole("textbox", { name: "Título" });
+    expect(navigation.back("before").defaultPrevented).toBe(false);
+    await user.type(title(), " novo");
+    const pressBack = () => act(async () => void navigation.back("before"));
+    await pressBack();
+    await user.click(await screen.findByRole("button", { name: "Continuar editando" }));
+    expect(title()).toHaveValue("Caixa novo");
+    expect(navigation.traverseTo).not.toHaveBeenCalled();
+    await pressBack();
+    await user.click(await screen.findByRole("button", { name: "Descartar" }));
+    expect(navigation.traverseTo).toHaveBeenCalledExactlyOnceWith("before");
+    expect(router.push).not.toHaveBeenCalled();
     expect(window.sessionStorage).toHaveLength(0);
   });
 

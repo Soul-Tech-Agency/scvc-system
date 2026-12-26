@@ -6,6 +6,7 @@ use uuid::Uuid;
 use super::{bill_touches, bills_of, card_of_entry, check_unpaid, entry_json};
 use crate::application::repositories::traits::credit_card_repository::{CardMove, EntryView};
 use crate::application::repositories::traits::unit_of_work::Changes;
+use crate::application::usecases::document::sees_payroll;
 use crate::application::usecases::{Repositories, period_lock};
 use crate::enterprise::value_objects::card_entry_kind::CardEntryKind;
 
@@ -40,6 +41,7 @@ impl MoveCardEntryUseCase {
         let view = self
             .find(company_id, request.id)
             .await?
+            .filter(|view| !view.payroll || sees_payroll(actor))
             .ok_or(UseCaseError::NotFound("card_entry"))?;
         let before = view.entry.clone();
         let mut after = before.clone();

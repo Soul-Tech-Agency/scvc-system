@@ -136,10 +136,10 @@ test.describe("Registro de alterações with the keyboard only", () => {
     await startAtTitle(page);
     await tabTo(page, page.getByRole("link", { name: "Ver as outras alterações desta mesma requisição" }));
     await page.keyboard.press("Enter");
-    await expect(page).toHaveURL(/\/auditoria\/alteracoes\?requisicao=rq1$/);
+    await expect(page).toHaveURL(/\/auditoria\/alteracoes\?requisicao=rq1&periodo=personalizado&de=2026-10-07&ate=2026-10-21$/);
     await expect(page.getByText("Só esta requisição")).toBeVisible();
     if (!isPhone(page)) {
-      await expect(page.getByRole("button", { name: "Período: Todo o período" }).first()).toBeVisible();
+      await expect(page.getByRole("button", { name: "Período: 07/10/2026 a 21/10/2026" }).first()).toBeVisible();
     }
   });
 
@@ -239,7 +239,7 @@ test.describe("Registro de requisições with the keyboard only", () => {
     await startAtTitle(page);
     await tabTo(page, page.getByRole("link", { name: "Ver as alterações feitas por esta requisição" }));
     await page.keyboard.press("Enter");
-    await expect(page).toHaveURL(/\/auditoria\/alteracoes\?requisicao=rq1$/);
+    await expect(page).toHaveURL(/\/auditoria\/alteracoes\?requisicao=rq1&periodo=personalizado&de=2026-10-07&ate=2026-10-21$/);
   });
 
   test("chooses the type and the result from the keyboard", { tag: "@visual" }, async ({ page }) => {

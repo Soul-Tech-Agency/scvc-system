@@ -32,9 +32,9 @@ A credit card, its bills, what is bought with it, and paying a bill (ADR 0053, D
 | undo a payment | owner or `settlement:delete` | `DELETE /card-bill-payments/{id}`: takes both sides and the interest back; neither changes by itself; refused once the card is removed (whether to allow it waits for the user) |
 | record a charge | owner or `transaction:create` | `POST /cards/{id}/charges`: an expense of its own on its date, in the bill of that date |
 | record a refund | owner or `transaction:create` | `POST /cards/{id}/refunds`: see Refunds |
-| move a purchase, a charge or a refund | owner or `settlement:update` | `POST /card-entries/{id}/move`: `shift` -1, 0 or 1 bill from the ones its date gives, all installments together; the same `shift` again writes nothing; refused when a bill it leaves has a payment |
+| move a purchase, a charge or a refund | owner or `settlement:update` | `POST /card-entries/{id}/move`: `shift` -1, 0 or 1 bill from the ones its date gives, all installments together; the same `shift` again writes nothing; refused when a bill it leaves has a payment; another company's purchase or refund too (`docs/intercompany-payments.md`). An entry of a payroll title or category, or a refund of one, answers 404 without `payroll:read`, another company's included |
 | take the rest of a bill to the next ones | owner or `settlement:update` | `POST /card-bills/{id}/carry`: all that a closed bill has open (`expected_open_amount`), in 1 to 99 equal parts; no transaction and no expense |
-| reverse an entry | owner or `transaction:delete` (lançamento, charge, refund) or `settlement:update` (the rest) | `DELETE /card-entries/{id}`: all its parts together, while none of its bills has a payment. What pays or receives a title is reversed by its settlement |
+| reverse an entry | owner or `transaction:delete` (lançamento, charge, refund) or `settlement:update` (the rest) | `DELETE /card-entries/{id}`: all its parts together, while none of its bills has a payment. What pays or receives a title is reversed by its settlement. An entry of a payroll title or category, or a refund of one, answers 404 without `payroll:read`, another company's included |
 | bill to close | the owner's session | `GET /accounts/{id}/bill-to-close/{month}`: the total to compare with the printed bill, and what isn't in it |
 
 Audit: `finance.card_bill.pay` and `finance.card_bill.undo_payment` (entity `card_bill_payment`); `finance.card_entry.charge`, `.refund`, `.move` and `.reverse`, and `finance.card_bill.carry` (entity `card_entry`).
@@ -88,7 +88,20 @@ Audit: `finance.card_bill.pay` and `finance.card_bill.undo_payment` (entity `car
 
 ## Concurrency
 
-The lock order, after the company's month keys and the names' key: the cards by `card_id` (`credit_cards FOR UPDATE`; a debit card `FOR SHARE`), then the salary month, titles, settlements, transactions and accounts. What a payment owes, the bills a purchase falls in, and the figure a closing compares are read again under the card's lock. The company's purge takes its `credit_cards` first.
+The lock order, after the company's month keys and the names' key: the rows between companies (`intercompany-payments.md`), the cards by `card_id` (`credit_cards FOR UPDATE`; a debit card `FOR SHARE`), then the salary month, titles, settlements, transactions and accounts. What a payment owes, the bills a purchase falls in, and the figure a closing compares are read again under the card's lock. The company's purge takes its inter-company payments and links, then its `credit_cards`, before the first `DELETE`.
+
+## Today's card accounts: the preview (C6)
+
+`POST /card-accounts/preview` answers what each card account with no bills would become (ADR 0053 D12, AC-37). **It only reads.** Converting waits for the user's own word on the preview: no route, usecase or query of it exists.
+
+- An owner in their own session: never a member, an integration key or the assistant.
+- The answers (`credit`, `other_person`, `keep`) stay in the request, in no table. An account with no answer, or with `other_person` or `keep`, comes with its figures and no `conversion`; with `other_person`, `purchases`, `payments` and `undecided` are `null` too, and only `movements` counts its entries. An `invalid` names the account in `field`: `cards.<account_id>.<field>`. What is done with someone else's card is open for the user.
+- One `REPEATABLE READ, READ ONLY` transaction reads everything of `finance`. The usecase receives only the reader and `SavedDashboardCards`, nothing that writes.
+- The bills start on the first day after the last month closed on the account, or on its opening date. What it owed before is `starting_debt`, which the owner splits by bill.
+- From there on: what paid a title or an inter-company payment, and a manual outflow, is a purchase in 1 installment; a transfer from a bank or cash account pays the oldest bill that owes, whole. Everything else is `undecided`, never guessed. The lists of payments and of undecided movements answer the first 200; the counts have them all.
+- `blockers`: `undecided`, `starting_credit` (the account started with money in it), `credit_left` (after the last bill) and `difference` (the bills don't add up to the balance).
+- "Saldo das contas" and "A pagar em aberto" come as they are, and as they would be with only that account converted: with no blocker their difference stays the same.
+- `dashboard_cards` counts the cards saved by current members that name the account, in a formula or a chart. No title or owner is shown.
 
 ## Export, purge, assistant
 

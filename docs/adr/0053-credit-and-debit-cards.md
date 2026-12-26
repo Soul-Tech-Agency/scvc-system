@@ -215,7 +215,7 @@ The writers that could do it refuse first, with a clear message:
 4. **The cards,** by `card_id`: `credit_cards` `FOR UPDATE`; for a debit payment, `cards` `FOR SHARE`.
 5. **The salary month,** then the rest of ADR 0028 and ADR 0022 C4: competence, titles, settlements, transactions by id, accounts.
 
-- `lock_reversals` takes the payment's row and the titles together today. It is split, with the card between them.
+- A reversal between companies takes the payment's row (`lock_reversed_payments`), then the cards, then the titles (`lock_reversed_titles`).
 - **The company's purge** takes its `credit_cards` by `card_id` `FOR UPDATE` right after the links, before the first `DELETE`.
 - **Closing a card's month** takes its `credit_cards` row at step 4 too, after its keys and before the account. It computes the figure after that and keeps it in the snapshot it writes (D7).
 - A limit that depends on the card (open amount, refunds, credit) is always read under step 4.
@@ -1144,7 +1144,7 @@ BEGIN
 END $$;
 ```
 
-**M5, with C5** (D10). `titles_origin_check` and `titles_partner_check` also gain `intercompany_refund_receivable` and `intercompany_refund_payable`, and `offsets_purpose_check` gains `intercompany_refund`, with the same recognition by content and the same replacement of `assert_offsets_checks_known()`:
+**M5, with C5** (D10). `titles_origin_check` and `titles_partner_check` also gain `intercompany_refund_receivable` and `intercompany_refund_payable`, and `offsets_purpose_check` gains `intercompany_refund`, with the same recognition by content and the same replacement of `assert_offsets_checks_known()`. The three `CHECK`s enter `NOT VALID`, after the table below, and the next migration validates them. **C4 goes out before C5 or in the same release, never after:** M4 replaces the known purposes of `assert_offsets_checks_known()` without `intercompany_refund`, so it would refuse a database that already has M5, and the `api` wouldn't start:
 
 ```sql
 SET LOCAL lock_timeout = '5s';
@@ -1210,7 +1210,8 @@ BEGIN
   IF TG_OP = 'INSERT' THEN
     IF EXISTS (SELECT 1 FROM finance.intercompany_payments p
                WHERE p.id = NEW.payment_id AND p.expense_company_id = NEW.expense_company_id
-                 AND p.account_company_id = NEW.account_company_id AND p.deleted_at IS NULL) THEN
+                 AND p.account_company_id = NEW.account_company_id AND p.deleted_at IS NULL
+               FOR SHARE) THEN
       RETURN NEW;
     END IF;
     RAISE EXCEPTION USING ERRCODE = 'SC003', MESSAGE = 'card_mismatch', DETAIL = TG_TABLE_NAME;
@@ -1276,7 +1277,7 @@ From a search of the production code of `main` e8d151a7, tests left out. "Purcha
 | `queries::find_salary_payments_since`, `payroll_queries`, `monthly_withholding_repository`, `competence` | by title and settlement; any account | no change |
 | `queries::find_payroll_record_ids` | also returns the card entries that pay or refund a payroll title (below, The assistant) | **change** |
 | `shareholder_repository` | "Pago em nome do sócio" counts a purchase on its date and subtracts its refunds. What is open is grouped by title **and creditor**: the installments marked to be paid back count for the person, the others for the partner. The payee filter shows amounts by the same rule | **change** in C3 (refunds) and C4 (person) |
-| `intercompany_repository`, `usecases/intercompany/register`, `lock_reversals` | the entry on A's card; the lock order of D4 | **change** in C5 |
+| `intercompany_repository`, `usecases/intercompany/register`, `usecases/intercompany/remove` | the entry on A's card | **change** in C5 |
 | `bank_statement_repository::system_side` | the bank side of a payment appears, named by its bill | **change:** origin and label |
 | `unit_of_work` | writes and locks of D3 and D4 | **change** |
 | `export/mod` | `baixas.csv` gains the card; new files for cards (C1), bills, entries, payments and carries (C2), refunds (C3), labels and accounts to pay back (C4), inter-company refunds (C5), each with only this company's ids and the other company's name. The export's own list of purposes gains each new one in the same slice: an unknown one stops the whole export | **change**, by slice |
@@ -1373,7 +1374,11 @@ From a search of the production code of `main` e8d151a7, tests left out. "Purcha
 ## D10. The other company (C5)
 
 - **Payment [Q-7].** ADR 0025's operation, unchanged, plus a `purchase` entry on A's `Out` of origin `intercompany`, with the installments. The titles between the companies keep one installment, due on the payment date. Salary may be paid with another company's account or card, as any account to pay. The payment stores, when it is recorded, whether the title it pays is a payroll one, and so does its refund: each side answers by the stored mark. M5 fills it on the payments that exist, from the title each one's settlement pays, reversed settlements included. A payment without the mark (its settlement already gone, or recorded by an older binary) follows the payroll rule. Its records on both sides follow the assistant's payroll rule (D6).
+- **What the routes gain for a payment.** `POST /intercompany-payments` takes `installments`, only on a credit card. `GET /offered-accounts` says `credit_card` (true or false) and nothing else of the card, so B can choose the installments. A's bill line carries `intercompany { payment_id, company_name }`.
+- **B's closed month (AC-36).** A payment with A's credit card, and its reversal by either side, is refused when B's month of the payment date is closed, with ADR 0045's text between companies. A payment with any other account still doesn't check it: that belongs to #129.
 - **Refund (AC-36b).** One commit, one row in `intercompany_refunds`, two-sided like `intercompany_payments`: A's `In` and `credit` entry; B's `expense_refunds` row on its inter-company settlement; the reduction of both titles, a no-bank settlement of purpose `intercompany_refund` on each side, by the smaller open amount; and, for what is left, a pair of titles in the opposite direction, in the same system categories the reports leave out.
+- **How the refund is stored.** A's `In` keeps the payment's own origin, `intercompany`, so it can't be changed or reversed by itself. `expense_reduction_id` and `account_reduction_id` are the offsets' ids; `titles.origin_id` of the opposite pair is the refund's, because a payment may have more than one. The commit takes the payment's row `FOR UPDATE` where a reversal takes it, and only then sums its live refunds; a reversal looks for a live refund under the same lock. Only a payment with a credit card takes one. When the payment's mark is payroll or isn't known, no description is copied. `GET /intercompany-payments` answers the live `refunds` of each payment; A's transaction and bill line carry `intercompany.refund_id`, the live refund's, and every inter-company title carries `intercompany_payment_id`, so nothing is matched by date and amount.
+- **A's bill with B's payroll.** A line that B paid, or was refunded, of a payroll title follows A's payroll rule as any other: its description is hidden without `payroll:read`, the assistant doesn't get the bill's lines, and the document of that bill's payment is restricted. `20261226100800` replaces `restricted_documents` with one more branch for it, by the payment's mark (true or absent) or the title paid being a payroll one now. **Proposed with the rest of that rule (D5); the user confirms it.**
 - **Checked against ADR 0025.** It moves no bank account and uses D2.2's checks for each side: B with the live common owner, an owner of A without it. Three of its points change: `intercompany_title_has_settlements` doesn't count a refund's own reduction, but the payment can't be reversed while a refund stands; the purge of either side nulls its side here too; the readers of an inter-company title's other company also know the two new origins.
 - **Who refunds.**
 
@@ -1445,11 +1450,17 @@ FROM balances
 - **The preview also shows** the date each card starts from, how many bills it makes and how many entries, and says that closing old months first moves the start forward. It shows how many saved dashboard cards name this account and will stop showing a number, without their titles or owners. It doesn't block the conversion.
 - The deferred checks run once per payment. C6 measures, before its merge, a card with 12,000 purchases and 120 transfers converted together, starting from empty card tables.
 - Preview and conversion need an owner's own session: never an integration key, never the assistant.
-- **No route of C6 is built or run before the user's "pode aplicar" on the preview.**
+- **What may be built before the user's word.** The user said on 2026-12-24 that converting today's card accounts waits for the preview and for their "pode aplicar". So the read-only preview may be built and run. Nothing that converts an account, in whole or in part, is built or run before that word: no route, no usecase, no migration, not even an unused one.
+- **The preview's route.** `POST /card-accounts/preview`, in the fragment, in a router of its own. Its usecase receives only the reader, which runs in one `REPEATABLE READ, READ ONLY` transaction, and the port that counts the saved dashboard cards of current members. An account with no answer comes with its figures alone.
+- **Someone else's card. Open for the user.** When the owner says that an account is someone else's card, the preview shows only the account's figures (balance, how many entries, period, saved dashboard cards), without reading what each entry would become, and says that nothing is converted for it. What to do with such an account is not decided.
+- **Two accounts that may be the same card. For the user, on the preview.** Two card accounts can stand for the same physical card, by their names or by the same brand and last 4 digits typed. Converted apart, they would be two cards, each with its own bills. The preview doesn't look for them: the owner checks it before any "pode aplicar". What to do with them is not decided.
+- **The later conversion reuses the preview's plan.** It gets the bills and the bill of each payment from `ConversionPlan::new`, the same function the preview uses. It never replays the account's movements one by one in date order: a transfer dated before a purchase would meet other bills and give other figures.
+- **"The approved preview" is a fingerprint.** The preview the user approved is compared with the data of the moment of applying by a fingerprint of the movements read (each one's id, date, direction, amount and reading), with the balance, the start and the answers. If it differs, 409 `preview_changed`, even when the totals are equal. Text only: today's preview answers no fingerprint.
+- **Money a receivable brought** to a card account is also "a decidir". AC-37 doesn't name it, and it is never guessed.
 
 ## Routes
 
-The fragment has C1, C2, C3 and the reads of D11. The routes of C4 to C6 below are fixed here; their bodies join the fragment before each slice starts.
+The fragment has C1, C2, C3 and the reads of D11. The routes of C4 and C5 below are fixed here; their bodies join the fragment before each slice starts. Of C6, the fragment has the preview only.
 
 | Route | Slice | Permission |
 |---|---|---|
@@ -1472,7 +1483,8 @@ The fragment has C1, C2, C3 and the reads of D11. The routes of C4 to C6 below a
 | `POST /titles/{id}/paid-by-other` with `reimburse` | C4 | `settlement:create` |
 | `DELETE /titles/{id}/paid-by-other/{number}` | C4 | `settlement:delete` |
 | `POST /intercompany-payments/{id}/refunds`, `DELETE /intercompany-refunds/{id}` | C5 | D10's table |
-| preview and conversion of a card account | C6 | an owner's session |
+| `POST /card-accounts/preview` | C6 | an owner's session |
+| conversion of a card account | C6, not built before the user's word | an owner's session |
 
 | Assistant's class | Operations |
 |---|---|

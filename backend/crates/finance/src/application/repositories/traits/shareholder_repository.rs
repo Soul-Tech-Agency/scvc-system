@@ -35,6 +35,8 @@ pub struct TitleLine {
     pub description: String,
     pub origin: TitleOriginKind,
     pub category_name: Option<String>,
+    /// Of a payroll title, by its category of now.
+    pub payroll: bool,
     pub next_due_on: Option<NaiveDate>,
     pub amount: i128,
     pub settled_amount: i128,
@@ -49,6 +51,8 @@ pub struct PaidBillLine {
     pub partner_id: Uuid,
     pub payee_id: Option<Uuid>,
     pub description: String,
+    /// Of a payroll title, by its category of now.
+    pub payroll: bool,
     pub last_settled_on: Option<NaiveDate>,
     pub paid_amount: i128,
     pub marked_by: Uuid,

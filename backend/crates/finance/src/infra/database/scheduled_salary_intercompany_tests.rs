@@ -96,6 +96,7 @@ impl Pg {
         let sharing = Sharing {
             repositories,
             owners,
+            credit_offered: false,
         };
 
         let card = Account::new(
@@ -210,6 +211,7 @@ impl Pg {
             .handle(
                 payer,
                 RegisterIntercompanyPaymentRequest {
+                    installments: None,
                     retry: None,
                     title_id,
                     installment_number: 1,

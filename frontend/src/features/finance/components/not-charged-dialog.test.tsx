@@ -8,6 +8,7 @@ import { notify } from "@/lib/notify";
 import { server } from "@/test/msw/server";
 import { http } from "@/test/msw/http";
 import { todayInBrasilia } from "@/lib/period";
+import { ALREADY_SAVED, LOST, REUSED, hold, serveRegister } from "@/test/register-retries";
 import { restrictedTo } from "@/test/render";
 
 import { TITLE_ID, aTitle } from "../test/factories";
@@ -379,5 +380,167 @@ describe("Não cobrar from the list", () => {
     const dialog = await screen.findByRole("dialog");
     const amount = await within(dialog).findByRole("textbox", { name: "Valor que não será cobrado" });
     await waitFor(() => expect(amount).toHaveFocus());
+  });
+});
+
+describe("Não cobrar: retries", () => {
+  function serve(previews: Parameters<typeof serveNotCharged>[0]["previews"], after: Partial<TitleData>) {
+    const world = { register: null as ReturnType<typeof serveRegister> | null };
+    const title = () => receivable(world.register?.saved.size ? { version: 4, ...after } : {});
+    serveTitle(title);
+    serveNotCharged({ title, previews });
+    world.register = serveRegister("/titles/{id}/not-charged", { data: receivable() });
+    return world.register;
+  }
+
+  const WHOLE = { open_amount: 0, status: "settled", can_not_charge: false } as Partial<TitleData>;
+  const PART = { open_amount: 100_000 } as Partial<TitleData>;
+  const CONFLICT: Failure = { status: 409, code: "conflict", message: "x" };
+
+  async function loseTheAnswer(register: ReturnType<typeof serveRegister>, dialog: HTMLElement) {
+    register.answers = false;
+    await userEvent.click(within(dialog).getByRole("button", { name: "Confirmar" }));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(LOST);
+    expect(within(dialog).getByRole("button", { name: "Confirmar" })).toHaveFocus();
+    register.answers = true;
+  }
+
+  it("sends the same register again after a lost answer and says it was saved", async () => {
+    const info = vi.spyOn(notify, "info").mockImplementation(() => 1);
+    const register = serve([aPreview()], WHOLE);
+    renderPage(<TitlePage id={TITLE_ID} kind="receivable" />);
+    const dialog = await openDialog();
+    await toReview(dialog);
+    await loseTheAnswer(register, dialog);
+
+    await userEvent.click(within(dialog).getByRole("button", { name: "Confirmar" }));
+
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(info).toHaveBeenCalledWith(ALREADY_SAVED);
+    expect(register.sent).toHaveLength(2);
+    expect(register.sent[1]).toEqual(register.sent[0]);
+    expect(register.saved.size).toBe(1);
+  });
+
+  it("tells the person their own register was saved when the new preview says the conta changed", async () => {
+    const info = vi.spyOn(notify, "info").mockImplementation(() => 1);
+    const register = serve([aPreview(), CONFLICT], PART);
+    renderPage(<TitlePage id={TITLE_ID} kind="receivable" />);
+    const dialog = await openDialog();
+    await toReview(dialog);
+    await loseTheAnswer(register, dialog);
+
+    await userEvent.click(within(dialog).getByRole("button", { name: "Voltar" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Conferir" }));
+
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(info).toHaveBeenCalledWith(ALREADY_SAVED);
+    expect(register.saved.size).toBe(1);
+  });
+
+  it("does not register a second one when the dialog is opened again, until the person asks", async () => {
+    vi.spyOn(notify, "success").mockImplementation(() => 1);
+    const register = serve([aPreview(), aPreview({ preview_token: "v1.second" })], PART);
+    renderPage(<TitlePage id={TITLE_ID} kind="receivable" />);
+    let dialog = await openDialog();
+    await toReview(dialog);
+    await loseTheAnswer(register, dialog);
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+
+    dialog = await openDialog();
+    await toReview(dialog);
+    await userEvent.click(within(dialog).getByRole("button", { name: "Confirmar" }));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(REUSED);
+    expect(within(dialog).getByRole("button", { name: "Voltar" })).toHaveFocus();
+    expect(within(dialog).getByRole("button", { name: "Confirmar" })).toBeDisabled();
+    expect(register.saved.size).toBe(1);
+
+    await userEvent.click(within(dialog).getByRole("button", { name: "Registrar outro" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(register.saved.size).toBe(2);
+    expect(register.sent[2].key).not.toBe(register.sent[0].key);
+  });
+
+  async function goBackAndCheck(dialog: HTMLElement) {
+    await userEvent.click(within(dialog).getByRole("button", { name: "Voltar" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Conferir" }));
+  }
+
+  it("keeps Conferir off while the unanswered register is sent again, and offers to send it when lost again", async () => {
+    const info = vi.spyOn(notify, "info").mockImplementation(() => 1);
+    const register = serve([aPreview(), CONFLICT], WHOLE);
+    renderPage(<TitlePage id={TITLE_ID} kind="receivable" />);
+    const dialog = await openDialog();
+    await toReview(dialog);
+    await loseTheAnswer(register, dialog);
+
+    const release = hold(register);
+    register.answers = false;
+    await goBackAndCheck(dialog);
+    await waitFor(() => expect(register.sent).toHaveLength(2));
+    expect(within(dialog).getByRole("button", { name: "Conferindo…" })).toBeDisabled();
+    release();
+
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(LOST);
+    const resend = within(dialog).getByRole("button", { name: "Enviar de novo" });
+    await waitFor(() => expect(resend).toHaveFocus());
+    expect(within(dialog).getByRole("button", { name: "Conferir" })).toBeEnabled();
+
+    register.answers = true;
+    await userEvent.click(resend);
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(info).toHaveBeenCalledWith(ALREADY_SAVED);
+    expect(register.sent).toHaveLength(3);
+    expect(register.sent[2]).toEqual(register.sent[0]);
+    expect(register.saved.size).toBe(1);
+  });
+
+  it("sends the latest unanswered register again, not the first", async () => {
+    const register = serve([aPreview(), aPreview({ preview_token: "v1.second" }), CONFLICT], PART);
+    renderPage(<TitlePage id={TITLE_ID} kind="receivable" />);
+    const dialog = await openDialog();
+    await toReview(dialog);
+    await loseTheAnswer(register, dialog);
+    await goBackAndCheck(dialog);
+    await within(dialog).findByRole("heading", { name: "Confira antes de confirmar" });
+    await loseTheAnswer(register, dialog);
+    await goBackAndCheck(dialog);
+
+    await waitFor(() => expect(register.sent).toHaveLength(3));
+    expect(register.sent[1].body.preview_token).toBe("v1.second");
+    expect(register.sent[2]).toEqual(register.sent[1]);
+  });
+
+  it("checks what is on the screen when another is asked for on the first step", async () => {
+    const register = serve([aPreview(), CONFLICT, aPreview({ preview_token: "v1.third" })], PART);
+    const read: unknown[] = [];
+    server.events.on("request:start", ({ request }) => {
+      if (request.url.endsWith("/not-charged/preview")) void request.clone().json().then((body) => read.push(body));
+    });
+    renderPage(<TitlePage id={TITLE_ID} kind="receivable" />);
+    const dialog = await openDialog();
+    await toReview(dialog);
+    await loseTheAnswer(register, dialog);
+    register.removed = true;
+    await userEvent.click(within(dialog).getByRole("button", { name: "Voltar" }));
+    const amount = within(dialog).getByRole("textbox", { name: "Valor que não será cobrado" });
+    await userEvent.clear(amount);
+    await userEvent.type(amount, "10000");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Conferir" }));
+    const another = await within(dialog).findByRole("button", { name: "Registrar outro" });
+    await waitFor(() => expect(within(dialog).getByRole("button", { name: "Cancelar" })).toHaveFocus());
+
+    await userEvent.click(another);
+
+    await within(dialog).findByRole("heading", { name: "Confira antes de confirmar" });
+    expect(register.sent).toHaveLength(2);
+    expect(read).toHaveLength(3);
+    expect(read[2]).toMatchObject({ amount: 10_000 });
+    server.events.removeAllListeners();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Confirmar" }));
+    await waitFor(() => expect(register.sent).toHaveLength(3));
+    expect(register.sent[2].body).toMatchObject({ amount: 10_000, preview_token: "v1.third" });
+    expect(register.sent[2].key).not.toBe(register.sent[0].key);
   });
 });

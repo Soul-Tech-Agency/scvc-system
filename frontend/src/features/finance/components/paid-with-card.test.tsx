@@ -250,6 +250,32 @@ describe.each(FORMS)("$form", ({ open, path, data, submit }) => {
     expect(paidOf(sent[1])).toMatchObject(credit);
   });
 
+  it("asks for another choice with 'Registrar outro' when the card left the list", async () => {
+    const message = "O registro anterior já foi salvo. Confira na lista antes de registrar outro.";
+    const sent = capture(path, data, () => {
+      serveCards([aCreditCard()]);
+      return HttpResponse.error();
+    });
+    const { queryClient } = await open("Cartão da oficina");
+    await press(submit);
+    await screen.findByText(LOST);
+    await act(() => queryClient.invalidateQueries());
+    server.use(
+      http.post(
+        path as "/transactions",
+        ({ response }) => response.untyped(Response.json(errorBody("idempotency_key_reused", message), { status: 422 })),
+        { once: true },
+      ),
+    );
+    await press(submit);
+    await screen.findByText(message);
+    await press("Registrar outro");
+    const field = screen.getByRole("combobox", { name: /^(Pagar|Pago) com$/ });
+    await waitFor(() => expect(field).toHaveAccessibleDescription(/Escolha a conta ou o cartão/));
+    expect(field).toHaveTextContent("Escolha a conta ou o cartão");
+    expect(sent).toHaveLength(1);
+  });
+
   it("asks for the card again when its account changed", async () => {
     const message = "O cartão mudou de conta. Escolha o cartão de novo.";
     const sent = capture(path, data, () => {

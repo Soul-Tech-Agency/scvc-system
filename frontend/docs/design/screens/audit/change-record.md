@@ -78,7 +78,7 @@ The saved state is a JSON object. The screen lays it out as a table of fields.
 
 | Link | Where | Shown when |
 |---|---|---|
-| Ver as outras alterações desta mesma requisição | `/auditoria/alteracoes?requisicao={request_id}` | the record has a `request_id` (a job has none); the current record is among the results |
+| Ver as outras alterações desta mesma requisição | `/auditoria/alteracoes?requisicao={request_id}&periodo=personalizado&de={7 days before}&ate={7 days after}`, counted from the record's day in Brasília time | the record has a `request_id` (a job has none); the current record is among the results |
 | Ver o histórico deste registro | `/auditoria/alteracoes?entidade={entity}&registro={entity_id}` | always |
 
 ### Dados completos (para o suporte)
