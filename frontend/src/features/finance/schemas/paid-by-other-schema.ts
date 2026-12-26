@@ -33,7 +33,7 @@ export function paidByOtherSchema(today: string) {
       }),
       answer: z.string().min(1, { error: PAID_BY_OTHER_MESSAGES.answer }),
       label: z.string().nullable(),
-      newLabel: z.string().trim().max(MAX_NAME, { error: PAID_BY_OTHER_MESSAGES.nameLength }).nullable(),
+      newLabel: z.string().trim().nullable(),
       person: z.string().nullable(),
     })
     .refine(({ answer, label, newLabel }) => answer !== "no" || newLabel !== null || label !== null, {
@@ -44,6 +44,11 @@ export function paidByOtherSchema(today: string) {
     .refine(({ answer, newLabel }) => answer !== "no" || newLabel !== "", {
       path: ["newLabel"],
       error: PAID_BY_OTHER_MESSAGES.name,
+      when: () => true,
+    })
+    .refine(({ answer, newLabel }) => answer !== "no" || (newLabel ?? "").length <= MAX_NAME, {
+      path: ["newLabel"],
+      error: PAID_BY_OTHER_MESSAGES.nameLength,
       when: () => true,
     })
     .refine(({ answer, person }) => answer !== "yes" || person !== null, {

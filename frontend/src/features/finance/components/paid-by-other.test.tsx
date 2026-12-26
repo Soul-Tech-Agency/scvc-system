@@ -1,5 +1,6 @@
-import { configure, screen, waitFor, within } from "@testing-library/react";
+import { act, configure, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { HttpResponse } from "msw";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { components } from "@/lib/api/schema";
@@ -10,6 +11,7 @@ import { server } from "@/test/msw/server";
 import { restrictedTo } from "@/test/render";
 
 import { canOfferNotCharged } from "../api/not-charged";
+import { paidByOtherSchema } from "../schemas/paid-by-other-schema";
 import { SETTLEMENT_ID, TITLE_ID, aSettlement, aTitle, anAccount, anInstallment } from "../test/factories";
 import { renderPage, serveAccounts, serveCards, serveCategories, servePartners, serveTitle, servePayables } from "../test/helpers";
 import { AccountsPage } from "./accounts-page";
@@ -185,6 +187,84 @@ describe("a bill someone else paid", () => {
       reimburse: true,
       partner_id: PERSON_ID,
     });
+  });
+
+  it("sends the same body when it is sent again", async () => {
+    const sent = acceptWrites();
+    let saved = "";
+    server.use(
+      http.post("/titles/{id}/paid-by-other", async ({ request, response }) => {
+        const text = await request.text();
+        sent.push({ path: "paid", body: JSON.parse(text), key: request.headers.get("Idempotency-Key") });
+        if (saved === "") {
+          saved = text;
+          title = { ...title, version: 4 };
+          return HttpResponse.error();
+        }
+        return response.untyped(
+          text === saved
+            ? Response.json({ data: { id: SETTLEMENT_ID } }, { status: 200 })
+            : Response.json(errorBody("idempotency_key_reused", "O registro anterior já foi salvo."), { status: 422 }),
+        );
+      }),
+    );
+    const { queryClient } = renderPage(<TitlePage id={TITLE_ID} kind="payable" />);
+    const dialog = await openDialog();
+    await userEvent.click(within(dialog).getByRole("radio", { name: "Não" }));
+    await userEvent.click(within(dialog).getByRole("combobox", { name: "Cartão de outra pessoa" }));
+    await userEvent.click(await screen.findByRole("option", { name: "Cartão Exemplo" }));
+    await save(dialog);
+    await within(dialog).findByText(/Não recebemos a resposta do servidor/);
+    await act(() => queryClient.invalidateQueries());
+    await save(dialog);
+    await waitFor(() => expect(dialog).not.toBeInTheDocument());
+    expect(sent).toHaveLength(2);
+    expect(sent[1]).toEqual(sent[0]);
+  });
+
+  it("keeps the version the form was opened with, until Atualizar", async () => {
+    const path = `POST /titles/${TITLE_ID}/paid-by-other`;
+    const sent = acceptWrites({ path, status: 409, code: "conflict", message: "A conta mudou." });
+    const { queryClient } = renderPage(<TitlePage id={TITLE_ID} kind="payable" />);
+    const dialog = await openDialog();
+    await userEvent.click(within(dialog).getByRole("radio", { name: "Não" }));
+    await userEvent.click(within(dialog).getByRole("combobox", { name: "Cartão de outra pessoa" }));
+    await userEvent.click(await screen.findByRole("option", { name: "Cartão Exemplo" }));
+    title = { ...title, version: 4 };
+    await act(() => queryClient.invalidateQueries());
+    await save(dialog);
+    await userEvent.click(await within(dialog).findByRole("button", { name: "Atualizar" }));
+    await waitFor(() => expect(within(dialog).queryByRole("button", { name: "Atualizar" })).not.toBeInTheDocument());
+    await save(dialog);
+    await waitFor(() => expect(dialog).not.toBeInTheDocument());
+    expect(sent.map((each) => each.body)).toEqual([
+      expect.objectContaining({ version: 3 }),
+      expect.objectContaining({ version: 4 }),
+    ]);
+  });
+
+  it("closes on Atualizar when no installment can be marked any more", async () => {
+    const path = `POST /titles/${TITLE_ID}/paid-by-other`;
+    acceptWrites({ path, status: 409, code: "conflict", message: "A conta mudou." });
+    renderPage(<TitlePage id={TITLE_ID} kind="payable" />);
+    const dialog = await openDialog();
+    await userEvent.click(within(dialog).getByRole("radio", { name: "Não" }));
+    await userEvent.click(within(dialog).getByRole("combobox", { name: "Cartão de outra pessoa" }));
+    await userEvent.click(await screen.findByRole("option", { name: "Cartão Exemplo" }));
+    await save(dialog);
+    title = { ...title, version: 4, installments: [anInstallment({ open: 0, status: "settled" })] };
+    await userEvent.click(await within(dialog).findByRole("button", { name: "Atualizar" }));
+    await waitFor(() => expect(dialog).not.toBeInTheDocument());
+  });
+
+  it("limits the name of a new label only under the answer no", () => {
+    const schema = paidByOtherSchema("2026-01-10");
+    const values = { installment: "1", paidOn: "2026-01-10", label: null, newLabel: "a".repeat(201), person: PERSON_ID };
+    expect(schema.safeParse({ ...values, answer: "yes" }).success).toBe(true);
+    const refused = schema.safeParse({ ...values, answer: "no" });
+    expect(refused.error?.issues.map((issue) => [issue.path[0], issue.message])).toEqual([
+      ["newLabel", "Use até 200 caracteres."],
+    ]);
   });
 
   it("registers a new label once, also when the payment is refused after it", async () => {
@@ -371,6 +451,32 @@ describe("a payment under a label", () => {
     expect(dialog).toHaveTextContent(/R\$\s90,00 da parcela 1 voltam a ficar em aberto\. Nenhuma conta muda de saldo\./);
     await userEvent.click(within(dialog).getByRole("button", { name: "Desfazer pagamento" }));
     await waitFor(() => expect(sent.map((each) => each.path)).toEqual([`DELETE /titles/${TITLE_ID}/paid-by-other/1`]));
+  });
+});
+
+describe("two payments under a label on the same day", () => {
+  it("names each undo by its installment", async () => {
+    const paid = (id: string, installment_number: number) =>
+      aSettlement({
+        id,
+        installment_number,
+        kind: "offset",
+        account_id: null,
+        account_name: null,
+        settled_on: "2026-01-10",
+        offset_purpose: "paid_by_other",
+        card_label: { id: LABEL_ID, name: "Cartão Exemplo" },
+      });
+    title = aTitle({
+      has_settlements: true,
+      open_amount: 0,
+      status: "settled",
+      installments: [1, 2].map((number) => anInstallment({ number, open: 0, status: "settled" })),
+      settlements: [paid("s1", 1), paid("s2", 2)],
+    });
+    renderPage(<TitlePage id={TITLE_ID} kind="payable" />);
+    expect(await screen.findByRole("button", { name: "Desfazer pagamento de 10/01/2026, parcela 1" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Desfazer pagamento de 10/01/2026, parcela 2" })).toBeInTheDocument();
   });
 });
 
