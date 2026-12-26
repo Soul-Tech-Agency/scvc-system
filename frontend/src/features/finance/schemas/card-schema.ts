@@ -25,7 +25,7 @@ export const MAX_OPENING_BILLS = 99;
 
 export type CardKind = "debit" | "credit";
 
-function bankAccountSchema(message: string) {
+export function bankAccountSchema(message: string) {
   return z
     .string()
     .nullable()
@@ -36,23 +36,25 @@ function bankAccountSchema(message: string) {
     });
 }
 
-const daySchema = z.string().transform((text, context) => {
+export const daySchema = z.string().transform((text, context) => {
   const day = /^\d{1,2}$/.test(text.trim()) ? Number(text.trim()) : 0;
   if (day >= 1 && day <= 31) return day;
   context.addIssue({ code: "custom", message: CARD_MESSAGES.day });
   return z.NEVER;
 });
 
-const openingSchema = z
-  .array(z.object({ month: monthSchema(), amount: moneySchema() }))
-  .superRefine((bills, context) => {
-    bills.forEach(({ month }, index) => {
-      if (bills.findIndex((bill) => bill.month === month) === index) return;
-      context.addIssue({ code: "custom", path: [index, "month"], message: CARD_MESSAGES.repeatedBill });
+export function openingSchema(amountMessage?: string) {
+  return z
+    .array(z.object({ month: monthSchema(), amount: moneySchema({ requiredMessage: amountMessage }) }))
+    .superRefine((bills, context) => {
+      bills.forEach(({ month }, index) => {
+        if (bills.findIndex((bill) => bill.month === month) === index) return;
+        context.addIssue({ code: "custom", path: [index, "month"], message: CARD_MESSAGES.repeatedBill });
+      });
     });
-  });
+}
 
-const cardFields = {
+export const cardFields = {
   name: nameSchema({ requiredMessage: CARD_MESSAGES.name }),
   brand: nameSchema({ requiredMessage: CARD_MESSAGES.brand }).refine((brand) => !/\p{N}/u.test(brand), {
     message: CARD_MESSAGES.brandDigits,
@@ -93,7 +95,7 @@ export const cardFormSchema = z.discriminatedUnion("kind", [
     due_day: daySchema,
     limit: optionalMoneySchema(),
     controlled_from: dateSchema(),
-    opening: openingSchema,
+    opening: openingSchema(),
   }),
 ]);
 
