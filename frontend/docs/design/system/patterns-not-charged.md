@@ -70,7 +70,9 @@ A `Dialog` (it has fields; never an `AlertDialog`), `sm:max-w-md` (`sm:max-w-2xl
 | 409 `preview_stale` (step 2) | `Alert` warning | "A conta mudou depois da prévia. Confira de novo antes de confirmar." with `Conferir de novo` (asks the preview again and shows the new figures in step 2; nothing was written) |
 | 404 | the dialog closes | toast "Esta conta não existe mais." and the list or page is read again |
 | 403 | `Alert` destructive | "Só o dono da companhia pode Não cobrar." (user, 2026-12-15, capital N); a payable: "Só o dono da companhia pode registrar dívida perdoada pelo credor." (proposed) or the API's message; permissions refreshed; the item disappears |
-| Network failure | `Alert` destructive | "Sem conexão com o servidor. Confira a internet e tente de novo." |
+| Network failure of the preview | `Alert` destructive | "Sem conexão com o servidor. Confira a internet e tente de novo." |
+| No answer to the register (network, 408, 5xx) | `Alert` destructive, step 2 stays | "Não recebemos a resposta do servidor. O registro pode ter sido salvo. Envie de novo: se já foi salvo, nada será duplicado." `Confirmar` sends the same register again; if it was saved, the dialog closes with the toast "Este registro já tinha sido salvo. Nada foi duplicado." When the person goes back and "Conferir" answers that the conta changed, the dialog sends the unanswered register again first, so a change of their own is never shown as someone else's |
+| 422 `idempotency_key_reused`, `idempotency_record_removed` (the dialog was closed after an unanswered register) | `Alert` destructive | the API's message with `Registrar outro`, which sends what is on the screen as a new register |
 
 ## 4. The line "Não cobrado" (`NotChargedLine`)
 

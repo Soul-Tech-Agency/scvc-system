@@ -1,7 +1,9 @@
 use chrono::Utc;
 use serde_json::json;
 use shared_kernel::events::ActionPerformed;
+use shared_kernel::idempotency::{Attempt, Outcome, RequestKey, once};
 use shared_kernel::{Actor, UseCaseError};
+use uuid::Uuid;
 
 use super::token::PreviewKey;
 use super::{
@@ -11,16 +13,21 @@ use super::{
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::settlement::settlement_json;
 use crate::application::usecases::title::{TitleView, label_ids};
-use crate::application::usecases::{Labels, Ports, Repositories, load_labels};
+use crate::application::usecases::{
+    Labels, Ports, Repositories, attempt_of, load_labels, record_removed,
+};
 
 pub struct RegisterNotChargedRequest {
     pub input: NotChargedInput,
     pub preview_token: String,
+    pub retry: Option<RequestKey>,
 }
 
 pub struct RegisterNotChargedResponse {
     pub data: TitleView,
     pub labels: Labels,
+    /// An earlier request with the same key saved it; this one saved nothing.
+    pub replayed: bool,
 }
 
 pub struct RegisterNotChargedUseCase {
@@ -46,11 +53,39 @@ impl RegisterNotChargedUseCase {
         request: RegisterNotChargedRequest,
     ) -> Result<RegisterNotChargedResponse, UseCaseError> {
         let user_id = require_owner_on_screen(actor)?;
-        let input = request.input;
-        let checked = check(&self.repositories, actor, user_id, &input).await?;
+        let attempt = attempt_of(actor, request.retry.as_ref())?;
+        let outcome = once(
+            attempt.as_ref(),
+            |attempt| self.repositories.write_idempotency.find(attempt),
+            self.save(actor, user_id, &request, attempt.as_ref()),
+        )
+        .await?;
+        let replayed = match outcome {
+            Outcome::Saved(()) => false,
+            Outcome::Replayed(id) => {
+                self.repositories
+                    .settlements
+                    .offset(actor.company_id(), id)
+                    .await?
+                    .ok_or_else(record_removed)?;
+                true
+            }
+        };
+        self.respond(actor, request.input.title_id, replayed).await
+    }
+
+    async fn save(
+        &self,
+        actor: &Actor,
+        user_id: Uuid,
+        request: &RegisterNotChargedRequest,
+        attempt: Option<&Attempt>,
+    ) -> Result<(), UseCaseError> {
+        let input = &request.input;
+        let checked = check(&self.repositories, actor, user_id, input).await?;
         if !self.key.verify(
             &request.preview_token,
-            &claims(actor, user_id, &checked, &input),
+            &claims(actor, user_id, &checked, input),
             Utc::now(),
         ) {
             return Err(preview_stale());
@@ -80,18 +115,27 @@ impl RegisterNotChargedUseCase {
         .read_permission(READ_PERMISSION)
         .subject_ids(checked.title.partner_id());
         let mut changes = Changes::audited(action);
+        changes.idempotency = attempt.map(|attempt| (attempt.clone(), offset.id()));
         changes.titles.push(Stored::Changed(checked.after));
         changes.offsets.push(Stored::New(checked.planned.offset));
         changes
             .settlements
             .extend(checked.planned.settlements.into_iter().map(Stored::New));
         self.repositories.unit_of_work.commit(changes).await?;
+        Ok(())
+    }
 
+    async fn respond(
+        &self,
+        actor: &Actor,
+        title_id: Uuid,
+        replayed: bool,
+    ) -> Result<RegisterNotChargedResponse, UseCaseError> {
         let company_id = actor.company_id();
         let title = self
             .repositories
             .titles
-            .find(company_id, input.title_id)
+            .find(company_id, title_id)
             .await?
             .ok_or(UseCaseError::NotFound("title"))?;
         let settlements = self
@@ -112,6 +156,7 @@ impl RegisterNotChargedUseCase {
         Ok(RegisterNotChargedResponse {
             data: TitleView { title, settlements },
             labels,
+            replayed,
         })
     }
 }
