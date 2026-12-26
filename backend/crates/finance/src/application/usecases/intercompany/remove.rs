@@ -103,7 +103,10 @@ impl RemoveIntercompanyPaymentUseCase {
             .owed_after(settlement.installment_number(), settlement.created_at())
             .is_some()
         {
-            return Err(installment_marked(""));
+            return Err(installment_marked(match side {
+                PaymentSide::Expense => " na sua empresa",
+                PaymentSide::Account => " na outra empresa",
+            }));
         }
         expense_title.unsettle(settlement.installment_number(), settlement.amount())?;
         settlement.remove();

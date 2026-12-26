@@ -353,8 +353,12 @@ async fn a_bill_owed_to_a_person_keeps_its_amount_and_is_not_removed(pool: PgPoo
     assert_eq!(api.refusal(None, Method::DELETE, &uri).await, named);
     assert_eq!(api.refusal(None, Method::POST, &purge).await, named);
     assert_eq!(
-        api.refusal(Some(&["title:delete"]), Method::DELETE, &uri)
-            .await,
+        api.refusal(
+            Some(&["title:delete", "partner:read"]),
+            Method::DELETE,
+            &uri
+        )
+        .await,
         "Esta conta está marcada para reembolso. Desfaça a marca antes de apagar."
     );
     assert_eq!(api.owed_to(api.buyer).await, 9_000);

@@ -527,7 +527,10 @@ async fn a_payment_made_before_a_reimbursement_mark_is_not_reversed_by_either_si
             .unwrap();
     });
 
-    for company in [kit.grain, kit.farm] {
+    for (company, side) in [
+        (kit.grain, "na sua empresa"),
+        (kit.farm, "na outra empresa"),
+    ] {
         let refused = RemoveIntercompanyPaymentUseCase::new(kit.sharing.clone())
             .handle(
                 &kit.owner_in(company),
@@ -535,6 +538,15 @@ async fn a_payment_made_before_a_reimbursement_mark_is_not_reversed_by_either_si
             )
             .await;
         assert_eq!(rule_code(&refused), "installment_marked_for_reimbursement");
+        let Err(UseCaseError::Domain(DomainError::Rule { message, .. })) = refused else {
+            panic!("refused by another rule");
+        };
+        assert_eq!(
+            message,
+            format!(
+                "Esta parcela está marcada para reembolso {side}. Desfaça a marca antes de estornar."
+            )
+        );
     }
     assert!(!kit.store.state().intercompany_payments[0].is_reversed());
 }
