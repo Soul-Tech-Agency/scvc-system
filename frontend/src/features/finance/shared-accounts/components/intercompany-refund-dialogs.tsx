@@ -15,7 +15,7 @@ import { TextLink } from "@/components/shared/text-link";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useCan } from "@/lib/account/active-company-context";
 import { ApiError, isApiError } from "@/lib/api/api-error";
-import { isFirstAnswerLost, useRegisterKeys } from "@/lib/api/register-key";
+import { isEarlierRecordError, isFirstAnswerLost, useRegisterKeys } from "@/lib/api/register-key";
 import type { ApiErrorOptions } from "@/lib/form-errors";
 import { formatCalendarDate, formatMoney } from "@/lib/formatters";
 import { notify } from "@/lib/notify";
@@ -129,7 +129,9 @@ function RefundForm({
         return;
       }
       if (isApiError(error)) {
-        if (error.code === "card_refund_over_purchase" || error.code === "conflict") readLimit();
+        if (isEarlierRecordError(error.code) || error.code === "card_refund_over_purchase" || error.code === "conflict") {
+          readLimit();
+        }
         if (error.code === "account_not_offered") {
           throw new ApiError({
             status: error.status,

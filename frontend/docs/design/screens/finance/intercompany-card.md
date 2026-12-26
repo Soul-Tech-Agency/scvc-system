@@ -95,7 +95,7 @@ Valor do reembolso [          ]      Data do reembolso [ 10/02/2027 ]
 
 - "Pode reembolsar até" is `net` minus the sum of `refunds[].amount` (`GET /intercompany-payments/{id}`). While it loads: `Skeleton` and the submit disabled. Error: "Não foi possível carregar o pagamento." with "Tentar de novo". Nothing left: in B the menu item is `aria-disabled` with "Esta compra já foi toda reembolsada."; on A's bill, which doesn't read each payment, the dialog says it and has no submit.
 - When A withdrew its offer, B's screen can't know it: a member who isn't an owner still sees the actions, and the server refuses with `account_not_offered`.
-- After a lost answer the limit stays as it was when the dialog opened, so the same body and key go again.
+- After a lost answer the limit stays as it was when the dialog opened, so the same body and key go again. When the server then says that the first refund was saved, the limit is read again.
 - The dialog never previews how the value splits and never shows a bill or a date of A to B.
 - Submit: `POST /intercompany-payments/{id}/refunds` with a required `Idempotency-Key`, kept until there is an answer. 201 or 200 are success. Pending "Registrando…".
 - Toast: "Reembolso registrado." When `owed_amount` in the answer is above zero, add, with it as {resto}: B "A {A} passa a dever {resto} a esta companhia."; A "Esta companhia passa a dever {resto} à {B}."

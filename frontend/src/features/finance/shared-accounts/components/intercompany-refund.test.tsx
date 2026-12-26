@@ -211,6 +211,27 @@ describe("recording a refund in the company that paid", () => {
     expect(sent[1]).toEqual(sent[0]);
   });
 
+  it("shows what is left before 'Registrar outro' when a changed amount follows a lost answer", async () => {
+    const reused = "O registro anterior já foi salvo. Confira na lista antes de registrar outro.";
+    const sent = capture(
+      () => {
+        payment = aCardPayment({ refunds: [aRefund({ amount: 100_000 })] });
+        return HttpResponse.error();
+      },
+      () => failure(422, "idempotency_key_reused", reused),
+    );
+    const { dialog, amount } = await openRefund();
+    await fill(dialog, "100000", "10/11/2026");
+    await press(dialog, REGISTER);
+    await within(dialog).findByText(/Não recebemos a resposta do servidor/);
+    expect(amount).toHaveAccessibleDescription(/Pode reembolsar até R\$\s1\.200,00\./);
+    await fill(dialog, "15000", "10/11/2026");
+    await press(dialog, REGISTER);
+    expect(await within(dialog).findByRole("button", { name: "Registrar outro" })).toBeInTheDocument();
+    await waitFor(() => expect(amount).toHaveAccessibleDescription(/Pode reembolsar até R\$\s200,00\./));
+    expect(sent).toHaveLength(2);
+  });
+
   it("reads the limit again when the server refuses the amount", async () => {
     const message = "O reembolso passa do valor da compra.";
     capture(() => {
