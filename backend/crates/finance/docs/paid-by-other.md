@@ -13,15 +13,18 @@ Rules of both: a payable of the company, not removed, never an inter-company one
 
 A reimbursement is refused on a payroll payment and on a tax guide (origins `employee_payment` and `monthly_withholding`). While a title has a live reimbursement:
 
-- its amounts can't change and it can't be removed (`title_has_settlements`); its dates can;
+- its amounts can't change (`title_has_settlements`) and it can't be removed or erased (`title_marked_for_reimbursement`); its dates can;
+- what was settled on that installment before the mark is neither reversed nor given another amount (`installment_marked_for_reimbursement`), whatever it was: a payment, a barter, a "Não cobrar" or an inter-company payment. Otherwise the person would be owed more than they paid. What was settled after the mark is the company paying the person, and is reversed as usual;
+- a reversed exit whose sale's barter paid that installment keeps the barter, and the sale stays `reverted`, as when it was paid in money: the event can't be refused;
 - a "Não cobrar" is refused, and a barter skips it;
-- undoing is refused after the company paid something of it (`reimbursement_has_payment`); the payment is reversed first.
+- undoing is refused after the company paid something of it (`reimbursement_has_payment`); the payment is reversed first;
+- after the company paid the person in full the reimbursement stays live, so the title's value still can't grow until that payment is reversed.
 
 A `paid_by_other` settlement is undone only by `DELETE /titles/{id}/paid-by-other/{number}`, never by `/settlements`.
 
 ## Who is owed
 
-The creditor of an installment is its live reimbursement's partner, or the title's partner. It decides the payee filter's totals in `GET /titles` and `/payables` (a title is found by both), the sócio's position and the dashboard's open amounts by partner.
+The creditor of an installment is its live reimbursement's partner, or the title's partner. It decides the payee filter's totals in `GET /titles` and `/payables` (a title is found by both; found by its own partner, its row shows the whole open amount and says to whom it is owed, and the totals count only what is owed to the partner of the filter), the sócio's position and the dashboard's open amounts by partner.
 
 ## Usecases
 
@@ -46,9 +49,13 @@ Audit: `finance.card_label.register` / `.update` / `.remove` (`/name` personal);
 | `paid_by_other_title` | 422 | a receivable or an inter-company title |
 | `installment_settled` | 422 | nothing open on the installment |
 | `title_has_settlements` | 422 | the installment is already owed to a person |
+| `title_marked_for_reimbursement` | 422 | removing or erasing a title with nothing paid and an installment owed to a person |
+| `installment_marked_for_reimbursement` | 422 | reversing, or giving another amount to, what was settled before the mark |
 | `reimbursement_origin_excluded` | 422 | a payroll payment or a tax guide, with `reimburse: true` |
 | `reimbursement_has_payment` | 422 | undoing after the company paid the person |
 | `settlement_paid_by_other` | 422 | editing or reversing the settlement by `/settlements` |
+
+The texts of the two `_marked_for_reimbursement` name the person only for who has `partner:read` and may read that title; the inter-company reversal never does.
 
 ## Tables
 

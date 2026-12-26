@@ -5,7 +5,8 @@ use shared_kernel::events::ActionPerformed;
 use shared_kernel::{Actor, DomainError, UseCaseError};
 use uuid::Uuid;
 
-use super::{Repositories, rule};
+use super::paid_by_other::check_reversal;
+use super::{Ports, Repositories, rule};
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::settlement::settlement_json;
 use crate::enterprise::entities::contract::Contract;
@@ -261,6 +262,7 @@ pub async fn offset_sale(
 
 async fn reverse(
     repositories: &Repositories,
+    ports: Option<&Ports>,
     actor: &Actor,
     mut offset: Offset,
     titles: &mut BTreeMap<Uuid, Title>,
@@ -286,6 +288,9 @@ async fn reverse(
                 titles.entry(title.id()).or_insert(title)
             }
         };
+        if let Some(ports) = ports {
+            check_reversal(repositories, ports, actor, title, &settlement).await?;
+        }
         title.unsettle(settlement.installment_number(), settlement.amount())?;
         partner_ids.extend(title.partner_id());
         settlement.remove();
@@ -312,6 +317,7 @@ async fn reverse(
 
 pub async fn reverse_offset(
     repositories: &Repositories,
+    ports: &Ports,
     actor: &Actor,
     offset_id: Uuid,
     changes: &mut Changes,
@@ -329,10 +335,48 @@ pub async fn reverse_offset(
         changes.touched_contracts.extend(contract);
     }
     let mut titles = BTreeMap::new();
-    reverse(repositories, actor, offset, &mut titles, changes).await?;
+    reverse(
+        repositories,
+        Some(ports),
+        actor,
+        offset,
+        &mut titles,
+        changes,
+    )
+    .await?;
     Ok(titles.into_values().collect())
 }
 
+/// Whether an offset paid an installment that was then marked to be paid back.
+async fn paid_a_marked_installment(
+    repositories: &Repositories,
+    company_id: Uuid,
+    offsets: &[Offset],
+) -> Result<bool, UseCaseError> {
+    for offset in offsets {
+        for settlement in repositories
+            .settlements
+            .of_offset(company_id, offset.id())
+            .await?
+        {
+            let title = repositories
+                .titles
+                .find_any(company_id, settlement.title_id())
+                .await?;
+            if title.is_some_and(|title| {
+                title
+                    .owed_after(settlement.installment_number(), settlement.created_at())
+                    .is_some()
+            }) {
+                return Ok(true);
+            }
+        }
+    }
+    Ok(false)
+}
+
+/// The barter of a sale whose exit was reversed. When it paid an installment now owed to a
+/// person it stays, and the sale is kept as reverted, like one already paid in money.
 pub async fn undo_offsets(
     repositories: &Repositories,
     actor: &Actor,
@@ -344,7 +388,9 @@ pub async fn undo_offsets(
         .settlements
         .offsets_of_sale(actor.company_id(), sale.id())
         .await?;
-    if offsets.is_empty() {
+    if offsets.is_empty()
+        || paid_a_marked_installment(repositories, actor.company_id(), &offsets).await?
+    {
         return Ok(false);
     }
     if let Some(contract_id) = offsets[0].contract_id()
@@ -361,7 +407,7 @@ pub async fn undo_offsets(
     }
     let mut titles = BTreeMap::from([(receivable.id(), receivable.clone())]);
     for offset in offsets {
-        reverse(repositories, actor, offset, &mut titles, changes).await?;
+        reverse(repositories, None, actor, offset, &mut titles, changes).await?;
     }
     if let Some(title) = titles.remove(&receivable.id()) {
         *receivable = title;
@@ -764,7 +810,7 @@ mod tests {
             .cloned()
             .unwrap();
 
-        RemoveSettlementUseCase::new(kit.repositories.clone())
+        RemoveSettlementUseCase::new(kit.repositories.clone(), kit.ports.clone())
             .handle(
                 &kit.member(&["settlement:delete"]),
                 RemoveSettlementRequest {
@@ -796,6 +842,26 @@ mod tests {
             view_of(&kit, &contract).await.remaining_quantity,
             sacks(1_000)
         );
+    }
+
+    #[tokio::test]
+    async fn a_barter_before_a_reimbursement_mark_is_reversed_by_neither_side() {
+        let kit = Kit::new();
+        let (contract, purchase) = with_barter(&kit).await;
+        deliver(&kit, &contract, 600, "2026-03-20T15:00:00Z").await;
+        let mut payable = title_of(&kit, TitleOrigin::InputPurchase(purchase.id()));
+        payable.reimburse(1, kit.buyer, date("2026-03-20")).unwrap();
+        kit.store_title(&payable);
+        let sides = offset_sides(&kit);
+        assert_eq!(sides.len(), 2);
+
+        for side in sides {
+            let refused = RemoveSettlementUseCase::new(kit.repositories.clone(), kit.ports.clone())
+                .handle(&kit.owner(), RemoveSettlementRequest { id: side.id() })
+                .await;
+            assert_eq!(code_of(refused), "installment_marked_for_reimbursement");
+        }
+        assert!(!kit.store.state().offsets[0].is_removed());
     }
 
     #[tokio::test]
@@ -1018,7 +1084,7 @@ mod tests {
             .unwrap();
         let version = kit.store.state().contracts[0].version();
 
-        let response = RemoveSettlementUseCase::new(kit.repositories.clone())
+        let response = RemoveSettlementUseCase::new(kit.repositories.clone(), kit.ports.clone())
             .handle(
                 &kit.member(&["settlement:delete"]),
                 RemoveSettlementRequest { id: side.id() },
@@ -1056,7 +1122,7 @@ mod tests {
         deliver(&kit, &contract, 600, "2026-03-20T15:00:00Z").await;
         let side = offset_sides(&kit).remove(0);
 
-        let result = RemoveSettlementUseCase::new(kit.repositories.clone())
+        let result = RemoveSettlementUseCase::new(kit.repositories.clone(), kit.ports.clone())
             .handle(
                 &kit.member(&["settlement:read"]),
                 RemoveSettlementRequest { id: side.id() },
@@ -1079,7 +1145,7 @@ mod tests {
 
         assert_eq!(
             code_of(
-                RemoveSettlementUseCase::new(kit.repositories.clone())
+                RemoveSettlementUseCase::new(kit.repositories.clone(), kit.ports.clone())
                     .handle(&stranger, RemoveSettlementRequest { id: side.id() })
                     .await
             ),

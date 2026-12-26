@@ -352,7 +352,7 @@ mod flow_tests {
     }
 
     async fn reverse(kit: &Kit, settlement: &Settlement) {
-        RemoveSettlementUseCase::new(kit.repositories.clone())
+        RemoveSettlementUseCase::new(kit.repositories.clone(), kit.ports.clone())
             .handle(
                 &kit.owner(),
                 RemoveSettlementRequest {

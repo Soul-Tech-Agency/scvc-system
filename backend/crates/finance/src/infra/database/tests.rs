@@ -6670,7 +6670,7 @@ async fn a_planting_on_payables_and_outs_is_stored_filtered_and_read_as_its_expe
         )
         .await
         .unwrap();
-    RemoveTitleUseCase::new(pg.repositories.clone())
+    RemoveTitleUseCase::new(pg.repositories.clone(), pg.ports())
         .handle(&owner, RemoveTitleRequest { id: removed.id() })
         .await
         .unwrap();
@@ -7315,7 +7315,7 @@ mod barter {
             .unwrap();
         assert_eq!(by_account.total, 0);
 
-        RemoveSettlementUseCase::new(pg.repositories.clone())
+        RemoveSettlementUseCase::new(pg.repositories.clone(), pg.ports())
             .handle(&pg.owner(), RemoveSettlementRequest { id: sides[1].id() })
             .await
             .unwrap();
@@ -7397,7 +7397,7 @@ mod barter {
             .await
             .unwrap();
         let side = settlement_rows(&pool).await[0].0;
-        RemoveSettlementUseCase::new(pg.repositories.clone())
+        RemoveSettlementUseCase::new(pg.repositories.clone(), pg.ports())
             .handle(&pg.owner(), RemoveSettlementRequest { id: side })
             .await
             .unwrap();
@@ -7670,7 +7670,7 @@ mod barter {
                 .unwrap()[0]
                 .clone();
             let second = sale(&pg, 700).await;
-            let estornos = RemoveSettlementUseCase::new(pg.repositories.clone());
+            let estornos = RemoveSettlementUseCase::new(pg.repositories.clone(), pg.ports());
 
             let (estorno, delivery) = tokio::join!(
                 estornos.handle(&owner, RemoveSettlementRequest { id: side.id() }),
@@ -8007,7 +8007,7 @@ mod barter {
             .await
             .unwrap()
             .remove(0);
-        RemoveSettlementUseCase::new(pg.repositories.clone())
+        RemoveSettlementUseCase::new(pg.repositories.clone(), pg.ports())
             .handle(&pg.owner(), RemoveSettlementRequest { id: side.id() })
             .await
             .unwrap();

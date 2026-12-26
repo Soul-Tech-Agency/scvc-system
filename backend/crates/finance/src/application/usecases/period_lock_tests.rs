@@ -487,14 +487,15 @@ async fn the_estorno_of_a_settlement_in_a_closed_month_is_refused() {
     let settlement = locked.settle(&title, "2026-10-10").await.unwrap();
     locked.close(&locked.cash, "2026-10-01");
 
-    let refused = RemoveSettlementUseCase::new(locked.kit.repositories.clone())
-        .handle(
-            &locked.owner(),
-            RemoveSettlementRequest {
-                id: settlement.id(),
-            },
-        )
-        .await;
+    let refused =
+        RemoveSettlementUseCase::new(locked.kit.repositories.clone(), locked.kit.ports.clone())
+            .handle(
+                &locked.owner(),
+                RemoveSettlementRequest {
+                    id: settlement.id(),
+                },
+            )
+            .await;
 
     assert_eq!(refused_text(refused), LOCKED_TEXT);
     let state = locked.kit.store.state();
