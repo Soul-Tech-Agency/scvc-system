@@ -53,6 +53,25 @@ impl Old {
             .await;
     }
 
+    async fn monthly_payments(&self, pool: &PgPool, count: i32) {
+        sqlx::query(
+            "INSERT INTO finance.transactions
+               (id, company_id, account_id, direction, amount, occurred_on, description, origin,
+                origin_id, created_at)
+             SELECT gen_random_uuid(), $1, side.account_id, side.direction, 90000,
+                    '2026-02-05'::date + (n - 1) * 30, 'x', 'transfer', pair.id, now()
+             FROM (SELECT n, gen_random_uuid() AS id FROM generate_series(1, $4::int) n) pair
+             CROSS JOIN (VALUES ($2::uuid, 'in'), ($3::uuid, 'out')) side (account_id, direction)",
+        )
+        .bind(self.api.company_id)
+        .bind(id(&self.card).parse::<Uuid>().unwrap())
+        .bind(id(&self.bank).parse::<Uuid>().unwrap())
+        .bind(count)
+        .execute(pool)
+        .await
+        .unwrap();
+    }
+
     fn credit(&self, opening: Value) -> Value {
         json!({ "cards": [{
             "account_id": self.card["id"], "kind": "credit",
@@ -697,6 +716,25 @@ async fn the_preview_writes_nothing(pool: PgPool) {
     assert_eq!(old.preview(body).await, first);
 }
 
+#[sqlx::test(migrations = false)]
+async fn the_payments_listed_stop_at_200_and_the_count_has_them_all(pool: PgPool) {
+    let old = Old::new(&pool).await;
+    old.monthly_payments(&pool, 201).await;
+
+    let body = old.credit(json!([{ "month": "2026-01", "amount": 30_000 }]));
+    let data = old.preview(body).await;
+
+    let block = &data["accounts"][0];
+    assert_eq!(
+        block["payments"],
+        json!({ "count": 201, "amount": 18_090_000 })
+    );
+    let listed = block["conversion"]["payments"].as_array().unwrap();
+    assert_eq!(listed.len(), 200);
+    assert_eq!(listed[0]["paid_on"], "2026-02-05");
+    assert_eq!(block["conversion"]["credit_left"], 18_060_000);
+}
+
 /// ADR 0053 D12: 12,000 purchases and 120 transfers on one card, beside 60,000 other movements.
 #[sqlx::test(migrations = false)]
 async fn a_card_with_ten_years_is_read_quickly(pool: PgPool) {
@@ -734,21 +772,7 @@ async fn a_card_with_ten_years_is_read_quickly(pool: PgPool) {
             .await
             .unwrap();
     }
-    sqlx::query(
-        "INSERT INTO finance.transactions
-           (id, company_id, account_id, direction, amount, occurred_on, description, origin,
-            origin_id, created_at)
-         SELECT gen_random_uuid(), $1, side.account_id, side.direction, 90000,
-                '2026-02-05'::date + n * 30, 'x', 'transfer', pair.id, now()
-         FROM (SELECT n, gen_random_uuid() AS id FROM generate_series(0, 119) n) pair
-         CROSS JOIN (VALUES ($2::uuid, 'in'), ($3::uuid, 'out')) side (account_id, direction)",
-    )
-    .bind(old.api.company_id)
-    .bind(card)
-    .bind(bank)
-    .execute(&pool)
-    .await
-    .unwrap();
+    old.monthly_payments(&pool, 120).await;
     sqlx::raw_sql("ANALYZE finance.transactions")
         .execute(&pool)
         .await

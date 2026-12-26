@@ -76839,7 +76839,8 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/CardAccountPaymentData"
-            }
+            },
+            "description": "The first 200, by date; the account's `payments.count` has them all"
           }
         }
       },

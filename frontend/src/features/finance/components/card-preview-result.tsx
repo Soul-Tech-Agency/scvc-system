@@ -19,6 +19,7 @@ import {
   creditLeftText,
   creditReceivedText,
   differenceText,
+  firstMovementsText,
   paysBillText,
   undecidedBlockerText,
 } from "../lib/card-preview-texts";
@@ -211,7 +212,14 @@ const PAYMENT_COLUMNS = paymentHelper.columns([
   }),
 ]);
 
-function BillsAndPayments({ conversion, headingLevel }: { conversion: CardAccountConversion; headingLevel: 4 | 5 }) {
+function BillsAndPayments({
+  outcome: { account, conversion },
+  headingLevel,
+}: {
+  outcome: CardPreviewOutcome;
+  headingLevel: 4 | 5;
+}) {
+  const paymentCount = account.payments?.count ?? 0;
   const Heading = headingLevel === 4 ? "h4" : "h5";
   return (
     <>
@@ -251,6 +259,9 @@ function BillsAndPayments({ conversion, headingLevel }: { conversion: CardAccoun
               </div>
             )}
           />
+          {paymentCount > conversion.payments.length ? (
+            <p className="text-sm">{firstMovementsText(conversion.payments.length, paymentCount)}</p>
+          ) : null}
         </div>
       ) : null}
     </>
@@ -301,7 +312,7 @@ export function CardPreviewResult({
       </Alert>
       {conversion.convertible ? <Comparison outcome={outcome} /> : null}
       {!conversion.convertible && hasPreview ? <h4 className="text-base font-semibold">{TEXTS.incomplete}</h4> : null}
-      <BillsAndPayments conversion={conversion} headingLevel={conversion.convertible ? 4 : 5} />
+      <BillsAndPayments outcome={outcome} headingLevel={conversion.convertible ? 4 : 5} />
     </>
   );
 }

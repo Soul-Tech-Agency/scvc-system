@@ -8163,6 +8163,7 @@ export interface components {
              * @example 540000
              */
             open_payables_after: number;
+            /** @description The first 200, by date; the account's `payments.count` has them all */
             payments: components["schemas"]["CardAccountPaymentData"][];
         };
         CardAccountCreditBody: {

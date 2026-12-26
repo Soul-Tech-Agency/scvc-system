@@ -246,6 +246,7 @@ describe("CardPreviewPage", () => {
 
   it("lists every blocker, without the comparison, and leads to what to check", async () => {
     const undecided = {
+      payments: { amount: 40_000, count: 202 },
       undecided: { amount: 1_000, count: 201 },
       undecided_movements: [
         {
@@ -287,6 +288,7 @@ describe("CardPreviewPage", () => {
     const list = within(account.getByRole("table", { name: "Movimentos a decidir" }));
     expect(list.getByText("Receita lançada à mão")).toBeInTheDocument();
     expect(account.getByText("Mostrando os 1 primeiros de 201.")).toBeInTheDocument();
+    expect(account.getByText("Mostrando os 2 primeiros de 202.")).toBeInTheDocument();
     expect(account.getByRole("link", { name: "Ver no extrato" })).toHaveAttribute(
       "href",
       `/financeiro/lancamentos?conta=${CARD_ID}&periodo=personalizado&de=2026-10-01&ate=${todayInBrasilia()}`,

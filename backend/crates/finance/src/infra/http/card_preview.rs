@@ -27,7 +27,7 @@ use crate::enterprise::entities::card_conversion::{PlannedBill, Reading};
 use crate::enterprise::value_objects::cash_direction::CashDirection;
 use crate::infra::database::card_account_reader::PgCardAccountReader;
 
-/// The most undecided movements one account lists; `undecided.count` has them all.
+/// The most movements each list of an account answers; `undecided.count` and `payments.count` have them all.
 const LISTED: usize = 200;
 
 pub struct CardPreview {
@@ -203,6 +203,7 @@ pub struct CardAccountPaymentData {
 #[derive(Debug, Serialize, ToSchema)]
 pub struct CardAccountConversionData {
     bills: Vec<CardAccountBillData>,
+    /// The first 200, by date; the account's `payments.count` has them all
     payments: Vec<CardAccountPaymentData>,
     /// How many entries the bills would have: the starting debts and the purchases
     #[schema(example = 14)]
@@ -292,6 +293,7 @@ fn conversion_data(
         .iter()
         .filter(|movement| movement.reading == Reading::Payment)
         .zip(&conversion.plan.paid_months)
+        .take(LISTED)
         .map(|(movement, paid_month)| CardAccountPaymentData {
             transaction_id: movement.transaction_id,
             paid_on: movement.occurred_on,
