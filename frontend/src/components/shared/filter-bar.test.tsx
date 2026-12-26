@@ -565,6 +565,27 @@ describe("FilterBar on paper, on a phone", () => {
     await userEvent.click(screen.getByRole("button", { name: "Aplicar" }));
     expect(line()).toBe("Filtros: Situação Pagas");
   });
+
+  it.each([360, 1280])("prints the label of a chip once, and nothing for one that takes everything, at %i px", (width) => {
+    setViewportWidth(width);
+    const bar = (value: string) => (
+      <FilterBar
+        values={NONE}
+        onChange={vi.fn()}
+        filterCount={3}
+        activeCount={1}
+        isFiltered
+        onClear={vi.fn()}
+        renderFilters={() => null}
+        chips={[{ key: "periodo", label: "Período", value, onRemove: vi.fn(), show: "phone" }]}
+      />
+    );
+    const { rerender } = render(bar("Período: Todo o período"));
+    expect(line()).toBeNull();
+    if (width < 768) expect(screen.getByRole("button", { name: "Período: Todo o período (remover filtro)" })).toBeInTheDocument();
+    rerender(bar("Período: Últimos 7 dias"));
+    expect(line()).toBe("Filtros: Período Últimos 7 dias");
+  });
 });
 
 describe("needsMoreFilters", () => {

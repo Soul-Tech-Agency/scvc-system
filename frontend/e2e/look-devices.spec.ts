@@ -95,12 +95,24 @@ test.describe("a computer and a phone", () => {
     });
   }
 
-  test("prints no line of filters when the list is whole", async ({ page }) => {
-    await openAs(page, "/balanca/tickets?periodo=todos");
-    await page.emulateMedia({ media: "print" });
-    await expect(page.getByRole("link", { name: "48213" })).toBeVisible();
-    await expect(page.locator("[data-slot=filters-on-paper]")).toHaveCount(0);
-  });
+  for (const width of [360, 1280]) {
+    for (const [path, row] of [
+      ["/balanca/tickets?periodo=todos", "48213"],
+      ["/comercial/compras?periodo=todos", null],
+      ["/comercial/contratos?situacao=todos", null],
+    ] as const) {
+      test(`prints no line of filters when the list is whole: ${path} at ${width}`, async ({ page }) => {
+        await page.setViewportSize({ width, height: 800 });
+        if (row) await openAs(page, path);
+        else await open(page, path, SHORT);
+        await expect(page.getByRole("group", { name: "Filtros da lista" })).toBeVisible();
+        await expect(page.getByText(/(Período|Meses): (Período|Meses):/)).toHaveCount(0);
+        await page.emulateMedia({ media: "print" });
+        if (row) await expect(page.getByRole("link", { name: row })).toBeVisible();
+        await expect(page.locator("[data-slot=filters-on-paper]")).toHaveCount(0);
+      });
+    }
+  }
 
   test("prints the pressed toggle that narrows a list, and not the others", async ({ page }) => {
     await openAs(page, "/balanca/revisao");

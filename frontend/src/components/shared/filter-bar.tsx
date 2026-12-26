@@ -64,6 +64,7 @@ type FilterBarContextValue = {
 const NO_REGISTRATION = () => () => undefined;
 const NO_REPORT = () => undefined;
 const EVERYTHING = /^(tod[oa]s?|tudo|qualquer)\b/i;
+const ALL_OPTION = /^tod[oa]s$/i;
 
 export const FilterBarContext = createContext<FilterBarContextValue>({
   surface: "desktop-bar",
@@ -72,7 +73,8 @@ export const FilterBarContext = createContext<FilterBarContextValue>({
 });
 
 export function narrowedTo(name: string | null, allLabel: string): string | null {
-  return name ?? (EVERYTHING.test(allLabel) ? null : allLabel);
+  if (name !== null) return ALL_OPTION.test(name) ? null : name;
+  return EVERYTHING.test(allLabel) ? null : allLabel;
 }
 
 export function useFilterOnPaper(label: string, value: string | null) {
@@ -105,10 +107,15 @@ function paperText(filters: readonly PaperFilter[], chips: readonly FilterChip[]
     ...reported.map((filter) => `${filter.label} ${filter.value || (chipValues.get(filter.label) ?? "")}`.trim()),
     ...chips
       .filter((chip) => !labels.has(chip.label))
-      .filter((chip) => chip.show !== "phone" || !EVERYTHING.test(chip.value ?? ""))
+      .filter((chip) => !(chip.show === "phone" ? EVERYTHING : ALL_OPTION).test(chip.value ?? ""))
       .map((chip) => (chip.value === undefined ? chip.label : `${chip.label} ${chip.value}`)),
   ];
   return parts.length > 0 ? `${FILTERS_LABEL}: ${parts.join(", ")}` : null;
+}
+
+function withoutOwnLabel(chip: FilterChip): FilterChip {
+  const prefix = `${chip.label}: `;
+  return chip.value?.startsWith(prefix) ? { ...chip, value: chip.value.slice(prefix.length) } : chip;
 }
 
 function OffThePage({ children }: { children: ReactNode }) {
@@ -153,7 +160,7 @@ export function FilterBar<TValues extends object>({
   renderMore,
   moreActiveCount = 0,
   moreMode = "immediate",
-  chips = [],
+  chips: givenChips = [],
   searchRef,
   filterCount,
   activeCount,
@@ -212,6 +219,7 @@ export function FilterBar<TValues extends object>({
     </Button>
   ) : null;
 
+  const chips = givenChips.map(withoutOwnLabel);
   const shownChips = chips.filter((chip) => chip.show === "always" || chip.show === undefined || (chip.show === "desktop") === isDesktop);
   const chipRow = <FilterChips chips={shownChips} fallbackFocus={moreButton} />;
   const appliedLine = (
