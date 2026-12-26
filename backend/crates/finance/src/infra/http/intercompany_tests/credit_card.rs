@@ -590,6 +590,7 @@ async fn ac_36b_a_refund_lowers_the_card_the_debt_and_b_s_expense_and_goes_back(
                 "payment_id",
                 "amount",
                 "reduced_amount",
+                "owed_amount",
                 "refunded_on",
             ] {
                 assert_eq!(refunds[0][field], refund["data"][field], "{field}");
@@ -619,6 +620,7 @@ async fn ac_36b_what_the_debt_does_not_cover_becomes_owed_by_a(pool: PgPool) {
         .await;
     assert_eq!(status, StatusCode::CREATED, "{partial}");
     assert_eq!(partial["data"]["reduced_amount"], 3_000);
+    assert_eq!(partial["data"]["owed_amount"], 7_000);
     assert_eq!(api.debts().await, api.owed(0, Some(7_000)));
 
     let (status, body) = api.undo_refund(api.grain, REVERSER, &partial).await;
@@ -701,6 +703,7 @@ async fn refunds_stop_at_the_purchase_and_hold_it_and_its_parts(pool: PgPool) {
     on_an_account["account_id"] = json!(api.card);
     on_an_account["installments"] = Value::Null;
     let (_, paid) = api.pay_as(PAYER, on_an_account).await;
+    assert_eq!(paid["data"]["credit_card"], false);
     let (_, body) = api
         .refund(api.grain, PAYER, &paid["data"], 100, "2026-01-21")
         .await;
@@ -733,6 +736,9 @@ async fn who_refunds_changes_when_the_offer_ends(pool: PgPool) {
         .call(api.farm, Who::Owner, Method::DELETE, &uri, None)
         .await;
     assert!(status.is_success(), "{body}");
+    let uri = format!("/intercompany-payments/{}", id(&payment["id"]));
+    let shown = api.read(api.grain, &uri).await;
+    assert_eq!(shown["data"]["credit_card"], true);
 
     let (status, _) = api.refund(api.grain, PAYER, &payment, 100, on).await;
     assert_eq!(status, forbidden);
@@ -971,6 +977,48 @@ async fn each_side_reads_the_ids_that_open_a_refund_and_its_payment(pool: PgPool
     let (status, body) = api.undo_refund(api.farm, Who::Owner, &refunds[0]).await;
     assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
     of_a(vec![ids[1]]).await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_moves_b_s_purchase_between_its_bills_and_b_sees_the_same(pool: PgPool) {
+    let api = Api::new(&pool).await;
+    let card = api.offered_card().await;
+    let payment = api.buy(&card, 9_000, "2026-01-20", 1).await;
+    let entry: Uuid = sqlx::query_scalar("SELECT id FROM finance.card_entries")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    let moved = async |shift: i16| {
+        let uri = format!("/card-entries/{entry}/move");
+        api.finance(
+            api.farm,
+            Method::POST,
+            &uri,
+            Some(json!({ "shift": shift })),
+        )
+        .await
+    };
+    let owing = async || {
+        let bills = api.bills(&card).await.into_iter();
+        bills.filter(|(_, open)| *open > 0).collect::<Vec<_>>()
+    };
+    let uri = format!("/intercompany-payments/{}", id(&payment["id"]));
+    let seen = api.read(api.grain, &uri).await;
+    let debts = api.debts().await;
+    api.close_b("2026-01-01").await;
+
+    let (status, body) = moved(1).await;
+
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(owing().await, [("2026-03-05".to_string(), 9_000)]);
+    api.owes(&card, 9_000).await;
+    assert_eq!(api.read(api.grain, &uri).await, seen);
+    assert_eq!(api.debts().await, debts);
+
+    api.close_card(&card, "2026-02-01", "counted").await;
+    let (_, body) = moved(0).await;
+    assert_eq!(code(&body), "period_closed", "{body}");
+    assert_eq!(owing().await, [("2026-03-05".to_string(), 9_000)]);
 }
 
 #[sqlx::test(migrations = false)]

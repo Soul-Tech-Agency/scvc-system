@@ -119,6 +119,8 @@ pub struct IntercompanyPaymentData {
     #[schema(required = true)]
     account: Option<IntercompanyAccountData>,
     created_at: DateTime<Utc>,
+    /// Paid with a credit card, so it may be refunded, also after the account is no longer offered; nothing else of the card is shown. False once the card's company was deleted
+    credit_card: bool,
     /// The live refunds, by date; only a payment with a credit card has them
     refunds: Vec<IntercompanyRefundData>,
 }
@@ -130,9 +132,12 @@ pub struct IntercompanyRefundData {
     payment_id: Uuid,
     #[schema(example = 10_000)]
     amount: i64,
-    /// How much of it lowered the debt between the companies; the account's company owes the rest to the expense's
-    #[schema(example = 10_000)]
+    /// How much of it lowered the debt between the companies
+    #[schema(example = 3_000)]
     reduced_amount: i64,
+    /// The rest, which the account's company came to owe to the expense's
+    #[schema(example = 7_000)]
+    owed_amount: i64,
     #[schema(example = "2026-02-10")]
     refunded_on: NaiveDate,
     created_at: DateTime<Utc>,
@@ -145,6 +150,7 @@ impl From<IntercompanyRefund> for IntercompanyRefundData {
             payment_id: refund.payment_id,
             amount: refund.amount,
             reduced_amount: refund.reduced_amount,
+            owed_amount: refund.amount - refund.reduced_amount,
             refunded_on: refund.refunded_on,
             created_at: refund.created_at,
         }
@@ -193,6 +199,7 @@ impl From<PaymentView> for IntercompanyPaymentData {
                 receivable_title_id: account.receivable_title_id,
             }),
             created_at: view.created_at,
+            credit_card: view.credit_card,
             refunds: view.refunds.into_iter().map(Into::into).collect(),
         }
     }

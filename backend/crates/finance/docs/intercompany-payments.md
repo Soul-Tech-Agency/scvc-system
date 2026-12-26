@@ -110,7 +110,8 @@ A payment with a credit card, and its reversal by either side, is refused when B
 - Refused: more than what is left of the payment (`card_refund_over_purchase`), a date before it, a payment without a credit card (`intercompany_refund_card_only`), B's closed month, then what A's card refuses. While it stands the payment isn't reversed (`card_purchase_has_refund`), and its own reductions leave only with it (`settlement_of_intercompany_refund`). It isn't undone once A paid any of what it owes.
 - Payroll: a payment whose mark is true or absent, or whose title is a payroll one now, and its refunds follow the payroll rule on both sides (`find_payroll_record_ids`, the bill's lines, `restricted_documents`).
 - Export: `financeiro/reembolsos_entre_companhias.csv`, each company with its own ids and the other one by name.
-- To open it: `intercompany.refund_id` in A's transaction and bill line is the live refund's id, and `intercompany_payment_id` in every inter-company title, a refund's included, is the payment's. Each company reads them only where it is a side.
+- To open it: `intercompany.refund_id` in A's transaction and bill line is the live refund's id, and `intercompany_payment_id` in every inter-company title, a refund's included, is the payment's. Each company reads them only where it is a side. `credit_card` in `GET /intercompany-payments` tells B that the payment takes a refund, also after the offer is gone; `owed_amount` in a refund is what A came to owe, `amount` less `reduced_amount`.
+- Moving: A moves a purchase or a refund of B between its bills as any other (`POST /card-entries/{id}/move`, owner or `settlement:update`). Only A's bills refuse it (closed, or with a payment); no amount, date, debt or anything B reads changes, so B's closed month doesn't matter.
 - Two at once, or a refund and a reversal: the payment's row is locked `FOR UPDATE` first and the sums read after it.
 
 ## Purge (D4.3)

@@ -53,6 +53,7 @@ impl FakeFinance {
                 PaymentSide::Expense => None,
             },
             created_at: payment.created_at(),
+            credit_card: false,
             refunds: Vec::new(),
         })
     }

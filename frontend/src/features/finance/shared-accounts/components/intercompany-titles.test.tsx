@@ -56,6 +56,7 @@ const PAYMENT = {
   net: 125_000,
   settled_on: "2026-11-11",
   other_company_purged: false,
+  credit_card: false,
   refunds: [],
   reversed: false,
   created_at: "2026-11-11T12:00:00Z",

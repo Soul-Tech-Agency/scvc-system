@@ -65,6 +65,9 @@ pub struct PaymentView {
     pub expense: Option<ExpenseView>,
     pub account: Option<AccountSide>,
     pub created_at: DateTime<Utc>,
+    /// Paid with a credit card: only such a payment takes a refund. False once the card's company
+    /// was purged.
+    pub credit_card: bool,
     /// The live refunds, filled by the use cases that show the payment by itself.
     pub refunds: Vec<IntercompanyRefund>,
 }

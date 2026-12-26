@@ -167,7 +167,10 @@ const SELECT_VIEWS: &str =
         s.title_id, s.installment_number, s.amount, s.interest, s.discount,
         CASE WHEN p.account_company_id = $1 THEN p.account_id END AS account_id,
         CASE WHEN p.account_company_id = $1 THEN p.transaction_id END AS transaction_id,
-        CASE WHEN p.account_company_id = $1 THEN p.receivable_title_id END AS receivable_title_id
+        CASE WHEN p.account_company_id = $1 THEN p.receivable_title_id END AS receivable_title_id,
+        EXISTS (SELECT 1 FROM finance.card_entries e
+                WHERE e.transaction_id = p.transaction_id
+                  AND e.company_id = p.account_company_id) AS credit_card
  FROM finance.intercompany_payments p
  LEFT JOIN finance.settlements s
    ON p.expense_company_id = $1 AND s.id = p.settlement_id AND s.company_id = $1";
@@ -195,6 +198,7 @@ struct ViewRow {
     account_id: Option<Uuid>,
     transaction_id: Option<Uuid>,
     receivable_title_id: Option<Uuid>,
+    credit_card: bool,
 }
 
 fn view_of(company_id: Uuid, row: ViewRow) -> PaymentView {
@@ -253,6 +257,7 @@ fn view_of(company_id: Uuid, row: ViewRow) -> PaymentView {
         expense,
         account,
         created_at: row.created_at,
+        credit_card: row.credit_card,
         refunds: Vec::new(),
     }
 }
