@@ -3,6 +3,7 @@
 import { useState, type ReactNode, type Ref } from "react";
 
 import { AsyncCombobox, type ComboboxOption } from "@/components/shared/async-combobox";
+import { narrowedTo, useFilterOnPaper } from "@/components/shared/filter-bar";
 import { normalizeSearch } from "@/lib/normalize-search";
 
 export { normalizeSearch };
@@ -86,6 +87,7 @@ export function OptionCombobox({
   const known = options.find((option) => option.value === value)?.label ?? selectedLabel;
   const waiting = value !== null && known === null && selectedLoading;
   const name = value === null ? null : (known ?? value);
+  useFilterOnPaper(label ?? "", isFilter ? narrowedTo(name, allLabel ?? "") : null);
   const shown = waiting ? null : isFilter ? `${label}: ${name ?? allLabel}` : name;
 
   return (

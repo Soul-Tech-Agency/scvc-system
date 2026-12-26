@@ -4,7 +4,7 @@ import { Check, ChevronDown } from "lucide-react";
 import { useId, useRef, useState, type KeyboardEvent, type RefObject } from "react";
 
 import { DateInput } from "@/components/shared/date-input";
-import { useInsideFilterSheet } from "@/components/shared/filter-bar";
+import { useFilterOnPaper, useInsideFilterSheet } from "@/components/shared/filter-bar";
 import { FieldErrorMessage } from "@/components/shared/form-field";
 import { Button } from "@/components/ui/button";
 import { Field, FieldLabel } from "@/components/ui/field";
@@ -18,6 +18,7 @@ import {
   SheetTrigger,
 } from "@/components/ui/sheet";
 import { DATE_MESSAGES } from "@/lib/form-schemas";
+import { formatCalendarPeriod } from "@/lib/formatters";
 import {
   PERIOD_LABEL,
   PERIOD_PRESET_LABELS,
@@ -25,6 +26,8 @@ import {
   isPeriodRangeValid,
   periodLabel,
   periodPresets,
+  periodRange,
+  todayInBrasilia,
   type PeriodKind,
   type PeriodPreset,
   type PeriodValue,
@@ -175,6 +178,8 @@ export function PeriodFilter({
   const [to, setTo] = useState("");
   const [errors, setErrors] = useState<RangeErrors>({});
   const presets = periodPresets(kind, { allowAll });
+  const { start, end } = periodRange(value, todayInBrasilia());
+  useFilterOnPaper(label, start && end ? formatCalendarPeriod(start, end) : null);
 
   const changeOpen = (next: boolean) => {
     if (next) {
