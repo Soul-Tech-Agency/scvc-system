@@ -196,6 +196,22 @@ test.describe("The designed editor", () => {
     expect(await wcagViolations(page)).toEqual([]);
   });
 
+  for (const [layout, overrides, distances] of [
+    ["designed", {}, [12, 28.3]],
+    ["first", { format: 1, style: undefined, header: undefined, footer: undefined }, [6, 33.9]],
+  ] as const) {
+    test(`keeps the place and date and the page number where the ${layout} layout prints them`, async ({ page }) => {
+      await openDesigned(page, aDesigned({ ...overrides, ...(layout === "designed" ? { style: PRESETS.classico } : {}) }));
+      const measured = await page.locator("[data-closing]").evaluate((text) => {
+        const sheet = text.closest("[data-sheet]") as Element;
+        const point = sheet.getBoundingClientRect().width / 595.276;
+        const { marginTop, fontSize } = getComputedStyle(text);
+        return [Number.parseFloat(marginTop) + 0.291 * Number.parseFloat(fontSize), Number.parseFloat(getComputedStyle(sheet).paddingBottom)].map((size) => size / point);
+      });
+      measured.forEach((distance, index) => expect(distance).toBeCloseTo(distances[index], 0));
+    });
+  }
+
   test("inserts a table, writes in it with the keyboard and changes it in its card", { tag: "@visual" }, async ({ page }) => {
     await openDesigned(page);
     await page.getByRole("button", { name: "Inserir", exact: true }).click();

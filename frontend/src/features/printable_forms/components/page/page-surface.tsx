@@ -158,7 +158,7 @@ export function PageSurface({
       <div
         data-sheet=""
         style={variables}
-        className={cn("document-sheet", ZOOM_CLASS[zoom], "mx-auto flex flex-col border bg-paper text-paper-foreground", !font.ready && !font.failed && "invisible")}
+        className={cn("document-sheet", !design && "document-first-layout", ZOOM_CLASS[zoom], "mx-auto flex flex-col border bg-paper text-paper-foreground", !font.ready && !font.failed && "invisible")}
       >
         {header ? (
           <Part

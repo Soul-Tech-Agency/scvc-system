@@ -19,6 +19,10 @@
   overflow-wrap: anywhere;
 }
 
+.document-first-layout {
+  padding-bottom: calc(33.888 * var(--page));
+}
+
 @supports (width: round(down, 1px, 1px)) {
   .document-sheet {
     --section-line: max(1px, round(down, calc(0.75 * var(--page)), 1px));
@@ -75,6 +79,10 @@
 
 .document-body .ProseMirror > [data-closing] {
   margin-top: calc(max(12 * var(--page), var(--above) * var(--gap)) - var(--top) * 1em);
+}
+
+.document-first-layout .ProseMirror > [data-closing] {
+  margin-top: calc(var(--above) * var(--gap) - var(--top) * 1em);
 }
 
 .document-boxed .ProseMirror > [data-box] + :not([data-box]) {
