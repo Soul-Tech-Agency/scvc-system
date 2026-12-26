@@ -23,7 +23,7 @@ import type { Membership } from "@/lib/permissions";
 import { SCALE_REVIEW_HREF, scaleReviewCountLabel } from "@/lib/records/scale-review-summary";
 
 const MENU_BUTTON_CLASSES =
-  "relative max-md:h-11 [&_svg]:size-5 group-data-[collapsible=icon]:p-1.5! data-active:before:absolute data-active:before:inset-y-0 data-active:before:left-0 data-active:before:w-1 data-active:before:bg-sidebar-primary data-[active=true]:font-semibold";
+  "relative max-md:h-11 [&_svg]:size-5 group-data-[collapsible=icon]:p-1.5! data-active:before:absolute data-active:before:inset-y-0 data-active:before:left-0 data-active:before:w-1 data-active:before:bg-sidebar-primary forced-colors:data-active:before:bg-[Highlight] data-[active=true]:font-semibold";
 
 export function AppSidebar({
   kind,

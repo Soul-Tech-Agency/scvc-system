@@ -152,6 +152,30 @@ test.describe("the phone's bottom bar", () => {
     expect(await bar(page).evaluate((nav) => nav.scrollWidth - nav.clientWidth)).toBeLessThanOrEqual(0);
   });
 
+  test("marks the current page in forced colors, in the bar and in the side menu", async ({ page }) => {
+    await page.emulateMedia({ forcedColors: "active" });
+    await open(page, "/financeiro/contas");
+    const mark = (target: Locator) =>
+      target.evaluate((element) => {
+        const probe = document.body.appendChild(document.createElement("i"));
+        probe.style.backgroundColor = "Highlight";
+        const highlight = getComputedStyle(probe).backgroundColor;
+        probe.remove();
+        return getComputedStyle(element, "::before").backgroundColor === highlight;
+      });
+    expect(await mark(bar(page).getByRole("button", { name: /^Mais/ }))).toBe(true);
+
+    await page.setViewportSize({ width: 1280, height: 700 });
+    const items = page.locator('[data-slot="sidebar-menu-button"]');
+    const current = page.locator('[data-slot="sidebar-menu-button"][data-active="true"]');
+    await expect(current).toBeVisible();
+    expect(await mark(current)).toBe(true);
+    await expect(items.first()).toHaveCSS("outline-style", "none");
+    await items.first().focus();
+    await page.keyboard.press("Tab");
+    await expect(items.and(page.locator(":focus"))).toHaveCSS("outline-style", "solid");
+  });
+
   test("is hidden on a short screen and from 768 px", async ({ page }) => {
     await open(page, "/financeiro/contas");
     await expect(bar(page)).toBeVisible();

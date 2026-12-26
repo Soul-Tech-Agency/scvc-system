@@ -25,7 +25,7 @@ const DESTINATIONS_WHEN_NARROW = 2;
 const PLACE_CLASSES =
   "relative flex size-full min-h-14 flex-col items-center justify-center gap-0.5 py-1 text-center text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset";
 const ACTIVE_CLASSES =
-  "font-semibold before:absolute before:inset-x-0 before:top-0 before:h-1 before:bg-sidebar-primary";
+  "font-semibold before:absolute before:inset-x-0 before:top-0 before:h-1 before:bg-sidebar-primary forced-colors:before:bg-[Highlight]";
 
 function Place({ icon: Icon, label, isActive, hasDot }: {
   icon: LucideIcon;
@@ -41,7 +41,7 @@ function Place({ icon: Icon, label, isActive, hasDot }: {
           <span
             aria-hidden="true"
             data-testid="bottom-bar-review-dot"
-            className="absolute top-0 right-2 size-2 rounded-full bg-sidebar-primary"
+            className="absolute top-0 right-2 size-2 rounded-full bg-sidebar-primary forced-colors:bg-[Highlight]"
           />
         ) : null}
       </span>

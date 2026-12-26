@@ -322,4 +322,8 @@ body:has([data-bottom-actions]) {
     outline: 2px solid Highlight;
     outline-offset: 2px;
   }
+
+  :is([data-slot="sidebar-group-label"], [data-slot="sidebar-menu-button"]):not(:focus-visible) {
+    outline: none;
+  }
 }
