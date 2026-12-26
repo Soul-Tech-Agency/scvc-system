@@ -54,7 +54,7 @@ Audit: `finance.card_bill.pay` and `finance.card_bill.undo_payment` (entity `car
 
 - A payment takes comprovante, recibo and outro, as a settlement does: `target: card_bill_payment` in `POST /documents` and in linking, with `settlement:create`; read with `settlement:read`. An undone payment keeps its documents and takes no new one (422 `card_bill_payment_reversed`).
 - A document answers these links in `card_bill_payments`, apart from `links`, and `GET /documents` filters by `card_bill_payment_id`. The bill's payments say `missing_receipt`, and `documents_restricted` as a title does: a member without Folha has documents there they can't see, or wouldn't see a new one. The answer of a payment says it only to who has `title:read`.
-- The document is restricted (Folha) when the bill ever had a purchase of a payroll title or the refund of one. The assistant never shows it. So that a document attached later is restricted too, a payroll title ever paid with a credit card can't be purged (422 `title_has_card_history`). Built as the safer behaviour; **awaiting the user's confirmation.**
+- The document is restricted (Folha) when the bill ever had a purchase of a payroll title, a charge of a payroll category, or a refund of either, also one by category. The assistant never shows it. So that a document attached later is restricted too, a payroll title ever paid with a credit card can't be purged (422 `title_has_card_history`). Built as the safer behaviour; **awaiting the user's confirmation.**
 
 ## Closing the card's month
 
@@ -90,7 +90,7 @@ The lock order, after the company's month keys and the names' key: the cards by 
 
 - Files, in `financeiro/`: `cartoes.csv` ends with the card's account, start and limit; `fechamento_dos_cartoes.csv`, `faturas_dos_cartoes.csv`, `lancamentos_das_faturas.csv`, `pagamentos_das_faturas.csv` `saldos_passados_entre_faturas.csv` and `reembolsos.csv`.
 - The company's purge deletes the tables below, children first.
-- The assistant reads bills and payables. A bill with a payroll purchase comes with `lines: null` and `lines_restricted: true`, and `finance_payable_list` follows the rules of `finance_title_list`. Paying, undoing, charges, refunds, moves and the rest of a bill stay closed to it until their previews exist.
+- The assistant reads bills and payables. A bill that restricts its documents (Folha) comes with `lines: null` and `lines_restricted: true`, and `finance_payable_list` follows the rules of `finance_title_list`. Paying, undoing, charges, refunds, moves and the rest of a bill stay closed to it until their previews exist.
 
 ## Tables
 

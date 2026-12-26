@@ -1,5 +1,9 @@
 use super::*;
+use crate::application::usecases::document::read::GetDocumentUseCase;
+use crate::enterprise::entities::document::LinkTarget;
 use crate::enterprise::value_objects::category_kind::CategoryKind;
+use crate::enterprise::value_objects::doc_type::DocType;
+use crate::infra::database::document_tests::{Docs, form, pdf};
 use crate::infra::database::payroll_queries::{find_payroll_titles, find_unlinked_payroll_titles};
 use crate::infra::database::queries::{find_category_expenses, find_planting_expenses};
 
@@ -1371,4 +1375,80 @@ async fn the_dashboards_receiving_capacity_equals_the_report_with_a_card(pool: P
         before - 10_000,
         "a card in credit adds no money"
     );
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_charge_or_a_refund_of_the_payroll_restricts_the_documents_of_its_bill(pool: PgPool) {
+    let (api, bank, card) = with_card(&pool).await;
+    let mut docs = Docs::new(&pool).await;
+    docs.kit.company_id = api.company_id;
+    let payroll = api.category("Energia").await;
+    let ordinary = api.category("Impostos").await;
+    let entered = async |route: &str, body: Value| {
+        let (status, answer) = api.try_entry(&card, route, body).await;
+        assert_eq!(status, StatusCode::CREATED, "{answer}");
+        id(&answer["data"])
+    };
+    for (on, amount) in [
+        ("2026-02-20", 100),
+        ("2026-03-20", 100),
+        ("2026-04-20", 100),
+    ] {
+        entered("charges", charge_body(&ordinary, amount, on)).await;
+    }
+    let charge = entered("charges", charge_body(&payroll, 100, "2026-01-20")).await;
+    entered("refunds", refund_body(&charge, 10, "2026-02-20")).await;
+    entered(
+        "refunds",
+        json!({ "amount": 10, "refunded_on": "2026-03-20", "category_id": payroll }),
+    )
+    .await;
+    entered(
+        "refunds",
+        json!({ "amount": 10, "refunded_on": "2026-04-20", "category_id": ordinary }),
+    )
+    .await;
+
+    let mut receipts = Vec::new();
+    for due in ["2026-02-05", "2026-03-05", "2026-04-05", "2026-05-05"] {
+        let bill = api.bill_due(&card, due).await;
+        let open = bill["open_amount"].as_i64().unwrap();
+        let paid = api.pay(&bill, payment(&bank, open, open, due)).await;
+        let target = LinkTarget::CardBillPayment(id(&paid).parse().unwrap());
+        let receipt = docs
+            .attach(form(DocType::Comprovante, &[target]), pdf(due))
+            .await;
+        receipts.push((bill, receipt.view.document.id()));
+    }
+    let shown = async |granted: Option<&'static [&'static str]>| {
+        let mut flags = Vec::new();
+        for (bill, _) in &receipts {
+            let (_, answer) = api
+                .call(granted, Method::GET, &at("card-bills", bill), None)
+                .await;
+            flags.push(answer["data"]["payments"][0]["documents_restricted"] == true);
+        }
+        flags
+    };
+    let opened = async |actor: Actor| {
+        let mut opened = Vec::new();
+        for (_, document) in &receipts {
+            let found = GetDocumentUseCase::new(docs.documents())
+                .handle(&actor, *document)
+                .await;
+            opened.push(found.is_ok());
+        }
+        opened
+    };
+    let reads: Option<&[&str]> = Some(&["title:read", "settlement:read"]);
+    assert_eq!(shown(reads).await, [false; 4]);
+    assert_eq!(opened(docs.clerk()).await, [true; 4]);
+
+    api.make_energy_payroll().await;
+
+    assert_eq!(shown(reads).await, [true, true, true, false]);
+    assert_eq!(opened(docs.clerk()).await, [false, false, false, true]);
+    let payroll_reader: Option<&[&str]> = Some(&["title:read", "settlement:read", "payroll:read"]);
+    assert_eq!(shown(payroll_reader).await, [false; 4]);
+    assert_eq!(opened(docs.owner()).await, [true; 4]);
 }

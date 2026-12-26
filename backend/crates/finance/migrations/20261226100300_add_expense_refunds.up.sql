@@ -43,7 +43,8 @@ CREATE TRIGGER expense_refunds_append_only_truncate BEFORE TRUNCATE ON finance.e
   FOR EACH STATEMENT EXECUTE FUNCTION finance.card_append_only();
 
 -- ADR 0053 D5: the document of a bill's payment is restricted also when the bill ever had the
--- refund of a payroll title's purchase, whose purchase may be on another bill.
+-- refund of a payroll title's purchase, whose purchase may be on another bill, or a charge or a
+-- refund of a payroll category.
 CREATE OR REPLACE VIEW finance.restricted_documents AS
 SELECT DISTINCT l.company_id, l.document_id
 FROM finance.document_links l
@@ -75,4 +76,20 @@ JOIN finance.transactions x ON x.id = e.transaction_id AND x.origin = 'card_refu
 JOIN finance.expense_refunds r
   ON r.id = x.origin_id AND r.company_id = l.company_id AND r.origin = 'settlement'
 JOIN finance.settlements s ON s.id = r.origin_id AND s.company_id = l.company_id
-JOIN finance.payroll_titles p ON p.title_id = s.title_id AND p.company_id = l.company_id;
+JOIN finance.payroll_titles p ON p.title_id = s.title_id AND p.company_id = l.company_id
+UNION
+SELECT l.company_id, l.document_id
+FROM finance.document_links l
+JOIN finance.card_bill_payments y
+  ON y.id = l.card_bill_payment_id AND y.company_id = l.company_id
+JOIN finance.card_installments i ON i.bill_id = y.bill_id
+JOIN finance.card_entries e ON e.id = i.entry_id
+JOIN finance.transactions x ON x.id = e.transaction_id AND x.origin IN ('manual', 'card_refund')
+LEFT JOIN finance.expense_refunds r
+  ON x.origin = 'card_refund' AND r.id = x.origin_id AND r.company_id = l.company_id
+LEFT JOIN finance.transactions charge
+  ON r.origin = 'transaction' AND charge.id = r.origin_id AND charge.company_id = l.company_id
+JOIN finance.categories c
+  ON c.id = COALESCE(x.category_id, charge.category_id,
+                     CASE WHEN r.origin = 'category' THEN r.origin_id END)
+ AND c.company_id = l.company_id AND c.is_payroll;
