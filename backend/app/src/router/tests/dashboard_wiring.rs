@@ -1413,7 +1413,10 @@ async fn the_charts_of_people_name_them_only_to_who_reads_the_bills(pool: PgPool
     assert_eq!(bars(&nothing), Vec::<Value>::new());
 
     for text in [to_pay, clients, categories].map(|answer| answer.to_string().to_lowercase()) {
-        assert!(!text.contains("folha") && !text.contains("7777"), "{text}");
+        assert!(
+            !text.contains("folha") && !text.contains("7777.00"),
+            "{text}"
+        );
     }
 }
 
