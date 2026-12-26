@@ -31,6 +31,8 @@ impl ListQuoteFilesUseCase {
             .files
             .of_quote(actor.company_id(), request.quote_id)
             .await?;
-        self.quotes.respond(actor, &purchase_request, files).await
+        self.quotes
+            .respond(actor, &purchase_request, request.quote_id, files)
+            .await
     }
 }

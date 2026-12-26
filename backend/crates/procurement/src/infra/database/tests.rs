@@ -423,7 +423,7 @@ async fn the_export_writes_the_requests_quotes_and_settings(pool: PgPool) {
     let quotes = file(&entries, "compras_internas/cotacoes.csv");
     assert_eq!(quotes.lines().count(), 4);
     assert!(
-        quotes.contains(";Loja B;41,00;0,00;102,50;;;0,00;;\r"),
+        quotes.contains(";Loja B;41,00;0,00;102,50;;;0,00;;;\r"),
         "{quotes}"
     );
     let settings = file(&entries, "compras_internas/configuracoes.csv");
@@ -1140,7 +1140,8 @@ fn detailed_and_marked(kit: &Kit) -> PurchaseRequest {
             freight: Some(8_000),
             notes: Some("Entrega em 5 dias\nGarantia de 1 ano".to_string()),
         })
-        .unwrap();
+        .unwrap()
+        .with_registered_by(Some(kit.owner_id));
     let id = quote.id();
     request.add_quote(quote).unwrap();
     request
@@ -1173,7 +1174,9 @@ async fn the_quote_details_and_the_mark_round_trip_and_clear(pool: PgPool) {
     assert_eq!(quote.freight(), 8_000);
     assert_eq!(quote.notes(), Some("Entrega em 5 dias\nGarantia de 1 ano"));
     assert_eq!(found.total_of(quote), Some(70_500));
+    assert_eq!(quote.registered_by(), Some(kit.owner_id));
     assert_eq!(found.quotes()[1].quantity(), None);
+    assert_eq!(found.quotes()[1].registered_by(), None);
     let mark = found.mark().unwrap();
     assert_eq!(mark.quote_id(), quote.id());
     assert_eq!(mark.reason(), Some("Melhor imagem"));
@@ -1301,11 +1304,9 @@ async fn the_export_writes_the_quote_details_and_the_mark(pool: PgPool) {
 
     let quotes = file(&entries, "compras_internas/cotacoes.csv");
     assert!(
-        quotes
-            .lines()
-            .next()
-            .unwrap()
-            .ends_with("Total;Produto ou modelo;Quantidade nesta loja;Frete;Link;Anotação"),
+        quotes.lines().next().unwrap().ends_with(
+            "Total;Produto ou modelo;Quantidade nesta loja;Frete;Link;Anotação;Registrada por"
+        ),
         "{quotes}"
     );
     assert!(
@@ -1313,6 +1314,10 @@ async fn the_export_writes_the_quote_details_and_the_mark(pool: PgPool) {
         "{quotes}"
     );
     assert!(quotes.contains("Garantia de 1 ano"), "{quotes}");
+    assert!(
+        quotes.contains(&format!("Garantia de 1 ano\";{}\r", kit.owner_id)),
+        "{quotes}"
+    );
     let requests = file(&entries, "compras_internas/pedidos_de_compra.csv");
     assert!(
         requests.contains(&format!(

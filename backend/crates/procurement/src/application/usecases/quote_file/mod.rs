@@ -18,6 +18,7 @@ use crate::application::ports::task_directory::TaskDirectory;
 use crate::application::repositories::traits::purchase_request_repository::PurchaseRequestRepository;
 use crate::application::repositories::traits::quote_file_repository::QuoteFileRepository;
 use crate::enterprise::entities::purchase_request::PurchaseRequest;
+use crate::enterprise::entities::quote::Quote;
 use crate::enterprise::entities::quote_file::QuoteFile;
 
 const PERSONAL_FIELDS: [&str; 1] = ["/original_name"];
@@ -26,6 +27,8 @@ const EDITS: &str = "quote:update";
 /// Who sees the quote's price sees its files.
 const SEES: [&str; 2] = ["purchase_request:read", PRICES];
 const WORKS: [&str; 3] = ["purchase_request:read", PRICES, EDITS];
+/// The same, for the member who registered the quote.
+const WORKS_ON_OWN: [&str; 3] = ["purchase_request:read", PRICES, "quote:create"];
 
 #[derive(Clone)]
 pub struct QuoteFiles {
@@ -45,16 +48,45 @@ impl QuoteFiles {
     ) -> Result<PurchaseRequest, UseCaseError> {
         actor.caller().require_user()?;
         let found = self.requests.find(actor.company_id(), request_id).await?;
-        let task_id = found.as_ref().and_then(PurchaseRequest::task_id);
-        authorize(&*self.tasks, actor, permissions, task_id).await?;
+        self.allow(actor, permissions, found.as_ref(), quote_id)
+            .await?;
         let request = found.ok_or(UseCaseError::NotFound("purchase_request"))?;
         quote_known(&request, Some(quote_id))?;
         Ok(request)
     }
 
-    async fn works(&self, actor: &Actor, request: &PurchaseRequest) -> Result<bool, UseCaseError> {
-        match authorize(&*self.tasks, actor, &WORKS, request.task_id()).await {
-            Ok(_) => Ok(true),
+    /// `permissions`, or `WORKS_ON_OWN` on a quote the caller registered: it holds all of `SEES`, so
+    /// it only widens `WORKS`.
+    async fn allow(
+        &self,
+        actor: &Actor,
+        permissions: &[&'static str],
+        request: Option<&PurchaseRequest>,
+        quote_id: Uuid,
+    ) -> Result<(), UseCaseError> {
+        let task_id = request.and_then(PurchaseRequest::task_id);
+        let registered_by = request
+            .and_then(|request| request.quote(quote_id))
+            .and_then(Quote::registered_by);
+        let access = match authorize(&*self.tasks, actor, permissions, task_id).await {
+            Err(UseCaseError::Forbidden(_))
+                if registered_by.is_some() && registered_by == actor.user_id() =>
+            {
+                authorize(&*self.tasks, actor, &WORKS_ON_OWN, task_id).await
+            }
+            access => access,
+        };
+        access.map(|_| ())
+    }
+
+    async fn works(
+        &self,
+        actor: &Actor,
+        request: &PurchaseRequest,
+        quote_id: Uuid,
+    ) -> Result<bool, UseCaseError> {
+        match self.allow(actor, &WORKS, Some(request), quote_id).await {
+            Ok(()) => Ok(true),
             Err(UseCaseError::Forbidden(_)) => Ok(false),
             Err(error) => Err(error),
         }
@@ -78,9 +110,10 @@ impl QuoteFiles {
         &self,
         actor: &Actor,
         request: &PurchaseRequest,
+        quote_id: Uuid,
         files: Vec<QuoteFile>,
     ) -> Result<QuoteFilesResponse, UseCaseError> {
-        let works = self.works(actor, request).await?;
+        let works = self.works(actor, request, quote_id).await?;
         let assistant = actor.caller().assistant_connection_id().is_some();
         let mut senders: Vec<Uuid> = files.iter().map(|file| file.uploaded_by).collect();
         senders.sort();
@@ -121,8 +154,9 @@ pub struct QuoteFilesResponse {
     pub assistant: bool,
 }
 
-/// With `quote:update`, any file; by the task's right, his own, until the store is chosen: from
-/// then on the file supports the decision. The caller already works on the quote.
+/// With `quote:update`, any file; as the task's responsible or who registered the quote, his own,
+/// until the store is chosen: from then on the file supports the decision. The caller already works
+/// on the quote.
 fn may_remove(actor: &Actor, request: &PurchaseRequest, file: &QuoteFile) -> bool {
     request.check_not_canceled().is_ok()
         && (actor.has(EDITS)

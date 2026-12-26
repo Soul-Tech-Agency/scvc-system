@@ -124,6 +124,7 @@ struct QuoteRow {
     quantity: Option<Decimal>,
     freight: i64,
     notes: Option<String>,
+    registered_by: Option<Uuid>,
     created_at: DateTime<Utc>,
 }
 
@@ -204,7 +205,7 @@ async fn load(
     let ids: Vec<Uuid> = rows.iter().map(|row| row.id).collect();
     let quotes: Vec<QuoteRow> = sqlx::query_as(
         "SELECT id, request_id, store_name, product_unit_price, service_unit_price, link, model,
-                quantity, freight, notes, created_at
+                quantity, freight, notes, registered_by, created_at
          FROM procurement.quotes WHERE request_id = ANY($1)
          ORDER BY created_at, id",
     )
@@ -267,6 +268,7 @@ async fn load(
                 quantity: row.quantity,
                 freight: row.freight,
                 notes: row.notes,
+                registered_by: row.registered_by,
                 created_at: row.created_at,
             })
             .map_err(corrupt)?,
@@ -461,14 +463,15 @@ async fn write_parts(
         sqlx::query(
             "INSERT INTO procurement.quotes
                (id, request_id, company_id, store_name, product_unit_price, service_unit_price,
-                created_at, link, model, quantity, freight, notes)
+                created_at, link, model, quantity, freight, notes, registered_by)
              SELECT quote.id, $2, $3, quote.store_name, quote.product_unit_price,
                     quote.service_unit_price, quote.created_at, quote.link, quote.model,
-                    quote.quantity, quote.freight, quote.notes
+                    quote.quantity, quote.freight, quote.notes, quote.registered_by
              FROM UNNEST($1::uuid[], $4::text[], $5::bigint[], $6::bigint[], $7::timestamptz[],
-                         $8::text[], $9::text[], $10::numeric[], $11::bigint[], $12::text[])
+                         $8::text[], $9::text[], $10::numeric[], $11::bigint[], $12::text[],
+                         $13::uuid[])
                   AS quote (id, store_name, product_unit_price, service_unit_price, created_at,
-                            link, model, quantity, freight, notes)
+                            link, model, quantity, freight, notes, registered_by)
              ON CONFLICT (id) DO UPDATE SET
                store_name = EXCLUDED.store_name,
                product_unit_price = EXCLUDED.product_unit_price,
@@ -512,6 +515,7 @@ async fn write_parts(
         )
         .bind(quotes.iter().map(Quote::freight).collect::<Vec<_>>())
         .bind(quotes.iter().map(Quote::notes).collect::<Vec<_>>())
+        .bind(quotes.iter().map(Quote::registered_by).collect::<Vec<_>>())
         .execute(&mut *conn)
         .await?;
     }

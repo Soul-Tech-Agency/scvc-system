@@ -18,6 +18,7 @@ pub struct Quote {
     quantity: Option<Quantity>,
     freight: i64,
     notes: Option<String>,
+    registered_by: Option<Uuid>,
     created_at: DateTime<Utc>,
 }
 
@@ -52,6 +53,7 @@ pub struct RestoredQuote {
     pub quantity: Option<Decimal>,
     pub freight: i64,
     pub notes: Option<String>,
+    pub registered_by: Option<Uuid>,
     pub created_at: DateTime<Utc>,
 }
 
@@ -121,6 +123,7 @@ impl Quote {
             quantity: None,
             freight: 0,
             notes: None,
+            registered_by: None,
             created_at: now,
         })
     }
@@ -137,6 +140,13 @@ impl Quote {
         Ok(self)
     }
 
+    pub fn with_registered_by(self, member: Option<Uuid>) -> Self {
+        Self {
+            registered_by: member,
+            ..self
+        }
+    }
+
     pub fn restore(data: RestoredQuote) -> Result<Self, DomainError> {
         check_prices(data.product_unit_price, data.service_unit_price)?;
         check_freight(data.freight)?;
@@ -150,6 +160,7 @@ impl Quote {
             quantity: data.quantity.map(Quantity::new).transpose()?,
             freight: data.freight,
             notes: data.notes,
+            registered_by: data.registered_by,
             created_at: data.created_at,
         })
     }
@@ -221,6 +232,12 @@ impl Quote {
 
     pub fn notes(&self) -> Option<&str> {
         self.notes.as_deref()
+    }
+
+    /// The member who registered it; none for an integration key and for the quotes from before it
+    /// was kept.
+    pub fn registered_by(&self) -> Option<Uuid> {
+        self.registered_by
     }
 
     pub fn created_at(&self) -> DateTime<Utc> {

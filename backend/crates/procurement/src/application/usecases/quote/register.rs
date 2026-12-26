@@ -106,7 +106,8 @@ impl RegisterQuoteUseCase {
             request.service_unit_price,
             Utc::now(),
         )?
-        .with_details(request.details)?;
+        .with_details(request.details)?
+        .with_registered_by(actor.user_id());
         let quote_id = quote.id();
         let before = purchase_request.clone();
         purchase_request.add_quote(quote)?;
