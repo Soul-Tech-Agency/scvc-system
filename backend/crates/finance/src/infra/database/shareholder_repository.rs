@@ -22,7 +22,7 @@ use crate::enterprise::entities::shareholder_reference_price::{
 use crate::enterprise::entities::title::Title;
 use crate::enterprise::value_objects::title_origin::TitleOriginKind;
 
-const TITLE_LINES: &str = "WITH lines AS (
+pub(super) const TITLE_LINES: &str = "WITH lines AS (
    SELECT t.id, COALESCE(r.partner_id, t.partner_id) AS partner_id,
           t.partner_id AS store_id, t.kind, t.description, t.origin, t.origin_id,
           c.name AS category_name,
@@ -36,9 +36,11 @@ const TITLE_LINES: &str = "WITH lines AS (
      ON r.title_id = i.title_id AND r.installment_number = i.number AND r.undone_at IS NULL
    LEFT JOIN finance.categories c ON c.id = t.category_id AND c.company_id = t.company_id
    WHERE t.company_id = $1 AND t.deleted_at IS NULL
-     AND (t.partner_id = ANY($2) OR t.id IN (
-            SELECT m.title_id FROM finance.title_reimbursements m
-            WHERE m.company_id = $1 AND m.partner_id = ANY($2) AND m.undone_at IS NULL))
+     AND t.id IN (
+            SELECT id FROM finance.titles WHERE partner_id = ANY($2)
+            UNION ALL
+            SELECT title_id FROM finance.title_reimbursements
+            WHERE company_id = $1 AND partner_id = ANY($2) AND undone_at IS NULL)
      AND COALESCE(r.partner_id, t.partner_id) = ANY($2)
      AND ((t.kind = 'payable' AND t.origin <> 'employee_payment')
        OR (t.kind = 'receivable'

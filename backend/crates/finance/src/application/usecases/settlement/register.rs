@@ -386,7 +386,7 @@ mod tests {
             assert!(state.actions[0].subject_ids.is_empty());
         }
 
-        RemoveSettlementUseCase::new(kit.repositories.clone())
+        RemoveSettlementUseCase::new(kit.repositories.clone(), kit.ports.clone())
             .handle(
                 &kit.owner(),
                 RemoveSettlementRequest {

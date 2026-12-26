@@ -415,7 +415,7 @@ pub async fn get(
         (status = 403, description = "Missing `settlement:delete` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such settlement in the company, or it was removed (`not_found`)", body = ErrorBody),
         (status = 409, description = "The title changed at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "Paid with another company's account (`settlement_intercompany`): reverse it with `DELETE /intercompany-payments/{id}`; paid with a credit card, on a bill that has a payment (`card_bill_has_payment`), or in a closed month (`period_closed`)", body = ErrorBody),
+        (status = 422, description = "Paid with another company's account (`settlement_intercompany`): reverse it with `DELETE /intercompany-payments/{id}`; paid with a credit card, on a bill that has a payment (`card_bill_has_payment`); settled before the installment was marked to be paid back to a person (`installment_marked_for_reimbursement`); or in a closed month (`period_closed`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -424,9 +424,10 @@ pub async fn remove(
     actor: Actor,
     ApiPath(id): ApiPath<Uuid>,
 ) -> Result<Json<SettlementBody>, UseCaseError> {
-    let response = RemoveSettlementUseCase::new(finance.repositories.clone())
-        .handle(&actor, RemoveSettlementRequest { id })
-        .await?;
+    let response =
+        RemoveSettlementUseCase::new(finance.repositories.clone(), finance.ports.clone())
+            .handle(&actor, RemoveSettlementRequest { id })
+            .await?;
     Ok(Json(SettlementBody {
         data: SettlementData::new(&response.data, &response.labels),
     }))
@@ -448,7 +449,7 @@ pub async fn remove(
         (status = 403, description = "Missing `settlement:update` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such settlement in the company, or it was reversed; or the account or the card doesn't exist in the company, or was removed; or the card isn't a debit card (`not_found`)", body = ErrorBody),
         (status = 409, description = "`version` is not the title's, or a concurrent write on the title won (`conflict`); the card debits another account than the payment's (`card_account_changed`). Nothing written", body = ErrorBody),
-        (status = 422, description = "A barter offset (`settlement_is_offset`); paid with a credit card (`settlement_on_card`: reverse it and register it again), or moved to one (`card_has_bills`); paid with another company's account (`settlement_intercompany`: reverse it with `DELETE /intercompany-payments/{id}`); more than the installment owes without this settlement (`settlement_exceeds_installment`); `invalid` on `amount`, `interest`, `discount` (negative, above the cap, amount or net not above zero), on `settled_on` (before the account's opening), or on `account_id` (\"A conta {nome} foi removida. Para mudar o valor ou a conta, restaure a conta antes.\": the saved account was removed and the account, the amount, or the net changes)", body = ErrorBody),
+        (status = 422, description = "A barter offset (`settlement_is_offset`); paid with a credit card (`settlement_on_card`: reverse it and register it again), or moved to one (`card_has_bills`); paid with another company's account (`settlement_intercompany`: reverse it with `DELETE /intercompany-payments/{id}`); more than the installment owes without this settlement (`settlement_exceeds_installment`); another amount of what was settled before the installment was marked to be paid back to a person (`installment_marked_for_reimbursement`); `invalid` on `amount`, `interest`, `discount` (negative, above the cap, amount or net not above zero), on `settled_on` (before the account's opening), or on `account_id` (\"A conta {nome} foi removida. Para mudar o valor ou a conta, restaure a conta antes.\": the saved account was removed and the account, the amount, or the net changes)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]

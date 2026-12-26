@@ -67,10 +67,11 @@ macro_rules! filtered_titles {
                 AND r.undone_at IS NULL
            WHERE t.company_id = $1 AND t.deleted_at IS NULL
              AND ($2::text IS NULL OR t.kind = $2)
-             AND ($3::uuid IS NULL OR t.partner_id = $3 OR EXISTS (
-                    SELECT 1 FROM finance.title_reimbursements o
-                    WHERE o.company_id = $1 AND o.partner_id = $3 AND o.title_id = t.id
-                      AND o.undone_at IS NULL))
+             AND ($3::uuid IS NULL OR t.id IN (
+                    SELECT id FROM finance.titles WHERE partner_id = $3
+                    UNION ALL
+                    SELECT title_id FROM finance.title_reimbursements
+                    WHERE company_id = $1 AND partner_id = $3 AND undone_at IS NULL))
              AND ($4::uuid IS NULL OR t.category_id = $4)
              AND ($5::text IS NULL OR t.origin = $5)
              AND ($6::uuid IS NULL OR t.origin_id = $6)

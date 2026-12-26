@@ -55,7 +55,7 @@ async fn the_new_purpose_enters_and_leaves_with_what_was_there(pool: PgPool) {
 
     let (after, validated) = purpose_check(&pool).await;
     assert!(after.contains("'paid_by_other'"), "{after}");
-    assert!(!validated);
+    assert!(validated);
     offset(&pool, company_id, "encontro").await;
 
     revert_after(&pool, BEFORE).await;

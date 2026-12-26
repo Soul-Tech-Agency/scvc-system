@@ -542,7 +542,7 @@ async fn purging_a_title_whose_not_charged_was_reversed_is_refused_and_keeps_the
         .await
         .unwrap();
 
-    let purged = PurgeTitleUseCase::new(repositories.clone())
+    let purged = PurgeTitleUseCase::new(repositories.clone(), kit.ports.clone())
         .handle(&owner, PurgeTitleRequest { id: title.id() })
         .await;
 
@@ -645,7 +645,7 @@ async fn a_title_whose_only_offset_history_is_a_reversed_barter_can_still_be_pur
     .await
     .unwrap();
 
-    PurgeTitleUseCase::new(repositories)
+    PurgeTitleUseCase::new(repositories, kit.ports.clone())
         .handle(&kit.owner(), PurgeTitleRequest { id: title.id() })
         .await
         .unwrap();

@@ -377,6 +377,14 @@ async fn every_existing_offset_reads_barter_and_keeps_its_values(pool: PgPool) {
 #[sqlx::test(migrations = false)]
 async fn every_check_is_validated_and_the_guard_parses_the_catalog_text(pool: PgPool) {
     migrate(&pool).await;
+    let unvalidated: Vec<String> = sqlx::query_scalar(
+        "SELECT conname::text FROM pg_constraint
+         WHERE conrelid = 'finance.offsets'::regclass AND NOT convalidated",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert!(unvalidated.is_empty(), "{unvalidated:?}");
     revert_after(&pool, BEFORE_CARD_LABELS).await;
     let mut conn = pool.acquire().await.unwrap();
 

@@ -351,7 +351,7 @@ async fn the_settlement_is_undone_only_by_the_title() {
         .unwrap();
     let settlement = kit.store.state().settlements[0].id();
 
-    let removed = RemoveSettlementUseCase::new(kit.repositories.clone())
+    let removed = RemoveSettlementUseCase::new(kit.repositories.clone(), kit.ports.clone())
         .handle(&owner, RemoveSettlementRequest { id: settlement })
         .await;
 

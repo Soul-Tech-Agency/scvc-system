@@ -575,13 +575,16 @@ async fn purge(
     kit: &Shareholders,
     title: &Title,
 ) -> Result<(), shared_kernel::UseCaseError> {
-    crate::application::usecases::title::purge::PurgeTitleUseCase::new(repositories.clone())
-        .handle(
-            &kit.kit.owner(),
-            crate::application::usecases::title::purge::PurgeTitleRequest { id: title.id() },
-        )
-        .await
-        .map(|_| ())
+    crate::application::usecases::title::purge::PurgeTitleUseCase::new(
+        repositories.clone(),
+        kit.kit.ports.clone(),
+    )
+    .handle(
+        &kit.kit.owner(),
+        crate::application::usecases::title::purge::PurgeTitleRequest { id: title.id() },
+    )
+    .await
+    .map(|_| ())
 }
 
 async fn count(pool: &PgPool, table: &str, title: &Title) -> i64 {

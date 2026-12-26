@@ -5,8 +5,9 @@ use uuid::Uuid;
 use super::title_json;
 use crate::application::repositories::traits::unit_of_work::Changes;
 use crate::application::usecases::document::link_json as document_link_json;
+use crate::application::usecases::paid_by_other::check_removable;
 use crate::application::usecases::purchase_request_expense::title_changed;
-use crate::application::usecases::{Repositories, rule, shareholder};
+use crate::application::usecases::{Ports, Repositories, rule, shareholder};
 use crate::enterprise::entities::title::Title;
 
 /// Audits the document links a hard title purge deletes, its settlements' included (M2), and
@@ -70,11 +71,15 @@ pub struct PurgeTitleResponse {
 
 pub struct PurgeTitleUseCase {
     repositories: Repositories,
+    ports: Ports,
 }
 
 impl PurgeTitleUseCase {
-    pub fn new(repositories: Repositories) -> Self {
-        Self { repositories }
+    pub fn new(repositories: Repositories, ports: Ports) -> Self {
+        Self {
+            repositories,
+            ports,
+        }
     }
 
     pub async fn handle(
@@ -90,13 +95,7 @@ impl PurgeTitleUseCase {
             .find_any(actor.company_id(), request.id)
             .await?
             .ok_or(UseCaseError::NotFound("title"))?;
-        crate::application::usecases::not_charged::origin_guard::checked(
-            &self.repositories,
-            actor.company_id(),
-            &[title.id()],
-            title.check_removable(),
-        )
-        .await?;
+        check_removable(&self.repositories, &self.ports, actor, &title).await?;
         if self
             .repositories
             .settlements
@@ -142,7 +141,7 @@ mod tests {
         title.remove();
         kit.store_title(&title);
 
-        PurgeTitleUseCase::new(kit.repositories.clone())
+        PurgeTitleUseCase::new(kit.repositories.clone(), kit.ports.clone())
             .handle(&kit.owner(), PurgeTitleRequest { id: title.id() })
             .await
             .unwrap();
@@ -164,7 +163,7 @@ mod tests {
         );
         kit.store.seed(|state| state.shareholder_marks.push(mark));
 
-        let result = PurgeTitleUseCase::new(kit.repositories.clone())
+        let result = PurgeTitleUseCase::new(kit.repositories.clone(), kit.ports.clone())
             .handle(&kit.owner(), PurgeTitleRequest { id: title.id() })
             .await;
 
@@ -197,7 +196,7 @@ mod tests {
         kit.store
             .seed(|state| state.shareholder_marks.push(mark.clone()));
 
-        PurgeTitleUseCase::new(kit.repositories.clone())
+        PurgeTitleUseCase::new(kit.repositories.clone(), kit.ports.clone())
             .handle(&kit.owner(), PurgeTitleRequest { id: title.id() })
             .await
             .unwrap();
@@ -230,7 +229,7 @@ mod tests {
         let mut title = kit.manual_title(TitleKind::Payable, "2026-04-10", 1_000);
         title.settle(1, 1).unwrap();
         kit.store_title(&title);
-        let usecase = PurgeTitleUseCase::new(kit.repositories.clone());
+        let usecase = PurgeTitleUseCase::new(kit.repositories.clone(), kit.ports.clone());
 
         assert!(matches!(
             usecase
@@ -257,7 +256,7 @@ mod tests {
         let kit = Kit::new();
         let title = kit.manual_title(TitleKind::Payable, "2026-04-10", 1_000);
 
-        PurgeTitleUseCase::new(kit.repositories.clone())
+        PurgeTitleUseCase::new(kit.repositories.clone(), kit.ports.clone())
             .handle(&kit.owner(), PurgeTitleRequest { id: title.id() })
             .await
             .unwrap();

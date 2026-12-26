@@ -1,4 +1,6 @@
 use super::*;
+use crate::enterprise::value_objects::title_kind::TitleKind;
+use crate::infra::database::dashboard_chart_queries::find_open_by_partner;
 
 const PERSON: &str = "Cerealista Boa Safra";
 const JANUARY: &str = "from=2026-01-01&to=2026-01-31";
@@ -64,6 +66,11 @@ impl Api {
         .await["meta"]["totals"]["open_amount"]
             .as_i64()
             .unwrap()
+    }
+
+    async fn refusal(&self, granted: Option<&[&str]>, method: Method, uri: &str) -> String {
+        let (_, answer) = self.call(granted, method, uri, None).await;
+        answer["error"]["message"].as_str().unwrap().to_string()
     }
 
     async fn close_whole_month(&self, month: &str) {
@@ -337,9 +344,60 @@ async fn a_bill_owed_to_a_person_keeps_its_amount_and_is_not_removed(pool: PgPoo
     );
     assert_eq!(
         api.error(Method::DELETE, &uri, None).await,
-        refused("title_has_settlements")
+        refused("title_marked_for_reimbursement")
+    );
+    let named = format!(
+        "Esta conta está marcada para reembolso a {PERSON}. Desfaça a marca antes de apagar."
+    );
+    let purge = format!("{uri}/purge");
+    assert_eq!(api.refusal(None, Method::DELETE, &uri).await, named);
+    assert_eq!(api.refusal(None, Method::POST, &purge).await, named);
+    assert_eq!(
+        api.refusal(Some(&["title:delete"]), Method::DELETE, &uri)
+            .await,
+        "Esta conta está marcada para reembolso. Desfaça a marca antes de apagar."
     );
     assert_eq!(api.owed_to(api.buyer).await, 9_000);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_payment_made_before_the_mark_is_neither_reversed_nor_given_another_amount(pool: PgPool) {
+    let moments = Moments::new(&pool).await;
+    let before = moments.pay_in_part().await;
+    moments.mark().await;
+    let api = &moments.api;
+    let uri = at("settlements", &before);
+    let marked = || refused("installment_marked_for_reimbursement");
+
+    assert_eq!(api.error(Method::DELETE, &uri, None).await, marked());
+    let less = Some(json!({ "amount": 3_000 }));
+    assert_eq!(api.error(Method::PATCH, &uri, less).await, marked());
+    assert_eq!(
+        api.refusal(None, Method::DELETE, &uri).await,
+        format!(
+            "Esta parcela está marcada para reembolso a {PERSON}. Desfaça a marca antes de estornar."
+        )
+    );
+    assert_eq!(
+        api.refusal(Some(&["settlement:delete"]), Method::DELETE, &uri)
+            .await,
+        "Esta parcela está marcada para reembolso. Desfaça a marca antes de estornar."
+    );
+    let day = Some(json!({ "settled_on": "2026-01-21" }));
+    api.ok(Method::PATCH, &uri, day).await;
+    assert_eq!(api.owed_to(api.buyer).await, 5_000);
+
+    let to_the_person = api
+        .created(
+            "/settlements",
+            json!({
+                "title_id": moments.title["id"], "installment_number": 1,
+                "account_id": moments.bank["id"], "amount": 1_000, "settled_on": "2026-01-22"
+            }),
+        )
+        .await;
+    moments.undo(&to_the_person).await;
+    api.ok(Method::DELETE, &uri, None).await;
 }
 
 #[sqlx::test(migrations = false)]
@@ -381,4 +439,173 @@ async fn the_export_and_the_purge_know_the_labels_and_the_reimbursements(pool: P
     assert!(done);
     assert!(repository.count(api.company_id).await.unwrap().is_empty());
     assert_eq!(api.count("offset_card_labels").await, 0);
+}
+
+/// A bill of two installments, R$ 90,00 and R$ 50,00, whose first one another person paid. At each
+/// moment: what is owed to that person and to the store.
+struct Moments {
+    api: Api,
+    bank: Value,
+    title: Value,
+}
+
+impl Moments {
+    const BEFORE: (i64, i64) = (0, 14_000);
+    const MARKED: (i64, i64) = (9_000, 5_000);
+    const PAID_IN_PART: (i64, i64) = (5_000, 5_000);
+
+    async fn new(pool: &PgPool) -> Self {
+        let (api, bank, _) = with_card(pool).await;
+        let title = api
+            .created(
+                "/titles",
+                json!({
+                    "kind": "payable", "description": "Peça", "partner_id": api.supplier,
+                    "category_id": api.category("Energia").await,
+                    "installments": [
+                        { "due_on": "2026-01-10", "amount": 9_000 },
+                        { "due_on": "2026-02-10", "amount": 5_000 }
+                    ]
+                }),
+            )
+            .await;
+        Self { api, bank, title }
+    }
+
+    async fn mark(&self) {
+        self.api
+            .created(&route(&self.title), pay_back(self.api.buyer))
+            .await;
+    }
+
+    async fn pay_in_part(&self) -> Value {
+        self.api
+            .created(
+                "/settlements",
+                json!({
+                    "title_id": self.title["id"], "installment_number": 1,
+                    "account_id": self.bank["id"], "amount": 4_000, "settled_on": "2026-01-20"
+                }),
+            )
+            .await
+    }
+
+    async fn undo(&self, payment: &Value) {
+        let uri = at("settlements", payment);
+        self.api.ok(Method::DELETE, &uri, None).await;
+        assert_eq!(self.api.undo_other(&self.title).await, ok_code());
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_position_of_a_shareholder_has_what_the_company_will_pay_them_back(pool: PgPool) {
+    let moments = Moments::new(&pool).await;
+    let api = &moments.api;
+    api.ok(
+        Method::PATCH,
+        "/finance/settings",
+        Some(json!({ "shareholder_ids": [api.buyer, api.supplier] })),
+    )
+    .await;
+    let owed = async || {
+        let list = api.ok(Method::GET, "/shareholder-positions", None).await;
+        let mut totals = Vec::new();
+        for partner in [api.buyer, api.supplier] {
+            let position = api
+                .ok(
+                    Method::GET,
+                    &format!("/shareholder-positions/{partner}"),
+                    None,
+                )
+                .await;
+            let owes = &position["data"]["company_owes"];
+            let total = owes["total"].as_i64().unwrap();
+            let lines = owes["open_payables"].as_array().unwrap();
+            let open: i64 = lines
+                .iter()
+                .map(|line| line["open_amount"].as_i64().unwrap())
+                .sum();
+            assert_eq!(open, total);
+            assert_eq!(lines.len(), usize::from(total > 0));
+            let listed = list["data"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|line| line["partner_id"] == json!(partner))
+                .unwrap();
+            assert_eq!(listed["company_owes_total"], total);
+            totals.push(total);
+        }
+        (totals[0], totals[1])
+    };
+
+    assert_eq!(owed().await, Moments::BEFORE);
+    moments.mark().await;
+    assert_eq!(owed().await, Moments::MARKED);
+    let payment = moments.pay_in_part().await;
+    assert_eq!(owed().await, Moments::PAID_IN_PART);
+    moments.undo(&payment).await;
+    assert_eq!(owed().await, Moments::BEFORE);
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_dashboard_owes_a_reimbursed_installment_to_who_paid_it(pool: PgPool) {
+    let moments = Moments::new(&pool).await;
+    let api = &moments.api;
+    let owed = async || {
+        let mut conn = pool.acquire().await.unwrap();
+        let open = find_open_by_partner(&mut conn, api.company_id, TitleKind::Payable)
+            .await
+            .unwrap();
+        let of = |partner: Uuid| -> i64 {
+            open.iter()
+                .filter(|line| line.partner_id == Some(partner))
+                .map(|line| line.amount)
+                .sum()
+        };
+        let all: i64 = open.iter().map(|line| line.amount).sum();
+        assert_eq!(all, of(api.buyer) + of(api.supplier));
+        (of(api.buyer), of(api.supplier))
+    };
+
+    assert_eq!(owed().await, Moments::BEFORE);
+    moments.mark().await;
+    assert_eq!(owed().await, Moments::MARKED);
+    let payment = moments.pay_in_part().await;
+    assert_eq!(owed().await, Moments::PAID_IN_PART);
+    moments.undo(&payment).await;
+    assert_eq!(owed().await, Moments::BEFORE);
+}
+
+#[sqlx::test(migrations = false)]
+async fn contas_a_pagar_finds_a_reimbursed_bill_by_the_store_and_by_the_person(pool: PgPool) {
+    let moments = Moments::new(&pool).await;
+    let api = &moments.api;
+    let read = async |query: String| {
+        let page = api
+            .ok(Method::GET, &format!("/payables{query}"), None)
+            .await;
+        let totals = &page["meta"]["totals"];
+        assert_eq!(totals["open_amount"], totals["overdue_amount"]);
+        (
+            page["meta"]["total"].as_i64().unwrap(),
+            totals["open_amount"].as_i64().unwrap(),
+        )
+    };
+    let owed = async |bills_of_the_person: i64| {
+        let (found, person) = read(format!("?partner_id={}", api.buyer)).await;
+        assert_eq!(found, bills_of_the_person);
+        let (found, store) = read(format!("?partner_id={}", api.supplier)).await;
+        assert_eq!(found, 1);
+        assert_eq!(read(String::new()).await, (1, person + store));
+        (person, store)
+    };
+
+    assert_eq!(owed(0).await, Moments::BEFORE);
+    moments.mark().await;
+    assert_eq!(owed(1).await, Moments::MARKED);
+    let payment = moments.pay_in_part().await;
+    assert_eq!(owed(1).await, Moments::PAID_IN_PART);
+    moments.undo(&payment).await;
+    assert_eq!(owed(0).await, Moments::BEFORE);
 }

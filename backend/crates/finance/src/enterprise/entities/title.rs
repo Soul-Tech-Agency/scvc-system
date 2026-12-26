@@ -537,6 +537,17 @@ impl Title {
             .ok_or_else(installment_not_found)
     }
 
+    /// Who is owed the installment by a mark made after a settlement of `settled_at`: reversing
+    /// that settlement would make the company owe them more than they paid.
+    pub fn owed_after(&self, number: i16, settled_at: DateTime<Utc>) -> Option<Uuid> {
+        self.installments
+            .iter()
+            .find(|installment| installment.number == number)
+            .and_then(Installment::reimbursement)
+            .filter(|owed| settled_at <= owed.created_at)
+            .map(|owed| owed.partner_id)
+    }
+
     pub fn is_overdue(&self, today: NaiveDate) -> bool {
         self.installments
             .iter()
