@@ -137,7 +137,7 @@ mod tests {
             listed.labels.partner(kit.buyer),
             Some("Cerealista Boa Safra")
         );
-        assert_eq!(listed.labels.partner(kit.broker), Some("Vinicius Corretor"));
+        assert_eq!(listed.labels.partner(kit.broker), Some("Valdemar Corretor"));
         assert_eq!(listed.labels.product(kit.soybean.id).unwrap().name, "Soja");
         assert_eq!(listed.labels.harvest(kit.harvest.id), Some("Soja 2025/26"));
         assert_eq!(

@@ -5,6 +5,8 @@ import { isLostAnswer, refuseUnexpectedRepeat, useRegisterKeys } from "@/lib/api
 import type { components } from "@/lib/api/schema";
 
 import {
+  cardBillKeys,
+  cardKeys,
   commissionKeys,
   contractKeys,
   financeAccountKeys,
@@ -63,6 +65,8 @@ export function refreshAfterSettlement(queryClient: QueryClient) {
     queryClient.invalidateQueries({ queryKey: settlementKeys.all }),
     queryClient.invalidateQueries({ queryKey: transactionKeys.all }),
     queryClient.invalidateQueries({ queryKey: financeAccountKeys.all }),
+    queryClient.invalidateQueries({ queryKey: cardKeys.all }),
+    queryClient.invalidateQueries({ queryKey: cardBillKeys.all }),
     queryClient.invalidateQueries({ queryKey: commissionKeys.all }),
     queryClient.invalidateQueries({ queryKey: contractKeys.all }),
     queryClient.invalidateQueries({ queryKey: inputPurchaseKeys.all }),

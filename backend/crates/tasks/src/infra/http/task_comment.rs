@@ -4,15 +4,16 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
-use shared_kernel::http::{ApiJson, ApiPath, ApiQuery, ErrorBody};
+use shared_kernel::http::{ApiJson, ApiPath, ApiQuery, ErrorBody, IdempotentJson};
+use shared_kernel::storage::OriginalName;
 use shared_kernel::{Actor, UseCaseError};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 use super::observation::ObservationSectorData;
 use super::{
-    AttachmentKindData, ObservationSituationData, ResponsibleData, TaskStatusData, TasksState,
-    TimelineKindData, bad_query,
+    AttachmentKindData, ObservationSituationData, ResponsibleData, TaskFileKindData,
+    TaskStatusData, TasksState, TimelineKindData, bad_query,
 };
 use crate::application::repositories::traits::task_timeline_repository::{
     TimelineCursor, TimelineItem,
@@ -121,11 +122,19 @@ pub struct TimelineStatusData {
 }
 
 #[derive(Debug, Serialize, ToSchema)]
+pub struct TimelineFileData {
+    kind: TaskFileKindData,
+    /// `null` once the file was removed, and always for the assistant.
+    #[schema(required = true, example = "orcamento.pdf")]
+    name: Option<String>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
 pub struct TimelineEntryData {
     /// `comment`, `observation`, `status` and `concluded` come with the field of their name;
-    /// `created` with none.
+    /// `file_added` and `file_removed` with `file`; `created` with none.
     kind: TimelineKindData,
-    /// The comment's, the observation's or the change's id; the task's on `created` and
+    /// The comment's, the observation's, the change's or the file's id; the task's on `created` and
     /// `concluded`.
     id: Uuid,
     /// When it entered; the end of the day on `concluded`.
@@ -141,6 +150,8 @@ pub struct TimelineEntryData {
     observation: Option<TimelineObservationData>,
     #[schema(required = true)]
     status: Option<TimelineStatusData>,
+    #[schema(required = true)]
+    file: Option<TimelineFileData>,
     /// The date of a conclusion made before the history existed.
     #[schema(required = true)]
     concluded_on: Option<NaiveDate>,
@@ -158,6 +169,7 @@ impl TimelineEntryData {
             comment: None,
             observation: None,
             status: None,
+            file: None,
             concluded_on: None,
         };
         let person = |user_id: Uuid| {
@@ -190,6 +202,20 @@ impl TimelineEntryData {
                 });
             }
             TimelineItem::Concluded(date) => data.concluded_on = Some(*date),
+            TimelineItem::FileAdded { kind, name, by } => {
+                data.author = Some(person(*by));
+                data.file = Some(TimelineFileData {
+                    kind: (*kind).into(),
+                    name: name.as_ref().map(OriginalName::as_str).map(str::to_string),
+                });
+            }
+            TimelineItem::FileRemoved { kind, by } => {
+                data.author = Some(person(*by));
+                data.file = Some(TimelineFileData {
+                    kind: (*kind).into(),
+                    name: None,
+                });
+            }
         }
         data
     }
@@ -320,7 +346,7 @@ fn timeline_request(task_id: Uuid, query: &TaskTimelineQuery) -> Option<GetTaskT
     security(("session" = [])),
     params(("id" = Uuid, Path, description = "The task's id"), TaskTimelineQuery),
     responses(
-        (status = 200, description = "The task's comments, observations and changes of status, newest first", body = TaskTimelineBody),
+        (status = 200, description = "The task's comments, observations, files sent and removed, and changes of status, newest first", body = TaskTimelineBody),
         (status = 400, description = "Malformed request, `after` or `limit` (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Without `task:read`: a task he isn't responsible for or one that doesn't exist (`forbidden`)", body = ErrorBody),
@@ -386,15 +412,19 @@ pub async fn get(
     operation_id = "tasks_task_comment_register",
     tag = "tasks",
     security(("session" = [])),
-    params(("id" = Uuid, Path, description = "The task's id")),
+    params(
+        ("id" = Uuid, Path, description = "The task's id"),
+        ("Idempotency-Key" = Option<Uuid>, Header, description = "Optional: a UUID per comment, sent again with every retry of the same request. For 7 days, the same key and body answer the comment the first request saved, and save nothing"),
+    ),
     request_body(content = RegisterTaskCommentBody, description = "The comment, up to 2,000 characters"),
     responses(
+        (status = 200, description = "The same `Idempotency-Key`, task and body again: the comment the first request saved, as it is now; nothing is saved", body = TaskCommentBody),
         (status = 201, description = "The comment", body = TaskCommentBody),
-        (status = 400, description = "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
+        (status = 400, description = "Malformed request or `Idempotency-Key`, or an unknown field (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Without `task:update`: a task he isn't responsible for (`forbidden`); an integration key", body = ErrorBody),
         (status = 404, description = "With `task:read` or `task:update`, no such task in the company (`not_found`)", body = ErrorBody),
-        (status = 422, description = "Invalid text (`invalid`, with `field`)", body = ErrorBody),
+        (status = 422, description = "Invalid text (`invalid`, with `field`), or the `Idempotency-Key` already saved a comment with another body (`idempotency_key_reused`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -402,7 +432,7 @@ pub async fn register(
     State(usecases): TasksState,
     actor: Actor,
     ApiPath(id): ApiPath<Uuid>,
-    ApiJson(body): ApiJson<RegisterTaskCommentBody>,
+    IdempotentJson(body, retry): IdempotentJson<RegisterTaskCommentBody>,
 ) -> Result<Response, UseCaseError> {
     let response = usecases
         .register_task_comment
@@ -411,10 +441,16 @@ pub async fn register(
             RegisterTaskCommentRequest {
                 task_id: id,
                 text: body.text,
+                retry,
             },
         )
         .await?;
-    Ok((StatusCode::CREATED, Json(TaskCommentBody::new(&response)?)).into_response())
+    let status = if response.replayed {
+        StatusCode::OK
+    } else {
+        StatusCode::CREATED
+    };
+    Ok((status, Json(TaskCommentBody::new(&response.entry)?)).into_response())
 }
 
 #[utoipa::path(

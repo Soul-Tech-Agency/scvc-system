@@ -4,6 +4,7 @@ import { useState } from "react";
 
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { TextLink } from "@/components/shared/text-link";
+import { useCompanyWhileOpen } from "@/lib/active-company";
 import { isApiError } from "@/lib/api/api-error";
 import { notify } from "@/lib/notify";
 
@@ -41,6 +42,7 @@ export type CloseAccountDialogProps = {
   mode: StatementMode;
   balanceCents: number;
   countedCents?: number;
+  countedSummary?: (cents: number) => string;
   isLastAccount: boolean;
   withFunrural: boolean;
   stockLocked: boolean;
@@ -58,6 +60,7 @@ export function CloseAccountDialog({
   mode,
   balanceCents,
   countedCents,
+  countedSummary = DIALOG_TEXTS.closeSummaryCounted,
   isLastAccount,
   withFunrural,
   stockLocked,
@@ -65,7 +68,7 @@ export function CloseAccountDialog({
   onRefresh,
   onCloseAutoFocus,
 }: CloseAccountDialogProps) {
-  const close = useCloseAccount();
+  const close = useCloseAccount(useCompanyWhileOpen(open) ?? undefined);
   const [orderMonth, setOrderMonth] = useState<string | null>(null);
   const [wasOpen, setWasOpen] = useState(open);
 
@@ -103,7 +106,7 @@ export function CloseAccountDialog({
           <span>{DIALOG_TEXTS.closeConsequence(month)}</span>
           <span>
             {mode === "without_statement"
-              ? DIALOG_TEXTS.closeSummaryCounted(countedCents ?? balanceCents)
+              ? countedSummary(countedCents ?? balanceCents)
               : DIALOG_TEXTS.closeSummaryStatement(balanceCents)}
           </span>
           {isLastAccount ? <span>{DIALOG_TEXTS.lastAccount(month, withFunrural, stockLocked)}</span> : null}

@@ -14,6 +14,7 @@ pub enum Note {
     ExpectedCash,
     PayrollHidden,
     PayrollLeftOut,
+    CardBillsLeftOut,
     GrainAndWithheldLeftOut,
     MoneyDatedAhead,
     OffsetsIncluded,

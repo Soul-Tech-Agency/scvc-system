@@ -10,6 +10,7 @@ import { server } from "@/test/msw/server";
 import { restrictedTo } from "@/test/render";
 
 import {
+  accountPageOf,
   CASH_ID,
   aCashBox,
   aCategory,
@@ -53,7 +54,7 @@ function failThenSucceed(path: "/accounts" | "/categories" | "/transactions" | "
 
 describe("the finance lists when the API fails", () => {
   it("shows a network failure on the accounts and loads them on retry", async () => {
-    const recover = failThenSucceed("/accounts", { data: [anAccount()], meta: { page: 1, per_page: 100, total: 1 } });
+    const recover = failThenSucceed("/accounts", accountPageOf([anAccount()]));
     renderPage(<AccountsPage />);
 
     expect(await screen.findByText(NETWORK)).toBeInTheDocument();

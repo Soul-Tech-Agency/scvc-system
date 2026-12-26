@@ -14,7 +14,7 @@ The user:
 
 > "Às vezes (nem sempre) o corretor combina uma data para receber, ou espera a safra acabar; no nosso caso esta safra demorou mais do que devia, então ele recebeu depois."
 
-Evidence: their sales sheet has the columns corretor, comissão, imposto, and valor líquido per sale; a contract record says "CORRETOR: Vinicius". Today the broker and his commission live only in that sheet.
+Evidence: their sales sheet has the columns corretor, comissão, imposto, and valor líquido per sale; a contract record names the broker too. Today the broker and his commission live only in that sheet.
 
 ## Decisions
 
@@ -50,8 +50,8 @@ How the payable works, decided from the user's account: the broker is paid once 
 
 ## Acceptance criteria
 
-- **AC-1** Given the partner `Vinicius` of type `Corretor`, when a sale contract is registered with him as broker at R$ 0,10 per saca and the date 30/06/2026, then the contract shows its brokerage ([Brokerage](../../../backend/crates/finance/docs/brokerage.md#brokerage)).
-- **AC-2** Given that contract, when a sale of 30.000 kg (500 sacas) is allocated to it, then a commission of R$ 50,00 is earned, and the payable to Vinicius, in the category `Comissão de corretagem`, described `Comissão de corretagem: contrato de venda de Soja (Soja 2025/26)`, is R$ 50,00, due on 30/06/2026; a second sale of 27.450 kg (457,5 sacas) earns R$ 45,75 and raises the payable to R$ 95,75 ([Commissions](../../../backend/crates/finance/docs/brokerage.md#commissions), [The payable](../../../backend/crates/finance/docs/brokerage.md#the-payable)).
+- **AC-1** Given the partner `Valdemar` of type `Corretor`, when a sale contract is registered with him as broker at R$ 0,10 per saca and the date 30/06/2026, then the contract shows its brokerage ([Brokerage](../../../backend/crates/finance/docs/brokerage.md#brokerage)).
+- **AC-2** Given that contract, when a sale of 30.000 kg (500 sacas) is allocated to it, then a commission of R$ 50,00 is earned, and the payable to Valdemar, in the category `Comissão de corretagem`, described `Comissão de corretagem: contrato de venda de Soja (Soja 2025/26)`, is R$ 50,00, due on 30/06/2026; a second sale of 27.450 kg (457,5 sacas) earns R$ 45,75 and raises the payable to R$ 95,75 ([Commissions](../../../backend/crates/finance/docs/brokerage.md#commissions), [The payable](../../../backend/crates/finance/docs/brokerage.md#the-payable)).
 - **AC-3** Given a purchase contract with a broker at R$ 0,10 per saca, when a purchase of 500 sacas is registered under it, then the same happens on the purchase side, and the company pays the broker.
 - **AC-4** Given a contract whose broker waits for the harvest to end (no date), when sales are allocated, then their commissions are earned with no payable, shown as "a pagar, sem data"; when the date is set, also after the contract is closed, then one payable of their total is generated, due on that date ([Changing a brokerage](../../../backend/crates/finance/docs/brokerage.md#changing-a-brokerage)).
 - **AC-5** Given a contract without a broker, then its deliveries earn nothing; the contracts in production have no broker and nothing about them changes ([production data](../../../backend/docs/production-data.md)).

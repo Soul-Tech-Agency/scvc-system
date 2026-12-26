@@ -929,6 +929,8 @@ impl CompanyDataRepository for FakeStore {
             ),
             comments: 0,
             task_events: 0,
+            files: 0,
+            write_idempotency: 0,
         })
     }
 

@@ -282,6 +282,11 @@ describe("the texts of a chart", () => {
     expect(noteTexts(columnsChart([], [], { ...chart, empty: true }), card, { categoryKind: "expense" })).toEqual([
       "Contas de pessoal não entram neste gráfico.",
     ]);
+    const payable = columnsChart([], [], { empty: true, notes: ["payroll_left_out", "card_bills_left_out"] });
+    expect(noteTexts(payable, aChartCard("payable_by_supplier"), {})).toEqual([
+      "Contas de pessoal não entram neste gráfico.",
+      "Faturas de cartão ficam de fora.",
+    ]);
   });
 
   it("names the bars, the rest and the period", () => {

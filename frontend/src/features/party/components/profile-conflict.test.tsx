@@ -30,7 +30,7 @@ describe("ProfilePage when the person was changed at the same time", () => {
     server.use(
       http.get("/me", ({ response }) => {
         reads += 1;
-        return response(200).json({ data: aUser({ name: reads === 1 ? "Luan Dias" : "Luan Vinicius Dias" }) });
+        return response(200).json({ data: aUser({ name: reads === 1 ? "Lauro Tavares" : "Lauro Nunes Tavares" }) });
       }),
       http.patch("/me", ({ response }) => response(409).json(errorBody("conflict", CONFLICT))),
     );
@@ -42,11 +42,11 @@ describe("ProfilePage when the person was changed at the same time", () => {
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent(CONFLICT);
     expect(error).not.toHaveBeenCalled();
-    expect(name()).toHaveValue("Luan Dias Jr");
+    expect(name()).toHaveValue("Lauro Tavares Jr");
 
     await userEvent.click(within(alert).getByRole("button", { name: "Atualizar" }));
 
-    await waitFor(() => expect(name()).toHaveValue("Luan Vinicius Dias"));
+    await waitFor(() => expect(name()).toHaveValue("Lauro Nunes Tavares"));
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Salvar" })).toBeDisabled();
     expect(reads).toBe(2);

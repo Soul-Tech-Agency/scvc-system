@@ -21,10 +21,10 @@ configure({ asyncUtilTimeout: 5_000 });
 
 const OWNER_ID = "01960000-0000-7000-8000-0000000000a1";
 
-const luan = aMember({
+const lauro = aMember({
   id: OWNER_ID,
-  name: "Luan Dias",
-  email: "luan@fazenda.com.br",
+  name: "Lauro Tavares",
+  email: "lauro@fazenda.com.br",
   phone: "+5514999991111",
   role: "owner",
   permissions: [],
@@ -38,7 +38,7 @@ const bia = aMember({
   permissions: ["partner:read", "partner:create"],
 });
 
-function serveMembers(rows = [luan, ana, bia], total = rows.length) {
+function serveMembers(rows = [lauro, ana, bia], total = rows.length) {
   const queries: URLSearchParams[] = [];
   server.use(
     http.get("/members", ({ request, response }) => {
@@ -76,21 +76,21 @@ describe("MembersPage, the list", { timeout: 20_000 }, () => {
   beforeEach(() => resetNavigation());
 
   it("keeps the order the API gave and shows a landline in its mask", async () => {
-    serveMembers([bia, luan, ana]);
+    serveMembers([bia, lauro, ana]);
     renderMembers();
 
     const table = await screen.findByRole("table", { name: "Lista de membros" });
     const [, ...rows] = within(table).getAllByRole("row");
     expect(rows.map((row) => within(row).getAllByRole("cell")[0]?.textContent)).toEqual([
       "Bia Souza",
-      "Luan DiasVocê",
+      "Lauro TavaresVocê",
       "Ana Pereira",
     ]);
     expect(within(rows[0]).getByText("(14) 3333-4444")).toBeInTheDocument();
   });
 
   it("asks the page and the size the URL holds", async () => {
-    const queries = serveMembers([luan, ana], 45);
+    const queries = serveMembers([lauro, ana], 45);
     renderMembers({ searchParams: "?pagina=2&por_pagina=50" });
 
     await screen.findByRole("table", { name: "Lista de membros" });
@@ -98,7 +98,7 @@ describe("MembersPage, the list", { timeout: 20_000 }, () => {
   });
 
   it("counts one member in the singular", async () => {
-    serveMembers([luan]);
+    serveMembers([lauro]);
     renderMembers();
 
     expect(await screen.findByText("1 membro")).toBeInTheDocument();
@@ -143,7 +143,7 @@ describe("MembersPage, the list", { timeout: 20_000 }, () => {
     server.use(
       http.get("/members", async ({ response }) => {
         await new Promise((resolve) => setTimeout(resolve, 100));
-        return response(200).json({ data: [luan], meta: { page: 1, per_page: 20, total: 1 } });
+        return response(200).json({ data: [lauro], meta: { page: 1, per_page: 20, total: 1 } });
       }),
     );
     renderMembers();
@@ -288,7 +288,7 @@ describe("MembersPage, leaving the company", { timeout: 20_000 }, () => {
     );
     renderMembers();
 
-    const menu = await openActions("Luan Dias");
+    const menu = await openActions("Lauro Tavares");
     await userEvent.click(within(menu).getByRole("menuitem", { name: "Deixar a companhia" }));
     const dialog = screen.getByRole("alertdialog", {
       name: "Deixar a companhia Cerealista Boa Safra?",

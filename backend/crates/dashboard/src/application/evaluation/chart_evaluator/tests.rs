@@ -1000,6 +1000,21 @@ async fn the_open_bills_have_a_bar_per_category() {
     assert_eq!(chart.notes, [Note::PayrollLeftOut]);
 }
 
+#[tokio::test]
+async fn a_company_with_a_credit_card_reads_that_the_bills_are_left_out() {
+    let world = World::new();
+    world.sources.change(|figures| {
+        figures.cards_with_bills.insert(Uuid::now_v7());
+    });
+
+    for chart in [ReadyChart::PayableBySupplier, ReadyChart::PayableByCategory] {
+        assert_eq!(
+            of_owner(&world, chart).await.notes,
+            [Note::PayrollLeftOut, Note::CardBillsLeftOut]
+        );
+    }
+}
+
 const fn soy_months(product_id: Uuid, harvest: Option<Uuid>) -> GrainMonths {
     GrainMonths {
         product_id,

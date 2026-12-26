@@ -224,7 +224,7 @@ describe("the shell's entries for the pages about companies that are not in use"
     await screen.findByText("Pedido cancelado.");
 
     await waitFor(async () => {
-      await userEvent.click(screen.getByRole("button", { name: "Luan" }));
+      await userEvent.click(screen.getByRole("button", { name: "Lauro" }));
       expect(await screen.findByRole("menuitem", { name: "Dados exportados" })).toHaveAttribute(
         "href",
         "/companhias/exportacoes",
@@ -249,7 +249,7 @@ describe("the shell's entries for the pages about companies that are not in use"
     await openSwitcher();
     expect(screen.queryByRole("button", { name: "Companhias removidas" })).not.toBeInTheDocument();
     await userEvent.keyboard("{Escape}");
-    await userEvent.click(screen.getByRole("button", { name: "Luan" }));
+    await userEvent.click(screen.getByRole("button", { name: "Lauro" }));
     expect(await screen.findByRole("menuitem", { name: "Meu perfil" })).toBeInTheDocument();
     expect(screen.queryByRole("menuitem", { name: "Dados exportados" })).not.toBeInTheDocument();
     expect(screen.queryByText("Erro interno. Tente novamente.")).not.toBeInTheDocument();

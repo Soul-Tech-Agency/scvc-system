@@ -61,6 +61,7 @@ fn company_kinds(purpose: UploadPurpose) -> &'static [CompanyKind] {
         | UploadPurpose::FinancePartnerContractAttachment => finance::COMPANY_KINDS,
         UploadPurpose::FinanceServiceContractAttachment => finance::SERVICE_COMPANY_KINDS,
         UploadPurpose::PayrollRunDocument => payroll::COMPANY_KINDS,
+        UploadPurpose::TasksTaskFile => tasks::COMPANY_KINDS,
     }
 }
 
@@ -72,7 +73,8 @@ pub struct UploadOpenInput {
     /// The record the file is for, by purpose: `{ links: [{ target: "title" | "settlement" |
     /// "card_bill_payment", id }], type }` for `finance_document`, `{ document_id }` for `finance_document_replace`,
     /// `{ contract_id }`, `{ partner_contract_id }`, `{ service_contract_id }` for the contracts'
-    /// attachments, and `{ run_id }` for `payroll_run_document`
+    /// attachments, `{ run_id }` for `payroll_run_document`, and `{ task_id }` for
+    /// `tasks_task_file`
     #[schema(value_type = Object)]
     target: serde_json::Value,
     #[schema(minimum = 1, maximum = 62_914_560, example = 7_340_032)]

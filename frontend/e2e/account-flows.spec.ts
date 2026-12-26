@@ -149,7 +149,7 @@ test.describe("The session and the active company", () => {
     });
     await page.goto("/perfil");
     await waitForHydration(page);
-    await expect(page.locator("header").getByRole("button", { name: "Luan" })).toBeVisible();
+    await expect(page.locator("header").getByRole("button", { name: "Lauro" })).toBeVisible();
 
     await page.getByRole("textbox", { name: "Nome" }).fill("Mariana Souza");
     await page.getByRole("button", { name: "Salvar" }).click();
@@ -167,7 +167,7 @@ test.describe("The session and the active company", () => {
     await waitForHydration(page);
     await expect(page.getByRole("heading", { level: 1, name: "Meu perfil" })).toBeVisible();
 
-    await tabTo(page, page.locator("header").getByRole("button", { name: "Luan" }));
+    await tabTo(page, page.locator("header").getByRole("button", { name: "Lauro" }));
     await page.keyboard.press("Enter");
     await expect(page.getByRole("menuitem", { name: "Meu perfil" })).toBeFocused();
     await page.keyboard.press("ArrowDown");

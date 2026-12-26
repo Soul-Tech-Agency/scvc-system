@@ -89,6 +89,7 @@ async fn every_port_call_is_one_statement_on_the_snapshot_and_keeps_its_timeout(
 
     assert_one_statement!(snapshot, account_balance(None));
     assert_one_statement!(snapshot, cards_owed());
+    assert_one_statement!(snapshot, has_credit_card());
     assert_one_statement!(snapshot, titles_totals(Some(today), today));
     assert_one_statement!(snapshot, open_contracts(&ids, &ids));
     assert_one_statement!(snapshot, unsigned_contracts());

@@ -24,7 +24,7 @@ function renderShell(
       kind="grain_merchant"
       membership={owner}
       companySwitcher={<button type="button">Cerealista Boa Safra</button>}
-      userMenu={<button type="button">Luan</button>}
+      userMenu={<button type="button">Lauro</button>}
       {...props}
     >
       <h1>Parceiros</h1>
@@ -56,7 +56,7 @@ describe("AppShell", () => {
     expect(
       within(header).getByRole("button", { name: "Cerealista Boa Safra" }),
     ).toBeInTheDocument();
-    expect(within(header).getByRole("button", { name: "Luan" })).toBeInTheDocument();
+    expect(within(header).getByRole("button", { name: "Lauro" })).toBeInTheDocument();
   });
 
   it("shows the menu filtered by the member's permissions", () => {

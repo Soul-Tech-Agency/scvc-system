@@ -1,5 +1,6 @@
 use async_trait::async_trait;
 use chrono::{DateTime, NaiveDate, Utc};
+use shared_kernel::storage::OriginalName;
 use shared_kernel::{DomainError, RepositoryError};
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -22,7 +23,7 @@ SELECT * FROM (
   (SELECT 'comment' COLLATE "C" AS kind, c.created_at AS at, c.id, c.author_id AS person,
           true AS recorded, c.text, c.edited_at, c.version, NULL::date AS date,
           NULL::uuid AS sector_id, NULL::text AS point, NULL::text AS situation,
-          NULL::text AS from_status, NULL::text AS to_status
+          NULL::text AS from_status, NULL::text AS to_status, NULL::text AS file_kind
    FROM tasks.task_comments c
    WHERE c.company_id = $1 AND c.task_id = $2
      AND c.created_at <= COALESCE($3::timestamptz, 'infinity'::timestamptz)
@@ -33,7 +34,7 @@ SELECT * FROM (
   (SELECT 'status' COLLATE "C", e.changed_at, e.id, e.changed_by,
           true, NULL, NULL, NULL, NULL,
           NULL, NULL, NULL,
-          e.from_status, e.to_status
+          e.from_status, e.to_status, NULL
    FROM tasks.task_events e
    WHERE e.company_id = $1 AND e.task_id = $2 AND e.from_status <> e.to_status
      AND e.changed_at <= COALESCE($3::timestamptz, 'infinity'::timestamptz)
@@ -44,7 +45,7 @@ SELECT * FROM (
   (SELECT 'observation' COLLATE "C", o.created_at, o.id, o.author_id,
           true, o.text, NULL, o.version, o.date,
           o.sector_id, o.point, o.situation,
-          NULL, NULL
+          NULL, NULL, NULL
    FROM tasks.observations o
    WHERE o.company_id = $1 AND o.record_of = 'task' AND o.record_of_id = $2
      AND ($3::timestamptz IS NULL
@@ -54,7 +55,7 @@ SELECT * FROM (
   (SELECT 'created' COLLATE "C", first.at, t.id, first.changed_by,
           first.recorded, NULL, NULL, NULL, NULL,
           NULL, NULL, NULL,
-          NULL, NULL
+          NULL, NULL, NULL
    FROM tasks.tasks t
    LEFT JOIN LATERAL (
      SELECT e.changed_at, e.changed_by FROM tasks.task_events e
@@ -72,7 +73,7 @@ SELECT * FROM (
   (SELECT 'concluded' COLLATE "C", old.at, t.id, NULL,
           false, NULL, NULL, NULL, (old.at AT TIME ZONE 'America/Sao_Paulo')::date,
           NULL, NULL, NULL,
-          NULL, NULL
+          NULL, NULL, NULL
    FROM tasks.tasks t
    LEFT JOIN LATERAL (
      SELECT e.from_status, e.changed_at FROM tasks.task_events e
@@ -90,6 +91,28 @@ SELECT * FROM (
    WHERE t.company_id = $1 AND t.id = $2 AND old.at IS NOT NULL
      AND ($3::timestamptz IS NULL
           OR (old.at, 'concluded' COLLATE "C", t.id) < ($3, $4::text, $5::uuid)))
+  UNION ALL
+  (SELECT 'file_added' COLLATE "C", f.uploaded_at, f.id, f.uploaded_by,
+          true, f.original_name, NULL, NULL, NULL,
+          NULL, NULL, NULL,
+          NULL, NULL, f.kind
+   FROM tasks.task_files f
+   WHERE f.company_id = $1 AND f.task_id = $2
+     AND f.uploaded_at <= COALESCE($3::timestamptz, 'infinity'::timestamptz)
+     AND ($3::timestamptz IS NULL
+          OR (f.uploaded_at, 'file_added' COLLATE "C", f.id) < ($3, $4::text, $5::uuid))
+   ORDER BY f.uploaded_at DESC, f.id DESC LIMIT $6)
+  UNION ALL
+  (SELECT 'file_removed' COLLATE "C", f.removed_at, f.id, f.removed_by,
+          true, NULL, NULL, NULL, NULL,
+          NULL, NULL, NULL,
+          NULL, NULL, f.kind
+   FROM tasks.task_files f
+   WHERE f.company_id = $1 AND f.task_id = $2 AND f.removed_at IS NOT NULL
+     AND f.removed_at <= COALESCE($3::timestamptz, 'infinity'::timestamptz)
+     AND ($3::timestamptz IS NULL
+          OR (f.removed_at, 'file_removed' COLLATE "C", f.id) < ($3, $4::text, $5::uuid))
+   ORDER BY f.removed_at DESC, f.id DESC LIMIT $6)
 ) entries
 ORDER BY at DESC, kind COLLATE "C" DESC, id DESC
 LIMIT $6"#;
@@ -110,6 +133,7 @@ struct EntryRow {
     situation: Option<String>,
     from_status: Option<String>,
     to_status: Option<String>,
+    file_kind: Option<String>,
 }
 
 fn expected<T>(value: Option<T>) -> Result<T, DomainError> {
@@ -159,6 +183,15 @@ impl EntryRow {
                 by: self.person,
             },
             TimelineKind::Concluded => TimelineItem::Concluded(expected(self.date)?),
+            TimelineKind::FileAdded => TimelineItem::FileAdded {
+                kind: expected(self.file_kind)?.parse()?,
+                name: self.text.as_deref().and_then(OriginalName::new),
+                by: expected(self.person)?,
+            },
+            TimelineKind::FileRemoved => TimelineItem::FileRemoved {
+                kind: expected(self.file_kind)?.parse()?,
+                by: expected(self.person)?,
+            },
         };
         Ok(TimelineEntry {
             id: self.id,

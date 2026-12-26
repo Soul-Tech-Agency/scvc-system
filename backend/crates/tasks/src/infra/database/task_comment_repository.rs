@@ -1,11 +1,13 @@
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use shared_kernel::events::ActionPerformed;
+use shared_kernel::idempotency::{self, Attempt, Stored};
 use shared_kernel::{RepositoryError, outbox};
 use sqlx::PgPool;
 use uuid::Uuid;
 
 use super::conflict;
+use super::write_idempotency::{self, WRITE_IDEMPOTENCY};
 use crate::application::repositories::traits::task_comment_repository::TaskCommentRepository;
 use crate::enterprise::entities::task_comment::{TaskComment, TaskCommentRecord};
 
@@ -67,12 +69,20 @@ impl TaskCommentRepository for PgTaskCommentRepository {
         Ok(row.map(Into::into))
     }
 
+    async fn saved_by(&self, attempt: &Attempt) -> Result<Option<Stored>, RepositoryError> {
+        write_idempotency::find(&self.pool, attempt).await
+    }
+
     async fn add(
         &self,
         comment: &TaskComment,
         action: ActionPerformed,
+        attempt: Option<&Attempt>,
     ) -> Result<(), RepositoryError> {
         let mut tx = self.pool.begin().await?;
+        if let Some(attempt) = attempt {
+            idempotency::claim(&mut tx, WRITE_IDEMPOTENCY, attempt, comment.id()).await?;
+        }
         sqlx::query(
             "INSERT INTO tasks.task_comments
                (id, company_id, task_id, text, author_id, created_at)

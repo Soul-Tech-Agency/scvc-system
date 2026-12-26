@@ -16,7 +16,7 @@ The page also repeats what the law asks: the XML of every note must be kept for 
 
 ```
 +------------------------------------------------------------------------------+
-| [S] SCVC Sistemas                                           (LD) Luan v      |
+| [S] SCVC Sistemas                                           (LT) Lauro v     |
 +------------------------------------------------------------------------------+
 | Companhias / Dados exportados                                                |
 | Dados exportados                                                             |

@@ -43,7 +43,7 @@ async function openDialog(channel: ContactChannel = "email") {
   renderWithProviders(
     <Harness
       channel={channel}
-      current={channel === "email" ? "luan@fazenda.com.br" : "+5514999991111"}
+      current={channel === "email" ? "lauro@fazenda.com.br" : "+5514999991111"}
       onConfirmed={onConfirmed}
     />,
   );
@@ -106,7 +106,7 @@ describe("ContactChangeDialog", { timeout: 20_000 }, () => {
       "Enviaremos um código de 6 dígitos para o novo e-mail. O e-mail só muda depois que você digitar o código.",
     );
     expect(within(dialog).getByText("E-mail atual")).toBeInTheDocument();
-    expect(within(dialog).getByText("luan@fazenda.com.br")).toBeInTheDocument();
+    expect(within(dialog).getByText("lauro@fazenda.com.br")).toBeInTheDocument();
     expect(newEmail()).toHaveFocus();
     expect(newEmail()).toHaveAttribute("autocomplete", "off");
     expect(newEmail()).toHaveAccessibleDescription("O código será enviado por e-mail.");
@@ -125,7 +125,7 @@ describe("ContactChangeDialog", { timeout: 20_000 }, () => {
 
     await userEvent.click(screen.getByRole("button", { name: "Receber código" }));
     expect(await screen.findByText("Informe o novo e-mail.")).toBeInTheDocument();
-    await userEvent.type(newEmail(), "LUAN@fazenda.com.br");
+    await userEvent.type(newEmail(), "LAURO@fazenda.com.br");
     await userEvent.click(screen.getByRole("button", { name: "Receber código" }));
 
     expect(await screen.findByText("Este já é o seu contato atual.")).toBeInTheDocument();
@@ -271,7 +271,7 @@ describe("ContactChangeDialog", { timeout: 20_000 }, () => {
     const success = vi.spyOn(notify, "success").mockImplementation(() => 1);
     const bodies = serveRequest();
     renderWithProviders(
-      <Harness channel="email" current="luan@fazenda.com.br" onConfirmed={vi.fn()} />,
+      <Harness channel="email" current="lauro@fazenda.com.br" onConfirmed={vi.fn()} />,
     );
     await user.click(screen.getByRole("button", { name: "Abrir" }));
     await user.type(newEmail(), "nova@fazenda.com.br");

@@ -120,6 +120,10 @@ impl dashboard::FinanceFigures for Snapshot {
         Ok(source_call!(self, call, finance::find_cards_owed_total)?.into())
     }
 
+    async fn has_credit_card(&mut self, call: SourceCall) -> Result<bool, UseCaseError> {
+        source_call!(self, call, finance::has_credit_card)
+    }
+
     async fn titles_totals(
         &mut self,
         call: SourceCall,

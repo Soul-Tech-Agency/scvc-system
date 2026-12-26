@@ -28,6 +28,7 @@ pub const CALL_LIMIT: Duration = Duration::from_secs(8);
 
 type Memo<K, V> = HashMap<K, Result<V, Failure>>;
 type ByProduct<V> = Arc<HashMap<Uuid, V>>;
+type StockMonthsKey = (StockOwner, Uuid, Option<Uuid>, MonthWindow);
 
 pub struct SourceReader {
     session: Box<dyn EvaluationSession>,
@@ -52,6 +53,8 @@ pub struct SourceReader {
     receiving_capacity: Memo<(), Arc<ReceivingCapacity>>,
     board_prices: Memo<(), ByProduct<i64>>,
     stock: Memo<(Option<Uuid>, StockOwner), ByProduct<i128>>,
+    stock_months: Memo<StockMonthsKey, Vec<i128>>,
+    board_months: Memo<(Uuid, MonthWindow), Vec<Option<i64>>>,
     negative_balances: Memo<(), i64>,
 }
 
@@ -110,6 +113,8 @@ impl SourceReader {
             receiving_capacity: HashMap::new(),
             board_prices: HashMap::new(),
             stock: HashMap::new(),
+            stock_months: HashMap::new(),
+            board_months: HashMap::new(),
             negative_balances: HashMap::new(),
         }
     }
@@ -216,6 +221,10 @@ impl SourceReader {
 
     pub async fn cards_owed(&mut self) -> Result<i128, Failure> {
         remembered!(self.cards_owed[()], read!(self, "cards owed", cards_owed()))
+    }
+
+    pub async fn has_credit_card(&mut self) -> Result<bool, Failure> {
+        read!(self, "credit card", has_credit_card())
     }
 
     pub async fn titles(&mut self, due_until: Option<NaiveDate>) -> Result<TitlesTotals, Failure> {
@@ -412,10 +421,13 @@ impl SourceReader {
         product_id: Uuid,
         window: MonthWindow,
     ) -> Result<Vec<Option<i64>>, Failure> {
-        read!(
-            self,
-            "board prices by month",
-            board_prices_by_month(product_id, &window.ends())
+        remembered!(
+            self.board_months[(product_id, window)],
+            read!(
+                self,
+                "board prices by month",
+                board_prices_by_month(product_id, &window.ends())
+            )
         )
     }
 
@@ -431,21 +443,24 @@ impl SourceReader {
         window: MonthWindow,
     ) -> Result<Vec<i128>, Failure> {
         let ends = window.ends();
-        match owner {
-            StockOwner::Company => read!(
-                self,
-                "own stock by month",
-                own_stock_by_month(product_id, harvest_id, &ends)
-            ),
-            StockOwner::ThirdParties => {
-                let left_out = self.shareholder_ids().await?;
-                read!(
+        remembered!(
+            self.stock_months[(owner, product_id, harvest_id, window)],
+            match owner {
+                StockOwner::Company => read!(
                     self,
-                    "third-party stock by month",
-                    third_party_stock_by_month(product_id, harvest_id, &ends, &left_out)
-                )
+                    "own stock by month",
+                    own_stock_by_month(product_id, harvest_id, &ends)
+                ),
+                StockOwner::ThirdParties => {
+                    let left_out = self.shareholder_ids().await?;
+                    read!(
+                        self,
+                        "third-party stock by month",
+                        third_party_stock_by_month(product_id, harvest_id, &ends, &left_out)
+                    )
+                }
             }
-        }
+        )
     }
 
     pub async fn grain_stock(&mut self) -> Result<Vec<GrainStock>, Failure> {

@@ -19,10 +19,15 @@ export const UNLINK_TEXTS = {
 
 const RETAINED_TYPES = new Set(["nota_fiscal", "boleto", "cupom", "comprovante", "recibo", "contrato", "pedido"]);
 
-export type UnlinkTarget = { kind: "title" } | { kind: "settlement"; dateLabel: string };
+export type UnlinkTarget = { kind: "title" } | { kind: "settlement" | "card_bill_payment"; dateLabel: string };
+
+export function unlinkPlace(target: UnlinkTarget): string {
+  if (target.kind === "title") return "desta conta";
+  return target.kind === "settlement" ? `da baixa de ${target.dateLabel}` : `do pagamento de ${target.dateLabel}`;
+}
 
 export function unlinkTexts(document: Pick<FinanceDocument, "type" | "links_count">, target: UnlinkTarget) {
-  const where = target.kind === "title" ? "desta conta" : `da baixa de ${target.dateLabel}`;
+  const where = unlinkPlace(target);
   if (document.links_count > 1) {
     const others = document.links_count - 1;
     return {
@@ -57,7 +62,7 @@ export function UnlinkDocumentDialog({
   onCloseAutoFocus,
 }: {
   document: FinanceDocument;
-  link: DocumentLink | null;
+  link: Pick<DocumentLink, "id"> | null;
   target: UnlinkTarget;
   open: boolean;
   onOpenChange: (open: boolean) => void;

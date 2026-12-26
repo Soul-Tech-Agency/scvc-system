@@ -59,7 +59,7 @@ describe("access key", () => {
 
 describe("a contact, partly hidden", () => {
   it("keeps the first letter and the domain of an e-mail", () => {
-    expect(hideEmail("luan@fazenda.com.br")).toBe("l•••@fazenda.com.br");
+    expect(hideEmail("lauro@fazenda.com.br")).toBe("l•••@fazenda.com.br");
   });
 
   it("keeps the area code and the last four digits of a phone", () => {

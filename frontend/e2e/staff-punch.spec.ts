@@ -45,6 +45,51 @@ test("sends one punch for a double tap after a connection failure", async ({ pag
   expect(posts).toHaveLength(2);
 });
 
+test("saves one punch when the answer is lost, the page reloads, and the tap is made again", async ({ page }) => {
+  const now = new Date().toISOString();
+  await storeActiveCompany(page, owner.id);
+  await mockApi(page, {
+    ...signedIn(),
+    "GET /employees/me/time-sheets/*": () => ({
+      status: 200,
+      body: { data: aSheet({ days: [] }), meta: { server_time: now, last_punch_id: null } },
+    }),
+    "GET /employees/me": () => ({ status: 200, body: { data: anEmployee() } }),
+  });
+  const keys: string[] = [];
+  const saved = new Set<string>();
+  await page.route(`${API_URL}/time-punches`, async (route) => {
+    const request = route.request();
+    if (request.method() !== "POST") return route.fallback();
+    const key = request.headers()["idempotency-key"];
+    const repeated = saved.has(key);
+    keys.push(key);
+    saved.add(key);
+    if (keys.length === 1) return route.abort("connectionreset");
+    return route.fulfill({
+      status: repeated ? 200 : 201,
+      headers: {
+        "access-control-allow-origin": request.headers().origin ?? "",
+        "access-control-allow-credentials": "true",
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ data: { id: "p9", punched_at: now, role: "entrada" } }),
+    });
+  });
+  await page.goto("/inicio");
+  await waitForHydration(page);
+  await page.getByRole("button", { name: "Registrar ponto" }).click();
+  await expect(page.getByRole("alert").filter({ hasText: "Não deu para confirmar o ponto." })).toBeVisible();
+
+  await page.reload();
+  await waitForHydration(page);
+  await page.getByRole("button", { name: "Registrar ponto" }).click();
+  await expect(page.getByText(/^Ponto registrado às \d{2}:\d{2}\.$/)).toBeVisible();
+  expect(keys).toHaveLength(2);
+  expect(keys[0]).toBeTruthy();
+  expect(saved.size).toBe(1);
+});
+
 test("gives up a punch with no answer after 15 seconds", async ({ page }) => {
   const now = new Date().toISOString();
   await storeActiveCompany(page, owner.id);

@@ -40,8 +40,8 @@ export function ChartNotes({ card, chart, names }: Drawn<ChartData>) {
   return noteTexts({ ...chart, notes }, card, names).map((note) => <ChartLine key={note}>{note}</ChartLine>);
 }
 
-export function ChartFigure({ value, figure: { unit, format } = MONEY }: { value: string; figure?: FigureStyle }) {
-  const figure = formatFigure(value, unit, format);
+export function ChartFigure({ value, figure: { unit, format, productUnit } = MONEY }: { value: string; figure?: FigureStyle }) {
+  const figure = formatFigure(value, unit, format, productUnit);
   if (figure.isTooLarge) return <TooLargeValue explanation={CARD.exactValue(figure.text)} />;
   const digits = Math.max(...figure.text.split("\u00a0").map((part) => part.length));
   return (

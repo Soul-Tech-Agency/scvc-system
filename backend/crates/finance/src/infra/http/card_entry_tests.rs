@@ -1322,5 +1322,56 @@ async fn a_removed_card_takes_no_charge_and_no_refund_and_says_so_to_who_sees_it
     );
 }
 
+#[sqlx::test(migrations = false)]
+async fn the_dashboards_receiving_capacity_equals_the_report_with_a_card(pool: PgPool) {
+    let api = api(&pool).await;
+    let bank = api.paying_bank().await;
+    let mut conn = pool.acquire().await.unwrap();
+    assert!(
+        !crate::has_credit_card(&mut conn, api.company_id)
+            .await
+            .unwrap()
+    );
+    let card = api.credit_card(&bank, NewCard::default()).await;
+    assert!(
+        crate::has_credit_card(&mut conn, api.company_id)
+            .await
+            .unwrap()
+    );
+    let mut capacities = async || {
+        let report = api
+            .ok(Method::GET, "/finance/reports/receiving-capacity", None)
+            .await;
+        let total = crate::find_receiving_capacity_totals(
+            &mut conn,
+            api.company_id,
+            &[],
+            chrono::Utc::now(),
+        )
+        .await
+        .unwrap()
+        .total;
+        assert_eq!(json!(total), report["data"]["capacity"]);
+        total.unwrap()
+    };
+
+    let before = capacities().await;
+    let bought = api.bought(&card, 10_000, "2026-01-20", 1).await;
+    let entry = api.entry_of(&bought).await;
+    assert_eq!(capacities().await, before - 10_000);
+
+    let bill = api.bill_due(&card, "2026-02-05").await;
+    api.pay(&bill, payment(&bank, 10_000, 10_000, "2026-02-05"))
+        .await;
+    assert_eq!(capacities().await, before - 10_000);
+
+    api.refund(&card, &entry, 3_000, "2026-02-10").await;
+    assert_eq!(
+        capacities().await,
+        before - 10_000,
+        "a card in credit adds no money"
+    );
+}
+
 #[path = "paid_by_other_tests.rs"]
 mod paid_by_other_tests;

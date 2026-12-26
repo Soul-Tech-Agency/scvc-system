@@ -21,8 +21,7 @@ use crate::enterprise::entities::chart_card::ChartCard;
 use crate::enterprise::entities::dashboard::Dashboard;
 use crate::enterprise::entities::references::{Board, References};
 use crate::enterprise::value_objects::card_field::PREVIEW;
-use crate::enterprise::value_objects::formula::invalid;
-use crate::enterprise::value_objects::metric::Metric;
+use crate::enterprise::value_objects::formula::{MetricLeaf, invalid};
 
 pub enum PreviewedChart {
     Unsaved(Box<ChartCard>),
@@ -134,20 +133,25 @@ impl PreviewChartUseCase {
                 unsaved,
                 board,
             } => {
-                check_past(&board, id, field)?;
-                ChartValue {
-                    id,
-                    drawn: self
-                        .history(
-                            actor,
-                            request.company_kind,
-                            id,
-                            &unsaved,
-                            &board,
-                            evaluated_at,
-                        )
-                        .await?,
-                }
+                let figures = past_figures(&board, id, field)?;
+                let is_readable = |leaf: &MetricLeaf| leaf.metric().month_end_readable_by(actor);
+                let drawn = if figures.iter().all(is_readable) {
+                    self.history(
+                        actor,
+                        request.company_kind,
+                        id,
+                        &unsaved,
+                        &board,
+                        evaluated_at,
+                    )
+                    .await?
+                    .ok_or_else(|| {
+                        invalid(field, "Escolha uma safra para ver os meses passados.")
+                    })?
+                } else {
+                    Err(CardState::NoPermission)
+                };
+                ChartValue { id, drawn }
             }
         };
         Ok(PreviewChartResponse {
@@ -174,6 +178,7 @@ impl PreviewChartUseCase {
         Ok(chart.map(|chart| Drawn::Chart(Box::new(chart))))
     }
 
+    /// `None` when the card has a value for each harvest, and not one.
     async fn history(
         &self,
         actor: &Actor,
@@ -182,29 +187,33 @@ impl PreviewChartUseCase {
         unsaved: &HashSet<Uuid>,
         board: &Board,
         at: DateTime<Utc>,
-    ) -> Result<Result<Drawn, CardState>, UseCaseError> {
-        if !Metric::AccountBalance.month_end_readable_by(actor) {
-            return Ok(Err(CardState::NoPermission));
-        }
+    ) -> Result<Option<Result<Drawn, CardState>>, UseCaseError> {
         let started = Instant::now();
         let mut reader = open_reader(&self.sources, actor, at).await?;
         check_unsaved(&mut reader, actor, board, unsaved, id).await?;
         let history = evaluate_history(&mut reader, actor, kind, id, board).await;
         self.timings.record_chart(started.elapsed());
-        Ok(history.map(|history| Drawn::History(Box::new(history))))
+        Ok(history
+            .map(|history| history.map(|history| Drawn::History(Box::new(history))))
+            .transpose())
     }
 }
 
-/// A card that uses a removed or unusable one is not refused here: its state says so.
-fn check_past(board: &Board, id: Uuid, field: &'static str) -> Result<(), DomainError> {
+/// The figures of the card, all with past months. A card that uses a removed or unusable one is
+/// not refused here: its state says so.
+fn past_figures(
+    board: &Board,
+    id: Uuid,
+    field: &'static str,
+) -> Result<Vec<MetricLeaf>, DomainError> {
     let references = References::new(board, &|_| false);
     let figures = references.metrics(id);
     let has_no_figure = figures.is_empty() && references.resolve(id).is_ok();
-    if has_no_figure || figures.iter().any(|leaf| !leaf.metric().has_month_end()) {
+    if has_no_figure || !figures.iter().all(MetricLeaf::has_month_end) {
         return Err(invalid(
             field,
-            "Só cards com o saldo das contas mostram os meses passados.",
+            "Só cards com o saldo das contas, o estoque próprio ou a lousa mostram os meses passados.",
         ));
     }
-    Ok(())
+    Ok(figures)
 }

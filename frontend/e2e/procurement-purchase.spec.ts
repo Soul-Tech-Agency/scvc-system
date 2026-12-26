@@ -56,6 +56,7 @@ test("chooses a quote from the task by keyboard", { tag: "@visual" }, async ({ p
   await open(page, "/tarefas/task-1", () => request, {
     "GET /tasks/*": () => ({ status: 200, body: { data: task } }),
     "GET /tasks/*/steps": () => ({ status: 200, body: { data: [] } }),
+    "GET /tasks/*/files": () => ({ status: 200, body: { data: [] } }),
     "GET /tasks/*/timeline": () => ({ status: 200, body: { data: [anEntry()], next_cursor: null } }),
     "POST /purchase-requests/*/mark": (sent) => {
       body = sent.postDataJSON();

@@ -164,6 +164,9 @@ pub trait FinanceFigures: Send {
     /// What the credit cards owe, card by card, never below zero.
     async fn cards_owed(&mut self, call: SourceCall) -> Result<i128, UseCaseError>;
 
+    /// One not removed, whether or not it owes.
+    async fn has_credit_card(&mut self, call: SourceCall) -> Result<bool, UseCaseError>;
+
     async fn titles_totals(
         &mut self,
         call: SourceCall,

@@ -138,6 +138,7 @@ pub(super) const ACCOUNT_BALANCES: &str = concat!(
      ORDER BY a.name, a.id"
 );
 
+/// The payable side has the credit cards' bills too, as `find_title_totals` (ADR 0053 D6).
 pub(super) const OPEN_BY_DUE: &str = concat!(
     "WITH owed AS (
        SELECT t.kind, i.due_on, ",

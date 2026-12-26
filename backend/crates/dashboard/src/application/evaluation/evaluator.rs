@@ -46,7 +46,7 @@ enum Reading {
     Lines(Vec<HarvestReading>),
 }
 
-enum Selection {
+pub(super) enum Selection {
     NoHarvest,
     Fixed(Uuid),
     Current(Harvest),
@@ -340,7 +340,7 @@ fn nothing_priced(metric: Metric) -> CardState {
     })
 }
 
-async fn select_harvest(
+pub(super) async fn select_harvest(
     reader: &mut SourceReader,
     leaf: &MetricLeaf,
     product: Option<&Product>,
@@ -378,7 +378,7 @@ async fn select_harvest(
         .ok_or(CardState::NoCurrentHarvest)
 }
 
-async fn figure(
+pub(super) async fn figure(
     reader: &mut SourceReader,
     leaf: &MetricLeaf,
     product: Option<&Product>,
@@ -500,7 +500,7 @@ async fn traded(
     Ok(if sold { position.sold } else { position.bought })
 }
 
-fn stock_divisor(leaf: &MetricLeaf, product: Option<&Product>) -> i128 {
+pub(super) fn stock_divisor(leaf: &MetricLeaf, product: Option<&Product>) -> i128 {
     match product {
         Some(product) if product.crop.is_none() => match product.measure {
             ProductMeasure::Kilogram => GRAMS_PER_KILOGRAM,
