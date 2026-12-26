@@ -285,8 +285,8 @@ function ReconciliationView({ accountId, month }: { accountId: string; month: st
     setMatchError(null);
   }
 
-  if (isForbidden(query.error)) return <ForbiddenState />;
-  if (isNotFound(query.error)) return <NotFoundState listName={MONTH_TEXTS.backToList} listHref={PERIOD_CLOSE_PATH} />;
+  if (query.isLoadingError && isForbidden(query.error)) return <ForbiddenState />;
+  if (query.isLoadingError && isNotFound(query.error)) return <NotFoundState listName={MONTH_TEXTS.backToList} listHref={PERIOD_CLOSE_PATH} />;
 
   const breadcrumbTrail = [
     { label: MONTH_TEXTS.crumb, href: PERIOD_CLOSE_PATH },
@@ -303,7 +303,7 @@ function ReconciliationView({ accountId, month }: { accountId: string; month: st
     );
   }
 
-  if (query.isError) {
+  if (query.isLoadingError) {
     const knownName = monthDetail.data?.accounts.find((row) => row.account.id === accountId)?.account.name;
     return (
       <div className="flex flex-col gap-4">

@@ -280,8 +280,8 @@ function ProducerWithholdingsContent({ partnerId, nav }: { partnerId: string; na
     [registry.data],
   );
 
-  if (isForbidden(partner.error) || isForbidden(settings.error)) return <ForbiddenState />;
-  if (isNotFound(partner.error) || isNotFound(settings.error)) {
+  if ([partner, settings].some((query) => query.isLoadingError && isForbidden(query.error))) return <ForbiddenState />;
+  if ([partner, settings].some((query) => query.isLoadingError && isNotFound(query.error))) {
     return <NotFoundState listName="parceiros" listHref={PARTNERS_PATH} />;
   }
 
@@ -305,7 +305,12 @@ function ProducerWithholdingsContent({ partnerId, nav }: { partnerId: string; na
   const title = texts.title(name);
 
   const refresh = async () => {
-    await queryClient.refetchQueries({ queryKey: producerWithholdingKeys.detail(partnerId) });
+    try {
+      await queryClient.refetchQueries({ queryKey: producerWithholdingKeys.detail(partnerId) }, { throwOnError: true });
+    } catch (error) {
+      notify.error(errorMessage(error));
+      return;
+    }
     setVersion((current) => current + 1);
   };
 

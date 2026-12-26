@@ -90,7 +90,7 @@ function AttachContent({ link }: { link: AttachLink }) {
     [queryClient],
   );
 
-  if (companies.isError) {
+  if (companies.isLoadingError) {
     return (
       <Frame company={null}>
         <ErrorState onRetry={() => void companies.refetch()} />
@@ -116,7 +116,7 @@ function AttachContent({ link }: { link: AttachLink }) {
   const active = list.find((company) => company.id === activeId) ?? null;
   const other = active && active.id !== member.id ? active : null;
 
-  if (targets.isError) {
+  if (targets.isLoadingError) {
     const error = targets.error;
     if (isApiError(error) && error.status === 403) {
       return (

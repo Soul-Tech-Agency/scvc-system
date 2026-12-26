@@ -33,6 +33,7 @@ import { Field, FieldDescription, FieldLabel, FieldLegend, FieldSet } from "@/co
 import { Input } from "@/components/ui/input";
 import { useCan } from "@/lib/account/active-company-context";
 import { errorMessage, isApiError } from "@/lib/api/api-error";
+import { sayReadError } from "@/lib/api/say-read-error";
 import type { ApiErrorOptions } from "@/lib/form-errors";
 import { formatCalendarDate } from "@/lib/formatters";
 import { notify } from "@/lib/notify";
@@ -353,7 +354,8 @@ function HarvestUpdateForm({ harvest }: { harvest: Harvest }) {
   };
 
   const refresh = async () => {
-    const fresh = await queryClient.fetchQuery({ ...harvestQueryOptions(harvest.id), staleTime: 0 });
+    const fresh = await queryClient.fetchQuery({ ...harvestQueryOptions(harvest.id), staleTime: 0 }).catch(sayReadError);
+    if (!fresh) return;
     form.reset({
       name: fresh.name,
       season: seasonInput(fresh.season),
@@ -435,8 +437,8 @@ function HarvestEdit({ id }: { id: string }) {
       </div>
     );
   }
-  if (isForbidden(harvest.error)) return <ForbiddenState />;
-  if (isNotFound(harvest.error)) return <NotFoundState listName="safras" listHref={LIST_PATH} />;
+  if (harvest.isLoadingError && isForbidden(harvest.error)) return <ForbiddenState />;
+  if (harvest.isLoadingError && isNotFound(harvest.error)) return <NotFoundState listName="safras" listHref={LIST_PATH} />;
   if (!harvest.data) {
     return (
       <div className="mx-auto w-full max-w-2xl">

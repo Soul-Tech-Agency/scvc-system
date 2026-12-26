@@ -30,6 +30,7 @@ import { useActiveCompany, useCan, useCanAny } from "@/lib/account/active-compan
 import { getActiveCompanyId } from "@/lib/active-company";
 import { errorMessage, isApiError } from "@/lib/api/api-error";
 import { REGISTER_KEY_ERRORS, isFirstAnswerLost, useRegisterKey } from "@/lib/api/register-key";
+import { sayReadError } from "@/lib/api/say-read-error";
 import type { ApiErrorOptions } from "@/lib/form-errors";
 import { isInvalidNumber } from "@/lib/form-schemas";
 import { formatCalendarDate } from "@/lib/formatters";
@@ -626,7 +627,8 @@ function EditForm({ invoice }: { invoice: Invoice }) {
   };
 
   const refresh = async () => {
-    const fresh = await queryClient.fetchQuery({ ...invoiceQueryOptions(invoice.id), staleTime: 0 });
+    const fresh = await queryClient.fetchQuery({ ...invoiceQueryOptions(invoice.id), staleTime: 0 }).catch(sayReadError);
+    if (!fresh) return;
     form.reset(inputOf(fresh));
     top.setAlert(null);
   };
@@ -721,8 +723,8 @@ function InvoiceEdit({ id }: { id: string }) {
       </div>
     );
   }
-  if (isForbidden(query.error)) return <ForbiddenState />;
-  if (isNotFound(query.error)) return <NotFoundState listName="notas" listHref={LIST_PATH} />;
+  if (query.isLoadingError && isForbidden(query.error)) return <ForbiddenState />;
+  if (query.isLoadingError && isNotFound(query.error)) return <NotFoundState listName="notas" listHref={LIST_PATH} />;
   if (!invoice) {
     return (
       <div className="mx-auto w-full max-w-2xl">

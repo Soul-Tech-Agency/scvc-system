@@ -264,7 +264,7 @@ export function AccountShell({ children }: { children: ReactNode }) {
   }, [needsPicker, router]);
 
   if (sessionEnded) return <ShellLoading />;
-  if (me.isError) {
+  if (me.isLoadingError || isUnauthenticated(me.error)) {
     return isUnauthenticated(me.error) ? (
       <ShellLoading />
     ) : (

@@ -140,7 +140,7 @@ export function BoardPriceSelect({
     );
   }
 
-  if (list.isError) {
+  if (list.isLoadingError) {
     return (
       <Button
         id={id}

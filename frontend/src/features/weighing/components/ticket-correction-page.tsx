@@ -41,6 +41,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { useCan } from "@/lib/account/active-company-context";
 import { errorMessage, isApiError } from "@/lib/api/api-error";
+import { sayReadError } from "@/lib/api/say-read-error";
 import type { ApiErrorOptions } from "@/lib/form-errors";
 import { formatCalendarDate, formatDateTime } from "@/lib/formatters";
 import { COMPANY_STOCK_LABEL, PARTNERS_NO_PERMISSION, PartnerCombobox } from "@/components/shared/partner-combobox";
@@ -878,8 +879,8 @@ function CorrectionForm({
       const fresh = await queryClient.fetchQuery({ ...ticketQueryOptions(ticket.id), staleTime: 0 });
       resetStockFields(fresh);
       setTop(null);
-    } catch {
-      setTop(null);
+    } catch (error) {
+      sayReadError(error);
     }
   };
 
@@ -1253,8 +1254,8 @@ function CorrectionDetail({ id }: { id: string }) {
       </div>
     );
   }
-  if (isForbidden(ticket.error)) return <ForbiddenState />;
-  if (isNotFound(ticket.error)) return <NotFoundState listName="tickets" listHref={TICKETS_PATH} />;
+  if (ticket.isLoadingError && isForbidden(ticket.error)) return <ForbiddenState />;
+  if (ticket.isLoadingError && isNotFound(ticket.error)) return <NotFoundState listName="tickets" listHref={TICKETS_PATH} />;
   if (!data) {
     return (
       <div className="mx-auto w-full max-w-3xl">

@@ -37,6 +37,7 @@ import {
   isFirstAnswerLost,
   useRegisterKey,
 } from "@/lib/api/register-key";
+import { sayReadError } from "@/lib/api/say-read-error";
 import { getActiveCompanyId } from "@/lib/active-company";
 import type { ApiErrorOptions } from "@/lib/form-errors";
 import { formatCalendarDate } from "@/lib/formatters";
@@ -547,8 +548,8 @@ function EditRequestForm({ request, onRefresh }: { request: PurchaseRequest; onR
 function EditPage({ id }: { id: string }) {
   const canUpdate = useCan("purchase_request:update");
   const request = usePurchaseRequest(id);
-  if (isApiError(request.error) && request.error.status === 403) return <ForbiddenState />;
-  if (isApiError(request.error) && request.error.status === 404) {
+  if (request.isLoadingError && isApiError(request.error) && request.error.status === 403) return <ForbiddenState />;
+  if (request.isLoadingError && isApiError(request.error) && request.error.status === 404) {
     return <NotFoundState listName="pedidos de compra" listHref={REQUESTS_PATH} />;
   }
   const data = request.data;
@@ -574,7 +575,7 @@ function EditPage({ id }: { id: string }) {
       ) : data.status === "canceled" || !canUpdate ? (
         <ReadOnlyRequest request={data} canceled={data.status === "canceled"} />
       ) : (
-        <EditRequestForm key={data.version} request={data} onRefresh={() => void request.refetch()} />
+        <EditRequestForm key={data.version} request={data} onRefresh={() => void request.refetch({ throwOnError: true }).catch(sayReadError)} />
       )}
     </div>
   );

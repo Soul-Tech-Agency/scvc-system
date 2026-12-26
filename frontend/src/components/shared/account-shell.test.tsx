@@ -11,6 +11,7 @@ import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { resetNavigation, router, setLocation } from "@/test/navigation";
 import { renderWithProviders } from "@/test/render";
+import { failTheReread } from "@/test/reread";
 
 import { AccountShell, pickerHref } from "./account-shell";
 
@@ -81,6 +82,22 @@ describe("AccountShell", () => {
     expect(within(header).getByRole("button", { name: "Lauro" })).toBeInTheDocument();
     expect(screen.getByRole("navigation", { name: "Menu principal" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Dados da companhia" })).toBeInTheDocument();
+  });
+
+  it("keeps the page and what was typed in it when reading the user again fails", async () => {
+    api();
+    setActiveCompanyId("c1");
+    setLocation("/companhia");
+    const { queryClient } = renderWithProviders(
+      <AccountShell>
+        <input aria-label="Nome" />
+      </AccountShell>,
+    );
+    const name = await screen.findByRole("textbox", { name: "Nome" });
+    await userEvent.type(name, "Fazenda Nova");
+    await failTheReread(queryClient, "/me");
+    expect(name).toBeInTheDocument();
+    expect(name).toHaveValue("Fazenda Nova");
   });
 
   it("follows the role of the active company in the menu", async () => {

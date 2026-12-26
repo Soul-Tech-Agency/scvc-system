@@ -538,9 +538,9 @@ function NewObservation() {
   const task = useQuery({ ...taskQueryOptions(url.tarefa ?? ""), enabled: url.tarefa !== null });
 
   if (!url.tarefa) return canCreate ? <NewObservationForm task={null} sectorPreset={url.setor} situationPreset={url.situacao} /> : <ForbiddenState />;
-  if (isApiError(task.error) && task.error.status === 403) return <ForbiddenState />;
-  if (isApiError(task.error) && task.error.status === 404) return <NotFoundState listName="Tarefas" listHref="/tarefas/minhas" />;
-  if (task.isError) {
+  if (task.isLoadingError && isApiError(task.error) && task.error.status === 403) return <ForbiddenState />;
+  if (task.isLoadingError && isApiError(task.error) && task.error.status === 404) return <NotFoundState listName="Tarefas" listHref="/tarefas/minhas" />;
+  if (task.isLoadingError) {
     return (
       <div className="mx-auto flex w-full max-w-2xl flex-col gap-4">
         <PageHeader title={NEW_TITLE} />
@@ -613,7 +613,7 @@ function NewObservationForm({
     }
   }, [current, finding]);
 
-  if (locked && isApiError(lockedSector.error) && lockedSector.error.status === 404) {
+  if (locked && lockedSector.isLoadingError && isApiError(lockedSector.error) && lockedSector.error.status === 404) {
     return <NotFoundState listName="Observações" listHref={OBSERVATIONS_PATH} />;
   }
 
@@ -760,11 +760,11 @@ export function EditObservationPage({ id }: { id: string }) {
   const canUpdate = useCan("observation:update");
   const observation = useObservation(id);
   if (!canUpdate) return <ForbiddenState />;
-  if (isApiError(observation.error) && observation.error.status === 403) return <ForbiddenState />;
-  if (isApiError(observation.error) && observation.error.status === 404) {
+  if (observation.isLoadingError && isApiError(observation.error) && observation.error.status === 403) return <ForbiddenState />;
+  if (observation.isLoadingError && isApiError(observation.error) && observation.error.status === 404) {
     return <NotFoundState listName="Observações" listHref={OBSERVATIONS_PATH} />;
   }
-  if (observation.isError) {
+  if (observation.isLoadingError) {
     return (
       <div className="mx-auto flex w-full max-w-2xl flex-col gap-4">
         <PageHeader title={EDIT_TITLE} />

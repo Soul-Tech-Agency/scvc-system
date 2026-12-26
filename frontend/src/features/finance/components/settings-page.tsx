@@ -330,7 +330,7 @@ export function FinanceSettingsPage() {
   const settings = useFinanceSettings();
   const isOwner = useIsOwner();
 
-  if (isForbidden(settings.error)) return <ForbiddenState />;
+  if (settings.isLoadingError && isForbidden(settings.error)) return <ForbiddenState />;
 
   let content: ReactNode;
   if (settings.isPending) content = <SettingsSkeleton />;

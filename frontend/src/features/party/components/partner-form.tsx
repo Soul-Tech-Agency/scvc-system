@@ -798,7 +798,7 @@ function PartnerEditor({ id }: { id: string }) {
   const anotherRef = useRef(false);
   const content = useRef<HTMLDivElement>(null);
   const query = usePartner(id);
-  const status = isApiError(query.error) ? query.error.status : null;
+  const status = query.isLoadingError && isApiError(query.error) ? query.error.status : null;
 
   if (status === 403) return <ForbiddenState />;
   if (status === 404) return <NotFoundState listName="parceiros" listHref={PARTNERS_PATH} />;

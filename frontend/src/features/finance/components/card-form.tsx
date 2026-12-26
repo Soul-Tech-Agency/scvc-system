@@ -427,8 +427,8 @@ function CardEdit({ id }: { id: string }) {
       </div>
     );
   }
-  if (isForbidden(card.error)) return <ForbiddenState />;
-  if (isNotFound(card.error)) return <NotFoundState listName="contas e caixa" listHref={LIST_PATH} />;
+  if (card.isLoadingError && isForbidden(card.error)) return <ForbiddenState />;
+  if (card.isLoadingError && isNotFound(card.error)) return <NotFoundState listName="contas e caixa" listHref={LIST_PATH} />;
   if (!card.data) {
     return (
       <div className="mx-auto w-full max-w-2xl">

@@ -43,6 +43,7 @@ import {
   isFirstAnswerLost,
   useRegisterKey,
 } from "@/lib/api/register-key";
+import { sayReadError } from "@/lib/api/say-read-error";
 import type { ApiErrorOptions } from "@/lib/form-errors";
 import { formatCalendarDate } from "@/lib/formatters";
 import { notify } from "@/lib/notify";
@@ -543,7 +544,7 @@ function CreateLoader() {
   let body;
   if (plantio !== null && preset.isPending) {
     body = <CreateBody key="loading" preset={null} presetLoading />;
-  } else if (plantio !== null && preset.isError && !(isApiError(preset.error) && preset.error.status === 404)) {
+  } else if (plantio !== null && preset.isLoadingError && !(isApiError(preset.error) && preset.error.status === 404)) {
     body = <ErrorAlert message={errorMessage(preset.error)} onRetry={() => void preset.refetch()} />;
   } else {
     body = <CreateBody key="ready" preset={preset.data ?? null} />;
@@ -756,8 +757,8 @@ function EditLoader({ id }: { id: string }) {
       </div>
     );
   }
-  if (isApiError(record.error) && record.error.status === 403) return <ForbiddenState />;
-  if (isApiError(record.error) && record.error.status === 404) {
+  if (record.isLoadingError && isApiError(record.error) && record.error.status === 403) return <ForbiddenState />;
+  if (record.isLoadingError && isApiError(record.error) && record.error.status === 404) {
     return <NotFoundState listName="colheitas" listHref={FARMING_PATHS.harvestRecords} />;
   }
   if (!record.data) {
@@ -768,7 +769,7 @@ function EditLoader({ id }: { id: string }) {
       </div>
     );
   }
-  return <EditView record={record.data} onRefresh={() => void record.refetch()} />;
+  return <EditView record={record.data} onRefresh={() => void record.refetch({ throwOnError: true }).catch(sayReadError)} />;
 }
 
 export function HarvestRecordPage({ id }: { id: string }) {

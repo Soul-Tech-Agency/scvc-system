@@ -306,8 +306,8 @@ function NewAccount({ partnerId }: { partnerId: string }) {
   const accounts = usePaymentAccounts(partnerId, canReadAccounts);
   const back = returnPath(partnerId, canReadAccounts);
 
-  if (statusOf(partner.error) === 403) return <ForbiddenState />;
-  if (statusOf(partner.error) === 404 || statusOf(accounts.error) === 404) {
+  if (partner.isLoadingError && statusOf(partner.error) === 403) return <ForbiddenState />;
+  if ((partner.isLoadingError && statusOf(partner.error) === 404) || (accounts.isLoadingError && statusOf(accounts.error) === 404)) {
     return <PartnersNotFound />;
   }
   const accountsError =
@@ -457,13 +457,13 @@ function AccountEditor({ partnerId, accountId }: { partnerId: string; accountId:
   const account = usePaymentAccount(partnerId, accountId);
   const accounts = usePaymentAccounts(partnerId);
   const back = returnPath(partnerId, canReadAccounts);
-  const statuses = [statusOf(partner.error), statusOf(account.error), statusOf(accounts.error)];
+  const statuses = [partner, account, accounts].map((query) => (query.isLoadingError ? statusOf(query.error) : null));
 
   if (statuses.includes(403)) return <ForbiddenState />;
-  if (statusOf(partner.error) === 404 || statusOf(accounts.error) === 404) {
+  if (statuses[0] === 404 || statuses[2] === 404) {
     return <PartnersNotFound />;
   }
-  if (statusOf(account.error) === 404) {
+  if (statuses[1] === 404) {
     return (
       <NotFoundState
         listName={canReadAccounts ? BACK_TO_ACCOUNTS : BACK_TO_PARTNER}
