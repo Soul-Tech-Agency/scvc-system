@@ -126,8 +126,9 @@ fn pay_back(partner: Uuid) -> Value {
     })
 }
 
+/// The route as it answers once credit cards are offered.
 fn route(title: &Value) -> String {
-    format!("{}/paid-by-other", at("titles", title))
+    format!("/offered{}/paid-by-other", at("titles", title))
 }
 
 #[sqlx::test(migrations = false)]
@@ -240,8 +241,8 @@ async fn ac_28b_what_the_company_pays_back_counts_once_when_it_pays(pool: PgPool
 }
 
 #[sqlx::test(migrations = false)]
-async fn a_label_is_not_registered_while_credit_cards_are_not_offered(pool: PgPool) {
-    let api = api(&pool).await;
+async fn nothing_is_paid_by_others_while_credit_cards_are_not_offered(pool: PgPool) {
+    let (api, ..) = with_card(&pool).await;
 
     assert_eq!(
         api.error(
@@ -253,6 +254,18 @@ async fn a_label_is_not_registered_while_credit_cards_are_not_offered(pool: PgPo
         refused("credit_cards_not_offered")
     );
     assert_eq!(api.count("card_labels").await, 0);
+
+    let label = api.label("Cartão da Pessoa Exemplo").await;
+    let title = api.store_bill().await;
+    let closed = format!("{}/paid-by-other", at("titles", &title));
+    for body in [by_label(&label), pay_back(api.buyer)] {
+        assert_eq!(
+            api.error(Method::POST, &closed, Some(body.clone())).await,
+            refused("credit_cards_not_offered")
+        );
+        api.created(&route(&title), body).await;
+        assert_eq!(api.undo_other(&title).await, ok_code());
+    }
 }
 
 #[sqlx::test(migrations = false)]

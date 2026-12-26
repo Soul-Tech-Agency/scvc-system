@@ -4,6 +4,7 @@ use axum::http::StatusCode;
 use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};
 use shared_kernel::http::{ApiPath, ErrorBody, IdempotentJson};
+use shared_kernel::idempotency::RequestKey;
 use shared_kernel::{Actor, UseCaseError};
 use utoipa::ToSchema;
 use uuid::Uuid;
@@ -77,7 +78,7 @@ pub struct PaidByOtherBody {
         (status = 403, description = "Missing `settlement:create`, or an integration key with `reimburse: false` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "The title, the label or the partner doesn't exist in the company, or was removed; or a payroll title and the caller has no `payroll:read` (`not_found`)", body = ErrorBody),
         (status = 409, description = "The title changed since `version`, or at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "The month of `paid_on` is closed (`period_closed`); invalid data (`invalid`, with `field`): a date after today, no such installment, or a `label_id` or `partner_id` that doesn't go with `reimburse`; a receivable or an inter-company title (`paid_by_other_title`); nothing open (`installment_settled`); the installment is already owed to someone (`title_has_settlements`); a payroll or tax payment to be paid back (`reimbursement_origin_excluded`); the `Idempotency-Key` already saved a record with another body (`idempotency_key_reused`); what it saved was undone since (`idempotency_record_removed`)", body = ErrorBody),
+        (status = 422, description = "Credit cards are not offered yet (`credit_cards_not_offered`); the month of `paid_on` is closed (`period_closed`); invalid data (`invalid`, with `field`): a date after today, no such installment, or a `label_id` or `partner_id` that doesn't go with `reimburse`; a receivable or an inter-company title (`paid_by_other_title`); nothing open (`installment_settled`); the installment is already owed to someone (`title_has_settlements`); a payroll or tax payment to be paid back (`reimbursement_origin_excluded`); the `Idempotency-Key` already saved a record with another body (`idempotency_key_reused`); what it saved was undone since (`idempotency_record_removed`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -87,22 +88,47 @@ pub async fn register(
     ApiPath(id): ApiPath<Uuid>,
     IdempotentJson(body, retry): IdempotentJson<RegisterPaidByOtherBody>,
 ) -> Result<(StatusCode, Json<PaidByOtherBody>), UseCaseError> {
-    let response =
+    let usecase =
+        RegisterPaidByOtherUseCase::new(finance.repositories.clone(), finance.ports.clone());
+    saved(usecase, actor, id, body, retry).await
+}
+
+/// The route as it answers once credit cards are offered.
+#[cfg(test)]
+pub async fn register_offered(
+    State(finance): FinanceState,
+    actor: Actor,
+    ApiPath(id): ApiPath<Uuid>,
+    IdempotentJson(body, retry): IdempotentJson<RegisterPaidByOtherBody>,
+) -> Result<(StatusCode, Json<PaidByOtherBody>), UseCaseError> {
+    let usecase =
         RegisterPaidByOtherUseCase::new(finance.repositories.clone(), finance.ports.clone())
-            .handle(
-                &actor,
-                RegisterPaidByOtherRequest {
-                    title_id: id,
-                    version: body.version,
-                    installment_number: body.installment_number,
-                    paid_on: body.paid_on,
-                    reimburse: body.reimburse,
-                    label_id: body.label_id,
-                    partner_id: body.partner_id,
-                    retry,
-                },
-            )
-            .await?;
+            .offering_credit();
+    saved(usecase, actor, id, body, retry).await
+}
+
+async fn saved(
+    usecase: RegisterPaidByOtherUseCase,
+    actor: Actor,
+    id: Uuid,
+    body: RegisterPaidByOtherBody,
+    retry: Option<RequestKey>,
+) -> Result<(StatusCode, Json<PaidByOtherBody>), UseCaseError> {
+    let response = usecase
+        .handle(
+            &actor,
+            RegisterPaidByOtherRequest {
+                title_id: id,
+                version: body.version,
+                installment_number: body.installment_number,
+                paid_on: body.paid_on,
+                reimburse: body.reimburse,
+                label_id: body.label_id,
+                partner_id: body.partner_id,
+                retry,
+            },
+        )
+        .await?;
     let (label_id, partner_id, amount) = match response.data {
         PaidByOther::Label { label_id, amount } => (Some(label_id), None, Some(amount)),
         PaidByOther::Reimbursement { partner_id } => (None, Some(partner_id), None),
