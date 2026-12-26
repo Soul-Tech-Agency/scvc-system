@@ -292,7 +292,7 @@ async fn the_merged_head_applies_every_party_migration(pool: PgPool) {
             .unwrap();
 
     eprintln!("party._sqlx_migrations ({} rows): {rows:?}", rows.len());
-    assert_eq!(rows.first(), Some(&(20261225140000, true)), "{rows:?}");
+    assert_eq!(rows.first(), Some(&(20261225230000, true)), "{rows:?}");
     assert!(rows.iter().all(|(_, success)| *success), "{rows:?}");
     let in_binary: Vec<i64> = party_migrations();
     let applied: Vec<i64> = rows.iter().map(|(version, _)| *version).collect();
