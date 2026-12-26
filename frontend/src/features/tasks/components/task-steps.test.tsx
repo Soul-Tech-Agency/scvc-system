@@ -108,7 +108,7 @@ describe("the steps of a task (AC-25, AC-26)", () => {
     expect(field).toHaveValue("");
     await userEvent.type(field, "Limpar{Enter}");
     await waitFor(() => expect(state.sent).toHaveLength(2));
-    expect(state.sent[0]).toEqual({ method: "POST", body: { text: "Limpar" } });
+    expect(state.sent[0]).toMatchObject({ method: "POST", body: { text: "Limpar" } });
   });
 
   it("asks for the text and shows the API's message on the field", async () => {

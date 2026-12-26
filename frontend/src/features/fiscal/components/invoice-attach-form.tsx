@@ -26,7 +26,7 @@ import { PageHeader } from "@/components/shared/page-header";
 import { StepForm, type StepDefinition } from "@/components/shared/step-form";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { useCan, useCanAny } from "@/lib/account/active-company-context";
+import { useActiveCompany, useCan, useCanAny } from "@/lib/account/active-company-context";
 import { getActiveCompanyId } from "@/lib/active-company";
 import { errorMessage, isApiError } from "@/lib/api/api-error";
 import { REGISTER_KEY_ERRORS, isFirstAnswerLost, useRegisterKey } from "@/lib/api/register-key";
@@ -754,8 +754,10 @@ export function InvoiceAttachPage({
   returnPath?: string | null;
 }) {
   const canCreate = useCanAny(["invoice:create", "invoice_import:create"]);
+  const companyId = useActiveCompany()?.company.id;
   return canCreate ? (
     <AttachForm
+      key={companyId}
       operation={operation ?? null}
       operationId={operationId ?? null}
       returnPath={safeReturnPath(returnPath)}

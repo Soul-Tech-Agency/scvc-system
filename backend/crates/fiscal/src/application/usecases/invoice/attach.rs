@@ -126,7 +126,7 @@ impl Sent {
         }
     }
 
-    fn is_still(self, invoice: &Invoice) -> bool {
+    fn matches(self, invoice: &Invoice) -> bool {
         let operation = invoice
             .operation()
             .map(|operation| (operation.kind().as_str().to_string(), operation.id()));
@@ -418,7 +418,7 @@ impl AttachInvoiceUseCase {
                     .find_by_id(actor.company_id(), id)
                     .await?
                     .ok_or_else(record_removed)?;
-                if seen.is_some_and(|sent| !sent.is_still(&data)) {
+                if seen.is_some_and(|sent| !sent.matches(&data)) {
                     return Err(key_reused());
                 }
                 Ok(AttachOutcome::Saved(Box::new(AttachInvoiceResponse {

@@ -123,6 +123,7 @@ mod tests {
             .add(
                 &step,
                 ActionPerformed::new(&actor, "tasks.task_step.register", "task_step", step.id()),
+                None,
             )
             .await
             .unwrap();

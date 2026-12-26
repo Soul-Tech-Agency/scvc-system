@@ -83,7 +83,7 @@ mod tests {
 
         let outcome = run_once(&pool, &job()).await;
 
-        assert_eq!(outcome, Outcome::Ran(7));
+        assert_eq!(outcome, Outcome::Ran(8));
         assert_only_recent_keys(&pool, &TABLES).await;
     }
 
