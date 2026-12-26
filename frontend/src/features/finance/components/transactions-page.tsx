@@ -363,7 +363,7 @@ function TransactionsList() {
       meta: { className: "whitespace-normal wrap-anywhere max-lg:max-w-40" },
       cell: (info) => (
         <span className="flex flex-col">
-          <DateTime value={info.row.original.occurred_on} format="date" />
+          <DateTime value={info.row.original.occurred_on} format="date" className="whitespace-nowrap" />
           <span className="text-muted-foreground wrap-anywhere lg:hidden">
             {info.row.original.account_name ?? REMOVED_ACCOUNT_LABEL}
           </span>
