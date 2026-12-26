@@ -54,7 +54,7 @@ export function FormActions({
       <Button
         type="button"
         variant="outline"
-        className="max-md:h-11 max-md:flex-1"
+        className="max-md:flex-1"
         onClick={cancel}
       >
         {cancelLabel}
@@ -64,7 +64,7 @@ export function FormActions({
         pendingLabel={pendingLabel}
         disabled={submitDisabled}
         aria-describedby={submitDescribedBy}
-        className="max-md:h-11 max-md:flex-1"
+        className="max-md:flex-1"
       >
         {submitLabel}
       </SubmitButton>
@@ -84,6 +84,7 @@ export function FormActions({
     return (
       <div
         data-slot="form-actions"
+        data-bottom-actions
         className="sticky bottom-0 z-10 -mx-4 flex flex-col gap-2 border-t bg-background p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] md:mx-0 md:flex-row md:items-center md:justify-between md:px-0"
       >
         <div className="min-w-0">{summary}</div>
@@ -92,12 +93,14 @@ export function FormActions({
     );
   }
 
+  const isSticky = !stickyWhenDirty || isDirty;
   return (
     <div
       data-slot="form-actions"
+      data-bottom-actions={isSticky || undefined}
       className={cn(
-        "flex flex-wrap gap-2 md:justify-end",
-        (!stickyWhenDirty || isDirty) &&
+        "flex flex-wrap gap-2 md:justify-end print:hidden",
+        isSticky &&
           "max-md:sticky max-md:bottom-0 max-md:z-10 max-md:-mx-4 max-md:border-t max-md:bg-background max-md:p-4 max-md:pb-[calc(1rem+env(safe-area-inset-bottom))]",
       )}
     >

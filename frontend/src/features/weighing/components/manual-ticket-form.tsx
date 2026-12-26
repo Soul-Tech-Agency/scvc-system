@@ -488,7 +488,7 @@ function ClosedHarvestAlert({ message, onChangeDate }: { message: string; onChan
       <CircleAlert aria-hidden="true" />
       <AlertDescription className="flex flex-col items-start gap-3">
         <p>{message}</p>
-        <Button type="button" variant="outline" className="text-foreground max-md:h-11" onClick={onChangeDate}>
+        <Button type="button" variant="outline" className="text-foreground" onClick={onChangeDate}>
           {CHANGE_DATE_LABEL}
         </Button>
       </AlertDescription>

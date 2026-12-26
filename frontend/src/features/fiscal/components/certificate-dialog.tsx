@@ -226,11 +226,10 @@ export function CertificateDialog({
               variant="outline"
               disabled={send.isPending}
               onClick={() => onOpenChange(false)}
-              className="max-sm:h-11"
             >
               {CERTIFICATE_TEXTS.cancel}
             </Button>
-            <SubmitButton pendingLabel={CERTIFICATE_TEXTS.pending} className="max-sm:h-11">
+            <SubmitButton pendingLabel={CERTIFICATE_TEXTS.pending}>
               {replacing ? CERTIFICATE_TEXTS.replace : CERTIFICATE_TEXTS.send}
             </SubmitButton>
           </DialogFooter>

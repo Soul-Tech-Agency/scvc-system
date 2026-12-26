@@ -6,7 +6,7 @@ import { CircleAlert, Info } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { parseAsString, useQueryStates } from "nuqs";
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useId, useMemo, useRef, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
 
 import { DateInput } from "@/components/shared/date-input";
@@ -44,6 +44,7 @@ import type { ApiErrorOptions } from "@/lib/form-errors";
 import { notify } from "@/lib/notify";
 import { partnerKeys } from "@/lib/records/partners";
 import { useFormRouter } from "@/lib/use-form-router";
+import { useInitialFocus } from "@/lib/use-initial-focus";
 import { useRegisterOutcome } from "@/lib/use-register-outcome";
 
 import {
@@ -364,14 +365,10 @@ function FreightFormBody({ mode }: { mode: Mode }) {
   const shownPayment = useRef(companyPays === true);
   const blockers = canReadPartners || paymentLocked ? [] : [PARTNERS_NO_PERMISSION];
 
-  useEffect(() => {
-    if (editing) return;
-    if (mode.kind === "create" && !mode.ticket && access.merchant && access.canRead) {
-      codeInput.current?.focus();
-      return;
-    }
-    form.setFocus("carrier");
-  }, [editing, mode, access.merchant, access.canRead, form]);
+  useInitialFocus(!editing, () => {
+    if (mode.kind === "create" && !mode.ticket && access.merchant && access.canRead) codeInput.current?.focus();
+    else form.setFocus("carrier");
+  });
 
   const announcePayment = (next: boolean | null) => {
     if (next === true && !shownPayment.current) setAnnouncement(FREIGHT_FORM_TEXTS.paymentShown);
@@ -809,7 +806,7 @@ function FreightReadOnly({ freight }: { freight: Freight }) {
         <Button
           type="button"
           variant="outline"
-          className="max-md:h-11 max-md:w-full"
+          className="max-md:w-full"
           onClick={() => router.push(OPERATION_PATHS.freights)}
         >
           Voltar
@@ -866,7 +863,7 @@ function FreightEdit({ id }: { id: string }) {
               <Button
                 type="button"
                 variant="outline"
-                className="border-destructive text-destructive hover:text-destructive max-sm:h-11 max-sm:w-full"
+                className="border-destructive text-destructive hover:text-destructive max-sm:w-full"
                 onClick={() => setConfirming(true)}
               >
                 {FREIGHT_FORM_TEXTS.remove}

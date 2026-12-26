@@ -5,6 +5,7 @@ import { X } from "lucide-react";
 import { useEffect, useRef, useState, type Ref } from "react";
 
 import { AsyncCombobox, type ComboboxOption } from "@/components/shared/async-combobox";
+import { narrowedTo, useFilterOnPaper } from "@/components/shared/filter-bar";
 import { ALL_LABEL, PICKER_PAGE_SIZE, type PickerOption } from "@/components/shared/record-combobox";
 import { Button } from "@/components/ui/button";
 import { meQueryOptions } from "@/lib/account/queries";
@@ -135,6 +136,7 @@ function SingleMemberCombobox({
         source.members.find((member) => member.user_id === value)?.name ??
         null);
   const filterText = (text: string) => `${label ?? ""}: ${text}`;
+  useFilterOnPaper(label ?? "", isFilter ? narrowedTo(value === null ? null : (name ?? ""), allLabel) : null);
   const triggerLabel = !isFilter ? name : value === null ? filterText(allLabel) : name && filterText(name);
 
   const choose = (option: ComboboxOption | null) => {
@@ -154,6 +156,7 @@ function SingleMemberCombobox({
       ref={ref}
       disabled={disabled}
       fit={isFilter}
+      active={isFilter && value !== null}
       className={className}
       onBlur={onBlur}
       aria-invalid={ariaInvalid}

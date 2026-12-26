@@ -1,6 +1,6 @@
 # tasks: integration
 
-**What `app` wires.** `router(pool, file_storage, member_directory, employee_directory, staged_uploads)`, `task_file_precheck(pool, member_directory, employee_directory)` (the uploads in parts of a task's file), `sweep_write_idempotency(pool)` (daily, the comments' retry keys older than 7 days), `subscribers(pool, file_storage)` (`CompanyPurged`), the jobs `create_routine_runs(pool, request_id)` (every 15 minutes; see `docs/routines.md`) and `send_daily_reports(pool, request_id, member_directory, company_directory)` (daily at 18:00 Brasília; see `docs/daily-report.md`), and `export_company_page` as the `tarefas` source of the data export. The `file_storage` is the one `Arc<dyn FileStorage>` `app` shares with `data_export`.
+**What `app` wires.** `router(pool, file_storage, member_directory, employee_directory, staged_uploads)`, `task_file_precheck(pool, member_directory, employee_directory)` (the uploads in parts of a task's file), `sweep_write_idempotency(pool)` (daily, the registers' retry keys older than 7 days), `subscribers(pool, file_storage)` (`CompanyPurged`), the jobs `create_routine_runs(pool, request_id)` (every 15 minutes; see `docs/routines.md`) and `send_daily_reports(pool, request_id, member_directory, company_directory)` (daily at 18:00 Brasília; see `docs/daily-report.md`), and `export_company_page` as the `tarefas` source of the data export. The `file_storage` is the one `Arc<dyn FileStorage>` `app` shares with `data_export`.
 
 ## Ports
 

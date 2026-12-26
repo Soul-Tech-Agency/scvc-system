@@ -560,7 +560,7 @@ function TaxRuleReadOnly({ rule }: { rule: TaxRule }) {
         <LabeledValue label={TAX_RULE_FORM_TEXTS.additionalInfo} value={rule.additional_info} />
       </LabeledValueList>
       <div className="flex md:justify-end">
-        <Button asChild variant="outline" className="max-md:h-11 max-md:w-full">
+        <Button asChild variant="outline" className="max-md:w-full">
           <Link href={LIST_PATH}>Voltar</Link>
         </Button>
       </div>
@@ -610,7 +610,7 @@ function TaxRuleEdit({ id }: { id: string }) {
             <Button
               type="button"
               variant="outline"
-              className="border-destructive text-destructive hover:text-destructive max-sm:h-11 max-sm:w-full"
+              className="border-destructive text-destructive hover:text-destructive max-sm:w-full"
               onClick={() => setConfirming(true)}
             >
               {TAX_RULE_FORM_TEXTS.remove}

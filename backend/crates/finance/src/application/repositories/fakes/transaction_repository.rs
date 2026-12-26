@@ -47,13 +47,10 @@ fn entry(state: &State, transaction: &Transaction) -> TransactionEntry {
         }),
     };
     let counterpart_account_id = match transaction.origin() {
-        TransactionOrigin::Transfer(transfer_id) => state
+        TransactionOrigin::Transfer(_) | TransactionOrigin::CardBill(_) => state
             .transactions
             .iter()
-            .find(|other| {
-                other.id() != transaction.id()
-                    && other.origin() == TransactionOrigin::Transfer(transfer_id)
-            })
+            .find(|other| other.id() != transaction.id() && other.origin() == transaction.origin())
             .map(Transaction::account_id),
         _ => None,
     };

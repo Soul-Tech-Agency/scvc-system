@@ -69,6 +69,7 @@ fn register(
         responsible_ids: ids,
         priority: None,
         deadline: None,
+        retry: None,
     }
 }
 

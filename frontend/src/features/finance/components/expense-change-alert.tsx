@@ -37,7 +37,6 @@ export function ExpenseChangeAlert({
         <div className="flex w-full flex-col gap-2 sm:flex-row">
           <Button
             type="button"
-            className="max-md:h-11"
             onClick={() => {
               onTake(change.preset);
               change.take();
@@ -50,7 +49,7 @@ export function ExpenseChangeAlert({
             <Button
               type="button"
               variant="outline"
-              className="text-foreground max-md:h-11"
+              className="text-foreground"
               onClick={() => {
                 change.keep();
                 onDecided();

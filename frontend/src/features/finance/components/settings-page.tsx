@@ -240,7 +240,7 @@ function SettingsForm({ settings }: { settings: FinanceSettings }) {
         </Section>
         <p className="max-w-prose text-sm text-muted-foreground">{SETTINGS_TEXTS.forward}</p>
         <div className="flex md:justify-end">
-          <SubmitButton pendingLabel="Salvando…" className="max-md:h-11 max-md:w-full">
+          <SubmitButton pendingLabel="Salvando…" className="max-md:w-full">
             Salvar{" "}<span className="sr-only">retirada</span>
           </SubmitButton>
         </div>

@@ -67,6 +67,7 @@ async fn register(
                 requested_by: Some("João".to_string()),
                 notes: None,
                 quote,
+                retry: None,
             },
         )
         .await
@@ -122,6 +123,7 @@ async fn quote(
                 product_unit_price: 26_000,
                 service_unit_price: 0,
                 details: Default::default(),
+                retry: None,
             },
         )
         .await

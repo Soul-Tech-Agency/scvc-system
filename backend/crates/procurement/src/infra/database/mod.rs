@@ -3,6 +3,7 @@ pub mod export;
 pub mod purchase_request_repository;
 pub mod queries;
 pub mod settings_repository;
+pub mod write_idempotency;
 
 use std::sync::Arc;
 

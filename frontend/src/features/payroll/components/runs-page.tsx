@@ -218,7 +218,7 @@ function RunsList() {
 
   const createActions = canCreate ? (
     <div className="flex flex-col gap-2 sm:flex-row">
-      <Button asChild variant="outline" className="max-sm:h-11 max-sm:w-full">
+      <Button asChild variant="outline" className="max-sm:w-full">
         <Link href={PAYROLL_IMPORT_PATH}>
           <Upload aria-hidden="true" />
           {RUNS_TEXTS.importRun}

@@ -221,7 +221,7 @@ As built (flat names, Q34):
 
 ## Responsive
 
-360 px as above. Dialogs are full width with 16 px margins and stacked footers (6.4).
+360 px as above. Dialogs are full width at the bottom, with rounded top corners and stacked footers (6.4).
 
 ## Accessibility
 

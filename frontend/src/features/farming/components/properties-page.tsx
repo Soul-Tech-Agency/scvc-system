@@ -88,7 +88,7 @@ function PropertiesList() {
   ]);
 
   const createButton = canCreate ? (
-    <Button type="button" className="max-sm:h-11 max-sm:w-full" onClick={() => setDialog({ property: null })}>
+    <Button type="button" className="max-sm:w-full" onClick={() => setDialog({ property: null })}>
       <Plus aria-hidden="true" data-icon="inline-start" />
       {PROPERTIES_TEXTS.create}
     </Button>

@@ -1,4 +1,4 @@
-import { configure, screen, waitFor, within } from "@testing-library/react";
+import { act, configure, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -469,6 +469,20 @@ describe("Editar lançamento (finance-entry-correction S1)", () => {
       serveTransaction(() => removed);
       serveRemovedSicredi();
     }
+
+    it("keeps the person in the field being typed when the account is restored meanwhile", async () => {
+      removedSetup();
+      const { queryClient } = renderPage(<TransactionEditPage id={TX_ID} />);
+      await waitFor(() => expect(screen.getByRole("textbox", { name: "Data" })).toHaveFocus());
+      const description = screen.getByRole("textbox", { name: "Descrição" });
+      await userEvent.type(description, " de");
+      serveAccounts([sicredi, caixa, bb]);
+      await act(() => queryClient.invalidateQueries());
+      expect(await screen.findByRole("textbox", { name: "Valor" })).toBeInTheDocument();
+      expect(description).toHaveFocus();
+      await userEvent.keyboard(" outubro");
+      expect(description).toHaveValue("Conta de energia de outubro");
+    });
 
     it("locks the account and the value, explains why, and saves the other fields", async () => {
       removedSetup();

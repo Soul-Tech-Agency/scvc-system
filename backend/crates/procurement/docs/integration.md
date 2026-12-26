@@ -41,7 +41,7 @@ Reads this module needs from other modules (see Queries between modules in `back
 | Event | Source module | What it does |
 |---|---|---|
 | `PurchaseRequestExpenseChanged` | `finance` | records the request's expense (see The expense in `docs/choosing-and-buying.md`) |
-| `CompanyPurged` | `party` | deletes all of the company's procurement data (already in its data export) |
+| `CompanyPurged` | `party` | deletes all of the company's procurement data, the idempotency keys included (already in its data export) |
 
 `PartnerPurged`, `UserPurged`, and `ProductPurged` aren't consumed: the module keeps no partner id; the user ids of who chose and who decided stay as history, with his name `null` once `party` no longer finds him; a product `inventory` no longer finds has its name `null`.
 

@@ -4,7 +4,7 @@ use axum::http::StatusCode;
 use chrono::NaiveDate;
 use rust_decimal::Decimal;
 use serde::Deserialize;
-use shared_kernel::http::{ApiJson, ApiPath, ApiQuery, ErrorBody};
+use shared_kernel::http::{ApiJson, ApiPath, ApiQuery, ErrorBody, IdempotentJson};
 use shared_kernel::{Actor, UseCaseError};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
@@ -208,18 +208,20 @@ pub struct NamesQuery {
     operation_id = "procurement_purchase_request_register",
     tag = "procurement",
     security(("session" = []), ("integration_key" = [])),
+    params(("Idempotency-Key" = Option<Uuid>, Header, description = "Optional: a UUID per request, sent again with every retry of the same request. For 7 days, the same key and body answer the request the first request saved, and save nothing")),
     request_body(
         content = RegisterPurchaseRequestBody,
         description = "One item or service: `item` (what is needed), `product_id` (optional: a stock product of the company outside grain), `quantity` (a decimal string greater than 0 with up to 3 places), `unit` (`unit`, `piece`, `pair`, `set`, `box`, `pack`, `bale`, `bag`, `roll`, `bar`, `can`, `gallon`, `bucket`, `meter`, `square_meter`, `cubic_meter`, `liter`, `kilogram`, `ton`, `hour`, `day`, or `service`), `requested_by` (who asked, typed), `requested_on` (defaults to today in Brasília time, never in the future), `notes` (optional), `task_id` (optional: the task the request is born in, one the caller can open; it never changes), and `quote` (optional: the first quote, as in `procurement_quote_register` without `version`, saved in the same transaction: a refused quote leaves no request and spends no number)"
     ),
     responses(
+        (status = 200, description = "The same `Idempotency-Key` and body again: the whole request as it is now, with the request the first request saved; nothing is saved", body = PurchaseRequestBody),
         (status = 201, description = "The request, `Aguardando` (`waiting`), or `Em cotação` (`quoting`) with a quote, with the company's next number of the year of the registration in Brasília time (`012/2026`). The whole request as in `procurement_purchase_request_get`", body = PurchaseRequestBody),
-        (status = 400, description = "Malformed request (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 400, description = "Malformed request or `Idempotency-Key` (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Without `purchase_request:create`, or without `quote:create` when `quote` comes: a request outside a task he is responsible for; also a task he can't open or that doesn't exist (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such product, or, for who has `task:read`, no such task in the company (`not_found`)", body = ErrorBody),
         (status = 409, description = "The next number was taken at the same time too often (`conflict`)", body = ErrorBody),
-        (status = 422, description = "A grain product (`product_is_grain`), a task that already has 20 requests, canceled ones included, when the caller acts only as its responsible (`task_request_limit`), or invalid data (`invalid`, with `field`): no item, a quantity of 0 or less or with more than 3 places, a unit outside the list, no one who asked, a date in the future, or a text with a control character or above 200 characters; on the first quote as in `procurement_quote_register`, with the field prefixed (`quote.link`)", body = ErrorBody),
+        (status = 422, description = "A grain product (`product_is_grain`), a task that already has 20 requests, canceled ones included, when the caller acts only as its responsible (`task_request_limit`), or invalid data (`invalid`, with `field`): no item, a quantity of 0 or less or with more than 3 places, a unit outside the list, no one who asked, a date in the future, or a text with a control character or above 200 characters; on the first quote as in `procurement_quote_register`, with the field prefixed (`quote.link`); the `Idempotency-Key` was already used in another request, or in one the caller can't read (`idempotency_key_reused`)", body = ErrorBody),
         (status = 429, description = "More than 120 writes by this user in 10 minutes among registering a request, registering or updating a quote, marking, and unmarking (`too_many_requests`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
@@ -227,7 +229,7 @@ pub struct NamesQuery {
 pub async fn register(
     State(procurement): ProcurementState,
     actor: Actor,
-    ApiJson(body): ApiJson<RegisterPurchaseRequestBody>,
+    IdempotentJson(body, retry): IdempotentJson<RegisterPurchaseRequestBody>,
 ) -> Result<(StatusCode, Json<PurchaseRequestBody>), UseCaseError> {
     let response = RegisterPurchaseRequestUseCase::new(
         procurement.repositories.clone(),
@@ -256,11 +258,17 @@ pub async fn register(
                     notes: quote.notes,
                 },
             }),
+            retry,
         },
     )
     .await?;
+    let status = if response.replayed {
+        StatusCode::OK
+    } else {
+        StatusCode::CREATED
+    };
     Ok((
-        StatusCode::CREATED,
+        status,
         Json(PurchaseRequestBody::new(&response.data, &response.labels)),
     ))
 }

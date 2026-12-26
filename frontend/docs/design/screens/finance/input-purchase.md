@@ -153,7 +153,7 @@ As built (flat names; Q34 answered):
 
 ## Responsive
 
-360 px as above. The dialog is full width with 16 px margins and stacked footers. The menu opens as a normal dropdown with items at least 44 px high.
+360 px as above. The dialog is full width at the bottom, with rounded top corners and stacked footers. The menu opens as a normal dropdown with items at least 44 px high.
 
 ## Accessibility
 

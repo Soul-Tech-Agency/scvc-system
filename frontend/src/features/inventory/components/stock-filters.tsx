@@ -2,6 +2,7 @@
 
 import { useId } from "react";
 
+import { useFilterOnPaper } from "@/components/shared/filter-bar";
 import { HarvestSelect } from "@/components/shared/harvest-select";
 import { PartnerCombobox } from "@/components/shared/partner-combobox";
 import { ProductCombobox } from "@/components/shared/product-combobox";
@@ -194,6 +195,7 @@ export function NegativeBalancesSwitch({
   onChange: (checked: boolean) => void;
 }) {
   const id = useId();
+  useFilterOnPaper(NEGATIVE_BALANCE_TEXTS.onlyNegative, checked ? "" : null);
   return (
     <div className="flex min-h-11 items-center gap-2 md:min-h-10">
       <Switch id={id} checked={checked} onCheckedChange={onChange} />

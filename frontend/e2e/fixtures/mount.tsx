@@ -16,7 +16,7 @@ export function mount(content: ReactElement, { maxWidth = 672 }: { maxWidth?: nu
         </main>
         <Toaster
           position="bottom-right"
-          mobileOffset={{ bottom: 80 }}
+          mobileOffset={{ bottom: "calc(80px + env(safe-area-inset-bottom))" }}
           duration={5000}
           hotkey={[]}
           customAriaLabel="Notificações"

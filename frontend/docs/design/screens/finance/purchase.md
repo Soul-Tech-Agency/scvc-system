@@ -279,7 +279,7 @@ The product's category and unit are not in the response: a purchase is always of
 
 ## Responsive
 
-360 px as above. Dialogs are full width with 16 px margins and stacked footers (6.4). The menu opens as a normal dropdown with items at least 44 px high.
+360 px as above. Dialogs are full width at the bottom, with rounded top corners and stacked footers (6.4). The menu opens as a normal dropdown with items at least 44 px high.
 
 ## Accessibility
 

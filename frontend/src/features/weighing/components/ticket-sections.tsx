@@ -135,7 +135,7 @@ export function WeightsSection({ ticket }: { ticket: Ticket }) {
   return (
     <Section id="pesos" title="Pesos">
       {isDesktop ? (
-        <div className="rounded-lg border">
+        <div className="surface overflow-clip">
           <Table className="text-base">
             <caption className="sr-only">Pesos do ticket</caption>
             <TableHeader>
@@ -176,7 +176,7 @@ export function WeightsSection({ ticket }: { ticket: Ticket }) {
       ) : (
         <ul aria-label="Pesos do ticket" className="flex flex-col gap-2">
           {rows.map((row) => (
-            <li key={row.label} className={cn("rounded-lg border p-3 text-base", row.strong && "font-semibold")}>
+            <li key={row.label} className={cn("surface p-3 text-base", row.strong && "font-semibold")}>
               <span className="block">
                 {row.label}
                 {row.stock ? <StockWeightBadge /> : null}
@@ -215,7 +215,7 @@ export function DiscountsSection({ ticket }: { ticket: Ticket }) {
   return (
     <Section id="descontos" title="Descontos">
       {isDesktop ? (
-        <div className="rounded-lg border">
+        <div className="surface overflow-clip">
           <Table>
             <caption className="sr-only">Descontos do ticket</caption>
             <TableHeader>
@@ -257,7 +257,7 @@ export function DiscountsSection({ ticket }: { ticket: Ticket }) {
       ) : (
         <ul aria-label="Descontos do ticket" className="flex flex-col gap-2">
           {ticket.discounts.map((discount) => (
-            <li key={discount.alias_id} className="rounded-lg border p-3">
+            <li key={discount.alias_id} className="surface p-3">
               <h3 className="mb-2 font-semibold">
                 <CodeName name={discount.name} code={discount.external_id} />
               </h3>
@@ -409,7 +409,7 @@ function ManualParticipantsSection({ ticket }: { ticket: Ticket }) {
   return (
     <Section id="produto-e-participantes" title="Produto e participantes">
       {isDesktop ? (
-        <div className="rounded-lg border">
+        <div className="surface overflow-clip">
           <Table>
             <caption className="sr-only">Produto e participantes do ticket</caption>
             <TableHeader>
@@ -437,7 +437,7 @@ function ManualParticipantsSection({ ticket }: { ticket: Ticket }) {
       ) : (
         <ul aria-label="Produto e participantes do ticket" className="flex flex-col gap-2">
           {rows.map((row) => (
-            <li key={row.key} className="flex flex-col gap-2 rounded-lg border p-3">
+            <li key={row.key} className="flex flex-col gap-2 surface p-3">
               <h3 className="font-semibold">{row.role}</h3>
               <LabeledValueList>
                 <LabeledValue label="No sistema" value={row.system} />
@@ -461,7 +461,7 @@ function ScaleParticipantsSection({ ticket, onLink }: { ticket: Ticket; onLink: 
   return (
     <Section id="produto-e-participantes" title="Produto e participantes">
       {isDesktop ? (
-        <div className="rounded-lg border">
+        <div className="surface overflow-clip">
           <Table>
             <caption className="sr-only">Produto e participantes do ticket</caption>
             <TableHeader>
@@ -499,7 +499,7 @@ function ScaleParticipantsSection({ ticket, onLink }: { ticket: Ticket; onLink: 
       ) : (
         <ul aria-label="Produto e participantes do ticket" className="flex flex-col gap-2">
           {rows.map((row) => (
-            <li key={row.key} className="flex flex-col gap-2 rounded-lg border p-3">
+            <li key={row.key} className="flex flex-col gap-2 surface p-3">
               <h3 className="font-semibold">{row.role}</h3>
               <LabeledValueList>
                 <LabeledValue label="Na balança" value={row.scale} />

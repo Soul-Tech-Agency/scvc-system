@@ -435,7 +435,7 @@ All three are also opened from the tickets list (`tickets.md`), and the correcti
 
 ## Responsive
 
-360 px as above. The status block's buttons are full width and 44 px high, stacked, the primary on top. Dialogs are full width with 16 px margins and stacked footers (6.4). The menu opens as a normal dropdown with items at least 44 px high.
+360 px as above. The status block's buttons are full width and 44 px high, stacked, the primary on top. Dialogs are full width at the bottom, with rounded top corners and stacked footers (6.4). The menu opens as a normal dropdown with items at least 44 px high.
 
 ## Accessibility
 

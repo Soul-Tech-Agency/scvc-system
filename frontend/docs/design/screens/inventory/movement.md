@@ -163,7 +163,7 @@ It is a **`Dialog`**, not an `AlertDialog`, because it has a field (6.5; like "R
 +--------------------------------------------------------------+
 ```
 
-`sm:max-w-lg`; below 640 px full width with 16 px margins, the pairs stacked (label over value), the footer stacked with the confirm on top (6.4). The body scrolls inside the dialog, with the title and the footer fixed, so it works at 360 px with the phone's keyboard open.
+`sm:max-w-lg`; below 640 px full width at the bottom, with rounded top corners, the pairs stacked (label over value), the footer stacked with the confirm on top (6.4). The body scrolls inside the dialog, with the title and the footer fixed, so it works at 360 px with the phone's keyboard open.
 
 - **Title:** "Estornar {registro}?": "a saída de {produto}", "a perda de {produto}", "o ajuste de {produto}" (the product as in the page title).
 - **Body, by case:**
@@ -251,7 +251,7 @@ Codes and fields follow ADR 0032 (`docs/arch-manual-reversal`); if it lands with
 
 ## Responsive
 
-360 px as above. The estorno dialog is full width with 16 px margins, and its buttons stacked (the confirm on top). The manual variant's summary pairs stack, and its body scrolls between the fixed title and footer.
+360 px as above. The estorno confirmation stays in the center, 16 px from the edges, with its buttons stacked (the confirm on top). The manual variant is a `Dialog`: full width at the bottom, with rounded top corners. Its summary pairs stack, and its body scrolls between the fixed title and footer.
 
 ## Accessibility
 

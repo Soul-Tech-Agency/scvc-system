@@ -112,7 +112,7 @@ function LinkBody({
       <>
         <p className="text-sm">{LINK_TEXTS.reversed}</p>
         <DialogFooter>
-          <Button type="button" variant="outline" onClick={onClose} className="max-sm:h-11">
+          <Button type="button" variant="outline" onClick={onClose}>
             {CLOSE_LABEL}
           </Button>
         </DialogFooter>
@@ -125,11 +125,11 @@ function LinkBody({
       <>
         <p className="text-sm">{`${prefill?.sellerName ?? "O sócio desta carga"} não tem contrato de sócio aberto${(prefill?.productName ?? withdrawal.product_name) ? ` de ${prefill?.productName ?? withdrawal.product_name}` : " do produto"}.`}</p>
         <DialogFooter>
-          <Button type="button" variant="outline" onClick={onClose} className="max-sm:h-11">
+          <Button type="button" variant="outline" onClick={onClose}>
             {CLOSE_LABEL}
           </Button>
           {canCreate ? (
-            <Button asChild className="max-sm:h-11">
+            <Button asChild>
               <Link href={newPartnerContractPath({
                   socio: prefill?.socio ?? undefined,
                   produto: prefill?.produto ?? undefined,
@@ -223,7 +223,7 @@ function LinkBody({
         </Alert>
       ) : null}
       <DialogFooter>
-        <Button type="button" variant="outline" onClick={onClose} disabled={link.isPending} className="max-sm:h-11">
+        <Button type="button" variant="outline" onClick={onClose} disabled={link.isPending}>
           {CANCEL_LABEL}
         </Button>
         <PendingButton
@@ -231,7 +231,6 @@ function LinkBody({
           pending={link.isPending}
           pendingLabel={LINK_TEXTS.linking}
           onClick={() => void submit()}
-          className="max-sm:h-11"
         >
           {LINK_TEXTS.link}
         </PendingButton>

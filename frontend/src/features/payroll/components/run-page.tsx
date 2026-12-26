@@ -261,7 +261,7 @@ function RunDetail({ id }: { id: string }) {
           }
           primaryAction={
             editable ? (
-              <Button asChild className="max-sm:h-11 max-sm:w-full">
+              <Button asChild className="max-sm:w-full">
                 <Link href={correctRunPath(detail.id)}>{RUN_TEXTS.correct}</Link>
               </Button>
             ) : null
@@ -297,7 +297,7 @@ function RunDetail({ id }: { id: string }) {
           <div className="flex flex-wrap items-center gap-3">
             <FileText aria-hidden="true" className="size-5 text-muted-foreground" />
             <FileSize bytes={pdf.size_bytes} />
-            <DownloadButton fetchFile={() => fetchRunDocument(pdf.document_id)} className="max-md:h-11">
+            <DownloadButton fetchFile={() => fetchRunDocument(pdf.document_id)}>
               {RUN_TEXTS.downloadPdf}
             </DownloadButton>
           </div>

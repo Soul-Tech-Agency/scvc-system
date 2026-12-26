@@ -185,7 +185,7 @@ function WithdrawalStatus({
       <StatusBlock variant="info" icon={UserRound} title={SHAREHOLDER_TEXTS.feeFreeBadge} headingRef={headingRef}>
         <p>{SHAREHOLDER_TEXTS.feeFreeSentence}</p>
         {canUpdate ? (
-          <Button type="button" variant="outline" onClick={onDefine} className="text-foreground max-sm:h-11 max-sm:w-full">
+          <Button type="button" variant="outline" onClick={onDefine} className="text-foreground max-sm:w-full">
             {WITHDRAWAL_TEXTS.define}
           </Button>
         ) : null}
@@ -227,7 +227,7 @@ function WithdrawalStatus({
           </p>
         ) : null}
         {canUpdate ? (
-          <Button type="button" onClick={onDefine} className="max-sm:h-11 max-sm:w-full">
+          <Button type="button" onClick={onDefine} className="max-sm:w-full">
             {WITHDRAWAL_TEXTS.define}
           </Button>
         ) : null}
@@ -243,7 +243,7 @@ function WithdrawalStatus({
         <div className="flex w-full flex-wrap items-center justify-between gap-3">
           <StatusLinks links={zero ? [] : titleLinks} />
           {canUpdate && !settled ? (
-            <Button type="button" variant="outline" onClick={onDefine} className="text-foreground max-sm:h-11 max-sm:w-full">
+            <Button type="button" variant="outline" onClick={onDefine} className="text-foreground max-sm:w-full">
               {WITHDRAWAL_TEXTS.define}
             </Button>
           ) : null}
@@ -330,14 +330,14 @@ function FixSection({
   const actions =
     canUpdate && !settled && !isFullyWaived(withdrawal) ? (
       <div className="flex flex-wrap gap-3">
-        <Button type="button" variant="outline" onClick={onDefine} className="max-sm:h-11 max-sm:w-full">
+        <Button type="button" variant="outline" onClick={onDefine} className="max-sm:w-full">
           {WITHDRAWAL_TEXTS.define}
         </Button>
         <Button
           type="button"
           variant="outline"
           onClick={onNotCharge}
-          className="border-destructive text-destructive hover:text-destructive max-sm:h-11 max-sm:w-full"
+          className="border-destructive text-destructive hover:text-destructive max-sm:w-full"
         >
           {WITHDRAWAL_TEXTS.notCharge}
         </Button>
@@ -367,7 +367,7 @@ function FixSection({
         {canUpdate || canSeeHistory ? (
           <div className="flex flex-wrap items-center gap-3">
             {canUpdate ? (
-              <Button type="button" variant="outline" onClick={onDefine} className="max-sm:h-11 max-sm:w-full">
+              <Button type="button" variant="outline" onClick={onDefine} className="max-sm:w-full">
                 {WITHDRAWAL_TEXTS.define}
               </Button>
             ) : null}

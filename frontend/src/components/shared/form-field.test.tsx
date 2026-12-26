@@ -54,6 +54,41 @@ describe("FormField, hints", () => {
 });
 
 describe("FormField, a click elsewhere", () => {
+  it("validates only when the focus has reached the next control, so a dialog never takes it", async () => {
+    const focusedWhileValidating: (Element | null)[] = [];
+    function Probe() {
+      const form = useForm<{ email: string }>({ defaultValues: { email: "" }, mode: "onBlur" });
+      return (
+        <>
+          <FormField
+            control={form.control}
+            name="email"
+            label="E-mail"
+            render={({ field, controlProps }) => (
+              <Input
+                {...controlProps}
+                {...form.register("email", {
+                  validate: () => {
+                    focusedWhileValidating.push(document.activeElement);
+                    return "Informe o e-mail.";
+                  },
+                })}
+                onBlur={field.onBlur}
+              />
+            )}
+          />
+          <button type="button">Cancelar</button>
+        </>
+      );
+    }
+    render(<Probe />);
+    await userEvent.click(screen.getByRole("textbox", { name: "E-mail" }));
+    await userEvent.tab();
+
+    expect(await screen.findByText("Informe o e-mail.")).toBeInTheDocument();
+    expect(focusedWhileValidating).toEqual([screen.getByRole("button", { name: "Cancelar" })]);
+  });
+
   it("shows the blur message only after the pointer is released, so the click lands where it was aimed", async () => {
     const schema = z.object({ name: z.string().min(1, { error: "Informe o nome." }) });
     function Required() {

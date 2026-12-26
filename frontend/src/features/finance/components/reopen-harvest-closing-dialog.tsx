@@ -188,11 +188,10 @@ export function ReopenHarvestClosingDialog({
               variant="outline"
               disabled={pending}
               onClick={() => onOpenChange(false)}
-              className="max-sm:h-11"
             >
               {REOPEN_TEXTS.cancel}
             </Button>
-            <SubmitButton pendingLabel={REOPEN_TEXTS.pending} className="max-sm:h-11">
+            <SubmitButton pendingLabel={REOPEN_TEXTS.pending}>
               {REOPEN_TEXTS.confirm}
             </SubmitButton>
           </DialogFooter>

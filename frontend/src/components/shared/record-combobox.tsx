@@ -8,6 +8,7 @@ import {
   AsyncCombobox,
   type ComboboxOption,
 } from "@/components/shared/async-combobox";
+import { narrowedTo, useFilterOnPaper } from "@/components/shared/filter-bar";
 import { useCan } from "@/lib/account/active-company-context";
 import type { components } from "@/lib/api/schema";
 
@@ -146,10 +147,12 @@ export function RecordCombobox<TRecord>({
     enabled: canRead && value !== null && knownLabel === null,
   });
 
-  if (!canRead) return <NoPermissionText id={id} text={source.noPermissionText} />;
-
   const detailOption = detail.data ? source.toOption(detail.data) : null;
   const name = value === null ? null : (knownLabel ?? detailOption?.label ?? null);
+  useFilterOnPaper(label ?? "", isFilter ? narrowedTo(value === null ? null : (name ?? ""), allLabel) : null);
+
+  if (!canRead) return <NoPermissionText id={id} text={source.noPermissionText} />;
+
   const selectedAdornment =
     value === null || specialLabel !== null ? null : (knownOption ?? detailOption)?.adornment;
 
@@ -195,6 +198,7 @@ export function RecordCombobox<TRecord>({
       id={id}
       ref={ref}
       value={value ?? (allOption ? ALL_VALUE : null)}
+      active={isFilter && value !== null}
       selectedLabel={triggerLabel}
       selectedAdornment={selectedAdornment}
       selectedLoading={value !== null && name === null && detail.isPending}

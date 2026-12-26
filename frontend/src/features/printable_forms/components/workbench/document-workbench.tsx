@@ -628,7 +628,7 @@ export function DocumentWorkbench({
       aria-disabled={tooLong || readOnly || undefined}
       aria-describedby={tooLong ? tooLongId : undefined}
       disabled={readOnly}
-      className="max-md:h-11 max-md:flex-1"
+      className="max-md:flex-1"
     >
       {EDITOR_TEXTS.publish}
     </Button>
@@ -705,13 +705,13 @@ export function DocumentWorkbench({
         {problemsResolved ? PROBLEMS_TEXTS.allFixed : announcement}
       </p>
       {wide ? (
-        <main className="grid min-h-[70vh] grid-cols-[320px_minmax(520px,1fr)_minmax(0,1fr)] divide-x rounded-md border">
+        <main className="grid min-h-[70vh] grid-cols-[320px_minmax(520px,1fr)_minmax(0,1fr)] divide-x surface">
           {section(`${id}-panel`, EDITOR_TEXTS.panesPanel, panelPane)}
           {section(`${id}-text`, EDITOR_TEXTS.panesText, textPane)}
           {section(`${id}-preview`, EDITOR_TEXTS.panesPreview, previewPane)}
         </main>
       ) : desktop ? (
-        <main className="grid min-h-[70vh] grid-cols-2 divide-x rounded-md border">
+        <main className="grid min-h-[70vh] grid-cols-2 divide-x surface">
           {section(`${id}-text`, EDITOR_TEXTS.panesText, textPane)}
           <Tabs value={sideTab} onValueChange={(value) => setSideTab(value as "preview" | "panel")} className="min-w-0 p-3">
             <TabsList>
@@ -747,7 +747,7 @@ export function DocumentWorkbench({
         </main>
       )}
       {phone ? (
-        <div className="fixed inset-x-0 bottom-0 z-20 flex items-center gap-3 border-t bg-background p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+        <div data-bottom-actions className="fixed inset-x-0 bottom-0 z-20 flex items-center gap-3 border-t bg-background p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
           {saveStatus}
           {publishButton}
         </div>

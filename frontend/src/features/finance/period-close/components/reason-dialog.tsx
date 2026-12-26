@@ -129,11 +129,10 @@ export function ReasonDialog({
               variant="outline"
               disabled={pending}
               onClick={() => onOpenChange(false)}
-              className="max-sm:h-11"
             >
               {DIALOG_TEXTS.cancel}
             </Button>
-            <SubmitButton pendingLabel={DIALOG_TEXTS.reopening} className="max-sm:h-11">
+            <SubmitButton pendingLabel={DIALOG_TEXTS.reopening}>
               {confirmLabel}
             </SubmitButton>
           </DialogFooter>

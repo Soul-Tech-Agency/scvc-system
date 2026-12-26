@@ -49,7 +49,7 @@ Owner linked: no access line; a warning under the field instead.
 |     acesso de um dono.                           |
 ```
 
-`sm:max-w-lg`. Phone: full width with 16 px margins; the footer stacks with the confirm on top.
+`sm:max-w-lg`. Phone: full width at the bottom, with rounded top corners; the footer stacks with the confirm on top.
 
 ## Components
 

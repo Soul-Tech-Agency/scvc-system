@@ -4,7 +4,7 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
-use shared_kernel::http::{ApiJson, ApiPath, ApiQuery, ErrorBody};
+use shared_kernel::http::{ApiJson, ApiPath, ApiQuery, ErrorBody, IdempotentJson};
 use shared_kernel::{Actor, PageMeta, UseCaseError};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
@@ -12,8 +12,8 @@ use uuid::Uuid;
 use super::attachment::AttachmentData;
 use super::{
     ObservationSituationData, OpenedTaskData, PersonData, PersonRefBody, PriorityData,
-    RecordKindData, RefData, TasksState, area_ref, bad_query, parsed, parsed_enum, present,
-    references,
+    RecordKindData, RefData, TasksState, area_ref, bad_query, created_or, parsed, parsed_enum,
+    present, references,
 };
 use crate::application::usecases::labels::Labels;
 use crate::application::usecases::observation::ActionRequest;
@@ -233,18 +233,20 @@ impl ObservationListQuery {
     operation_id = "tasks_observation_register",
     tag = "tasks",
     security(("session" = [])),
+    params(("Idempotency-Key" = Option<Uuid>, Header, description = "Optional: a UUID per observation, sent again with every retry of the same request. For 7 days, the same key and body answer the observation the first request saved, and save nothing")),
     request_body(
         content = RegisterObservationBody,
         description = "Without `task_id`, an inspection of `sector_id`; with it, an observation recorded on the task (its sector by default). `date` is today in Brasília when not sent. `action` opens a task in the same request: only for `minor`, `moderate`, or `severe`, and required for `severe`; its responsibles default to the sector's caretakers and its priority to the situation's"
     ),
     responses(
+        (status = 200, description = "The same `Idempotency-Key` and body again: the observation the first request saved, as it is now; nothing is saved", body = ObservationBody),
         (status = 201, description = "The observation, authored by the calling user, with the task it opened", body = ObservationBody),
-        (status = 400, description = "Malformed request (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 400, description = "Malformed request or `Idempotency-Key` (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `observation:create` and, on a task, not its responsible, or an integration key (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such task or sector in the company (`not_found`)", body = ErrorBody),
         (status = 409, description = "Another task took the number at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "Invalid data (`invalid`, with `field`): no text, no situation, a future date, an inspection without sector, a removed sector, or an action not allowed or incomplete (`action`, `action.title`, `action.responsibles` — also when no responsible is sent and the sector has no active caretaker — or `action.responsible_ids`)", body = ErrorBody),
+        (status = 422, description = "Invalid data (`invalid`, with `field`): no text, no situation, a future date, an inspection without sector, a removed sector, or an action not allowed or incomplete (`action`, `action.title`, `action.responsibles` — also when no responsible is sent and the sector has no active caretaker — or `action.responsible_ids`); the `Idempotency-Key` was already used in another request (`idempotency_key_reused`)", body = ErrorBody),
         (status = 429, description = "More than 120 observations registered by this user in 10 minutes (`too_many_requests`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
@@ -252,7 +254,7 @@ impl ObservationListQuery {
 pub async fn register(
     State(usecases): TasksState,
     actor: Actor,
-    ApiJson(body): ApiJson<RegisterObservationBody>,
+    IdempotentJson(body, retry): IdempotentJson<RegisterObservationBody>,
 ) -> Result<(StatusCode, Json<ObservationBody>), UseCaseError> {
     let response = usecases
         .register_observation
@@ -266,11 +268,12 @@ pub async fn register(
                 text: body.text,
                 situation: body.situation.map(Into::into),
                 action: body.action.map(Into::into),
+                retry,
             },
         )
         .await?;
     Ok((
-        StatusCode::CREATED,
+        created_or(response.replayed),
         Json(ObservationBody::new(&response.data, &response.labels)),
     ))
 }

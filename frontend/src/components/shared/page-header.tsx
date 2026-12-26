@@ -1,6 +1,14 @@
+import type { LucideIcon } from "lucide-react";
+import Link from "next/link";
 import type { ReactNode } from "react";
 
+import { ActionsMenu } from "@/components/shared/actions-menu";
+import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+
+export const MORE_ACTIONS_LABEL = "Mais ações";
+
+export type HeaderLink = { label: string; href: string; icon?: LucideIcon };
 
 export type PageHeaderProps = {
   title: string;
@@ -8,6 +16,7 @@ export type PageHeaderProps = {
   description?: ReactNode;
   count?: ReactNode;
   actions?: ReactNode;
+  links?: readonly HeaderLink[];
   primaryAction?: ReactNode;
   breadcrumb?: ReactNode;
   className?: string;
@@ -19,11 +28,13 @@ export function PageHeader({
   description,
   count,
   actions,
+  links = [],
   primaryAction,
   breadcrumb,
   className,
 }: PageHeaderProps) {
-  const hasActions = Boolean(actions) || Boolean(primaryAction);
+  const hasActions = Boolean(actions) || Boolean(primaryAction) || links.length > 0;
+  const linksInMenu = Boolean(primaryAction) && links.length > 0;
   return (
     <div className={cn("flex flex-col gap-3 pb-6", className)}>
       {breadcrumb}
@@ -31,7 +42,7 @@ export function PageHeader({
         <div className="flex min-w-0 flex-col gap-1">
           {badges ? (
             <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-              <h1 className="text-xl font-semibold tracking-tight wrap-anywhere sm:text-2xl">
+              <h1 className="text-[1.75rem]/8 font-semibold tracking-tight wrap-anywhere sm:text-[1.625rem]/8">
                 {title}
               </h1>
               <div data-slot="page-header-badges" className="flex flex-wrap items-center gap-2">
@@ -39,7 +50,7 @@ export function PageHeader({
               </div>
             </div>
           ) : (
-            <h1 className="text-xl font-semibold tracking-tight wrap-anywhere sm:text-2xl">
+            <h1 className="text-[1.75rem]/8 font-semibold tracking-tight wrap-anywhere sm:text-[1.625rem]/8">
               {title}
             </h1>
           )}
@@ -53,13 +64,33 @@ export function PageHeader({
         {hasActions ? (
           <div className="flex flex-wrap items-center gap-2 sm:shrink-0 sm:flex-nowrap">
             {actions}
+            {links.map(({ label, href, icon: Icon }) => (
+              <Button
+                key={href}
+                asChild
+                variant="outline"
+                className={linksInMenu ? "max-sm:hidden" : "max-sm:w-full"}
+              >
+                <Link href={href}>
+                  {Icon ? <Icon aria-hidden="true" data-icon="inline-start" /> : null}
+                  {label}
+                </Link>
+              </Button>
+            ))}
             {primaryAction ? (
               <div
                 data-slot="page-header-primary"
-                className="max-sm:w-full max-sm:*:w-full"
+                className={cn("max-sm:*:w-full", linksInMenu ? "max-sm:flex-1" : "max-sm:w-full")}
               >
                 {primaryAction}
               </div>
+            ) : null}
+            {linksInMenu ? (
+              <ActionsMenu
+                label={MORE_ACTIONS_LABEL}
+                entries={links.map(({ label, href }) => ({ kind: "link", label, href }))}
+                className="sm:hidden"
+              />
             ) : null}
           </div>
         ) : null}

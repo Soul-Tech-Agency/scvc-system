@@ -126,7 +126,7 @@ export function DataTablePagination({
       <p className="text-sm text-muted-foreground tabular-nums">
         {page > pageCount ? pageOfText(page, pageCount) : rangeText(page, perPage, total)}
       </p>
-      <div className="flex flex-wrap items-center gap-4">
+      <div className="flex flex-wrap items-center gap-4 print:hidden">
         {pageSizes.length > 1 ? (
           <div className="flex items-center gap-2">
             <label htmlFor={sizeId} className="text-sm font-medium">

@@ -904,6 +904,7 @@ async fn requests_registered_at_the_same_time_get_consecutive_numbers(pool: PgPo
                 requested_by: Some("Zé".to_string()),
                 notes: None,
                 quote: None,
+                retry: None,
             },
         )
     };
