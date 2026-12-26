@@ -12,6 +12,7 @@ use tracing::Instrument;
 use uuid::Uuid;
 
 use crate::application::ports::clock::Clock;
+use crate::application::ports::company_directory::CompanyDirectory;
 use crate::application::ports::pdf_store::company_folder;
 use crate::application::repositories::image_repository::{Added, ImageRepository};
 use crate::application::usecases::template::require_manage;
@@ -35,14 +36,8 @@ pub struct UploadImageResponse {
 pub struct UploadImageUseCase {
     images: Arc<dyn ImageRepository>,
     file_storage: Arc<dyn FileStorage>,
+    company_directory: Arc<dyn CompanyDirectory>,
     clock: Arc<dyn Clock>,
-}
-
-fn busy_on_contention(error: RepositoryError) -> UseCaseError {
-    match error {
-        RepositoryError::Conflict(what) if what == CONTENTION => busy(),
-        other => other.into(),
-    }
 }
 
 fn purpose(value: &str) -> Result<ImagePurpose, DomainError> {
@@ -63,11 +58,13 @@ impl UploadImageUseCase {
     pub fn new(
         images: Arc<dyn ImageRepository>,
         file_storage: Arc<dyn FileStorage>,
+        company_directory: Arc<dyn CompanyDirectory>,
         clock: Arc<dyn Clock>,
     ) -> Self {
         Self {
             images,
             file_storage,
+            company_directory,
             clock,
         }
     }
@@ -132,6 +129,7 @@ impl UploadImageUseCase {
         files: &PrintImage,
         action: &ActionPerformed,
     ) -> Result<UploadImageResponse, UseCaseError> {
+        self.check_company(image.company_id).await?;
         if let Err(error) = self.store(&image, files).await {
             self.delete(&image).await;
             return Err(error);
@@ -146,20 +144,30 @@ impl UploadImageUseCase {
                 });
             }
             Ok(Added::Full) => limit_reached().into(),
+            Err(RepositoryError::Conflict(what)) if what == CONTENTION => busy(),
             Err(error) => match self.images.is_saved(image.company_id, image.id).await {
                 Ok(true) => return Ok(sent(image)),
-                Ok(false) => busy_on_contention(error),
+                Ok(false) => error.into(),
                 Err(_) => {
                     tracing::warn!(
                         image_id = %image.id,
                         "could not tell whether a template's image was saved; its files are kept"
                     );
-                    return Err(busy_on_contention(error));
+                    return Err(error.into());
                 }
             },
         };
         self.delete(&image).await;
         Err(refusal)
+    }
+
+    /// The company may have been removed, and its purge may follow, while the image was sent.
+    async fn check_company(&self, company_id: Uuid) -> Result<(), UseCaseError> {
+        self.company_directory
+            .kind(company_id)
+            .await?
+            .map(|_| ())
+            .ok_or(UseCaseError::NotFound("company"))
     }
 
     async fn store(&self, image: &TemplateImage, files: &PrintImage) -> Result<(), UseCaseError> {
@@ -196,9 +204,11 @@ mod tests {
     use chrono::Utc;
     use shared_kernel::print_image::PrintFormat;
     use shared_kernel::storage::InMemoryFileStorage;
+    use shared_kernel::value_objects::CompanyKind;
 
     use super::*;
     use crate::application::ports::fakes::clock::FakeClock;
+    use crate::application::ports::fakes::company_directory::FakeCompanyDirectory;
     use crate::application::repositories::fakes::image_repository::{
         AddFailure, FakeImageRepository,
     };
@@ -213,12 +223,17 @@ mod tests {
     }
 
     fn harness() -> Harness {
+        harness_of(FakeCompanyDirectory::default().with(company(), CompanyKind::Farm))
+    }
+
+    fn harness_of(companies: FakeCompanyDirectory) -> Harness {
         let images = Arc::new(FakeImageRepository::default());
         let storage = Arc::new(InMemoryFileStorage::default());
         let now = Utc::now();
         let usecase = UploadImageUseCase::new(
             images.clone(),
             storage.clone(),
+            Arc::new(companies),
             Arc::new(FakeClock::sequence(vec![now; 8])),
         );
         Harness {
@@ -473,5 +488,20 @@ mod tests {
                 .is_err()
         );
         assert_eq!(harness.storage.keys().len(), 2);
+    }
+
+    #[tokio::test]
+    async fn a_company_removed_during_the_sending_keeps_neither_row_nor_file() {
+        let harness = harness_of(FakeCompanyDirectory::default());
+
+        let refused = harness
+            .usecase
+            .handle(&manager(), request("Fachada", "image"))
+            .await
+            .unwrap_err();
+
+        assert_eq!(code(&refused), "not_found");
+        assert!(harness.storage.keys().is_empty());
+        assert!(harness.images.images.lock().unwrap().is_empty());
     }
 }

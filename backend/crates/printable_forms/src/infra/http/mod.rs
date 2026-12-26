@@ -123,7 +123,12 @@ pub fn router(
         fonts: fonts.clone(),
     };
     let usecases = UseCases {
-        upload_image: UploadImageUseCase::new(images, ports.file_storage, clock.clone()),
+        upload_image: UploadImageUseCase::new(
+            images,
+            ports.file_storage,
+            company_directory.clone(),
+            clock.clone(),
+        ),
         limits: GetLimitsUseCase::new(designed_format),
         catalog: GetDocumentCatalogUseCase::new(),
         list: ListTemplatesUseCase::new(templates.clone()),

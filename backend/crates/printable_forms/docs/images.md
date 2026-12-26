@@ -15,9 +15,10 @@ The file goes whole, and not in parts through `/uploads`: it has at most 5 MB, a
 3. While it is read: 5 MB, or 1 MB when `purpose` came before the file and is `logo`. The purpose's limit is checked again before decoding.
 4. The name (1 to 60 characters, under the rules of a template's name) and the purpose.
 5. `shared_kernel::print_image`: the type by content, the pixels from the header, decoding and writing again.
-6. Both files stored, then the row.
+6. The company still exists (`CompanyDirectory::kind`; 404 when it was removed meanwhile).
+7. Both files stored, then the row.
 
-**What is kept:** the print file (`printable_forms/<company_id>/<file_id>`) and the preview (`.preview`), both written by `print_image`; see "Images to print" in `crates/shared_kernel/docs/file-storage.md`. The bytes sent and the file's name are never kept. `width_px`, `height_px`, `size_bytes` and `sha256` describe the print file.
+**What is kept:** the print file (`printable_forms/<company_id>/<file_id>`) and the preview (`.preview`), both written by `print_image`; see "Images to print" in `crates/shared_kernel/docs/file-storage.md`. The bytes sent and the file's name are never kept. The decoders' versions (`zune-jpeg`, `png`) are held by `Cargo.lock`; the exact pin of `image` covers only that crate. `width_px`, `height_px`, `size_bytes` and `sha256` describe the print file.
 
 **The row** is inserted in a READ COMMITTED transaction, under `pg_advisory_xact_lock(hashtextextended('printable_forms.logos:' || company_id, 0))`, taken as a statement of its own, with `lock_timeout` 5 s (503 `busy`). Under it, in this order:
 
@@ -27,7 +28,7 @@ The file goes whole, and not in parts through `/uploads`: it has at most 5 MB, a
 
 At the limit, a repeated sending is refused by the first look (step 2), before the server can know that it is the same image; the library already shows it.
 
-**Failures:** storing and recording run in a task of their own, so a request dropped midway still ends in an image recorded or in nothing stored. A file that isn't recorded is deleted; when nobody can tell whether the commit happened, the files stay. A process that dies between storing and recording leaves files without a row: nothing reads them, and the company's purge deletes them with its folder.
+**Failures:** storing and recording run in a task of their own, so a request dropped midway still ends in an image recorded or in nothing stored. A file that isn't recorded is deleted; when nobody can tell whether the commit happened, the files stay. A process that dies between storing and recording leaves files without a row: nothing reads them, and the company's purge deletes them with its folder. A sending that passes step 6 just before the company is removed takes a few seconds more to end; only if the export and the purge also ended in those seconds would its files and row stay after them.
 
 **Audit:** `printable_forms.image.upload` on `template_image`, with `file_id`, `purpose` and `size_bytes`; never the name.
 
@@ -38,5 +39,6 @@ At the limit, a repeated sending is refused by the first look (step 2), before t
 | 400 `bad_request` | not a form, no `file`, a repeated or unknown part, a body cut midway |
 | 422 `invalid` on `name`, `purpose` | the name's rules; another purpose |
 | 422 `invalid` on `file` | the size, the type, the pixels, a file that can't be read, one still above 1 MB after 4 reductions, the limit of 200 |
+| 404 `not_found` | the company was removed during the sending |
 | 502 `gateway_error` | the storage failed; nothing is recorded |
 | 503 `busy` | too many uploads at once, a decoding (its wait included) over 10 s, or the company's lock held for 5 s |

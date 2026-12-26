@@ -449,25 +449,22 @@ mod memory {
     const FILE: &str = "PRINT_IMAGE_FILE";
     const LIMIT_KB: u64 = 250 * 1_000_000 / 1_024;
 
-    fn progressive_jpeg() -> Vec<u8> {
+    fn progressive_jpeg(components: u8) -> Vec<u8> {
         let blocks = (MAX_SIDE / 8 * MAX_SIDE / 8) as usize;
         let side = u16::try_from(MAX_SIDE).unwrap().to_be_bytes();
         let quantization = [[0].as_slice(), &[1; 64]].concat();
         let huffman = [[0, 1].as_slice(), &[0; 15], &[0]].concat();
-        let frame = [
-            [8].as_slice(),
-            &side,
-            &side,
-            &[3, 1, 0x11, 0, 2, 0x11, 0, 3, 0x11, 0],
-        ]
-        .concat();
+        let sampling: Vec<u8> = (1..=components).flat_map(|id| [id, 0x11, 0]).collect();
+        let tables: Vec<u8> = (1..=components).flat_map(|id| [id, 0]).collect();
+        let frame = [[8].as_slice(), &side, &side, &[components], &sampling].concat();
+        let scan = [[components].as_slice(), &tables, &[0, 0, 0]].concat();
         [
             [0xFF, 0xD8].as_slice(),
             &segment(0xDB, &quantization),
             &segment(0xC2, &frame),
             &segment(0xC4, &huffman),
-            &segment(0xDA, &[3, 1, 0, 2, 0, 3, 0, 0, 0, 0]),
-            &vec![0; blocks * 3 / 8],
+            &segment(0xDA, &scan),
+            &vec![0; blocks * usize::from(components) / 8],
             &[0xFF, 0xD9],
         ]
         .concat()
@@ -482,7 +479,8 @@ mod memory {
             Rgba([1_u16, 2, 3, 40_000]),
         ));
         for (name, file) in [
-            ("progressive", progressive_jpeg()),
+            ("progressive", progressive_jpeg(3)),
+            ("four-components", progressive_jpeg(4)),
             ("flat", png(flat)),
             ("16-bits", png(deep)),
         ] {
