@@ -166,6 +166,7 @@ export function creditLeftText(amount: number): string {
   return `Este cartão está com crédito de ${formatMoney(amount)}. Ele pode ser convertido depois que o crédito for usado.`;
 }
 
-export function differenceText(amount: number): string {
-  return `As faturas não fecham com o saldo: diferença de ${formatMoney(amount)}. Confira o que já era devido.`;
+export function differenceText(amount: number, hasStartingDebt: boolean): string {
+  const text = `As faturas não fecham com o saldo: diferença de ${formatMoney(amount)}.`;
+  return hasStartingDebt ? `${text} Confira o que já era devido.` : text;
 }

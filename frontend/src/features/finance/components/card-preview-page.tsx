@@ -91,6 +91,8 @@ function CardAccounts({ companyId }: { companyId: string | undefined }) {
               <CardPreviewAccount
                 key={account.account_id}
                 account={account}
+                accountsBalance={preview.data.accounts_balance}
+                openPayables={preview.data.open_payables}
                 companyId={companyId}
                 busy={calculate.isPending}
                 pending={calculate.isPending && calculate.variables.account_id === account.account_id}

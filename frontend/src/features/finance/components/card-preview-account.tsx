@@ -54,7 +54,11 @@ const UNCHANGED: Partial<Record<string, string>> = {
 const ANSWER_FIELDS = ["bank_account_id", "brand", "last_digits", "closing_day", "due_day"] as const;
 
 type Failure = { message: string; action: "retry" | "refresh" | "edit" | null };
-type Calculated = { outcome: CardPreviewOutcome; answered: string };
+type Calculated = { outcome: CardPreviewOutcome; answered: string; figures: string };
+
+function figuresOf(account: CardAccountPreview, accountsBalance: number, openPayables: number): string {
+  return JSON.stringify([{ ...account, answer: null, conversion: null }, accountsBalance, openPayables]);
+}
 
 function namedField(error: ApiError): string | undefined {
   return error.field?.split(/[^a-z_]+/).findLast((part) =>
@@ -73,6 +77,8 @@ function answerOf(accountId: string, values: CardPreviewValues): CardAccountAnsw
 
 export function CardPreviewAccount({
   account,
+  accountsBalance,
+  openPayables,
   companyId,
   busy,
   pending,
@@ -80,6 +86,8 @@ export function CardPreviewAccount({
   onRefresh,
 }: {
   account: CardAccountPreview;
+  accountsBalance: number;
+  openPayables: number;
   companyId: string | undefined;
   busy: boolean;
   pending: boolean;
@@ -111,7 +119,10 @@ export function CardPreviewAccount({
   const values = useWatch({ control: form.control });
   const credit = values.kind === "credit";
   const unchanged = UNCHANGED[values.kind ?? ""];
-  const stale = calculated !== null && calculated.answered !== JSON.stringify(values);
+  const stale =
+    calculated !== null &&
+    (calculated.answered !== JSON.stringify(values) ||
+      calculated.figures !== figuresOf(account, accountsBalance, openPayables));
 
   useEffect(() => {
     if (calculated) resultHeading.current?.focus();
@@ -119,7 +130,8 @@ export function CardPreviewAccount({
 
   const suggestOnlyBankAccount = async () => {
     const page = await queryClient.ensureQueryData(accountListQueryOptions(undefined, companyId)).catch(() => null);
-    const banks = page?.data.filter((row) => row.kind === "bank" && !row.has_bills) ?? [];
+    if (!page || page.meta.total > page.data.length) return;
+    const banks = page.data.filter((row) => row.kind === "bank" && !row.has_bills);
     if (banks.length === 1 && form.getValues("bank_account_id") === null) {
       form.setValue("bank_account_id", banks[0].id, { shouldValidate: form.formState.isSubmitted });
     }
@@ -172,6 +184,7 @@ export function CardPreviewAccount({
       }
       setCalculated({
         answered,
+        figures: figuresOf(answer, preview.accounts_balance, preview.open_payables),
         outcome: {
           account: answer,
           conversion: answer.conversion,

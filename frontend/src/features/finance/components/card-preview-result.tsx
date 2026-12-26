@@ -61,15 +61,15 @@ function Blocker({
       return TEXTS.startingCredit;
     case "credit_left":
       return creditLeftText(outcome.conversion.credit_left);
-    case "difference":
+    case "difference": {
+      const hasDebt = outcome.account.starting_debt > 0;
       return (
         <>
-          {differenceText(outcome.conversion.difference)}{" "}
-          {outcome.account.starting_debt > 0 ? (
-            <BlockerAction onClick={onCheckDebt}>{TEXTS.check}</BlockerAction>
-          ) : null}
+          {differenceText(outcome.conversion.difference, hasDebt)}{" "}
+          {hasDebt ? <BlockerAction onClick={onCheckDebt}>{TEXTS.check}</BlockerAction> : null}
         </>
       );
+    }
     default:
       return TEXTS.unknownBlocker;
   }

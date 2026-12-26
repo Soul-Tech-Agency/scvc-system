@@ -47,6 +47,10 @@ export function statementPath(accountId: string): string {
   return `${FINANCE_PATHS.transactions}?conta=${accountId}`;
 }
 
+export function statementPeriodPath(accountId: string, from: string, to: string): string {
+  return `${statementPath(accountId)}&periodo=personalizado&de=${from}&ate=${to}`;
+}
+
 export function categoryTitlesPath(id: string, kind: string): string {
   const list = kind === "income" ? FINANCE_PATHS.receivables : FINANCE_PATHS.payables;
   return `${list}?categoria=${id}&situacao=todas`;

@@ -12,7 +12,7 @@ Let the owner say what each old card account is and see how it would look with b
 
 ## Where it is reached from
 
-Contas e caixa (`cards.md`, `accounts.md`): for an owner, when the accounts list has an account of kind Cartão, an `Alert` (default, `CreditCard`) under the page header: "Você tem contas de cartão no formato antigo. Veja como ficariam com faturas." with the link button "Conferir cartões" (`outline`). **Off for now, behind `CARD_PREVIEW_NOTICE`:** the user has not decided when it shows. Not drawn for anyone else; no menu entry. Breadcrumb: "Contas e caixa / Conferir cartões".
+Contas e caixa (`cards.md`, `accounts.md`): for an owner, when the accounts list has an account of kind Cartão, an `Alert` (default, `CreditCard`) under the page header: "Você tem contas de cartão no formato antigo. Veja como ficariam com faturas." with the link button "Conferir cartões" (`outline`). **Off for now, behind `CARD_PREVIEW_NOTICE`:** the user has not decided when it shows. **Condition to turn it on:** today it looks only at the page of accounts on the screen (100), so a company with more could miss it; `GET /accounts` has no filter by kind, so it needs one, or a field that says an old card account exists. Not drawn for anyone else; no menu entry. Breadcrumb: "Contas e caixa / Conferir cartões".
 
 ## Layout
 
@@ -63,7 +63,7 @@ Then the counts, from `starts_on` on:
 | `transfer_from_card` | Transferência vinda de outro cartão |
 | `other` | Outro movimento |
 
-Under it, when `count` passes 200: "Mostrando os 200 primeiros de {n}." Always: "Ver no extrato" (`/financeiro/lancamentos?conta={account_id}`), and "O sistema não adivinha o que são. Enquanto houver um deles, este cartão não pode ser convertido."
+Under it, when `count` passes 200: "Mostrando os 200 primeiros de {n}." Always: "Ver no extrato" (`/financeiro/lancamentos?conta={account_id}&periodo=personalizado&de={starts_on}&ate={today}`), and "O sistema não adivinha o que são. Enquanto houver um deles, este cartão não pode ser convertido."
 
 ## The questions
 
@@ -87,7 +87,7 @@ Under it, when `count` passes 200: "Mostrando os 200 primeiros de {n}." Always: 
 
 **Starting debt** ("O que já era devido antes de {starts_on}: R$ {starting_debt}"), only when `starting_debt` is above 0: rows as in the credit card form, "Adicionar fatura", "Remover". A live line: "Falta informar R$ …", "Passou R$ …" or "Tudo informado." (`role="status"`, said on blur, not on each key). It does not block "Calcular". With `starting_debt` 0, no rows. Below 0: "Esta conta começou com R$ {valor} a favor." and no rows.
 
-**"Calcular"** (`default`, pending "Calculando…"): sends **only this account** (`{ cards: [one] }`), so a refusal belongs to it. One request at a time; the other blocks' "Calcular" is disabled meanwhile. Results of other accounts stay. Changing a field after a result dims it with "Os dados mudaram. Calcule de novo."
+**"Calcular"** (`default`, pending "Calculando…"): sends **only this account** (`{ cards: [one] }`), so a refusal belongs to it. One request at a time; the other blocks' "Calcular" is disabled meanwhile. Results of other accounts stay. Changing a field after a result, or a new reading where the account's figures or the two totals differ, dims it with "Os dados mudaram. Calcule de novo."
 
 ## The result
 
@@ -111,7 +111,7 @@ Then "Faturas que seriam criadas" ("{n} faturas · {entries} lançamentos"), tab
 | `undecided` | "Há {n} movimentos a decidir." and "Ver movimentos" (opens the list and focuses it) |
 | `starting_credit` | "A conta começou com dinheiro a favor." |
 | `credit_left` | "Este cartão está com crédito de R$ {credit_left}. Ele pode ser convertido depois que o crédito for usado." |
-| `difference` | "As faturas não fecham com o saldo: diferença de R$ {difference}. Confira o que já era devido." and "Conferir" (focus on the first row) |
+| `difference` | "As faturas não fecham com o saldo: diferença de R$ {difference}. Confira o que já era devido." and "Conferir" (focus on the first row). With `starting_debt` 0 or below, only the first sentence |
 | any other | "Há um impedimento que esta tela não reconhece. Fale com o suporte." |
 
 When blocked, **the Hoje / Com faturas table is not drawn** (the figures would mislead). Bills and payments show under "Prévia incompleta".

@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ActiveCompanyProvider } from "@/lib/account/active-company-context";
 import { clearActiveCompanyId, setActiveCompanyId, useActiveCompanyId } from "@/lib/active-company";
+import { todayInBrasilia } from "@/lib/period";
 import { aCompany, errorBody } from "@/test/factories";
 import { setViewportWidth } from "@/test/match-media";
 import { http } from "@/test/msw/http";
@@ -176,6 +177,28 @@ describe("CardPreviewPage", () => {
     expect(account.queryByText("Os dados mudaram. Calcule de novo.")).not.toBeInTheDocument();
   });
 
+  it.each([
+    ["the account", { movements: 6, balance: -41_000 }, {}],
+    ["the company's totals", {}, { accounts_balance: 950_000 }],
+  ])("dims the result when %s changes after it", async (_what, change, totals) => {
+    servePreview(() => [farm, old]);
+    const { queryClient } = renderPage(<CardPreviewPage />);
+    const account = await calculate();
+    await account.findByRole("table", { name: "Hoje e com faturas" });
+    await act(() => queryClient.refetchQueries());
+    expect(account.queryByText("Os dados mudaram. Calcule de novo.")).not.toBeInTheDocument();
+
+    server.use(
+      http.post("/card-accounts/preview", ({ response }) => {
+        const { data } = cardAccountsPreviewOf([{ ...farm, ...change }, old]);
+        return response(200).json({ data: { ...data, ...totals } });
+      }),
+    );
+    await act(() => queryClient.refetchQueries());
+
+    expect(await account.findByText("Os dados mudaram. Calcule de novo.")).toBeInTheDocument();
+  });
+
   it("says what is missing of the starting debt without blocking", async () => {
     servePreview(() => [farm]);
     renderPage(<CardPreviewPage />);
@@ -265,8 +288,23 @@ describe("CardPreviewPage", () => {
     expect(account.getByText("Mostrando os 1 primeiros de 201.")).toBeInTheDocument();
     expect(account.getByRole("link", { name: "Ver no extrato" })).toHaveAttribute(
       "href",
-      `/financeiro/lancamentos?conta=${CARD_ID}`,
+      `/financeiro/lancamentos?conta=${CARD_ID}&periodo=personalizado&de=2026-10-01&ate=${todayInBrasilia()}`,
     );
+  });
+
+  it("says only what differs when the account has no starting debt", async () => {
+    servePreview(
+      () => [old],
+      () => ({ conversion: aCardAccountConversion({ convertible: false, blockers: ["difference"], difference: 1_200 }) }),
+    );
+    renderPage(<CardPreviewPage />);
+    const account = await calculate(old.name);
+
+    expect(
+      await account.findByText(/^As faturas não fecham com o saldo: diferença de R\$\s12,00\.$/),
+    ).toBeInTheDocument();
+    expect(account.queryByText(/já era devido/)).not.toBeInTheDocument();
+    expect(account.queryByRole("button", { name: "Conferir" })).not.toBeInTheDocument();
   });
 
   it("puts a refused field under the field, named after its account", async () => {

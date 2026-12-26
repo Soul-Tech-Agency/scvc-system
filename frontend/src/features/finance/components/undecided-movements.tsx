@@ -9,10 +9,11 @@ import { TextLink } from "@/components/shared/text-link";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { formatCalendarDate } from "@/lib/formatters";
+import { todayInBrasilia } from "@/lib/period";
 
 import type { CardAccountPreview, UndecidedMovement } from "../api/card-accounts";
 import { CARD_PREVIEW_TEXTS as TEXTS, firstMovementsText, undecidedReasonText } from "../lib/card-preview-texts";
-import { statementPath } from "../lib/paths";
+import { statementPeriodPath } from "../lib/paths";
 
 const helper = createDataTableColumnHelper<UndecidedMovement>();
 const COLUMNS = helper.columns([
@@ -91,7 +92,10 @@ export function UndecidedMovements({
         />
         {count > movements.length ? <p>{firstMovementsText(movements.length, count)}</p> : null}
         <p className="text-muted-foreground">{TEXTS.notGuessed}</p>
-        <TextLink href={statementPath(account.account_id)} className="self-start max-md:py-3">
+        <TextLink
+          href={statementPeriodPath(account.account_id, account.starts_on, todayInBrasilia())}
+          className="self-start max-md:py-3"
+        >
           {TEXTS.seeStatement}
         </TextLink>
       </CollapsibleContent>
