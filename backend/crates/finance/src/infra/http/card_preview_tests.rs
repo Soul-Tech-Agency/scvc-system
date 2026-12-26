@@ -383,6 +383,18 @@ async fn only_an_owner_in_their_own_session_sees_it(pool: PgPool) {
         answers: Vec::new(),
     };
     assert!(usecase.handle(&owner, asked()).await.is_ok());
+    let by_a_key = Actor::integration(
+        None,
+        Uuid::now_v7(),
+        old.api.company_id,
+        ["account:read", "title:read", "account:update"]
+            .map(String::from)
+            .into(),
+    );
+    assert!(matches!(
+        usecase.handle(&by_a_key, asked()).await,
+        Err(shared_kernel::UseCaseError::Forbidden)
+    ));
     let by_the_assistant = owner.with_assistant_connection(Uuid::now_v7());
     assert!(matches!(
         usecase.handle(&by_the_assistant, asked()).await,
