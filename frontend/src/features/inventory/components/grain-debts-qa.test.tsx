@@ -55,7 +55,7 @@ describe("grain debts: charge failures keep what the user typed", () => {
     const user = userEvent.setup();
     const confirm = await toReview(user);
     await user.click(within(confirm).getByRole("button", { name: "Cobrar" }));
-    expect(await within(confirm).findByText("Algo deu errado. Tente novamente.")).toBeInTheDocument();
+    expect(await within(confirm).findByText(/^Não recebemos a resposta do servidor/)).toBeInTheDocument();
     expect(screen.getByRole("dialog", { name: "Confira antes de cobrar" })).toBeInTheDocument();
     expect(within(confirm).getByRole("button", { name: "Cobrar" })).toBeEnabled();
     await user.click(within(confirm).getByRole("button", { name: "Voltar" }));
@@ -70,7 +70,7 @@ describe("grain debts: charge failures keep what the user typed", () => {
     const confirm = await toReview(user);
     await user.click(within(confirm).getByRole("button", { name: "Cobrar" }));
     await waitFor(() => expect(within(confirm).getAllByRole("alert")).toHaveLength(2));
-    expect(within(confirm).getAllByRole("alert")[0]).toHaveTextContent("Sem conexão com o servidor. Confira a internet e tente de novo.");
+    expect(within(confirm).getAllByRole("alert")[0]).toHaveTextContent("Não recebemos a resposta do servidor. O registro pode ter sido salvo. Envie de novo: se já foi salvo, nada será duplicado.");
     expect(screen.getByRole("dialog", { name: "Confira antes de cobrar" })).toBeInTheDocument();
     await user.click(within(confirm).getByRole("button", { name: "Voltar" }));
     expect(screen.getByRole("textbox", { name: "Preço por saca" })).toHaveValue("60,00");
