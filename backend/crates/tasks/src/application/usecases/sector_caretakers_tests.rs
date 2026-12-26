@@ -80,6 +80,7 @@ fn finding(sector: &Sector) -> RegisterObservationRequest {
             deadline: Some(days_from_today(1)),
             priority: None,
         }),
+        retry: None,
     }
 }
 
@@ -333,10 +334,11 @@ async fn ac14_the_default_takes_the_active_caretakers_in_order() {
         .employees
         .terminate(world.company_id, gone, days_from_today(-1));
 
-    let response = RegisterObservationUseCase::new(world.lookups(), world.store.clone())
-        .handle(&world.owner(), finding(&sector))
-        .await
-        .unwrap();
+    let response =
+        RegisterObservationUseCase::new(world.lookups(), world.store.clone(), world.store.clone())
+            .handle(&world.owner(), finding(&sector))
+            .await
+            .unwrap();
 
     let task = response.labels.opened_by(response.data.id()).unwrap();
     assert_eq!(
@@ -355,9 +357,10 @@ async fn ac14_no_active_caretaker_answers_on_action_responsibles() {
         .employees
         .terminate(world.company_id, gone, days_from_today(-1));
 
-    let result = RegisterObservationUseCase::new(world.lookups(), world.store.clone())
-        .handle(&world.owner(), finding(&sector))
-        .await;
+    let result =
+        RegisterObservationUseCase::new(world.lookups(), world.store.clone(), world.store.clone())
+            .handle(&world.owner(), finding(&sector))
+            .await;
 
     assert_eq!(
         invalid(result),
@@ -376,10 +379,11 @@ async fn ac14_a_legacy_member_caretaker_linked_to_an_employee_is_stored_as_the_e
     let sector = world.sector(&area, "Silo 2", 1, &[world.joao]);
     let joao = hire(&world, "João", Some(world.joao));
 
-    let response = RegisterObservationUseCase::new(world.lookups(), world.store.clone())
-        .handle(&world.owner(), finding(&sector))
-        .await
-        .unwrap();
+    let response =
+        RegisterObservationUseCase::new(world.lookups(), world.store.clone(), world.store.clone())
+            .handle(&world.owner(), finding(&sector))
+            .await
+            .unwrap();
 
     let task = response.labels.opened_by(response.data.id()).unwrap();
     assert_eq!(task.responsibles(), [PersonRef::Employee(joao)]);

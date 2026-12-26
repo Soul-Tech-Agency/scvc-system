@@ -32,8 +32,9 @@ export function StepActions({
   return (
     <div
       data-slot="step-actions"
+      data-bottom-actions
       className={cn(
-        "flex flex-wrap gap-2 max-md:sticky max-md:bottom-0 max-md:z-10 max-md:-mx-4 max-md:border-t max-md:bg-background max-md:p-4 max-md:pb-[calc(1rem+env(safe-area-inset-bottom))] md:justify-end",
+        "flex flex-wrap gap-2 max-md:sticky max-md:bottom-0 max-md:z-10 max-md:-mx-4 max-md:border-t max-md:bg-background max-md:p-4 max-md:pb-[calc(1rem+env(safe-area-inset-bottom))] md:justify-end print:hidden",
         className,
       )}
     >
@@ -49,7 +50,7 @@ export function StepActions({
         pendingLabel={pendingLabel ?? submitLabel}
         disabled={submitDisabled}
         aria-describedby={submitDescribedBy}
-        className="max-md:h-auto max-md:min-h-11 max-md:flex-1 max-md:whitespace-normal"
+        className="max-md:h-auto max-md:min-h-12 max-md:flex-1 max-md:whitespace-normal"
       >
         {submitLabel}
       </PendingButton>

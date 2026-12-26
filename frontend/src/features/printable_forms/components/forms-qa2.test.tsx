@@ -44,14 +44,12 @@ async function fillAndIssue(user: ReturnType<typeof userEvent.setup>) {
 beforeEach(() => resetNavigation());
 
 describe("issuing, API failures", () => {
-  it("keeps the values and enables Emitir again on 503 render_busy, then retries with the same request_id", async () => {
+  it("keeps the values and enables Emitir again on 503 render_busy, then issues", async () => {
     const user = userEvent.setup();
     serveIssueScreen();
-    const posts = recorder();
     let calls = 0;
     server.use(
-      http.post(url("/printable-forms/issued"), async ({ request }) => {
-        posts.bodies.push(await request.json());
+      http.post(url("/printable-forms/issued"), () => {
         calls += 1;
         if (calls === 1) return HttpResponse.json(errorJson("render_busy", "O sistema está ocupado. Tente de novo em instantes."), { status: 503 });
         return HttpResponse.json({ data: anIssuedForm() }, { status: 201 });
@@ -65,11 +63,9 @@ describe("issuing, API failures", () => {
     expect(router.push).not.toHaveBeenCalled();
     await user.click(screen.getByRole("button", { name: "Emitir" }));
     await waitFor(() => expect(router.push).toHaveBeenCalledWith(`/formularios/emitidos/${ISSUED_ID}?emitida=1&contrato=${CONTRACT_ID}`));
-    const [first, second] = posts.bodies as IssueBody[];
-    expect(second.request_id).toBe(first.request_id);
   });
 
-  it("renews the request_id when the values change after a failure", async () => {
+  it("leaves nothing pending after 503 render_busy, which stores nothing", async () => {
     const user = userEvent.setup();
     serveIssueScreen();
     const posts = recorder();
@@ -82,6 +78,7 @@ describe("issuing, API failures", () => {
     renderForms(<DocumentIssuePage id={TEMPLATE_ID} />, { membership: ISSUER });
     await fillAndIssue(user);
     await screen.findByText("O sistema está ocupado. Tente de novo em instantes.");
+    expect(Object.keys(window.sessionStorage).filter((name) => name.startsWith("chave_envio:"))).toEqual([]);
     await user.type(screen.getByRole("textbox", { name: /Local de entrega/ }), " 2");
     await user.click(screen.getByRole("button", { name: "Emitir" }));
     await waitFor(() => expect(posts.bodies).toHaveLength(2));

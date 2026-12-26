@@ -2,7 +2,7 @@ use std::collections::HashSet;
 
 use async_trait::async_trait;
 use dashboard::CompanyDashboard;
-use data_export::{CompanyDataSource, ExportBatch};
+use data_export::{CompanyDataSource, ExportBatch, FIRST_PAGE};
 use serde_json::json;
 use shared_kernel::export::ExportEntry;
 use shared_kernel::{RepositoryError, UseCaseError};
@@ -40,8 +40,10 @@ impl CompanyDataSource for DashboardCompanyData {
     }
 
     async fn files(&self, company_id: Uuid, page: u32) -> Result<ExportBatch, UseCaseError> {
-        let (dashboards, has_more) =
-            dashboard::find_company_dashboards(&self.pool, company_id, page).await?;
+        if page != FIRST_PAGE {
+            return Ok(ExportBatch::last(Vec::new()));
+        }
+        let dashboards = dashboard::find_company_dashboards(&self.pool, company_id).await?;
         let members: HashSet<Uuid> = party::find_current_member_ids(&self.pool, company_id)
             .await?
             .into_iter()
@@ -51,7 +53,7 @@ impl CompanyDataSource for DashboardCompanyData {
             .filter(|dashboard| members.contains(&dashboard.user_id))
             .map(entry)
             .collect::<Result<Vec<_>, _>>()?;
-        Ok(ExportBatch { entries, has_more })
+        Ok(ExportBatch::last(entries))
     }
 }
 
@@ -60,7 +62,6 @@ mod tests {
     use std::sync::Arc;
 
     use chrono::{TimeDelta, Utc};
-    use data_export::FIRST_PAGE;
     use serde_json::Value;
     use shared_kernel::Caller;
     use shared_kernel::events::{
@@ -172,12 +173,12 @@ mod tests {
     }
 
     #[sqlx::test]
-    async fn pages_through_former_members_until_the_last_dashboard(pool: PgPool) {
+    async fn skips_former_members_and_hands_nothing_on_a_later_page(pool: PgPool) {
         party::migrate(&pool).await.unwrap();
         dashboard::migrate(&pool).await.unwrap();
         let owner = sign_up(&pool, "dono@example.com", "+5514999999999", "52998224725").await;
         let company_id = company_of(&pool, owner, "11222333000181").await;
-        for _ in 0..200 {
+        for _ in 0..3 {
             save(&pool, company_id, Uuid::now_v7()).await;
         }
         save(&pool, company_id, owner).await;
@@ -186,10 +187,9 @@ mod tests {
         let first = source.files(company_id, FIRST_PAGE).await.unwrap();
         let second = source.files(company_id, FIRST_PAGE + 1).await.unwrap();
 
-        assert!(first.has_more && !second.has_more);
-        let mut paths = paths_of(&first);
-        paths.extend(paths_of(&second));
-        assert_eq!(paths, [format!("paineis/{owner}.json")]);
+        assert!(!first.has_more);
+        assert!(second.entries.is_empty() && !second.has_more);
+        assert_eq!(paths_of(&first), [format!("paineis/{owner}.json")]);
     }
 
     async fn deliver(subscribers: &[Arc<dyn EventSubscriber>], event: &EventEnvelope) {

@@ -350,7 +350,7 @@ async fn figures(
         position: find_harvest_trade_totals(&mut conn, company_id, &[kit.harvest.id])
             .await
             .unwrap(),
-        capacity: find_receiving_capacity_totals(&mut conn, company_id, grain, at)
+        capacity: find_receiving_capacity_totals(&mut conn, company_id, None, grain, at)
             .await
             .unwrap(),
         board: find_board_prices_in_effect(
@@ -366,6 +366,7 @@ async fn figures(
 
 fn accounts_page(page: u32) -> ListAccountsRequest {
     ListAccountsRequest {
+        kind: None,
         page: Some(page),
         per_page: Some(100),
     }
@@ -564,6 +565,21 @@ async fn the_title_totals_equal_the_titles_list(pool: PgPool) {
     }
     seen.dedup();
     assert_eq!(seen.len(), 4);
+
+    let settled_first = "SELECT count(*) FROM finance.titles t
+         JOIN finance.installments a ON a.title_id = t.id AND a.settled = a.amount
+         WHERE t.company_id = $1 AND t.deleted_at IS NULL AND a.due_on <= $2
+           AND EXISTS (SELECT 1 FROM finance.installments b WHERE b.title_id = t.id
+                         AND b.settled < b.amount)
+           AND NOT EXISTS (SELECT 1 FROM finance.installments b WHERE b.title_id = t.id
+                             AND b.settled < b.amount AND b.due_on <= $2)";
+    let count: i64 = sqlx::query_scalar(settled_first)
+        .bind(kit.company_id)
+        .bind(today)
+        .fetch_one(&mut *conn)
+        .await
+        .unwrap();
+    assert!(count > 0);
 }
 
 #[sqlx::test(migrations = false)]
@@ -758,10 +774,23 @@ async fn the_receiving_capacity_equals_the_report(pool: PgPool) {
     ] {
         sqlx::raw_sql(change).execute(&pool).await.unwrap();
         let expected = reported_capacity(repositories(&pool), &kit, &kit.owner()).await;
-        let found = find_receiving_capacity_totals(&mut conn, kit.company_id, &grain, Utc::now())
+        let balance = find_account_balance_total(&mut conn, kit.company_id, None)
+            .await
+            .unwrap()
+            .unwrap();
+        let mut found = ReceivingCapacityTotals::default();
+        for known in [Some(balance), None] {
+            found = find_receiving_capacity_totals(
+                &mut conn,
+                kit.company_id,
+                known,
+                &grain,
+                Utc::now(),
+            )
             .await
             .unwrap();
-        assert_eq!(found, expected);
+            assert_eq!(found, expected);
+        }
         assert_eq!(found.total.is_some(), available);
         assert_eq!(found.missing_board_prices.is_empty(), available);
     }
@@ -905,7 +934,7 @@ async fn each_query_is_one_statement_of_a_read_only_transaction_and_keeps_its_ti
         .await
         .unwrap();
     assert_one_statement(conn, &mut executed, "harvest figures").await;
-    find_receiving_capacity_totals(conn, company_id, &grain, now)
+    find_receiving_capacity_totals(conn, company_id, None, &grain, now)
         .await
         .unwrap();
     assert_one_statement(conn, &mut executed, "receiving capacity").await;

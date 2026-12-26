@@ -369,7 +369,7 @@ function SectorReadOnly({ sector }: { sector: Sector }) {
         <LabeledValue label="De quantos em quantos dias é vistoriado" value={frequencyText(sector.frequency_days)} />
       </LabeledValueList>
       <div className="flex md:justify-end">
-        <Button type="button" variant="outline" className="max-md:h-11 max-md:w-full" onClick={() => router.push(AREAS_PATH)}>
+        <Button type="button" variant="outline" className="max-md:w-full" onClick={() => router.push(AREAS_PATH)}>
           Voltar
         </Button>
       </div>

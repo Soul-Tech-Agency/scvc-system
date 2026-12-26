@@ -17,4 +17,6 @@ export const purchaseRequestKeys = {
   list: (params: PurchaseRequestListParams) => [...purchaseRequestKeys.lists(), params] as const,
   details: () => [...purchaseRequestKeys.all, "detail"] as const,
   detail: (id: string) => [...purchaseRequestKeys.details(), id] as const,
+  quoteFiles: (id: string, quoteId: string) => [...purchaseRequestKeys.detail(id), "quotes", quoteId, "files"] as const,
+  quoteFilePreview: (quoteId: string, fileId: string) => [...purchaseRequestKeys.all, "file-preview", quoteId, fileId] as const,
 };

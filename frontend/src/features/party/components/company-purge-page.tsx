@@ -350,13 +350,12 @@ function StepActions({
 }) {
   return (
     <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-      <Button asChild variant="outline" className="max-sm:h-11">
+      <Button asChild variant="outline">
         <Link href={backHref}>{backLabel}</Link>
       </Button>
       <SubmitButton
         variant={destructive ? "destructive" : "default"}
         pendingLabel={pendingLabel}
-        className="max-sm:h-11"
       >
         {submitLabel}
       </SubmitButton>
@@ -643,7 +642,7 @@ function RegistrationNotice({
             type="button"
             variant="outline"
             disabled={checking}
-            className="text-foreground max-sm:h-11"
+            className="text-foreground"
             onClick={onRetry}
           >
             {PURGE_TEXTS.refresh}
@@ -651,7 +650,7 @@ function RegistrationNotice({
           <Button
             type="button"
             variant="outline"
-            className="text-foreground max-sm:h-11"
+            className="text-foreground"
             onClick={onRestart}
           >
             {PURGE_TEXTS.restart}
@@ -715,7 +714,7 @@ function ScheduledView({
             <Button
               type="button"
               variant="outline"
-              className="max-sm:h-11 max-sm:w-full"
+              className="max-sm:w-full"
               onClick={onCancel}
             >
               {CANCEL_REQUEST_LABEL}

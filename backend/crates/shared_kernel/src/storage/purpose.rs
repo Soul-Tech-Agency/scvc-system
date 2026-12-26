@@ -49,6 +49,7 @@ pub enum UploadPurpose {
     FinanceServiceContractAttachment,
     PayrollRunDocument,
     TasksTaskFile,
+    ProcurementQuoteFile,
 }
 
 impl UploadPurpose {
@@ -60,6 +61,7 @@ impl UploadPurpose {
         Self::FinanceServiceContractAttachment,
         Self::PayrollRunDocument,
         Self::TasksTaskFile,
+        Self::ProcurementQuoteFile,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -71,6 +73,7 @@ impl UploadPurpose {
             Self::FinanceServiceContractAttachment => "finance_service_contract_attachment",
             Self::PayrollRunDocument => "payroll_run_document",
             Self::TasksTaskFile => "tasks_task_file",
+            Self::ProcurementQuoteFile => "procurement_quote_file",
         }
     }
 
@@ -81,7 +84,7 @@ impl UploadPurpose {
             | Self::FinancePartnerContractAttachment
             | Self::FinanceServiceContractAttachment => SIGNED_COPY_TYPES,
             Self::PayrollRunDocument => ACCOUNTANT_REPORT_TYPES,
-            Self::TasksTaskFile => RECORD_FILE_TYPES,
+            Self::TasksTaskFile | Self::ProcurementQuoteFile => RECORD_FILE_TYPES,
         }
     }
 
@@ -97,7 +100,7 @@ impl UploadPurpose {
                 "Envie o contrato assinado em PDF ou foto (JPG, PNG ou WEBP)."
             }
             Self::PayrollRunDocument => "Envie o relatório do contador em PDF.",
-            Self::TasksTaskFile => {
+            Self::TasksTaskFile | Self::ProcurementQuoteFile => {
                 "Envie PDF, foto (JPG, PNG ou WEBP), Word (DOCX) ou Excel (XLSX)."
             }
         }
@@ -107,7 +110,8 @@ impl UploadPurpose {
         MediaPolicy {
             kinds: EVERY_KIND,
             refused_message: self.refused_message(),
-            max_bytes: (self == Self::TasksTaskFile).then_some(OFFICE_LIMIT),
+            max_bytes: matches!(self, Self::TasksTaskFile | Self::ProcurementQuoteFile)
+                .then_some(OFFICE_LIMIT),
         }
     }
 
@@ -230,6 +234,7 @@ mod tests {
             "finance_service_contract_attachment",
             "payroll_run_document",
             "tasks_task_file",
+            "procurement_quote_file",
         ];
 
         assert_eq!(UploadPurpose::ALL.len(), names.len());
@@ -261,7 +266,9 @@ mod tests {
                     (&[PDF, JPEG, WEBP], &[XML, ZIP, MP4])
                 }
                 UploadPurpose::PayrollRunDocument => (&[PDF], &[JPEG, WEBP, XML, ZIP, MP4]),
-                UploadPurpose::TasksTaskFile => (&[PDF, JPEG, WEBP, ZIP], &[XML, MP4]),
+                UploadPurpose::TasksTaskFile | UploadPurpose::ProcurementQuoteFile => {
+                    (&[PDF, JPEG, WEBP, ZIP], &[XML, MP4])
+                }
             };
             for bytes in taken {
                 assert!(purpose.check_first_bytes(bytes, 100).is_ok(), "{purpose}");

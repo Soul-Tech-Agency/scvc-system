@@ -365,7 +365,7 @@ function EmployeePaymentsList() {
           <>
             <FilterField kind="period">
               <div ref={periodRef}>
-                <MonthRangeFilter value={draft.months} allowAll onChange={(next) => change({ months: next })} />
+                <MonthRangeFilter value={draft.months} active={draft.months.preset !== DEFAULT_PAYMENT_MONTHS} allowAll onChange={(next) => change({ months: next })} />
               </div>
             </FilterField>
             <FilterField kind="combobox">
@@ -401,6 +401,7 @@ function EmployeePaymentsList() {
                 allLabel="Todos"
                 options={STATUS_OPTIONS}
                 value={draft.situacao === "todas" ? null : (draft.situacao ?? "registered")}
+                active={draft.situacao === "canceled"}
                 onChange={(next) =>
                   change({ situacao: next === null ? "todas" : next === "canceled" ? "canceled" : null })
                 }

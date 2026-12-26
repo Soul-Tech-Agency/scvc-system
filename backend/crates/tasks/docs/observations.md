@@ -66,7 +66,7 @@ Who does the round is a member granted `observation:create` and `observation:rea
 
 ## Routes
 
-`POST /observations` (201), `GET /observations`, `GET /observations/{id}`, `PATCH /observations/{id}`; the photos and videos are nested under them (see `docs/attachments.md`). `POST` takes `date`, `task_id` or `routine_run_id` (at most one; neither is an inspection), `sector_id`, `point`, `text`, `situation`, and `action`. An observation answers `{ id, date, record_of: { kind, id }, sector: { id, name, area: { id, name } } | null, point, text, situation, author: { user_id, name, member }, opened_task | null, attachments, created_at }`. A task, run, or sector that doesn't exist in the company answers 404 `not_found`.
+`POST /observations` (201; 200 for a retry, see Retries of a register in `docs/tasks.md`), `GET /observations`, `GET /observations/{id}`, `PATCH /observations/{id}`; the photos and videos are nested under them (see `docs/attachments.md`). `POST` takes `date`, `task_id` or `routine_run_id` (at most one; neither is an inspection), `sector_id`, `point`, `text`, `situation`, and `action`. An observation answers `{ id, date, record_of: { kind, id }, sector: { id, name, area: { id, name } } | null, point, text, situation, author: { user_id, name, member }, opened_task | null, attachments, created_at }`. A task, run, or sector that doesn't exist in the company answers 404 `not_found`.
 
 ## Tables
 

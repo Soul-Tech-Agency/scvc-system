@@ -678,7 +678,7 @@ function Form({
         <Collapsible open={dataVisible} onOpenChange={setDataOpen} className="flex flex-col gap-2">
           <h3 className="text-sm font-medium">
             <CollapsibleTrigger asChild>
-              <Button type="button" variant="ghost" className="group -ml-2.5 max-md:h-11">
+              <Button type="button" variant="ghost" className="group -ml-2.5">
                 <ChevronRight aria-hidden="true" data-icon="inline-start" className="transition-transform group-data-[state=open]:rotate-90 motion-reduce:transition-none" />
                 {ATTACH_DIALOG_TEXTS.data}
               </Button>
@@ -694,7 +694,7 @@ function Form({
         <Collapsible open={linkOpen} onOpenChange={setLinkOpen} className="flex flex-col gap-2">
           <h3 className="text-sm font-medium">
             <CollapsibleTrigger asChild>
-              <Button type="button" variant="ghost" className="group -ml-2.5 max-md:h-11">
+              <Button type="button" variant="ghost" className="group -ml-2.5">
                 <ChevronRight aria-hidden="true" data-icon="inline-start" className="transition-transform group-data-[state=open]:rotate-90 motion-reduce:transition-none" />
                 {ATTACH_DIALOG_TEXTS.link}
               </Button>
@@ -725,13 +725,13 @@ function Form({
 
       <DialogFooter className="max-sm:flex-row max-sm:flex-wrap max-sm:justify-end">
         {moving ? <p className="text-sm text-muted-foreground max-sm:w-full sm:mr-auto sm:self-center">{UPLOAD_TEXTS.waitToLeave}</p> : null}
-        <Button type="button" variant="outline" disabled={moving} onClick={cancel} className="max-sm:h-11 max-sm:flex-1">{CANCEL_LABEL}</Button>
+        <Button type="button" variant="outline" disabled={moving} onClick={cancel} className="max-sm:flex-1">{CANCEL_LABEL}</Button>
         {canContinue ? (
-          <PendingButton type="button" variant="outline" pending={submitting && clicked === "next"} pendingLabel={pendingLabel} disabled={busy || cannotSend} onClick={() => { setClicked("next"); void submit(true); }} className={`max-sm:order-first max-sm:h-11 max-sm:w-full ${file === null ? "max-sm:hidden" : ""}`}>
+          <PendingButton type="button" variant="outline" pending={submitting && clicked === "next"} pendingLabel={pendingLabel} disabled={busy || cannotSend} onClick={() => { setClicked("next"); void submit(true); }} className={`max-sm:order-first  max-sm:w-full ${file === null ? "max-sm:hidden" : ""}`}>
             {ATTACH_DIALOG_TEXTS.attachNext}
           </PendingButton>
         ) : null}
-        <PendingButton type="submit" pending={submitting && clicked === "submit"} pendingLabel={pendingLabel} disabled={busy || cannotSend} onClick={() => setClicked("submit")} className="max-sm:h-11 max-sm:flex-1">
+        <PendingButton type="submit" pending={submitting && clicked === "submit"} pendingLabel={pendingLabel} disabled={busy || cannotSend} onClick={() => setClicked("submit")} className="max-sm:flex-1">
           {submitLabel}
         </PendingButton>
       </DialogFooter>
@@ -780,7 +780,7 @@ export function AttachDocumentDialog({
     <>
       <Dialog open={open} onOpenChange={request}>
         <DialogContent
-          className="flex max-h-dvh flex-col gap-4 max-sm:h-dvh max-sm:max-w-none max-sm:rounded-none sm:max-h-[90dvh] sm:max-w-2xl"
+          className="flex max-h-dvh flex-col gap-4 max-sm:h-dvh max-sm:max-h-dvh max-sm:max-w-none max-sm:rounded-none sm:max-h-[90dvh] sm:max-w-2xl"
           onCloseAutoFocus={onCloseAutoFocus}
         >
           <DialogHeader>

@@ -59,7 +59,7 @@ function harvestPhrase(harvest: string) {
 function OpenTable({ product, harvest, rows, farm }: { product: TotalsProduct; harvest: string; rows: Row[]; farm: boolean }) {
   const situation = product.situation;
   return (
-    <div className="hidden rounded-lg border md:block">
+    <div className="hidden md:block">
       <Table className="table-fixed">
         <TableCaption className="sr-only">
           {`Totais de ${productLabel(product.product_name)} ${harvestPhrase(harvest)}: venda, compra e situação`}
@@ -145,7 +145,7 @@ function PhoneItem({ label, children }: { label: string; children: ReactNode }) 
 function OpenList({ product, rows, farm }: { product: TotalsProduct; rows: Row[]; farm: boolean }) {
   const situation = product.situation;
   return (
-    <div className="flex flex-col rounded-lg border px-3 md:hidden">
+    <div className="flex flex-col md:hidden">
       <Base title={TOTALS_TEXTS.contracted}>
         <dl className="flex flex-col gap-2 text-sm">
           {rows.map((row) => (

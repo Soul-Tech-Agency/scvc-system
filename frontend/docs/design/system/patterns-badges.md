@@ -6,7 +6,7 @@
 
 | Variant | Look | Used for |
 |---|---|---|
-| `outline` neutral | `border`, `text-foreground` | partner types, the company kind, counts |
+| `outline` neutral | `bg-secondary text-secondary-foreground`, no border | partner types, the company kind, counts |
 | `secondary` | `bg-secondary` | the role "Restringido" |
 | `default` (primary) | `bg-primary` | the role "Dono" (icon `ShieldCheck`) |
 | `success` | `bg-success-soft text-success` | done, active, confirmed (icon `CheckCircle2`) |

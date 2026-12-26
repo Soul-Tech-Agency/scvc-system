@@ -135,8 +135,19 @@ Phone (360 px): one column, every field full width at 44 px; `FormActions` is a 
 | Read-only (edit without `purchase_request:update`, or Cancelado) | as described above |
 | A product picker without permission | the field is replaced by "Você não tem permissão para ver os produtos."; the form is still valid (the field is optional) |
 | No permission | `ForbiddenState` |
-| Network failure | toast "Sem conexão com o servidor. Confira a internet e tente de novo."; what was typed stays |
+| Lost answer on a register (no response, a timeout, a 5xx) | `Alert` destructive at the top of the form, focused: "Não recebemos a resposta do servidor. O registro pode ter sido salvo. Envie de novo: se já foi salvo, nada será duplicado."; what was typed stays (see "Sending again") |
+| Already saved (200), in the form that lost the answer of the key's first request | info toast "Este registro já tinha sido salvo. Nada foi duplicado.", then as a success |
+| Already saved (200) in any other case, 422 `idempotency_key_reused`, `idempotency_record_removed` | `Alert` destructive at the top of the form, focused, with "Este registro já tinha sido salvo. Nada foi duplicado." or the API's message; under it, the link "Ver pedidos de compra", in another tab (only with `purchase_request:read`), and the button "Registrar outro"; what was typed stays |
+| Network failure (edit) | toast "Sem conexão com o servidor. Confira a internet e tente de novo."; what was typed stays |
 | Success | the toasts above |
+
+## Sending again
+
+The same rules as in `../finance/title-form.md`, "Sending again". What is particular here:
+
+- The pending key is of the path `/purchase-requests`.
+- "Registrar outro" after "Registrar e pedir outro" clears the form for another; otherwise it goes to the request's page.
+- After a lost answer or an earlier record the requests are read again.
 
 ## Responsive
 

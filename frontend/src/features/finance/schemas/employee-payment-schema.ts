@@ -4,6 +4,7 @@ import { DATE_MESSAGES, MONEY_MESSAGES, dateSchema, isInvalidNumber, type Number
 import { MONTH_MESSAGES, isYearMonth } from "@/lib/month";
 
 import { isEmployeePaymentKind, type EmployeePaymentKind } from "../lib/employee-payments";
+import { SETTLEMENT_MESSAGES, cardInstallmentsOf, type CardRules } from "./settlement-schema";
 
 export const EMPLOYEE_PAYMENT_MESSAGES = {
   employee: "Escolha o funcionário.",
@@ -34,6 +35,7 @@ export type EmployeePaymentInput = {
   dueOn: string;
   paidAccount: string | null;
   paidOn: string;
+  cardInstallments?: string;
   category: string | null;
   notes: string;
 };
@@ -44,7 +46,7 @@ export type EmployeePaymentValues = {
   days: number | null;
   reference_month: string;
   amount: number;
-  payment: { mode: "due"; dueOn: string } | { mode: "paid"; account: string; paidOn: string };
+  payment: { mode: "due"; dueOn: string } | { mode: "paid"; account: string; paidOn: string; cardInstallments?: number };
   category_id: string;
   notes: string | null;
 };
@@ -70,7 +72,7 @@ export function daysIssue(text: string): string | null {
 const dueDate = dateSchema({ requiredMessage: EMPLOYEE_PAYMENT_MESSAGES.dueOn });
 const paidDate = dateSchema({ requiredMessage: EMPLOYEE_PAYMENT_MESSAGES.paidOn });
 
-export function employeePaymentSchema() {
+export function employeePaymentSchema({ withCards = false, isCreditCard = () => false }: CardRules = {}) {
   return z
     .object({
       employee: z.string().nullable(),
@@ -82,6 +84,7 @@ export function employeePaymentSchema() {
       dueOn: z.string(),
       paidAccount: z.string().nullable(),
       paidOn: z.string(),
+      cardInstallments: z.string().optional(),
       category: z.string().nullable(),
       notes: z.string(),
     })
@@ -112,10 +115,22 @@ export function employeePaymentSchema() {
         if (!due.success) add("dueOn", due.error.issues[0]?.message ?? DATE_MESSAGES.invalid);
         else payment = { mode: "due", dueOn: due.data };
       } else {
-        if (values.paidAccount === null) add("paidAccount", EMPLOYEE_PAYMENT_MESSAGES.account);
+        if (values.paidAccount === null) {
+          add("paidAccount", withCards ? SETTLEMENT_MESSAGES.accountOrCard : EMPLOYEE_PAYMENT_MESSAGES.account);
+        }
+        const onCredit = values.paidAccount !== null && isCreditCard(values.paidAccount);
+        const cardInstallments = onCredit ? cardInstallmentsOf(values.cardInstallments) : null;
+        if (onCredit && cardInstallments === null) add("cardInstallments", SETTLEMENT_MESSAGES.cardInstallments);
         const paidOn = paidDate.safeParse(values.paidOn);
         if (!paidOn.success) add("paidOn", paidOn.error.issues[0]?.message ?? DATE_MESSAGES.invalid);
-        else payment = { mode: "paid", account: values.paidAccount ?? "", paidOn: paidOn.data };
+        else {
+          payment = {
+            mode: "paid",
+            account: values.paidAccount ?? "",
+            paidOn: paidOn.data,
+            ...(cardInstallments === null ? {} : { cardInstallments }),
+          };
+        }
       }
       if (values.category === null) add("category", EMPLOYEE_PAYMENT_MESSAGES.category);
       if (values.notes.length > NOTES_MAX) add("notes", EMPLOYEE_PAYMENT_MESSAGES.notes);

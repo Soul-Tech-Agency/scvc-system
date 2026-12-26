@@ -68,7 +68,7 @@ export function CardFrame({
         place && place.w > HALF_WIDTH && "sm:max-lg:col-span-2",
       )}
     >
-      <CardBox size="sm" className="h-full gap-2 border shadow-none ring-0 has-data-[card-taken=true]:ring-2 has-data-[card-taken=true]:ring-ring">
+      <CardBox size="sm" className="h-full gap-2 has-data-[card-taken=true]:ring-2 has-data-[card-taken=true]:ring-ring">
         <CardHeader>
           <h3
             id={titleId}

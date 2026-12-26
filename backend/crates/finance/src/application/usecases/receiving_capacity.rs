@@ -376,7 +376,11 @@ impl ReceivingCapacityUseCase {
         let mut all = Vec::new();
         for number in 1.. {
             let page = PageRequest::new(Some(number), Some(PER_PAGE))?;
-            let found = self.repositories.accounts.list(company_id, &page).await?;
+            let found = self
+                .repositories
+                .accounts
+                .list(company_id, None, &page)
+                .await?;
             let last = found.items.is_empty();
             all.extend(found.items);
             if last || all.len() as i64 >= found.total {

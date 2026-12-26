@@ -94,7 +94,7 @@ export function SellerBalanceHint({
     </LabeledValueList>
   );
   return (
-    <section aria-label={heading} className="flex flex-col gap-3 rounded-md border p-4">
+    <section aria-label={heading} className="flex flex-col gap-3 surface p-4">
       <h3 className="text-sm font-medium">{heading}</h3>
       {short ? (
         <Alert variant="warning" role="status">

@@ -1,9 +1,13 @@
 use chrono::Utc;
+use shared_kernel::idempotency::{Attempt, Outcome, RequestKey, once, record_removed};
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
 use super::quote_action;
-use crate::application::usecases::{Access, Labels, Ports, Repositories, find_for_quoting, labels};
+use crate::application::usecases::{
+    Access, Labels, Ports, Repositories, check_replay, check_version, find_allowed, find_request,
+    labels,
+};
 use crate::enterprise::entities::purchase_request::PurchaseRequest;
 use crate::enterprise::entities::quote::{Quote, QuoteDetails};
 
@@ -14,11 +18,14 @@ pub struct RegisterQuoteRequest {
     pub product_unit_price: i64,
     pub service_unit_price: i64,
     pub details: QuoteDetails,
+    pub retry: Option<RequestKey>,
 }
 
 pub struct RegisterQuoteResponse {
     pub data: PurchaseRequest,
     pub labels: Labels,
+    /// The quote an earlier request with the same key saved; this one saved nothing.
+    pub replayed: bool,
 }
 
 pub struct RegisterQuoteUseCase {
@@ -37,17 +44,58 @@ impl RegisterQuoteUseCase {
     pub async fn handle(
         &self,
         actor: &Actor,
-        request: RegisterQuoteRequest,
+        mut request: RegisterQuoteRequest,
     ) -> Result<RegisterQuoteResponse, UseCaseError> {
-        let (mut purchase_request, access) = find_for_quoting(
+        let request_id = request.request_id;
+        let (found, access) = find_allowed(
             &self.repositories,
             &self.ports,
             actor,
             "quote:create",
-            request.request_id,
-            request.version,
+            request_id,
         )
         .await?;
+        let attempt = request
+            .retry
+            .take()
+            .map(|retry| Attempt::new(actor, retry))
+            .transpose()?;
+
+        let outcome = once(
+            attempt.as_ref(),
+            |attempt| self.repositories.requests.find_attempt(attempt),
+            self.save(actor, found, access, request, attempt.as_ref()),
+        )
+        .await?;
+        let (purchase_request, replayed) = match outcome {
+            Outcome::Saved(saved) => (saved, false),
+            Outcome::Replayed(quote_id) => {
+                let stored = find_request(&self.repositories, actor, request_id).await?;
+                check_replay(&self.ports, actor, &stored).await?;
+                if stored.quote(quote_id).is_none() {
+                    return Err(record_removed());
+                }
+                (stored, true)
+            }
+        };
+
+        let labels = labels(&self.ports, actor, &[&purchase_request]).await?;
+        Ok(RegisterQuoteResponse {
+            data: purchase_request,
+            labels,
+            replayed,
+        })
+    }
+
+    async fn save(
+        &self,
+        actor: &Actor,
+        mut purchase_request: PurchaseRequest,
+        access: Access,
+        request: RegisterQuoteRequest,
+        attempt: Option<&Attempt>,
+    ) -> Result<PurchaseRequest, UseCaseError> {
+        check_version(&purchase_request, request.version)?;
         purchase_request.check_open()?;
         if access == Access::TaskResponsible {
             purchase_request.check_room_for_quote()?;
@@ -63,17 +111,17 @@ impl RegisterQuoteUseCase {
         let before = purchase_request.clone();
         purchase_request.add_quote(quote)?;
         let action = quote_action(actor, "register", quote_id, &before, &purchase_request);
-        self.repositories
-            .requests
-            .save(&purchase_request, &action, &[])
-            .await?;
+        let requests = &self.repositories.requests;
+        match attempt {
+            Some(attempt) => {
+                requests
+                    .save_attempt(&purchase_request, &action, attempt, quote_id)
+                    .await?
+            }
+            None => requests.save(&purchase_request, &action, &[]).await?,
+        }
         purchase_request.saved();
-
-        let labels = labels(&self.ports, actor, &[&purchase_request]).await?;
-        Ok(RegisterQuoteResponse {
-            data: purchase_request,
-            labels,
-        })
+        Ok(purchase_request)
     }
 }
 
@@ -97,6 +145,7 @@ mod tests {
             product_unit_price: product,
             service_unit_price: service,
             details: QuoteDetails::default(),
+            retry: None,
         }
     }
 

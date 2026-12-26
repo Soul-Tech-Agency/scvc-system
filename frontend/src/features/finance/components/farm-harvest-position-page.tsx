@@ -63,7 +63,7 @@ function Figure({
   unavailable?: string;
 }) {
   return (
-    <div className="flex min-w-0 flex-col gap-1 rounded-lg border p-4" role="group" aria-label={label}>
+    <div className="flex min-w-0 flex-col gap-1 surface p-4" role="group" aria-label={label}>
       <span className="text-sm text-muted-foreground">{label}</span>
       {value === null ? (
         <>
@@ -203,7 +203,7 @@ function FarmPosition() {
   } else if (harvestId === null) {
     content =
       canReadHarvests && harvests.isSuccess && harvests.data.data.length === 0 ? (
-        <div className="rounded-lg border">
+        <div className="surface">
           <EmptyState
             icon={Sprout}
             title={FARM_POSITION_TEXTS.noHarvestTitle}
@@ -250,7 +250,7 @@ function FarmPosition() {
                   <h2 id="farm-contracts" className="text-lg font-semibold">
                     {FARM_POSITION_TEXTS.tableTitle}
                   </h2>
-                  <Button asChild variant="outline" className="max-sm:h-11">
+                  <Button asChild variant="outline">
                     <Link href={`${COMMERCIAL_PATHS.contracts}?safra=${harvestId}`}>Ver contratos</Link>
                   </Button>
                 </div>
@@ -263,10 +263,10 @@ function FarmPosition() {
                 {contracts.error && !contracts.data ? (
                   <ErrorAlert message={FARM_POSITION_TEXTS.contractsError} onRetry={() => void contracts.refetch()} />
                 ) : contracts.data && contracts.data.length === 0 ? (
-                  <div className="flex flex-col items-start gap-3 rounded-lg border p-4">
+                  <div className="flex flex-col items-start gap-3 surface p-4">
                     <p>{FARM_POSITION_TEXTS.noContracts}</p>
                     {canCreateContract ? (
-                      <Button asChild className="max-sm:h-11">
+                      <Button asChild>
                         <Link href={COMMERCIAL_PATHS.newContract}>Novo contrato</Link>
                       </Button>
                     ) : null}
@@ -310,7 +310,6 @@ function FarmPosition() {
             <PendingButton
               type="button"
               variant="outline"
-              className="max-md:h-11"
               pending={fetching}
               pendingLabel={FARM_POSITION_TEXTS.refreshing}
               onClick={() => void refresh()}

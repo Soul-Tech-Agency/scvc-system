@@ -93,20 +93,15 @@ const CONTRACT_BUYERS: &str = "financeiro/compradores_dos_contratos.csv";
 const PARTNER_CONTRACTS: &str = "financeiro/contratos_de_socios.csv";
 
 const PAGE_ROWS: i64 = 1_000;
-const TABLES_PAGE: u32 = 1;
+const ONLY_PAGE: u32 = 1;
 const FIRST_LINE: (Uuid, i16) = (Uuid::nil(), 0);
 
+/// The tables and the files kept, from one reading: a removal during the build leaves no other file
+/// out and moves no path the CSVs name.
 pub async fn export_company(
     pool: &PgPool,
     company_id: Uuid,
 ) -> Result<Vec<ExportEntry>, RepositoryError> {
-    Ok(tables(pool, company_id).await?.0)
-}
-
-async fn tables(
-    pool: &PgPool,
-    company_id: Uuid,
-) -> Result<(Vec<ExportEntry>, bool), RepositoryError> {
     let mut tx = pool.begin().await?;
     sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
         .execute(&mut *tx)
@@ -181,13 +176,15 @@ async fn tables(
     files.extend(documents::csvs(&documents)?);
     files.extend(statements::csvs(&mut tx, company_id).await?);
     tx.commit().await?;
-    Ok((
-        files,
-        contract_attachments::has_files(&attachments)
-            || partner_attachments::has_files(&partner_attachments)
-            || service_attachments::has_files(&service_attachments)
-            || !documents::files(&documents).is_empty(),
-    ))
+    let mut stored = contract_attachments::files(&attachments);
+    stored.extend(partner_attachments::files(&partner_attachments));
+    stored.extend(service_attachments::files(&service_attachments));
+    stored.extend(documents::files(&documents));
+    stored.sort();
+    for (path, key) in stored {
+        files.push(ExportEntry::stored(path, key).map_err(corrupt)?);
+    }
+    Ok(files)
 }
 
 pub async fn export_company_page(
@@ -196,26 +193,12 @@ pub async fn export_company_page(
     page: u32,
 ) -> Result<(Vec<ExportEntry>, bool), RepositoryError> {
     match page {
+        ONLY_PAGE => Ok((export_company(pool, company_id).await?, false)),
         0 => Err(corrupt(DomainError::Invalid {
             field: "page",
             message: "A página da exportação é inválida.".to_string(),
         })),
-        TABLES_PAGE => tables(pool, company_id).await,
-        page => {
-            let mut conn = pool.acquire().await?;
-            let attachments = contract_attachments::attachments(&mut conn, company_id).await?;
-            let partner_attachments =
-                partner_attachments::attachments(&mut conn, company_id).await?;
-            let service_attachments =
-                service_attachments::attachments(&mut conn, company_id).await?;
-            let documents = documents::documents(&mut conn, company_id).await?;
-            let mut files = contract_attachments::files(&attachments);
-            files.extend(partner_attachments::files(&partner_attachments));
-            files.extend(service_attachments::files(&service_attachments));
-            files.extend(documents::files(&documents));
-            let files_page = usize::try_from(page - TABLES_PAGE - 1).unwrap_or(usize::MAX);
-            contract_attachments::files_page(files, files_page)
-        }
+        _ => Ok((Vec::new(), false)),
     }
 }
 

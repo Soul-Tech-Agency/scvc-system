@@ -257,6 +257,9 @@ pub struct TransferResultBody {
 #[derive(Debug, Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
 pub struct AccountListQuery {
+    /// Only the accounts of this kind: `bank`, `cash` or `card`. The totals stay of the whole company
+    #[param(example = "card")]
+    kind: Option<String>,
     #[param(minimum = 1, example = 1)]
     page: Option<u32>,
     #[param(minimum = 1, maximum = 100, example = 20)]
@@ -317,7 +320,7 @@ pub async fn register(
         (status = 400, description = "Malformed query (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `account:read` (`forbidden`)", body = ErrorBody),
-        (status = 422, description = "Invalid page (`invalid`, with `field`)", body = ErrorBody),
+        (status = 422, description = "Invalid page or kind (`invalid`, with `field`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -330,6 +333,7 @@ pub async fn list(
         .handle(
             &actor,
             ListAccountsRequest {
+                kind: query.kind,
                 page: query.page,
                 per_page: query.per_page,
             },

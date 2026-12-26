@@ -13,6 +13,7 @@ import { ForbiddenState } from "@/components/shared/forbidden-state";
 import { EmptyValue, Money } from "@/components/shared/formatted-values";
 import { LoadingState } from "@/components/shared/loading-state";
 import { PageHeader } from "@/components/shared/page-header";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { useCan, useIsOwner } from "@/lib/account/active-company-context";
 import { focusPageHeading } from "@/lib/focus-page-heading";
@@ -20,11 +21,14 @@ import { formatMoney } from "@/lib/formatters";
 import { usePaginationParams } from "@/lib/list-params";
 
 import { ACCOUNT_PAGE_SIZE, payableFrom, useAccounts, type Account, type AccountPage } from "../api/accounts";
+import { CARD_PREVIEW_NOTICE } from "../lib/card-preview-notice";
+import { CARD_PREVIEW_TEXTS } from "../lib/card-preview-texts";
 import { CARD_TEXTS } from "../lib/card-texts";
 import { accountCountText, bankText } from "../lib/labels";
 import { isForbidden } from "../lib/page-errors";
 import { FINANCE_PATHS, accountPath, historyPath, statementPath } from "../lib/paths";
 import { SHARED_ACCOUNTS_PATH, SHARED_ACCOUNTS_TEXTS } from "../shared-accounts/texts";
+import { CardLabelsSection } from "./card-labels-section";
 import { CardsSection } from "./cards-section";
 import { AccountKindBadge } from "./finance-badges";
 import { CreateLink, ListCount } from "@/components/shared/list-parts";
@@ -90,6 +94,22 @@ function useAccountActions(accountCount: number) {
 function BankCell({ account }: { account: Account }) {
   const text = bankText(account.bank);
   return text ? <span className="tabular-nums">{text}</span> : <EmptyValue />;
+}
+
+function OldCardAccountsNotice() {
+  const cards = useAccounts({ page: 1, per_page: ACCOUNT_PAGE_SIZE, kind: "card" });
+  if (!cards.data?.data.some((account) => !account.has_bills)) return null;
+  return (
+    <Alert role="status" className="mb-4">
+      <CreditCard aria-hidden="true" />
+      <AlertDescription className="flex flex-col items-start gap-3">
+        <p>{CARD_PREVIEW_TEXTS.entryNotice}</p>
+        <Button asChild variant="outline" className="text-foreground max-md:h-11">
+          <Link href={FINANCE_PATHS.cardPreview}>{CARD_PREVIEW_TEXTS.title}</Link>
+        </Button>
+      </AlertDescription>
+    </Alert>
+  );
 }
 
 function AccountsList() {
@@ -172,40 +192,18 @@ function AccountsList() {
             text={accounts.data ? accountsCountText(accounts.data.meta) : null}
           />
         }
-        actions={
-          isOwner || canCreate || canRestore ? (
-            <>
-              {canRestore ? (
-                <Button asChild variant="outline" className="max-sm:h-11 max-sm:w-full">
-                  <Link href={FINANCE_PATHS.removedAccounts}>
-                    <Archive aria-hidden="true" data-icon="inline-start" />
-                    {REMOVED_ACCOUNTS_TEXTS.title}
-                  </Link>
-                </Button>
-              ) : null}
-              {isOwner ? (
-                <Button asChild variant="outline" className="max-sm:h-11 max-sm:w-full">
-                  <Link href={SHARED_ACCOUNTS_PATH}>
-                    <Building2 aria-hidden="true" data-icon="inline-start" />
-                    {SHARED_ACCOUNTS_TEXTS.entry}
-                  </Link>
-                </Button>
-              ) : null}
-              {canCreate ? (
-                <Button asChild variant="outline" className="max-sm:h-11 max-sm:w-full">
-                  <Link href={FINANCE_PATHS.newCard}>
-                    <CreditCard aria-hidden="true" data-icon="inline-start" />
-                    {CARD_TEXTS.new}
-                  </Link>
-                </Button>
-              ) : null}
-            </>
-          ) : null
-        }
+        links={[
+          ...(canRestore
+            ? [{ label: REMOVED_ACCOUNTS_TEXTS.title, href: FINANCE_PATHS.removedAccounts, icon: Archive }]
+            : []),
+          ...(isOwner ? [{ label: SHARED_ACCOUNTS_TEXTS.entry, href: SHARED_ACCOUNTS_PATH, icon: Building2 }] : []),
+          ...(canCreate ? [{ label: CARD_TEXTS.new, href: FINANCE_PATHS.newCard, icon: CreditCard }] : []),
+        ]}
         primaryAction={
           canCreate ? <CreateLink href={FINANCE_PATHS.newAccount}>Nova conta</CreateLink> : null
         }
       />
+      {CARD_PREVIEW_NOTICE && isOwner ? <OldCardAccountsNotice /> : null}
       {accounts.isPending && !accounts.data ? (
         <LoadingState rows={4} mobileRows={3} />
       ) : (
@@ -254,6 +252,7 @@ function AccountsList() {
         />
       )}
       <CardsSection />
+      <CardLabelsSection />
       <RemoveAccountDialog
         target={removing}
         open={confirming}

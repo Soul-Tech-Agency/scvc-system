@@ -5219,6 +5219,54 @@ export interface paths {
         patch: operations["procurement_quote_update"];
         trace?: never;
     };
+    "/purchase-requests/{id}/quotes/{quote_id}/files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["procurement_quote_file_list"];
+        put?: never;
+        post: operations["procurement_quote_file_send"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/purchase-requests/{id}/quotes/{quote_id}/files/{file_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["procurement_quote_file_file"];
+        put?: never;
+        post?: never;
+        delete: operations["procurement_quote_file_remove"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/purchase-requests/{id}/quotes/{quote_id}/files/{file_id}/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["procurement_quote_file_preview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/purchase-requests/{id}/reject": {
         parameters: {
             query?: never;
@@ -7571,6 +7619,18 @@ export interface components {
             xml?: string | null;
         };
         AttachLabelData: components["schemas"]["TitleLabelData"] | components["schemas"]["SettlementLabelData"] | components["schemas"]["ContractLabelData"];
+        AttachQuoteFileBody: {
+            /**
+             * @description The name the file had; kept only as `name`.
+             * @example orcamento.pdf
+             */
+            file_name?: string | null;
+            /**
+             * Format: uuid
+             * @description The file sent in parts with the purpose `procurement_quote_file`.
+             */
+            upload_id: string;
+        };
         AttachTargetData: {
             /**
              * Format: int64
@@ -15388,6 +15448,41 @@ export interface components {
              */
             total: number;
         };
+        QuoteFileBody: {
+            data: components["schemas"]["QuoteFileData"];
+        };
+        QuoteFileData: {
+            details: components["schemas"]["QuoteFileDetailsData"] | null;
+            /** Format: uuid */
+            id: string;
+            /** @example orcamento.pdf */
+            name: string | null;
+            /** Format: int64 */
+            size_bytes: number;
+        };
+        QuoteFileDetailsData: {
+            /** @example application/pdf */
+            content_type: string;
+            kind: components["schemas"]["QuoteFileKindData"];
+            /** @description Whether the caller may remove it. */
+            removable: boolean;
+            /** Format: date-time */
+            uploaded_at: string;
+            /** Format: uuid */
+            uploaded_by: string;
+            /** @example Ana */
+            uploaded_by_name: string | null;
+        };
+        /** @enum {string} */
+        QuoteFileKindData: "excel" | "pdf" | "photo" | "word";
+        QuoteFileListBody: {
+            data: components["schemas"]["QuoteFileData"][];
+            meta: components["schemas"]["QuoteFileListMeta"];
+        };
+        QuoteFileListMeta: {
+            /** @description Whether the caller may send a file to the quote, but for the limit of 5. */
+            can_send: boolean;
+        };
         RangeData: {
             /** Format: int32 */
             max: number;
@@ -21226,8 +21321,8 @@ export interface components {
              * @description The record the file is for, by purpose: `{ links: [{ target: "title" | "settlement" |
              *     "card_bill_payment", id }], type }` for `finance_document`, `{ document_id }` for `finance_document_replace`,
              *     `{ contract_id }`, `{ partner_contract_id }`, `{ service_contract_id }` for the contracts'
-             *     attachments, `{ run_id }` for `payroll_run_document`, and `{ task_id }` for
-             *     `tasks_task_file`
+             *     attachments, `{ run_id }` for `payroll_run_document`, `{ task_id }` for `tasks_task_file`,
+             *     and `{ request_id, quote_id }` for `procurement_quote_file`
              */
             target: Record<string, never>;
         };
@@ -21249,7 +21344,7 @@ export interface components {
          *     types and the largest size that route takes.
          * @enum {string}
          */
-        UploadPurpose: "finance_document" | "finance_document_replace" | "finance_contract_attachment" | "finance_partner_contract_attachment" | "finance_service_contract_attachment" | "payroll_run_document" | "tasks_task_file";
+        UploadPurpose: "finance_document" | "finance_document_replace" | "finance_contract_attachment" | "finance_partner_contract_attachment" | "finance_service_contract_attachment" | "payroll_run_document" | "tasks_task_file" | "procurement_quote_file";
         UploadSessionBody: {
             data: components["schemas"]["UploadSessionData"];
         };
@@ -21725,6 +21820,15 @@ export interface components {
                 "application/json": components["schemas"]["ErrorBody"];
             };
         };
+        /** @description This caller's uploads kept the server waiting for more than 5 minutes in 10 (`too_many_requests`) */
+        UploadWaitingTooLong: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["ErrorBody"];
+            };
+        };
     };
     parameters: {
         /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
@@ -21769,6 +21873,11 @@ export interface operations {
     finance_account_list: {
         parameters: {
             query?: {
+                /**
+                 * @description Only the accounts of this kind: `bank`, `cash` or `card`. The totals stay of the whole company
+                 * @example card
+                 */
+                kind?: string;
                 /** @example 1 */
                 page?: number;
                 /** @example 20 */
@@ -21819,7 +21928,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Invalid page (`invalid`, with `field`) */
+            /** @description Invalid page or kind (`invalid`, with `field`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -23212,6 +23321,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["UploadWaitingTooLong"];
             /** @description Unexpected error (`internal`) */
             500: {
                 headers: {
@@ -38747,7 +38857,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description More than 5 certificates sent by this user in 10 minutes (`too_many_requests`) */
+            /** @description More than 5 certificates sent by this user in 10 minutes (`too_many_requests`); or this caller's uploads kept the server waiting for more than 5 minutes in 10 (`too_many_requests`) */
             429: {
                 headers: {
                     [name: string]: unknown;
@@ -43549,6 +43659,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["UploadWaitingTooLong"];
             /** @description Unexpected error (`internal`) */
             500: {
                 headers: {
@@ -46702,6 +46813,8 @@ export interface operations {
             header?: {
                 /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
                 "X-Company-Id"?: components["parameters"]["XCompanyId"];
+                /** @description Optional: a UUID per observation, sent again with every retry of the same request. For 7 days, the same key and body answer the observation the first request saved, and save nothing */
+                "Idempotency-Key"?: string | null;
             };
             path?: never;
             cookie?: never;
@@ -46713,6 +46826,15 @@ export interface operations {
             };
         };
         responses: {
+            /** @description The same `Idempotency-Key` and body again: the observation the first request saved, as it is now; nothing is saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ObservationBody"];
+                };
+            };
             /** @description The observation, authored by the calling user, with the task it opened */
             201: {
                 headers: {
@@ -46722,7 +46844,7 @@ export interface operations {
                     "application/json": components["schemas"]["ObservationBody"];
                 };
             };
-            /** @description Malformed request (`bad_request`) or no active company (`company_required`) */
+            /** @description Malformed request or `Idempotency-Key` (`bad_request`) or no active company (`company_required`) */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -46767,7 +46889,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Invalid data (`invalid`, with `field`): no text, no situation, a future date, an inspection without sector, a removed sector, or an action not allowed or incomplete (`action`, `action.title`, `action.responsibles` — also when no responsible is sent and the sector has no active caretaker — or `action.responsible_ids`) */
+            /** @description Invalid data (`invalid`, with `field`): no text, no situation, a future date, an inspection without sector, a removed sector, or an action not allowed or incomplete (`action`, `action.title`, `action.responsibles` — also when no responsible is sent and the sector has no active caretaker — or `action.responsible_ids`); the `Idempotency-Key` was already used in another request (`idempotency_key_reused`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -52300,6 +52422,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["UploadWaitingTooLong"];
             /** @description Unexpected error (`internal`) */
             500: {
                 headers: {
@@ -54019,6 +54142,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["UploadWaitingTooLong"];
             /** @description Unexpected error (`internal`) */
             500: {
                 headers: {
@@ -55571,7 +55695,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The same request_id was already issued: that document */
+            /** @description The same `request_id` with the same data was already issued: that document; with other data it answers 422 `idempotency_key_reused` */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -59221,6 +59345,8 @@ export interface operations {
             header?: {
                 /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
                 "X-Company-Id"?: components["parameters"]["XCompanyId"];
+                /** @description Optional: a UUID per request, sent again with every retry of the same request. For 7 days, the same key and body answer the request the first request saved, and save nothing */
+                "Idempotency-Key"?: string | null;
             };
             path?: never;
             cookie?: never;
@@ -59232,6 +59358,15 @@ export interface operations {
             };
         };
         responses: {
+            /** @description The same `Idempotency-Key` and body again: the whole request as it is now, with the request the first request saved; nothing is saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PurchaseRequestBody"];
+                };
+            };
             /** @description The request, `Aguardando` (`waiting`), or `Em cotação` (`quoting`) with a quote, with the company's next number of the year of the registration in Brasília time (`012/2026`). The whole request as in `procurement_purchase_request_get` */
             201: {
                 headers: {
@@ -59241,7 +59376,7 @@ export interface operations {
                     "application/json": components["schemas"]["PurchaseRequestBody"];
                 };
             };
-            /** @description Malformed request (`bad_request`) or no active company (`company_required`) */
+            /** @description Malformed request or `Idempotency-Key` (`bad_request`) or no active company (`company_required`) */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -59286,7 +59421,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description A grain product (`product_is_grain`), a task that already has 20 requests, canceled ones included, when the caller acts only as its responsible (`task_request_limit`), or invalid data (`invalid`, with `field`): no item, a quantity of 0 or less or with more than 3 places, a unit outside the list, no one who asked, a date in the future, or a text with a control character or above 200 characters; on the first quote as in `procurement_quote_register`, with the field prefixed (`quote.link`) */
+            /** @description A grain product (`product_is_grain`), a task that already has 20 requests, canceled ones included, when the caller acts only as its responsible (`task_request_limit`), or invalid data (`invalid`, with `field`): no item, a quantity of 0 or less or with more than 3 places, a unit outside the list, no one who asked, a date in the future, or a text with a control character or above 200 characters; on the first quote as in `procurement_quote_register`, with the field prefixed (`quote.link`); the `Idempotency-Key` was already used in another request, or in one the caller can't read (`idempotency_key_reused`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -60099,6 +60234,8 @@ export interface operations {
             header?: {
                 /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
                 "X-Company-Id"?: components["parameters"]["XCompanyId"];
+                /** @description Optional: a UUID per quote, sent again with every retry of the same request. For 7 days, the same key and body answer the quote the first request saved, and save nothing */
+                "Idempotency-Key"?: string | null;
             };
             path: {
                 /** @description The request's id */
@@ -60113,6 +60250,15 @@ export interface operations {
             };
         };
         responses: {
+            /** @description The same `Idempotency-Key` and body again: the whole request as it is now, with the quote the first request saved; nothing is saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PurchaseRequestBody"];
+                };
+            };
             /** @description The whole request with the new quote, as in `procurement_purchase_request_get` */
             201: {
                 headers: {
@@ -60122,7 +60268,7 @@ export interface operations {
                     "application/json": components["schemas"]["PurchaseRequestBody"];
                 };
             };
-            /** @description Malformed request (`bad_request`) or no active company (`company_required`) */
+            /** @description Malformed request or `Idempotency-Key` (`bad_request`) or no active company (`company_required`) */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -60167,7 +60313,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The store is chosen (`purchase_request_choice_made`), it was bought (`purchase_request_bought`), it is canceled (`purchase_request_canceled`), or invalid data (`invalid`, with `field`: no store, a negative price or one of R$ 100.000.000,00 or more, or on `product_unit_price` both prices at 0 or a total that rounds to R$ 0,00 or doesn't fit in cents, a `link` that isn't a web address, a `quantity` of 0 or less, a negative `freight` or one of R$ 100.000.000,00 or more, or a text too long), or `request_quote_limit` when the caller acts only as the task's responsible and the request already has 30 quotes */
+            /** @description The store is chosen (`purchase_request_choice_made`), it was bought (`purchase_request_bought`), it is canceled (`purchase_request_canceled`), or invalid data (`invalid`, with `field`: no store, a negative price or one of R$ 100.000.000,00 or more, or on `product_unit_price` both prices at 0 or a total that rounds to R$ 0,00 or doesn't fit in cents, a `link` that isn't a web address, a `quantity` of 0 or less, a negative `freight` or one of R$ 100.000.000,00 or more, or a text too long), or `request_quote_limit` when the caller acts only as the task's responsible and the request already has 30 quotes; the `Idempotency-Key` was already used in another request, or in one the caller can't read (`idempotency_key_reused`); its quote was removed since (`idempotency_record_removed`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -60217,7 +60363,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The whole request without the quote; removing the last quote of a `quoting` request moves it back to `waiting`, and removing the marked one takes the mark off. The quote is deleted, and its audit record keeps it */
+            /** @description The whole request without the quote; removing the last quote of a `quoting` request moves it back to `waiting`, and removing the marked one takes the mark off. The quote is deleted with its files, and its audit record keeps it and what its files were */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -60388,6 +60534,467 @@ export interface operations {
             };
             /** @description Unexpected error (`internal`) */
             500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    procurement_quote_file_list: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The request's id */
+                id: string;
+                /** @description The quote's id */
+                quote_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The quote's files not removed, in the order they were sent; `meta.can_send` says whether the caller may send one. The assistant gets only each file's `name` and `size_bytes`: `details` comes `null` */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QuoteFileListBody"];
+                };
+            };
+            /** @description Malformed id (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Without `purchase_request:read` and `quote:read`: a request that isn't of a task he is responsible for, or that doesn't exist (`forbidden`); an integration key */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such request in the company, or no such quote in it (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    procurement_quote_file_send: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The request's id */
+                id: string;
+                /** @description The quote's id */
+                quote_id: string;
+            };
+            cookie?: never;
+        };
+        /** @description The upload of a photo (JPG, PNG or WEBP, up to 10 MB), a PDF, a Word (DOCX) or an Excel (XLSX) file (up to 20 MB), told by their content. In any status but `canceled`; the request's `version` doesn't change */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AttachQuoteFileBody"];
+            };
+        };
+        responses: {
+            /** @description The quote already has the same bytes: the file already there, nothing stored again */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QuoteFileBody"];
+                };
+            };
+            /** @description The file, on the quote */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QuoteFileBody"];
+                };
+            };
+            /** @description Malformed request or an unknown field (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Without `purchase_request:read`, `quote:read` and `quote:update`: a request that isn't of a task he is responsible for, or that doesn't exist (`forbidden`); an integration key or the assistant */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such request in the company, no such quote in it, or no such upload of the caller (`not_found`, field `upload_id`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The upload has parts missing (`upload_incomplete`) or is being attached (`upload_in_use`), or the quote was removed or the request canceled at the same time (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The upload expired or ended (`upload_expired`) */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Another type, one with macros, or a photo that can't be read (`invalid` on `file`); an upload of another record (`invalid` on `upload_id`); bytes that don't match (`upload_corrupt`); 5 files already (`quote_file_limit`); the request is canceled (`purchase_request_canceled`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            429: components["responses"]["UploadWaitingTooLong"];
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The file storage failed (`gateway`) */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["TimeoutOrBusy"];
+        };
+    };
+    procurement_quote_file_file: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The request's id */
+                id: string;
+                /** @description The quote's id */
+                quote_id: string;
+                /** @description The file's id */
+                file_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The file as stored, with its `Content-Type`, `Content-Disposition` `inline` for a photo and `attachment` for the others (with `Content-Security-Policy: sandbox`), each with `filename="cotacao-<number>-<year>.<ext>"`, and `Cache-Control: no-store` */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": unknown;
+                };
+            };
+            /** @description Malformed id (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Without `purchase_request:read` and `quote:read`: a request that isn't of a task he is responsible for, or that doesn't exist (`forbidden`); an integration key or the assistant */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such request, quote or file, or the file was removed (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The file storage failed (`gateway`) */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    procurement_quote_file_remove: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The request's id */
+                id: string;
+                /** @description The quote's id */
+                quote_id: string;
+                /** @description The file's id */
+                file_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Removed for good: the file and its preview are deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Malformed id (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Without `quote:update`: a file someone else sent, any file once the store is chosen, or a request that isn't of a task he is responsible for or that doesn't exist (`forbidden`); without `purchase_request:read` or `quote:read`; an integration key or the assistant */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such request, quote or file, or the file was already removed (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The request's status changed at the same time (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The request is canceled (`purchase_request_canceled`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    procurement_quote_file_preview: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The request's id */
+                id: string;
+                /** @description The quote's id */
+                quote_id: string;
+                /** @description The file's id */
+                file_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A photo's preview: a JPEG of 320 px on the long side, with `Cache-Control: no-store` */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/jpeg": unknown;
+                };
+            };
+            /** @description Malformed id (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Without `purchase_request:read` and `quote:read`: a request that isn't of a task he is responsible for, or that doesn't exist (`forbidden`); an integration key or the assistant */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such request, quote or file, a removed file, or not a photo (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The file storage failed (`gateway`) */
+            502: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -67405,6 +68012,8 @@ export interface operations {
             header?: {
                 /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
                 "X-Company-Id"?: components["parameters"]["XCompanyId"];
+                /** @description Optional: a UUID per task, sent again with every retry of the same request. For 7 days, the same key and body answer the task the first request saved, and save nothing */
+                "Idempotency-Key"?: string | null;
             };
             path?: never;
             cookie?: never;
@@ -67415,6 +68024,15 @@ export interface operations {
             };
         };
         responses: {
+            /** @description The same `Idempotency-Key` and body again: the task the first request saved, as it is now; nothing is saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskBody"];
+                };
+            };
             /** @description The task, A fazer, with the company's next number; the requester is the calling user unless sent (an integration key must send it); the priority is `medium` unless sent */
             201: {
                 headers: {
@@ -67424,7 +68042,7 @@ export interface operations {
                     "application/json": components["schemas"]["TaskBody"];
                 };
             };
-            /** @description Malformed request (`bad_request`) or no active company (`company_required`) */
+            /** @description Malformed request or `Idempotency-Key` (`bad_request`) or no active company (`company_required`) */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -67460,7 +68078,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Invalid data (`invalid`, with `field`): no title, no responsible or more than 10, a requester or responsible who isn't a member, a removed area, or a sector not active in the area */
+            /** @description Invalid data (`invalid`, with `field`): no title, no responsible or more than 10, a requester or responsible who isn't a member, a removed area, or a sector not active in the area; the `Idempotency-Key` was already used in another request, or in one the caller can't read (`idempotency_key_reused`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -68307,6 +68925,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["UploadWaitingTooLong"];
             /** @description Unexpected error (`internal`) */
             500: {
                 headers: {

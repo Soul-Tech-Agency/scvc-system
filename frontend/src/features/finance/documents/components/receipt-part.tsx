@@ -222,7 +222,7 @@ export function ReceiptPart({ draft, disabled }: { draft: ReceiptDraft; disabled
   return (
     <Collapsible open={shown} onOpenChange={setOpen} className="flex flex-col gap-1">
       <CollapsibleTrigger asChild>
-        <Button type="button" variant="ghost" className="group -ml-2.5 self-start max-md:h-11">
+        <Button type="button" variant="ghost" className="group -ml-2.5 self-start">
           <ChevronRight aria-hidden="true" data-icon="inline-start" className="transition-transform group-data-[state=open]:rotate-90 motion-reduce:transition-none" />
           {`${RECEIPT_TEXTS.toggle} (opcional)`}
         </Button>
@@ -419,11 +419,11 @@ export function ReceiptRetryView({
         />
       ) : null}
       <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-        <Button type="button" variant="outline" disabled={pending} onClick={giveUp} className="max-sm:h-11">
+        <Button type="button" variant="outline" disabled={pending} onClick={giveUp}>
           {RECEIPT_TEXTS.close}
         </Button>
         {retry ? (
-          <PendingButton type="button" pending={pending} pendingLabel={RECEIPT_TEXTS.retrying} onClick={() => void again()} className="max-sm:h-11">
+          <PendingButton type="button" pending={pending} pendingLabel={RECEIPT_TEXTS.retrying} onClick={() => void again()}>
             {RECEIPT_TEXTS.retry}
           </PendingButton>
         ) : null}

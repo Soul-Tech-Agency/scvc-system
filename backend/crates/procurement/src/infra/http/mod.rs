@@ -1,12 +1,14 @@
 mod common;
 mod purchase_request;
 mod quote;
+mod quote_file;
 mod settings;
 
 use std::sync::Arc;
 
 use axum::Router;
 use axum::routing::{get, patch, post};
+use shared_kernel::storage::{FileStorage, StagedUploads};
 use sqlx::PgPool;
 use utoipa::openapi::{Ref, RefOr};
 use utoipa::{Modify, OpenApi};
@@ -18,8 +20,10 @@ use crate::application::ports::product_catalog::ProductCatalog;
 use crate::application::ports::task_directory::TaskDirectory;
 use crate::application::usecases::Ports;
 use crate::infra::database::repositories;
+use crate::infra::quote_files;
 use common::Procurement;
 
+#[allow(clippy::too_many_arguments)]
 pub fn router(
     pool: PgPool,
     products: Arc<dyn ProductCatalog>,
@@ -27,9 +31,14 @@ pub fn router(
     companies: Arc<dyn CompanyDirectory>,
     tasks: Arc<dyn TaskDirectory>,
     expense_payments: Arc<dyn ExpensePaymentDirectory>,
+    file_storage: Arc<dyn FileStorage>,
+    uploads: Arc<dyn StagedUploads>,
 ) -> Router {
     let procurement = Procurement {
         repositories: repositories(&pool),
+        quote_files: quote_files(&pool, members.clone(), tasks.clone()),
+        file_storage,
+        uploads,
         ports: Ports {
             products,
             members,
@@ -57,6 +66,18 @@ pub fn router(
         .route(
             "/purchase-requests/{id}/quotes/{quote_id}",
             patch(quote::update).delete(quote::remove),
+        )
+        .route(
+            "/purchase-requests/{id}/quotes/{quote_id}/files",
+            get(quote_file::list).post(quote_file::send),
+        )
+        .route(
+            "/purchase-requests/{id}/quotes/{quote_id}/files/{file_id}",
+            get(quote_file::file).delete(quote_file::remove),
+        )
+        .route(
+            "/purchase-requests/{id}/quotes/{quote_id}/files/{file_id}/preview",
+            get(quote_file::preview),
         )
         .route("/purchase-requests/{id}/mark", post(purchase_request::mark))
         .route(
@@ -116,6 +137,11 @@ pub fn router(
         quote::update,
         quote::remove,
         quote::store_names,
+        quote_file::list,
+        quote_file::send,
+        quote_file::file,
+        quote_file::preview,
+        quote_file::remove,
         settings::get,
         settings::update,
     ),
@@ -144,6 +170,12 @@ pub fn router(
         purchase_request::CancelBody,
         quote::RegisterQuoteBody,
         quote::UpdateQuoteBody,
+        quote_file::AttachQuoteFileBody,
+        quote_file::QuoteFileKindData,
+        quote_file::QuoteFileDetailsData,
+        quote_file::QuoteFileData,
+        quote_file::QuoteFileBody,
+        quote_file::QuoteFileListBody,
         settings::UpdateProcurementSettingsBody,
         settings::ProcurementSettingsData,
         settings::ProcurementSettingsBody,

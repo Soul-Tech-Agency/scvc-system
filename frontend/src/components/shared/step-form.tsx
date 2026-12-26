@@ -25,6 +25,7 @@ import {
 } from "react-hook-form";
 
 import { CANCEL_LABEL, ConfirmDialog } from "@/components/shared/confirm-dialog";
+import { RegisteringAsNewContext } from "@/components/shared/earlier-record-actions";
 import { Form } from "@/components/shared/form";
 import { DISCARD_CHANGES, FormActions } from "@/components/shared/form-actions";
 import { OPTIONAL_MARK } from "@/components/shared/form-field";
@@ -50,6 +51,8 @@ import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { useActiveCompany } from "@/lib/account/active-company-context";
 import { meQueryOptions } from "@/lib/account/queries";
+import { isApiError } from "@/lib/api/api-error";
+import { isEarlierRecordError } from "@/lib/api/register-key";
 import { getActiveCompanyId } from "@/lib/active-company";
 import { whenAddressSettles } from "@/lib/address-settled";
 import {
@@ -403,6 +406,8 @@ function StepFormSteps<
   const [saving, setSaving] = useState<"main" | "another" | null>(null);
   const { hasLeft, refusedAfterLeaving } = useRegisterOutcome();
   const [saved, setSaved] = useState(false);
+  const askedForAnother = useRef(false);
+  const asNew = useRef(false);
   const [key, setKey] = useState<string | null>(null);
   const [incomplete, setIncomplete] = useState<ReadonlySet<string>>(() => new Set());
 
@@ -798,6 +803,7 @@ function StepFormSteps<
             await onSubmit(submitted, { another: withAnother });
             result.outcome = "saved";
           } catch (error) {
+            if (isApiError(error) && isEarlierRecordError(error.code)) askedForAnother.current = withAnother;
             if (!hasLeft()) result.target = applyApiError(form, error, apiErrors);
             else if (getActiveCompanyId() === company) refusedAfterLeaving(error);
             throw error;
@@ -877,11 +883,17 @@ function StepFormSteps<
     backTo(holder, list);
   };
 
+  const markAsNew = () => {
+    asNew.current = true;
+  };
+
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    const withAnother = Boolean(another) && asNew.current && askedForAnother.current;
+    asNew.current = false;
     if (busy.current || !page || submitDisabled) return;
     const savingPage = index === total - 1 && editing !== page.id;
-    void (savingPage ? save(false) : advance());
+    void (savingPage ? save(withAnother) : advance());
   };
 
   const discard = () => {
@@ -971,6 +983,7 @@ function StepFormSteps<
 
   return (
     <>
+      <RegisteringAsNewContext value={markAsNew}>
       <FormProvider {...form}>
         <form
         ref={formRef}
@@ -982,7 +995,7 @@ function StepFormSteps<
       >
           <fieldset
             disabled={isSubmitting}
-            className="flex min-w-0 flex-col gap-6 [&_*]:scroll-mt-16 max-md:[&_*]:scroll-mb-24"
+            className="flex min-w-0 flex-col gap-6 [&_*]:scroll-mt-header max-md:[&_*]:scroll-mb-24"
           >
             {notice ? (
               <Alert variant="info" role="status">
@@ -1093,6 +1106,7 @@ function StepFormSteps<
           onConfirm={() => void restart()}
         />
       </FormProvider>
+      </RegisteringAsNewContext>
       {live}
     </>
   );

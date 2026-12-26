@@ -4,6 +4,7 @@ mod purchase_request_expense_changed;
 use std::sync::Arc;
 
 use shared_kernel::events::EventSubscriber;
+use shared_kernel::storage::FileStorage;
 use sqlx::PgPool;
 
 use crate::application::usecases::company::purge::PurgeCompanyProcurementUseCase;
@@ -13,13 +14,19 @@ use crate::infra::database::repositories;
 use company_purged::CompanyPurgedSubscriber;
 use purchase_request_expense_changed::PurchaseRequestExpenseChangedSubscriber;
 
-pub fn subscribers(pool: PgPool) -> Vec<Arc<dyn EventSubscriber>> {
+pub fn subscribers(
+    pool: PgPool,
+    file_storage: Arc<dyn FileStorage>,
+) -> Vec<Arc<dyn EventSubscriber>> {
     vec![
         Arc::new(PurchaseRequestExpenseChangedSubscriber::new(
             RecordExpenseUseCase::new(repositories(&pool)),
         )),
         Arc::new(CompanyPurgedSubscriber::new(
-            PurgeCompanyProcurementUseCase::new(Arc::new(PgCompanyDataRepository::new(pool))),
+            PurgeCompanyProcurementUseCase::new(
+                Arc::new(PgCompanyDataRepository::new(pool)),
+                file_storage,
+            ),
         )),
     ]
 }
@@ -28,12 +35,16 @@ pub fn subscribers(pool: PgPool) -> Vec<Arc<dyn EventSubscriber>> {
 mod tests {
     use shared_kernel::Caller;
     use shared_kernel::events::{EventEnvelope, UserPurged};
+    use shared_kernel::storage::InMemoryFileStorage;
     use uuid::Uuid;
 
     use super::*;
 
     fn registered() -> Vec<Arc<dyn EventSubscriber>> {
-        subscribers(PgPool::connect_lazy("postgres://nobody@localhost:1/none").unwrap())
+        subscribers(
+            PgPool::connect_lazy("postgres://nobody@localhost:1/none").unwrap(),
+            Arc::new(InMemoryFileStorage::default()),
+        )
     }
 
     #[tokio::test]

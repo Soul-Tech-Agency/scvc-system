@@ -69,7 +69,7 @@ function MonthPaymentsLink({ partnerId, launch, phone }: { partnerId: string; la
   const href = paymentsOfMonthHref(partnerId, launch.reference_month);
   if (phone) {
     return (
-      <Button asChild variant="outline" className="h-11 w-full">
+      <Button asChild variant="outline" className="w-full">
         <Link href={href} aria-label={`Ver pagamentos de ${label}`}>
           Ver pagamentos do mês
         </Link>
@@ -121,7 +121,7 @@ export function SalaryLaunchesSection({ employee, canEdit }: { employee: Employe
         ) : (
           <span />
         )}
-        <Button asChild variant="outline" className="max-sm:h-11 max-sm:w-full">
+        <Button asChild variant="outline" className="max-sm:w-full">
           <Link href={paymentsHref(employee.partner_id)}>Ver pagamentos</Link>
         </Button>
       </div>
@@ -210,7 +210,7 @@ export function SalaryLaunchesSection({ employee, canEdit }: { employee: Employe
           </div>
           <ul className="flex flex-col gap-3 md:hidden" aria-label={`Salário lançado de ${nameOf(employee)}`}>
             {rows.map((launch) => (
-              <li key={launch.id} className="flex flex-col gap-1 rounded-lg border p-3">
+              <li key={launch.id} className="flex flex-col gap-1 surface p-3">
                 <div className="flex items-start justify-between gap-2">
                   <span className="font-medium tabular-nums">{monthText(launch.reference_month)}</span>
                   <Situation launch={launch} today={today} />
@@ -222,7 +222,7 @@ export function SalaryLaunchesSection({ employee, canEdit }: { employee: Employe
                     <MonthPaymentsLink partnerId={employee.partner_id} launch={launch} phone />
                   ) : null
                 ) : canSeeTitles && launch.title_id ? (
-                  <Button asChild variant="outline" className="h-11 w-full">
+                  <Button asChild variant="outline" className="w-full">
                     <Link
                       href={`/financeiro/contas-a-pagar/${launch.title_id}`}
                       aria-label={`Ver a conta do salário ${monthText(launch.reference_month)}`}

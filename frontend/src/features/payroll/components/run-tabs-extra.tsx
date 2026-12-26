@@ -197,7 +197,7 @@ function DiffList({ entries, from, to }: { entries: readonly EmployeeDiffData[];
       <p className="text-sm">{RUN_TABS_TEXTS.summary(counts)}</p>
       <ul className="flex flex-col gap-3">
         {shown.map((entry) => (
-          <li key={entry.employee_id} className="flex flex-col gap-1 rounded-lg border p-3">
+          <li key={entry.employee_id} className="flex flex-col gap-1 surface p-3">
             <h3 className="flex flex-wrap items-center gap-2 font-medium">
               {entry.employee_purged ? RUN_TABS_TEXTS.removed : (entry.employee_name ?? RUN_TABS_TEXTS.removed)}
               <Badge variant="outline">{RUN_TABS_TEXTS.changes[entry.change] ?? entry.change}</Badge>

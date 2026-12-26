@@ -322,11 +322,10 @@ export function SignedCopiesSheet({
             pendingLabel={SIGNED_COPIES_SHEET_TEXTS.sending}
             disabled={!hasReady}
             onClick={queue.send}
-            className="max-md:h-11"
           >
             {SIGNED_COPIES_SHEET_TEXTS.send}
           </PendingButton>
-          <Button type="button" variant="outline" disabled={busy} onClick={cancel} className="max-md:h-11">
+          <Button type="button" variant="outline" disabled={busy} onClick={cancel}>
             {SIGNED_COPIES_SHEET_TEXTS.cancel}
           </Button>
         </SheetFooter>

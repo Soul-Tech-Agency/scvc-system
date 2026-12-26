@@ -89,10 +89,10 @@ Line 3: [Produto: Soja x] [Parceiro: Coop… x]  Limpar filtros →     <- appli
 
 Every control in line 1 looks the same, so the row reads as one bar:
 
-- Height `h-10` from 768 px (`h-11` below), `border-input`, `bg-transparent` (`dark:bg-input/30`), `shadow-xs`, `rounded-md`, `px-2.5`, text `text-sm font-normal`, visible text "{Rótulo}: {valor}", and a `ChevronDown` (`size-4`, `text-muted-foreground`) at the end. That is the `SelectTrigger` of shadcn: the combobox in `variant="filter"` and the period button copy it.
-- Today three looks share the row: `FilterSelect` (border-input, regular, `ChevronDown`), the comboboxes (`Button outline`, lighter border, `ChevronsUpDown`), and the period (`Button outline`, **`font-medium`**, no visible "Período:"). The period keeps its value-only text ("Últimos 7 dias"; the label stays `sr-only`, as in 6.2) but drops `font-medium`.
+- A pill (approved by the user, 2026-12-24): height `h-10` from 768 px (`h-11` below), `rounded-full`, `bg-card`, `shadow-sm`, 16 px at the sides, text `text-sm font-medium` (10 px and `font-normal` from 768 to 1439 px, so the bar keeps its one line at 1280 px), visible text "{Rótulo}: {valor}", and a chevron (`size-4`, `text-muted-foreground`) at the end. `FilterBar` draws it with the class `filter-pills`, so a filter has no look of its own. In "Mais filtros" and in the phone sheet the same controls look like form fields. The search keeps the `border-input` edge, rounded.
+- The period keeps its value-only text ("Últimos 7 dias"; the label stays `sr-only`, as in 6.2).
 - "Mais filtros" stays a `Button outline` with its icon (it is a command, not a value).
-- An active value is not shown by color. A visible filter whose value differs from the screen's default may add `font-medium` to the value part only ("Situação: **Encerrados**"), never color alone.
+- Once the list is filtered, a filter with a value has the `accent` background, `primary` text, and a 1.5 px `primary` outline: never color alone, and the words always say the value. A filter whose value is the screen's default passes `active={false}`.
 
 ### The scope note of an applied filter (ruling D1, 2026-11-14)
 

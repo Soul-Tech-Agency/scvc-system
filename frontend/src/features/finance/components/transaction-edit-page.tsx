@@ -33,6 +33,7 @@ import type { ApiErrorOptions } from "@/lib/form-errors";
 import { formatCalendarDate } from "@/lib/formatters";
 import { notify } from "@/lib/notify";
 import { todayInBrasilia } from "@/lib/period";
+import { useInitialFocus } from "@/lib/use-initial-focus";
 import { plantingKeys } from "@/lib/records/plantings";
 
 import { useAccount, useSavedAccountState, type Account } from "../api/accounts";
@@ -98,6 +99,8 @@ const API_ERRORS: ApiErrorOptions<TransactionFormInput> = {
   codes: {
     category_kind_mismatch: "category",
     transaction_from_settlement: "none",
+    transaction_on_card: "alert",
+    transaction_of_card_bill: "alert",
     conflict: "none",
     not_found: "none",
     forbidden: "alert",
@@ -222,7 +225,7 @@ function MoreDetails({
   return (
     <Collapsible open={open} onOpenChange={setOpened}>
       <CollapsibleTrigger asChild>
-        <Button type="button" variant="ghost" className="-ml-3 h-11" aria-expanded={open}>
+        <Button type="button" variant="ghost" className="-ml-3" aria-expanded={open}>
           <ChevronDown aria-hidden="true" className={open ? "rotate-180" : undefined} />
           {MORE_DETAILS}
         </Button>
@@ -307,11 +310,7 @@ function EditForm({
   ];
   const sides = sidesOf(saved);
 
-  const detecting = side.pending;
-  useEffect(() => {
-    if (detecting) return;
-    form.setFocus(removed ? "date" : "amount");
-  }, [form, removed, detecting]);
+  useInitialFocus(!side.pending, () => form.setFocus(removed ? "date" : "amount"));
 
   useEffect(() => {
     if (conflict || removedRefusal) alertRef.current?.focus();
@@ -590,7 +589,7 @@ function FromSettlement({ transaction, back }: { transaction: VersionedTransacti
           ) : null}
         </AlertDescription>
       </Alert>
-      <Button type="button" variant="outline" className="max-md:h-11 max-md:w-full" onClick={() => router.push(back ?? LIST_PATH)}>
+      <Button type="button" variant="outline" className="max-md:w-full" onClick={() => router.push(back ?? LIST_PATH)}>
         {TRANSACTION_EDIT_TEXTS.back}
       </Button>
     </div>

@@ -531,6 +531,11 @@ procurement_purchase_request_undo_buy      write      physical Desfazer compra d
 procurement_purchase_request_undo_choice   write      physical Desfazer escolha da cotação
 procurement_purchase_request_unmark        write      -        Tirar a escolha da cotação
 procurement_purchase_request_update        write      -        Atualizar pedido de compra
+procurement_quote_file_file                closed     -        -
+procurement_quote_file_list                read       -        Listar arquivos da cotação
+procurement_quote_file_preview             closed     -        -
+procurement_quote_file_remove              closed     physical -
+procurement_quote_file_send                closed     -        -
 procurement_quote_register                 write      -        Cadastrar cotação
 procurement_quote_remove                   write      physical Remover cotação
 procurement_quote_store_names              read       -        Listar nomes de lojas das cotações

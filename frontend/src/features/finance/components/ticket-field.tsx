@@ -165,7 +165,6 @@ export function TicketField({
                 variant="outline"
                 disabled={searching}
                 onClick={() => void search()}
-                className="max-md:h-11"
               >
                 {TICKET_FIELD_TEXTS.search}
               </Button>

@@ -9,7 +9,8 @@ use crate::application::repositories::traits::company_data_repository::{
     CompanyDataRepository, CompanyProcurementCounts,
 };
 
-const PURGE_ORDER: [&str; 9] = [
+const PURGE_ORDER: [&str; 11] = [
+    "DELETE FROM procurement.write_idempotency WHERE company_id = $1",
     "DELETE FROM procurement.request_marks WHERE request_id IN
        (SELECT id FROM procurement.purchase_requests WHERE company_id = $1)",
     "DELETE FROM procurement.request_choices WHERE request_id IN
@@ -22,6 +23,7 @@ const PURGE_ORDER: [&str; 9] = [
        (SELECT id FROM procurement.purchase_requests WHERE company_id = $1)",
     "DELETE FROM procurement.request_expenses WHERE request_id IN
        (SELECT id FROM procurement.purchase_requests WHERE company_id = $1)",
+    "DELETE FROM procurement.quote_files WHERE company_id = $1",
     "DELETE FROM procurement.quotes WHERE company_id = $1",
     "DELETE FROM procurement.purchase_requests WHERE company_id = $1",
     "DELETE FROM procurement.settings WHERE company_id = $1",
@@ -40,22 +42,29 @@ impl PgCompanyDataRepository {
 #[async_trait]
 impl CompanyDataRepository for PgCompanyDataRepository {
     async fn count(&self, company_id: Uuid) -> Result<CompanyProcurementCounts, RepositoryError> {
-        let (purchase_requests, quotes, request_marks, settings): (i64, i64, i64, i64) =
-            sqlx::query_as(
-                "SELECT
+        let (purchase_requests, quotes, quote_files, request_marks, settings): (
+            i64,
+            i64,
+            i64,
+            i64,
+            i64,
+        ) = sqlx::query_as(
+            "SELECT
                (SELECT COUNT(*) FROM procurement.purchase_requests WHERE company_id = $1),
                (SELECT COUNT(*) FROM procurement.quotes WHERE company_id = $1),
+               (SELECT COUNT(*) FROM procurement.quote_files WHERE company_id = $1),
                (SELECT COUNT(*) FROM procurement.request_marks m
                 JOIN procurement.purchase_requests r ON r.id = m.request_id
                 WHERE r.company_id = $1),
                (SELECT COUNT(*) FROM procurement.settings WHERE company_id = $1)",
-            )
-            .bind(company_id)
-            .fetch_one(&self.pool)
-            .await?;
+        )
+        .bind(company_id)
+        .fetch_one(&self.pool)
+        .await?;
         Ok(CompanyProcurementCounts {
             purchase_requests,
             quotes,
+            quote_files,
             request_marks,
             settings,
         })

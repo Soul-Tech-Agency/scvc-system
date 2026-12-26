@@ -119,7 +119,7 @@ export function ContractBuyersSection({
   return (
     <Collapsible open={expanded} onOpenChange={setOpen} className="flex flex-col gap-1">
       <CollapsibleTrigger asChild>
-        <Button type="button" variant="ghost" className="group -ml-2.5 self-start max-md:h-11">
+        <Button type="button" variant="ghost" className="group -ml-2.5 self-start">
           <ChevronRight
             aria-hidden="true"
             data-icon="inline-start"

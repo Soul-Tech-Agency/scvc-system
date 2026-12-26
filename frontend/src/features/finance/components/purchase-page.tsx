@@ -208,7 +208,7 @@ function PurchaseStatus({
         </ul>
         {waiting}
         {canUpdate ? (
-          <Button type="button" onClick={onDefinePrice} className="max-sm:h-11 max-sm:w-full">
+          <Button type="button" onClick={onDefinePrice} className="max-sm:w-full">
             {PURCHASE_TEXTS.definePrice}
           </Button>
         ) : null}
@@ -245,7 +245,7 @@ function PurchaseStatus({
         <p>{`${PURCHASE_TEXTS.refused} ${cause.text}`}</p>
         {cause.code ? <p className="text-muted-foreground">{`Código: ${cause.code}`}</p> : null}
         {canCreate ? (
-          <Button asChild variant="outline" className="max-sm:h-11 max-sm:w-full">
+          <Button asChild variant="outline" className="max-sm:w-full">
             <Link
               href={newPurchasePath({
                 producer: purchase.producer_id,
@@ -290,7 +290,7 @@ function ValuesSection({ purchase }: { purchase: Purchase }) {
   return (
     <DetailSection id="valores" title={PURCHASE_TEXTS.values}>
       {isDesktop ? (
-        <div className="rounded-lg border">
+        <div className="surface">
           <Table className="text-base">
             <caption className="sr-only">{PURCHASE_TEXTS.valuesCaption}</caption>
             <TableHeader>
@@ -326,7 +326,7 @@ function ValuesSection({ purchase }: { purchase: Purchase }) {
           </Table>
         </div>
       ) : (
-        <div aria-label={PURCHASE_TEXTS.valuesCaption} role="group" className="flex flex-col gap-2 rounded-lg border p-3 text-base">
+        <div aria-label={PURCHASE_TEXTS.valuesCaption} role="group" className="flex flex-col gap-2 surface p-3 text-base">
           <p className="flex flex-wrap justify-between gap-2 tabular-nums">
             <Quantity value={quantity} unit="sc" abbr />
             <Money value={price} per="sc" />
@@ -396,7 +396,7 @@ function WithholdingsSection({ purchase }: { purchase: Purchase }) {
         <LabeledValue label={PURCHASE_TEXTS.netLabel} value={<Money value={purchase.net_value} />} />
       </LabeledValueList>
       {isDesktop ? (
-        <div className="rounded-lg border">
+        <div className="surface">
           <Table>
             <caption className="sr-only">{PURCHASE_TEXTS.taxesCaption}</caption>
             <TableHeader>
@@ -432,7 +432,7 @@ function WithholdingsSection({ purchase }: { purchase: Purchase }) {
           </Table>
         </div>
       ) : (
-        <ul aria-label={PURCHASE_TEXTS.taxesCaption} className="divide-y rounded-lg border">
+        <ul aria-label={PURCHASE_TEXTS.taxesCaption} className="divide-y surface">
           {purchase.withholdings.map((withholding) => (
             <li key={withholding.tax_id} className="flex flex-col gap-1 p-3">
               <span className="font-medium wrap-anywhere">{withholdingLabel(withholding.name, withholding.rate)}</span>
@@ -497,7 +497,7 @@ function FixSection({
       <Button
         type="button"
         variant="outline"
-        className="border-destructive text-destructive hover:text-destructive max-sm:h-11 max-sm:w-full"
+        className="border-destructive text-destructive hover:text-destructive max-sm:w-full"
         onClick={onReverse}
       >
         {PURCHASE_TEXTS.reverse}
@@ -510,7 +510,7 @@ function FixSection({
         <p className="max-w-prose text-sm">{PURCHASE_TEXTS.fixPending}</p>
         <div className="flex flex-wrap gap-3">
           {canUpdate ? (
-            <Button type="button" variant="outline" onClick={onDefinePrice} className="max-sm:h-11 max-sm:w-full">
+            <Button type="button" variant="outline" onClick={onDefinePrice} className="max-sm:w-full">
               {PURCHASE_TEXTS.definePrice}
             </Button>
           ) : null}
@@ -552,7 +552,7 @@ function FixSection({
       <div className="flex flex-col items-start gap-3 text-sm">
         <p>{PURCHASE_TEXTS.fixCanceled}</p>
         {canCreate ? (
-          <Button asChild variant="outline" className="max-sm:h-11 max-sm:w-full">
+          <Button asChild variant="outline" className="max-sm:w-full">
             <Link
               href={newPurchasePath({
                 producer: purchase.producer_id,
@@ -648,7 +648,7 @@ function PurchaseView({
         actions={
           <>
             {pending && canUpdate ? (
-              <Button type="button" onClick={() => setPricing(true)} className="max-sm:h-11 md:hidden">
+              <Button type="button" onClick={() => setPricing(true)} className="md:hidden">
                 {PURCHASE_TEXTS.definePrice}
               </Button>
             ) : null}

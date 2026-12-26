@@ -45,6 +45,7 @@ import { ChooseBuyDialog, type BuyFace } from "./choose-buy-dialog";
 import { MarkDialog } from "./mark-dialog";
 import { QuoteDialog, RemoveQuoteDialog } from "./quote-dialog";
 import { QuoteFacts, hasOwnTerms } from "./quote-facts";
+import { QuoteSheet } from "./quote-sheet";
 import { RequestExpense } from "./request-expense";
 import { ChoiceMark, ChosenBadge, ExpenseBadge, LowestBadge, RequestStatusBadge } from "./request-badges";
 import { TextLink } from "@/components/shared/text-link";
@@ -52,6 +53,7 @@ import { TextLink } from "@/components/shared/text-link";
 type Opened =
   | { kind: "quote"; quote: Quote | null }
   | { kind: "remove"; quote: Quote }
+  | { kind: "files"; quote: Quote }
   | { kind: "mark"; quote: Quote }
   | { kind: "buy"; face: BuyFace; quote: Quote | null }
   | { kind: "approval"; approve: boolean }
@@ -278,8 +280,10 @@ function rowButton(
 }
 
 function quoteEntries(request: PurchaseRequest, quote: Quote, can: Permissions, open: (opened: Opened) => void, unmark: () => void): MenuEntry[] {
-  if (!EDITABLE_QUOTES.includes(request.status)) return [];
+  const files = { kind: "action" as const, label: "Arquivos", onSelect: () => open({ kind: "files", quote }) };
+  if (!EDITABLE_QUOTES.includes(request.status)) return [files];
   return [
+    files,
     ...(can.quoteUpdate
       ? [
           request.mark?.quote_id === quote.id
@@ -594,7 +598,7 @@ function RequestView({
         actions={
           <>
             {can.edit && !canceled ? (
-              <Button asChild variant="outline" className="max-md:h-11">
+              <Button asChild variant="outline">
                 <Link href={editRequestHref(request.id)}>Editar</Link>
               </Button>
             ) : null}
@@ -659,6 +663,15 @@ function RequestView({
         onOpenChange={changeOpen}
         onRemoved={(saved) => afterQuote(saved, null)}
         onRefresh={refreshAll}
+        onCloseAutoFocus={onCloseAutoFocus}
+      />
+      <QuoteSheet
+        request={request}
+        quote={opened?.kind === "files" ? opened.quote : null}
+        badges={opened?.kind === "files" ? <QuoteMarks request={request} quote={opened.quote} /> : null}
+        actions={[]}
+        open={dialogOpen && opened?.kind === "files"}
+        onOpenChange={changeOpen}
         onCloseAutoFocus={onCloseAutoFocus}
       />
       <ChooseBuyDialog

@@ -110,7 +110,7 @@ function FiguresTable({
   return (
     <section className="flex flex-col gap-3">
       <h2 className="text-lg font-semibold">{title}</h2>
-      <div className="hidden rounded-lg border md:block">
+      <div className="hidden surface md:block">
         <Table>
           <TableCaption className="sr-only">{caption}</TableCaption>
           <TableHeader>
@@ -151,7 +151,7 @@ function FiguresTable({
       </div>
       <ul className="flex flex-col gap-3 md:hidden">
         {[...rows, totalRow].map((row) => (
-          <li key={row.id} className="rounded-lg border p-3">
+          <li key={row.id} className="surface p-3">
             <h3 className="mb-2 font-medium">{row.name}</h3>
             <dl className="grid grid-cols-3 gap-2">
               {COLUMNS.map((column) => (

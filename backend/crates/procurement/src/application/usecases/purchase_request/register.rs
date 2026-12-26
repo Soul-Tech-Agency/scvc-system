@@ -1,12 +1,13 @@
 use chrono::{DateTime, Datelike, NaiveDate, Utc};
 use rust_decimal::Decimal;
 use shared_kernel::events::ActionPerformed;
+use shared_kernel::idempotency::{Attempt, Outcome, RequestKey, once, record_removed};
 use shared_kernel::{Actor, DomainError, UseCaseError};
 use uuid::Uuid;
 
 use crate::application::usecases::{
-    Access, Labels, Ports, Repositories, authorize, check_product, check_task, labels,
-    personal_fields, request_json,
+    Access, Labels, Ports, Repositories, authorize, check_product, check_replay, check_task,
+    labels, personal_fields, request_json,
 };
 use crate::enterprise::entities::purchase_request::{
     PurchaseRequest, RequestInput, TASK_REQUEST_LIMIT, TASK_REQUESTS_FULL, rule,
@@ -32,11 +33,14 @@ pub struct RegisterPurchaseRequestRequest {
     pub requested_by: Option<String>,
     pub notes: Option<String>,
     pub quote: Option<FirstQuote>,
+    pub retry: Option<RequestKey>,
 }
 
 pub struct RegisterPurchaseRequestResponse {
     pub data: PurchaseRequest,
     pub labels: Labels,
+    /// The request an earlier one with the same key saved; this one saved nothing.
+    pub replayed: bool,
 }
 
 pub struct RegisterPurchaseRequestUseCase {
@@ -101,18 +105,60 @@ impl RegisterPurchaseRequestUseCase {
     pub async fn handle(
         &self,
         actor: &Actor,
-        request: RegisterPurchaseRequestRequest,
+        mut request: RegisterPurchaseRequestRequest,
     ) -> Result<RegisterPurchaseRequestResponse, UseCaseError> {
         let permissions: &[&'static str] = if request.quote.is_some() {
             &["purchase_request:create", "quote:create"]
         } else {
             &["purchase_request:create"]
         };
-        let access = authorize(&self.ports, actor, permissions, request.task_id).await?;
+        let access = authorize(&*self.ports.tasks, actor, permissions, request.task_id).await?;
         if let Some(task_id) = request.task_id {
             check_task(&self.ports, actor, task_id).await?;
         }
+        let attempt = request
+            .retry
+            .take()
+            .map(|retry| Attempt::new(actor, retry))
+            .transpose()?;
 
+        let outcome = once(
+            attempt.as_ref(),
+            |attempt| self.repositories.requests.find_attempt(attempt),
+            self.save(actor, access, request, attempt.as_ref()),
+        )
+        .await?;
+        let (purchase_request, replayed) = match outcome {
+            Outcome::Saved(saved) => (saved, false),
+            Outcome::Replayed(id) => {
+                let stored = self
+                    .repositories
+                    .requests
+                    .find(actor.company_id(), id)
+                    .await?
+                    .ok_or_else(record_removed)?;
+                if stored.version() > 0 {
+                    check_replay(&self.ports, actor, &stored).await?;
+                }
+                (stored, true)
+            }
+        };
+
+        let labels = labels(&self.ports, actor, &[&purchase_request]).await?;
+        Ok(RegisterPurchaseRequestResponse {
+            data: purchase_request,
+            labels,
+            replayed,
+        })
+    }
+
+    async fn save(
+        &self,
+        actor: &Actor,
+        access: Access,
+        request: RegisterPurchaseRequestRequest,
+        attempt: Option<&Attempt>,
+    ) -> Result<PurchaseRequest, UseCaseError> {
         let now = Utc::now();
         let today = date_of(now);
         let mut draft = PurchaseRequest::new(
@@ -139,20 +185,17 @@ impl RegisterPurchaseRequestUseCase {
         }
 
         let task_limit = (access == Access::TaskResponsible).then_some(TASK_REQUEST_LIMIT);
-        let purchase_request = self
-            .repositories
-            .requests
-            .register(&draft, task_limit, &|numbered: &PurchaseRequest| {
-                registration(actor, numbered)
-            })
-            .await?
-            .ok_or_else(|| rule(TASK_REQUESTS_FULL))?;
-
-        let labels = labels(&self.ports, actor, &[&purchase_request]).await?;
-        Ok(RegisterPurchaseRequestResponse {
-            data: purchase_request,
-            labels,
-        })
+        let requests = &self.repositories.requests;
+        let audit = |numbered: &PurchaseRequest| registration(actor, numbered);
+        let registered = match attempt {
+            Some(attempt) => {
+                requests
+                    .register_attempt(&draft, task_limit, &audit, attempt)
+                    .await?
+            }
+            None => requests.register(&draft, task_limit, &audit).await?,
+        };
+        registered.ok_or_else(|| rule(TASK_REQUESTS_FULL).into())
     }
 }
 
@@ -174,6 +217,7 @@ mod tests {
             requested_by: Some("Zé (oficina)".to_string()),
             notes: None,
             quote: None,
+            retry: None,
         }
     }
 

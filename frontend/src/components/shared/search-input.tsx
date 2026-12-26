@@ -3,6 +3,7 @@
 import { Search, X } from "lucide-react";
 import { useRef, useState } from "react";
 
+import { useFilterOnPaper } from "@/components/shared/filter-bar";
 import {
   InputGroup,
   InputGroupAddon,
@@ -39,6 +40,7 @@ export function SearchInput({
   const [text, setText] = useState(value);
   const [sent, setSent] = useState(value);
   const [synced, setSynced] = useState(value);
+  useFilterOnPaper("Busca", value ? `“${value}”` : null);
 
   if (value !== synced) {
     setSynced(value);

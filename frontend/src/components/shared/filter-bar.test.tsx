@@ -1,3 +1,4 @@
+import { QueryClientProvider, useQuery } from "@tanstack/react-query";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
@@ -5,6 +6,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { seriousAxeViolations } from "@/test/axe";
 import { setViewportWidth } from "@/test/match-media";
+import { createTestQueryClient } from "@/test/render";
 
 import { FilterBar, needsMoreFilters } from "./filter-bar";
 import { FilterField } from "./filter-field";
@@ -504,6 +506,85 @@ describe("FilterBar confirm mode and breakpoints", () => {
     render(<MoreBar />);
 
     expect(screen.getByRole("group", { name: "Filtros da lista" }).querySelector(".empty\\:hidden:empty")).not.toBeNull();
+  });
+});
+
+describe("FilterBar on paper, on a phone", () => {
+  const line = () => document.querySelector("[data-slot=filters-on-paper]")?.getAttribute("data-text") ?? null;
+
+  function PaperBar({ fetchName }: { fetchName: () => Promise<string> }) {
+    const [values, setValues] = useState<Filters>(NONE);
+    return (
+      <FilterBar
+        values={values}
+        onChange={setValues}
+        filterCount={3}
+        activeCount={0}
+        isFiltered={false}
+        onClear={() => setValues(NONE)}
+        renderFilters={(current, change) => (
+          <>
+            <FilterField kind="select">
+              <FilterSelect
+                label="Situação"
+                allLabel="Em aberto"
+                value={current.tipo}
+                onChange={(tipo) => change({ tipo })}
+                options={[{ value: "paid", label: "Pagas" }]}
+              />
+            </FilterField>
+            <NamedFilter fetchName={fetchName} />
+          </>
+        )}
+      />
+    );
+  }
+
+  function NamedFilter({ fetchName }: { fetchName: () => Promise<string> }) {
+    useQuery({ queryKey: ["name"], queryFn: fetchName });
+    return null;
+  }
+
+  it("says the applied filters, the default one included, and not the draft of the open sheet", async () => {
+    setViewportWidth(360);
+    const fetchName = vi.fn(async () => "Ana");
+    render(
+      <QueryClientProvider client={createTestQueryClient()}>
+        <PaperBar fetchName={fetchName} />
+      </QueryClientProvider>,
+    );
+    expect(line()).toBe("Filtros: Situação Em aberto");
+    expect(screen.queryByRole("combobox", { hidden: true })).not.toBeInTheDocument();
+    expect(fetchName).not.toHaveBeenCalled();
+
+    await userEvent.click(screen.getByRole("button", { name: "Filtros" }));
+    await userEvent.click(screen.getByRole("combobox", { name: /^Situação/ }));
+    await userEvent.click(screen.getByRole("option", { name: "Pagas" }));
+    expect(line()).toBe("Filtros: Situação Em aberto");
+
+    await userEvent.click(screen.getByRole("button", { name: "Aplicar" }));
+    expect(line()).toBe("Filtros: Situação Pagas");
+  });
+
+  it.each([360, 1280])("prints the label of a chip once, and nothing for one that takes everything, at %i px", (width) => {
+    setViewportWidth(width);
+    const bar = (value: string) => (
+      <FilterBar
+        values={NONE}
+        onChange={vi.fn()}
+        filterCount={3}
+        activeCount={1}
+        isFiltered
+        onClear={vi.fn()}
+        renderFilters={() => null}
+        chips={[{ key: "periodo", label: "Período", value, onRemove: vi.fn(), show: "phone" }]}
+      />
+    );
+    const { rerender } = render(bar("Período: Todo o período"));
+    expect(line()).toBeNull();
+    if (width < 768) expect(screen.getByRole("button", { name: "Período: Todo o período (remover filtro)" })).toBeInTheDocument();
+    rerender(bar("Período: Últimos 7 dias"));
+    expect(line()).toBe("Filtros: Período Últimos 7 dias");
   });
 });
 

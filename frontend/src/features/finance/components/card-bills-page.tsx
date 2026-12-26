@@ -21,6 +21,7 @@ import { useCard } from "../api/cards";
 import { CARD_BILL_TEXTS, billCountText, billsTitle, paidOfText } from "../lib/card-bill-texts";
 import { isForbidden, isNotFound } from "../lib/page-errors";
 import { FINANCE_PATHS, cardBillPath, cardPath } from "../lib/paths";
+import { AddCardEntry } from "./add-card-entry";
 import { CardBillStateBadge } from "./card-bill-parts";
 
 function BillState({ bill, current }: { bill: CardBill; current: boolean }) {
@@ -96,6 +97,9 @@ function CardBillsList({ cardId }: { cardId: string }) {
         title={billsTitle(name)}
         breadcrumb={<PageBreadcrumb trail={[home, ...cardStep]} current={CARD_BILL_TEXTS.list} />}
         count={<ListCount text={total === undefined ? null : billCountText(total)} />}
+        actions={
+          name && !isNotFound(card.error) ? <AddCardEntry card={{ id: cardId, name }} companyId={companyId} /> : null
+        }
       />
       <DataTable<CardBill>
         caption={CARD_BILL_TEXTS.caption}

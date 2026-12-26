@@ -61,7 +61,7 @@ The transfer, desktop:
 | Label | Kinds | Type and mask | Required | Default | Validation message | API field |
 |---|---|---|---|---|---|---|
 | Tipo de lançamento | all | `RadioGroup` | yes | the URL's `tipo`, else none | "Escolha o tipo de lançamento." | `direction` (`in`, `out`) or the transfer |
-| Conta | entrada, saída | `AccountSelect` | yes | the URL's `conta`, else the only account | "Escolha a conta." | `account_id` |
+| Conta (a saída of a company with cards: Pagar com) | entrada, saída | `AccountSelect`; on a saída also the cards (`cards.md`, "Where an account already paid") | yes | the URL's `conta`, else the only account | "Escolha a conta." | `account_id` |
 | Sai da conta | transferência | `AccountSelect` | yes | the URL's `conta` | "Escolha a conta de origem." | the origin account, in the path: `POST /accounts/{id}/transfer` |
 | Entra na conta | transferência | `AccountSelect` without the origin | yes | empty | "Escolha a conta de destino." · "Escolha uma conta diferente da de origem." (the API refuses the same account on both sides with a 422 `invalid`) | `to_account_id` |
 | Valor | all | `MoneyInput` | yes | empty | "Informe o valor." · "Informe um valor maior que zero." | `amount` |
@@ -72,6 +72,7 @@ The transfer, desktop:
 
 - **The category follows the direction:** an entrada takes a receita and a saída a despesa (the API refuses the other: `category_kind_mismatch`). Switching the kind clears the category with a polite status "Categoria limpa: ela é de outro tipo."
 - **Under "Valor"** the account's balance now is shown ("Saldo da conta: R$ 120.000,00"), with `account:read`; for a saída or a transfer that would take it below zero, nothing blocks (an account can be negative: the module has no such rule), and a plain line says "A conta ficará com saldo negativo." in `text-muted-foreground`.
+- **On a card:** a debit card shows the balance and the opening date of its bank account; a credit card shows the bills of the purchase in their place. Leaving Saída clears the card ("Cartão limpo: só uma saída é paga com cartão", announced). After saving, the extrato opens on the account that has the lançamento, the card's own for a credit card.
 - **The date** can not be before the account's opening date; the helper under it shows that date ("O saldo inicial desta conta é de 01/10/2026."). For a transfer, it applies to both accounts.
 - **A transfer needs two accounts**, so the option is disabled when the company has one, with the line "Cadastre outra conta para transferir." (and the link "Cadastrar conta" with `account:create`).
 - **Autofocus:** the account (or the origin of a transfer) when the company has more than one; otherwise the value.

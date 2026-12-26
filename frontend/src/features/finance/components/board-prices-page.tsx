@@ -96,7 +96,6 @@ function UpdateButton({ entry, wide, onUpdate }: { entry: BoardPrice; wide: bool
       size={wide ? "default" : "sm"}
       aria-label={`${BOARD_PRICES_TEXTS.update} a lousa de ${boardPriceProduct(entry)}`}
       onClick={onUpdate}
-      className={wide ? "h-11" : undefined}
     >
       {BOARD_PRICES_TEXTS.update}
     </Button>
@@ -131,10 +130,10 @@ function CurrentSection({
     body = <ErrorAlert message={errorMessage(error)} onRetry={onRetry} />;
   } else if (!entries || entries.length === 0) {
     body = (
-      <div className="flex flex-col items-start gap-3 rounded-lg border p-4">
+      <div className="flex flex-col items-start gap-3 surface p-4">
         <p className="text-sm text-muted-foreground">{BOARD_PRICES_TEXTS.noneCurrent}</p>
         {canCreate ? (
-          <Button type="button" variant="outline" onClick={() => onPost(null)} className="max-md:h-11">
+          <Button type="button" variant="outline" onClick={() => onPost(null)}>
             {BOARD_PRICES_TEXTS.create}
           </Button>
         ) : null}
@@ -142,7 +141,7 @@ function CurrentSection({
     );
   } else if (isDesktop) {
     body = (
-      <div className={busy ? "rounded-lg border opacity-60" : "rounded-lg border"}>
+      <div className={busy ? "surface opacity-60" : "surface"}>
         <Table aria-busy={busy}>
           <caption className="sr-only">{BOARD_PRICES_TEXTS.currentCaption}</caption>
           <TableHeader>
@@ -187,7 +186,7 @@ function CurrentSection({
       <ul
         aria-label={BOARD_PRICES_TEXTS.currentCaption}
         aria-busy={busy}
-        className={busy ? "divide-y rounded-lg border opacity-60" : "divide-y rounded-lg border"}
+        className={busy ? "divide-y surface opacity-60" : "divide-y surface"}
       >
         {entries.map((entry, index) => (
           <li key={entry.id} className="flex flex-col gap-2 p-3">
@@ -350,7 +349,7 @@ function BoardPricesView() {
       />
       <p className="mb-6 text-sm text-muted-foreground">{BOARD_PRICES_TEXTS.noEdit}</p>
       {noneEver ? (
-        <div className="rounded-lg border">
+        <div className="surface">
           <EmptyState
             icon={TrendingUp}
             title={BOARD_PRICES_TEXTS.emptyTitle}
@@ -397,7 +396,7 @@ function BoardPricesView() {
                     />
                   </FilterField>
                   <FilterField kind="period">
-                    <PeriodFilter value={draft.period} allowAll onChange={(next) => change({ period: next })} />
+                    <PeriodFilter value={draft.period} active={draft.period.preset !== DEFAULT_BOARD_PRICE_PERIOD} allowAll onChange={(next) => change({ period: next })} />
                   </FilterField>
                 </>
               )}

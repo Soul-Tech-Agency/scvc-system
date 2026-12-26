@@ -111,10 +111,10 @@ function ResultView({
           : `O número ${invoice.number} continua reservado para esta nota. Corrija o que a SEFAZ apontou e reenvie.`}
       </p>
       <DialogFooter>
-        <Button type="button" variant="outline" onClick={onClose} className="max-sm:h-11">
+        <Button type="button" variant="outline" onClick={onClose}>
           {ISSUE_TEXTS.close}
         </Button>
-        <Button asChild className="max-sm:h-11">
+        <Button asChild>
           <Link href={`/fiscal/notas/${invoice.id}`}>{ISSUE_TEXTS.seeNote}</Link>
         </Button>
       </DialogFooter>
@@ -386,7 +386,6 @@ export function IssueInvoiceDialog({
                 variant="outline"
                 disabled={sending}
                 onClick={() => onOpenChange(false)}
-                className="max-sm:h-11"
               >
                 {ISSUE_TEXTS.cancel}
               </Button>
@@ -394,7 +393,6 @@ export function IssueInvoiceDialog({
                 type="submit"
                 pending={sending}
                 pendingLabel={ISSUE_TEXTS.pending}
-                className="max-sm:h-11"
               >
                 {ISSUE_TEXTS.submit}
               </PendingButton>

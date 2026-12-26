@@ -227,7 +227,7 @@ function RequestRecordsList() {
           renderFilters={(draft, update) => (
             <>
               <FilterField kind="period">
-                <PeriodFilter value={draft.period} onChange={(next) => update({ period: next })} />
+                <PeriodFilter value={draft.period} active={draft.period.preset !== DEFAULT_PERIOD} onChange={(next) => update({ period: next })} />
               </FilterField>
               <FilterField kind="select">
                 <FilterSelect

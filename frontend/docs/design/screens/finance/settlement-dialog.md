@@ -48,7 +48,7 @@ Dar baixa, a conta a pagar with a partial payment possible, desktop:
 +--------------------------------------------------------------+
 ```
 
-The "Parcela" field shows only when the conta has more than one parcela not settled and the dialog did not come from a parcela's own button; otherwise the line under the title says "Parcela 2 de 2 · vence 13/12/2026 · falta R$ 10.980,00". The collapsible, open:
+A parcela someone else paid shows "A reembolsar: {pessoa}" under it (`paid-by-other.md`). The "Parcela" field shows only when the conta has more than one parcela not settled and the dialog did not come from a parcela's own button; otherwise the line under the title says "Parcela 2 de 2 · vence 13/12/2026 · falta R$ 10.980,00". The collapsible, open:
 
 ```
 | v Juros, multa ou desconto (opcional)                        |
@@ -58,7 +58,7 @@ The "Parcela" field shows only when the conta has more than one parcela not sett
 
 A conta a receber says "Receber na conta", "Valor recebido", and "Entra na conta Sicredi Principal: R$ …". The button is "Dar baixa" in both.
 
-`sm:max-w-lg` (a dialog with a form, 2.3). Below 640 px it is full width with 16 px margins and a stacked footer, the confirm on top (6.4).
+`sm:max-w-lg` (a dialog with a form, 2.3). Below 640 px it is full width at the bottom, with rounded top corners and a stacked footer, the confirm on top (6.4).
 
 ## Components
 
@@ -86,12 +86,14 @@ The dialog takes the conta (its id, kind, description, partner, `version`, and p
 
 ### With a credit card
 
-On a conta a pagar, while credit cards are offered (`CREDIT_CARDS_OFFERED`, `cards.md`), "Cartões" also has the credit cards, with "Crédito · total devido {valor}". A conta a receber and "Editar a baixa" offer debit cards only, and a card's own account is in no account picker. When a credit card is chosen:
+On a conta a pagar, while credit cards are offered (`CREDIT_CARDS_OFFERED`, `cards.md`), "Cartões" also has the credit cards, with "Crédito · total devido {valor}". A conta a receber offers them too (AC-27); "Editar a baixa" offers debit cards only, and a card's own account is in no account picker. When a credit card pays:
 
 - "Parcelas no cartão" (1 to 99, starts at 1; "Informe de 1 a 99 parcelas.") comes under the picker, `installments`; the payment sends the card's own account as `account_id`.
-- The bills it enters come from `GET /cards/{id}/purchase-bills`, never from a rule of the screen: "Entra na fatura que vence em {data}.", or one line per installment, "1 de 3 · fatura que vence em {data} · {valor}". On a paid bill: "Esta fatura já foi paga. A compra vai deixar {valor} em aberto nela.", with the bill's `open_amount`; nothing when it is zero, and "Esta fatura já foi paga, e a compra entra nela." when the API sends none. With `refused`: "Uma fatura desta compra, ou o mês dela, já foi fechado. O dono precisa reabrir o mês antes.". Above the limit left: "Esta compra passa do limite do cartão.". They warn and don't block: the server decides.
+- The bills it enters come from `GET /cards/{id}/purchase-bills`, never from a rule of the screen: "Entra na fatura que vence em {data}.", or one line per installment, "1 de 3 · fatura que vence em {data} · {valor}". On a paid bill: "Esta fatura já foi paga. A compra vai deixar {valor} em aberto nela.", with the bill's `open_amount`; nothing when it is zero, and "Esta fatura já foi paga, e a compra entra nela." when the API sends none. With `refused`: "Uma fatura desta compra, ou o mês dela, já foi fechado. O dono precisa reabrir o mês antes.". Without `refused`, one warning per bill of `reopened`: "A fatura que vence em {data} volta a ter {valor} em aberto.". Above the limit left: "Esta compra passa do limite do cartão.". They warn and don't block: the server decides.
 - The last line is "Compra com {cartão}: {valor}".
-- In the baixas of the conta: "Com {cartão}", "Com {cartão}, em {n} parcelas", with "{valor} " before it when the card paid only part of the conta, and one link per bill. There is no "Editar". "Estornar" says "A compra sai das faturas de {cartão} e continua nelas como estornada, fora do total. A parcela {n} volta a ficar em aberto. A baixa continua no registro de alterações.", and shows the API's refusal in the dialog (`card_bill_has_payment`, `period_closed`).
+- In the baixas of the conta: "Com {cartão}", "Com {cartão}, em {n} parcelas", with "{valor} " before it when the card paid only part of the conta, and one link per bill. There is no "Editar". "Estornar" says "A compra sai das faturas de {cartão} e continua nelas como estornada, fora do total. A parcela {n} volta a ficar em aberto. A baixa continua no registro de alterações.", and shows the API's refusal in the dialog (`card_bill_has_payment`, `card_purchase_has_refund`, `period_closed`).
+
+When a credit card receives (AC-27), the value is a credit in the bill of the date, whole: there is no "Parcelas no cartão" and no preview of the bill. A note says "Este valor vira crédito na fatura de {cartão} e diminui o que há para pagar nela. Nenhum dinheiro entra em conta bancária.", and the last line is "Crédito em {cartão}: {valor}". "Estornar" says "O crédito sai da fatura de {cartão} e continua nela como estornado, fora do total. A parcela {n} volta a ficar em aberto. A baixa continua no registro de alterações.".
 
 ## Actions
 
@@ -147,10 +149,11 @@ On a conta a pagar, while credit cards are offered (`CREDIT_CARDS_OFFERED`, `car
 The same rules as in `title-form.md`, "Sending again". What is particular to a baixa:
 
 - The pending key is of the conta (`/settlements` and the conta's id), in the company the dialog opened with. Another conta has its own, and the payment from another company's account shares the key of the conta.
+- The dialog sends the `version` of the conta it opened with. Only "Atualizar" replaces it. When it can't read the conta, the one the dialog has stays.
 - After a lost answer the conta, the lists and the balances are read again, but the open dialog keeps the conta as it was sent, with its `version`. So sending the same baixa again answers that it was already saved, and not a conflict. A 409 `conflict` then means that the first try saved nothing; "Atualizar" reads the conta, and the same key goes with the new `version`.
 - After the dialog is closed or the page is reloaded, the new dialog sends the conta's current `version`. If the first try was saved, the answer is `idempotency_key_reused`, also for the same values, so a second equal part on purpose is never taken for the first one: "Registrar outro" pays it.
 - **A 200 in any other case** (the dialog was opened again with a pending key, also when it lost another answer; or the first request of a new key was already saved) doesn't close it and doesn't send the comprovante: "Este registro já tinha sido salvo. Nada foi duplicado." is in the `Alert`, with "Ver a conta a pagar" ("Ver a conta a receber") and "Registrar outro". The key is kept until "Registrar outro", and the conta is read again.
-- **Debit card:** the card is part of the baixa. Another card, or the same one after it changed account, is another baixa for the server, which answers `idempotency_key_reused`. A card removed meanwhile leaves the field, and the member chooses again. When the first try was not saved, a 409 `card_account_changed` clears the field and the same key goes with the new choice.
+- **With a card:** the card and its account are part of the baixa. After a lost answer they go as in the first try, also when the card was read again with another account or left the list, so the baixa already saved is found. Another card is another baixa for the server, which answers `idempotency_key_reused`. When the first try was not saved, a 409 `card_account_changed` clears the field and the member chooses again; the new account is never sent without that choice.
 - Two equal parts of a parcela, on purpose, are two baixas: the key is renewed by each answer.
 - **Comprovante:** it is sent only after the baixa is answered, to the baixa saved first when the answer is the 200 of the dialog that lost the first one. In any other 200 it is not sent, so it never goes to an older baixa. If the member left the page and the file fails, the toast says "Baixa registrada. Sem comprovante."
 - The dialog doesn't close with Esc or the X while the baixa is going, also when it is paid from another company's account. If the page itself is left, the answer comes in a toast.
