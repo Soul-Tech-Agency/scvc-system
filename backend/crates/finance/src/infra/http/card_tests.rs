@@ -72,6 +72,12 @@ impl Api {
     }
 }
 
+/// Its first digits alone also turn up by chance in a random id.
+fn shows_number(answer: &Value) -> bool {
+    let text = answer.to_string();
+    text.contains("4111 1111") || text.contains("41111111")
+}
+
 fn card_body(name: &str, account: &Value) -> Value {
     json!({
         "kind": "debit", "name": name, "brand": "Bandeira Exemplo", "last_digits": "0042",
@@ -263,9 +269,9 @@ async fn a_full_card_number_is_refused_in_every_name_and_reaches_no_record(pool:
             };
             assert_eq!(answer["error"]["message"], refusal, "{method} {uri}");
         }
-        assert!(!answer.to_string().contains("4111"), "{method} {uri}");
+        assert!(!shows_number(&answer), "{method} {uri}");
     }
-    assert!(!json!(api.payloads().await).to_string().contains("4111"));
+    assert!(!shows_number(&json!(api.payloads().await)));
 }
 
 #[sqlx::test(migrations = false)]
