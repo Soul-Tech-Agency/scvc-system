@@ -23,6 +23,7 @@ import { errorMessage, isApiError, isHandledByTheShell } from "@/lib/api/api-err
 import { focusPageHeading } from "@/lib/focus-page-heading";
 import { formatDate } from "@/lib/formatters";
 import { notify } from "@/lib/notify";
+import { usePageError } from "@/lib/page-hold";
 
 import { useAccounts, type Account } from "../../api/accounts";
 import { AccountKindBadge } from "../../components/finance-badges";
@@ -249,6 +250,7 @@ function LinkCard({
 
 function SharedAccountsContent() {
   const links = useSharingLinks();
+  const linksError = usePageError(links);
   const accounts = useAccounts();
   const remove = useRemoveLink();
   const [linking, setLinking] = useState(false);
@@ -256,7 +258,7 @@ function SharedAccountsContent() {
   const [undone, setUndone] = useState(false);
   const focusLinkId = useRef<string | null>(null);
 
-  if (isForbidden(links.error)) return <ForbiddenState />;
+  if (isForbidden(linksError)) return <ForbiddenState />;
 
   const rows = links.data ?? [];
   const own = accounts.data?.data ?? [];

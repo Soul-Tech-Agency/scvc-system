@@ -31,7 +31,7 @@ import {
   startingCreditText,
   undecidedText,
 } from "../lib/card-preview-texts";
-import { isForbidden, isNotFound } from "../lib/page-errors";
+import { isNotFound } from "../lib/page-errors";
 import { accountPath } from "../lib/paths";
 import { PERIOD_CLOSE_PATH } from "../period-close/lib/paths";
 import { cardPreviewSchema, type CardPreviewInput, type CardPreviewValues } from "../schemas/card-preview-schema";
@@ -147,7 +147,11 @@ export function CardPreviewAccount({
   };
 
   const explain = async (error: unknown, bankAccountId: string) => {
-    if (isHandledByTheShell(error) || isForbidden(error)) return;
+    if (isHandledByTheShell(error)) return;
+    if (isApiError(error) && error.status === 403) {
+      setFailure({ message: error.message, action: null });
+      return;
+    }
     if (!isApiError(error) || (error.status !== 404 && error.status !== 422)) {
       setFailure({ message: TEXTS.calculateError, action: "retry" });
       return;

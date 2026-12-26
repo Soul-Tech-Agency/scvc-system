@@ -46,7 +46,7 @@ function CardAccounts({ companyId }: { companyId: string | undefined }) {
   const preview = useCardAccountsPreview(companyId);
   const calculate = useCalculateCardAccount(companyId);
 
-  if (isForbidden(preview.error) || isForbidden(calculate.error)) {
+  if (preview.isLoadingError && isForbidden(preview.error)) {
     return <ForbiddenState description={TEXTS.forbidden} />;
   }
 

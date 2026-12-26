@@ -14,6 +14,7 @@ import { PageHeader } from "@/components/shared/page-header";
 import { Button } from "@/components/ui/button";
 import { useCan } from "@/lib/account/active-company-context";
 import { formatCalendarDate, formatCount } from "@/lib/formatters";
+import { usePageError } from "@/lib/page-hold";
 
 import { saleKeys, type SaleListParams } from "../api/keys";
 import { usePendingSaleCount, useSales, type Sale } from "../api/sales";
@@ -161,6 +162,7 @@ function SalesList() {
   const { partner, ...rest } = list.params;
   const params: SaleListParams = { ...rest, ...(partner ? { buyer_id: partner } : {}) };
   const sales = useSales(params);
+  const salesError = usePageError(sales);
   const pending = usePendingSaleCount();
   const actionsFor = useSaleActions();
   const [dialog, setDialog] = useState<SaleDialog | null>(null);
@@ -173,7 +175,7 @@ function SalesList() {
     ticket: rows?.find((row) => row.ticket_id === list.chipIds.ticket)?.ticket_scale_code,
   });
 
-  if (isForbidden(sales.error)) return <ForbiddenState />;
+  if (isForbidden(salesError)) return <ForbiddenState />;
 
   const pendingCount = pending.data ?? 0;
   const stripLines =

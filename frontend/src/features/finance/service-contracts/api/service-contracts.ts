@@ -4,7 +4,7 @@ import {
   useMutation,
   useQuery,
   useQueryClient,
-  type QueryClient,
+  type InvalidateOptions, type QueryClient,
 } from "@tanstack/react-query";
 
 import { refreshPermissionsOnForbidden } from "@/lib/account/refresh-permissions";
@@ -133,13 +133,13 @@ export function useStatement(id: string, { enabled = true }: { enabled?: boolean
   });
 }
 
-export function refreshContract(queryClient: QueryClient, id: string) {
+export function refreshContract(queryClient: QueryClient, id: string, options?: InvalidateOptions) {
   return Promise.all([
-    queryClient.invalidateQueries({ queryKey: serviceContractKeys.detail(id) }),
-    queryClient.invalidateQueries({ queryKey: serviceContractKeys.lists() }),
-    queryClient.invalidateQueries({ queryKey: serviceContractKeys.links(id) }),
-    queryClient.invalidateQueries({ queryKey: serviceContractKeys.suggestions(id) }),
-    queryClient.invalidateQueries({ queryKey: shortfallChargeKeys.all }),
+    queryClient.invalidateQueries({ queryKey: serviceContractKeys.detail(id) }, options),
+    queryClient.invalidateQueries({ queryKey: serviceContractKeys.lists() }, options),
+    queryClient.invalidateQueries({ queryKey: serviceContractKeys.links(id) }, options),
+    queryClient.invalidateQueries({ queryKey: serviceContractKeys.suggestions(id) }, options),
+    queryClient.invalidateQueries({ queryKey: shortfallChargeKeys.all }, options),
   ]);
 }
 

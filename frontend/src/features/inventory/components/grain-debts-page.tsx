@@ -21,6 +21,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { useCan, useIsOwner } from "@/lib/account/active-company-context";
 import { phoneChips } from "@/lib/filter-chip-sources";
 import { paginationParsers, useListFilters, usePaginationParams } from "@/lib/list-params";
+import { usePageError } from "@/lib/page-hold";
 import { useHarvestChipName, usePartnerChipName } from "@/lib/record-chip-names";
 
 import {
@@ -200,6 +201,7 @@ function OpenDebts({
     ...(filters.safra ? { harvest_id: filters.safra } : {}),
   };
   const debts = useGrainDebts(params);
+  const debtsError = usePageError(debts);
   const ownerName = usePartnerChipName(filters.dono);
   const harvestName = useHarvestChipName(filters.safra);
   const menuFor = useMenuEntries();
@@ -209,7 +211,7 @@ function OpenDebts({
   const [open, setOpen] = useState(false);
   const [charged, setCharged] = useState(false);
 
-  if (isForbidden(debts.error)) return <ForbiddenState />;
+  if (isForbidden(debtsError)) return <ForbiddenState />;
 
   const rows = debts.data?.data;
   const currentRows = () => queryClient.getQueryData<GrainDebtPage>(grainDebtKeys.list(params))?.data ?? [];

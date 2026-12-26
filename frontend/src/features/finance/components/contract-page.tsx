@@ -24,6 +24,7 @@ import { useActiveCompany, useCan } from "@/lib/account/active-company-context";
 import { errorMessage } from "@/lib/api/api-error";
 import { focusPageHeading } from "@/lib/focus-page-heading";
 import { formatCalendarDate, formatMoney } from "@/lib/formatters";
+import { usePageError } from "@/lib/page-hold";
 import { todayInBrasilia } from "@/lib/period";
 import { useMediaQuery } from "@/lib/use-media-query";
 
@@ -846,9 +847,10 @@ function LoadingContract() {
 function ContractLoader({ id }: { id: string }) {
   const isFarm = useActiveCompany()?.company.kind === "farm";
   const contract = useContract(id);
+  const contractError = usePageError(contract);
   if (contract.isPending) return <LoadingContract />;
-  if (isForbidden(contract.error)) return <ForbiddenState />;
-  if (isNotFound(contract.error)) {
+  if (isForbidden(contractError)) return <ForbiddenState />;
+  if (isNotFound(contractError)) {
     return <NotFoundState listName={CONTRACT_PAGE_TEXTS.listLower} listHref={COMMERCIAL_PATHS.contracts} />;
   }
   if (!contract.data) {

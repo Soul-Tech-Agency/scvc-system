@@ -22,6 +22,7 @@ import { errorMessage, isApiError } from "@/lib/api/api-error";
 import { REGISTER_KEY_ERRORS } from "@/lib/api/register-key";
 import { formatCalendarDate, formatDateTimeText } from "@/lib/formatters";
 import { notify } from "@/lib/notify";
+import { HoldsPage } from "@/lib/page-hold";
 import { useReturnFocus } from "@/lib/use-return-focus";
 
 import { useSaveComment, useTaskTimeline, type CommentChange, type TimelineEntry } from "../api/timeline";
@@ -83,6 +84,7 @@ function CommentForm({
         form.reset({ text });
       }}
     >
+      {form.formState.isDirty ? <HoldsPage /> : null}
       {onRegisterAsNew ? <EarlierRecordActions onRegisterAsNew={onRegisterAsNew} /> : null}
       <FormField
         control={form.control}

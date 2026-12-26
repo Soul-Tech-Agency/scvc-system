@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import { renderPage } from "@/features/finance/test/helpers";
 import { setViewportWidth } from "@/test/match-media";
 import { restrictedTo } from "@/test/render";
+import { failTheReread } from "@/test/reread";
 
 import { SETTLEMENT, aDocument, aProof, aSettlementBlock, documentsOf, serveDocuments, TITLE } from "@/test/finance-documents/factories";
 import { DocumentsSection } from "./documents-section";
@@ -111,6 +112,16 @@ describe("DocumentsSection", () => {
     expect(await screen.findByRole("menuitem", { name: "Editar campos" })).toBeInTheDocument();
     expect(screen.getByRole("menuitem", { name: "Substituir arquivo" })).toBeInTheDocument();
     expect(screen.getByRole("menuitem", { name: "Desvincular desta conta" })).toBeInTheDocument();
+  });
+
+  it("keeps the open dialog of a document when reading the documents again fails", async () => {
+    serveDocuments(() => documentsOf({ settlements: [] }));
+    const { queryClient } = renderPage(<DocumentsSection title={title} />);
+    await userEvent.click(await screen.findByRole("button", { name: /^Ações do documento/ }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Editar campos" }));
+    const dialog = await screen.findByRole("dialog");
+    await failTheReread(queryClient, "/titles/:id/documents");
+    expect(dialog).toBeInTheDocument();
   });
 
   it("is silent for a payroll account without Folha but keeps the indicators", () => {

@@ -32,6 +32,7 @@ import { useCan } from "@/lib/account/active-company-context";
 import { errorMessage } from "@/lib/api/api-error";
 import { focusPageHeading } from "@/lib/focus-page-heading";
 import { searchParser, usePaginationParams } from "@/lib/list-params";
+import { usePageError } from "@/lib/page-hold";
 import { cn } from "@/lib/utils";
 
 import { scaleReviewKeys } from "../api/keys";
@@ -348,6 +349,7 @@ function ReviewQueue() {
     ...(filters.busca ? { search: filters.busca } : {}),
   };
   const tickets = useTickets(params);
+  const ticketsError = usePageError(tickets);
   const items = tickets.data?.data ?? [];
   const total = tickets.data?.meta.total ?? 0;
   const scaleList = scales.data?.data ?? [];
@@ -373,7 +375,7 @@ function ReviewQueue() {
     else focusPageHeading();
   }, [focusRequest, listData, fetching]);
 
-  if (isForbidden(tickets.error)) return <ForbiddenState />;
+  if (isForbidden(ticketsError)) return <ForbiddenState />;
 
   const change = (patch: Parameters<typeof setFilters>[0]) => {
     void setFilters(patch);

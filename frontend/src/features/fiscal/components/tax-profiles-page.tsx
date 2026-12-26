@@ -14,6 +14,7 @@ import { useCan } from "@/lib/account/active-company-context";
 import { focusPageHeading } from "@/lib/focus-page-heading";
 import { usePaginationParams } from "@/lib/list-params";
 import { notify } from "@/lib/notify";
+import { usePageError } from "@/lib/page-hold";
 
 import { TAX_PROFILE_PAGE_SIZE, useRemoveTaxProfile, useTaxProfiles, type TaxProfile } from "../api/tax-profiles";
 import { profileCountText, profileRuleText } from "../lib/labels";
@@ -77,6 +78,7 @@ function TaxProfilesList() {
   const canSeeHistory = useCan("change_record:read");
   const pagination = usePaginationParams();
   const profiles = useTaxProfiles({ page: pagination.page });
+  const profilesError = usePageError(profiles);
   const remove = useRemoveTaxProfile();
   const [editing, setEditing] = useState<TaxProfile | null>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -84,7 +86,7 @@ function TaxProfilesList() {
   const [confirming, setConfirming] = useState(false);
   const [removed, setRemoved] = useState(false);
 
-  if (isForbidden(profiles.error)) return <ForbiddenState />;
+  if (isForbidden(profilesError)) return <ForbiddenState />;
 
   const openDialog = (profile: TaxProfile | null) => {
     setEditing(profile);

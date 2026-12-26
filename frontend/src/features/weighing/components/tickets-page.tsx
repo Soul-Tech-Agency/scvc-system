@@ -27,6 +27,7 @@ import { periodChipValue, phoneChips } from "@/lib/filter-chip-sources";
 import { focusPageHeading } from "@/lib/focus-page-heading";
 import { searchParser, useListFilters, usePaginationParams } from "@/lib/list-params";
 import { notify } from "@/lib/notify";
+import { usePageError } from "@/lib/page-hold";
 import { todayInBrasilia, usePeriodParams, type PeriodValue } from "@/lib/period";
 import { PARTNER_TYPES, partnerQueryOptions } from "@/lib/records/partners";
 import { productQueryOptions } from "@/lib/records/products";
@@ -328,8 +329,9 @@ function TicketsList() {
     ...(filters.participante ? { participant_alias_id: filters.participante } : {}),
   };
   const tickets = useTickets(params);
+  const ticketsError = usePageError(tickets);
 
-  if (isForbidden(tickets.error)) return <ForbiddenState />;
+  if (isForbidden(ticketsError)) return <ForbiddenState />;
 
   const scaleList = scales.data?.data ?? [];
   const scaleTotal = canReadScales ? scales.data?.meta.total : undefined;

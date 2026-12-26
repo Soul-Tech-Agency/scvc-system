@@ -17,6 +17,7 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { useCan, useIsOwner } from "@/lib/account/active-company-context";
 import { formatCount } from "@/lib/formatters";
+import { usePageError } from "@/lib/page-hold";
 
 import { withdrawalKeys, type WithdrawalListParams } from "../api/keys";
 import { useFinanceSettings, usePendingWithdrawalCount } from "../api/settings";
@@ -155,6 +156,7 @@ function WithdrawalsList() {
   const { partner, ...rest } = list.params;
   const params: WithdrawalListParams = { ...rest, ...(partner ? { producer_id: partner } : {}) };
   const withdrawals = useWithdrawals(params);
+  const withdrawalsError = usePageError(withdrawals);
   const pending = usePendingWithdrawalCount();
   const settings = useFinanceSettings();
   const actionsFor = useWithdrawalActions();
@@ -166,7 +168,7 @@ function WithdrawalsList() {
     ticket: rows?.find((row) => row.ticket_id === list.chipIds.ticket)?.ticket_scale_code,
   });
 
-  if (isForbidden(withdrawals.error)) return <ForbiddenState />;
+  if (isForbidden(withdrawalsError)) return <ForbiddenState />;
 
   const pendingCount = pending.data ?? 0;
   const stripLines: AttentionLine[] = [

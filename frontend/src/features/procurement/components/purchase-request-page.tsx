@@ -24,6 +24,7 @@ import { useCan } from "@/lib/account/active-company-context";
 import { errorMessage, isApiError } from "@/lib/api/api-error";
 import { formatCalendarDate, formatMoney } from "@/lib/formatters";
 import { notify } from "@/lib/notify";
+import { usePageError } from "@/lib/page-hold";
 import { useMediaQuery } from "@/lib/use-media-query";
 
 import {
@@ -733,12 +734,13 @@ export function PurchaseRequestPage({ id }: { id: string }) {
   const [expense, setExpense] = useQueryState("despesa", parseAsString);
   const launched = expense === "lancada";
   const { restart, timedOut, ...request } = useRequestAwaitingExpense(id, launched);
+  const requestError = usePageError(request);
   const onArrived = useCallback(() => {
     void setExpense(null);
     void queryClient.invalidateQueries({ queryKey: purchaseRequestKeys.lists() });
   }, [queryClient, setExpense]);
-  if (!canRead || (isApiError(request.error) && request.error.status === 403)) return <ForbiddenState />;
-  if (isApiError(request.error) && request.error.status === 404) {
+  if (!canRead || (isApiError(requestError) && requestError.status === 403)) return <ForbiddenState />;
+  if (isApiError(requestError) && requestError.status === 404) {
     return <NotFoundState listName="pedidos de compra" listHref={REQUESTS_PATH} />;
   }
   if (!request.data) {

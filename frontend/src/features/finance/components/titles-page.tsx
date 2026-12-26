@@ -20,6 +20,7 @@ import { useCan, useIsOwner } from "@/lib/account/active-company-context";
 import { focusPageHeading } from "@/lib/focus-page-heading";
 import { formatCount, formatMoney } from "@/lib/formatters";
 import { useListFilters, usePaginationParams } from "@/lib/list-params";
+import { usePageError } from "@/lib/page-hold";
 import { periodDateParams, periodLabel, type PeriodValue, todayInBrasilia, usePeriodParams } from "@/lib/period";
 import { cn } from "@/lib/utils";
 
@@ -364,6 +365,7 @@ function TitlesList({ kind, onSettle }: { kind: TitleKind; onSettle: (title: Tit
     ...(notChargedOnly ? { not_charged: true } : {}),
   };
   const titles = useTitleRows(params);
+  const titlesError = usePageError(titles);
   const overdue = useOverdueTitles(kind);
   const periodChanged = period.value.preset !== DEFAULT_TITLE_PERIOD;
   const isFiltered = activeKeys.length > 0 || periodChanged;
@@ -381,7 +383,7 @@ function TitlesList({ kind, onSettle }: { kind: TitleKind; onSettle: (title: Tit
   const [confirming, setConfirming] = useState(false);
   const [removed, setRemoved] = useState(false);
 
-  if (isForbidden(titles.error)) return <ForbiddenState />;
+  if (isForbidden(titlesError)) return <ForbiddenState />;
 
   const clearAll = () => {
     clearFilters();

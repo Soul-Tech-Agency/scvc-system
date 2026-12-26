@@ -565,7 +565,7 @@ function IssuePageContent({ id }: { id: string }) {
     if (data?.kind === "form") router.replace(fillHref(id));
   }, [data?.kind, id, router]);
 
-  const error = template.error ?? limits.error;
+  const error = (template.isLoadingError ? template.error : null) ?? (limits.isLoadingError ? limits.error : null);
   if (isApiError(error) && error.status === 404) return <NotFoundState listName={TEXTS.templates} listHref={TEMPLATES_PATH} />;
   if (isApiError(error) && error.status === 403) return <ForbiddenState />;
   if (error) return <ErrorState onRetry={() => void Promise.all([template.refetch(), limits.refetch()])} />;

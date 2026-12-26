@@ -24,6 +24,7 @@ import { useCan } from "@/lib/account/active-company-context";
 import { useActiveCompanyId, useCompanyWhileOpen } from "@/lib/active-company";
 import { errorMessage } from "@/lib/api/api-error";
 import { notify } from "@/lib/notify";
+import { usePageError } from "@/lib/page-hold";
 import { useMediaQuery } from "@/lib/use-media-query";
 import { cn } from "@/lib/utils";
 
@@ -1183,6 +1184,7 @@ function LoadingTitle({ kind }: { kind: TitleKind }) {
 function TitleLoader({ id, kind, companyId }: { id: string; kind: TitleKind; companyId: string | undefined }) {
   const router = useRouter();
   const title = useTitle(id, { companyId });
+  const titleError = usePageError(title);
   const actual = title.data && isTitleKind(title.data.kind) ? title.data.kind : null;
   const mismatch = actual !== null && actual !== kind;
 
@@ -1191,8 +1193,8 @@ function TitleLoader({ id, kind, companyId }: { id: string; kind: TitleKind; com
   }, [mismatch, actual, id, router]);
 
   if (title.isPending || mismatch) return <LoadingTitle kind={kind} />;
-  if (isForbidden(title.error)) return <ForbiddenState />;
-  if (isNotFound(title.error)) {
+  if (isForbidden(titleError)) return <ForbiddenState />;
+  if (isNotFound(titleError)) {
     return <NotFoundState listName={TITLE_KIND_TEXTS[kind].listLower} listHref={titleListPath(kind)} />;
   }
   if (!title.data) {

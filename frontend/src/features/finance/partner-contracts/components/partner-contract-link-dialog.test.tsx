@@ -1,4 +1,4 @@
-import { screen, waitFor } from "@testing-library/react";
+import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
@@ -14,10 +14,10 @@ import { type CreatePrefill, PartnerContractLinkDialog, UnlinkPartnerContractDia
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
 
 function open(prefill?: CreatePrefill, onDone = vi.fn()) {
-  renderInCompany(
+  const { queryClient } = renderInCompany(
     <PartnerContractLinkDialog open onOpenChange={vi.fn()} withdrawalId={WITHDRAWAL_ID} onDone={onDone} prefill={prefill} />,
   );
-  return onDone;
+  return Object.assign(onDone, { queryClient });
 }
 
 describe("PartnerContractLinkDialog", () => {
@@ -87,6 +87,18 @@ describe("PartnerContractLinkDialog", () => {
     await screen.findByRole("radio", { name: /006\/2026/ });
     await userEvent.click(screen.getByRole("button", { name: "Ligar" }));
     expect(await screen.findByText("Escolha o contrato.")).toBeVisible();
+  });
+
+  it("keeps the choice when the contracts are read again", async () => {
+    serveLinkable(aLinkable({ contracts: [aLinkableContract(), aLinkableContract({ id: "other", number: "006/2026" })] }));
+    const { queryClient } = open();
+    await userEvent.click(await screen.findByRole("radio", { name: /006\/2026/ }));
+    serveLinkable(aLinkable({ contracts: [aLinkableContract({ number: "007/2026" }), aLinkableContract({ id: "other", number: "006/2026" })] }));
+    await act(async () => {
+      await queryClient.refetchQueries({ type: "active" });
+    });
+    expect(await screen.findByRole("radio", { name: /007\/2026/ })).not.toBeChecked();
+    expect(screen.getByRole("radio", { name: /006\/2026/ })).toBeChecked();
   });
 
   it("warns about a different harvest and about going above the contract", async () => {

@@ -23,6 +23,7 @@ import { errorMessage, isApiError, isHandledByTheShell } from "@/lib/api/api-err
 import { phoneChips } from "@/lib/filter-chip-sources";
 import { searchParser, useListFilters, usePaginationParams } from "@/lib/list-params";
 import { notify } from "@/lib/notify";
+import { usePageError } from "@/lib/page-hold";
 
 import { useRubrics, useSetRubricActive, type Rubric } from "../api/rubrics";
 import type { ManagementCategory, RubricNature } from "../api/types";
@@ -131,11 +132,12 @@ function RubricsList() {
   const pagination = usePaginationParams();
   const { filters, setFilters, clearFilters, isFiltered, activeKeys } = useListFilters(rubricFilters);
   const rubrics = useRubrics();
+  const rubricsError = usePageError(rubrics);
   const setActive = useSetRubricActive();
   const [dialog, setDialog] = useState<{ open: boolean; rubric: Rubric | null }>({ open: false, rubric: null });
   const [deactivating, setDeactivating] = useState<Rubric | null>(null);
 
-  if (isApiError(rubrics.error) && rubrics.error.status === 403) return <ForbiddenState />;
+  if (isApiError(rubricsError) && rubricsError.status === 403) return <ForbiddenState />;
 
   const search = normalize(filters.busca);
   const visible = (rubrics.data ?? [])

@@ -25,6 +25,7 @@ import { focusPageHeading } from "@/lib/focus-page-heading";
 import { formatCalendarDate } from "@/lib/formatters";
 import { useListFilters, usePaginationParams } from "@/lib/list-params";
 import { notify } from "@/lib/notify";
+import { usePageError } from "@/lib/page-hold";
 import { periodDateParams, periodLabel, todayInBrasilia, usePeriodParams, type PeriodValue } from "@/lib/period";
 import { cn } from "@/lib/utils";
 
@@ -299,6 +300,7 @@ function CommissionsList() {
     ...(filters.corretagem ? { brokerage_id: filters.corretagem } : {}),
   };
   const commissions = useCommissions(params);
+  const commissionsError = usePageError(commissions);
   const brokerMissing = useMissingPartner(filters.corretor);
   const brokerName = usePartnerChipName(filters.corretor);
   const rows = commissions.data?.data;
@@ -310,7 +312,7 @@ function CommissionsList() {
   const [dating, setDating] = useState<string | null>(null);
   const [dateOpen, setDateOpen] = useState(false);
 
-  if (isForbidden(commissions.error)) return <ForbiddenState />;
+  if (isForbidden(commissionsError)) return <ForbiddenState />;
 
   const periodChanged = periodValue.preset !== DEFAULT_COMMISSION_PERIOD;
   const isFiltered = activeKeys.length > 0 || periodChanged;
