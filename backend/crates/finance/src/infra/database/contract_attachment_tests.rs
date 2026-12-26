@@ -403,7 +403,7 @@ async fn the_table_refuses_a_type_outside_its_kind_and_a_half_removal(pool: PgPo
 }
 
 #[sqlx::test(migrations = false)]
-async fn the_export_lists_every_attachment_and_hands_the_kept_files_in_pages(pool: PgPool) {
+async fn the_export_lists_every_attachment_and_hands_the_kept_files_with_it(pool: PgPool) {
     let pg = Pg::new(&pool).await;
     let purchase = pg.contract(ContractKind::Purchase, Some("004/2026")).await;
     let sale = pg.contract(ContractKind::Sale, Some("004/2026")).await;
@@ -422,19 +422,25 @@ async fn the_export_lists_every_attachment_and_hands_the_kept_files_in_pages(poo
         .await
         .unwrap();
 
-    let (tables, has_more) = export_company_page(&pool, pg.kit.company_id, 1)
+    let (entries, more) = export_company_page(&pool, pg.kit.company_id, 1)
         .await
         .unwrap();
-    let (files, more) = export_company_page(&pool, pg.kit.company_id, 2)
+    RemoveContractAttachmentUseCase::new(pg.repositories.clone(), pg.kit.storage.clone())
+        .handle(
+            &pg.kit.owner(),
+            RemoveContractAttachmentRequest {
+                contract_id: purchase.id(),
+                attachment_id: first.id(),
+            },
+        )
         .await
         .unwrap();
-    let (after, _) = export_company_page(&pool, pg.kit.company_id, 3)
+    let (after, _) = export_company_page(&pool, pg.kit.company_id, 2)
         .await
         .unwrap();
     let other = export_company(&pool, Uuid::now_v7()).await.unwrap();
 
-    assert!(has_more);
-    let csv = tables
+    let csv = entries
         .iter()
         .find(|entry| entry.path() == "financeiro/anexos_dos_contratos.csv")
         .unwrap();
@@ -458,11 +464,11 @@ async fn the_export_lists_every_attachment_and_hands_the_kept_files_in_pages(poo
             .contains("financeiro/contratos-assinados/venda/contrato-004-2026-1.pdf")
     );
     assert!(line_of(first.id()).contains(first.sha256()));
-    let stored: Vec<(String, String)> = files
+    let stored: Vec<(String, String)> = entries
         .into_iter()
-        .map(|entry| match entry.into_content() {
-            (path, ExportContent::Stored { key }) => (path, key),
-            (path, ExportContent::Bytes(_)) => panic!("{path} should be stored"),
+        .filter_map(|entry| match entry.into_content() {
+            (path, ExportContent::Stored { key }) => Some((path, key)),
+            _ => None,
         })
         .collect();
     assert_eq!(
@@ -502,11 +508,15 @@ async fn two_numbers_that_read_the_same_in_a_path_are_told_apart(pool: PgPool) {
     pg.sent(slash.id(), pdf("a")).await;
     pg.sent(space.id(), pdf("b")).await;
 
-    let (files, _) = export_company_page(&pool, pg.kit.company_id, 2)
+    let (files, _) = export_company_page(&pool, pg.kit.company_id, 1)
         .await
         .unwrap();
 
-    let mut paths: Vec<String> = files.iter().map(|entry| entry.path().to_string()).collect();
+    let mut paths: Vec<String> = files
+        .iter()
+        .map(|entry| entry.path().to_string())
+        .filter(|path| path.starts_with("financeiro/contratos-assinados/"))
+        .collect();
     paths.sort();
     let mut expected = vec![
         format!(
