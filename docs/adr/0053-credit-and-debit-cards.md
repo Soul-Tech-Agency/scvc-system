@@ -1066,7 +1066,7 @@ CREATE TRIGGER expense_refunds_append_only_truncate BEFORE TRUNCATE ON finance.e
   FOR EACH STATEMENT EXECUTE FUNCTION finance.card_append_only();
 ```
 
-The same migration replaces `finance.restricted_documents` with one more branch, after the table: the document of a bill's payment is restricted also when the bill ever had the refund of a payroll title's purchase. Its way back restores the view before it drops the table.
+The same migration replaces `finance.restricted_documents` with two more branches, after the table: the document of a bill's payment is restricted also when the bill ever had the refund of a payroll title's purchase, or a charge or a refund of a payroll category. **The second one is proposed, on the stricter side; the user confirms it.** Its way back restores the view before it drops the table.
 
 **M4, with C4** (D9). `finance.assert_offsets_checks_known()` is replaced first, its text copied whole, with `paid_by_other` among the known purposes; the same list grows in the export.
 

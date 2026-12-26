@@ -816,8 +816,8 @@ struct TargetRow {
     visible_links: i64,
 }
 
-/// Whether the bill `$bill` of the company $1 ever had a purchase of a payroll title, or a refund of one
-/// (ADR 0053 D5, as `finance.restricted_documents`).
+/// Whether the bill `$bill` of the company $1 ever had a purchase of a payroll title, a charge of a
+/// payroll category, or a refund of either (ADR 0053 D5, as `finance.restricted_documents`).
 macro_rules! bill_has_payroll {
     ($bill:literal) => {
         concat!(
@@ -836,6 +836,22 @@ macro_rules! bill_has_payroll {
                        ON r.id = x.origin_id AND r.company_id = $1 AND r.origin = 'settlement'
                      JOIN finance.settlements s ON s.id = r.origin_id AND s.company_id = $1
                      JOIN finance.payroll_titles p ON p.title_id = s.title_id AND p.company_id = $1
+                     WHERE i.company_id = $1 AND i.bill_id = ",
+            $bill,
+            ")
+             OR EXISTS (SELECT 1 FROM finance.card_installments i
+                     JOIN finance.card_entries e ON e.id = i.entry_id
+                     JOIN finance.transactions x
+                       ON x.id = e.transaction_id AND x.origin IN ('manual', 'card_refund')
+                     LEFT JOIN finance.expense_refunds r
+                       ON x.origin = 'card_refund' AND r.id = x.origin_id AND r.company_id = $1
+                     LEFT JOIN finance.transactions charge
+                       ON r.origin = 'transaction' AND charge.id = r.origin_id
+                      AND charge.company_id = $1
+                     JOIN finance.categories c
+                       ON c.id = COALESCE(x.category_id, charge.category_id,
+                                          CASE WHEN r.origin = 'category' THEN r.origin_id END)
+                      AND c.company_id = $1 AND c.is_payroll
                      WHERE i.company_id = $1 AND i.bill_id = ",
             $bill,
             "))"
