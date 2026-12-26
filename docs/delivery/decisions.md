@@ -1644,3 +1644,4 @@ The whole request, with rules and acceptance examples, is in [improvement-round-
 - **Files of a quote:** who registered a quote may attach files to that quote.
 - **Removed account:** a payment or a transaction of a removed account is undone only after the account is restored.
 - **"Não cobrar" and its undo** respect a closed month: the month is reopened first.
+- **Dashboard, after using the new one (user, 2026-12-26).** In the user's words: "ainda está aparecendo o dashboard acima, eu quero que você remova isso, deixe apenas os cards, e eu achei que ficou muito "duro", quero algo mais suave ao arrastar os cards". It replaces D-1 (a) of 2026-12-25 ("Avisos" stays fixed on top).
