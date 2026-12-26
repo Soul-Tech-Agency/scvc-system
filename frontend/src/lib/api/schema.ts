@@ -54402,7 +54402,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description None of manage, issue or read, an assistant without manage, or an integration key (`forbidden`) */
+            /** @description None of `printable_form_template:manage`, `printable_form:issue` or `printable_form:read`, an assistant without `printable_form_template:manage`, or an integration key (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -54824,7 +54824,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Missing both read and issue, an assistant or an integration key (`forbidden`) */
+            /** @description Neither `printable_form:read` nor `printable_form:issue`, an assistant or an integration key (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -54906,7 +54906,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Missing issue or the record permission (`forbidden`) */
+            /** @description Missing `printable_form:issue`, or the record permission (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -55022,7 +55022,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Missing both read and issue, an assistant or an integration key (`forbidden`) */
+            /** @description Neither `printable_form:read` nor `printable_form:issue`, an assistant or an integration key (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -55094,7 +55094,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Missing both read and issue, an assistant or an integration key (`forbidden`) */
+            /** @description Neither `printable_form:read` nor `printable_form:issue`, an assistant or an integration key (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -55163,7 +55163,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description None of manage, issue or read, an assistant without manage, or an integration key (`forbidden`) */
+            /** @description None of `printable_form_template:manage`, `printable_form:issue` or `printable_form:read`, an assistant without `printable_form_template:manage`, or an integration key (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -55231,7 +55231,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description None of manage, issue or read, an assistant without manage, or an integration key (`forbidden`) */
+            /** @description None of `printable_form_template:manage`, `printable_form:issue` or `printable_form:read`, an assistant without `printable_form_template:manage`, or an integration key (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -55304,7 +55304,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Missing manage, or an integration key, or an assistant while the designed format is off (`forbidden`) */
+            /** @description Missing `printable_form_template:manage`, an integration key, or an assistant while the designed format is off (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -55386,7 +55386,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Missing manage, an assistant or an integration key (`forbidden`) */
+            /** @description Missing `printable_form_template:manage`, an assistant or an integration key (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -55477,7 +55477,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Missing manage, an assistant or an integration key (`forbidden`) */
+            /** @description Missing `printable_form_template:manage`, an assistant or an integration key (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -55584,7 +55584,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description None of manage, issue or read, an assistant without manage, or an integration key (`forbidden`) */
+            /** @description None of `printable_form_template:manage`, `printable_form:issue` or `printable_form:read`, an assistant without `printable_form_template:manage`, or an integration key (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -55663,7 +55663,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Missing manage, an assistant or an integration key (`forbidden`) */
+            /** @description Missing `printable_form_template:manage`, an assistant or an integration key (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -55748,7 +55748,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Missing manage, an assistant or an integration key (`forbidden`) */
+            /** @description Missing `printable_form_template:manage`, an assistant or an integration key (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -55838,7 +55838,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Missing manage, an assistant or an integration key (`forbidden`) */
+            /** @description Missing `printable_form_template:manage`, an assistant or an integration key (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -55913,7 +55913,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Missing issue or the record permission (`forbidden`) */
+            /** @description Missing `printable_form:issue`, or the record permission (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -55999,7 +55999,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Missing manage, an assistant or an integration key (`forbidden`) */
+            /** @description Missing `printable_form_template:manage`, an assistant or an integration key (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -56101,7 +56101,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Missing manage, an assistant or an integration key (`forbidden`) */
+            /** @description Missing `printable_form_template:manage`, an assistant or an integration key (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -56208,7 +56208,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Missing manage, or an integration key (`forbidden`) */
+            /** @description Missing `printable_form_template:manage`, or an integration key (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -56287,7 +56287,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Missing manage, an assistant or an integration key (`forbidden`) */
+            /** @description Missing `printable_form_template:manage`, an assistant or an integration key (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -56381,7 +56381,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Missing manage, an integration key, or an assistant while the designed format is off (`forbidden`) */
+            /** @description Missing `printable_form_template:manage`, an integration key, or an assistant while the designed format is off (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -56492,7 +56492,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Missing manage, an integration key, or an assistant while the designed format is off (`forbidden`) */
+            /** @description Missing `printable_form_template:manage`, an integration key, or an assistant while the designed format is off (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -56582,7 +56582,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Missing manage, or an integration key (`forbidden`) */
+            /** @description Missing `printable_form_template:manage`, or an integration key (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -56667,7 +56667,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Missing issue or the record permission (`forbidden`, "Você não tem permissão para ver contratos." / "... parceiros.") */
+            /** @description Missing `printable_form:issue`, or the record permission (`forbidden`, "Você não tem permissão para ver contratos." / "... parceiros.") */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -56787,7 +56787,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Missing manage, an assistant or an integration key (`forbidden`) */
+            /** @description Missing `printable_form_template:manage`, an assistant or an integration key (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -56903,7 +56903,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Missing manage, an assistant or an integration key (`forbidden`) */
+            /** @description Missing `printable_form_template:manage`, an assistant or an integration key (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -56986,7 +56986,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Neither read nor issue, an assistant without manage, or an integration key (`forbidden`) */
+            /** @description None of `printable_form_template:manage`, `printable_form:issue` or `printable_form:read`, an assistant without `printable_form_template:manage`, or an integration key (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;
