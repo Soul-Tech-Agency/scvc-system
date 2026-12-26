@@ -1,8 +1,10 @@
-import { useQuery } from "@tanstack/react-query";
-import { render, waitFor } from "@testing-library/react";
+import { useIsMutating, useMutation, useQuery } from "@tanstack/react-query";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { shareSessionUser } from "@/lib/active-company";
 import { ApiError } from "@/lib/api/api-error";
+import { otherTabSignsInAs } from "@/test/other-tab";
 
 import { QueryProvider } from "./query-provider";
 
@@ -19,6 +21,11 @@ function FailingQuery({ status }: { status: number }) {
       Promise.reject(new ApiError({ status, code: "x", message: "Mensagem." })),
   });
   return null;
+}
+
+function PendingWrite() {
+  const { mutate } = useMutation({ mutationFn: () => new Promise<void>(() => undefined) });
+  return <button onClick={() => mutate()}>{useIsMutating() > 0 ? "Salvando" : "Salvar"}</button>;
 }
 
 describe("QueryProvider", () => {
@@ -54,6 +61,21 @@ describe("QueryProvider", () => {
 
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(replace).not.toHaveBeenCalled();
+  });
+
+  it("forgets the writes under way when another tab signs in a different person", async () => {
+    shareSessionUser("user-a");
+    render(
+      <QueryProvider>
+        <PendingWrite />
+      </QueryProvider>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Salvar" }));
+    expect(await screen.findByRole("button", { name: "Salvando" })).toBeInTheDocument();
+
+    otherTabSignsInAs("user-b");
+
+    expect(await screen.findByRole("button", { name: "Salvar" })).toBeInTheDocument();
   });
 
   it("does not redirect on a 403", async () => {

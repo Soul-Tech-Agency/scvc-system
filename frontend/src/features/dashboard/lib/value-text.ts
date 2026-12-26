@@ -1,4 +1,4 @@
-import type { Card, CardValue, Catalog } from "../api/types";
+import type { Card, CardValue, Catalog, LayoutCard } from "../api/types";
 import { formatFigure, productUnitOf } from "./figure";
 import { isKnownValue } from "./known-value";
 import { isFormulaCard } from "./leaves";
@@ -15,6 +15,12 @@ function unavailableText(value: CardValue, catalog: Catalog | undefined): StateT
       return { main: CARD.noPricedSale, help: null };
     case "no_board_price":
       return { main: CARD.noBoardPrice(findProduct(catalog, value.reason.product_id)?.name ?? null), help: null };
+    case "card_removed":
+      return { main: CARD.cardRemoved, help: null };
+    case "card_not_usable":
+      return { main: CARD.cardNotUsable, help: null };
+    case "card_has_bills":
+      return { main: CARD.cardHasBills, help: null };
     case "not_found":
       return { main: CARD.notFound, help: null };
     default:
@@ -46,9 +52,10 @@ export function spokenValue(
   card: Pick<Card, "formula" | "format">,
   value: CardValue,
   catalog: Catalog | undefined,
+  cards?: readonly LayoutCard[],
 ): string {
   if (!isKnownValue(value)) return CARD.unsupported;
-  const productUnit = productUnitOf(card, catalog);
+  const productUnit = productUnitOf(card, catalog, cards);
   if (value.lines) {
     return value.lines
       .map((line) => `${line.harvest.name}, ${formatFigure(line.value, line.unit, card.format, productUnit).text}`)

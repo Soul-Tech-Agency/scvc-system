@@ -1,4 +1,4 @@
-import type { Page, Request } from "@playwright/test";
+import type { Locator, Page, Request } from "@playwright/test";
 
 import { aCompany, aSession, aUser, errorBody, pageOf } from "@/test/factories";
 
@@ -136,6 +136,13 @@ export async function storeActiveCompany(page: Page, companyId: string): Promise
   if (page.url() !== "about:blank") {
     await page.evaluate((id) => window.sessionStorage.setItem("active_company_id", id), companyId);
   }
+}
+
+export async function dialogOverflow(dialog: Locator): Promise<number> {
+  return dialog.evaluate((element) => {
+    const { left, right } = element.getBoundingClientRect();
+    return Math.max(element.scrollWidth - element.clientWidth, -left, right - document.documentElement.clientWidth);
+  });
 }
 
 export async function horizontalOverflow(page: Page): Promise<number> {

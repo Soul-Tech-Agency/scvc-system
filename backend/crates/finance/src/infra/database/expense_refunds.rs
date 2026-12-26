@@ -20,4 +20,36 @@ macro_rules! expense_refunds {
     };
 }
 
-pub(super) use expense_refunds;
+/// The CTE `refunded`: what the live refunds from `$from` to `$to` lower in each category.
+macro_rules! refunded_by_category {
+    ($from:literal, $to:literal) => {
+        concat!(
+            "refunded AS MATERIALIZED (
+               SELECT category_id, SUM(amount) AS amount FROM refunds
+               WHERE reversed_at IS NULL AND refunded_on BETWEEN ",
+            $from,
+            " AND ",
+            $to,
+            "
+               GROUP BY category_id
+             )"
+        )
+    };
+}
+
+/// The live refunds `r` with the expense category `c` each one lowers.
+macro_rules! refunds_by_category {
+    () => {
+        "FROM refunds r
+     JOIN finance.categories c ON c.id = r.category_id AND c.company_id = $1
+     WHERE r.reversed_at IS NULL AND c.kind = 'expense'"
+    };
+}
+
+macro_rules! is_payroll_refund {
+    () => {
+        "(r.employee_payment OR c.is_payroll)"
+    };
+}
+
+pub(super) use {expense_refunds, is_payroll_refund, refunded_by_category, refunds_by_category};

@@ -9,7 +9,7 @@ export const SCHEDULED = {
   status: "scheduled" as const,
   purge_at: PURGE_AT,
   requested_by: "u1",
-  requested_by_name: "Luan Dias",
+  requested_by_name: "Lauro Tavares",
 };
 
 export function aRequest(id: string, status: "awaiting_code" | "canceled" = "awaiting_code") {

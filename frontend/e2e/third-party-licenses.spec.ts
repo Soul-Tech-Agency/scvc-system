@@ -44,7 +44,7 @@ test.describe("Licenças de terceiros", () => {
     await waitForHydration(page);
     await expect(page.getByRole("heading", { level: 1, name: "Meu perfil" })).toBeVisible();
 
-    await page.locator("header").getByRole("button", { name: "Luan" }).click();
+    await page.locator("header").getByRole("button", { name: "Lauro" }).click();
     await page.getByRole("menuitem", { name: "Licenças de terceiros" }).click();
 
     await expect(page).toHaveURL(/\/licencas$/);

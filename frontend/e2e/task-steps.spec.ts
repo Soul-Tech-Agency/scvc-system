@@ -5,7 +5,7 @@ import { aUser, pageOf } from "@/test/factories";
 
 import { wcagViolations, wcagViolationsWhileSelectIsOpen } from "./support/axe";
 import { waitForHydration } from "./support/hydration";
-import { horizontalOverflow, mockApi, owner, signedIn, storeActiveCompany } from "./support/mock-api";
+import { dialogOverflow, horizontalOverflow, mockApi, owner, signedIn, storeActiveCompany } from "./support/mock-api";
 
 test("adds, ticks and puts the steps of a task in order by keyboard, at every width", { tag: "@visual" }, async ({ page }) => {
   const task = aTask({ id: "task-1", status: "in_progress", responsibles: [JOAO] });
@@ -16,6 +16,7 @@ test("adds, ticks and puts the steps of a task in order by keyboard, at every wi
     ...signedIn({ user: aUser({ id: ME_ID, name: "Ana Souza" }) }),
     "GET /tasks/*": () => ({ status: 200, body: { data: task } }),
     "GET /tasks/*/steps": () => answer(),
+    "GET /tasks/*/files": () => ({ status: 200, body: { data: [] } }),
     "GET /tasks/*/timeline": () => ({ status: 200, body: { data: [anEntry()], next_cursor: null } }),
     "GET /purchase-requests": () => ({ status: 200, body: pageOf([]) }),
     "POST /tasks/*/steps": (request) => {
@@ -56,4 +57,15 @@ test("adds, ticks and puts the steps of a task in order by keyboard, at every wi
   await page.keyboard.press("Enter");
   await expect(page.getByRole("checkbox").nth(1)).toHaveAccessibleName("Comprar");
   await expect(page.getByRole("button", { name: "Ações do passo Comprar" })).toBeFocused();
+
+  await page.setViewportSize({ width: 320, height: 700 });
+  for (const [entry, role] of [["Renomear", "dialog"], ["Remover", "alertdialog"]] as const) {
+    await page.getByRole("button", { name: /^Ações do passo Pedir/ }).click();
+    await page.getByRole("menuitem", { name: entry }).click();
+    const dialog = page.getByRole(role);
+    await expect(dialog).toBeVisible();
+    expect(await dialogOverflow(dialog)).toBeLessThanOrEqual(0);
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+  }
 });

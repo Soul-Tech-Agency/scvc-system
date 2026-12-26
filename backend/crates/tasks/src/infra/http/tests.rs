@@ -16,6 +16,7 @@ use crate::infra::database::testing::{actions, migrate};
 mod attachments;
 mod comments;
 mod e4_qa;
+mod files;
 mod steps;
 
 #[derive(Clone, Copy)]
@@ -34,6 +35,7 @@ struct Api {
     members: Arc<FakeMemberDirectory>,
     employees: Arc<FakeEmployeeDirectory>,
     storage: Arc<shared_kernel::storage::InMemoryFileStorage>,
+    uploads: Arc<shared_kernel::storage::InMemoryStagedUploads>,
     ana: Uuid,
     joao: Uuid,
     pedro: Uuid,
@@ -65,17 +67,20 @@ impl Api {
         members.add(company_id, joao, "João");
         members.add(company_id, pedro, "Pedro");
         let storage = Arc::new(shared_kernel::storage::InMemoryFileStorage::default());
+        let uploads = Arc::new(shared_kernel::storage::InMemoryStagedUploads::default());
         Self {
             router: router(
                 pool.clone(),
                 storage.clone(),
                 members.clone(),
                 employees.clone(),
+                uploads.clone(),
             ),
             company_id,
             members,
             employees,
             storage,
+            uploads,
             ana,
             joao,
             pedro,
@@ -1591,7 +1596,7 @@ fn every_operation_has_a_unique_tasks_id_the_company_header_and_a_500() {
             assert!(operation["responses"]["500"].is_object(), "{method} {path}");
         }
     }
-    assert_eq!(ids.len(), 35);
+    assert_eq!(ids.len(), 40);
 }
 
 #[test]

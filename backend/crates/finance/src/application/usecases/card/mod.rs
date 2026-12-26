@@ -32,6 +32,7 @@ use crate::enterprise::entities::credit_card::{CardBill, CardEntry, CreditCard};
 use crate::enterprise::entities::transaction::Transaction;
 use crate::enterprise::value_objects::account_kind::AccountKind;
 use crate::enterprise::value_objects::calendar::format_date;
+use crate::enterprise::value_objects::card_kind::CardKind;
 use crate::enterprise::value_objects::period_touch::PeriodTouch;
 
 pub const PERSONAL_FIELDS: [&str; 2] = ["/name", "/last_digits"];
@@ -169,6 +170,32 @@ async fn credit_card(
     Ok((lock, credit.card))
 }
 
+fn card_removed() -> UseCaseError {
+    rule(
+        "card_removed",
+        "O cartão desta fatura foi removido. Nada mais muda nela.",
+    )
+}
+
+/// The card a new entry goes to. Only who reads the cards or their bills learns that it was
+/// removed.
+async fn card_to_enter(
+    repositories: &Repositories,
+    actor: &Actor,
+    card_id: Uuid,
+) -> Result<(CreditCardLock, CreditCard), UseCaseError> {
+    let company_id = actor.company_id();
+    let found = credit_card(repositories, company_id, card_id).await;
+    let sees_cards = actor.has("account:read") || actor.has("title:read");
+    if !sees_cards || !matches!(found, Err(UseCaseError::NotFound(_))) {
+        return found;
+    }
+    match repositories.cards.label(company_id, card_id).await? {
+        Some(label) if label.kind == CardKind::Credit => Err(card_removed()),
+        _ => found,
+    }
+}
+
 /// The card of an entry or a bill that is about to change.
 pub async fn card_of_entry(
     repositories: &Repositories,
@@ -176,10 +203,7 @@ pub async fn card_of_entry(
     card_id: Uuid,
 ) -> Result<(CreditCardLock, CreditCard), UseCaseError> {
     match credit_card(repositories, company_id, card_id).await {
-        Err(UseCaseError::NotFound(_)) => Err(rule(
-            "card_removed",
-            "O cartão desta fatura foi removido. Nada mais muda nela.",
-        )),
+        Err(UseCaseError::NotFound(_)) => Err(card_removed()),
         other => other,
     }
 }

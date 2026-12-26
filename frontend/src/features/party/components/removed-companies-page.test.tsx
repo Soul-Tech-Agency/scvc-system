@@ -33,7 +33,7 @@ const antiga = aCompany({
   name: "Cerealista Antiga",
   document: "98765432000198",
   deleted_at: "2026-09-02T12:00:00Z",
-  purge: { status: "scheduled", purge_at: PURGE_AT, requested_by: "u1", requested_by_name: "Luan Dias" },
+  purge: { status: "scheduled", purge_at: PURGE_AT, requested_by: "u1", requested_by_name: "Lauro Tavares" },
 });
 const velha = aCompany({
   id: "c3",

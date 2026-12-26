@@ -19,10 +19,10 @@ const CATALOG = [
   "ticket:read",
 ];
 
-const luan = aMember({
+const lauro = aMember({
   id: "01960000-0000-7000-8000-0000000000a1",
-  name: "Luan Dias",
-  email: "luan@fazenda.com.br",
+  name: "Lauro Tavares",
+  email: "lauro@fazenda.com.br",
   phone: "+5514999991111",
   role: "owner",
   permissions: [],
@@ -41,7 +41,7 @@ function record(member: typeof ana, deleted = false) {
 }
 
 function membersApi() {
-  let members = [luan, ana];
+  let members = [lauro, ana];
   return {
     ...signedIn(),
     "GET /permissions": () => ({ status: 200, body: { data: CATALOG } }),

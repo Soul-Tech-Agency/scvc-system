@@ -1,3 +1,5 @@
+use std::sync::LazyLock;
+
 use chrono::NaiveDate;
 use dashboard::{EvaluationSources, FinanceFigures, HarvestCalendar, ProductCatalog, StockFigures};
 use shared_kernel::now;
@@ -5,6 +7,7 @@ use sqlx::PgConnection;
 use sqlx::postgres::PgPoolOptions;
 
 use super::*;
+use crate::middleware::tests::logs;
 
 const LIMIT: Duration = Duration::from_millis(7_000);
 
@@ -61,7 +64,7 @@ async fn overflows(conn: &mut PgConnection, _: Uuid) -> Result<i64, RepositoryEr
 macro_rules! assert_one_statement {
     ($snapshot:ident, $method:ident($($argument:expr),*)) => {{
         let (before, _) = executed(&mut $snapshot).await;
-        $snapshot.$method(call(LIMIT) $(, $argument)*).await.unwrap();
+        let _ = $snapshot.$method(call(LIMIT) $(, $argument)*).await.unwrap();
         let (after, timeout) = executed(&mut $snapshot).await;
         assert_eq!(after - before, 1, stringify!($method));
         assert_eq!(timeout, "7s", stringify!($method));
@@ -85,6 +88,8 @@ async fn every_port_call_is_one_statement_on_the_snapshot_and_keeps_its_timeout(
     }];
 
     assert_one_statement!(snapshot, account_balance(None));
+    assert_one_statement!(snapshot, cards_owed());
+    assert_one_statement!(snapshot, has_credit_card());
     assert_one_statement!(snapshot, titles_totals(Some(today), today));
     assert_one_statement!(snapshot, open_contracts(&ids, &ids));
     assert_one_statement!(snapshot, unsigned_contracts());
@@ -99,6 +104,13 @@ async fn every_port_call_is_one_statement_on_the_snapshot_and_keeps_its_timeout(
     assert_one_statement!(snapshot, harvests_in_progress("soybean", today));
     assert_one_statement!(snapshot, products(&ids));
     assert_one_statement!(snapshot, grain_products());
+
+    let window = MonthWindow {
+        from: NaiveDate::from_ymd_opt(2026, 7, 1).unwrap(),
+        until: NaiveDate::from_ymd_opt(2027, 1, 1).unwrap(),
+    };
+    assert_one_statement!(snapshot, account_balances());
+    assert_one_statement!(snapshot, open_by_due(today, window.until));
 }
 
 #[sqlx::test(migrations = false)]
@@ -116,6 +128,100 @@ async fn the_count_sees_a_source_that_runs_a_second_statement(pool: PgPool) {
     run(&mut snapshot, limit).await.unwrap();
 
     assert_eq!(executed(&mut snapshot).await.0 - before, 2);
+}
+
+const STATEMENTS_AROUND_A_CALL: usize = 3;
+
+static EVERY_THREAD_KEEPS_DEBUG_ON: LazyLock<tracing::Dispatch> = LazyLock::new(|| {
+    tracing::Dispatch::new(
+        tracing_subscriber::fmt()
+            .with_max_level(tracing::Level::DEBUG)
+            .with_writer(std::io::sink)
+            .finish(),
+    )
+});
+
+macro_rules! logged_statements {
+    ($call:expr) => {{
+        LazyLock::force(&EVERY_THREAD_KEEPS_DEBUG_ON);
+        let captured = logs::Captured::default();
+        let writer = captured.clone();
+        let subscriber = tracing_subscriber::fmt()
+            .with_ansi(false)
+            .with_max_level(tracing::Level::DEBUG)
+            .with_writer(move || writer.clone())
+            .finish();
+        let _guard = tracing::subscriber::set_default(subscriber);
+        tracing::callsite::rebuild_interest_cache();
+        let _ = $call.await.unwrap();
+        captured.text().matches("sqlx::query").count()
+    }};
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_chart_statement_planned_for_its_own_window_is_also_one(pool: PgPool) {
+    let pool = one_connection(&pool).await;
+    let mut snapshot = DashboardEvaluationSources::new(pool)
+        .begin(now())
+        .await
+        .unwrap();
+    let id = Uuid::now_v7();
+    let window = MonthWindow {
+        from: NaiveDate::from_ymd_opt(2026, 7, 1).unwrap(),
+        until: NaiveDate::from_ymd_opt(2027, 1, 1).unwrap(),
+    };
+    async fn two(snapshot: &mut Snapshot, limit: SourceCall) -> Result<i32, UseCaseError> {
+        source_call!(snapshot, limit, two_statements)
+    }
+
+    let one = STATEMENTS_AROUND_A_CALL + 1;
+    let limit = call(LIMIT);
+    assert_eq!(logged_statements!(two(&mut snapshot, limit)), one + 1);
+    assert_eq!(logged_statements!(snapshot.account_balances(limit)), one);
+    for account_id in [None, Some(id)] {
+        let logged = logged_statements!(snapshot.account_months(limit, account_id, window));
+        assert_eq!(logged, one);
+    }
+    for kind in [CategoryKind::Income, CategoryKind::Expense] {
+        let logged = logged_statements!(snapshot.categories_by_month(limit, kind, window));
+        assert_eq!(logged, one);
+    }
+    let logged = logged_statements!(snapshot.category_by_month(limit, id, window));
+    assert_eq!(logged, one);
+}
+
+#[sqlx::test(migrations = false)]
+async fn jit_is_off_only_inside_the_evaluation(pool: PgPool) {
+    let pool = one_connection(&pool).await;
+    sqlx::query("SET jit = on").execute(&pool).await.unwrap();
+
+    for commits in [false, true] {
+        let mut snapshot = DashboardEvaluationSources::new(pool.clone())
+            .begin(now())
+            .await
+            .unwrap();
+        snapshot.account_balances(call(LIMIT)).await.unwrap();
+        async fn overflow(snapshot: &mut Snapshot, limit: SourceCall) -> Result<i64, UseCaseError> {
+            source_call!(snapshot, limit, overflows)
+        }
+        assert!(overflow(&mut snapshot, call(LIMIT)).await.is_err());
+        let inside: String = sqlx::query_scalar("SHOW jit")
+            .fetch_one(&mut *snapshot.transaction)
+            .await
+            .unwrap();
+        assert_eq!(inside, "off");
+        if commits {
+            snapshot.transaction.commit().await.unwrap();
+        } else {
+            drop(snapshot);
+        }
+
+        let returned: String = sqlx::query_scalar("SHOW jit")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(returned, "on");
+    }
 }
 
 #[sqlx::test(migrations = false)]

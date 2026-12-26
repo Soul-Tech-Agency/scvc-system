@@ -23,10 +23,13 @@ pub fn subscribers(
 mod tests {
     use shared_kernel::Caller;
     use shared_kernel::events::{CompanyPurged, EventEnvelope};
+    use shared_kernel::idempotency::Attempt;
+    use shared_kernel::storage::{MediaType, OriginalName};
     use uuid::Uuid;
 
     use super::*;
     use crate::application::repositories::traits::task_comment_repository::TaskCommentRepository;
+    use crate::application::repositories::traits::task_file_repository::TaskFileRepository;
     use crate::application::repositories::traits::task_step_repository::TaskStepRepository;
     use crate::application::repositories::traits::unit_of_work::{
         Changes, Stored, TaskToNumber, UnitOfWork,
@@ -38,6 +41,7 @@ mod tests {
     use crate::enterprise::entities::sector::{NewSector, Sector};
     use crate::enterprise::entities::task::{NewTask, UnnumberedTask};
     use crate::enterprise::entities::task_comment::TaskComment;
+    use crate::enterprise::entities::task_file::{NewTaskFile, TaskFile};
     use crate::enterprise::entities::task_step::TaskStep;
     use crate::enterprise::value_objects::brasilia::today;
     use crate::enterprise::value_objects::observation_situation::ObservationSituation;
@@ -48,6 +52,7 @@ mod tests {
     use crate::enterprise::value_objects::task_origin::TaskOrigin;
     use crate::enterprise::value_objects::text::TASK_TITLE;
     use crate::infra::database::task_comment_repository::PgTaskCommentRepository;
+    use crate::infra::database::task_file_repository::PgTaskFileRepository;
     use crate::infra::database::task_step_repository::PgTaskStepRepository;
     use crate::infra::database::testing::{actions, migrate};
     use crate::infra::database::unit_of_work::PgUnitOfWork;
@@ -124,6 +129,13 @@ mod tests {
         assert!(added);
         let comment =
             TaskComment::new(company_id, task_id, "Entrega na terça", Uuid::now_v7()).unwrap();
+        let attempt = Attempt {
+            company_id,
+            caller_kind: "user",
+            caller_id: Uuid::now_v7(),
+            key: Uuid::now_v7(),
+            request_hash: "0".repeat(64),
+        };
         let action = ActionPerformed::new(
             &actor,
             "tasks.task_comment.register",
@@ -131,7 +143,22 @@ mod tests {
             comment.id(),
         );
         PgTaskCommentRepository::new(pool.clone())
-            .add(&comment, action)
+            .add(&comment, action, Some(&attempt))
+            .await
+            .unwrap();
+        let file = TaskFile::new(NewTaskFile {
+            company_id,
+            task_id,
+            media: MediaType::Pdf,
+            size_bytes: 4,
+            sha256: "0".repeat(64),
+            original_name: OriginalName::new("orcamento.pdf"),
+            uploaded_by: Uuid::now_v7(),
+        })
+        .unwrap();
+        let action = ActionPerformed::new(&actor, "tasks.task_file.send", "task_file", file.id);
+        PgTaskFileRepository::new(pool.clone())
+            .add(&file, action)
             .await
             .unwrap();
     }
@@ -144,6 +171,8 @@ mod tests {
                   + (SELECT count(*) FROM tasks.task_steps WHERE company_id = $1)
                   + (SELECT count(*) FROM tasks.task_comments WHERE company_id = $1)
                   + (SELECT count(*) FROM tasks.task_events WHERE company_id = $1)
+                  + (SELECT count(*) FROM tasks.task_files WHERE company_id = $1)
+                  + (SELECT count(*) FROM tasks.write_idempotency WHERE company_id = $1)
                   + (SELECT count(*) FROM tasks.observations WHERE company_id = $1)
                   + (SELECT count(*) FROM tasks.task_sequences WHERE company_id = $1)",
         )
@@ -174,7 +203,7 @@ mod tests {
         assert_eq!(subscriber.name(), "tasks.CompanyPurged");
         assert_eq!(storage.keys(), [kept_key]);
         assert_eq!(rows(&pool, purged).await, 0);
-        assert_eq!(rows(&pool, kept).await, 8);
+        assert_eq!(rows(&pool, kept).await, 10);
         let caretakers: i64 = sqlx::query_scalar(
             "SELECT (SELECT count(*) FROM tasks.sector_caretakers)
                   + (SELECT count(*) FROM tasks.task_responsibles)",
@@ -193,6 +222,7 @@ mod tests {
         assert_eq!(purges[0].after.as_ref().unwrap()["steps"], 1);
         assert_eq!(purges[0].after.as_ref().unwrap()["comments"], 1);
         assert_eq!(purges[0].after.as_ref().unwrap()["task_events"], 1);
+        assert_eq!(purges[0].after.as_ref().unwrap()["files"], 1);
         assert!(purges[0].personal_fields.is_empty());
     }
 }

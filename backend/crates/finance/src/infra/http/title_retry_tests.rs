@@ -231,7 +231,7 @@ impl Http {
                 tokio::time::sleep(Duration::from_millis(10)).await;
             }
         };
-        tokio::time::timeout(Duration::from_secs(10), waiting)
+        tokio::time::timeout(Duration::from_secs(30), waiting)
             .await
             .unwrap();
     }

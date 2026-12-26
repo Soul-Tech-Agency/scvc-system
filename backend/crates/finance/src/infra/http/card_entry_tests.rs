@@ -1,4 +1,7 @@
 use super::*;
+use crate::enterprise::value_objects::category_kind::CategoryKind;
+use crate::infra::database::payroll_queries::{find_payroll_titles, find_unlinked_payroll_titles};
+use crate::infra::database::queries::{find_category_expenses, find_planting_expenses};
 
 const OVER: &str = "card_refund_over_purchase";
 
@@ -62,6 +65,32 @@ impl Api {
     async fn undone(&self, entry: &str) -> (StatusCode, Value) {
         self.owner(Method::DELETE, &format!("/card-entries/{entry}"), None)
             .await
+    }
+
+    async fn bought_as(&self, category: &str, card: &Value, amount: i64, on: &str) {
+        let title = self
+            .created(
+                "/titles",
+                json!({
+                    "kind": "payable", "description": "Outra conta",
+                    "category_id": self.category(category).await,
+                    "installments": [{ "due_on": "2026-04-10", "amount": amount }]
+                }),
+            )
+            .await;
+        self.created("/settlements", purchase(&title, card, amount, on, 1))
+            .await;
+    }
+
+    async fn make_energy_payroll(&self) {
+        sqlx::query(
+            "UPDATE finance.categories SET is_payroll = true
+             WHERE company_id = $1 AND name = 'Energia'",
+        )
+        .bind(self.company_id)
+        .execute(&self.pool)
+        .await
+        .unwrap();
     }
 
     /// The entry of a purchase, by its settlement.
@@ -946,13 +975,400 @@ async fn the_refund_of_a_payroll_expense_is_a_payroll_record(pool: PgPool) {
     let charge: Uuid = id(&charge).parse().unwrap();
     assert!(!found().await.contains(&refund));
 
-    sqlx::query("UPDATE finance.categories SET is_payroll = true WHERE company_id = $1 AND name = 'Energia'")
-        .bind(api.company_id)
-        .execute(&pool)
-        .await
-        .unwrap();
+    api.make_energy_payroll().await;
 
     let known = found().await;
     assert!(known.contains(&refund));
     assert!(known.contains(&charge));
+}
+
+#[sqlx::test(migrations = false)]
+async fn only_who_sees_the_payroll_refunds_a_payroll_purchase_or_charge(pool: PgPool) {
+    let (api, bank, card) = with_card(&pool).await;
+    let bought = api.bought(&card, 1_000, "2026-01-20", 1).await;
+    let entry = api.entry_of(&bought).await;
+    let charge = id(&api.charge(&card, 200, "2026-01-21").await);
+    api.make_energy_payroll().await;
+    let uri = format!("{}/refunds", at("cards", &card));
+    let clerk: Option<&[&str]> = Some(&["transaction:create", "title:read"]);
+    let payroll: Option<&[&str]> = Some(&["transaction:create", "payroll:read"]);
+
+    for entry in [&entry, &charge] {
+        for (amount, on) in [
+            (100, "2026-02-21"),
+            (5_000, "2026-02-21"),
+            (100, "2020-01-01"),
+        ] {
+            let body = refund_body(entry, amount, on);
+            assert_eq!(
+                code(api.keyed(clerk, &uri, Uuid::now_v7(), &body).await),
+                not_found()
+            );
+        }
+        let body = refund_body(entry, 100, "2026-02-21");
+        let (status, answer) = api.keyed(payroll, &uri, Uuid::now_v7(), &body).await;
+        assert_eq!(status, StatusCode::CREATED, "{answer}");
+    }
+
+    let descriptions = async |granted: Option<&'static [&'static str]>, due_on: &str| {
+        let bill = api.bill_due(&card, due_on).await;
+        let (_, answer) = api
+            .call(granted, Method::GET, &at("card-bills", &bill), None)
+            .await;
+        answer["data"]["lines"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|line| line["description"].as_str().unwrap().to_string())
+            .collect::<BTreeSet<_>>()
+    };
+    let hidden = BTreeSet::from(["Pagamento de pessoal".to_string()]);
+    let reads: Option<&'static [&'static str]> = Some(&["title:read"]);
+    assert_eq!(descriptions(reads, "2026-02-05").await, hidden);
+    assert_eq!(descriptions(reads, "2026-03-05").await, hidden);
+    assert_eq!(
+        descriptions(None, "2026-03-05").await,
+        BTreeSet::from(["Reembolso no cartão".to_string()])
+    );
+
+    api.bought_as("Impostos", &card, 5_000, "2026-02-21").await;
+    let bill = api.bill_due(&card, "2026-03-05").await;
+    for (granted, refund) in [
+        (reads, "Pagamento de pessoal"),
+        (None, "Reembolso no cartão"),
+    ] {
+        let (_, answer) = api
+            .call(granted, Method::GET, &at("card-bills", &bill), None)
+            .await;
+        let lines: BTreeSet<(&str, bool)> = answer["data"]["lines"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|line| {
+                (
+                    line["description"].as_str().unwrap(),
+                    line["payroll"].as_bool().unwrap(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            lines,
+            BTreeSet::from([(refund, true), ("Outra conta", false)])
+        );
+    }
+    api.pay(&bill, payment(&bank, 1, 4_800, "2026-03-05")).await;
+    let restricted = async |granted: Option<&'static [&'static str]>| {
+        let (_, answer) = api
+            .call(granted, Method::GET, &at("card-bills", &bill), None)
+            .await;
+        answer["data"]["payments"][0]["documents_restricted"].clone()
+    };
+    assert_eq!(
+        restricted(reads).await,
+        true,
+        "the bill holds only refunds of a payroll purchase"
+    );
+    assert_eq!(restricted(None).await, false);
+}
+
+/// The manual transaction takes a payroll category from who has no payroll permission, and so
+/// does a refund without a purchase; neither shows an amount of the payroll.
+#[sqlx::test(migrations = false)]
+async fn a_refund_takes_a_payroll_category_as_a_transaction_does(pool: PgPool) {
+    let (api, _, card) = with_card(&pool).await;
+    let category = api.category("Energia").await;
+    api.make_energy_payroll().await;
+    let clerk: Option<&[&str]> = Some(&["transaction:create"]);
+    let body = json!({ "amount": 100, "refunded_on": "2026-01-21", "category_id": category });
+    let uri = format!("{}/refunds", at("cards", &card));
+
+    let (status, answer) = api.keyed(clerk, &uri, Uuid::now_v7(), &body).await;
+
+    assert_eq!(status, StatusCode::CREATED, "{answer}");
+    let line = api.detail(&card, "2026-02-05").await["lines"][0].clone();
+    assert_eq!(line["description"], "Reembolso no cartão");
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_refund_never_comes_before_what_it_refunds(pool: PgPool) {
+    let (api, _, card) = with_card(&pool).await;
+    let bought = api.bought(&card, 1_000, "2026-01-20", 1).await;
+    let charge = api.charge(&card, 200, "2026-01-20").await;
+
+    for entry in [api.entry_of(&bought).await, id(&charge)] {
+        let (status, answer) = api
+            .try_entry(&card, "refunds", refund_body(&entry, 100, "2026-01-19"))
+            .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(answer["error"]["field"], "refunded_on", "{answer}");
+        api.refund(&card, &entry, 100, "2026-01-20").await;
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_refund_lowers_the_planting_the_category_and_the_shareholders_bill(pool: PgPool) {
+    let (api, _, card) = with_card(&pool).await;
+    let bought = api.bought(&card, 1_000, "2026-01-20", 1).await;
+    let entry = api.entry_of(&bought).await;
+    let title: Uuid = bought["title_id"].as_str().unwrap().parse().unwrap();
+    let category: Uuid = api.category("Energia").await.parse().unwrap();
+    let (planting, partner) = (Uuid::now_v7(), Uuid::now_v7());
+    sqlx::query("UPDATE finance.titles SET planting_id = $2, partner_id = $3 WHERE id = $1")
+        .bind(title)
+        .bind(planting)
+        .bind(partner)
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO finance.settings_shareholders (company_id, partner_id) VALUES ($1, $2)",
+    )
+    .bind(api.company_id)
+    .bind(partner)
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO finance.shareholder_bill_marks
+           (id, company_id, title_id, partner_id, marked_by, marked_at)
+         VALUES (gen_random_uuid(), $1, $2, $3, gen_random_uuid(), now())",
+    )
+    .bind(api.company_id)
+    .bind(title)
+    .bind(partner)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let (from, to) = (date("2026-01-01"), date("2026-12-31"));
+    let read = async || {
+        let mut plantings: Vec<i64> = find_planting_expenses(&pool, api.company_id, &[planting])
+            .await
+            .unwrap()
+            .iter()
+            .map(|expense| expense.amount)
+            .collect();
+        plantings.sort();
+        let mut conn = pool.acquire().await.unwrap();
+        let of_planting = crate::find_totals_of_plantings(&mut conn, api.company_id, &[planting])
+            .await
+            .unwrap();
+        assert_eq!(of_planting, [(planting, plantings.iter().sum())]);
+        let category = find_category_expenses(&pool, api.company_id, &[category], from, to)
+            .await
+            .unwrap()[0]
+            .amount;
+        let position = repositories(&pool)
+            .shareholders
+            .position(api.company_id, Some(partner), 500)
+            .await
+            .unwrap();
+        let bills = position.lines_of(partner).paid_bills;
+        assert_eq!(bills.total, bills.items[0].paid_amount);
+        (plantings, category, i64::try_from(bills.total).unwrap())
+    };
+    assert_eq!(read().await, (vec![1_000], 1_000, 1_000));
+
+    let refund = api.refund(&card, &entry, 300, "2026-01-28").await;
+
+    assert_eq!(read().await, (vec![-300, 1_000], 700, 700));
+    api.make_energy_payroll().await;
+    let known = find_payroll_titles(&pool, api.company_id, &[title])
+        .await
+        .unwrap();
+    let unlinked = find_unlinked_payroll_titles(&pool, api.company_id, &[partner], from, to)
+        .await
+        .unwrap();
+    assert_eq!((known[0].total, unlinked[0].total), (700, 700));
+
+    assert_eq!(code(api.undone(&id(&refund)).await), ok_code());
+    assert_eq!(read().await, (vec![1_000], 1_000, 1_000));
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_dashboards_charts_count_a_card_purchase_once_and_lower_its_refund(pool: PgPool) {
+    let (api, bank, card) = with_card(&pool).await;
+    let company = api.company_id;
+    let own: Uuid = card["credit"]["account_id"]
+        .as_str()
+        .unwrap()
+        .parse()
+        .unwrap();
+    let (from, until) = (date("2026-01-01"), date("2026-06-01"));
+    let mut conn = pool.acquire().await.unwrap();
+    let before = crate::find_account_months(&mut conn, company, None, from, until)
+        .await
+        .unwrap()
+        .unwrap();
+    let bought = api.bought(&card, 10_000, "2026-01-20", 1).await;
+    let entry = api.entry_of(&bought).await;
+    let bill = api.bill_due(&card, "2026-02-05").await;
+    api.pay(&bill, payment(&bank, 10_000, 10_000, "2026-02-04"))
+        .await;
+    api.refund(&card, &entry, 3_000, "2026-02-10").await;
+    api.bought(&card, 5_000, "2026-03-20", 1).await;
+
+    let after = crate::find_account_months(&mut conn, company, None, from, until)
+        .await
+        .unwrap()
+        .unwrap();
+    let moved: Vec<(i64, i64, i64)> = before
+        .months
+        .iter()
+        .zip(&after.months)
+        .map(|(before, after)| {
+            (
+                after.money_in - before.money_in,
+                after.money_out - before.money_out,
+                after.balance.unwrap_or_default() - before.balance.unwrap_or_default(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        moved,
+        [
+            (0, 0, 0),
+            (0, 10_000, -10_000),
+            (0, 0, -10_000),
+            (0, 0, -10_000),
+            (0, 0, -10_000)
+        ],
+        "the money leaves once, when the bill is paid"
+    );
+    let named = crate::find_account_months(&mut conn, company, Some(own), from, until)
+        .await
+        .unwrap();
+    assert_eq!(named, Err(crate::AccountProblem::CardHasBills));
+    let balances = crate::find_account_balances(&mut conn, company)
+        .await
+        .unwrap();
+    assert!(!balances.is_empty() && balances.iter().all(|account| account.id != own));
+
+    let expenses =
+        crate::find_categories_by_month(&mut conn, company, CategoryKind::Expense, from, until)
+            .await
+            .unwrap();
+    let by_month: Vec<(String, i64)> = expenses
+        .iter()
+        .find(|category| category.name == "Energia")
+        .unwrap()
+        .amounts
+        .iter()
+        .map(|amount| (amount.month.to_string(), amount.amount))
+        .collect();
+    assert_eq!(
+        by_month,
+        [
+            ("2026-01-01".to_string(), 10_000),
+            ("2026-02-01".to_string(), -3_000),
+            ("2026-03-01".to_string(), 5_000)
+        ]
+    );
+    let paid: i64 = crate::find_paid_by_partner(&mut conn, company, from, until)
+        .await
+        .unwrap()
+        .iter()
+        .map(|partner| partner.amount)
+        .sum();
+    assert_eq!(paid, 12_000);
+
+    let open = crate::find_open_by_due(&mut conn, company, date("2026-04-01"), until)
+        .await
+        .unwrap()
+        .payable;
+    let total = crate::find_title_totals(&mut conn, company, None, today())
+        .await
+        .unwrap()
+        .payable
+        .open_amount;
+    assert_eq!(total, 2_000, "the purchase less the credit of the refund");
+    assert_eq!(open.by_month.values().sum::<i64>(), total);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_removed_card_takes_no_charge_and_no_refund_and_says_so_to_who_sees_it(pool: PgPool) {
+    let (api, bank, card) = with_card(&pool).await;
+    let category = api.category("Energia").await;
+    let bought = api.bought(&card, 1_000, "2026-01-20", 1).await;
+    let entry = api.entry_of(&bought).await;
+    let bill = api.bill_due(&card, "2026-02-05").await;
+    api.pay(&bill, payment(&bank, 1_000, 1_000, "2026-02-05"))
+        .await;
+    let (status, _) = api.owner(Method::DELETE, &at("cards", &card), None).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let bodies = [
+        ("charges", charge_body(&category, 5, "2026-01-21")),
+        ("refunds", refund_body(&entry, 5, "2026-01-21")),
+    ];
+    let clerk: Option<&[&str]> = Some(&["transaction:create"]);
+    let reader: Option<&[&str]> = Some(&["transaction:create", "title:read"]);
+    let other = api.another_company();
+    let answer = async |api: &Api, granted: Option<&[&str]>, (route, body): &(&str, Value)| {
+        let uri = format!("{}/{route}", at("cards", &card));
+        code(api.keyed(granted, &uri, Uuid::now_v7(), body).await)
+    };
+
+    for body in &bodies {
+        assert_eq!(answer(&api, None, body).await, refused("card_removed"));
+        assert_eq!(answer(&api, reader, body).await, refused("card_removed"));
+        assert_eq!(answer(&api, clerk, body).await, not_found());
+        assert_eq!(answer(&other, None, body).await, not_found());
+    }
+
+    api.make_energy_payroll().await;
+    assert_eq!(answer(&api, reader, &bodies[1]).await, not_found());
+    assert_eq!(
+        answer(&api, None, &bodies[1]).await,
+        refused("card_removed")
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_dashboards_receiving_capacity_equals_the_report_with_a_card(pool: PgPool) {
+    let api = api(&pool).await;
+    let bank = api.paying_bank().await;
+    let mut conn = pool.acquire().await.unwrap();
+    assert!(
+        !crate::has_credit_card(&mut conn, api.company_id)
+            .await
+            .unwrap()
+    );
+    let card = api.credit_card(&bank, NewCard::default()).await;
+    assert!(
+        crate::has_credit_card(&mut conn, api.company_id)
+            .await
+            .unwrap()
+    );
+    let mut capacities = async || {
+        let report = api
+            .ok(Method::GET, "/finance/reports/receiving-capacity", None)
+            .await;
+        let total = crate::find_receiving_capacity_totals(
+            &mut conn,
+            api.company_id,
+            &[],
+            chrono::Utc::now(),
+        )
+        .await
+        .unwrap()
+        .total;
+        assert_eq!(json!(total), report["data"]["capacity"]);
+        total.unwrap()
+    };
+
+    let before = capacities().await;
+    let bought = api.bought(&card, 10_000, "2026-01-20", 1).await;
+    let entry = api.entry_of(&bought).await;
+    assert_eq!(capacities().await, before - 10_000);
+
+    let bill = api.bill_due(&card, "2026-02-05").await;
+    api.pay(&bill, payment(&bank, 10_000, 10_000, "2026-02-05"))
+        .await;
+    assert_eq!(capacities().await, before - 10_000);
+
+    api.refund(&card, &entry, 3_000, "2026-02-10").await;
+    assert_eq!(
+        capacities().await,
+        before - 10_000,
+        "a card in credit adds no money"
+    );
 }

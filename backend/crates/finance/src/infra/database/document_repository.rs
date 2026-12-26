@@ -816,19 +816,29 @@ struct TargetRow {
     visible_links: i64,
 }
 
-/// Whether the bill `$bill` of the company $1 ever had a purchase of a payroll title (ADR 0053 D5,
-/// as `finance.restricted_documents`).
+/// Whether the bill `$bill` of the company $1 ever had a purchase of a payroll title, or a refund of one
+/// (ADR 0053 D5, as `finance.restricted_documents`).
 macro_rules! bill_has_payroll {
     ($bill:literal) => {
         concat!(
-            "EXISTS (SELECT 1 FROM finance.card_installments i
+            "(EXISTS (SELECT 1 FROM finance.card_installments i
                      JOIN finance.card_entries e ON e.id = i.entry_id
                      JOIN finance.transactions x ON x.id = e.transaction_id AND x.origin = 'settlement'
                      JOIN finance.settlements s ON s.id = x.origin_id AND s.company_id = $1
                      JOIN finance.payroll_titles p ON p.title_id = s.title_id AND p.company_id = $1
                      WHERE i.company_id = $1 AND i.bill_id = ",
             $bill,
-            ")"
+            ")
+             OR EXISTS (SELECT 1 FROM finance.card_installments i
+                     JOIN finance.card_entries e ON e.id = i.entry_id
+                     JOIN finance.transactions x ON x.id = e.transaction_id AND x.origin = 'card_refund'
+                     JOIN finance.expense_refunds r
+                       ON r.id = x.origin_id AND r.company_id = $1 AND r.origin = 'settlement'
+                     JOIN finance.settlements s ON s.id = r.origin_id AND s.company_id = $1
+                     JOIN finance.payroll_titles p ON p.title_id = s.title_id AND p.company_id = $1
+                     WHERE i.company_id = $1 AND i.bill_id = ",
+            $bill,
+            "))"
         )
     };
 }

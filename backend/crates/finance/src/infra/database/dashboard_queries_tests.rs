@@ -7,9 +7,9 @@ use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
 use super::dashboard_queries::{
-    AccountBalance, AccountName, ContractOpenQuantities, DashboardTitleTotals, HarvestTradeTotals,
-    ReceivingCapacityTotals, ThirdPartyBalance, TitleAmounts, TradedTotals,
-    count_unsigned_contracts, find_account_balance_total, find_account_names,
+    AccountName, AccountProblem, CategoryName, ContractOpenQuantities, DashboardTitleTotals,
+    HarvestTradeTotals, ReceivingCapacityTotals, ThirdPartyBalance, TitleAmounts, TradedTotals,
+    count_unsigned_contracts, find_account_balance_total, find_account_names, find_category_names,
     find_contract_open_quantities, find_harvest_trade_totals, find_receiving_capacity_totals,
     find_title_totals,
 };
@@ -38,6 +38,7 @@ use crate::application::usecases::receiving_capacity::{
 };
 use crate::application::usecases::title::list::{ListTitlesRequest, ListTitlesUseCase};
 use crate::enterprise::value_objects::calendar;
+use crate::enterprise::value_objects::category_kind::CategoryKind;
 use crate::enterprise::value_objects::money::{GRAMS_PER_SACK, round_div};
 
 const ROWS: i64 = 240;
@@ -211,7 +212,7 @@ const SEED: &str = "
            :today + 10, CASE WHEN n = 2 THEN now() END, now(), CASE WHEN n = 3 THEN now() END
     FROM generate_series(1, 4) n;";
 
-async fn seed(pool: &PgPool, company_id: Uuid, kit: &Kit, rows: i64) {
+pub(super) async fn seed(pool: &PgPool, company_id: Uuid, kit: &Kit, rows: i64) {
     let sql = SEED
         .replace(":company", &format!("'{company_id}'::uuid"))
         .replace(":today", &format!("DATE '{}'", calendar::today()))
@@ -234,7 +235,7 @@ async fn seed(pool: &PgPool, company_id: Uuid, kit: &Kit, rows: i64) {
         .unwrap();
 }
 
-async fn prepare(pool: &PgPool) -> Kit {
+pub(super) async fn prepare(pool: &PgPool) -> Kit {
     migrate(pool).await;
     sqlx::raw_sql(HELPERS).execute(pool).await.unwrap();
     let kit = Kit::new();
@@ -309,7 +310,7 @@ fn average(traded: &TradedTotals) -> Option<i64> {
 
 #[derive(Debug, PartialEq)]
 struct Figures {
-    balance: AccountBalance,
+    balance: Result<i64, AccountProblem>,
     titles: Vec<DashboardTitleTotals>,
     contracts: HashMap<Uuid, HashMap<Uuid, ContractOpenQuantities>>,
     unsigned: i64,
@@ -384,16 +385,13 @@ async fn the_account_balance_equals_the_accounts_list(pool: PgPool) {
     let total = find_account_balance_total(&mut conn, kit.company_id, None)
         .await
         .unwrap();
-    assert_eq!(
-        total,
-        AccountBalance::Total(listed.iter().map(|view| view.balance).sum())
-    );
+    assert_eq!(total, Ok(listed.iter().map(|view| view.balance).sum()));
     for view in &listed {
         let balance =
             find_account_balance_total(&mut conn, kit.company_id, Some(view.account.id()))
                 .await
                 .unwrap();
-        assert_eq!(balance, AccountBalance::Total(view.balance));
+        assert_eq!(balance, Ok(view.balance));
     }
 }
 
@@ -434,6 +432,60 @@ async fn the_account_names_equal_the_accounts_list(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = false)]
+async fn the_category_names_are_the_companys_own_and_in_use(pool: PgPool) {
+    crate::migrate(&pool).await.unwrap();
+    let (company_id, other) = (Uuid::now_v7(), Uuid::now_v7());
+    let ids = [(); 6].map(|()| Uuid::now_v7());
+    for (id, company, name, kind, payroll, system_key, removed) in [
+        (ids[0], company_id, "Venda", "income", false, None, false),
+        (ids[1], company_id, "Frete", "expense", false, None, false),
+        (ids[2], company_id, "Salários", "expense", true, None, false),
+        (ids[3], company_id, "Antiga", "expense", false, None, true),
+        (
+            ids[4],
+            company_id,
+            "Entre empresas",
+            "expense",
+            false,
+            Some("intercompany_payable"),
+            false,
+        ),
+        (ids[5], other, "Vizinha", "expense", false, None, false),
+    ] {
+        sqlx::query(
+            "INSERT INTO finance.categories
+               (id, company_id, name, kind, is_payroll, system_key, created_at, deleted_at)
+             VALUES ($1, $2, $3, $4, $5, $6, now(), CASE WHEN $7 THEN now() END)",
+        )
+        .bind(id)
+        .bind(company)
+        .bind(name)
+        .bind(kind)
+        .bind(payroll)
+        .bind(system_key)
+        .bind(removed)
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+
+    let found = find_category_names(&pool, company_id).await.unwrap();
+
+    let expected = [
+        (ids[1], "Frete", CategoryKind::Expense, false),
+        (ids[2], "Salários", CategoryKind::Expense, true),
+        (ids[0], "Venda", CategoryKind::Income, false),
+    ]
+    .map(|(id, name, kind, is_payroll)| CategoryName {
+        id,
+        name: name.to_string(),
+        kind,
+        is_payroll,
+    });
+    assert_eq!(found, expected);
+}
+
+#[sqlx::test(migrations = false)]
 async fn an_account_removed_or_of_another_company_has_no_balance(pool: PgPool) {
     let kit = prepare(&pool).await;
     let removed: Uuid = sqlx::query_scalar(
@@ -456,7 +508,7 @@ async fn an_account_removed_or_of_another_company_has_no_balance(pool: PgPool) {
         let balance = find_account_balance_total(&mut conn, company_id, Some(account_id))
             .await
             .unwrap();
-        assert_eq!(balance, AccountBalance::NotFound);
+        assert_eq!(balance, Err(AccountProblem::NotFound));
     }
 }
 
@@ -776,7 +828,7 @@ async fn another_company_never_enters_the_figures(pool: PgPool) {
     assert_eq!(
         empty,
         Figures {
-            balance: AccountBalance::Total(0),
+            balance: Ok(0),
             titles: vec![DashboardTitleTotals::default(); 3],
             contracts: HashMap::new(),
             unsigned: 0,
@@ -789,16 +841,14 @@ async fn another_company_never_enters_the_figures(pool: PgPool) {
         }
     );
     assert_eq!(
-        AccountBalance::Total(
-            ListAccountsUseCase::new(repositories(&pool))
-                .handle(&owner(other), accounts_page(1))
-                .await
-                .unwrap()
-                .data
-                .iter()
-                .map(|view| view.balance)
-                .sum::<i64>()
-        ),
+        Ok(ListAccountsUseCase::new(repositories(&pool))
+            .handle(&owner(other), accounts_page(1))
+            .await
+            .unwrap()
+            .data
+            .iter()
+            .map(|view| view.balance)
+            .sum::<i64>()),
         others.balance
     );
 }
@@ -838,6 +888,7 @@ async fn each_query_is_one_statement_of_a_read_only_transaction_and_keeps_its_ti
 
     find_account_balance_total(conn, company_id, None)
         .await
+        .unwrap()
         .unwrap();
     assert_one_statement(conn, &mut executed, "account balance").await;
     find_title_totals(conn, company_id, Some(today), today)

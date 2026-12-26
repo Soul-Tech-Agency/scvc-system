@@ -28,7 +28,7 @@ Not here: requests with no active company (sign-up, login, a person's own profil
 | |--------------------------------------------------------------------------| |
 | | Consulta              Ana Souza        [Concluída 200]    42 ms           | |
 | | /partners                                                14/10/2026 14:31:02 | |
-| | Remoção               Luan Dias (Você) [Recusada 403]     8 ms           | |
+| | Remoção               Lauro Tavares (Você) [Recusada 403] 8 ms           | |
 | | /partners/{id}                                           14/10/2026 14:29:40 | |
 | +--------------------------------------------------------------------------+ |
 | 1–20 de 3.812      Linhas por página [20 v]       < Anterior 1 2 3 Próxima > |

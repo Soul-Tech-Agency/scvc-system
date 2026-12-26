@@ -35,8 +35,11 @@ pub struct CardBillLineData {
     /// `opening` (already owed when the card started), `purchase`, `charge`, `credit` or `carry`
     #[schema(example = "purchase")]
     kind: String,
+    /// "Pagamento de pessoal" for a payroll title or category, or a refund of one, without `payroll:read`
     #[schema(example = "Energia")]
     description: String,
+    /// Of a payroll title or category, or a refund of one, whoever reads it
+    payroll: bool,
     /// `null` for what was already owed when the card started and for the rest of another bill
     #[schema(required = true)]
     occurred_on: Option<NaiveDate>,
@@ -101,6 +104,7 @@ impl From<BillLine> for CardBillLineData {
     fn from(line: BillLine) -> Self {
         Self {
             description: described(&line),
+            payroll: line.payroll,
             entry_id: line.entry_id,
             kind: line.kind.as_str().to_string(),
             occurred_on: line.occurred_on,

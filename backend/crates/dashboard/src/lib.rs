@@ -5,18 +5,28 @@ mod infra;
 use shared_kernel::value_objects::CompanyKind;
 use sqlx::{Acquire, Postgres};
 
-pub use application::ports::catalog_options::{AccountOption, CatalogOptions, ProductOption};
+pub use application::ports::catalog_options::{
+    AccountOption, CatalogOptions, CategoryOption, ProductOption,
+};
 pub use application::ports::evaluation_sources::{
     EvaluationSession, EvaluationSources, SourceCall,
 };
+pub use application::ports::field_figures::{FieldFigures, PlantingCost, PlantingYield};
 pub use application::ports::finance_figures::{
-    FinanceFigures, OpenContracts, Position, ReceivingCapacity, TitlesTotals, Traded,
+    AccountBalance, AccountMonth, AccountMonths, AccountProblem, CategoryAmount, CategoryKind,
+    CategoryMonths, CategoryOpen, FinanceFigures, MonthAmount, OpenByDue, OpenContracts,
+    OpenSchedule, OpenSide, PartnerAmount, Position, ReceivingCapacity, TitlesTotals, Traded,
+    TradesOfMonth, WithdrawnMonth,
 };
 pub use application::ports::harvest_calendar::{Harvest, HarvestCalendar};
+pub use application::ports::partner_names::PartnerNames;
 pub use application::ports::product_catalog::{Product, ProductCatalog, ProductMeasure};
-pub use application::ports::stock_figures::{StockFigures, ThirdPartyGrain};
+pub use application::ports::stock_figures::{GrainStock, StockFigures, ThirdPartyGrain};
+pub use application::ports::weighing_figures::{WeighedMonth, WeighingFigures};
 pub use application::queries::company_dashboard::CompanyDashboard;
+pub use enterprise::value_objects::crop::CROPS;
 pub use enterprise::value_objects::formula::StockOwner;
+pub use enterprise::value_objects::month_window::MonthWindow;
 pub use infra::database::company_dashboards::find_company_dashboards;
 pub use infra::events::subscribers;
 pub use infra::http::{ApiDoc, router};

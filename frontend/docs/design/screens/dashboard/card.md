@@ -17,8 +17,8 @@ Data: `GET /dashboard` (the stored card: title, width, format, formula) and `GET
 +------------------------------------------+
 ```
 
-- `Card` with `CardHeader` (the title, `h3`, `text-sm font-medium`, up to two lines, and the ⋯ `DropdownMenu`) and `CardContent`. No card inside a card, no shadow, a border (`design-system.md` 1).
-- **The value** is `text-3xl font-semibold tabular-nums`, left-aligned in the card (as the counter card of "Avisos"), unit written after the number (7.2) or before it for R$ (7.1). A long value shrinks one step (`text-2xl`) from 12 characters on a 1-column card, never wraps in the middle of a number.
+- `Card` with `CardHeader` (the title, `h3`, `text-sm font-medium`, whole below 1024 px and up to two lines on the grid, and the ⋯ `DropdownMenu`) and `CardContent`. No card inside a card, no shadow, a border (`design-system.md` 1).
+- **The value** is `text-3xl font-semibold tabular-nums`, left-aligned in the card (as the counter card of "Avisos"), unit written after the number (7.2) or before it for R$ (7.1). A long value shrinks to the width of its card, on one line, down to 12 px. Below that it is shortened with one decimal place ("R$ 1,2 tri", "9,9 bi", "3 mi", "182,3 mil"); the whole number stays for screen readers and in "Ver tudo". With larger text (200%) the short number goes on shrinking down to 12 px, and when not even that fits "…" takes its place, with "Ver tudo": a number is never cut. A line of a harvest does the same when its value is wider than the card.
 - **The filters in words** (`text-sm text-muted-foreground`, one to three short lines, from the stored formula and the catalog's names), the member's reminder of what the number is:
 
 | Filter | Words |
@@ -31,10 +31,54 @@ Data: `GET /dashboard` (the stored card: title, width, format, formula) and `GET
 | `owner` | "Do estoque da companhia" / "Estoque de terceiros" |
 | `unit` kg or t | "Em quilos" / "Em toneladas" (sc is the default and says nothing) |
 | capacity with a product | "Capacidade de Soja, em sacas" / without: "Total em reais" |
-| formula (two or more terms) | the readout of the formula, e.g. "Saldo das contas + A receber em aberto − A pagar em aberto" (`formula-builder.md`, "The readout"), up to three lines, then "…" with the full text in the `title` |
+| formula (two or more terms) | the readout of the formula, e.g. "Saldo das contas + A receber em aberto − A pagar em aberto" (`formula-bar.md`), as many lines as the size gives (below) |
 
 - **Safra atual says which harvest it used (AC-8):** the single line "Safra atual: Soja 2026/27". A formula that used several lists every harvest: "Safras usadas: Soja 2026/27 · Milho safrinha 2027".
-- **Width:** `1`, `2`, `3` columns (`home.md`, the grid). The card's content does not change with the width; a wider card only has room for longer lines.
+
+## Models by size
+
+From 1024 px the card has the cells of its place (`home.md`, "The grid") and shows what fits, in this order: title, value, units warning, filters in words. Below 1024 px, and in the editor's preview, it shows everything.
+
+| Element | Size | Shows |
+|---|---|---|
+| Número | from 3 × 2 | title, value, then the warning or the first line of the filters |
+| Número e explicação | from 4 × 2 | title, value, the warning, and the filters or the calculation in words; one line each with 2 rows, 3 more for each row beyond |
+| Safras | from 4 × 3 | one line per harvest, more as it grows |
+| A state (no permission, failed…) | any | the sentence, then its help; "Tentar de novo" always. With 3 columns, "Editar card" stays only in the ⋯ menu and in "Ver tudo". In a card narrower than 7rem inside (3 columns with the text at 200%) the title has a row of its own, the icon leaves, the sentence takes two lines with "…", and "Tentar de novo" moves to "Ver tudo" |
+| A card this version does not know | the size it has | its title and its sentence |
+
+- **Nothing is cut in silence.** A line appears whole or not at all. When something doesn't fit, or a text is cut by its number of lines, the card shows "Ver tudo" (`Button` `link`, 24 px high, name "Ver tudo: {título}"), which opens a `Dialog` with the title and the whole content; focus returns to the button. If everything came to fit meanwhile, the button is gone and focus goes to the card's title. A screen reader reads the whole content in the card itself.
+- The model is the richest that fits, or the member's choice (`model`) while it fits. The page of the card has the choice, "Modelo", when more than one fits its place.
+
+### Past months (G10)
+
+Only for a card whose every figure is the accounts' balance, the own stock or the lousa, never as a percentage, when the catalog's `reads` has `month_end` for each. A stock that shows one line per harvest has none, and neither has the stock of third parties. Every value is written in the unit of the card. The number comes from `GET /dashboard/values` and never waits for the rest, which is the answer of `POST /dashboard/charts/preview`.
+
+| Element | Size | Shows, after the filters |
+|---|---|---|
+| Número e comparação (`number_comparison`) | from 4 × 3 | the value at the end of last month and the difference, in words |
+| Número e gráfico (`number_chart`) | from 6 × 4 | "Últimos 6 meses" and the columns; "Ver tudo" always, with the table |
+
+- The arrow beside the difference is gray: up or down is in the words, with no color and no judgement. There is no percentage.
+- **Another number of today** in that answer (`value`) than the one on the card: the difference is left out, and the chart leaves out the month in progress ("Últimos 5 meses"). Both would contradict the number. The page asks for the history again once for each reading of the numbers, never in a loop. It compares today's number of the two answers, never the point of the current month, so money dated ahead does not make it ask again nor leave the month out.
+- The note about money dated ahead comes before the difference, so it is not the line that hides behind "Ver tudo". It also shows when no month has a value yet.
+- "Ver tudo" ends with "Os meses passados já contam as correções feitas até hoje." The card itself does not say it: it has no room for one more line.
+- The value may have no unit (a balance divided by a balance): it is written with the card's format. A month with a division by zero says "Divisão por zero.", never "Sem valor".
+- The request goes through the queue of the charts (`charts.md`), after the numbers.
+- The figures are followed through functions and through the cards used. One without past months, or a card used that is gone, means none for the card.
+- A wide amount shrinks to its line, down to 0.75rem.
+
+| Past months | Text |
+|---|---|
+| Last month without an account or without a lousa, the first month included | Sem valor no mês passado. |
+| Last month was zero | Fim de {mês}: R$ 0,00, and the difference |
+| Last month too large to calculate | Fim de {mês}: Valor grande demais para mostrar. |
+| Loading | a skeleton, under the number |
+| Failed, or not known to this version | Não foi possível calcular os meses passados. · Tentar de novo |
+| Without `transaction:read`, for a balance | the model is not offered; if it was lost meanwhile, "Sem permissão para ver os meses passados." |
+| `money_dated_ahead` | O valor de hoje inclui lançamento ou abertura de conta com data depois deste mês. |
+
+**Texts that wait for approval:** "Fim de {mês}: {valor}", "Não foi possível calcular os meses passados.", "Sem permissão para ver os meses passados.", "O valor de hoje inclui…", "Valor no fim do mês" (the column of the table), "Últimos 5 meses" (when the month in progress is left out), and "Sem valor nos meses passados." (in place of the columns when it is left out and no other month has a value, as with an account opened this month).
 
 ## Value formats (AC-7, ADR 0030 D5)
 
@@ -102,13 +146,13 @@ The same state answers a **value** the screen does not fully know, on the panel 
 
 - The title, or "Card sem título" (approve) without one, "Card sem título (posição 2)" (approve) when two or more on the panel have none, the width it has, the icon `CircleHelp` (`aria-hidden`) and the text **"Esta versão do sistema não mostra este card. Recarregue a página. O card continua salvo."** (approved by the user, 2026-12-24). No value and no loading.
 - Without a title the names read "Ações do card sem título", "Remover o card sem título?" and "Subir o card sem título", with the position too when there are two.
-- Its ⋯ menu has only "Remover". It moves in "Organizar cards" like the others.
+- Its ⋯ menu has only "Remover". It moves in "Editar" like the others.
 - `/painel/{id}` of such a card shows its title, the same text and "Voltar ao dashboard", never the form. The same happens when the card becomes one while it is being edited in another tab; the draft is kept, and the focus goes to that title.
 - Every save sends it back exactly as it was received. Removing it sends the cards without it and, for `kind: "unsupported"`, its id in `remove_unsupported`; without that id the API puts it back. "Card removido." shows only when the answer no longer has the card; otherwise the conflict dialog of `home.md`.
 
 ## The units warning (AC-11)
 
-When `warnings` has `mixed_units`, the card shows, under the value and the filters, a line with the icon `TriangleAlert` (`aria-hidden`) and the text **"Atenção: este card combina unidades diferentes (R$ e sc)."** in `text-sm`, color `warning-foreground` on the card's surface (the contrast of the `warning` text token, 6.9), never color alone. The value is shown without a unit (the API sends `unit: none`). The units are named `R$`, `sc`, `kg`, `t`, `R$/sc`, `R$/kg`, `R$/t`, "quantidade" (`count`), and the product's own label (for `product_unit`); three or more read "R$, sc e kg". The same sentence appears in the editor (`formula-builder.md`). It is a warning, not an error: the card still saves and still shows its value.
+When `warnings` has `mixed_units`, the card shows, under the value and before the filters, a line with the icon `TriangleAlert` (`aria-hidden`) and the text **"Atenção: este card combina unidades diferentes (R$ e sc)."** in `text-sm`, color `warning-foreground` on the card's surface (the contrast of the `warning` text token, 6.9), never color alone. The value is shown without a unit (the API sends `unit: none`). The units are named `R$`, `sc`, `kg`, `t`, `R$/sc`, `R$/kg`, `R$/t`, "quantidade" (`count`), and the product's own label (for `product_unit`); three or more read "R$, sc e kg". The same sentence appears in the editor (`formula-bar.md`). It is a warning, not an error: the card still saves and still shows its value.
 
 ## Card menu
 

@@ -69,7 +69,7 @@ describe("ProfilePage, changing the e-mail or the celular", { timeout: 20_000 },
   it("keeps the old e-mail while the change is applied, then shows the new one with a toast", async () => {
     const user = setupUser();
     const success = vi.spyOn(notify, "success").mockImplementation(() => 1);
-    const profile = { email: "luan@fazenda.com.br", phone: "+5514999991111" };
+    const profile = { email: "lauro@fazenda.com.br", phone: "+5514999991111" };
     serveAccount(profile);
     renderWithProviders(<ProfilePage />);
 
@@ -77,7 +77,7 @@ describe("ProfilePage, changing the e-mail or the celular", { timeout: 20_000 },
 
     const progress = screen.getByText("Código confirmado. Estamos atualizando seu e-mail.");
     expect(progress.closest("[role='status']")).not.toBeNull();
-    expect(screen.getByText("luan@fazenda.com.br")).toBeInTheDocument();
+    expect(screen.getByText("lauro@fazenda.com.br")).toBeInTheDocument();
     const change = screen.getByRole("button", { name: "Alterar e-mail" });
     expect(change).toHaveAttribute("aria-disabled", "true");
     await waitFor(() => expect(change).toHaveFocus());
@@ -104,7 +104,7 @@ describe("ProfilePage, changing the e-mail or the celular", { timeout: 20_000 },
   it("warns when the change does not show after the tries, and checks again on Atualizar", async () => {
     const user = setupUser();
     const success = vi.spyOn(notify, "success").mockImplementation(() => 1);
-    const profile = { email: "luan@fazenda.com.br", phone: "+5514999991111" };
+    const profile = { email: "lauro@fazenda.com.br", phone: "+5514999991111" };
     serveAccount(profile);
     renderWithProviders(<ProfilePage />);
 
@@ -117,7 +117,7 @@ describe("ProfilePage, changing the e-mail or the celular", { timeout: 20_000 },
     const warning = title.closest("[role='status']");
     expect(warning).not.toBeNull();
     expect(warning).toHaveTextContent(
-      "Confirmamos o código, mas o e-mail continua luan@fazenda.com.br. Pode ser só uma demora.",
+      "Confirmamos o código, mas o e-mail continua lauro@fazenda.com.br. Pode ser só uma demora.",
     );
     expect(success).not.toHaveBeenCalled();
 
@@ -188,7 +188,7 @@ describe("ProfilePage, changing the e-mail or the celular", { timeout: 20_000 },
   it("applies a new celular the same way", async () => {
     const user = setupUser();
     const success = vi.spyOn(notify, "success").mockImplementation(() => 1);
-    const profile = { email: "luan@fazenda.com.br", phone: "+5514999991111" };
+    const profile = { email: "lauro@fazenda.com.br", phone: "+5514999991111" };
     serveAccount(profile);
     renderWithProviders(<ProfilePage />);
 

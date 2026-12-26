@@ -80,7 +80,7 @@ async function reachSaleExtras() {
 async function chooseBroker() {
   await userEvent.click(await screen.findByRole("button", { name: "Corretor (opcional)" }));
   await userEvent.click(screen.getByRole("combobox", { name: /^Corretor/ }));
-  await userEvent.click(await screen.findByRole("option", { name: /^Vinicius/ }));
+  await userEvent.click(await screen.findByRole("option", { name: /^Valdemar/ }));
   await userEvent.type(await screen.findByRole("textbox", { name: /Comissão por saca/ }), "10");
 }
 
@@ -329,7 +329,7 @@ describe("The date's dialog: what the API answers", () => {
       ),
     );
     renderPage(<CommissionsPage />);
-    await userEvent.click(await screen.findByRole("button", { name: "Ações da comissão de Vinicius em 12/03/2026" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Ações da comissão de Valdemar em 12/03/2026" }));
     await userEvent.click(await screen.findByRole("menuitem", { name: "Definir a data de pagamento" }));
     await waitFor(() => expect(error).toHaveBeenCalledWith("Registro não encontrado."));
     await waitFor(() => expect(served.queries.length).toBeGreaterThan(1));
@@ -340,7 +340,7 @@ describe("The date's dialog: what the API answers", () => {
     const error = vi.spyOn(notify, "error");
     serveContractPage({ ...brokered, brokerage: aBrokerage({ due_on: null, title_id: null, title_amount: null, title_status: null }) });
     renderPage(<ContractPage id={SALE_CONTRACT_ID} />);
-    await userEvent.click(await screen.findByRole("button", { name: "Definir a data de pagamento ao corretor Vinicius" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Definir a data de pagamento ao corretor Valdemar" }));
     const dialog = await screen.findByRole("dialog", { name: "Data de pagamento ao corretor" });
     const date = within(dialog).getByRole("textbox", { name: "Data de pagamento" });
     await userEvent.type(date, "30062026");
@@ -375,7 +375,7 @@ describe("The date's dialog: what the API answers", () => {
       }),
     );
     renderPage(<ContractPage id={SALE_CONTRACT_ID} />);
-    await userEvent.click(await screen.findByRole("button", { name: "Definir a data de pagamento ao corretor Vinicius" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Definir a data de pagamento ao corretor Valdemar" }));
     const dialog = await screen.findByRole("dialog", { name: "Data de pagamento ao corretor" });
     await userEvent.click(within(dialog).getByRole("button", { name: "Salvar data" }));
     expect(await within(dialog).findByText("Informe a data de pagamento.")).toBeInTheDocument();

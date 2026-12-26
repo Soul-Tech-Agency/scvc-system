@@ -886,11 +886,11 @@ configs:
       }
 
       guard() {
-        if ! rclone lsf -R --files-only "source:$$SOURCE_BUCKET" > "$$work/source"; then
+        if ! rclone lsf -R --files-only --exclude '/upload/**' "source:$$SOURCE_BUCKET" > "$$work/source"; then
           echo "could not list the source bucket $$SOURCE_BUCKET (RustFS down or wrong key?): nothing was changed"
           return 1
         fi
-        if ! list_backup "$$work/current" -R --files-only enc:current; then
+        if ! list_backup "$$work/current" -R --files-only --exclude '/upload/**' enc:current; then
           echo "could not list the backup copy: nothing was changed"
           return 1
         fi
@@ -919,7 +919,7 @@ configs:
         fi
         if ! guard; then
           status=failed
-        elif ! rclone sync "source:$$SOURCE_BUCKET" enc:current --fast-list --backup-dir "enc:deleted/$$started" --stats 0 --stats-one-line -v; then
+        elif ! rclone sync "source:$$SOURCE_BUCKET" enc:current --exclude '/upload/**' --fast-list --backup-dir "enc:deleted/$$started" --stats 0 --stats-one-line -v; then
           status=failed
         elif ! prune; then
           echo "files backup $$started: the copy is done but removing old versions failed"

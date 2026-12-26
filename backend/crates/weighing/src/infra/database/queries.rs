@@ -1,12 +1,12 @@
 use chrono::{DateTime, NaiveDate, Utc};
 use rust_decimal::Decimal;
 use shared_kernel::RepositoryError;
-use sqlx::PgPool;
+use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
 use crate::application::queries::ticket::{
     InboundTotal, MAX_SERVICE_TICKET_PAGE, RefusedExitSummary, ServiceTicketSearch,
-    ServiceTicketSummary, TicketSummary,
+    ServiceTicketSummary, TicketSummary, WeighedMonth,
 };
 
 #[derive(sqlx::FromRow)]
@@ -98,6 +98,49 @@ pub async fn find_inbound_totals(
             product_id: row.product_id,
             final_kg: row.final_kg,
             final_kg_with_moisture: row.final_kg_with_moisture,
+        })
+        .collect())
+}
+
+/// The grams weighed in and out of a product in each month with a ticket, by the second weighing:
+/// the tickets `find_inbound_totals` counts, in the two directions and without its rounding. The
+/// product is looked up per ticket: a join would read every ticket the product ever had.
+pub async fn find_weighed_by_month(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+    product_id: Uuid,
+    from: NaiveDate,
+    until: NaiveDate,
+) -> Result<Vec<WeighedMonth>, RepositoryError> {
+    let rows: Vec<(NaiveDate, i64, i64)> = sqlx::query_as(
+        "SELECT date_trunc('month', t.second_weighing_at AT TIME ZONE 'America/Sao_Paulo')::date,
+                COALESCE(sum(t.final_weight_grams) FILTER (WHERE t.direction = 'inbound'), 0)::bigint,
+                COALESCE(sum(t.final_weight_grams) FILTER (WHERE t.direction = 'outbound'), 0)::bigint
+         FROM weighing.tickets t
+         WHERE t.company_id = $1 AND t.deleted_at IS NULL
+           AND NOT t.third_party AND t.final_weight_grams > 0
+           AND t.second_weighing_at >= ($3::date::timestamp AT TIME ZONE 'America/Sao_Paulo')
+           AND t.second_weighing_at < ($4::date::timestamp AT TIME ZONE 'America/Sao_Paulo')
+           AND (SELECT p.alias_id FROM weighing.ticket_products p WHERE p.ticket_id = t.id) IN (
+             SELECT a.id FROM weighing.product_aliases a
+             WHERE a.company_id = $1 AND a.product_id = $2
+           )
+         GROUP BY 1
+         ORDER BY 1",
+    )
+    .persistent(false)
+    .bind(company_id)
+    .bind(product_id)
+    .bind(from)
+    .bind(until)
+    .fetch_all(conn)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|(month, inbound_grams, outbound_grams)| WeighedMonth {
+            month,
+            inbound_grams,
+            outbound_grams,
         })
         .collect())
 }
@@ -878,6 +921,189 @@ mod tests {
         .unwrap();
         assert!(other_company.is_empty());
         assert_eq!(r.find().await.len(), 1);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn each_month_weighed_equals_the_inbound_totals_of_its_days(pool: PgPool) {
+        migrate(&pool).await;
+        let (company_id, other_id) = (Uuid::now_v7(), Uuid::now_v7());
+        let s = Seed {
+            pool: &pool,
+            company_id,
+            scale_id: seed(&pool, company_id).await,
+        };
+        let other = Seed {
+            pool: &pool,
+            company_id: other_id,
+            scale_id: seed(&pool, other_id).await,
+        };
+        let soy = Uuid::now_v7();
+        let code = Some(s.product_code(Some(soy)).await);
+        let resent = Some(s.product_code(Some(soy)).await);
+        let corn = Some(s.product_code(Some(Uuid::now_v7())).await);
+        let foreign = Some(other.product_code(Some(soy)).await);
+        for (direction, kilograms, discount, at, alias, third_party, removed) in [
+            (
+                "inbound",
+                30_000,
+                500,
+                "2026-10-31T23:30:00-03:00",
+                code,
+                false,
+                false,
+            ),
+            (
+                "inbound",
+                1_000,
+                0,
+                "2026-11-01T00:00:00-03:00",
+                resent,
+                false,
+                false,
+            ),
+            (
+                "inbound",
+                2_000,
+                250,
+                "2026-12-31T23:59:59-03:00",
+                code,
+                false,
+                false,
+            ),
+            (
+                "outbound",
+                7_000,
+                400,
+                "2026-10-01T00:00:00-03:00",
+                code,
+                false,
+                false,
+            ),
+            (
+                "outbound",
+                8_000,
+                0,
+                "2026-12-15T12:00:00-03:00",
+                code,
+                false,
+                false,
+            ),
+            (
+                "inbound",
+                9_000,
+                0,
+                "2026-09-30T23:59:59-03:00",
+                code,
+                false,
+                false,
+            ),
+            (
+                "inbound",
+                9_000,
+                0,
+                "2027-01-01T00:00:00-03:00",
+                code,
+                false,
+                false,
+            ),
+            (
+                "inbound",
+                9_000,
+                0,
+                "2026-11-10T12:00:00-03:00",
+                code,
+                true,
+                false,
+            ),
+            (
+                "outbound",
+                9_000,
+                0,
+                "2026-11-10T12:00:00-03:00",
+                code,
+                false,
+                true,
+            ),
+            (
+                "outbound",
+                9_000,
+                9_000_000,
+                "2026-11-10T12:00:00-03:00",
+                code,
+                false,
+                false,
+            ),
+            (
+                "inbound",
+                9_000,
+                0,
+                "2026-11-10T12:00:00-03:00",
+                corn,
+                false,
+                false,
+            ),
+            (
+                "inbound",
+                9_000,
+                0,
+                "2026-11-10T12:00:00-03:00",
+                None,
+                false,
+                false,
+            ),
+        ] {
+            s.ticket(
+                direction,
+                kilograms,
+                discount,
+                at,
+                alias,
+                None,
+                third_party,
+                removed,
+            )
+            .await;
+        }
+        let at = "2026-11-10T12:00:00-03:00";
+        other
+            .ticket("inbound", 9_000, 0, at, foreign, None, false, false)
+            .await;
+        let day = |text: &str| -> NaiveDate { text.parse().unwrap() };
+        let mut conn = pool.acquire().await.unwrap();
+
+        let months = find_weighed_by_month(
+            &mut conn,
+            company_id,
+            soy,
+            day("2026-10-01"),
+            day("2027-01-01"),
+        )
+        .await
+        .unwrap();
+
+        let found: Vec<(NaiveDate, i64, i64)> = months
+            .iter()
+            .map(|month| (month.month, month.inbound_grams, month.outbound_grams))
+            .collect();
+        assert_eq!(
+            found,
+            [
+                (day("2026-10-01"), 29_999_500, 6_999_600),
+                (day("2026-11-01"), 1_000_000, 0),
+                (day("2026-12-01"), 1_999_750, 8_000_000),
+            ]
+        );
+        for (from, to, inbound) in [
+            ("2026-10-01", "2026-10-31", 29_999_500_i64),
+            ("2026-11-01", "2026-11-30", 1_000_000),
+            ("2026-12-01", "2026-12-31", 1_999_750),
+        ] {
+            let totals = find_inbound_totals(&pool, company_id, day(from), day(to))
+                .await
+                .unwrap();
+            let total = totals.iter().find(|total| total.product_id == soy).unwrap();
+            assert_eq!(total.final_kg, (inbound + 500) / 1_000);
+        }
     }
 }
 

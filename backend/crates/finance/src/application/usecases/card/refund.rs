@@ -7,11 +7,12 @@ use shared_kernel::{Actor, RepositoryError, UseCaseError};
 use uuid::Uuid;
 
 use super::charge::CardEntryResponse;
-use super::{before_start, bill_touches, bills_of, credit_card, entry_json, shown};
+use super::{before_start, bill_touches, bills_of, card_to_enter, entry_json, shown};
 use crate::application::repositories::traits::credit_card_repository::{
     REFUND_OVER_PURCHASE, RefundChange,
 };
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
+use crate::application::usecases::document::sees_payroll;
 use crate::application::usecases::transaction::transaction_json;
 use crate::application::usecases::{Repositories, attempt_of, invalid, period_lock, rule};
 use crate::enterprise::entities::credit_card::{CardEntry, ExpenseRefund, RefundOrigin};
@@ -35,7 +36,7 @@ pub struct RegisterRefundRequest {
 struct Refunded {
     origin: RefundOrigin,
     entry_id: Option<Uuid>,
-    named: String,
+    description: String,
 }
 
 pub struct RegisterRefundUseCase {
@@ -49,8 +50,12 @@ fn over_purchase() -> UseCaseError {
     )
 }
 
-/// Within the 200 characters of a transaction's description.
-fn described(named: &str) -> String {
+/// Within the 200 characters of a transaction's description. A payroll expense isn't named: who
+/// reads the transactions may not see the payroll.
+fn described(payroll: bool, named: &str) -> String {
+    if payroll {
+        return "Reembolso no cartão".to_string();
+    }
     format!("Reembolso: {named}").chars().take(200).collect()
 }
 
@@ -93,7 +98,8 @@ impl RegisterRefundUseCase {
     ) -> Result<Uuid, UseCaseError> {
         capped_money("amount", request.amount)?;
         let company_id = actor.company_id();
-        let (lock, card) = credit_card(&self.repositories, company_id, request.card_id).await?;
+        self.check_payroll(actor, request).await?;
+        let (lock, card) = card_to_enter(&self.repositories, actor, request.card_id).await?;
         let refunded = self.refunded(company_id, request).await?;
         if request.refunded_on < card.controlled_from() {
             return Err(before_start(&card));
@@ -106,7 +112,7 @@ impl RegisterRefundUseCase {
             direction: CashDirection::In,
             amount: request.amount,
             occurred_on: request.refunded_on,
-            description: &described(&refunded.named),
+            description: &refunded.description,
             origin: TransactionOrigin::CardRefund(refund_id),
         })?;
         let entry = CardEntry::credit(
@@ -157,6 +163,26 @@ impl RegisterRefundUseCase {
         Ok(id)
     }
 
+    /// Before any other answer, which could tell the amount or the card of a payroll expense.
+    async fn check_payroll(
+        &self,
+        actor: &Actor,
+        request: &RegisterRefundRequest,
+    ) -> Result<(), UseCaseError> {
+        let Some(entry_id) = request.entry_id.filter(|_| !sees_payroll(actor)) else {
+            return Ok(());
+        };
+        let view = self
+            .repositories
+            .credit_cards
+            .entry(actor.company_id(), entry_id)
+            .await?;
+        if view.is_some_and(|view| view.payroll) {
+            return Err(UseCaseError::NotFound("card_entry"));
+        }
+        Ok(())
+    }
+
     async fn refunded(
         &self,
         company_id: Uuid,
@@ -180,13 +206,19 @@ impl RegisterRefundUseCase {
                     }
                     _ => return Err(UseCaseError::NotFound("card_entry")),
                 };
+                if view.occurred_on.is_some_and(|on| request.refunded_on < on) {
+                    return Err(invalid(
+                        "refunded_on",
+                        "A data do reembolso não pode ser anterior à compra.",
+                    ));
+                }
                 if request.amount > view.amount() - view.refunded {
                     return Err(over_purchase());
                 }
                 Ok(Refunded {
                     origin,
                     entry_id: Some(entry_id),
-                    named: view.description.unwrap_or_default(),
+                    description: described(view.payroll, &view.description.unwrap_or_default()),
                 })
             }
             (None, Some(category_id)) => {
@@ -200,7 +232,7 @@ impl RegisterRefundUseCase {
                 Ok(Refunded {
                     origin: RefundOrigin::Category(category.id()),
                     entry_id: None,
-                    named: category.name().to_string(),
+                    description: described(category.is_payroll(), category.name()),
                 })
             }
             _ => Err(invalid(

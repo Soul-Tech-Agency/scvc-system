@@ -33,9 +33,9 @@ Desktop:
 | +--------------------------------------------------------------------------------------------------+ |
 | | Corretor · Contrato          Entrega              Comissão      Valor     Situação / pagamento [..]  | |
 | |--------------------------------------------------------------------------------------------------| |
-| | Vinicius                     Venda                R$ 0,10 / sc  R$ 50,00  [Ganha]              [..]  | |
+| | Valdemar                     Venda                R$ 0,10 / sc  R$ 50,00  [Ganha]              [..]  | |
 | | [Venda] 004/2026 · Empresa B · Soja 2025/26  12/03/2026                   A pagar em 30/06/2026    | |
-| | Vinicius                     Venda                R$ 0,10 / sc  R$ 45,75  [Ganha]              [..]  | |
+| | Valdemar                     Venda                R$ 0,10 / sc  R$ 45,75  [Ganha]              [..]  | |
 | | [Venda] 004/2026 · Empresa B · Soja 2025/26  14/03/2026                   A pagar em 30/06/2026    | |
 | | Marcos                       Venda                0,50%         —         [Aguardando preço]   [..]  | |
 | | [Venda] Empresa C · Milho 2025 (sem número)  20/03/2026                   A pagar, sem data        | |
@@ -52,7 +52,7 @@ Phone (360 px): the period and the situation inline; "Corretor" in the "Filtros"
 
 ```
 +--------------------------------+
-| Vinicius                     [..]|
+| Valdemar                     [..]|
 | [Venda] 004/2026 · Empresa B    |
 | Soja 2025/26                    |
 | Venda de 12/03/2026             |

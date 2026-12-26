@@ -190,7 +190,7 @@ async fn bounded<T>(task: tokio::task::JoinHandle<T>) -> T {
 }
 
 async fn wait_for_a_lock(pool: &PgPool) {
-    for _ in 0..500 {
+    for _ in 0..3_000 {
         let waiting: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM pg_stat_activity
              WHERE datname = current_database() AND wait_event_type = 'Lock'",

@@ -142,6 +142,8 @@ pub struct EntryView {
     pub occurred_on: Option<NaiveDate>,
     pub description: Option<String>,
     pub origin: Option<TransactionOrigin>,
+    /// A purchase of a payroll title, or a charge of a payroll category.
+    pub payroll: bool,
     /// The live refunds of a purchase or a charge.
     pub refunded: i64,
     pub bills: Vec<SettlementBill>,
@@ -176,6 +178,8 @@ pub struct BillLine {
     pub amount: i64,
     pub title_id: Option<Uuid>,
     pub settlement_id: Option<Uuid>,
+    /// Of a payroll title or category, a refund of one included.
+    pub payroll: bool,
     pub reversed: bool,
 }
 

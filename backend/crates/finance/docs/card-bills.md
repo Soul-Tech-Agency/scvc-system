@@ -23,7 +23,7 @@ A credit card, its bills, what is bought with it, and paying a bill (ADR 0053, D
 | register a credit card | owner or `account:create` | creates its account of kind `card` with the same name; closing day, due day, the day the bills start (`controlled_from`), an optional limit, and what each bill already owed |
 | change or remove it | owner or `account:update` / `account:delete` | only by `/cards`; new days start at the bill after the current one; removed only with nothing owed |
 | pay a title with it | owner or `settlement:create` | `card_id` with `installments` (1 to 99) in `POST /settlements`; never dated before `controlled_from`; reversed only while none of its bills has a payment, and never corrected |
-| bills of a card, one bill | owner or `title:read` | `GET /cards/{id}/bills`, `GET /card-bills/{id}` with its lines and payments |
+| bills of a card, one bill | owner or `title:read` | `GET /cards/{id}/bills`, `GET /card-bills/{id}` with its lines and payments; without `payroll:read`, the line of a payroll title or category, or of a refund of one, says "Pagamento de pessoal"; `payroll` marks these lines for everyone |
 | payables | owner or `title:read` | `GET /payables`: titles and bills in one list, with the filters of `GET /titles` |
 | pay a bill | owner or `settlement:create` | `POST /card-bills/{id}/payments`: all or part of what is open, from a bank or cash account; `expected_open_amount` is what the member saw |
 | undo a payment | owner or `settlement:delete` | `DELETE /card-bill-payments/{id}`: takes both sides and the interest back; neither changes by itself; refused once the card is removed (whether to allow it waits for the user) |
@@ -41,7 +41,7 @@ Audit: `finance.card_bill.pay` and `finance.card_bill.undo_payment` (entity `car
 - An `In` of origin `card_refund`, with no category, plus an entry `credit` in the bill of its date, plus a row of `finance.expense_refunds`. It is no income, and the title paid stays paid.
 - It lowers an expense on the date of the refund, so a category may be negative in a month. The row points at the settlement or the manual transaction refunded and reads the category, the supplier and the planting from there; without a purchase in the system it points at the expense category chosen.
 - Every report that counts paid expenses by date subtracts the live refunds: the CTE of `infra/database/expense_refunds.rs`, and the bills paid in a shareholder's name.
-- Only a live purchase or charge of the same card is refunded (anything else is 404), up to what entered this card for it, less its live refunds, read under the card's lock. While it has one, it can't be reversed.
+- Only a live purchase or charge of the same card is refunded (anything else is 404), up to what entered this card for it, less its live refunds, read under the card's lock, and never dated before it (422 on `refunded_on`). While it has one, it can't be reversed. Without `payroll:read` the purchase or charge of a payroll title or category is 404 before any other answer, and the refund of one is described as "Reembolso no cartão", never by the title. A payroll category without a purchase is accepted, as in `POST /transactions`.
 
 ## Before a purchase, and retries
 
@@ -54,7 +54,7 @@ Audit: `finance.card_bill.pay` and `finance.card_bill.undo_payment` (entity `car
 
 - A payment takes comprovante, recibo and outro, as a settlement does: `target: card_bill_payment` in `POST /documents` and in linking, with `settlement:create`; read with `settlement:read`. An undone payment keeps its documents and takes no new one (422 `card_bill_payment_reversed`).
 - A document answers these links in `card_bill_payments`, apart from `links`, and `GET /documents` filters by `card_bill_payment_id`. The bill's payments say `missing_receipt`, and `documents_restricted` as a title does: a member without Folha has documents there they can't see, or wouldn't see a new one. The answer of a payment says it only to who has `title:read`.
-- The document is restricted (Folha) when any purchase the bill ever had is of a payroll title. The assistant never shows it. So that a document attached later is restricted too, a payroll title ever paid with a credit card can't be purged (422 `title_has_card_history`). Built as the safer behaviour; **awaiting the user's confirmation.**
+- The document is restricted (Folha) when the bill ever had a purchase of a payroll title or the refund of one. The assistant never shows it. So that a document attached later is restricted too, a payroll title ever paid with a credit card can't be purged (422 `title_has_card_history`). Built as the safer behaviour; **awaiting the user's confirmation.**
 
 ## Closing the card's month
 
@@ -73,7 +73,7 @@ Audit: `finance.card_bill.pay` and `finance.card_bill.undo_payment` (entity `car
 | `card_bill_overpaid` | 422 | O valor passa do que falta pagar desta fatura. |
 | `card_credit_in_closed_bill` | 422 | Desfazer este pagamento muda a fatura já conferida em {mm/aaaa}. O dono precisa reabrir o cartão nesse mês antes. |
 | `card_removed` | 422 | O cartão desta fatura foi removido. O pagamento não pode ser desfeito. |
-| `card_removed` | 422 | O cartão desta fatura foi removido. Nada mais muda nela. (proposed) |
+| `card_removed` | 422 | O cartão desta fatura foi removido. Nada mais muda nela. (proposed) A charge and a refund answer it only to who has `account:read` or `title:read`; the others get 404 |
 | `card_refund_over_purchase` | 422 | O reembolso passa do valor da compra. |
 | `card_purchase_has_refund` | 422 | Esta compra tem reembolso. Estorne o reembolso antes. (proposed) |
 | `card_bill_open` | 422 | Esta fatura ainda não fechou. Só o que falta de uma fatura fechada vai para a próxima. (proposed) |
