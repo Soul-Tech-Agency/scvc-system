@@ -282,6 +282,14 @@ where
     T::deserialize(deserializer).map(Some)
 }
 
+fn created_or(replayed: bool) -> StatusCode {
+    if replayed {
+        StatusCode::OK
+    } else {
+        StatusCode::CREATED
+    }
+}
+
 fn bad_query() -> Response {
     error_response(
         StatusCode::BAD_REQUEST,
@@ -400,6 +408,7 @@ pub fn router(
         register_observation: RegisterObservationUseCase::new(
             lookups.clone(),
             unit_of_work.clone(),
+            observations.clone(),
         ),
         list_observations: ListObservationsUseCase::new(lookups.clone(), observations.clone()),
         get_observation: GetObservationUseCase::new(lookups.clone(), observations.clone()),

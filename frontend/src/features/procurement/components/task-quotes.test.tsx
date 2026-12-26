@@ -7,6 +7,7 @@ import { notify } from "@/lib/notify";
 import { seriousAxeViolations } from "@/test/axe";
 import { API_URL } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
+import { lose, serveRegister } from "@/test/register-retries";
 import { resetNavigation } from "@/test/navigation";
 
 import type { PurchaseRequest } from "../api/purchase-requests";
@@ -235,43 +236,20 @@ describe("the first quote of a task", () => {
     expect(notify.success).toHaveBeenCalledWith("Cotação adicionada.");
   });
 
-  it("reads the items again when the answer never comes, and finds what was saved", async () => {
+  it("asks to send again when the answer never comes, and the same quote is saved once", async () => {
     let rows: PurchaseRequest[] = [];
     serveTaskRequests(() => rows);
-    let sent = 0;
-    server.use(
-      mswHttp.post(`${API_URL}/purchase-requests`, () => {
-        sent += 1;
-        rows = [cameras()];
-        return HttpResponse.error();
-      }),
-    );
+    const world = serveRegister("/purchase-requests", { data: cameras() });
     renderQuotes({ responsible: true });
     const dialog = await fillFirstQuote();
+    await lose(world, "Salvar cotação");
+    expect(dialog.getByRole("textbox", { name: "Loja" })).toHaveValue("Loja A");
+
+    rows = [cameras()];
     await userEvent.click(dialog.getByRole("button", { name: "Salvar cotação" }));
     expect(await screen.findByRole("heading", { level: 3, name: "Câmera externa" })).toBeInTheDocument();
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-    expect(sent).toBe(1);
-  });
-
-  it("holds the form while the items can't be read after a lost answer", async () => {
-    let offline = false;
-    serveTaskRequests(() => []);
-    renderQuotes({ responsible: true });
-    const dialog = await fillFirstQuote();
-    server.use(
-      mswHttp.post(`${API_URL}/purchase-requests`, () => HttpResponse.error()),
-      mswHttp.get(`${API_URL}/purchase-requests`, () =>
-        offline ? HttpResponse.error() : HttpResponse.json({ data: [], meta: { page: 1, per_page: 100, total: 0 } }),
-      ),
-    );
-    offline = true;
-    await userEvent.click(dialog.getByRole("button", { name: "Salvar cotação" }));
-    const retry = await dialog.findByRole("button", { name: "Tentar de novo" });
-    expect(dialog.getByRole("button", { name: "Salvar cotação" })).toBeDisabled();
-    offline = false;
-    await userEvent.click(retry);
-    await waitFor(() => expect(dialog.getByRole("button", { name: "Salvar cotação" })).toBeEnabled());
-    expect(dialog.getByRole("textbox", { name: "Loja" })).toHaveValue("Loja A");
+    expect(world.sent[1]).toEqual(world.sent[0]);
+    expect(world.saved.size).toBe(1);
   });
 });

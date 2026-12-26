@@ -4,11 +4,13 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useQueryClient } from "@tanstack/react-query";
 import { ChevronDown, CircleAlert, Info } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { useForm, useFormState, useWatch, type UseFormReturn } from "react-hook-form";
 
 import { DateInput } from "@/components/shared/date-input";
 import { DocumentTitle } from "@/components/shared/document-title";
+import { EarlierRecordActions } from "@/components/shared/earlier-record-actions";
 import { ErrorAlert } from "@/components/shared/error-state";
 import { ForbiddenState } from "@/components/shared/forbidden-state";
 import { FormField } from "@/components/shared/form-field";
@@ -24,20 +26,30 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/component
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
-import { useCan, useIsOwner } from "@/lib/account/active-company-context";
+import { useActiveCompany, useCan, useIsOwner } from "@/lib/account/active-company-context";
 import { useMe } from "@/lib/account/queries";
-import { errorMessage, isApiError } from "@/lib/api/api-error";
+import { ApiError, errorMessage, isApiError } from "@/lib/api/api-error";
+import {
+  ALREADY_SAVED_MESSAGE,
+  REGISTER_KEY_ERRORS,
+  RENEWED_CODE,
+  isEarlierRecordError,
+  isFirstAnswerLost,
+  useRegisterKey,
+} from "@/lib/api/register-key";
+import { getActiveCompanyId } from "@/lib/active-company";
 import type { ApiErrorOptions } from "@/lib/form-errors";
 import { notify } from "@/lib/notify";
 import { todayInBrasilia } from "@/lib/period";
 import { memberNameKeys } from "@/lib/records/member-names";
 import { useFormRouter } from "@/lib/use-form-router";
+import { useRegisterOutcome } from "@/lib/use-register-outcome";
 import { isCalendarDate } from "@/lib/validators";
 
 import { fetchAreas, fetchSectors, AREAS_PAGE_SIZE, SECTORS_PAGE_SIZE, useAreas } from "../api/areas";
 import { areaKeys, sectorKeys } from "../api/keys";
 import { isCurrent, refKey, type Responsible } from "../api/people";
-import { taskQueryOptions, useRegisterTask, useTask, useUpdateTask, type Person, type Task } from "../api/tasks";
+import { REGISTER_TASK_PATH, taskQueryOptions, useRegisterTask, useTask, useUpdateTask, type Person, type Task } from "../api/tasks";
 import { AREAS_PATH, MY_TASKS_PATH, TASKS_PATH, TEXT_MAX, editTaskHref, taskHref } from "../lib/labels";
 import {
   MAX_RESPONSIBLES,
@@ -106,7 +118,7 @@ const DRAFT_VERSION = 1;
 const TRAIL = [{ label: "Tarefas", href: TASKS_PATH }] as const;
 
 const API_ERRORS: ApiErrorOptions<TaskInput> = {
-  codes: { not_found: "none", forbidden: "none", conflict: "toast" },
+  codes: { not_found: "none", forbidden: "none", conflict: "toast", ...REGISTER_KEY_ERRORS },
 };
 
 const EDIT_API_ERRORS: ApiErrorOptions<TaskInput> = {
@@ -388,7 +400,14 @@ function useRefreshLists(form: TaskForm) {
 function TaskCreateForm({ me }: { me: { id: string; name: string } }) {
   const router = useFormRouter();
   const canRead = useCan("task:read");
+  const listPath = canRead ? TASKS_PATH : MY_TASKS_PATH;
   const register = useRegisterTask();
+  const { companyId, renew: renewKey } = useRegisterKey(REGISTER_TASK_PATH);
+  const outcome = useRegisterOutcome();
+  const answerLost = useRef(false);
+  const [repeatAnother, setRepeatAnother] = useState(false);
+  const wantedAnother = useRef(false);
+  const cleared = useRef("");
   const areas = useAreas();
   const [top, setTop] = useState<{ message: string; missing: boolean } | null>(null);
   const [names, setNames] = useState<Names>({ responsibles: [], requester: { user_id: me.id, name: me.name } });
@@ -407,15 +426,26 @@ function TaskCreateForm({ me }: { me: { id: string; name: string } }) {
   const onSubmit = async (values: TaskValues, context: StepSubmitContext) => {
     setTop(null);
     let task: Task;
+    let alreadySaved: boolean;
     try {
-      task = await register.mutateAsync(registerBodyOf(values));
+      ({ task, alreadySaved } = await register.mutateAsync({ ...registerBodyOf(values), answerLost: answerLost.current }));
     } catch (error) {
+      if (isFirstAnswerLost(error)) answerLost.current = true;
+      if (isApiError(error) && isEarlierRecordError(error.code)) wantedAnother.current = context.another || repeatAnother;
       if (isApiError(error) && error.status === 404 && !error.field) setTop({ message: error.message, missing: true });
       if (isApiError(error) && error.status === 403) setTop({ message: error.message, missing: false });
+      if (outcome.refusedAfterLeaving(error)) throw new ApiError({ status: 422, code: RENEWED_CODE, message: "" });
       throw error;
     }
-    notify.success(TASK_FORM_TEXTS.registered);
-    if (context.another) {
+    answerLost.current = false;
+    outcome.saved(alreadySaved, TASK_FORM_TEXTS.registered);
+    const activeCompanyId = getActiveCompanyId();
+    if (activeCompanyId && activeCompanyId !== companyId) {
+      router.push(listPath);
+      return;
+    }
+    if (context.another || repeatAnother) {
+      cleared.current = `${alreadySaved ? ALREADY_SAVED_MESSAGE : TASK_FORM_TEXTS.registered} Formulário limpo.`;
       form.reset(emptyTask(values.requester_id, values.area_id));
       setNames({ responsibles: [], requester: names.requester });
       return;
@@ -453,6 +483,16 @@ function TaskCreateForm({ me }: { me: { id: string; name: string } }) {
               }
             />
           ) : null}
+          <EarlierRecordActions
+            href={listPath}
+            label={canRead ? "Ver tarefas" : "Ver minhas tarefas"}
+            onRegisterAsNew={() => {
+              renewKey();
+              answerLost.current = false;
+              flushSync(() => setRepeatAnother(wantedAnother.current));
+              queueMicrotask(() => setRepeatAnother(false));
+            }}
+          />
           <WhoStepFields form={form} names={names} onNames={setNames} consequence />
         </>
       ),
@@ -470,13 +510,14 @@ function TaskCreateForm({ me }: { me: { id: string; name: string } }) {
       submitLabel={TASK_FORM_TEXTS.register}
       pendingLabel={TASK_FORM_TEXTS.registering}
       onSubmit={onSubmit}
-      onCancel={() => router.push(canRead ? TASKS_PATH : MY_TASKS_PATH)}
+      onCancel={() => router.push(listPath)}
       apiErrors={API_ERRORS}
       another={{
         label: TASK_FORM_TEXTS.another,
         pendingLabel: TASK_FORM_TEXTS.registering,
-        announcement: `${TASK_FORM_TEXTS.registered} Formulário limpo.`,
+        announcement: () => cleared.current,
       }}
+      restartOnSave={repeatAnother ? { announcement: () => cleared.current } : undefined}
     />
   );
 }
@@ -597,13 +638,14 @@ function FormSkeleton() {
 
 export function TaskCreatePage() {
   const canCreate = useCan("task:create");
+  const companyId = useActiveCompany()?.company.id;
   const me = useMe();
   if (!canCreate) return <ForbiddenState />;
   return (
     <div className="mx-auto w-full max-w-2xl">
       <PageHeader title={TASK_FORM_TEXTS.newTitle} breadcrumb={<PageBreadcrumb trail={TRAIL} current={TASK_FORM_TEXTS.newTitle} />} />
       {me.data ? (
-        <TaskCreateForm me={{ id: me.data.id, name: me.data.name ?? "" }} />
+        <TaskCreateForm key={companyId} me={{ id: me.data.id, name: me.data.name ?? "" }} />
       ) : me.isError ? (
         <ErrorAlert message={errorMessage(me.error)} onRetry={() => void me.refetch()} />
       ) : (

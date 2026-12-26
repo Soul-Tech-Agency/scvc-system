@@ -2,17 +2,20 @@ use std::sync::Arc;
 
 use chrono::NaiveDate;
 use shared_kernel::events::ActionPerformed;
+use shared_kernel::idempotency::{Attempt, Outcome, RequestKey, once};
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
 use super::{
     ActionRequest, Opening, PERSONAL_FIELDS, active_sector, check_action, invalid, labels_of,
-    observation_state, open_task,
+    observation_state, open_task, visible_observation,
 };
+use crate::application::repositories::traits::observation_repository::ObservationRepository;
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored, UnitOfWork};
 use crate::application::usecases::labels::{Labels, Lookups};
 use crate::application::usecases::responsibles;
 use crate::enterprise::entities::observation::{NewObservation, Observation};
+use crate::enterprise::entities::task::Task;
 use crate::enterprise::value_objects::brasilia::today;
 use crate::enterprise::value_objects::observation_situation::ObservationSituation;
 use crate::enterprise::value_objects::record_of::RecordOf;
@@ -25,30 +28,39 @@ pub struct RegisterObservationRequest {
     pub text: String,
     pub situation: Option<ObservationSituation>,
     pub action: Option<ActionRequest>,
+    pub retry: Option<RequestKey>,
 }
 
 pub struct RegisterObservationResponse {
     pub data: Observation,
     pub labels: Labels,
+    /// The observation an earlier request with the same key saved; this one saved nothing.
+    pub replayed: bool,
 }
 
 pub struct RegisterObservationUseCase {
     lookups: Lookups,
     unit_of_work: Arc<dyn UnitOfWork>,
+    observations: Arc<dyn ObservationRepository>,
 }
 
 impl RegisterObservationUseCase {
-    pub fn new(lookups: Lookups, unit_of_work: Arc<dyn UnitOfWork>) -> Self {
+    pub fn new(
+        lookups: Lookups,
+        unit_of_work: Arc<dyn UnitOfWork>,
+        observations: Arc<dyn ObservationRepository>,
+    ) -> Self {
         Self {
             lookups,
             unit_of_work,
+            observations,
         }
     }
 
     pub async fn handle(
         &self,
         actor: &Actor,
-        request: RegisterObservationRequest,
+        mut request: RegisterObservationRequest,
     ) -> Result<RegisterObservationResponse, UseCaseError> {
         let author_id = actor.caller().require_user()?;
         let company_id = actor.company_id();
@@ -74,7 +86,44 @@ impl RegisterObservationUseCase {
                 }
             }
         };
+        let attempt = request
+            .retry
+            .take()
+            .map(|retry| Attempt::new(actor, retry))
+            .transpose()?;
 
+        let outcome = once(
+            attempt.as_ref(),
+            |attempt| self.unit_of_work.saved_by(attempt),
+            self.save(actor, author_id, record_task, request, attempt.as_ref()),
+        )
+        .await?;
+        let (observation, replayed) = match outcome {
+            Outcome::Saved(observation) => (observation, false),
+            Outcome::Replayed(id) => {
+                let stored =
+                    visible_observation(&self.lookups, &*self.observations, actor, id).await?;
+                (stored, true)
+            }
+        };
+
+        let labels = labels_of(&self.lookups, actor, std::slice::from_ref(&observation)).await?;
+        Ok(RegisterObservationResponse {
+            data: observation,
+            labels,
+            replayed,
+        })
+    }
+
+    async fn save(
+        &self,
+        actor: &Actor,
+        author_id: Uuid,
+        record_task: Option<Task>,
+        request: RegisterObservationRequest,
+        attempt: Option<&Attempt>,
+    ) -> Result<Observation, UseCaseError> {
+        let company_id = actor.company_id();
         let situation = request
             .situation
             .ok_or_else(|| invalid("situation", "Escolha a situação."))?;
@@ -122,6 +171,7 @@ impl RegisterObservationUseCase {
                 .after(observation_state(&observation))
                 .personal_fields(PERSONAL_FIELDS),
             ],
+            attempt: attempt.map(|attempt| (attempt.clone(), observation.id())),
             ..Changes::default()
         };
         if let Some(action) = request.action.as_ref() {
@@ -139,12 +189,7 @@ impl RegisterObservationUseCase {
             changes.new_tasks.push(opened);
         }
         self.unit_of_work.commit(changes).await?;
-
-        let labels = labels_of(&self.lookups, actor, std::slice::from_ref(&observation)).await?;
-        Ok(RegisterObservationResponse {
-            data: observation,
-            labels,
-        })
+        Ok(observation)
     }
 }
 
@@ -160,7 +205,7 @@ mod tests {
     use crate::enterprise::value_objects::task_status::TaskStatus;
 
     fn usecase(world: &World) -> RegisterObservationUseCase {
-        RegisterObservationUseCase::new(world.lookups(), world.store.clone())
+        RegisterObservationUseCase::new(world.lookups(), world.store.clone(), world.store.clone())
     }
 
     fn inspection(sector: &Sector, situation: ObservationSituation) -> RegisterObservationRequest {
@@ -172,6 +217,7 @@ mod tests {
             text: "Goteira sobre os sacos de adubo".to_string(),
             situation: Some(situation),
             action: None,
+            retry: None,
         }
     }
 
@@ -527,6 +573,7 @@ mod tests {
             text: "Correia rompida".to_string(),
             situation: Some(ObservationSituation::Severe),
             action,
+            retry: None,
         };
 
         let without_action = usecase(&world).handle(&joao, on_task(None)).await;
@@ -572,6 +619,7 @@ mod tests {
                     text: "Lâmpada queimada".to_string(),
                     situation: Some(ObservationSituation::Moderate),
                     action: Some(action(None)),
+                    retry: None,
                 },
             )
             .await;
@@ -810,6 +858,7 @@ mod tests {
                     text: "Bancada quebrada".to_string(),
                     situation: Some(ObservationSituation::Moderate),
                     action: Some(action(Some(vec![world.joao]))),
+                    retry: None,
                 },
             )
             .await
