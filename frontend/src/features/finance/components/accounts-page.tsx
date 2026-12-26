@@ -1,6 +1,7 @@
 "use client";
 
 import { Archive, Building2, CreditCard, Landmark } from "lucide-react";
+import Link from "next/link";
 import { useState } from "react";
 
 import {
@@ -12,12 +13,16 @@ import { ForbiddenState } from "@/components/shared/forbidden-state";
 import { EmptyValue, Money } from "@/components/shared/formatted-values";
 import { LoadingState } from "@/components/shared/loading-state";
 import { PageHeader } from "@/components/shared/page-header";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
 import { useCan, useIsOwner } from "@/lib/account/active-company-context";
 import { focusPageHeading } from "@/lib/focus-page-heading";
 import { formatMoney } from "@/lib/formatters";
 import { usePaginationParams } from "@/lib/list-params";
 
 import { ACCOUNT_PAGE_SIZE, payableFrom, useAccounts, type Account, type AccountPage } from "../api/accounts";
+import { CARD_PREVIEW_NOTICE } from "../lib/card-preview-notice";
+import { CARD_PREVIEW_TEXTS } from "../lib/card-preview-texts";
 import { CARD_TEXTS } from "../lib/card-texts";
 import { accountCountText, bankText } from "../lib/labels";
 import { isForbidden } from "../lib/page-errors";
@@ -182,6 +187,19 @@ function AccountsList() {
           canCreate ? <CreateLink href={FINANCE_PATHS.newAccount}>Nova conta</CreateLink> : null
         }
       />
+      {CARD_PREVIEW_NOTICE &&
+      isOwner &&
+      accounts.data?.data.some((account) => account.kind === "card" && !account.has_bills) ? (
+        <Alert role="status" className="mb-4">
+          <CreditCard aria-hidden="true" />
+          <AlertDescription className="flex flex-col items-start gap-3">
+            <p>{CARD_PREVIEW_TEXTS.entryNotice}</p>
+            <Button asChild variant="outline" className="text-foreground max-md:h-11">
+              <Link href={FINANCE_PATHS.cardPreview}>{CARD_PREVIEW_TEXTS.title}</Link>
+            </Button>
+          </AlertDescription>
+        </Alert>
+      ) : null}
       {accounts.isPending && !accounts.data ? (
         <LoadingState rows={4} mobileRows={3} />
       ) : (
