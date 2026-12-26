@@ -12214,6 +12214,8 @@ export interface components {
             amount: number | null;
             /** Format: date-time */
             created_at: string;
+            /** @description Paid with a credit card, so it may be refunded, also after the account is no longer offered; nothing else of the card is shown. False once the card's company was deleted */
+            credit_card: boolean;
             /**
              * @description The B title's description
              * @example Peças do secador
@@ -12273,12 +12275,18 @@ export interface components {
             created_at: string;
             /** Format: uuid */
             id: string;
+            /**
+             * Format: int64
+             * @description The rest, which the account's company came to owe to the expense's
+             * @example 7000
+             */
+            owed_amount: number;
             /** Format: uuid */
             payment_id: string;
             /**
              * Format: int64
-             * @description How much of it lowered the debt between the companies; the account's company owes the rest to the expense's
-             * @example 10000
+             * @description How much of it lowered the debt between the companies
+             * @example 3000
              */
             reduced_amount: number;
             /**
@@ -18258,7 +18266,7 @@ export interface components {
             offset_id: string | null;
             /**
              * @description Kind `offset`: its offset's purpose (`barter`, `encontro`, `not_charged`, `creditor_forgave`,
-             *     `intercompany_not_charged`, `paid_by_other`), `null` otherwise
+             *     `intercompany_not_charged`, `paid_by_other`, `intercompany_refund`), `null` otherwise
              * @example not_charged
              */
             offset_purpose: string | null;
@@ -19691,6 +19699,11 @@ export interface components {
             /** Format: uuid */
             id: string;
             installments: components["schemas"]["InstallmentData"][];
+            /**
+             * Format: uuid
+             * @description The same origins only: the payment to open with `GET /intercompany-payments/{id}`; for a refund's titles, the payment it refunds
+             */
+            intercompany_payment_id?: string | null;
             /** @example payable */
             kind: string;
             /** Format: date */
@@ -20098,7 +20111,7 @@ export interface components {
             /** Format: date */
             occurred_on: string;
             /**
-             * @description `manual`, `settlement`, `transfer`, `intercompany` (another company's payment from this account, ADR 0025), `card_bill` (the payment of a credit card's bill, ADR 0053) or `card_refund` (a refund on a credit card)
+             * @description `manual`, `settlement`, `transfer`, `intercompany` (another company's payment from this account, ADR 0025, or with `direction` `in` its refund, ADR 0053), `card_bill` (the payment of a credit card's bill, ADR 0053) or `card_refund` (a refund on a credit card)
              * @example manual
              */
             origin: string;
@@ -20118,8 +20131,9 @@ export interface components {
             version: number;
         };
         /**
-         * @description ADR 0025 AC-11: the `Out` of a payment another company made with this company's account; the
-         *     screen labels it "Pagamento da {company_name}: {description}"
+         * @description ADR 0025 AC-11: the `Out` of a payment another company made with this company's account, which
+         *     the screen labels "Pagamento da {company_name}: {description}", or the `In` of a refund of it on
+         *     the credit card, whose `description` already says it (ADR 0053 D10)
          */
         TransactionIntercompanyData: {
             /**
@@ -20129,6 +20143,11 @@ export interface components {
             company_name: string;
             /** Format: uuid */
             payment_id: string;
+            /**
+             * Format: uuid
+             * @description The live refund this is (`DELETE /intercompany-refunds/{id}`), `null` for the payment and for a refund already undone
+             */
+            refund_id?: string | null;
         };
         TransactionListBody: {
             data: components["schemas"]["TransactionData"][];

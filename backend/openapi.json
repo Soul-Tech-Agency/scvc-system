@@ -88646,6 +88646,7 @@
           "expense",
           "account",
           "created_at",
+          "credit_card",
           "refunds"
         ],
         "properties": {
@@ -88677,6 +88678,10 @@
           "created_at": {
             "type": "string",
             "format": "date-time"
+          },
+          "credit_card": {
+            "type": "boolean",
+            "description": "Paid with a credit card, so it may be refunded, also after the account is no longer offered; nothing else of the card is shown. False once the card's company was deleted"
           },
           "description": {
             "type": "string",
@@ -88786,6 +88791,7 @@
           "payment_id",
           "amount",
           "reduced_amount",
+          "owed_amount",
           "refunded_on",
           "created_at"
         ],
@@ -88803,6 +88809,12 @@
             "type": "string",
             "format": "uuid"
           },
+          "owed_amount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The rest, which the account's company came to owe to the expense's",
+            "example": 7000
+          },
           "payment_id": {
             "type": "string",
             "format": "uuid"
@@ -88810,8 +88822,8 @@
           "reduced_amount": {
             "type": "integer",
             "format": "int64",
-            "description": "How much of it lowered the debt between the companies; the account's company owes the rest to the expense's",
-            "example": 10000
+            "description": "How much of it lowered the debt between the companies",
+            "example": 3000
           },
           "refunded_on": {
             "type": "string",
@@ -106637,7 +106649,7 @@
               "string",
               "null"
             ],
-            "description": "Kind `offset`: its offset's purpose (`barter`, `encontro`, `not_charged`, `creditor_forgave`,\n`intercompany_not_charged`, `paid_by_other`), `null` otherwise",
+            "description": "Kind `offset`: its offset's purpose (`barter`, `encontro`, `not_charged`, `creditor_forgave`,\n`intercompany_not_charged`, `paid_by_other`, `intercompany_refund`), `null` otherwise",
             "example": "not_charged"
           },
           "settled_on": {
@@ -111267,6 +111279,14 @@
                   "$ref": "#/components/schemas/InstallmentData"
                 }
               },
+              "intercompany_payment_id": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "uuid",
+                "description": "The same origins only: the payment to open with `GET /intercompany-payments/{id}`; for a refund's titles, the payment it refunds"
+              },
               "kind": {
                 "type": "string",
                 "example": "payable"
@@ -112495,7 +112515,7 @@
           },
           "origin": {
             "type": "string",
-            "description": "`manual`, `settlement`, `transfer`, `intercompany` (another company's payment from this account, ADR 0025), `card_bill` (the payment of a credit card's bill, ADR 0053) or `card_refund` (a refund on a credit card)",
+            "description": "`manual`, `settlement`, `transfer`, `intercompany` (another company's payment from this account, ADR 0025, or with `direction` `in` its refund, ADR 0053), `card_bill` (the payment of a credit card's bill, ADR 0053) or `card_refund` (a refund on a credit card)",
             "example": "manual"
           },
           "origin_id": {
@@ -112536,7 +112556,7 @@
       },
       "TransactionIntercompanyData": {
         "type": "object",
-        "description": "ADR 0025 AC-11: the `Out` of a payment another company made with this company's account; the\nscreen labels it \"Pagamento da {company_name}: {description}\"",
+        "description": "ADR 0025 AC-11: the `Out` of a payment another company made with this company's account, which\nthe screen labels \"Pagamento da {company_name}: {description}\", or the `In` of a refund of it on\nthe credit card, whose `description` already says it (ADR 0053 D10)",
         "required": [
           "payment_id",
           "company_name"
@@ -112550,6 +112570,14 @@
           "payment_id": {
             "type": "string",
             "format": "uuid"
+          },
+          "refund_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The live refund this is (`DELETE /intercompany-refunds/{id}`), `null` for the payment and for a refund already undone"
           }
         }
       },

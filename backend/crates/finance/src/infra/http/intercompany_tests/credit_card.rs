@@ -73,6 +73,15 @@ impl Api {
         body["data"].clone()
     }
 
+    async fn seen_by_b(&self, payment: &Value) -> Value {
+        let uri = format!("/intercompany-payments/{}", id(&payment["id"]));
+        let (status, body) = self
+            .call(self.grain, Who::Owner, Method::GET, &uri, None)
+            .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        body
+    }
+
     async fn bills(&self, card: &Card) -> Vec<(String, i64)> {
         sqlx::query_as(
             "SELECT due_on::text, open_amount FROM finance.card_bill_figures($1) ORDER BY due_on",
@@ -736,9 +745,7 @@ async fn who_refunds_changes_when_the_offer_ends(pool: PgPool) {
         .call(api.farm, Who::Owner, Method::DELETE, &uri, None)
         .await;
     assert!(status.is_success(), "{body}");
-    let uri = format!("/intercompany-payments/{}", id(&payment["id"]));
-    let shown = api.read(api.grain, &uri).await;
-    assert_eq!(shown["data"]["credit_card"], true);
+    assert_eq!(api.seen_by_b(&payment).await["data"]["credit_card"], true);
 
     let (status, _) = api.refund(api.grain, PAYER, &payment, 100, on).await;
     assert_eq!(status, forbidden);
@@ -1002,8 +1009,7 @@ async fn a_moves_b_s_purchase_between_its_bills_and_b_sees_the_same(pool: PgPool
         let bills = api.bills(&card).await.into_iter();
         bills.filter(|(_, open)| *open > 0).collect::<Vec<_>>()
     };
-    let uri = format!("/intercompany-payments/{}", id(&payment["id"]));
-    let seen = api.read(api.grain, &uri).await;
+    let seen = api.seen_by_b(&payment).await;
     let debts = api.debts().await;
     api.close_b("2026-01-01").await;
 
@@ -1012,7 +1018,7 @@ async fn a_moves_b_s_purchase_between_its_bills_and_b_sees_the_same(pool: PgPool
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(owing().await, [("2026-03-05".to_string(), 9_000)]);
     api.owes(&card, 9_000).await;
-    assert_eq!(api.read(api.grain, &uri).await, seen);
+    assert_eq!(api.seen_by_b(&payment).await, seen);
     assert_eq!(api.debts().await, debts);
 
     api.close_card(&card, "2026-02-01", "counted").await;
