@@ -109,31 +109,38 @@ async fn read(mut multipart: Multipart) -> Result<Bytes, Refused> {
     file.ok_or(Refused::Malformed)
 }
 
-fn image(response: GetCompanyLogoResponse, headers: &HeaderMap) -> Response {
-    let logo = &response.data;
-    let etag = format!("\"{}\"", hex::encode(&logo.sha256));
-    let built = Response::builder()
-        .header(header::ETAG, &etag)
-        .header(header::CACHE_CONTROL, "private, no-cache")
-        .header(header::X_CONTENT_TYPE_OPTIONS, "nosniff");
-    let held = headers
+/// The hashes in `If-None-Match`, from the `ETag`s this route gave.
+fn held(headers: &HeaderMap) -> Vec<String> {
+    headers
         .get(header::IF_NONE_MATCH)
         .and_then(|tags| tags.to_str().ok())
-        .is_some_and(|tags| {
-            tags.split(',')
-                .any(|tag| tag.trim().trim_start_matches("W/") == etag)
-        });
-    let built = if held {
-        built.status(StatusCode::NOT_MODIFIED).body(Body::empty())
-    } else {
-        built
+        .into_iter()
+        .flat_map(|tags| tags.split(','))
+        .map(|tag| {
+            tag.trim()
+                .trim_start_matches("W/")
+                .trim_matches('"')
+                .to_string()
+        })
+        .collect()
+}
+
+fn image(response: GetCompanyLogoResponse) -> Response {
+    let logo = &response.data;
+    let built = Response::builder()
+        .header(header::ETAG, format!("\"{}\"", hex::encode(&logo.sha256)))
+        .header(header::CACHE_CONTROL, "private, no-cache")
+        .header(header::X_CONTENT_TYPE_OPTIONS, "nosniff");
+    let built = match response.file {
+        None => built.status(StatusCode::NOT_MODIFIED).body(Body::empty()),
+        Some(file) => built
             .header(header::CONTENT_TYPE, logo.format.mime())
             .header(
                 header::CONTENT_DISPOSITION,
                 format!("inline; filename=\"{}\"", logo.file_name()),
             )
             .header(header::CONTENT_LENGTH, logo.size_bytes)
-            .body(Body::from_stream(response.file.body))
+            .body(Body::from_stream(file.body)),
     };
     built.unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
 }
@@ -160,11 +167,11 @@ pub async fn get(
     actor: Actor,
     headers: HeaderMap,
 ) -> Result<Response, UseCaseError> {
-    let response = usecases
-        .get_company_logo
-        .handle(&actor, GetCompanyLogoRequest)
-        .await?;
-    Ok(image(response, &headers))
+    let request = GetCompanyLogoRequest {
+        held: held(&headers),
+    };
+    let response = usecases.get_company_logo.handle(&actor, request).await?;
+    Ok(image(response))
 }
 
 #[utoipa::path(
