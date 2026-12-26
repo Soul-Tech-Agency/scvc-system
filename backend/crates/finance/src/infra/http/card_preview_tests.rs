@@ -87,19 +87,6 @@ impl Old {
     }
 }
 
-impl Api {
-    async fn old_card(&self, name: &str, balance: i64) -> Value {
-        self.created(
-            "/accounts",
-            json!({
-                "name": name, "kind": "card", "opening_balance": balance,
-                "opening_on": "2026-01-01"
-            }),
-        )
-        .await
-    }
-}
-
 fn open_bills(conversion: &Value) -> Vec<(&str, i64)> {
     conversion["bills"]
         .as_array()

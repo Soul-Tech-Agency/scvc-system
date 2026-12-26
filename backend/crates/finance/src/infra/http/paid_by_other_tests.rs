@@ -16,10 +16,9 @@ impl Api {
         json!({ "id": id, "name": name })
     }
 
-    /// The label's id, and whether the key had already saved it. The route refuses it for now.
+    /// The label's id, and whether the key had already saved it.
     async fn keyed_label(&self, name: &str, key: Uuid) -> (Uuid, bool) {
         let response = RegisterCardLabelUseCase::new(repositories(&self.pool))
-            .offering_credit()
             .handle(
                 &self.as_owner(),
                 RegisterCardLabelRequest {
@@ -126,9 +125,8 @@ fn pay_back(partner: Uuid) -> Value {
     })
 }
 
-/// The route as it answers once credit cards are offered.
 fn route(title: &Value) -> String {
-    format!("/offered{}/paid-by-other", at("titles", title))
+    format!("{}/paid-by-other", at("titles", title))
 }
 
 #[sqlx::test(migrations = false)]
@@ -241,31 +239,18 @@ async fn ac_28b_what_the_company_pays_back_counts_once_when_it_pays(pool: PgPool
 }
 
 #[sqlx::test(migrations = false)]
-async fn nothing_is_paid_by_others_while_credit_cards_are_not_offered(pool: PgPool) {
+async fn a_label_is_registered_by_the_route(pool: PgPool) {
     let (api, ..) = with_card(&pool).await;
 
-    assert_eq!(
-        api.error(
-            Method::POST,
+    let label = api
+        .created(
             "/card-labels",
-            Some(json!({ "name": "Cartão da Pessoa Exemplo" }))
+            json!({ "name": "Cartão da Pessoa Exemplo" }),
         )
-        .await,
-        refused("credit_cards_not_offered")
-    );
-    assert_eq!(api.count("card_labels").await, 0);
+        .await;
 
-    let label = api.label("Cartão da Pessoa Exemplo").await;
-    let title = api.store_bill().await;
-    let closed = format!("{}/paid-by-other", at("titles", &title));
-    for body in [by_label(&label), pay_back(api.buyer)] {
-        assert_eq!(
-            api.error(Method::POST, &closed, Some(body.clone())).await,
-            refused("credit_cards_not_offered")
-        );
-        api.created(&route(&title), body).await;
-        assert_eq!(api.undo_other(&title).await, ok_code());
-    }
+    assert_eq!(label["name"], "Cartão da Pessoa Exemplo");
+    assert_eq!(api.count("card_labels").await, 1);
 }
 
 #[sqlx::test(migrations = false)]

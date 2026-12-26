@@ -40,10 +40,10 @@ The creditor of an installment is its live reimbursement's partner, or the title
 | Usecase | Who can | Rules |
 |---|---|---|
 | label `list` | owner or `account:read` | ordered by `name, id`, without the removed ones |
-| label `register` | owner or `account:create` | `Idempotency-Key`; no card number in the name; refused while credit cards aren't offered (`CREDIT_CARDS_OFFERED`) |
+| label `register` | owner or `account:create` | `Idempotency-Key`; no card number in the name; refused if credit cards stop being offered (`CREDIT_CARDS_OFFERED`) |
 | label `update` | owner or `account:update` | optional `version`; also a removed label, so that a person's name can be taken out of what it paid |
 | label `remove` | owner or `account:delete` | soft; what it paid keeps its name |
-| `paid_by_other/register` | owner or `settlement:create` | refused while credit cards aren't offered; `Idempotency-Key`; optional title `version`; a label needs a user, never an integration key |
+| `paid_by_other/register` | owner or `settlement:create` | refused if credit cards stop being offered; `Idempotency-Key`; optional title `version`; a label needs a user, never an integration key |
 | `paid_by_other/undo` | owner or `settlement:delete` | the label's one needs a user |
 
 A payroll title (origin `employee_payment` or a payroll category) answers 404 to who has no `payroll:read`, before anything else about it.
@@ -55,7 +55,7 @@ Audit: `finance.card_label.register` / `.update` / `.remove` (`/name` personal);
 | Code | Status | When |
 |---|---|---|
 | `card_label_name_in_use` | 409 | another label not removed has the name |
-| `credit_cards_not_offered` | 422 | registering a label, or what someone else paid, while credit cards aren't offered; undoing stays open |
+| `credit_cards_not_offered` | 422 | registering a label, or what someone else paid, if credit cards stop being offered; undoing stays open |
 | `paid_by_other_title` | 422 | a receivable or an inter-company title |
 | `installment_settled` | 422 | nothing open on the installment |
 | `title_has_settlements` | 422 | the installment is already owed to a person |

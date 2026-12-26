@@ -55,21 +55,11 @@ pub struct RegisterCardResponse {
 
 pub struct RegisterCardUseCase {
     repositories: Repositories,
-    credit_offered: bool,
 }
 
 impl RegisterCardUseCase {
     pub fn new(repositories: Repositories) -> Self {
-        Self {
-            repositories,
-            credit_offered: CREDIT_CARDS_OFFERED,
-        }
-    }
-
-    #[cfg(test)]
-    pub fn offering_credit(mut self) -> Self {
-        self.credit_offered = true;
-        self
+        Self { repositories }
     }
 
     pub async fn handle(
@@ -80,7 +70,7 @@ impl RegisterCardUseCase {
         actor.require("account:create")?;
 
         let kind = request.kind.parse::<CardKind>()?;
-        if kind == CardKind::Credit && !self.credit_offered {
+        if kind == CardKind::Credit && !CREDIT_CARDS_OFFERED {
             return Err(invalid("kind", "Tipo de cartão inválido."));
         }
         let attempt = attempt_of(actor, request.retry.as_ref())?;

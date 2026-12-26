@@ -221,7 +221,7 @@ impl Assistant {
         Ok((id, title))
     }
 
-    async fn account_name(
+    pub(crate) async fn account_name(
         &self,
         identity: &Identity,
         employees: &Employees,

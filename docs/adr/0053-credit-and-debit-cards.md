@@ -40,7 +40,7 @@ Rejected:
 - **Responses.** A card gains `credit` with C2; in C1 the field isn't there.
 - **Removed with a soft delete.** `POST /accounts/{id}/purge` answers the same `account_has_card` while any card row, removed or not, points to the account.
 - Existing `card` accounts have no `cards` row. That absence is what "not converted" means; they keep every behaviour of today.
-- **C2, C3, C4 and C5 are offered together,** in one release. They merge one by one. With fewer of them, a new card would do less than today's card account, or a month could not be closed. Until C5 is in the release, the form doesn't offer "Cartão de crédito", `POST /cards` refuses `kind: credit` (422 `invalid`, the assistant included), and `POST /accounts` keeps accepting `kind: card`. One constant in `finance` turns the three around, not configuration. From then on `POST /accounts` refuses `kind: card`; reading and changing the existing ones is unchanged. C1 goes out alone.
+- **C2, C3, C4 and C5 are offered together,** in one release. They merge one by one. With fewer of them, a new card would do less than today's card account, or a month could not be closed. Until C5 is in the release, the form doesn't offer "Cartão de crédito", `POST /cards` refuses `kind: credit` (422 `invalid`, the assistant included), and `POST /accounts` keeps accepting `kind: card`. One constant in `finance` turns the three around, not configuration. From then on `POST /accounts` refuses `kind: card`, and `PATCH /accounts/{id}` refuses to turn another account into one; reading and changing the existing ones is unchanged. C1 goes out alone.
 
 ## D3. C1: paying with a debit card
 
@@ -1248,6 +1248,8 @@ CREATE TRIGGER intercompany_refunds_guard
 CREATE TRIGGER intercompany_refunds_guard_truncate BEFORE TRUNCATE ON finance.intercompany_refunds
   FOR EACH STATEMENT EXECUTE FUNCTION finance.intercompany_refunds_guard();
 ```
+
+**With the cards offered,** `20261226100900` adds one index while `intercompany_refunds` is empty: `intercompany_refunds_transaction_live_key`, unique on `account_transaction_id` `WHERE reversed_at IS NULL`, so a transaction is of one standing refund. A purged side is null there.
 
 **Down files,** for development, one per migration. M2's refuses to run when there is a card of kind `credit`, any row in `credit_cards`, a transaction of origin `card_bill` or `card_refund`, a document link of the third target, or a close with source `bill`; otherwise it drops the unique keys with the kind and restores the exact text of `transactions_period_guard` and of the `CHECK`s. The migration of the views has its own down, which refuses while a link of the third target exists and restores their text. M3 to M5 refuse while their tables or their new values have rows, and restore the `CHECK`s and `assert_offsets_checks_known()`.
 

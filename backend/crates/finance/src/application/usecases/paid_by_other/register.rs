@@ -50,7 +50,6 @@ pub struct RegisterPaidByOtherResponse {
 pub struct RegisterPaidByOtherUseCase {
     repositories: Repositories,
     ports: Ports,
-    offered: bool,
 }
 
 impl RegisterPaidByOtherUseCase {
@@ -58,14 +57,7 @@ impl RegisterPaidByOtherUseCase {
         Self {
             repositories,
             ports,
-            offered: CREDIT_CARDS_OFFERED,
         }
-    }
-
-    #[cfg(test)]
-    pub fn offering_credit(mut self) -> Self {
-        self.offered = true;
-        self
     }
 
     pub async fn handle(
@@ -74,7 +66,7 @@ impl RegisterPaidByOtherUseCase {
         request: RegisterPaidByOtherRequest,
     ) -> Result<RegisterPaidByOtherResponse, UseCaseError> {
         actor.require("settlement:create")?;
-        if !self.offered {
+        if !CREDIT_CARDS_OFFERED {
             return Err(credit_not_offered());
         }
         let attempt = attempt_of(actor, request.retry.as_ref())?;

@@ -38,14 +38,6 @@ async fn as_company(
     )
 }
 
-async fn card(api: &Api, name: &str, opening_balance: i64) -> Value {
-    api.created(
-        "/accounts",
-        json!({ "name": name, "kind": "card", "opening_balance": opening_balance, "opening_on": "2026-01-01" }),
-    )
-    .await
-}
-
 async fn balance_of(api: &Api, account: &Value) -> i64 {
     api.ok(Method::GET, &format!("/accounts/{}", id(account)), None)
         .await["data"]["balance"]
@@ -57,7 +49,7 @@ async fn balance_of(api: &Api, account: &Value) -> i64 {
 async fn ac_15_a_card_is_created_listed_and_updated_without_bank_fields(pool: PgPool) {
     let api = api(&pool).await;
 
-    let visa = card(&api, "Cartão Visa", -120_000).await;
+    let visa = api.old_card("Cartão Visa", -120_000).await;
     let listed = api.ok(Method::GET, "/accounts", None).await;
     let fetched = api
         .ok(Method::GET, &format!("/accounts/{}", id(&visa)), None)
@@ -113,15 +105,8 @@ async fn ac_15_a_card_is_created_listed_and_updated_without_bank_fields(pool: Pg
 #[sqlx::test(migrations = false)]
 async fn ac_15_a_card_name_is_unique_among_live_accounts_and_free_again_once_removed(pool: PgPool) {
     let api = api(&pool).await;
-    let visa = card(&api, "Cartão Visa", 0).await;
+    let visa = api.old_card("Cartão Visa", 0).await;
 
-    let (dup_status, dup_code) = api
-        .error(
-            Method::POST,
-            "/accounts",
-            Some(json!({ "name": "Cartão Visa", "kind": "card", "opening_balance": 0, "opening_on": "2026-01-01" })),
-        )
-        .await;
     let (cash_status, cash_code) = api
         .error(
             Method::POST,
@@ -132,13 +117,9 @@ async fn ac_15_a_card_name_is_unique_among_live_accounts_and_free_again_once_rem
     let (removed, _) = api
         .error(Method::DELETE, &format!("/accounts/{}", id(&visa)), None)
         .await;
-    let again = card(&api, "Cartão Visa", 0).await;
+    let again = api.old_card("Cartão Visa", 0).await;
     let listed = api.ok(Method::GET, "/accounts", None).await;
 
-    assert_eq!(
-        (dup_status, dup_code.as_str()),
-        (StatusCode::CONFLICT, "account_name_in_use")
-    );
     assert_eq!(
         (cash_status, cash_code.as_str()),
         (StatusCode::CONFLICT, "account_name_in_use")
@@ -151,7 +132,7 @@ async fn ac_15_a_card_name_is_unique_among_live_accounts_and_free_again_once_rem
 #[sqlx::test(migrations = false)]
 async fn ac_16_a_card_settles_a_payable_and_receives_the_bill_payment_as_a_transfer(pool: PgPool) {
     let api = api(&pool).await;
-    let visa = card(&api, "Cartão Visa", 0).await;
+    let visa = api.old_card("Cartão Visa", 0).await;
     let bank = api
         .created(
             "/accounts",
@@ -218,7 +199,7 @@ async fn ac_16_a_card_settles_a_payable_and_receives_the_bill_payment_as_a_trans
 #[sqlx::test(migrations = false)]
 async fn ac_16_a_card_can_be_the_source_of_a_transfer_and_goes_negative(pool: PgPool) {
     let api = api(&pool).await;
-    let visa = card(&api, "Cartão Visa", 0).await;
+    let visa = api.old_card("Cartão Visa", 0).await;
     let cash = api
         .created(
             "/accounts",
@@ -241,8 +222,8 @@ async fn ac_17_the_kind_of_a_card_with_an_entry_is_locked_and_the_unmoved_one_is
     pool: PgPool,
 ) {
     let api = api(&pool).await;
-    let used = card(&api, "Cartão Visa", 0).await;
-    let free = card(&api, "Cartão Elo", 0).await;
+    let used = api.old_card("Cartão Visa", 0).await;
+    let free = api.old_card("Cartão Elo", 0).await;
     let energy = api.category("Energia").await;
     api.created(
         "/transactions",
@@ -286,7 +267,7 @@ async fn ac_17_the_kind_of_a_card_with_an_entry_is_locked_and_the_unmoved_one_is
 #[sqlx::test(migrations = false)]
 async fn ac_17_the_opening_of_a_card_with_an_entry_is_corrected_by_the_owner_only(pool: PgPool) {
     let api = api(&pool).await;
-    let visa = card(&api, "Cartão Visa", -5_000).await;
+    let visa = api.old_card("Cartão Visa", -5_000).await;
     let energy = api.category("Energia").await;
     api.created(
         "/transactions",
@@ -343,19 +324,13 @@ async fn ac_17_the_opening_of_a_card_with_an_entry_is_corrected_by_the_owner_onl
 #[sqlx::test(migrations = false)]
 async fn the_card_of_another_company_is_never_visible_or_usable(pool: PgPool) {
     let api = api(&pool).await;
-    let mine = card(&api, "Cartão Visa", -5_000).await;
+    let mine = api.old_card("Cartão Visa", -5_000).await;
     let stranger = Uuid::now_v7();
-    let theirs = as_company(
-        &api,
-        stranger,
-        Method::POST,
-        "/accounts",
-        Some(json!({ "name": "Cartão Visa", "kind": "card", "opening_balance": -9_000, "opening_on": "2026-01-01" })),
-    )
-    .await;
     // the same name in another company is not a conflict
-    assert_eq!(theirs.0, StatusCode::CREATED, "{}", theirs.1);
-    let theirs_id = theirs.1["data"]["id"].as_str().unwrap().to_string();
+    let theirs_id = api
+        .old_card_of(stranger, "Cartão Visa", -9_000)
+        .await
+        .to_string();
     let energy = api.category("Energia").await;
     let title = api
         .created(

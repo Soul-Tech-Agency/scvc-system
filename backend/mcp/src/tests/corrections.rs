@@ -417,48 +417,72 @@ async fn what_was_already_paid_with_a_card_names_it_and_its_installments() {
 }
 
 #[tokio::test]
-async fn no_money_goes_on_a_credit_card_while_the_screens_hide_it() {
-    let (server, ledger, _) = server().await;
-    let paid = json!({ "account_id": SICREDI, "card_id": CREDIT_CARD, "settled_on": "2026-11-09" });
-    for item in [
-        json!({
+async fn a_payment_with_a_credit_card_names_it_and_its_installments() {
+    let (server, _, _) = server().await;
+    let (error, answer) = preview(
+        &server,
+        json!([{
             "operation_id": "finance_settlement_register",
             "body": {
                 "title_id": TITLE, "installment_number": 1, "account_id": SICREDI,
                 "amount": 100, "settled_on": "2026-11-09", "card_id": CREDIT_CARD,
+                "installments": 3,
             },
-        }),
-        json!({
-            "operation_id": "finance_settlement_update",
-            "path_params": { "id": FIRST },
-            "body": { "card_id": CREDIT_CARD },
-        }),
-        json!({
-            "operation_id": "finance_transaction_register",
+        }]),
+    )
+    .await;
+    assert!(!error, "{answer}");
+    assert!(
+        lines(&answer["items"][0]).contains(&"Cartão: Cartão de crédito · 3 parcelas".to_owned()),
+        "{answer}"
+    );
+}
+
+#[tokio::test]
+async fn a_new_credit_card_shows_its_days_its_limit_and_what_it_already_owes() {
+    let (server, ledger, _) = server().await;
+    let card = |opening: Value| {
+        json!([{
+            "operation_id": "finance_card_register",
             "body": {
-                "account_id": SICREDI, "card_id": CREDIT_CARD, "direction": "out", "amount": 300,
-                "occurred_on": "2026-11-09", "description": "Peça", "category_id": CAIXA,
+                "kind": "credit", "name": "Cartão Exemplo", "brand": "Bandeira Exemplo",
+                "last_digits": "0000", "bank_account_id": SICREDI,
+                "credit": {
+                    "closing_day": 25, "due_day": 5, "controlled_from": "2026-01-01",
+                    "limit": 500_000, "opening": opening,
+                },
             },
-        }),
-        json!({
-            "operation_id": "finance_input_purchase_register",
-            "body": {
-                "supplier_id": TITLE, "purchased_on": "2026-11-09", "category_id": CAIXA,
-                "items": [{ "product_id": TITLE, "quantity": 1_000, "cost": 300 }],
-                "paid_from": paid,
-            },
-        }),
+        }])
+    };
+    let head = [
+        "Empresa: Fazenda Boa",
+        "Cartão de crédito: Cartão Exemplo · Conta que paga a fatura: Sicredi PJ",
+        "Dia de fechamento: 25 · Dia de vencimento: 5 · Controlar a partir de: 01/01/2026",
+        "Limite: R$ 5.000,00",
+    ];
+    for (opening, owed) in [
+        (json!([]), vec![]),
+        (
+            json!([{ "month": "2026-01", "amount": 15_000 }]),
+            vec!["Fatura que fecha em 01/2026: já devido R$ 150,00"],
+        ),
+        (
+            json!([
+                { "month": "2026-01", "amount": 15_000 },
+                { "month": "2026-02", "amount": 5_000 },
+            ]),
+            vec![
+                "Já devido nas faturas: R$ 200,00",
+                "Fatura que fecha em 01/2026: já devido R$ 150,00",
+                "Fatura que fecha em 02/2026: já devido R$ 50,00",
+            ],
+        ),
     ] {
-        let (error, answer) = preview(&server, json!([item])).await;
-        assert!(error, "{answer}");
-        assert!(
-            answer
-                .to_string()
-                .contains(crate::enrichers::CREDIT_CARD_UNAVAILABLE),
-            "{answer}"
-        );
+        let (error, answer) = preview(&server, card(opening)).await;
+        assert!(!error, "{answer}");
+        assert_eq!(lines(&answer["items"][0]), [&head[..], &owed[..]].concat());
     }
-    assert!(ledger.lock().unwrap().previews.is_empty());
+    assert_eq!(ledger.lock().unwrap().previews.len(), 3);
 }
 
 #[tokio::test]

@@ -15,8 +15,10 @@ use uuid::Uuid;
 use crate::application::repositories::traits::unit_of_work::{
     ACCOUNT_HAS_CARD, ACCOUNT_NAME_IN_USE,
 };
-use crate::application::usecases::{Repositories, conflict, rule};
+use crate::application::usecases::card::CREDIT_CARDS_OFFERED;
+use crate::application::usecases::{Repositories, conflict, invalid, rule};
 use crate::enterprise::entities::account::{Account, BankDetails};
+use crate::enterprise::value_objects::account_kind::AccountKind;
 
 pub const NAME_IN_USE: &str = "Já existe uma conta ou um cartão com este nome nesta companhia.";
 
@@ -34,6 +36,17 @@ pub fn name_in_use(error: UseCaseError) -> UseCaseError {
         }
         _ => error,
     }
+}
+
+/// ADR 0053: beside credit cards, no account becomes one of kind `card`; those of before stay.
+pub fn check_new_kind(kind: AccountKind) -> Result<(), UseCaseError> {
+    if kind == AccountKind::Card && CREDIT_CARDS_OFFERED {
+        return Err(invalid(
+            "kind",
+            "Cadastre o cartão em Contas e caixa, no botão Novo cartão.",
+        ));
+    }
+    Ok(())
 }
 
 const HAS_REMOVED_CARD: &str =

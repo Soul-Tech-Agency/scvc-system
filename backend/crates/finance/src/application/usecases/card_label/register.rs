@@ -21,21 +21,11 @@ pub struct RegisterCardLabelResponse {
 
 pub struct RegisterCardLabelUseCase {
     repositories: Repositories,
-    offered: bool,
 }
 
 impl RegisterCardLabelUseCase {
     pub fn new(repositories: Repositories) -> Self {
-        Self {
-            repositories,
-            offered: CREDIT_CARDS_OFFERED,
-        }
-    }
-
-    #[cfg(test)]
-    pub fn offering_credit(mut self) -> Self {
-        self.offered = true;
-        self
+        Self { repositories }
     }
 
     pub async fn handle(
@@ -44,7 +34,7 @@ impl RegisterCardLabelUseCase {
         request: RegisterCardLabelRequest,
     ) -> Result<RegisterCardLabelResponse, UseCaseError> {
         actor.require("account:create")?;
-        if !self.offered {
+        if !CREDIT_CARDS_OFFERED {
             return Err(credit_not_offered());
         }
         let attempt = attempt_of(actor, request.retry.as_ref())?;

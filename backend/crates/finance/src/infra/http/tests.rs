@@ -289,6 +289,34 @@ impl Api {
         )
     }
 
+    /// An account of kind `card`, as those from before the credit cards (ADR 0053).
+    async fn old_card(&self, name: &str, opening_balance: i64) -> Value {
+        self.old_card_of(self.company_id, name, opening_balance)
+            .await;
+        let accounts = self.ok(Method::GET, "/accounts?per_page=100", None).await;
+        accounts["data"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|account| account["name"] == name)
+            .cloned()
+            .unwrap()
+    }
+
+    async fn old_card_of(&self, company_id: Uuid, name: &str, opening_balance: i64) -> Uuid {
+        sqlx::query_scalar(
+            "INSERT INTO finance.accounts
+               (id, company_id, name, kind, opening_balance, opening_on, created_at)
+             VALUES (gen_random_uuid(), $1, $2, 'card', $3, '2026-01-01', now()) RETURNING id",
+        )
+        .bind(company_id)
+        .bind(name)
+        .bind(opening_balance)
+        .fetch_one(&self.pool)
+        .await
+        .unwrap()
+    }
+
     async fn category(&self, name: &str) -> String {
         let categories = self.ok(Method::GET, "/categories?per_page=100", None).await;
         categories["data"]
@@ -372,34 +400,33 @@ impl Api {
 }
 
 #[sqlx::test(migrations = false)]
-async fn ac_15_a_card_is_registered_without_bank_details_and_read_back(pool: PgPool) {
+async fn a_card_is_not_opened_as_an_account_and_no_account_becomes_one(pool: PgPool) {
     let api = api(&pool).await;
+    let cash = json!({
+        "name": "Caixa", "kind": "cash", "opening_balance": 0, "opening_on": "2026-01-01"
+    });
+    let uri = format!("/accounts/{}", id(&api.created("/accounts", cash).await));
+    let card = json!({
+        "name": "Cartão Visa", "kind": "card", "opening_balance": -25_000,
+        "opening_on": "2026-01-01"
+    });
 
-    let card = api
-        .created(
-            "/accounts",
-            json!({ "name": "Cartão Visa", "kind": "card", "opening_balance": -25_000, "opening_on": "2026-01-01" }),
-        )
-        .await;
-    let refused = api
-        .owner(
-            Method::POST,
-            "/accounts",
-            Some(json!({
-                "name": "Cartão Elo", "kind": "card", "opening_balance": 0, "opening_on": "2026-01-01",
-                "bank": { "bank_code": "001", "branch": "1234", "number": "98765-0" }
-            })),
-        )
-        .await;
+    for (method, uri, body) in [
+        (Method::POST, "/accounts", card),
+        (Method::PATCH, uri.as_str(), json!({ "kind": "card" })),
+    ] {
+        let (status, body) = api.owner(method, uri, Some(body)).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+        assert_eq!(body["error"]["code"], "invalid");
+        assert_eq!(body["error"]["field"], "kind");
+        assert_eq!(
+            body["error"]["message"],
+            "Cadastre o cartão em Contas e caixa, no botão Novo cartão."
+        );
+    }
     let accounts = api.ok(Method::GET, "/accounts", None).await;
-
-    assert_eq!(card["kind"], "card");
-    assert_eq!(card["bank"], Value::Null);
-    assert_eq!(card["balance"], -25_000);
-    assert_eq!(refused.0, StatusCode::UNPROCESSABLE_ENTITY);
-    assert_eq!(refused.1["error"]["code"], "invalid");
-    assert_eq!(refused.1["error"]["field"], "bank");
     assert_eq!(accounts["data"].as_array().unwrap().len(), 1);
+    assert_eq!(accounts["data"][0]["kind"], "cash");
 }
 
 #[sqlx::test(migrations = false)]

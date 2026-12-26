@@ -1,6 +1,6 @@
 # Cards
 
-A company's own cards (ADR 0053, #146). Only debit cards can be registered; a credit card and its bills are in `docs/card-bills.md` and are not offered yet, and paying with another company's card comes later. An account of kind `card` (`docs/accounts-and-transactions.md`) is a separate thing and is not listed here.
+A company's own cards (ADR 0053, #146). A credit card and its bills are in `docs/card-bills.md`, and paying with another company's card in `docs/intercompany-payments.md`. An account of kind `card` from before (`docs/accounts-and-transactions.md`) is a separate thing and is not listed here: it keeps working, but `POST /accounts` opens no new one and `PATCH /accounts/{id}` turns none into one (422 `invalid`, field `kind`).
 
 ## Entity
 

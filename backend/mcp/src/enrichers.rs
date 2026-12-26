@@ -11,18 +11,21 @@ use crate::tools::Assistant;
 use crate::corrections::{self, Batch, SETTLEMENT_REGISTER, SETTLEMENT_UPDATE, TRANSACTION_UPDATE};
 const SETTLEMENT_REMOVE: &str = "finance_settlement_remove";
 const ACCOUNT_TRANSFER: &str = "finance_account_transfer";
+const ACCOUNT_REGISTER: &str = "finance_account_register";
+const CARD_REGISTER: &str = "finance_card_register";
 const NAMED_WITHOUT_CARD_NUMBER: [&str; 6] = [
-    "finance_account_register",
+    ACCOUNT_REGISTER,
     "finance_account_update",
     "finance_card_label_register",
     "finance_card_label_update",
-    "finance_card_register",
+    CARD_REGISTER,
     "finance_card_update",
 ];
-/// Turned on together with the screens of credit cards (slice 5).
-pub const CREDIT_CARDS_OFFERED: bool = false;
+/// The same value as `CREDIT_CARDS_OFFERED` in `finance` and in the screens.
+pub const CREDIT_CARDS_OFFERED: bool = true;
 pub const CREDIT_CARD_UNAVAILABLE: &str =
     "O cartão de crédito ainda não está disponível no sistema.";
+const CARD_REGISTERED_APART: &str = "Cadastre o cartão em Contas e caixa, no botão Novo cartão.";
 const CARD_NUMBER_REFUSED: &str =
     "Não digite o número inteiro do cartão. Use só os 4 últimos dígitos.";
 const CARD_NAME_REFUSED: &str =
@@ -201,9 +204,12 @@ pub fn refused_early(operation_id: &str, body: &Value) -> Option<&'static str> {
         return Some(NO_PRODUCTION);
     }
     let of_credit = operation_id == "finance_card_label_register"
-        || (operation_id == "finance_card_register" && body["kind"] == "credit");
+        || (operation_id == CARD_REGISTER && body["kind"] == "credit");
     if of_credit && !CREDIT_CARDS_OFFERED {
         return Some(CREDIT_CARD_UNAVAILABLE);
+    }
+    if operation_id == ACCOUNT_REGISTER && body["kind"] == "card" && CREDIT_CARDS_OFFERED {
+        return Some(CARD_REGISTERED_APART);
     }
     if !NAMED_WITHOUT_CARD_NUMBER.contains(&operation_id) {
         return None;
@@ -220,6 +226,45 @@ pub fn refused_early(operation_id: &str, body: &Value) -> Option<&'static str> {
         return Some(BRAND_WITH_DIGITS);
     }
     refused_last_digits(&body["last_digits"])
+}
+
+/// The days, the limit and the starting debt of a new credit card, with the screen's labels.
+fn credit_card_lines(body: &Value, account: &str) -> Vec<String> {
+    let credit = &body["credit"];
+    let mut lines = vec![
+        format!(
+            "Cartão de crédito: {} · Conta que paga a fatura: {account}",
+            clean(&body["name"])
+        ),
+        format!(
+            "Dia de fechamento: {} · Dia de vencimento: {} · Controlar a partir de: {}",
+            credit["closing_day"],
+            credit["due_day"],
+            date(&credit["controlled_from"])
+        ),
+    ];
+    if !credit["limit"].is_null() {
+        lines.push(format!("Limite: {}", brl(cents(&credit["limit"]))));
+    }
+    let opening = credit["opening"].as_array().map_or(&[][..], Vec::as_slice);
+    if opening.len() > 1 {
+        let total = opening.iter().fold(0_i64, |sum, debt| {
+            sum.saturating_add(cents(&debt["amount"]))
+        });
+        lines.push(format!("Já devido nas faturas: {}", brl(total)));
+    }
+    lines.extend(opening.iter().map(|debt| {
+        let month = clean(&debt["month"]);
+        let month = match month.split_once('-') {
+            Some((year, month)) => format!("{month}/{year}"),
+            None => month,
+        };
+        format!(
+            "Fatura que fecha em {month}: já devido {}",
+            brl(cents(&debt["amount"]))
+        )
+    }));
+    lines
 }
 
 /// The API's `LastDigits`: exactly 4 digits.
@@ -1083,6 +1128,15 @@ impl Assistant {
                 );
                 Ok(enriched)
             }
+            CARD_REGISTER if body["credit"].is_object() => {
+                let account = self
+                    .account_name(identity, employees, batch, &body["bank_account_id"])
+                    .await?;
+                Ok(Enriched {
+                    lines: credit_card_lines(body, &account),
+                    ..Enriched::default()
+                })
+            }
             TRANSACTION_REGISTER => Ok(Enriched {
                 lines: self
                     .paid_card_line(identity, employees, batch, body)
@@ -1624,19 +1678,13 @@ mod tests {
     }
 
     #[test]
-    fn a_credit_card_and_someone_elses_card_wait_for_the_screens() {
+    fn a_card_is_registered_as_a_card_and_not_as_an_account() {
         for (operation, kind, refusal) in [
-            (
-                "finance_card_register",
-                "credit",
-                Some(CREDIT_CARD_UNAVAILABLE),
-            ),
-            ("finance_card_register", "debit", None),
-            (
-                "finance_card_label_register",
-                "",
-                Some(CREDIT_CARD_UNAVAILABLE),
-            ),
+            (CARD_REGISTER, "credit", None),
+            (CARD_REGISTER, "debit", None),
+            ("finance_card_label_register", "", None),
+            (ACCOUNT_REGISTER, "card", Some(CARD_REGISTERED_APART)),
+            (ACCOUNT_REGISTER, "cash", None),
         ] {
             let body = json!({ "kind": kind, "name": "Cartão" });
             assert_eq!(
