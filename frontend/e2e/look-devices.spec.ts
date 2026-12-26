@@ -80,6 +80,21 @@ test.describe("a computer and a phone", () => {
     await expect(page.getByRole("group", { name: "Filtros da lista" })).toBeHidden();
   });
 
+  for (const [path, text] of [
+    ["/financeiro/contas-a-pagar", "Filtros: Situação Em aberto"],
+    ["/parceiros?tipo=producer&incompletos=sim", "Filtros: Tipo Produtor, Só incompletos"],
+    ["/estoque/safras?cultura=soybean&vigente_em=2026-12-01", "Filtros: Cultura Soja, Vigente em 01/12/2026"],
+  ] as const) {
+    test(`prints from a phone every filter that narrows ${path.split("?")[0]}`, async ({ page }) => {
+      await page.setViewportSize({ width: 390, height: 800 });
+      await open(page, path, SHORT);
+      await page.emulateMedia({ media: "print" });
+      const line = page.locator("[data-slot=filters-on-paper]");
+      await expect(line).toBeVisible();
+      await expect(line).toHaveAttribute("data-text", text);
+    });
+  }
+
   test("prints no line of filters when the list is whole", async ({ page }) => {
     await openAs(page, "/balanca/tickets?periodo=todos");
     await page.emulateMedia({ media: "print" });

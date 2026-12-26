@@ -1,5 +1,6 @@
 "use client";
 
+import { IsRestoringProvider } from "@tanstack/react-query";
 import { SlidersHorizontal } from "lucide-react";
 import {
   createContext,
@@ -12,6 +13,7 @@ import {
   type ReactNode,
   type RefObject,
 } from "react";
+import { createPortal } from "react-dom";
 
 import { FilterChips, type FilterChip } from "@/components/shared/filter-chips";
 import { Badge } from "@/components/ui/badge";
@@ -49,7 +51,7 @@ export function needsMoreFilters(total: number, maxVisible: number = MAX_VISIBLE
   return total > maxVisible;
 }
 
-export type FilterSurface = "desktop-bar" | "phone-bar" | "popover" | "sheet";
+export type FilterSurface = "desktop-bar" | "phone-bar" | "popover" | "sheet" | "paper";
 
 type PaperFilter = { id: string; label: string; value: string | null };
 
@@ -76,7 +78,7 @@ export function narrowedTo(name: string | null, allLabel: string): string | null
 export function useFilterOnPaper(label: string, value: string | null) {
   const id = useId();
   const { surface, reportOnPaper } = useContext(FilterBarContext);
-  const report = surface === "desktop-bar" || surface === "phone-bar" ? reportOnPaper : NO_REPORT;
+  const report = surface === "desktop-bar" || surface === "paper" ? reportOnPaper : NO_REPORT;
 
   useLayoutEffect(() => {
     report({ id, label, value });
@@ -96,15 +98,22 @@ export function filtersButtonText(activeCount: number, label: string = FILTERS_L
 }
 
 function paperText(filters: readonly PaperFilter[], chips: readonly FilterChip[]): string | null {
+  const chipValues = new Map(chips.map((chip) => [chip.label, chip.value]));
   const reported = filters.filter((filter) => filter.value !== null);
   const labels = new Set(reported.map((filter) => filter.label));
   const parts = [
-    ...reported.map((filter) => `${filter.label} ${filter.value}`.trim()),
+    ...reported.map((filter) => `${filter.label} ${filter.value || (chipValues.get(filter.label) ?? "")}`.trim()),
     ...chips
       .filter((chip) => !labels.has(chip.label))
+      .filter((chip) => chip.show !== "phone" || !EVERYTHING.test(chip.value ?? ""))
       .map((chip) => (chip.value === undefined ? chip.label : `${chip.label} ${chip.value}`)),
   ];
   return parts.length > 0 ? `${FILTERS_LABEL}: ${parts.join(", ")}` : null;
+}
+
+function OffThePage({ children }: { children: ReactNode }) {
+  const [host] = useState(() => document.createElement("div"));
+  return createPortal(<IsRestoringProvider value>{children}</IsRestoringProvider>, host);
 }
 
 export type MoreFiltersMode = "immediate" | "confirm";
@@ -220,7 +229,7 @@ export function FilterBar<TValues extends object>({
   const wrap = (surface: FilterSurface, content: ReactNode) => (
     <FilterBarContext.Provider value={{ surface, registerInline, reportOnPaper }}>{content}</FilterBarContext.Provider>
   );
-  const paperLine = paperText(onPaper, shownChips);
+  const paperLine = paperText(onPaper, chips);
   const paper = paperLine ? (
     <p
       data-slot="filters-on-paper"
@@ -249,7 +258,7 @@ export function FilterBar<TValues extends object>({
           className="filter-pills flex flex-col gap-2 print:hidden"
         >
           <div className="flex items-center gap-2">
-            {search ? <div className="min-w-0 flex-1">{wrap("phone-bar", search)}</div> : null}
+            {search ? <div className="min-w-0 flex-1">{wrap("desktop-bar", search)}</div> : null}
             <Button
               ref={moreButton}
               type="button"
@@ -342,6 +351,7 @@ export function FilterBar<TValues extends object>({
             </SheetContent>
           </Sheet>
         </div>
+        <OffThePage>{wrap("paper", renderFilters(values, () => undefined))}</OffThePage>
       </>
     );
   }
