@@ -44,7 +44,10 @@ const PAID_BILLS: &str = "WITH bills AS (
    SELECT m.id AS mark_id, m.title_id, m.partner_id, t.partner_id AS payee_id, t.description,
           m.marked_by, m.marked_at,
           MAX(s.settled_on) AS last_settled_on,
-          COALESCE(SUM(s.amount::numeric + s.interest::numeric - s.discount::numeric), 0)
+          COALESCE(SUM(s.amount::numeric + s.interest::numeric - s.discount::numeric
+            - COALESCE((SELECT SUM(r.amount) FROM finance.expense_refunds r
+                        WHERE r.company_id = $1 AND r.origin = 'settlement' AND r.origin_id = s.id
+                          AND r.reversed_at IS NULL), 0)), 0)
             AS paid_amount
    FROM finance.shareholder_bill_marks m
    JOIN finance.titles t ON t.id = m.title_id AND t.company_id = m.company_id

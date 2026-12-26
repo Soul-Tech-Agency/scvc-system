@@ -1,9 +1,22 @@
-/// A credit card with bills is not money: what it owes is in `GET /payables` (ADR 0053 D11).
+/// Without the credit cards' own accounts: what a card owes is in its bills (ADR 0053 D11).
 macro_rules! counted_accounts {
     () => {
-        "SELECT id, name, opening_balance, opening_on, deleted_at
-         FROM finance.accounts WHERE company_id = $1
-           AND id NOT IN (SELECT k.account_id FROM finance.credit_cards k WHERE k.company_id = $1)"
+        "SELECT n.id, n.name, n.opening_balance, n.opening_on, n.deleted_at
+         FROM finance.accounts n
+         WHERE n.company_id = $1
+           AND NOT EXISTS (SELECT 1 FROM finance.credit_cards k WHERE k.account_id = n.id)"
+    };
+}
+
+macro_rules! is_card_with_bills {
+    ($account:literal) => {
+        concat!(
+            "EXISTS (SELECT 1 FROM finance.credit_cards k
+                     JOIN finance.accounts n ON n.id = k.account_id AND n.deleted_at IS NULL
+                     WHERE k.company_id = $1 AND k.account_id = ",
+            $account,
+            "::uuid)"
+        )
     };
 }
 
@@ -112,7 +125,8 @@ macro_rules! manual_entries_by_category {
 }
 
 pub(super) use {
-    account_balance, counted_accounts, counted_purchases, counted_sales, is_charged, is_open,
-    is_outside, is_own_category, is_past_due, is_payroll_title, manual_entries_by_category,
-    open_amount, open_titles_by_category, settled_amount, settlements_by_category,
+    account_balance, counted_accounts, counted_purchases, counted_sales, is_card_with_bills,
+    is_charged, is_open, is_outside, is_own_category, is_past_due, is_payroll_title,
+    manual_entries_by_category, open_amount, open_titles_by_category, settled_amount,
+    settlements_by_category,
 };

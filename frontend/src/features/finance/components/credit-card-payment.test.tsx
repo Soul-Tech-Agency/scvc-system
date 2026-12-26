@@ -37,9 +37,9 @@ configure({ asyncUtilTimeout: 5_000 });
 
 const mark = { id: CREDIT_CARD_ID, name: "Cartão Exemplo", kind: "credit" };
 
-type Preview = { refused?: boolean; paid?: number; open?: number };
+type Preview = { refused?: boolean; paid?: number; open?: number; reopened?: { due_on: string; open_amount: number }[] };
 
-function servePreview({ refused = false, paid, open = 12_345 }: Preview = {}) {
+function servePreview({ refused = false, paid, open = 12_345, reopened = [] }: Preview = {}) {
   const asked: { query: Record<string, string>; company: string | null }[] = [];
   server.use(
     http.get("/cards/{id}/purchase-bills", ({ request, response }) => {
@@ -56,7 +56,7 @@ function servePreview({ refused = false, paid, open = 12_345 }: Preview = {}) {
         open_amount: open,
         closed: refused,
       }));
-      return response(200).json({ data: { bills, refused } });
+      return response(200).json({ data: { bills, refused, reopened } });
     }),
   );
   return asked;
@@ -148,6 +148,15 @@ describe("paying an account with a credit card", () => {
     await chooseCard(dialog, "1");
     expect(await within(dialog).findByText(/^Entra na fatura que vence em/)).toBeInTheDocument();
     expect(within(dialog).queryByText(/já foi paga/)).not.toBeInTheDocument();
+  });
+
+  it("says which later bills owe again, before saving", async () => {
+    servePreview({ reopened: [{ due_on: "2026-04-05", open_amount: 10_000 }] });
+    const dialog = await openWithCard();
+    await chooseCard(dialog, "1");
+    expect(
+      await within(dialog).findByText(/^A fatura que vence em 05\/04\/2026 volta a ter R\$\s100,00 em aberto\.$/),
+    ).toBeInTheDocument();
   });
 
   it("warns without an amount when the member can't see what the bill has open", () => {

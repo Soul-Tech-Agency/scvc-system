@@ -7,11 +7,13 @@ use uuid::Uuid;
 
 use super::corrupt;
 use super::credit_card_repository::company_bills;
-use super::dashboard_queries::{HarvestTradeTotals, TradedTotals};
+use super::dashboard_queries::{AccountProblem, HarvestTradeTotals, TradedTotals};
+use super::expense_refunds::{expense_refunds, is_payroll_refund, refunds_by_category};
 use super::figure_rules::{
-    account_balance, counted_accounts, counted_purchases, counted_sales, is_charged, is_open,
-    is_outside, is_own_category, is_past_due, is_payroll_title, manual_entries_by_category,
-    open_amount, open_titles_by_category, settled_amount, settlements_by_category,
+    account_balance, counted_accounts, counted_purchases, counted_sales, is_card_with_bills,
+    is_charged, is_open, is_outside, is_own_category, is_past_due, is_payroll_title,
+    manual_entries_by_category, open_amount, open_titles_by_category, settled_amount,
+    settlements_by_category,
 };
 use crate::enterprise::value_objects::category_kind::CategoryKind;
 use crate::enterprise::value_objects::title_kind::TitleKind;
@@ -118,7 +120,10 @@ pub(super) const ACCOUNT_MONTHS: &str = concat!(
             (SELECT count(*) FROM counted),
             EXISTS (SELECT 1 FROM counted a WHERE a.opening_on >= $4)
               OR EXISTS (SELECT 1 FROM finance.transactions t JOIN counted a ON a.id = t.account_id
-                         WHERE t.company_id = $1 AND t.deleted_at IS NULL AND t.occurred_on >= $4)
+                         WHERE t.company_id = $1 AND t.deleted_at IS NULL AND t.occurred_on >= $4),
+            ",
+    is_card_with_bills!("$2"),
+    "
      FROM months m ORDER BY m.month"
 );
 
@@ -135,7 +140,7 @@ pub(super) const ACCOUNT_BALANCES: &str = concat!(
 
 /// The payable side has the credit cards' bills too, as `find_title_totals` (ADR 0053 D6).
 pub(super) const OPEN_BY_DUE: &str = concat!(
-    "WITH open_installments AS (
+    "WITH owed AS (
        SELECT t.kind, i.due_on, ",
     open_amount!(),
     " AS amount
@@ -153,16 +158,16 @@ pub(super) const OPEN_BY_DUE: &str = concat!(
             CASE WHEN i.due_on >= $2 THEN 0 WHEN $2 - i.due_on <= 30 THEN 30
                  WHEN $2 - i.due_on <= 60 THEN 60 WHEN $2 - i.due_on <= 90 THEN 90 ELSE 91 END,
             SUM(i.amount)::bigint
-     FROM (
-       SELECT kind, due_on, amount FROM open_installments
-       UNION ALL
-       SELECT 'payable', due_on, open_amount FROM bills WHERE open_amount > 0
-     ) i
+     FROM (SELECT * FROM owed
+           UNION ALL
+           SELECT 'payable', due_on, open_amount FROM bills WHERE open_amount > 0) i
      GROUP BY 1, 2, 3, 4"
 );
 
 pub(super) const CATEGORIES_BY_MONTH: &str = concat!(
-    "WITH parts AS (
+    "WITH ",
+    expense_refunds!(),
+    ", parts AS (
        SELECT date_trunc('month', s.settled_on)::date AS month, t.category_id, ",
     is_payroll_title!(),
     " AS payroll, SUM(",
@@ -185,6 +190,15 @@ pub(super) const CATEGORIES_BY_MONTH: &str = concat!(
          AND ($4::text IS NULL OR c.kind = $4) AND ($5::uuid IS NULL OR c.id = $5)
          AND x.direction = CASE c.kind WHEN 'expense' THEN 'out' ELSE 'in' END
        GROUP BY 1, 2, 3
+       UNION ALL
+       SELECT date_trunc('month', r.refunded_on)::date, r.category_id, ",
+    is_payroll_refund!(),
+    ", -SUM(r.amount)
+       ",
+    refunds_by_category!(),
+    " AND r.refunded_on >= $2 AND r.refunded_on < $3
+         AND ($4::text IS NULL OR c.kind = $4) AND ($5::uuid IS NULL OR c.id = $5)
+       GROUP BY 1, 2, 3
      ), sums AS (
        SELECT month, category_id, payroll, SUM(amount)::bigint AS amount
        FROM parts GROUP BY 1, 2, 3
@@ -205,7 +219,9 @@ pub(super) const CATEGORIES_BY_MONTH: &str = concat!(
 );
 
 pub(super) const PAID_BY_PARTNER: &str = concat!(
-    "SELECT partner_id, SUM(amount)::bigint FROM (
+    "WITH ",
+    expense_refunds!(),
+    " SELECT partner_id, SUM(amount)::bigint FROM (
        SELECT t.partner_id, SUM(",
     settled_amount!(),
     ") AS amount
@@ -235,6 +251,19 @@ pub(super) const PAID_BY_PARTNER: &str = concat!(
     is_own_category!(),
     "
        HAVING count(*) > 0
+       UNION ALL
+       SELECT r.partner_id, -SUM(r.amount)
+       ",
+    refunds_by_category!(),
+    " AND r.refunded_on >= $2 AND r.refunded_on < $3
+         AND NOT ",
+    is_payroll_refund!(),
+    " AND NOT ",
+    is_outside!(),
+    " AND ",
+    is_own_category!(),
+    "
+       GROUP BY 1
      ) parts
      GROUP BY 1"
 );
@@ -292,8 +321,10 @@ pub(super) const INPUT_PURCHASES_BY_MONTH: &str =
      GROUP BY 1
      ORDER BY 1";
 
-pub(super) const TOTALS_OF_PLANTINGS: &str =
-    "SELECT expense.planting_id, SUM(expense.amount)::bigint
+pub(super) const TOTALS_OF_PLANTINGS: &str = concat!(
+    "WITH ",
+    expense_refunds!(),
+    " SELECT expense.planting_id, SUM(expense.amount)::bigint
      FROM (
        SELECT t.planting_id, i.amount
        FROM finance.titles t
@@ -304,8 +335,13 @@ pub(super) const TOTALS_OF_PLANTINGS: &str =
        FROM finance.transactions x
        WHERE x.company_id = $1 AND x.planting_id = ANY($2) AND x.deleted_at IS NULL
          AND x.origin = 'manual'
+       UNION ALL
+       SELECT r.planting_id, -r.amount
+       FROM refunds r
+       WHERE r.planting_id = ANY($2) AND r.reversed_at IS NULL
      ) expense
-     GROUP BY 1";
+     GROUP BY 1"
+);
 
 pub(super) const WITHDRAWN_BY_MONTH: &str = "SELECT date_trunc('month', w.withdrawn_on)::date,
             CASE WHEN w.status = 'canceled' THEN w.movement_id END,
@@ -347,7 +383,7 @@ pub(super) const BOARD_PRICES_BY_MONTH: &str = "SELECT price.price_per_sack
      ) price ON true
      ORDER BY month.number";
 
-type AccountMonthRow = (NaiveDate, i64, i64, Option<i64>, i64, bool);
+type AccountMonthRow = (NaiveDate, i64, i64, Option<i64>, i64, bool, bool);
 
 type CategoryRow = (
     Uuid,
@@ -366,7 +402,7 @@ pub async fn find_account_months(
     account_id: Option<Uuid>,
     from: NaiveDate,
     until: NaiveDate,
-) -> Result<Option<AccountMonths>, RepositoryError> {
+) -> Result<Result<AccountMonths, AccountProblem>, RepositoryError> {
     let rows: Vec<AccountMonthRow> = sqlx::query_as(ACCOUNT_MONTHS)
         .persistent(false)
         .bind(company_id)
@@ -375,21 +411,23 @@ pub async fn find_account_months(
         .bind(until)
         .fetch_all(conn)
         .await?;
-    if account_id.is_some() && rows.iter().all(|(_, _, _, _, accounts, _)| *accounts == 0) {
-        return Ok(None);
-    }
-    Ok(Some(AccountMonths {
-        dated_ahead: rows.iter().any(|(_, _, _, _, _, ahead)| *ahead),
+    let (accounts, dated_ahead, has_bills) = rows.first().map_or(
+        (0, false, false),
+        |(_, _, _, _, accounts, ahead, has_bills)| (*accounts, *ahead, *has_bills),
+    );
+    let found = AccountMonths {
+        dated_ahead,
         months: rows
             .into_iter()
-            .map(|(month, money_in, money_out, balance, _, _)| AccountMonth {
+            .map(|(month, money_in, money_out, balance, ..)| AccountMonth {
                 month,
                 money_in,
                 money_out,
                 balance,
             })
             .collect(),
-    }))
+    };
+    Ok(AccountProblem::of(account_id, accounts, has_bills).map(|()| found))
 }
 
 pub async fn find_account_balances(

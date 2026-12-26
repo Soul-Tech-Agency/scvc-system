@@ -12,7 +12,7 @@ use super::card::CardBillData;
 use super::common::FinanceState;
 use super::statement::month;
 use crate::application::repositories::traits::credit_card_repository::{
-    BillDetail, BillLine, BillPaymentView,
+    BillCarry, BillDetail, BillLine, BillPaymentView,
 };
 use crate::application::usecases::card::bill_to_close::{
     BillToClose, GetBillToCloseRequest, GetBillToCloseUseCase,
@@ -27,6 +27,7 @@ use crate::application::usecases::card::remove_payment::{
     RemoveCardBillPaymentRequest, RemoveCardBillPaymentUseCase,
 };
 use crate::application::usecases::invalid;
+use crate::enterprise::value_objects::calendar::format_date;
 
 #[derive(Debug, Serialize, ToSchema)]
 pub struct CardBillLineData {
@@ -34,9 +35,12 @@ pub struct CardBillLineData {
     /// `opening` (already owed when the card started), `purchase`, `charge`, `credit` or `carry`
     #[schema(example = "purchase")]
     kind: String,
+    /// "Pagamento de pessoal" for a payroll title or category, or a refund of one, without `payroll:read`
     #[schema(example = "Energia")]
     description: String,
-    /// `null` for what was already owed when the card started
+    /// Of a payroll title or category, or a refund of one, whoever reads it
+    payroll: bool,
+    /// `null` for what was already owed when the card started and for the rest of another bill
     #[schema(required = true)]
     occurred_on: Option<NaiveDate>,
     #[schema(example = 2)]
@@ -49,23 +53,67 @@ pub struct CardBillLineData {
     title_id: Option<Uuid>,
     #[schema(required = true)]
     settlement_id: Option<Uuid>,
+    /// How many bills it was moved from the ones its date gives: -1, 0 or 1
+    #[schema(example = 0)]
+    shift: i16,
     reversed: bool,
+}
+
+/// The rest of the bill, taken to the next ones
+#[derive(Debug, Serialize, ToSchema)]
+pub struct CardBillCarryData {
+    entry_id: Uuid,
+    #[schema(example = 60_000)]
+    amount: i64,
+    #[schema(example = 1)]
+    parts: i64,
+    /// The due date of the first bill that received a part
+    first_due_on: NaiveDate,
+    reversed: bool,
+}
+
+impl From<BillCarry> for CardBillCarryData {
+    fn from(carry: BillCarry) -> Self {
+        Self {
+            entry_id: carry.entry_id,
+            amount: carry.amount,
+            parts: carry.parts,
+            first_due_on: carry.first_due_on,
+            reversed: carry.reversed,
+        }
+    }
+}
+
+/// The rest of a bill says which bill it came from and, in more than one part, which part it is.
+fn described(line: &BillLine) -> String {
+    let Some(due_on) = line.carried_from else {
+        return line
+            .description
+            .clone()
+            .unwrap_or_else(|| "Valor já devido".to_string());
+    };
+    let from = format!("Saldo da fatura de {}", format_date(due_on));
+    if line.installments > 1 {
+        format!("{from} ({} de {})", line.installment, line.installments)
+    } else {
+        from
+    }
 }
 
 impl From<BillLine> for CardBillLineData {
     fn from(line: BillLine) -> Self {
         Self {
+            description: described(&line),
+            payroll: line.payroll,
             entry_id: line.entry_id,
             kind: line.kind.as_str().to_string(),
-            description: line
-                .description
-                .unwrap_or_else(|| "Valor já devido".to_string()),
             occurred_on: line.occurred_on,
             installment: line.installment,
             installments: line.installments,
             amount: line.amount,
             title_id: line.title_id,
             settlement_id: line.settlement_id,
+            shift: line.shift,
             reversed: line.reversed,
         }
     }
@@ -143,6 +191,8 @@ pub struct CardBillDetailData {
     lines_restricted: bool,
     /// Reversed ones included
     payments: Vec<CardBillPaymentData>,
+    /// What was taken from this bill to the next ones, reversed ones included
+    carries: Vec<CardBillCarryData>,
 }
 
 impl From<BillDetail> for CardBillDetailData {
@@ -152,6 +202,7 @@ impl From<BillDetail> for CardBillDetailData {
             lines: Some(detail.lines.into_iter().map(Into::into).collect()),
             lines_restricted: false,
             payments: detail.payments.into_iter().map(Into::into).collect(),
+            carries: detail.carries.into_iter().map(Into::into).collect(),
         }
     }
 }
@@ -448,6 +499,16 @@ pub struct CardPurchaseBillsData {
     /// `POST /settlements` would answer `period_closed`: a bill here is closed, or the month of
     /// `settled_on` is
     refused: bool,
+    /// Later bills, out of the purchase, that the credit passed on no longer pays: each owes more after it. Empty without `title:read`
+    reopened: Vec<CardReopenedBillData>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct CardReopenedBillData {
+    due_on: NaiveDate,
+    /// What it has open after the purchase
+    #[schema(example = 10_000)]
+    open_amount: i64,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -473,6 +534,14 @@ impl From<GetPurchaseBillsResponse> for CardPurchaseBillsData {
                 })
                 .collect(),
             refused: response.refused,
+            reopened: response
+                .reopened
+                .into_iter()
+                .map(|bill| CardReopenedBillData {
+                    due_on: bill.due_on,
+                    open_amount: bill.open_amount,
+                })
+                .collect(),
         }
     }
 }

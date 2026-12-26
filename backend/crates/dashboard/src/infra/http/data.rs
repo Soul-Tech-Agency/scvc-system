@@ -482,6 +482,7 @@ pub enum DashboardReasonCodeData {
     NotServed,
     CardRemoved,
     CardNotUsable,
+    CardHasBills,
     SourceFailed,
     Deadline,
 }
@@ -622,6 +623,7 @@ impl From<&CardValue> for DashboardCardValueData {
                     Unavailable::NotServed => DashboardReasonCodeData::NotServed.alone(),
                     Unavailable::CardRemoved => DashboardReasonCodeData::CardRemoved.alone(),
                     Unavailable::CardNotUsable => DashboardReasonCodeData::CardNotUsable.alone(),
+                    Unavailable::CardHasBills => DashboardReasonCodeData::CardHasBills.alone(),
                     Unavailable::NoBoardPrice(product_id) => DashboardReasonData {
                         code: DashboardReasonCodeData::NoBoardPrice,
                         product_id: *product_id,

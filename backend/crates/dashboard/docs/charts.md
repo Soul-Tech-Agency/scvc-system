@@ -29,8 +29,8 @@ ADR 0030 D13, slices S2a, S2b and S2d: 16 charts of money, 15 of grain and 3 of 
 | `category_by_month` | `category_id`, `months` | `finance_report:read`, `category:read` | `payroll_left_out` for an ordinary category, `offsets_included` |
 | `paid_by_supplier` | `period` | `finance_report:read`, `title:read` | `payroll_left_out`, `grain_and_withheld_left_out`, `offsets_included` |
 | `receivable_by_client` | none | `title:read` | none |
-| `payable_by_supplier` | none | `title:read` | `payroll_left_out` |
-| `payable_by_category` | none | `title:read`, `category:read` | `payroll_left_out` |
+| `payable_by_supplier` | none | `title:read` | `payroll_left_out`, `card_bills_left_out` |
+| `payable_by_category` | none | `title:read`, `category:read` | `payroll_left_out`, `card_bills_left_out` |
 
 | `grain_trades_by_month` | `product_id`, `harvest`, `months` | `finance_report:read` | none |
 | `own_stock_by_month` | `product_id`, `harvest`, `months` | `stock_balance:read` | `company_stock` |
@@ -54,12 +54,15 @@ ADR 0030 D13, slices S2a, S2b and S2d: 16 charts of money, 15 of grain and 3 of 
 
 Every chart serves both company kinds, except: the two trades and average prices, the lousa, the third parties, the stock at the lousa, the purchases by producer, the scale and the withdrawals are only of a `GrainMerchant`, and `farm_sales_by_month` only of a `Farm`. Another kind gets `unavailable` with `not_served`, after the permissions and without a reading. `money_dated_ahead` goes on the first, second and fifth when a counted account has an entry or an opening after the window. Notes about payroll depend on the chart and on the permission, never on whether there was an amount.
 
+## Credit cards
+
+ADR 0053 D8 and D11. The accounts of these charts are without the credit cards: a purchase is an expense in the month it is made, and its money leaves once, when the bill is paid. An `account_id` of a credit card is `unavailable` with `card_has_bills`. The open bills count as payable in `open_by_due_month`, `overdue_by_delay` and `expected_cash`; `payable_by_supplier` and `payable_by_category` leave them out, since a bill has neither. Their note `card_bills_left_out` is there while the company has a credit card not removed, whether or not a bill is open. A refund lowers its category, its supplier and its plantio on its own date, so a bar or a month may be negative.
+
 ## Windows
 
 - "Today" is the evaluation's, in Brasília. What happened: the current month, `in_progress`, and the ones before it. What falls due: the current month and the next five, then `later`, never `in_progress`.
 - A period is whole calendar months; `this_year` is January to December.
 - `expected_cash` starts from the balance of the accounts, puts what is overdue in the current month and adds up month by month. Its last column equals the "Caixa projetado" of the numbers.
-- **Credit cards with bills** (ADR 0053 D6 and D11) follow the numbers: their account is in no balance chart and `unavailable` when named, and what a bill has open is payable, on the bill's due date, in `open_by_due_month` and `expected_cash`. `payable_by_category` and the open amounts by partner stay of the titles only, because a bill has no category and no partner.
 
 ## Payroll
 

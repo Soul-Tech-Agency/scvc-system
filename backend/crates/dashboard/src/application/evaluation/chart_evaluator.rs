@@ -146,7 +146,7 @@ pub async fn evaluate_chart(
         ReadyChart::PayableBySupplier => {
             let open = reader.open_by_partner(OpenSide::ToPay).await?;
             let amounts = by_partner(reader, open).await?;
-            bars_chart(amounts, None, vec![Note::PayrollLeftOut], true)
+            bars_chart(amounts, None, left_out_of_payable(reader).await?, true)
         }
         ReadyChart::PayableByCategory => {
             let open = reader.payable_by_category().await?;
@@ -155,7 +155,8 @@ pub async fn evaluate_chart(
                 name: BarName::Text(category.name),
                 amount: category.amount,
             });
-            bars_chart(amounts.collect(), None, vec![Note::PayrollLeftOut], true)
+            let notes = left_out_of_payable(reader).await?;
+            bars_chart(amounts.collect(), None, notes, true)
         }
         ReadyChart::GrainTradesByMonth(grain) => {
             let quantity = |traded: Traded| -> Point { Ok(sacks(traded.quantity)?) };
@@ -729,10 +730,7 @@ pub async fn account_months(
     notes: &mut Vec<Note>,
 ) -> Result<(Vec<Column>, Vec<AccountMonth>), CardState> {
     let window = MonthWindow::ending(reader.today(), months);
-    let read = reader
-        .account_months(account_id, window)
-        .await?
-        .ok_or(CardState::Unavailable(Unavailable::NotFound))?;
+    let read = reader.account_months(account_id, window).await??;
     if read.dated_ahead {
         notes.push(Note::MoneyDatedAhead);
     }
@@ -957,6 +955,15 @@ async fn category_by_month(
             .collect(),
         [(SeriesKey::Category, points)],
     ))
+}
+
+/// A bill has no supplier and no category. Said only to a company with a credit card.
+async fn left_out_of_payable(reader: &mut SourceReader) -> Result<Vec<Note>, CardState> {
+    let mut notes = vec![Note::PayrollLeftOut];
+    if reader.has_credit_card().await? {
+        notes.push(Note::CardBillsLeftOut);
+    }
+    Ok(notes)
 }
 
 struct Ranked {

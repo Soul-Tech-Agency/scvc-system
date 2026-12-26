@@ -9,6 +9,7 @@ use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 use super::common::{FinanceState, PaymentCardData, present};
+use crate::application::repositories::traits::credit_card_repository::SettlementBill;
 use crate::application::usecases::Labels;
 use crate::application::usecases::settlement::get::{GetSettlementRequest, GetSettlementUseCase};
 use crate::application::usecases::settlement::list::{
@@ -103,6 +104,17 @@ pub struct SettlementBillData {
     due_on: NaiveDate,
 }
 
+impl From<&SettlementBill> for SettlementBillData {
+    fn from(bill: &SettlementBill) -> Self {
+        Self {
+            bill_id: bill.bill_id,
+            installment: bill.installment,
+            amount: bill.amount,
+            due_on: bill.due_on,
+        }
+    }
+}
+
 #[derive(Debug, Serialize, ToSchema)]
 pub struct SettlementData {
     id: Uuid,
@@ -168,12 +180,7 @@ impl SettlementData {
             bills: labels
                 .settlement_bills(settlement.id())
                 .iter()
-                .map(|bill| SettlementBillData {
-                    bill_id: bill.bill_id,
-                    installment: bill.installment,
-                    amount: bill.amount,
-                    due_on: bill.due_on,
-                })
+                .map(SettlementBillData::from)
                 .collect(),
             offset: settlement
                 .offset_id()

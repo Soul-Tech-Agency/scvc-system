@@ -24,6 +24,7 @@ import {
   printedTotal,
   useCardBill,
   type CardBill,
+  type CardBillCarry,
   type CardBillDetail,
   type CardBillLine,
   type CardBillPayment,
@@ -31,12 +32,24 @@ import {
 import { useCard } from "../api/cards";
 import { DOCUMENT_TEXTS } from "../documents/lib/labels";
 import { CARD_BILL_TEXTS, billTitle, installmentText, paidOfText, undoPaymentLabel } from "../lib/card-bill-texts";
+import { CARD_ENTRY_TEXTS, carriedText, lineActionsLabel, shiftText } from "../lib/card-entry-texts";
+import { CREDIT_CARDS_OFFERED } from "../lib/credit-cards";
 import { isForbidden, isNotFound } from "../lib/page-errors";
 import { FINANCE_PATHS, cardBillsPath, titlePath } from "../lib/paths";
 import { CardBillPaymentReceipts } from "../documents/components/card-bill-payment-receipts";
+import { AddCardEntry } from "./add-card-entry";
 import { CardBillStateBadge } from "./card-bill-parts";
 import { CardBillPaymentDialog, UndoCardBillPaymentDialog } from "./card-bill-payment-dialog";
+import {
+  CardRefundDialog,
+  CarryCardBillDialog,
+  MoveCardEntryDialog,
+  ReverseCardEntryDialog,
+  type EntryMove,
+  type EntryToReverse,
+} from "./card-entry-dialogs";
 import { BlocksSkeleton, TitleSkeleton } from "./detail-parts";
+import { RowActions, type RowAction } from "./row-actions";
 
 const TRAIL = [{ label: "Contas a pagar", href: FINANCE_PATHS.payables }] as const;
 
@@ -66,10 +79,54 @@ function Section({
   );
 }
 
-function About({ bill }: { bill: CardBill }) {
+function Carries({
+  carries,
+  onReverse,
+}: {
+  carries: CardBillCarry[];
+  onReverse: ((carry: CardBillCarry) => void) | null;
+}) {
+  if (carries.length === 0) return null;
+  return (
+    <ul className="flex flex-col gap-2 text-sm">
+      {carries.map((carry) => {
+        const text = carriedText(carry);
+        return (
+          <li key={carry.entry_id} className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <span className={cn("tabular-nums", carry.reversed && "text-muted-foreground line-through")}>{text}</span>
+            {carry.reversed ? (
+              <StatusBadge variant="secondary" icon={Undo2} label={CARD_BILL_TEXTS.reversedPayment} />
+            ) : onReverse ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                aria-label={`${CARD_ENTRY_TEXTS.reverse} ${text}`}
+                className="max-md:h-11"
+                onClick={() => onReverse(carry)}
+              >
+                {CARD_ENTRY_TEXTS.reverse}
+              </Button>
+            ) : null}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+function About({
+  bill,
+  headingRef,
+  children,
+}: {
+  bill: CardBill;
+  headingRef: RefObject<HTMLHeadingElement | null>;
+  children: ReactNode;
+}) {
   const total = printedTotal(bill);
   return (
-    <Section id="a-fatura" title={CARD_BILL_TEXTS.about}>
+    <Section id="a-fatura" title={CARD_BILL_TEXTS.about} headingRef={headingRef}>
       <LabeledValueList>
         <LabeledValue label={CARD_BILL_TEXTS.closing} value={<DateTime value={bill.closes_on} format="date" />} />
         <LabeledValue label={CARD_BILL_TEXTS.due} value={<DateTime value={bill.due_on} format="date" />} />
@@ -92,11 +149,13 @@ function About({ bill }: { bill: CardBill }) {
         />
         <LabeledValue label={CARD_BILL_TEXTS.open} value={<Money value={bill.open_amount} />} />
       </LabeledValueList>
+      {children}
     </Section>
   );
 }
 
 function LineDescription({ line }: { line: CardBillLine }) {
+  const moved = line.reversed ? null : shiftText(line.shift);
   return (
     <span className="flex flex-wrap items-center gap-x-2 gap-y-1 wrap-anywhere">
       {line.title_id ? (
@@ -109,6 +168,7 @@ function LineDescription({ line }: { line: CardBillLine }) {
           {installmentText(line.installment, line.installments)}
         </span>
       ) : null}
+      {moved ? <span className="text-sm text-muted-foreground">{moved}</span> : null}
       {line.reversed ? <StatusBadge variant="secondary" icon={Undo2} label={CARD_BILL_TEXTS.reversedLine} /> : null}
     </span>
   );
@@ -126,9 +186,19 @@ function OptionalDate({ value }: { value: string | null }) {
   return value ? <DateTime value={value} format="date" /> : <EmptyValue />;
 }
 
-function Lines({ lines }: { lines: CardBillLine[] | null }) {
+function Lines({
+  lines,
+  actionsOf,
+}: {
+  lines: CardBillLine[] | null;
+  actionsOf: (line: CardBillLine) => RowAction[];
+}) {
   if (lines === null) return <p className="text-sm text-muted-foreground">{CARD_BILL_TEXTS.linesHidden}</p>;
   if (lines.length === 0) return <p className="text-sm text-muted-foreground">{CARD_BILL_TEXTS.noLines}</p>;
+  const withActions = lines.some((line) => actionsOf(line).length > 0);
+  const menu = (line: CardBillLine) => (
+    <RowActions label={lineActionsLabel(line.description)} actions={actionsOf(line)} />
+  );
   const helper = createDataTableColumnHelper<CardBillLine>();
   const columns = helper.columns([
     helper.display({
@@ -148,6 +218,16 @@ function Lines({ lines }: { lines: CardBillLine[] | null }) {
       meta: { align: "right" },
       cell: (info) => <ListedMoney value={info.row.original.amount} reversed={info.row.original.reversed} />,
     }),
+    ...(withActions
+      ? [
+          helper.display({
+            id: "actions",
+            header: "Ações",
+            meta: { align: "right" as const, hiddenHeader: true },
+            cell: (info) => menu(info.row.original),
+          }),
+        ]
+      : []),
   ]);
   return (
     <>
@@ -166,7 +246,10 @@ function Lines({ lines }: { lines: CardBillLine[] | null }) {
                 <OptionalDate value={line.occurred_on} />
               </span>
             </div>
-            <ListedMoney value={line.amount} reversed={line.reversed} />
+            <span className="flex flex-col items-end">
+              <ListedMoney value={line.amount} reversed={line.reversed} />
+              {menu(line)}
+            </span>
           </div>
         )}
       />
@@ -279,13 +362,30 @@ function Payments({
 }
 
 function BillView({ detail, companyId }: { detail: CardBillDetail; companyId: string | undefined }) {
-  const { bill, lines, payments } = detail;
+  const { bill, lines, payments, carries } = detail;
   const canPay = useCan("settlement:create");
   const canUndo = useCan("settlement:delete");
   const canReadReceipts = useCan("settlement:read");
   const canReadCard = useCan("account:read");
-  const card = useCard(bill.card_id, { enabled: canUndo && canReadCard && payments.length > 0, companyId });
+  const canRefund = useCan("transaction:create") && CREDIT_CARDS_OFFERED;
+  const canSeePayroll = useCan("payroll:read");
+  const canReverseMoney = useCan("transaction:delete") && CREDIT_CARDS_OFFERED;
+  const canMove = useCan("settlement:update") && CREDIT_CARDS_OFFERED;
+  const changesCard = canRefund || canReverseMoney || canMove;
+  const card = useCard(bill.card_id, {
+    enabled: canReadCard && (changesCard || (canUndo && payments.length > 0)),
+    companyId,
+  });
   const cardRemoved = isNotFound(card.error);
+  const [refunding, setRefunding] = useState<CardBillLine | null>(null);
+  const [refundOpen, setRefundOpen] = useState(false);
+  const [moving, setMoving] = useState<EntryMove | null>(null);
+  const [moveOpen, setMoveOpen] = useState(false);
+  const [reversing, setReversing] = useState<EntryToReverse | null>(null);
+  const [reverseOpen, setReverseOpen] = useState(false);
+  const [carryOpen, setCarryOpen] = useState(false);
+  const aboutHeading = useRef<HTMLHeadingElement>(null);
+  const linesHeading = useRef<HTMLHeadingElement>(null);
   const [paying, setPaying] = useState(false);
   const [undoing, setUndoing] = useState<CardBillPayment | null>(null);
   const [confirming, setConfirming] = useState(false);
@@ -294,12 +394,60 @@ function BillView({ detail, companyId }: { detail: CardBillDetail; companyId: st
   const markChanged = () => {
     changed.current = true;
   };
-  const focusPayments = (event: Event) => {
+  const focusAfterChange = (event: Event, heading: RefObject<HTMLHeadingElement | null>) => {
     if (!changed.current) return;
     changed.current = false;
     event.preventDefault();
-    paymentsHeading.current?.focus();
+    heading.current?.focus();
   };
+  const reverse = (entry: EntryToReverse) => {
+    setReversing(entry);
+    setReverseOpen(true);
+  };
+  const move = (line: CardBillLine, step: EntryMove["step"]) => {
+    setMoving({ line, step });
+    setMoveOpen(true);
+  };
+  const actionsOf = (line: CardBillLine): RowAction[] => {
+    if (line.reversed || cardRemoved) return [];
+    const bought = line.kind === "purchase" || line.kind === "charge";
+    const hiddenPayroll = line.payroll && !canSeePayroll;
+    const movable = canMove && (bought || line.kind === "credit");
+    const reversible = line.kind === "carry" ? canMove : canReverseMoney && (line.kind === "charge" || line.kind === "credit");
+    return [
+      ...(canRefund && bought && !hiddenPayroll
+        ? [
+            {
+              kind: "select" as const,
+              label: CARD_ENTRY_TEXTS.refund,
+              onSelect: () => {
+                setRefunding(line);
+                setRefundOpen(true);
+              },
+            },
+          ]
+        : []),
+      ...(movable && line.shift < 1
+        ? [{ kind: "select" as const, label: CARD_ENTRY_TEXTS.moveNext, onSelect: () => move(line, 1) }]
+        : []),
+      ...(movable && line.shift > -1
+        ? [{ kind: "select" as const, label: CARD_ENTRY_TEXTS.movePrevious, onSelect: () => move(line, -1) }]
+        : []),
+      ...(reversible
+        ? [
+            {
+              kind: "destructive" as const,
+              label: CARD_ENTRY_TEXTS.reverse,
+              onSelect: () => reverse({ entryId: line.entry_id, kind: line.kind, title: line.description }),
+            },
+          ]
+        : []),
+    ];
+  };
+  const focusPayments = (event: Event) => focusAfterChange(event, paymentsHeading);
+  const focusLines = (event: Event) => focusAfterChange(event, linesHeading);
+  const focusAbout = (event: Event) => focusAfterChange(event, aboutHeading);
+  const canCarry = canMove && !cardRemoved && bill.state !== "open" && bill.open_amount > 0;
   const title = billTitle(bill.card_name, bill.due_on);
   return (
     <div className="mx-auto flex w-full max-w-3xl flex-col gap-8">
@@ -310,16 +458,45 @@ function BillView({ detail, companyId }: { detail: CardBillDetail; companyId: st
         breadcrumb={<PageBreadcrumb trail={TRAIL} current={CARD_BILL_TEXTS.single} />}
         badges={<CardBillStateBadge state={bill.state} />}
         actions={
-          canPay && bill.open_amount > 0 ? (
-            <Button type="button" className="max-sm:w-full" onClick={() => setPaying(true)}>
-              {CARD_BILL_TEXTS.pay}
-            </Button>
-          ) : null
+          <>
+            {canCarry ? (
+              <Button
+                type="button"
+                variant="outline"
+                className="max-sm:w-full"
+                onClick={() => setCarryOpen(true)}
+              >
+                {CARD_ENTRY_TEXTS.carry}
+              </Button>
+            ) : null}
+            {canPay && bill.open_amount > 0 ? (
+              <Button type="button" className="max-sm:w-full" onClick={() => setPaying(true)}>
+                {CARD_BILL_TEXTS.pay}
+              </Button>
+            ) : null}
+          </>
         }
       />
-      <About bill={bill} />
-      <Section id="lancamentos" title={CARD_BILL_TEXTS.lines}>
-        <Lines lines={lines} />
+      <About bill={bill} headingRef={aboutHeading}>
+        <Carries
+          carries={carries}
+          onReverse={
+            canMove && !cardRemoved
+              ? (carry) => reverse({ entryId: carry.entry_id, kind: "carry", title: carriedText(carry) })
+              : null
+          }
+        />
+      </About>
+      <Section id="lancamentos" title={CARD_BILL_TEXTS.lines} headingRef={linesHeading}>
+        <Lines lines={lines} actionsOf={actionsOf} />
+        {cardRemoved ? null : (
+          <AddCardEntry
+            card={{ id: bill.card_id, name: bill.card_name }}
+            companyId={companyId}
+            onDone={markChanged}
+            onCloseAutoFocus={focusLines}
+          />
+        )}
       </Section>
       <Section id="pagamentos" title={CARD_BILL_TEXTS.payments} headingRef={paymentsHeading}>
         <Payments
@@ -359,6 +536,39 @@ function BillView({ detail, companyId }: { detail: CardBillDetail; companyId: st
         onOpenChange={setConfirming}
         onUndone={markChanged}
         onCloseAutoFocus={focusPayments}
+      />
+      <CardRefundDialog
+        card={{ id: bill.card_id, name: bill.card_name }}
+        line={refunding}
+        companyId={companyId}
+        open={refundOpen && refunding !== null}
+        onOpenChange={setRefundOpen}
+        onDone={markChanged}
+        onCloseAutoFocus={focusLines}
+      />
+      <MoveCardEntryDialog
+        moving={moving}
+        companyId={companyId}
+        open={moveOpen}
+        onOpenChange={setMoveOpen}
+        onDone={markChanged}
+        onCloseAutoFocus={focusLines}
+      />
+      <ReverseCardEntryDialog
+        entry={reversing}
+        companyId={companyId}
+        open={reverseOpen}
+        onOpenChange={setReverseOpen}
+        onDone={markChanged}
+        onCloseAutoFocus={focusLines}
+      />
+      <CarryCardBillDialog
+        bill={bill}
+        companyId={companyId}
+        open={carryOpen}
+        onOpenChange={setCarryOpen}
+        onDone={markChanged}
+        onCloseAutoFocus={focusAbout}
       />
     </div>
   );

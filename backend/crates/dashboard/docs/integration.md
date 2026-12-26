@@ -6,7 +6,7 @@
 
 | Port | Methods | Source |
 |---|---|---|
-| `FinanceFigures` | `account_balance`, `titles_totals`, `open_contracts`, `unsigned_contracts`, `positions`, `shareholder_ids`, `receiving_capacity`, `board_prices`; for the charts, `account_months`, `account_balances`, `open_by_due`, `categories_by_month`, `category_by_month`, `paid_by_partner`, `open_by_partner`, `payable_by_category`, `trades_by_month`, `board_prices_by_month`, `bought_by_producer`, `sold_by_buyer`, `input_purchases_by_month`, `planting_expenses`, `withdrawn_by_month` | `finance` |
+| `FinanceFigures` | `account_balance`, `cards_owed`, `titles_totals`, `open_contracts`, `unsigned_contracts`, `positions`, `shareholder_ids`, `receiving_capacity`, `board_prices`; for the charts, `account_months`, `account_balances`, `open_by_due`, `categories_by_month`, `category_by_month`, `paid_by_partner`, `open_by_partner`, `payable_by_category`, `trades_by_month`, `board_prices_by_month`, `bought_by_producer`, `sold_by_buyer`, `input_purchases_by_month`, `planting_expenses`, `withdrawn_by_month` | `finance` |
 | `PartnerNames` | `partner_names`: the names of the partners not removed; one missing from the answer was removed | `party` |
 | `WeighingFigures` | `weighed_by_month`, for the charts | `weighing` |
 | `FieldFigures` | `harvested_by_month`, `planting_costs`, `planting_yields`, for the charts | `farming` |

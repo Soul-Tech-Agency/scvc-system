@@ -67,6 +67,7 @@ async fn each_metric_reads_its_figure_in_its_unit() {
         (metric("finance.payable_open", json!({})), "300.55"),
         (metric("finance.receivable_overdue", json!({})), "120.00"),
         (metric("finance.payable_overdue", json!({})), "77.00"),
+        (metric("finance.cards_owed", json!({})), "0.00"),
         (metric("inventory.negative_count", json!({})), "3"),
         (metric("finance.unsigned_contracts", json!({})), "2"),
         (
@@ -286,6 +287,26 @@ async fn no_harvest_in_progress_makes_the_whole_card_so() {
         state(&world, card(formula)).await,
         CardState::NoCurrentHarvest
     );
+}
+
+#[tokio::test]
+async fn a_card_with_bills_has_no_balance_and_its_debt_is_a_figure_of_its_own() {
+    let world = World::new();
+    world.sources.change(|figures| {
+        figures.cards_with_bills.insert(world.account);
+        figures.cards_owed = 12_345;
+    });
+    let of_card = metric(
+        "finance.account_balance",
+        json!({ "account_id": world.account }),
+    );
+    let has_bills = CardState::Unavailable(Unavailable::CardHasBills);
+
+    assert_eq!(state(&world, card(of_card.clone())).await, has_bills);
+    let formula = op("add", &[metric("finance.payable_open", json!({})), of_card]);
+    assert_eq!(state(&world, card(formula)).await, has_bills);
+    let owed = metric("finance.cards_owed", json!({}));
+    assert_eq!(value(&world, owed).await, "123.45");
 }
 
 #[tokio::test]

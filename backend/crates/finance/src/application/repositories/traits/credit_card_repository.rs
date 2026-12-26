@@ -1,18 +1,19 @@
 use std::collections::HashMap;
 
 use async_trait::async_trait;
-use chrono::NaiveDate;
+use chrono::{DateTime, NaiveDate, Utc};
 use shared_kernel::{PageRequest, RepositoryError};
 use uuid::Uuid;
 
 use super::title_repository::TitleFilter;
 use super::unit_of_work::Stored;
 use crate::enterprise::entities::credit_card::{
-    BillFigures, BillPayment, CardBill, CardEntry, CardTerm, CreditCard,
+    BillFigures, BillPayment, CardBill, CardEntry, CardTerm, CreditCard, ExpenseRefund,
 };
 use crate::enterprise::entities::title::Title;
 use crate::enterprise::value_objects::card_entry_kind::CardEntryKind;
 use crate::enterprise::value_objects::period_touch::PeriodTouch;
+use crate::enterprise::value_objects::transaction_origin::TransactionOrigin;
 
 /// Step 4 of ADR 0053 D4's lock order: the credit card's row, locked, and only then the card's
 /// version compared with the one the use case decided on.
@@ -47,7 +48,41 @@ pub struct CreditChanges {
     /// Written before the entries, each only when its card has no bill of that month yet.
     pub bills: Vec<CardBill>,
     pub entries: Vec<Stored<CardEntry>>,
+    pub moves: Vec<CardMove>,
+    pub carries: Vec<CardCarry>,
+    pub refunds: Vec<RefundChange>,
     pub payments: Vec<PaymentChange>,
+}
+
+/// An entry moved as a whole to other bills.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CardMove {
+    pub before: CardEntry,
+    pub after: CardEntry,
+}
+
+/// All that a bill has open, taken to the next ones. Refused as `BILL_OPEN_CHANGED` when, under
+/// the card's lock, the bill no longer has this amount open.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CardCarry {
+    pub entry: CardEntry,
+    pub from_bill_id: Uuid,
+    pub amount: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RefundChange {
+    /// Refused as `REFUND_OVER_PURCHASE` when, under the card's lock, the entry refunded has less
+    /// than this left.
+    New {
+        refund: ExpenseRefund,
+        entry_id: Option<Uuid>,
+    },
+    Reversed {
+        id: Uuid,
+        company_id: Uuid,
+        reversed_at: DateTime<Utc>,
+    },
 }
 
 impl CreditChanges {
@@ -87,16 +122,37 @@ impl PaymentChange {
     }
 }
 
+pub const REFUND_OVER_PURCHASE: &str = "card_refund_over_purchase";
 pub const BILL_OPEN_CHANGED: &str = "card_bill_open_amount";
 pub const CREDIT_IN_CHECKED_BILL: &str = "card_credit_in_closed_bill";
 
-/// Where one installment of a settlement paid with a credit card fell.
+/// Where one installment on a credit card fell.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SettlementBill {
     pub bill_id: Uuid,
     pub installment: i16,
     pub amount: i64,
     pub due_on: NaiveDate,
+}
+
+/// A live entry, with its transaction and its bills in installment order.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EntryView {
+    pub entry: CardEntry,
+    pub occurred_on: Option<NaiveDate>,
+    pub description: Option<String>,
+    pub origin: Option<TransactionOrigin>,
+    /// A purchase of a payroll title, or a charge of a payroll category.
+    pub payroll: bool,
+    /// The live refunds of a purchase or a charge.
+    pub refunded: i64,
+    pub bills: Vec<SettlementBill>,
+}
+
+impl EntryView {
+    pub fn amount(&self) -> i64 {
+        self.entry.installments.iter().map(|part| part.amount).sum()
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -110,14 +166,20 @@ pub struct NamedBill {
 pub struct BillLine {
     pub entry_id: Uuid,
     pub kind: CardEntryKind,
-    /// The title paid; `None` for what was already owed when the card started.
+    /// The title paid, or the transaction's own; `None` for what was already owed when the card
+    /// started and for the rest of another bill.
     pub description: Option<String>,
+    /// The due date of the bill a `carry` came from.
+    pub carried_from: Option<NaiveDate>,
+    pub shift: i16,
     pub occurred_on: Option<NaiveDate>,
     pub installment: i16,
     pub installments: i64,
     pub amount: i64,
     pub title_id: Option<Uuid>,
     pub settlement_id: Option<Uuid>,
+    /// Of a payroll title or category, a refund of one included.
+    pub payroll: bool,
     pub reversed: bool,
 }
 
@@ -143,6 +205,18 @@ pub struct BillDetail {
     pub payroll: bool,
     pub lines: Vec<BillLine>,
     pub payments: Vec<BillPaymentView>,
+    pub carries: Vec<BillCarry>,
+}
+
+/// The rest of a bill taken to the next ones, a reversed one included.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BillCarry {
+    pub entry_id: Uuid,
+    pub amount: i64,
+    pub parts: i64,
+    /// The due date of the first bill that received a part.
+    pub first_due_on: NaiveDate,
+    pub reversed: bool,
 }
 
 /// An item of Contas a pagar.
@@ -203,6 +277,9 @@ pub trait CreditCardRepository: Send + Sync {
         company_id: Uuid,
         card_id: Uuid,
     ) -> Result<Vec<BillFigures>, RepositoryError>;
+
+    async fn entry(&self, company_id: Uuid, id: Uuid)
+    -> Result<Option<EntryView>, RepositoryError>;
 
     /// The live entry of a transaction.
     async fn entry_of(

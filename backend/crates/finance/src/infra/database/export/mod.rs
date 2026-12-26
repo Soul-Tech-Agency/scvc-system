@@ -159,6 +159,7 @@ pub async fn export_company(
         credit_cards::entries(&mut tx, company_id).await?,
         credit_cards::payments(&mut tx, company_id).await?,
         credit_cards::carries(&mut tx, company_id).await?,
+        credit_cards::refunds(&mut tx, company_id).await?,
     ];
     let attachments = contract_attachments::attachments(&mut tx, company_id).await?;
     let partner_attachments = partner_attachments::attachments(&mut tx, company_id).await?;

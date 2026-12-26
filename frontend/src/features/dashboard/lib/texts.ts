@@ -148,6 +148,7 @@ export const CARD = {
   cardRemoved: "O card usado nesta fórmula foi removido.",
   cardNotUsable:
     "Esta fórmula usa um card que não funciona nesta versão do sistema. Escolha outro card na fórmula ou tente mais tarde.",
+  cardHasBills: "Este cartão agora tem faturas. Use Total devido nos cartões.",
   unavailable: "Este dado não está disponível agora.",
   unavailableHelp: "O produto ou a safra pode ter sido removido, ou falta a lousa do produto. Edite o card.",
   notFound: "Produto ou safra não encontrado.",
@@ -426,6 +427,7 @@ export const CHART_NOTES: Record<Exclude<ChartNote, "offsets_included" | "compan
     "Saldo de hoje mais o que há para receber, menos o que há para pagar. O que está vencido entra neste mês.",
   payroll_hidden: "Sem os gastos com pessoal: você não tem permissão para ver.",
   payroll_left_out: "Contas de pessoal não entram neste gráfico.",
+  card_bills_left_out: "Faturas de cartão ficam de fora.",
   grain_and_withheld_left_out: "Compra de grão e impostos retidos não entram neste gráfico.",
   money_dated_ahead:
     "Há lançamento ou abertura de conta com data depois deste mês. Isso não entra neste gráfico.",

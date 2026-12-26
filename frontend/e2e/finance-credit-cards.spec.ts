@@ -130,6 +130,7 @@ test("opens a bill from the card's bills", async ({ page }) => {
           lines: [aCardBillLine({ installments: 3 }), aCardBillLine({ entry_id: "reversed", reversed: true })],
           lines_restricted: false,
           payments: [],
+          carries: [],
         },
       },
     }),
@@ -159,6 +160,7 @@ test("pays a bill and undoes the payment", async ({ page }) => {
           lines: [aCardBillLine()],
           lines_restricted: false,
           payments,
+          carries: [],
         },
       },
     }),
@@ -213,6 +215,7 @@ test("pays a conta with a credit card in installments", async ({ page }) => {
         body: {
           data: {
             refused: false,
+            reopened: [{ due_on: "2026-04-05", open_amount: 10_000 }],
             bills: Array.from({ length: count }, (_, index) => ({
               installment: index + 1,
               month: `2026-0${index + 1}`,
@@ -244,10 +247,138 @@ test("pays a conta with a credit card in installments", async ({ page }) => {
   await expect(dialog.getByRole("list", { name: "Faturas da compra" }).getByRole("listitem")).toHaveCount(2);
   await expect(dialog.getByText(/^1 de 2 · fatura que vence em 05\/02\/2026/)).toBeVisible();
   await expect(dialog.getByText(/^Esta fatura já foi paga\. A compra vai deixar R\$/)).toBeVisible();
+  await expect(dialog.getByText(/^A fatura que vence em 05\/04\/2026 volta a ter R\$\s100,00 em aberto\.$/)).toBeVisible();
   await expectSound(page);
   await dialog.getByRole("button", { name: "Dar baixa" }).click();
   await expect(dialog).toHaveCount(0);
   expect(body).toMatchObject({ account_id: CARD_ID, card_id: CREDIT_CARD_ID, installments: 2 });
+});
+
+test("adds a charge, refunds a purchase, moves it and takes the rest to the next bill", async ({ page }) => {
+  const sent: { path: string; body: unknown }[] = [];
+  const entry = (kind: string) => ({
+    id: "entry",
+    card_id: CREDIT_CARD_ID,
+    kind,
+    occurred_on: "2026-10-10",
+    amount: 4_500,
+    shift: 0,
+    bills: [{ bill_id: CARD_BILL_ID, installment: 1, amount: 4_500, due_on: "2026-12-05" }],
+  });
+  const lines = [
+    aCardBillLine({ installments: 3, shift: 1 }),
+    aCardBillLine({ entry_id: "charge", kind: "charge", description: "Juros", amount: 4_500 }),
+    aCardBillLine({ entry_id: "credit", kind: "credit", description: "Reembolso: Energia", amount: -10_000 }),
+    aCardBillLine({
+      entry_id: "carry",
+      kind: "carry",
+      description: "Saldo da fatura de 05/10/2026",
+      occurred_on: null,
+      amount: 20_000,
+    }),
+  ];
+  let taken = false;
+  const accept = (path: string, kind: string) => (request: { postDataJSON: () => unknown }) => {
+    sent.push({ path, body: request.postDataJSON() });
+    if (kind === "carry") taken = true;
+    return { status: kind === "move" ? 200 : 201, body: { data: entry(kind) } };
+  };
+  await open(page, BILL_PATH, {
+    "GET /card-bills/*": () => ({
+      status: 200,
+      body: {
+        data: {
+          bill: aCardBill(taken ? { state: "closed", taken: 100_000, open_amount: 0 } : { state: "closed" }),
+          lines,
+          lines_restricted: false,
+          payments: [],
+          carries: taken
+            ? [{ entry_id: "rest", amount: 100_000, parts: 3, first_due_on: "2026-12-05", reversed: false }]
+            : [],
+        },
+      },
+    }),
+    "GET /cards/*/purchase-bills": () => ({
+      status: 200,
+      body: {
+        data: {
+          bills: [
+            {
+              installment: 1,
+              month: "2026-10",
+              closes_on: "2026-10-25",
+              due_on: "2026-11-05",
+              amount: 4_500,
+              paid: false,
+              open_amount: 104_500,
+              closed: false,
+            },
+          ],
+          refused: false,
+          reopened: [],
+        },
+      },
+    }),
+    "POST /cards/*/charges": accept("charge", "charge"),
+    "POST /cards/*/refunds": accept("refund", "credit"),
+    "POST /card-entries/*/move": accept("move", "move"),
+    "POST /card-bills/*/carry": accept("carry", "carry"),
+  });
+  const menu = async (action: string) => {
+    await page.getByRole("button", { name: "Ações de Energia" }).filter({ visible: true }).click();
+    await page.getByRole("menuitem", { name: action }).click();
+  };
+
+  await expect(page.getByText("Movido uma fatura para a frente").filter({ visible: true })).toBeVisible();
+  await expectSound(page);
+
+  await page.getByRole("button", { name: "Adicionar encargo" }).click();
+  const charge = page.getByRole("dialog", { name: "Adicionar encargo" });
+  await charge.getByRole("radio", { name: "Outro" }).click();
+  await charge.getByRole("textbox", { name: "Descrição" }).fill("Seguro");
+  await charge.getByRole("textbox", { name: "Valor" }).fill("45,00");
+  await charge.getByRole("textbox", { name: "Data do encargo" }).fill("10/10/2026");
+  await charge.getByRole("combobox", { name: "Categoria da despesa" }).click();
+  await page.getByRole("option", { name: aCategory().name }).click();
+  await expect(charge.getByText("Entra na fatura que vence em 05/11/2026.")).toBeVisible();
+  await expectSound(page);
+  await charge.getByRole("button", { name: "Adicionar encargo" }).click();
+  await expect(charge).toHaveCount(0);
+
+  await menu("Lançar reembolso");
+  const refund = page.getByRole("dialog", { name: "Lançar reembolso" });
+  await refund.getByRole("textbox", { name: "Valor do reembolso" }).fill("100,00");
+  await refund.getByRole("textbox", { name: "Data do reembolso" }).fill("28/10/2026");
+  await expectSound(page);
+  await refund.getByRole("button", { name: "Lançar reembolso" }).click();
+  await expect(refund).toHaveCount(0);
+
+  await menu("Mover para a fatura anterior");
+  const move = page.getByRole("alertdialog", { name: "Mover para a fatura anterior?" });
+  await expectSound(page);
+  await move.getByRole("button", { name: "Mover" }).click();
+  await expect(move).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Levar para a próxima fatura" }).click();
+  const carry = page.getByRole("dialog", { name: "Levar para a próxima fatura" });
+  await carry.getByRole("textbox", { name: "Em quantas partes" }).fill("3");
+  await expectSound(page);
+  await carry.getByRole("button", { name: "Levar", exact: true }).click();
+  await expect(page.getByText(/levados em 3 partes, a partir da fatura de 05\/12\/2026$/)).toBeVisible();
+  await expectSound(page);
+
+  expect(sent).toEqual([
+    {
+      path: "charge",
+      body: { amount: 4_500, occurred_on: "2026-10-10", description: "Seguro", category_id: aCategory().id },
+    },
+    {
+      path: "refund",
+      body: { amount: 10_000, refunded_on: "2026-10-28", entry_id: aCardBillLine().entry_id },
+    },
+    { path: "move", body: { shift: 0 } },
+    { path: "carry", body: { parts: 3, expected_open_amount: 100_000 } },
+  ]);
 });
 
 test("lists the bills beside the accounts in Contas a pagar", async ({ page }) => {

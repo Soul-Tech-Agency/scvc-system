@@ -26,6 +26,7 @@ enum Need {
     Harvests,
     HarvestsInProgress(String),
     AccountBalance(Option<Uuid>),
+    CardsOwed,
     Titles(Option<NaiveDate>),
     OpenContracts,
     UnsignedContracts,
@@ -78,6 +79,9 @@ fn add(needs: &mut HashSet<Need>, leaf: &MetricLeaf, products: &HashMap<Uuid, Pr
     match leaf.metric() {
         Metric::AccountBalance => {
             needs.insert(Need::AccountBalance(params.account_id));
+        }
+        Metric::CardsOwed => {
+            needs.insert(Need::CardsOwed);
         }
         Metric::ReceivableOpen
         | Metric::PayableOpen

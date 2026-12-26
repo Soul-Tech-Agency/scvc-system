@@ -64,7 +64,7 @@ async fn overflows(conn: &mut PgConnection, _: Uuid) -> Result<i64, RepositoryEr
 macro_rules! assert_one_statement {
     ($snapshot:ident, $method:ident($($argument:expr),*)) => {{
         let (before, _) = executed(&mut $snapshot).await;
-        $snapshot.$method(call(LIMIT) $(, $argument)*).await.unwrap();
+        let _ = $snapshot.$method(call(LIMIT) $(, $argument)*).await.unwrap();
         let (after, timeout) = executed(&mut $snapshot).await;
         assert_eq!(after - before, 1, stringify!($method));
         assert_eq!(timeout, "7s", stringify!($method));
@@ -88,6 +88,8 @@ async fn every_port_call_is_one_statement_on_the_snapshot_and_keeps_its_timeout(
     }];
 
     assert_one_statement!(snapshot, account_balance(None));
+    assert_one_statement!(snapshot, cards_owed());
+    assert_one_statement!(snapshot, has_credit_card());
     assert_one_statement!(snapshot, titles_totals(Some(today), today));
     assert_one_statement!(snapshot, open_contracts(&ids, &ids));
     assert_one_statement!(snapshot, unsigned_contracts());
@@ -151,7 +153,7 @@ macro_rules! logged_statements {
             .finish();
         let _guard = tracing::subscriber::set_default(subscriber);
         tracing::callsite::rebuild_interest_cache();
-        $call.await.unwrap();
+        let _ = $call.await.unwrap();
         captured.text().matches("sqlx::query").count()
     }};
 }

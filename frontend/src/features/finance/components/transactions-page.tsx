@@ -28,7 +28,10 @@ import { periodDateParams, periodLabel, type PeriodValue, todayInBrasilia, usePe
 import { payableFrom, useAccount, useAccounts } from "../api/accounts";
 import type { TransactionListParams } from "../api/keys";
 import { useTransactions, type Transaction } from "../api/transactions";
+import { useCards } from "../api/cards";
+import { CARD_BILL_TEXTS } from "../lib/card-bill-texts";
 import { withCard } from "../lib/card-texts";
+import { CREDIT_CARDS_OFFERED } from "../lib/credit-cards";
 import {
   DIRECTIONS,
   NOT_APPLICABLE_TEXT,
@@ -40,7 +43,7 @@ import {
 import { useCategoryChipName, usePlantingChipName } from "../lib/filter-names";
 import { hiddenChips, phoneChips } from "../lib/phone-chips";
 import { isForbidden } from "../lib/page-errors";
-import { FINANCE_PATHS, historyPath, titlePath, transactionEditPath } from "../lib/paths";
+import { FINANCE_PATHS, cardBillsPath, historyPath, titlePath, transactionEditPath } from "../lib/paths";
 import { usePathname, useSearchParams } from "next/navigation";
 import { AccountSelect } from "./account-select";
 import { CategorySelect } from "./category-select";
@@ -168,6 +171,8 @@ function OriginLine({
     }
     return <>{text}</>;
   }
+  if (transaction.origin === "card_bill") return <>{CARD_BILL_TEXTS.payment}</>;
+  if (transaction.origin === "card_refund") return <>{CARD_BILL_TEXTS.refund}</>;
   const planting = transaction.planting_name ? ` · ${transaction.planting_name}` : "";
   return <>{`Manual · ${transaction.category_name ?? REMOVED_CATEGORY_LABEL}${planting}`}</>;
 }
@@ -201,6 +206,8 @@ function AccountLine({ accountId }: { accountId: string }) {
 }
 
 function useTransactionActions(selectAccount: (id: string) => void) {
+  const canReadCards = useCan("account:read");
+  const creditCards = useCards({ enabled: canReadCards && CREDIT_CARDS_OFFERED }).data?.data ?? [];
   const canSeeTitles = useCan("title:read");
   const canSeeHistory = useCan("change_record:read");
   const canDelete = useCan("transaction:delete");
@@ -214,10 +221,17 @@ function useTransactionActions(selectAccount: (id: string) => void) {
     const counterpart = transaction.counterpart_account_id;
     const titleHrefOf = transaction.title_id ? titlePath(transaction.title_id, directionOf(transaction)) : null;
     const fromSettlement = transaction.origin === "settlement";
+    const fromCard = transaction.origin === "card_bill" || transaction.origin === "card_refund";
+    const cardOf = (accountId: string | null) => creditCards.find((card) => card.credit?.account_id === accountId);
+    const isCharge = transaction.origin === "manual" && cardOf(transaction.account_id) !== undefined;
+    const billsCard = isCharge || fromCard ? (cardOf(transaction.account_id) ?? cardOf(counterpart)) : undefined;
     const intercompany = intercompanyTransactionOf(transaction);
     return [
-      ...(!fromSettlement && !intercompany && canEditTransactions
+      ...(!fromSettlement && !fromCard && !isCharge && !intercompany && canEditTransactions
         ? [{ kind: "link" as const, label: TRANSACTIONS_TEXTS.edit, href: transactionEditPath(transaction.id, here) }]
+        : []),
+      ...(billsCard && canSeeTitles
+        ? [{ kind: "link" as const, label: CARD_BILL_TEXTS.see, href: cardBillsPath(billsCard.id) }]
         : []),
       ...(fromSettlement && titleHrefOf && canSeeTitles
         ? [{ kind: "link" as const, label: "Ver a conta", href: titleHrefOf }]
@@ -259,7 +273,7 @@ function useTransactionActions(selectAccount: (id: string) => void) {
             },
           ]
         : []),
-      ...(canDelete
+      ...(canDelete && !isCharge
         ? [
             {
               kind: "destructive" as const,
@@ -271,7 +285,9 @@ function useTransactionActions(selectAccount: (id: string) => void) {
                   : REVERSE_TEXTS.removeHintOthers(intercompany.company_name)
                 : transaction.origin === "settlement"
                   ? TRANSACTIONS_TEXTS.fromSettlement
-                  : null,
+                  : fromCard
+                    ? CARD_BILL_TEXTS.changedInBill
+                    : null,
             },
           ]
         : []),

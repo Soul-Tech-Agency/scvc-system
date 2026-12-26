@@ -212,6 +212,75 @@ paths:
         "404": { description: "not_found (bill, account or category)" }
         "409": { description: "conflict (expected_open_amount is no longer what is open)" }
         "422": { description: "card_bill_overpaid; period_closed; invalid, with field (account_id of a card; interest without interest_category_id); idempotency_key_reused; idempotency_record_removed (the payment was undone since)" }
+  /cards/{id}/charges:
+    parameters: [ { $ref: '#/components/parameters/Id' } ]
+    post:
+      operationId: finance_card_charge_register
+      description: C3. A charge printed on the bill, an expense of its own on its date. transaction:create.
+      parameters:
+        - { name: Idempotency-Key, in: header, required: true, schema: { type: string, format: uuid }, description: "the same key and body again answer the entry saved first, with 200" }
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/RegisterCharge' } } }
+      responses:
+        "200": { description: "The same Idempotency-Key and body again: the entry the first request saved", content: { application/json: { schema: { $ref: '#/components/schemas/CardEntryBody' } } } }
+        "201": { description: "The entry with its bills", content: { application/json: { schema: { $ref: '#/components/schemas/CardEntryBody' } } } }
+        "400": { description: "bad_request (Idempotency-Key missing included)" }
+        "404": { description: "not_found (card or category)" }
+        "422": { description: "card_before_start; period_closed; category_kind_mismatch; invalid; idempotency_key_reused; idempotency_record_removed" }
+  /cards/{id}/refunds:
+    parameters: [ { $ref: '#/components/parameters/Id' } ]
+    post:
+      operationId: finance_card_refund_register
+      description: C3. A credit in the bill of its date that lowers the expense refunded on that date. transaction:create.
+      parameters:
+        - { name: Idempotency-Key, in: header, required: true, schema: { type: string, format: uuid }, description: "the same key and body again answer the entry saved first, with 200" }
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/RegisterRefund' } } }
+      responses:
+        "200": { description: "The same Idempotency-Key and body again: the entry the first request saved", content: { application/json: { schema: { $ref: '#/components/schemas/CardEntryBody' } } } }
+        "201": { description: "The entry with its bills", content: { application/json: { schema: { $ref: '#/components/schemas/CardEntryBody' } } } }
+        "400": { description: "bad_request (Idempotency-Key missing included)" }
+        "404": { description: "not_found (card, category, or a live purchase or charge of this card)" }
+        "422": { description: "card_refund_over_purchase; card_before_start; period_closed; category_kind_mismatch; invalid; idempotency_key_reused; idempotency_record_removed" }
+  /card-entries/{id}/move:
+    parameters: [ { $ref: '#/components/parameters/Id' } ]
+    post:
+      operationId: finance_card_entry_move
+      description: C3. Moves a purchase, a charge or a refund with all its installments. The same shift again writes nothing. settlement:update.
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/MoveEntry' } } }
+      responses:
+        "200": { description: "The entry with its bills", content: { application/json: { schema: { $ref: '#/components/schemas/CardEntryBody' } } } }
+        "404": { description: "not_found (another kind of entry included)" }
+        "422": { description: "card_bill_has_payment (a bill it leaves); period_closed (a bill it leaves or enters); card_removed; invalid (shift)" }
+  /card-entries/{id}:
+    parameters: [ { $ref: '#/components/parameters/Id' } ]
+    delete:
+      operationId: finance_card_entry_remove
+      description: C3. Reverses a charge or a refund (transaction:delete), or the rest of a bill with all its parts (settlement:update).
+      responses:
+        "204": { description: Reversed }
+        "404": { description: "not_found (a purchase, a starting debt, or already reversed)" }
+        "422": { description: "card_bill_has_payment; card_purchase_has_refund; period_closed; card_removed" }
+  /card-bills/{id}/carry:
+    parameters: [ { $ref: '#/components/parameters/Id' } ]
+    post:
+      operationId: finance_card_bill_carry
+      description: C3. Takes all that a closed bill has open to the next ones, in equal parts. No transaction and no expense. settlement:update.
+      parameters:
+        - { $ref: '#/components/parameters/IdempotencyKey' }
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/CarryBill' } } }
+      responses:
+        "200": { description: "The same Idempotency-Key and body again: the entry the first request saved", content: { application/json: { schema: { $ref: '#/components/schemas/CardEntryBody' } } } }
+        "201": { description: "The entry with its bills", content: { application/json: { schema: { $ref: '#/components/schemas/CardEntryBody' } } } }
+        "404": { description: not_found }
+        "409": { description: "conflict (expected_open_amount is no longer what is open)" }
+        "422": { description: "card_bill_open; period_closed; card_removed; invalid (nothing open; parts); idempotency_key_reused; idempotency_record_removed" }
   /card-bill-payments/{id}:
     parameters: [ { $ref: '#/components/parameters/Id' } ]
     delete:
@@ -331,7 +400,7 @@ components:
         open_amount: { $ref: '#/components/schemas/Money' }
     BillLine:
       type: object
-      required: [entry_id, kind, description, occurred_on, installment, installments, amount, title_id, settlement_id, reversed]
+      required: [entry_id, kind, description, occurred_on, installment, installments, amount, title_id, settlement_id, shift, reversed]
       properties:
         entry_id: { type: string, format: uuid }
         kind: { type: string, enum: [opening, purchase, charge, credit, carry] }
@@ -342,6 +411,7 @@ components:
         amount: { $ref: '#/components/schemas/Money' }
         title_id: { type: [string, 'null'], format: uuid }
         settlement_id: { type: [string, 'null'], format: uuid }
+        shift: { type: integer, minimum: -1, maximum: 1, description: "C3. bills away from the ones its date gives" }
         reversed: { type: boolean }
     BillPayment:
       type: object
@@ -362,12 +432,24 @@ components:
       properties:
         data:
           type: object
-          required: [bill, lines, lines_restricted, payments]
+          required: [bill, lines, lines_restricted, payments, carries]
           properties:
             bill: { $ref: '#/components/schemas/Bill' }
             lines: { type: [array, 'null'], items: { $ref: '#/components/schemas/BillLine' } }
             lines_restricted: { type: boolean, description: true only for the assistant, on a bill with a payroll line }
             payments: { type: array, items: { $ref: '#/components/schemas/BillPayment' } }
+            carries:
+              type: array
+              description: C3. What was taken from this bill to the next ones, reversed ones included
+              items:
+                type: object
+                required: [entry_id, amount, parts, first_due_on, reversed]
+                properties:
+                  entry_id: { type: string, format: uuid }
+                  amount: { $ref: '#/components/schemas/Money' }
+                  parts: { type: integer }
+                  first_due_on: { type: string, format: date }
+                  reversed: { type: boolean }
     BillToCloseBody:
       type: object
       required: [data]
@@ -400,9 +482,18 @@ components:
       properties:
         data:
           type: object
-          required: [bills, refused]
+          required: [bills, refused, reopened]
           properties:
             refused: { type: boolean, description: "POST /settlements would answer period_closed: a bill here is closed, or the month of settled_on is" }
+            reopened:
+              type: array
+              description: C3. Later bills, out of the purchase, that owe more after it; empty without title:read
+              items:
+                type: object
+                required: [due_on, open_amount]
+                properties:
+                  due_on: { type: string, format: date }
+                  open_amount: { $ref: '#/components/schemas/Money' }
             bills:
               type: array
               items:
@@ -428,6 +519,62 @@ components:
         paid_on: { type: string, format: date }
         interest: { $ref: '#/components/schemas/Money' }
         interest_category_id: { type: string, format: uuid }
+    RegisterCharge:
+      type: object
+      additionalProperties: false
+      required: [amount, occurred_on, description, category_id]
+      properties:
+        amount: { $ref: '#/components/schemas/Money' }
+        occurred_on: { type: string, format: date }
+        description: { type: string }
+        category_id: { type: string, format: uuid, description: an expense category }
+    RegisterRefund:
+      type: object
+      additionalProperties: false
+      required: [amount, refunded_on]
+      description: exactly one of entry_id and category_id
+      properties:
+        amount: { $ref: '#/components/schemas/Money' }
+        refunded_on: { type: string, format: date }
+        entry_id: { type: string, format: uuid, description: a live purchase or charge of this card }
+        category_id: { type: string, format: uuid, description: an expense category }
+    MoveEntry:
+      type: object
+      additionalProperties: false
+      required: [shift]
+      properties:
+        shift: { type: integer, minimum: -1, maximum: 1, description: "from the bills its date gives, whatever it is now" }
+    CarryBill:
+      type: object
+      additionalProperties: false
+      required: [expected_open_amount]
+      properties:
+        parts: { type: integer, minimum: 1, maximum: 99, default: 1 }
+        expected_open_amount: { $ref: '#/components/schemas/Money', description: "what the screen showed as open, all of it taken" }
+    CardEntryBody:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: object
+          required: [id, card_id, kind, occurred_on, amount, shift, bills]
+          properties:
+            id: { type: string, format: uuid }
+            card_id: { type: string, format: uuid }
+            kind: { type: string, enum: [purchase, charge, credit, carry] }
+            occurred_on: { type: [string, 'null'], format: date }
+            amount: { $ref: '#/components/schemas/Money', description: negative for a refund }
+            shift: { type: integer }
+            bills:
+              type: array
+              items:
+                type: object
+                required: [bill_id, installment, amount, due_on]
+                properties:
+                  bill_id: { type: string, format: uuid }
+                  installment: { type: integer }
+                  amount: { $ref: '#/components/schemas/Money' }
+                  due_on: { type: string, format: date }
     Payable:
       type: object
       required: [type, title, bill]

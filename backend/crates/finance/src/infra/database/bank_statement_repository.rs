@@ -477,6 +477,7 @@ impl EntryRow {
             "transfer" => SystemOrigin::Transfer,
             "intercompany" => SystemOrigin::Intercompany,
             "card_bill" => SystemOrigin::CardBill,
+            "card_refund" => SystemOrigin::CardRefund,
             _ => return Err(unexpected("a transaction has an unknown origin")),
         };
         Ok(SystemEntry {

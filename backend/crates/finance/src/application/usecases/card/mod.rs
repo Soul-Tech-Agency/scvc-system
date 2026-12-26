@@ -1,31 +1,38 @@
 pub mod bill_to_close;
+pub mod carry;
+pub mod charge;
 pub mod get;
 pub mod get_bill;
 pub mod list;
 pub mod list_bills;
+pub mod move_entry;
 pub mod pay_bill;
 pub mod purchase_bills;
+pub mod refund;
 pub mod register;
 pub mod remove;
+pub mod remove_entry;
 pub mod remove_payment;
 pub mod update;
 
 use chrono::NaiveDate;
 use serde_json::json;
-use shared_kernel::{RepositoryError, UseCaseError};
+use shared_kernel::idempotency::key_reused;
+use shared_kernel::{Actor, RepositoryError, UseCaseError};
 use uuid::Uuid;
 
 use crate::application::repositories::traits::card_repository::CardView;
-use crate::application::repositories::traits::credit_card_repository::CreditCardLock;
+use crate::application::repositories::traits::credit_card_repository::{CreditCardLock, EntryView};
 use crate::application::repositories::traits::unit_of_work::{CARD_ACCOUNT_GONE, Changes, Stored};
 use crate::application::usecases::account::name_in_use;
-use crate::application::usecases::{Repositories, invalid, rule};
+use crate::application::usecases::{Repositories, conflict, invalid, record_removed, rule};
 use crate::enterprise::entities::account::Account;
 use crate::enterprise::entities::card::Card;
 use crate::enterprise::entities::credit_card::{CardBill, CardEntry, CreditCard};
 use crate::enterprise::entities::transaction::Transaction;
 use crate::enterprise::value_objects::account_kind::AccountKind;
 use crate::enterprise::value_objects::calendar::format_date;
+use crate::enterprise::value_objects::card_kind::CardKind;
 use crate::enterprise::value_objects::period_touch::PeriodTouch;
 
 pub const PERSONAL_FIELDS: [&str; 2] = ["/name", "/last_digits"];
@@ -110,6 +117,152 @@ pub fn transaction_of_bill() -> UseCaseError {
         "transaction_of_card_bill",
         "Este lançamento é do pagamento de uma fatura: estorne o pagamento para mudar ou remover.",
     )
+}
+
+/// A charge or a refund changes and leaves only by its entry on the bill.
+pub fn transaction_on_card() -> UseCaseError {
+    rule(
+        "transaction_on_card",
+        "Este lançamento é de um cartão de crédito: estorne pela fatura para mudar ou remover.",
+    )
+}
+
+fn open_changed() -> UseCaseError {
+    conflict(
+        "conflict",
+        "O valor em aberto desta fatura mudou. Confira e tente de novo.",
+    )
+}
+
+fn entry_json(entry: &CardEntry) -> serde_json::Value {
+    json!({
+        "id": entry.id,
+        "card_id": entry.card_id,
+        "kind": entry.kind.as_str(),
+        "transaction_id": entry.transaction_id,
+        "shift": entry.shift,
+        "installments": entry
+            .installments
+            .iter()
+            .map(|part| json!({
+                "number": part.number,
+                "month": part.month.format("%Y-%m").to_string(),
+                "amount": part.amount,
+            }))
+            .collect::<Vec<_>>(),
+        "reversed_at": entry.reversed_at,
+    })
+}
+
+/// A live credit card and its place in the lock order.
+async fn credit_card(
+    repositories: &Repositories,
+    company_id: Uuid,
+    card_id: Uuid,
+) -> Result<(CreditCardLock, CreditCard), UseCaseError> {
+    let view = repositories
+        .cards
+        .find(company_id, card_id)
+        .await?
+        .ok_or(UseCaseError::NotFound("card"))?;
+    let lock = credit_lock(&view);
+    let credit = view.credit.ok_or(UseCaseError::NotFound("card"))?;
+    Ok((lock, credit.card))
+}
+
+fn card_removed() -> UseCaseError {
+    rule(
+        "card_removed",
+        "O cartão desta fatura foi removido. Nada mais muda nela.",
+    )
+}
+
+/// The card a new entry goes to. Only who reads the cards or their bills learns that it was
+/// removed.
+async fn card_to_enter(
+    repositories: &Repositories,
+    actor: &Actor,
+    card_id: Uuid,
+) -> Result<(CreditCardLock, CreditCard), UseCaseError> {
+    let company_id = actor.company_id();
+    let found = credit_card(repositories, company_id, card_id).await;
+    let sees_cards = actor.has("account:read") || actor.has("title:read");
+    if !sees_cards || !matches!(found, Err(UseCaseError::NotFound(_))) {
+        return found;
+    }
+    match repositories.cards.label(company_id, card_id).await? {
+        Some(label) if label.kind == CardKind::Credit => Err(card_removed()),
+        _ => found,
+    }
+}
+
+/// The card of an entry or a bill that is about to change.
+pub async fn card_of_entry(
+    repositories: &Repositories,
+    company_id: Uuid,
+    card_id: Uuid,
+) -> Result<(CreditCardLock, CreditCard), UseCaseError> {
+    match credit_card(repositories, company_id, card_id).await {
+        Err(UseCaseError::NotFound(_)) => Err(card_removed()),
+        other => other,
+    }
+}
+
+/// The entry an answer shows, as it is now. Only who reads the bills learns, by a request sent
+/// again, that it was moved since.
+async fn shown(
+    repositories: &Repositories,
+    actor: &Actor,
+    id: Uuid,
+) -> Result<EntryView, UseCaseError> {
+    let view = repositories
+        .credit_cards
+        .entry(actor.company_id(), id)
+        .await?
+        .ok_or_else(record_removed)?;
+    if view.entry.shift != 0 && !actor.has("title:read") {
+        return Err(key_reused());
+    }
+    Ok(view)
+}
+
+/// An entry can't leave its bills while one of them has a payment.
+pub async fn check_unpaid(
+    repositories: &Repositories,
+    entry: &CardEntry,
+) -> Result<(), UseCaseError> {
+    let figures = repositories
+        .credit_cards
+        .figures(entry.company_id, entry.card_id)
+        .await?;
+    let paid = figures.iter().find(|figures| {
+        figures.paid > 0
+            && entry
+                .installments
+                .iter()
+                .any(|part| part.month == figures.bill.month)
+    });
+    match paid {
+        Some(paid) => Err(rule(
+            "card_bill_has_payment",
+            &format!(
+                "A fatura que vence em {} já tem pagamento. Estorne o pagamento da fatura antes.",
+                format_date(paid.bill.due_on)
+            ),
+        )),
+        None => Ok(()),
+    }
+}
+
+/// A purchase or a charge with a live refund stays (ADR 0053 D8).
+pub fn check_not_refunded(view: &EntryView) -> Result<(), UseCaseError> {
+    if view.refunded > 0 {
+        return Err(rule(
+            "card_purchase_has_refund",
+            "Esta compra tem reembolso. Estorne o reembolso antes.",
+        ));
+    }
+    Ok(())
 }
 
 fn moves_money(before: Option<&Transaction>, after: &Transaction) -> bool {

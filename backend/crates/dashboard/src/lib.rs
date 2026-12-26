@@ -13,10 +13,10 @@ pub use application::ports::evaluation_sources::{
 };
 pub use application::ports::field_figures::{FieldFigures, PlantingCost, PlantingYield};
 pub use application::ports::finance_figures::{
-    AccountBalance, AccountMonth, AccountMonths, CategoryAmount, CategoryKind, CategoryMonths,
-    CategoryOpen, FinanceFigures, MonthAmount, OpenByDue, OpenContracts, OpenSchedule, OpenSide,
-    PartnerAmount, Position, ReceivingCapacity, TitlesTotals, Traded, TradesOfMonth,
-    WithdrawnMonth,
+    AccountBalance, AccountMonth, AccountMonths, AccountProblem, CategoryAmount, CategoryKind,
+    CategoryMonths, CategoryOpen, FinanceFigures, MonthAmount, OpenByDue, OpenContracts,
+    OpenSchedule, OpenSide, PartnerAmount, Position, ReceivingCapacity, TitlesTotals, Traded,
+    TradesOfMonth, WithdrawnMonth,
 };
 pub use application::ports::harvest_calendar::{Harvest, HarvestCalendar};
 pub use application::ports::partner_names::PartnerNames;

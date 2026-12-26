@@ -193,6 +193,8 @@ export function aCardBillLine(overrides: Partial<components["schemas"]["CardBill
     reversed: false,
     settlement_id: null,
     title_id: null,
+    shift: 0,
+    payroll: false,
     ...overrides,
   };
 }

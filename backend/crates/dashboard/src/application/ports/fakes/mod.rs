@@ -11,9 +11,9 @@ use super::catalog_options::{AccountOption, CatalogOptions, CategoryOption, Prod
 use super::evaluation_sources::{EvaluationSession, EvaluationSources, SourceCall};
 use super::field_figures::{FieldFigures, PlantingCost, PlantingYield};
 use super::finance_figures::{
-    AccountBalance, AccountMonths, ByHarvest, CategoryKind, CategoryMonths, CategoryOpen,
-    FinanceFigures, MonthAmount, OpenByDue, OpenContracts, OpenSide, PartnerAmount, Position,
-    ReceivingCapacity, TitlesTotals, TradesOfMonth, WithdrawnMonth,
+    AccountBalance, AccountMonths, AccountProblem, ByHarvest, CategoryKind, CategoryMonths,
+    CategoryOpen, FinanceFigures, MonthAmount, OpenByDue, OpenContracts, OpenSide, PartnerAmount,
+    Position, ReceivingCapacity, TitlesTotals, TradesOfMonth, WithdrawnMonth,
 };
 use super::harvest_calendar::{Harvest, HarvestCalendar};
 use super::partner_names::PartnerNames;
@@ -40,6 +40,8 @@ pub struct PartnerStock {
 pub struct Figures {
     pub company_id: Uuid,
     pub accounts: HashMap<Uuid, i128>,
+    pub cards_with_bills: HashSet<Uuid>,
+    pub cards_owed: i128,
     pub neighbour: Option<Box<Figures>>,
     pub titles: Vec<OpenTitle>,
     pub account_months: Option<AccountMonths>,
@@ -90,6 +92,18 @@ pub struct Figures {
     pub limits: Vec<Duration>,
     pub opened: usize,
     pub opened_at: Option<DateTime<Utc>>,
+}
+
+impl Figures {
+    fn account(&self, id: Uuid) -> Result<i128, AccountProblem> {
+        if self.cards_with_bills.contains(&id) {
+            return Err(AccountProblem::CardHasBills);
+        }
+        self.accounts
+            .get(&id)
+            .copied()
+            .ok_or(AccountProblem::NotFound)
+    }
 }
 
 #[derive(Clone, Default)]
@@ -157,10 +171,25 @@ impl FinanceFigures for FakeSources {
         &mut self,
         call: SourceCall,
         account_id: Option<Uuid>,
-    ) -> Result<Option<i128>, UseCaseError> {
-        self.answer("account_balance", call, |figures| match account_id {
-            Some(id) => figures.accounts.get(&id).copied(),
-            None => Some(figures.accounts.values().sum()),
+    ) -> Result<Result<i128, AccountProblem>, UseCaseError> {
+        self.answer("account_balance", call, |figures| {
+            Some(match account_id {
+                Some(id) => figures.account(id),
+                None => Ok(figures.accounts.values().sum()),
+            })
+        })
+        .await
+        .map(|found| found.unwrap_or(Err(AccountProblem::NotFound)))
+    }
+
+    async fn cards_owed(&mut self, call: SourceCall) -> Result<i128, UseCaseError> {
+        self.answer("cards_owed", call, |figures| figures.cards_owed)
+            .await
+    }
+
+    async fn has_credit_card(&mut self, call: SourceCall) -> Result<bool, UseCaseError> {
+        self.answer("has_credit_card", call, |figures| {
+            !figures.cards_with_bills.is_empty()
         })
         .await
     }
@@ -255,15 +284,19 @@ impl FinanceFigures for FakeSources {
         call: SourceCall,
         account_id: Option<Uuid>,
         window: MonthWindow,
-    ) -> Result<Option<AccountMonths>, UseCaseError> {
+    ) -> Result<Result<AccountMonths, AccountProblem>, UseCaseError> {
         self.change(|figures| figures.windows.push(window));
         self.answer("account_months", call, |figures| {
-            figures
-                .account_months
-                .clone()
-                .filter(|_| account_id.is_none_or(|id| figures.accounts.contains_key(&id)))
+            Some(match account_id.map(|id| figures.account(id)) {
+                Some(Err(problem)) => Err(problem),
+                _ => figures
+                    .account_months
+                    .clone()
+                    .ok_or(AccountProblem::NotFound),
+            })
         })
         .await
+        .map(|found| found.unwrap_or(Err(AccountProblem::NotFound)))
     }
 
     async fn account_balances(

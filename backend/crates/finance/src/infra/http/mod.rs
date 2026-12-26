@@ -3,6 +3,7 @@ mod attach_targets;
 mod board_price;
 mod card;
 mod card_bill;
+mod card_entry;
 mod category;
 mod commission;
 mod common;
@@ -127,7 +128,12 @@ pub fn router(
         )
         .route("/cards/{id}/bills", get(card_bill::list))
         .route("/cards/{id}/purchase-bills", get(card_bill::purchase_bills))
+        .route("/cards/{id}/charges", post(card_entry::charge))
+        .route("/cards/{id}/refunds", post(card_entry::refund))
+        .route("/card-entries/{id}", delete(card_entry::remove))
+        .route("/card-entries/{id}/move", post(card_entry::move_entry))
         .route("/card-bills/{id}", get(card_bill::get))
+        .route("/card-bills/{id}/carry", post(card_entry::carry))
         .route("/card-bills/{id}/payments", post(card_bill::pay))
         .route(
             "/card-bill-payments/{id}",
@@ -832,6 +838,11 @@ pub struct StatementsApiDoc;
         card_bill::remove_payment,
         card_bill::to_close,
         card_bill::purchase_bills,
+        card_entry::charge,
+        card_entry::refund,
+        card_entry::move_entry,
+        card_entry::remove,
+        card_entry::carry,
         payable::list,
         transaction::register,
         transaction::list,
@@ -1060,6 +1071,14 @@ pub struct StatementsApiDoc;
         card_bill::CardPurchaseBillData,
         card_bill::CardPurchaseBillsData,
         card_bill::CardPurchaseBillsBody,
+        card_bill::CardBillCarryData,
+        card_bill::CardReopenedBillData,
+        card_entry::RegisterCardChargeBody,
+        card_entry::RegisterCardRefundBody,
+        card_entry::MoveCardEntryBody,
+        card_entry::CarryCardBillBody,
+        card_entry::CardEntryData,
+        card_entry::CardEntryBody,
         payable::PayableData,
         payable::PayableListBody,
         common::PaymentCardData,

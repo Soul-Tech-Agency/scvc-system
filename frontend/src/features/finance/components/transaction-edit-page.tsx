@@ -99,6 +99,8 @@ const API_ERRORS: ApiErrorOptions<TransactionFormInput> = {
   codes: {
     category_kind_mismatch: "category",
     transaction_from_settlement: "none",
+    transaction_on_card: "alert",
+    transaction_of_card_bill: "alert",
     conflict: "none",
     not_found: "none",
     forbidden: "alert",

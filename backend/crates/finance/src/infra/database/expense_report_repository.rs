@@ -5,6 +5,7 @@ use shared_kernel::RepositoryError;
 use sqlx::PgPool;
 use uuid::Uuid;
 
+use super::expense_refunds::{expense_refunds, is_payroll_refund, refunds_by_category};
 use super::figure_rules::{
     is_charged, is_payroll_title, manual_entries_by_category, settled_amount,
     settlements_by_category,
@@ -45,6 +46,19 @@ const TRANSACTIONS: &str = concat!(
     manual_entries_by_category!(),
     " AND x.occurred_on BETWEEN $2 AND $3 AND x.direction = 'out' AND c.kind = 'expense'
      GROUP BY 1, 2"
+);
+
+/// ADR 0053 D8: a refund lowers the expense, and its supplier, on its own date.
+const REFUNDS: &str = concat!(
+    "WITH ",
+    expense_refunds!(),
+    " SELECT r.category_id, ",
+    is_payroll_refund!(),
+    " AS payroll, r.partner_id, SUM(r.amount)::bigint
+      ",
+    refunds_by_category!(),
+    " AND r.refunded_on BETWEEN $2 AND $3
+      GROUP BY 1, 2, 3"
 );
 
 pub(super) const INSTALLMENTS: &str = concat!(
@@ -107,6 +121,16 @@ impl ExpenseReportRepository for PgExpenseReportRepository {
             .await?;
         for (category_id, payroll, paid) in manual {
             lines.entry((category_id, payroll, None)).or_default().0 += paid;
+        }
+        let refunded: Vec<(Uuid, bool, Option<Uuid>, i64)> = sqlx::query_as(REFUNDS)
+            .persistent(false)
+            .bind(company_id)
+            .bind(range.from)
+            .bind(range.to)
+            .fetch_all(&self.pool)
+            .await?;
+        for (category_id, payroll, payee_id, amount) in refunded {
+            lines.entry((category_id, payroll, payee_id)).or_default().0 -= amount;
         }
         if with_due {
             let due: Vec<(Uuid, bool, Option<Uuid>, i64)> = sqlx::query_as(INSTALLMENTS)

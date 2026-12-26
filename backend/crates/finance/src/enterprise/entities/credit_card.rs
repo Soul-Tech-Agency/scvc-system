@@ -308,30 +308,42 @@ pub struct CardEntry {
     pub card_id: Uuid,
     pub kind: CardEntryKind,
     pub transaction_id: Option<Uuid>,
+    /// How many bills away from the ones the rule gives: -1, 0 or 1.
+    pub shift: i16,
     pub created_at: DateTime<Utc>,
     pub reversed_at: Option<DateTime<Utc>>,
     pub installments: Vec<CardInstallment>,
 }
 
 /// The parts of an amount, with the leftover cents on the first.
-fn split(amount: i64, parts: i16) -> Result<Vec<i64>, DomainError> {
+fn split(field: &'static str, amount: i64, parts: i16) -> Result<Vec<i64>, DomainError> {
     if !(1..=MAX_INSTALLMENTS).contains(&parts) {
         return Err(invalid(
-            "installments",
+            field,
             &format!("Informe de 1 a {MAX_INSTALLMENTS} parcelas."),
         ));
     }
     let count = i64::from(parts);
     let part = amount / count;
     if part < 1 {
-        return Err(invalid(
-            "installments",
-            "Cada parcela deve ter pelo menos R$ 0,01.",
-        ));
+        return Err(invalid(field, "Cada parcela deve ter pelo menos R$ 0,01."));
     }
     let mut amounts = vec![part; usize::from(parts.unsigned_abs())];
     amounts[0] += amount % count;
     Ok(amounts)
+}
+
+/// One part in each bill, from the one of `first` on.
+fn spread(first: NaiveDate, amounts: Vec<i64>) -> Vec<CardInstallment> {
+    (1..)
+        .zip(0..)
+        .zip(amounts)
+        .map(|((number, after), amount)| CardInstallment {
+            number,
+            month: add_months(first, after),
+            amount,
+        })
+        .collect()
 }
 
 impl CardEntry {
@@ -347,6 +359,7 @@ impl CardEntry {
             card_id: card.card_id,
             kind,
             transaction_id,
+            shift: 0,
             created_at: Utc::now(),
             reversed_at: None,
             installments,
@@ -382,27 +395,119 @@ impl CardEntry {
         amount: i64,
         installments: i16,
     ) -> Result<Self, DomainError> {
-        let first = card.month_of(date);
-        let installments = (1..)
-            .zip(0..)
-            .zip(split(amount, installments)?)
-            .map(|((number, after), amount)| CardInstallment {
-                number,
-                month: add_months(first, after),
-                amount,
-            })
-            .collect();
         Ok(Self::new(
             card,
             CardEntryKind::Purchase,
             Some(transaction_id),
-            installments,
+            spread(
+                card.month_of(date),
+                split("installments", amount, installments)?,
+            ),
         ))
+    }
+
+    /// What the bank charges (interest, annual fee, IOF), in the bill of its date.
+    pub fn charge(card: &CreditCard, transaction_id: Uuid, date: NaiveDate, amount: i64) -> Self {
+        Self::new(
+            card,
+            CardEntryKind::Charge,
+            Some(transaction_id),
+            spread(card.month_of(date), vec![amount]),
+        )
+    }
+
+    /// Money the store gave back, in the bill of its date.
+    pub fn credit(card: &CreditCard, transaction_id: Uuid, date: NaiveDate, amount: i64) -> Self {
+        Self::new(
+            card,
+            CardEntryKind::Credit,
+            Some(transaction_id),
+            spread(card.month_of(date), vec![-amount]),
+        )
+    }
+
+    /// The rest of the bill of `month`, in equal parts in the next ones.
+    pub fn carry(
+        card: &CreditCard,
+        month: NaiveDate,
+        amount: i64,
+        parts: i16,
+    ) -> Result<Self, DomainError> {
+        Ok(Self::new(
+            card,
+            CardEntryKind::Carry,
+            None,
+            spread(add_months(month, 1), split("parts", amount, parts)?),
+        ))
+    }
+
+    /// Moves the whole entry to `shift` bills from the ones the rule gives; `false` when it
+    /// already is there.
+    pub fn move_to(&mut self, shift: i16) -> Result<bool, DomainError> {
+        if !(-1..=1).contains(&shift) {
+            return Err(invalid(
+                "shift",
+                "O lançamento pode ir no máximo uma fatura para antes ou para depois.",
+            ));
+        }
+        let by = shift - self.shift;
+        let months = u32::from(by.unsigned_abs());
+        for part in &mut self.installments {
+            part.month = if by < 0 {
+                part.month
+                    .checked_sub_months(Months::new(months))
+                    .unwrap_or(part.month)
+            } else {
+                add_months(part.month, months)
+            };
+        }
+        self.shift = shift;
+        Ok(by != 0)
     }
 
     pub fn reverse(&mut self) {
         self.reversed_at = Some(Utc::now());
     }
+}
+
+/// What a refund lowers (ADR 0053 D8). The category, the supplier and the planting are read from
+/// there, so a later correction moves both.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RefundOrigin {
+    Settlement(Uuid),
+    /// A manual expense: a charge.
+    Transaction(Uuid),
+    /// A credit with no purchase in the system.
+    Category(Uuid),
+}
+
+impl RefundOrigin {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            RefundOrigin::Settlement(_) => "settlement",
+            RefundOrigin::Transaction(_) => "transaction",
+            RefundOrigin::Category(_) => "category",
+        }
+    }
+
+    pub fn id(&self) -> Uuid {
+        match self {
+            RefundOrigin::Settlement(id)
+            | RefundOrigin::Transaction(id)
+            | RefundOrigin::Category(id) => *id,
+        }
+    }
+}
+
+/// An expense given back, on the day of the refund. Never edited: only reversed, once.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExpenseRefund {
+    pub id: Uuid,
+    pub company_id: Uuid,
+    pub origin: RefundOrigin,
+    pub amount: i64,
+    pub refunded_on: NaiveDate,
+    pub created_at: DateTime<Utc>,
 }
 
 /// The month's (total, credit received), with or without a bill of its own (ADR 0053 D7).
@@ -710,5 +815,45 @@ mod tests {
         ] {
             assert_eq!(compared(&all, month.parse().unwrap()), expected, "{month}");
         }
+    }
+
+    #[test]
+    fn a_moved_entry_takes_every_part_along_and_can_come_back() {
+        let card = card("2026-01-01", 25, 5);
+        let mut entry =
+            CardEntry::purchase(&card, Uuid::now_v7(), date("2026-01-24"), 900, 3).unwrap();
+        let before = entry.clone();
+
+        assert!(entry.move_to(1).unwrap());
+        assert_eq!(
+            parts(&entry),
+            [
+                (1, "2026-02-01".to_string(), 300),
+                (2, "2026-03-01".to_string(), 300),
+                (3, "2026-04-01".to_string(), 300)
+            ]
+        );
+        assert!(!entry.move_to(1).unwrap());
+        assert!(entry.move_to(2).is_err());
+        assert!(entry.move_to(0).unwrap());
+        assert_eq!(entry, before);
+    }
+
+    #[test]
+    fn the_rest_of_a_bill_starts_on_the_next_one_with_the_cents_first() {
+        let card = card("2026-01-01", 25, 5);
+
+        let entry = CardEntry::carry(&card, date("2026-01-01"), 40_000, 3).unwrap();
+
+        assert_eq!(
+            parts(&entry),
+            [
+                (1, "2026-02-01".to_string(), 13_334),
+                (2, "2026-03-01".to_string(), 13_333),
+                (3, "2026-04-01".to_string(), 13_333)
+            ]
+        );
+        assert!(CardEntry::carry(&card, date("2026-01-01"), 2, 3).is_err());
+        assert!(CardEntry::carry(&card, date("2026-01-01"), 40_000, 0).is_err());
     }
 }

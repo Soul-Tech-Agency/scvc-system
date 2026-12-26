@@ -37,6 +37,7 @@ impl Metric {
             Self::PayableOpen => definition("A pagar em aberto", Brl, "title:read"),
             Self::ReceivableOverdue => definition("Vencidos a receber", Brl, "title:read"),
             Self::PayableOverdue => definition("Vencidos a pagar", Brl, "title:read"),
+            Self::CardsOwed => definition("Total devido nos cartões", Brl, "account:read"),
             Self::Stock => definition("Estoque", Quantity, "stock_balance:read"),
             Self::NegativeCount => {
                 definition("Saldos negativos (quantidade)", Count, "stock_balance:read")
@@ -160,12 +161,13 @@ mod tests {
 
     use super::*;
 
-    const PERMISSIONS: [(Metric, &str); 17] = [
+    const PERMISSIONS: [(Metric, &str); 18] = [
         (Metric::AccountBalance, "account:read"),
         (Metric::ReceivableOpen, "title:read"),
         (Metric::PayableOpen, "title:read"),
         (Metric::ReceivableOverdue, "title:read"),
         (Metric::PayableOverdue, "title:read"),
+        (Metric::CardsOwed, "account:read"),
         (Metric::Stock, "stock_balance:read"),
         (Metric::NegativeCount, "stock_balance:read"),
         (Metric::ContractsToDeliver, "contract:read"),

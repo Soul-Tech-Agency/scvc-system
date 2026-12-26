@@ -8,7 +8,8 @@ use uuid::Uuid;
 use super::corrupt;
 use super::credit_card_repository::company_bills;
 use super::figure_rules::{
-    account_balance, counted_accounts, counted_purchases, counted_sales, is_own_category,
+    account_balance, counted_accounts, counted_purchases, counted_sales, is_card_with_bills,
+    is_own_category,
 };
 use super::title_repository::filtered_sql;
 use crate::application::repositories::traits::title_repository::TitleFilter;
@@ -78,8 +79,32 @@ pub struct ReceivingCapacityTotals {
     pub missing_board_prices: Vec<Uuid>,
 }
 
+/// Why one account has no balance to show. A credit card's own account has bills instead: what the
+/// card owes is `find_cards_owed_total`, already in "A pagar em aberto" (ADR 0053 D11).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AccountProblem {
+    NotFound,
+    CardHasBills,
+}
+
+impl AccountProblem {
+    pub(super) fn of(
+        account_id: Option<Uuid>,
+        accounts: i64,
+        has_bills: bool,
+    ) -> Result<(), AccountProblem> {
+        match account_id {
+            Some(_) if has_bills => Err(Self::CardHasBills),
+            Some(_) if accounts == 0 => Err(Self::NotFound),
+            _ => Ok(()),
+        }
+    }
+}
+
 const ACCOUNT_BALANCE_TOTAL: &str = concat!(
-    "SELECT count(*), COALESCE(SUM(",
+    "SELECT count(*), ",
+    is_card_with_bills!("$2"),
+    ", COALESCE(SUM(",
     account_balance!(),
     "), 0)::bigint
      FROM (",
@@ -274,13 +299,13 @@ pub async fn find_account_balance_total(
     conn: &mut PgConnection,
     company_id: Uuid,
     account_id: Option<Uuid>,
-) -> Result<Option<i64>, RepositoryError> {
-    let (accounts, balance): (i64, i64) = sqlx::query_as(ACCOUNT_BALANCE_TOTAL)
+) -> Result<Result<i64, AccountProblem>, RepositoryError> {
+    let (accounts, has_bills, balance): (i64, bool, i64) = sqlx::query_as(ACCOUNT_BALANCE_TOTAL)
         .bind(company_id)
         .bind(account_id)
         .fetch_one(conn)
         .await?;
-    Ok((account_id.is_none() || accounts > 0).then_some(balance))
+    Ok(AccountProblem::of(account_id, accounts, has_bills).map(|()| balance))
 }
 
 /// "Total devido nos cartões" (ADR 0053 D11): card by card, never below zero.
@@ -295,6 +320,21 @@ pub async fn find_cards_owed_total(
                   WHERE t.account_id = a.id AND t.deleted_at IS NULL), 0)), 0)), 0)::bigint
          FROM finance.credit_cards k JOIN finance.accounts a ON a.id = k.account_id
          WHERE k.company_id = $1 AND a.deleted_at IS NULL",
+    )
+    .bind(company_id)
+    .fetch_one(conn)
+    .await?)
+}
+
+/// Whether the company has a credit card that was not removed.
+pub async fn has_credit_card(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+) -> Result<bool, RepositoryError> {
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM finance.credit_cards k
+                        JOIN finance.accounts a ON a.id = k.account_id
+                        WHERE k.company_id = $1 AND a.deleted_at IS NULL)",
     )
     .bind(company_id)
     .fetch_one(conn)
