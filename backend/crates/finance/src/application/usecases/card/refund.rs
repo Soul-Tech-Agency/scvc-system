@@ -201,9 +201,11 @@ impl RegisterRefundUseCase {
                     (CardEntryKind::Purchase, Some(TransactionOrigin::Settlement(id)), _) => {
                         RefundOrigin::Settlement(id)
                     }
-                    (CardEntryKind::Charge, Some(TransactionOrigin::Manual(_)), Some(id)) => {
-                        RefundOrigin::Transaction(id)
-                    }
+                    (
+                        CardEntryKind::Purchase | CardEntryKind::Charge,
+                        Some(TransactionOrigin::Manual(_)),
+                        Some(id),
+                    ) => RefundOrigin::Transaction(id),
                     _ => return Err(UseCaseError::NotFound("card_entry")),
                 };
                 if view.occurred_on.is_some_and(|on| request.refunded_on < on) {

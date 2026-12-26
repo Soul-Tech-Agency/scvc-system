@@ -98,7 +98,7 @@ A change in any filter goes back to page 1. "Limpar filtros" puts the situation 
 
 | Column | Content | Alignment | API field |
 |---|---|---|---|
-| Conta | the `description` as a link to `/financeiro/{tipo}/{id}`; below it "{parceiro} · {categoria}" ("Parceiro removido" and "Categoria removida" when the name came `null`); an inter-company conta (#78) shows `counterpart_company_name` with `Building2` instead of the parceiro (`intercompany-payment.md` section 3) | left | `description`, `partner_name`, `category_name` |
+| Conta | the `description` as a link to `/financeiro/{tipo}/{id}`; below it "{parceiro} · {categoria}" ("Parceiro removido" and "Categoria removida" when the name came `null`), and "· A reembolsar: {pessoa}" for a parcela someone else paid (`paid-by-other.md`); an inter-company conta (#78) shows `counterpart_company_name` with `Building2` instead of the parceiro (`intercompany-payment.md` section 3) | left | `description`, `partner_name`, `category_name` |
 | Vencimento | the next open parcela's date; below it "Parcela {n} de {total}"; "—" when settled. In `text-destructive` with the word "Vencida" in the badge when overdue | right, `tabular-nums` | `next_due_on`; the parcela is the first of `installments` with `open` above 0 (`number`), and the total is the length of `installments` (the list items carry them) |
 | Total (from 1440 px) | `Money` | right, `tabular-nums` | `amount` |
 | Em aberto | `Money`: what is left to pay or receive; below 1440 px, under it, "de {total}" when the total is different | right, `tabular-nums` | `open_amount`, `amount` |

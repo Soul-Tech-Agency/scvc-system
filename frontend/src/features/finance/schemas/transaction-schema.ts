@@ -2,6 +2,8 @@ import { z } from "zod";
 
 import { dateSchema, moneySchema, type NumberFieldValue } from "@/lib/form-schemas";
 
+import { SETTLEMENT_MESSAGES, cardInstallmentsOf, type CardRules } from "./settlement-schema";
+
 export const TRANSACTION_KINDS = ["entrada", "saida", "transferencia"] as const;
 export type TransactionKind = (typeof TRANSACTION_KINDS)[number];
 
@@ -28,12 +30,13 @@ export type TransactionFormInput = {
   description: string;
   category: string | null;
   planting: string | null;
+  cardInstallments?: string;
 };
 
 type Common = { account: string; amount: number; date: string; description: string };
 
 export type TransactionFormValues =
-  | (Common & { kind: "entrada" | "saida"; category: string; planting: string | null })
+  | (Common & { kind: "entrada" | "saida"; category: string; planting: string | null; cardInstallments?: number })
   | (Common & { kind: "transferencia"; toAccount: string });
 
 type Issue = [keyof TransactionFormInput, string];
@@ -45,7 +48,8 @@ function firstMessage(error: z.ZodError | undefined, fallback: string): string {
   return error?.issues[0]?.message ?? fallback;
 }
 
-export const transactionFormSchema = z
+export function transactionSchema({ withCards = false, isCreditCard = () => false }: CardRules = {}) {
+  return z
   .object({
     kind: z.enum(TRANSACTION_KINDS).nullable(),
     account: z.string().nullable(),
@@ -55,15 +59,25 @@ export const transactionFormSchema = z
     description: z.string(),
     category: z.string().nullable(),
     planting: z.string().nullable(),
+    cardInstallments: z.string().optional(),
   })
   .transform((values, context): TransactionFormValues => {
     const issues: Issue[] = [];
     const transfer = values.kind === "transferencia";
+    const spends = values.kind === "saida";
+    const accountMessage = transfer
+      ? TRANSACTION_MESSAGES.origin
+      : spends && withCards
+        ? SETTLEMENT_MESSAGES.accountOrCard
+        : TRANSACTION_MESSAGES.account;
+    const onCredit = spends && values.account !== null && isCreditCard(values.account);
+    const cardInstallments = onCredit ? cardInstallmentsOf(values.cardInstallments) : null;
+    if (onCredit && cardInstallments === null) issues.push(["cardInstallments", SETTLEMENT_MESSAGES.cardInstallments]);
     if (values.kind === null) {
       issues.push(["kind", TRANSACTION_MESSAGES.kind]);
     } else {
       if (values.account === null) {
-        issues.push(["account", transfer ? TRANSACTION_MESSAGES.origin : TRANSACTION_MESSAGES.account]);
+        issues.push(["account", accountMessage]);
       }
       if (transfer) {
         if (values.toAccount === null) issues.push(["toAccount", TRANSACTION_MESSAGES.destination]);
@@ -106,5 +120,9 @@ export const transactionFormSchema = z
       kind: values.kind,
       category: values.category ?? "",
       planting: values.kind === "saida" ? values.planting : null,
+      ...(cardInstallments === null ? {} : { cardInstallments }),
     };
   });
+}
+
+export const transactionFormSchema = transactionSchema();

@@ -330,7 +330,7 @@ pub async fn register(
         (status = 403, description = "Not an owner of the active company, an integration key, or an assistant connection (`forbidden`); checked before the body is validated", body = ErrorBody),
         (status = 404, description = "No such \"Não cobrar\" in the company, or it was already reversed (`not_found`)", body = ErrorBody),
         (status = 409, description = "The title changed since `version` or at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "`invalid` on `reason` (10 to 200 characters, no control or invisible character); `offset_is_intercompany` (an `intercompany_not_charged` offset: reverse it through the pair between the companies)", body = ErrorBody),
+        (status = 422, description = "`invalid` on `reason` (10 to 200 characters, no control or invisible character); `offset_is_intercompany` (an `intercompany_not_charged` offset: reverse it through the pair between the companies); settled before the installment was marked to be paid back to a person (`installment_marked_for_reimbursement`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]

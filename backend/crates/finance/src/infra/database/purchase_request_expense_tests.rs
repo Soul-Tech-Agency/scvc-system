@@ -315,7 +315,7 @@ async fn a_register_crossing_the_removal_of_the_earlier_expense_is_told_after_it
     let registered = tokio::spawn(async move { register.title().await });
     pg.wait_for_waiters(1).await;
 
-    RemoveTitleUseCase::new(pg.repositories.clone())
+    RemoveTitleUseCase::new(pg.repositories.clone(), pg.ports.clone())
         .handle(&pg.owner, RemoveTitleRequest { id: removed })
         .await
         .unwrap();
@@ -376,17 +376,17 @@ async fn a_removed_or_purged_title_frees_the_request_and_the_expense_is_read_bac
         .await
         .unwrap();
     assert_eq!(pg.named_by(removed).await, Some(pg.request));
-    RemoveTitleUseCase::new(pg.repositories.clone())
+    RemoveTitleUseCase::new(pg.repositories.clone(), pg.ports.clone())
         .handle(&pg.owner, RemoveTitleRequest { id: removed })
         .await
         .unwrap();
     assert_eq!(pg.named_by(removed).await, Some(pg.request));
     let purged = pg.title().await.unwrap();
-    PurgeTitleUseCase::new(pg.repositories.clone())
+    PurgeTitleUseCase::new(pg.repositories.clone(), pg.ports.clone())
         .handle(&pg.owner, PurgeTitleRequest { id: purged })
         .await
         .unwrap();
-    PurgeTitleUseCase::new(pg.repositories.clone())
+    PurgeTitleUseCase::new(pg.repositories.clone(), pg.ports.clone())
         .handle(&pg.owner, PurgeTitleRequest { id: removed })
         .await
         .unwrap();

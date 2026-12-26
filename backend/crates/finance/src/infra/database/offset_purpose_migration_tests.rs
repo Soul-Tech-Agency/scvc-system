@@ -17,6 +17,7 @@ use crate::enterprise::value_objects::payment_modality::PaymentModality;
 use crate::enterprise::value_objects::pricing::Pricing;
 
 const BEFORE_N1A: &str = "20261211120100";
+const BEFORE_CARD_LABELS: &str = "20261226100300";
 const GENERALIZE_UP: &str =
     include_str!("../../../migrations/20261215100000_generalize_offsets.up.sql");
 const GENERALIZE_DOWN: &str =
@@ -376,6 +377,15 @@ async fn every_existing_offset_reads_barter_and_keeps_its_values(pool: PgPool) {
 #[sqlx::test(migrations = false)]
 async fn every_check_is_validated_and_the_guard_parses_the_catalog_text(pool: PgPool) {
     migrate(&pool).await;
+    let unvalidated: Vec<String> = sqlx::query_scalar(
+        "SELECT conname::text FROM pg_constraint
+         WHERE conrelid = 'finance.offsets'::regclass AND NOT convalidated",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert!(unvalidated.is_empty(), "{unvalidated:?}");
+    revert_after(&pool, BEFORE_CARD_LABELS).await;
     let mut conn = pool.acquire().await.unwrap();
 
     for name in N1A_CHECKS {
@@ -456,6 +466,7 @@ async fn the_guard_refuses_an_unknown_text_and_names_it(pool: PgPool) {
 #[sqlx::test(migrations = false)]
 async fn nc_15_the_later_offset_migrations_run_in_every_order_up_and_down(pool: PgPool) {
     migrate(&pool).await;
+    revert_after(&pool, BEFORE_CARD_LABELS).await;
     let later = later_migrations();
     let mut all: Vec<&str> = N1A_PURPOSES.to_vec();
     all.extend(later.iter().map(|migration| migration.purpose));
@@ -508,6 +519,7 @@ async fn nc_15_the_later_offset_migrations_run_in_every_order_up_and_down(pool: 
 #[sqlx::test(migrations = false)]
 async fn nc_15_n1a_and_the_sale_company_key_run_in_either_order(pool: PgPool) {
     migrate(&pool).await;
+    revert_after(&pool, BEFORE_CARD_LABELS).await;
     let mut conn = pool.acquire().await.unwrap();
     not_charged(&mut conn, "not_charged", "Cliente quitou por fora", None)
         .await
@@ -531,6 +543,7 @@ async fn the_down_refuses_while_an_offset_of_another_purpose_exists_and_changes_
     pool: PgPool,
 ) {
     migrate(&pool).await;
+    revert_after(&pool, BEFORE_CARD_LABELS).await;
     let mut conn = pool.acquire().await.unwrap();
     not_charged(
         &mut conn,
@@ -788,6 +801,7 @@ async fn the_reason_rules_do_not_touch_barter_or_encontro(pool: PgPool) {
 #[sqlx::test(migrations = false)]
 async fn the_down_refuses_a_barter_that_carries_a_new_column_and_changes_nothing(pool: PgPool) {
     migrate(&pool).await;
+    revert_after(&pool, BEFORE_CARD_LABELS).await;
     for column in ["reason", "created_by", "reversed_by", "reversal_reason"] {
         let kit = Kit::new();
         let contract_id = contract(&pool, &kit).await;
@@ -974,6 +988,7 @@ async fn the_guard_knows_the_ledger_purpose_of_adr_0047(pool: PgPool) {
 #[sqlx::test(migrations = false)]
 async fn the_generalize_down_refuses_while_the_encontro_reason_check_exists(pool: PgPool) {
     migrate(&pool).await;
+    revert_after(&pool, BEFORE_CARD_LABELS).await;
     let mut tx = pool.begin().await.unwrap();
     run(&mut tx, REASON_DOWN).await.unwrap();
     run(&mut tx, VALIDATE_DOWN).await.unwrap();

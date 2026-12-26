@@ -140,16 +140,25 @@ impl PgTransactionRepository {
                SELECT * FROM entries",
             filter_entries!(),
             " ORDER BY occurred_on DESC, created_at DESC, id DESC LIMIT $9 OFFSET $10
+             ), starts AS MATERIALIZED (
+               SELECT s.account_id, s.first_day, s.last_day,
+                      a.opening_balance + COALESCE((
+                        SELECT SUM(CASE WHEN t.direction = 'in' THEN t.amount ELSE -t.amount END)
+                        FROM finance.transactions t
+                        WHERE t.company_id = $1 AND t.account_id = s.account_id
+                          AND t.deleted_at IS NULL AND t.occurred_on < s.first_day), 0) AS balance
+               FROM (SELECT account_id, min(occurred_on) AS first_day, max(occurred_on) AS last_day
+                     FROM page GROUP BY account_id) s
+               JOIN finance.accounts a ON a.id = s.account_id
              ), balances AS (
                SELECT t.id,
-                      (a.opening_balance + SUM(CASE WHEN t.direction = 'in' THEN t.amount ELSE -t.amount END)
+                      (s.balance + SUM(CASE WHEN t.direction = 'in' THEN t.amount ELSE -t.amount END)
                          OVER (PARTITION BY t.account_id ORDER BY t.occurred_on, t.created_at, t.id))::bigint
                         AS balance_after
-               FROM finance.transactions t
-               JOIN finance.accounts a ON a.id = t.account_id
+               FROM starts s
+               JOIN finance.transactions t ON t.account_id = s.account_id
+                AND t.occurred_on BETWEEN s.first_day AND s.last_day
                WHERE t.company_id = $1 AND t.deleted_at IS NULL
-                 AND t.account_id IN (SELECT account_id FROM page)
-                 AND t.occurred_on <= (SELECT max(occurred_on) FROM page)
              )
              SELECT page.*, balances.balance_after
              FROM page JOIN balances ON balances.id = page.id

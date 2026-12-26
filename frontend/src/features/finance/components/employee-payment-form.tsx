@@ -3,7 +3,7 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQueryClient } from "@tanstack/react-query";
 import { Info, Minus, Plus, TriangleAlert } from "lucide-react";
-import { useEffect, useEffectEvent, useRef, useState, type ComponentProps, type Ref } from "react";
+import { useEffect, useEffectEvent, useMemo, useRef, useState, type ComponentProps, type Ref } from "react";
 import { useForm, useWatch, type UseFormReturn } from "react-hook-form";
 
 import { DateInput } from "@/components/shared/date-input";
@@ -52,7 +52,11 @@ import {
   type SalaryDuplicate,
   type ScheduledSalaryOutcome,
 } from "../api/employee-payments";
-import { categoryKeys, financeAccountKeys } from "../api/keys";
+import { cardKeys, categoryKeys, financeAccountKeys } from "../api/keys";
+import { CARD_TEXTS, paidOnCreditText } from "../lib/card-texts";
+import { CREDIT_CARDS_OFFERED } from "../lib/credit-cards";
+import { paidWithOf, useClearGoneCard, usePayingCards, useSentPayment, type PayingCards } from "../lib/use-paid-with";
+import { CardInstallmentsField } from "./card-installments-field";
 import {
   EMPLOYEE_PAYMENT_KINDS,
   EMPLOYEE_PAYMENT_KIND_LABELS,
@@ -129,6 +133,9 @@ const API_ERRORS: ApiErrorOptions<EmployeePaymentInput> = {
   codes: {
     partner_not_employee: "employee",
     category_kind_mismatch: "category",
+    card_account_changed: "paidAccount",
+    card_has_bills: "paidAccount",
+    card_before_start: "paidOn",
     not_found: "alert",
     forbidden: "alert",
     conflict: "toast",
@@ -145,6 +152,8 @@ const API_ERRORS: ApiErrorOptions<EmployeePaymentInput> = {
     category_id: "category",
     "paid_from.account_id": "paidAccount",
     "paid_from.settled_on": "paidOn",
+    "paid_from.card_id": "paidAccount",
+    "paid_from.installments": "cardInstallments",
     paid_from: "paidAccount",
   },
 };
@@ -162,6 +171,7 @@ function defaultsOf(today: string, month: string, keep?: Partial<EmployeePayment
     dueOn: keep?.dueOn ?? today,
     paidAccount: keep?.paidAccount ?? null,
     paidOn: keep?.paidOn ?? today,
+    cardInstallments: "1",
     category: keep?.category ?? null,
     notes: "",
   };
@@ -198,10 +208,15 @@ export function consequenceText(
   values: ConsequenceValues,
   accountName: string | null,
   outcome: LaunchLookup = null,
+  creditCard: string | null = null,
 ): string | null {
   const days = values.kind === "daily_wage" ? parseHalfDays(values.days ?? "") : null;
   if (values.payment === "paid") {
-    if (typeof values.amount !== "number" || !accountName || !isCalendarDate(values.paidOn ?? "")) return null;
+    if (typeof values.amount !== "number" || !isCalendarDate(values.paidOn ?? "")) return null;
+    if (creditCard) {
+      return `${paidOnCreditText(creditCard, values.amount)} ${salaryLaunchSentence(values, outcome)}${EMPLOYEE_PAYMENT_FORM_TEXTS.visibility}`;
+    }
+    if (!accountName) return null;
     return `A conta a pagar nasce já paga: saem ${formatMoney(values.amount)} da conta ${accountName} em ${formatCalendarDate(values.paidOn)}. ${salaryLaunchSentence(values, outcome)}${EMPLOYEE_PAYMENT_FORM_TEXTS.visibility}`;
   }
   if (!values.kind || !isYearMonth(values.month) || !isCalendarDate(values.dueOn ?? "")) return null;
@@ -427,12 +442,21 @@ function PaymentStep({
   );
 }
 
-function TitleStep({ form, onFixMonth }: { form: PaymentForm; onFixMonth: () => void }) {
+function TitleStep({
+  form,
+  cards,
+  onFixMonth,
+}: {
+  form: PaymentForm;
+  cards: PayingCards;
+  onFixMonth: () => void;
+}) {
   const canReadAccounts = useCan("account:read");
   const values = useWatch({ control: form.control });
   const paid = values.payment === "paid";
   const accounts = useAccounts(undefined, { enabled: canReadAccounts && paid });
   const { rows: list, only: onlyAccount } = payableFrom(accounts.data);
+  const card = cards.find(values.paidAccount);
   const account = list.find((each) => each.id === values.paidAccount) ?? null;
   const canReadPayments = useCan("employee_payment:read");
   const launched = useScheduledSalaryLaunched(
@@ -444,16 +468,23 @@ function TitleStep({ form, onFixMonth }: { form: PaymentForm; onFixMonth: () => 
   const lookupUnavailable =
     values.kind === "salary" && Boolean(values.employee) && isYearMonth(values.month) && (!canReadPayments || launched.isError);
   const lookup: LaunchLookup = lookupUnavailable ? "unavailable" : lookupMade ? (launched.data ?? null) : null;
-  const text = consequenceText(values, account?.name ?? null, lookup);
+  const text = consequenceText(
+    values,
+    card?.bank_account_name ?? account?.name ?? null,
+    lookup,
+    card?.credit ? card.name : null,
+  );
   const monthCheck =
     values.kind === "salary" && typeof values.month === "string"
       ? salaryMonthCheckText(values.month, (paid ? values.paidOn : values.dueOn) ?? "", paid)
       : null;
   const polite = usePoliteText(text ?? "");
+  useClearGoneCard(paid ? values.paidAccount : null, cards, () => form.setValue("paidAccount", null));
 
   useEffect(() => {
-    if (onlyAccount !== null && form.getValues("paidAccount") === null) form.setValue("paidAccount", onlyAccount);
-  }, [onlyAccount, form]);
+    if (onlyAccount === null || cards.isPending || cards.rows.length > 0) return;
+    if (form.getValues("paidAccount") === null) form.setValue("paidAccount", onlyAccount);
+  }, [onlyAccount, cards.isPending, cards.rows.length, form]);
 
   return (
     <div className="flex flex-col gap-4">
@@ -473,10 +504,13 @@ function TitleStep({ form, onFixMonth }: { form: PaymentForm; onFixMonth: () => 
             <FormField
               control={form.control}
               name="paidAccount"
-              label="Pago com a conta"
+              label={cards.rows.length > 0 ? CARD_TEXTS.paidWith : "Pago com a conta"}
               render={({ field, controlProps }) => (
                 <AccountSelect
                   {...controlProps}
+                  cards
+                  creditCards={CREDIT_CARDS_OFFERED}
+                  savedCard={card}
                   ref={field.ref}
                   value={field.value}
                   onChange={(next) => field.onChange(next)}
@@ -534,6 +568,16 @@ function TitleStep({ form, onFixMonth }: { form: PaymentForm; onFixMonth: () => 
           )}
         />
       </div>
+      {paid ? (
+        <CardInstallmentsField
+          control={form.control}
+          name="cardInstallments"
+          card={card}
+          installments={values.cardInstallments}
+          amount={typeof values.amount === "number" ? values.amount : 0}
+          date={values.paidOn ?? ""}
+        />
+      ) : null}
       <FormField
         control={form.control}
         name="notes"
@@ -571,8 +615,14 @@ function EmployeePaymentForm() {
   const queryClient = useQueryClient();
   const [today] = useState(() => todayInBrasilia());
   const [month] = useState(() => currentMonthInBrasilia());
+  const sentPayment = useSentPayment();
+  const cards = usePayingCards(sentPayment.card);
+  const schema = useMemo(
+    () => employeePaymentSchema({ withCards: cards.rows.length > 0, isCreditCard: cards.isCredit }),
+    [cards.rows.length, cards.isCredit],
+  );
   const form = useForm<EmployeePaymentInput, unknown, EmployeePaymentValues>({
-    resolver: zodResolver(employeePaymentSchema()),
+    resolver: zodResolver(schema),
     mode: "onTouched",
     defaultValues: defaultsOf(today, defaultReferenceMonth("salary", month)),
   });
@@ -637,10 +687,16 @@ function EmployeePaymentForm() {
       queryClient.invalidateQueries({ queryKey: partnerKeys.all }),
       queryClient.invalidateQueries({ queryKey: categoryKeys.all }),
       queryClient.invalidateQueries({ queryKey: financeAccountKeys.all }),
+      queryClient.invalidateQueries({ queryKey: cardKeys.all }),
     ]);
 
   const onSubmit = async (valid: EmployeePaymentValues, context: StepSubmitContext) => {
     if (blockers.length > 0) return;
+    const choice = valid.payment.mode === "paid" ? valid.payment.account : "";
+    const paid = sentPayment.of(
+      choice,
+      paidWithOf(choice, cards.find(choice), valid.payment.mode === "paid" ? valid.payment.cardInstallments : undefined),
+    );
     let saved: Awaited<ReturnType<typeof register.mutateAsync>>;
     try {
       saved = await register.mutateAsync({
@@ -654,10 +710,12 @@ function EmployeePaymentForm() {
         ...(valid.notes ? { notes: valid.notes } : {}),
         ...(valid.payment.mode === "due"
           ? { due_on: valid.payment.dueOn }
-          : { paid_from: { account_id: valid.payment.account, settled_on: valid.payment.paidOn } }),
+          : { paid_from: { ...paid, settled_on: valid.payment.paidOn } }),
       });
     } catch (error) {
       if (isFirstAnswerLost(error)) answerLost.current = true;
+      sentPayment.refused(error, choice, paid, cards.find(choice));
+      if (isApiError(error) && error.code === "card_account_changed") form.setValue("paidAccount", null);
       if (isApiError(error) && (error.status === 404 || error.status === 409 || error.code === "category_kind_mismatch")) {
         void refreshPickers();
       }
@@ -665,6 +723,7 @@ function EmployeePaymentForm() {
       throw error;
     }
     answerLost.current = false;
+    sentPayment.forget();
     if (outcome.signedOut()) return;
     const { alreadySaved } = saved;
     const duplicate = saved.salary_duplicate ?? null;
@@ -726,7 +785,7 @@ function EmployeePaymentForm() {
     {
       id: "a-conta",
       title: EMPLOYEE_PAYMENT_FORM_TEXTS.stepTitle,
-      fields: ["payment", "dueOn", "paidAccount", "paidOn", "category", "notes"],
+      fields: ["payment", "dueOn", "paidAccount", "cardInstallments", "paidOn", "category", "notes"],
       render: ({ goToStep }) => (
         <>
           <EarlierRecordActions
@@ -734,10 +793,11 @@ function EmployeePaymentForm() {
             label="Ver pagamentos a funcionários"
             onRegisterAsNew={() => {
               renewKey();
+              sentPayment.forget();
               answerLost.current = false;
             }}
           />
-          <TitleStep form={form} onFixMonth={() => goToStep("o-pagamento", { focus: "month" })} />
+          <TitleStep form={form} cards={cards} onFixMonth={() => goToStep("o-pagamento", { focus: "month" })} />
         </>
       ),
     },

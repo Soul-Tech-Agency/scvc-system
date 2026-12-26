@@ -275,6 +275,15 @@ describe("reversing an entry", () => {
   it("offers each kind only what it can do", async () => {
     lines = [
       aCardBillLine(),
+      aCardBillLine({ entry_id: "manual", description: "Peça", settlement_id: null }),
+      aCardBillLine({
+        entry_id: "received",
+        kind: "credit",
+        description: "Venda",
+        amount: -5_000,
+        settlement_id: "01960000-0000-7000-8000-0000000000f1",
+        title_id: "01960000-0000-7000-8000-0000000000f2",
+      }),
       aCardBillLine({ entry_id: "charge", kind: "charge", description: "Juros" }),
       aCardBillLine({ entry_id: "credit", kind: "credit", description: "Reembolso: Energia", amount: -4_500 }),
       aCardBillLine({ entry_id: "carry", kind: "carry", description: "Saldo da fatura", occurred_on: null }),
@@ -284,6 +293,12 @@ describe("reversing an entry", () => {
     renderPage(<CardBillPage id={CARD_BILL_ID} />);
     const moves = ["Mover para a próxima fatura", "Mover para a fatura anterior"];
     expect(await menuOf("Energia")).toEqual(["Lançar reembolso", ...moves]);
+    expect(await menuOf("Peça")).toEqual(["Lançar reembolso", ...moves, "Estornar"]);
+    expect(await menuOf("Venda")).toEqual(moves);
+    expect(screen.getAllByRole("link", { name: "Venda" })[0]).toHaveAttribute(
+      "href",
+      "/financeiro/contas-a-receber/01960000-0000-7000-8000-0000000000f2",
+    );
     expect(await menuOf("Juros")).toEqual(["Lançar reembolso", ...moves, "Estornar"]);
     expect(await menuOf("Reembolso: Energia")).toEqual([...moves, "Estornar"]);
     expect(await menuOf("Saldo da fatura")).toEqual(["Estornar"]);

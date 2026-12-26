@@ -98,6 +98,7 @@ export function reverseTitle(description: string): string {
 
 const REVERSE_EFFECTS: Readonly<Record<string, string>> = {
   charge: "O valor sai da fatura e a despesa é desfeita.",
+  purchase: "A compra sai das faturas, com todas as parcelas, e a despesa é desfeita.",
   credit: "O crédito sai da fatura e a despesa volta ao valor de antes do reembolso.",
   carry: "O valor volta para a fatura de onde saiu, com todas as partes.",
 };

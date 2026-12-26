@@ -558,7 +558,7 @@ impl From<GetPurchaseBillsResponse> for CardPurchaseBillsData {
         (status = 200, description = "One bill per installment", body = CardPurchaseBillsBody),
         (status = 400, description = "Malformed id or query (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
-        (status = 403, description = "Missing `settlement:create` (`forbidden`)", body = ErrorBody),
+        (status = 403, description = "Missing the permission to record a payment, a lançamento, an input purchase or an employee payment (`settlement:create`, `transaction:create`, `input_purchase:create`, `employee_payment:create`) (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such card in the company, or a debit card (`not_found`)", body = ErrorBody),
         (status = 422, description = "A date before the card started (`card_before_start`), or `invalid`, with `field`: `amount`, or `installments` outside 1 to 99 or making one of less than R$ 0.01", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),

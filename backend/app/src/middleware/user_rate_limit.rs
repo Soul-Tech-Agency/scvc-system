@@ -241,7 +241,12 @@ pub async fn limit(
         Some((route, id, route.limiter.allow(id, now)))
     });
 
-    if counted.is_none_or(|(_, _, allowed)| allowed) {
+    if let Some((route, _, false)) = counted {
+        if matches!(route.path, Path::ScalePresence) {
+            tracing::info!(outcome = "limited_rate", "scale presence report");
+        }
+        too_many(route.retry_after)
+    } else {
         let response = next.run(request).await;
         if let Some((route, id, _)) = counted
             && (response.extensions().get::<Replayed>().is_some()
@@ -250,22 +255,19 @@ pub async fn limit(
             route.limiter.refund(&id, now);
         }
         response
-    } else {
-        if matches!(route.map(|route| &route.path), Some(Path::ScalePresence)) {
-            tracing::info!(outcome = "limited_rate", "scale presence report");
-        }
-        let mut response = error_response(
-            StatusCode::TOO_MANY_REQUESTS,
-            "too_many_requests",
-            "Muitas tentativas. Tente novamente mais tarde.",
-        );
-        if let Some(route) = route {
-            response
-                .headers_mut()
-                .insert(RETRY_AFTER, HeaderValue::from(route.retry_after));
-        }
-        response
     }
+}
+
+pub fn too_many(retry_after: u64) -> Response {
+    let mut response = error_response(
+        StatusCode::TOO_MANY_REQUESTS,
+        "too_many_requests",
+        "Muitas tentativas. Tente novamente mais tarde.",
+    );
+    response
+        .headers_mut()
+        .insert(RETRY_AFTER, HeaderValue::from(retry_after));
+    response
 }
 
 #[cfg(test)]

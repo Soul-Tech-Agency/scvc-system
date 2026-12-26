@@ -49,7 +49,7 @@ All of it is shown only while `CREDIT_CARDS_OFFERED` is on (`cards.md`), with th
 |---|---|---|
 | Lançar reembolso | a purchase or a charge | `transaction:create` |
 | Mover para a próxima fatura · Mover para a fatura anterior | a purchase, a charge or a refund, up to one bill from the one its date gives | `settlement:update` |
-| Estornar | a charge or a refund; the rest of another bill | `transaction:delete`; `settlement:update` |
+| Estornar | a charge, a refund, or a lançamento bought on the card, with all its installments; the rest of another bill. What pays or receives a conta is undone in the conta | `transaction:delete`; `settlement:update` |
 
 A payroll line (`payroll`) has no refund without `payroll:read`. A purchase is reversed on its conta. A reversed line, and what was already owed, have no menu.
 

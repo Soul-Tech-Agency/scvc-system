@@ -10,8 +10,9 @@ use crate::application::usecases::barter::reverse_offset;
 use crate::application::usecases::card::{
     bill_touches, card_of_entry, check_not_refunded, check_unpaid,
 };
+use crate::application::usecases::paid_by_other::{check_reversal, settlement_paid_by_other};
 use crate::application::usecases::period_lock;
-use crate::application::usecases::{Labels, Repositories, rule};
+use crate::application::usecases::{Labels, Ports, Repositories, rule};
 use crate::enterprise::entities::credit_card::{CardEntry, CreditCard};
 use crate::enterprise::entities::settlement::{Settlement, settlement_intercompany};
 use crate::enterprise::value_objects::offset_purpose::OffsetPurpose;
@@ -30,11 +31,15 @@ pub struct RemoveSettlementResponse {
 
 pub struct RemoveSettlementUseCase {
     repositories: Repositories,
+    ports: Ports,
 }
 
 impl RemoveSettlementUseCase {
-    pub fn new(repositories: Repositories) -> Self {
-        Self { repositories }
+    pub fn new(repositories: Repositories, ports: Ports) -> Self {
+        Self {
+            repositories,
+            ports,
+        }
     }
 
     pub async fn handle(
@@ -61,13 +66,23 @@ impl RemoveSettlementUseCase {
                 .offsets(actor.company_id(), &[offset_id])
                 .await?
             {
+                if offset.purpose() == OffsetPurpose::PaidByOther {
+                    return Err(settlement_paid_by_other());
+                }
                 if offset.purpose() != OffsetPurpose::Barter {
                     return Err(rule("offset_reason_required", OFFSET_REASON_REQUIRED));
                 }
                 labels.offsets.insert(offset.id(), offset);
             }
             let mut changes = Changes::default();
-            let titles = reverse_offset(&self.repositories, actor, offset_id, &mut changes).await?;
+            let titles = reverse_offset(
+                &self.repositories,
+                &self.ports,
+                actor,
+                offset_id,
+                &mut changes,
+            )
+            .await?;
             changes
                 .titles
                 .extend(titles.into_iter().map(Stored::Changed));
@@ -91,6 +106,7 @@ impl RemoveSettlementUseCase {
             .find(actor.company_id(), request.id)
             .await?
             .ok_or(UseCaseError::NotFound("settlement"))?;
+        check_reversal(&self.repositories, &self.ports, actor, &title, &stored).await?;
         title.unsettle(stored.installment_number(), stored.amount())?;
         let transaction = self
             .repositories
@@ -201,7 +217,7 @@ mod tests {
                 .unwrap()
                 .data;
 
-        let removed = RemoveSettlementUseCase::new(kit.repositories.clone())
+        let removed = RemoveSettlementUseCase::new(kit.repositories.clone(), kit.ports.clone())
             .handle(
                 &kit.member(&["settlement:delete"]),
                 RemoveSettlementRequest {
@@ -222,7 +238,7 @@ mod tests {
     #[tokio::test]
     async fn requires_settlement_delete_and_a_settlement_of_the_company() {
         let kit = Kit::new();
-        let usecase = RemoveSettlementUseCase::new(kit.repositories.clone());
+        let usecase = RemoveSettlementUseCase::new(kit.repositories.clone(), kit.ports.clone());
 
         assert!(matches!(
             usecase
@@ -268,7 +284,7 @@ mod tests {
                 .unwrap()
                 .data;
 
-        RemoveSettlementUseCase::new(kit.repositories.clone())
+        RemoveSettlementUseCase::new(kit.repositories.clone(), kit.ports.clone())
             .handle(
                 &kit.owner(),
                 RemoveSettlementRequest {

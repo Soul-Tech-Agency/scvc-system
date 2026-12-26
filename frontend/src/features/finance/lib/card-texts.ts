@@ -13,6 +13,8 @@ export const CARD_TEXTS = {
   numberHelp: "Nunca digite o número inteiro, o código de segurança nem a validade.",
   accountHelp: "Trocar a conta vale só para os próximos pagamentos.",
   payWith: "Pagar com",
+  paidWith: "Pago com",
+  received: "Crédito em",
   installments: "Parcelas no cartão",
   purchase: "Compra com",
   overLimit: "Esta compra passa do limite do cartão.",
@@ -109,6 +111,18 @@ export function laterBillReopensText(bill: { due_on: string; open_amount: number
 
 export function reversePurchaseText(name: string, installment: number): string {
   return `A compra sai das faturas de ${name} e continua nelas como estornada, fora do total. A parcela ${installment} volta a ficar em aberto. A baixa continua no registro de alterações.`;
+}
+
+export function reverseCreditText(name: string, installment: number): string {
+  return `O crédito sai da fatura de ${name} e continua nela como estornado, fora do total. A parcela ${installment} volta a ficar em aberto. A baixa continua no registro de alterações.`;
+}
+
+export function receivedOnCardText(name: string): string {
+  return `Este valor vira crédito na fatura de ${name} e diminui o que há para pagar nela. Nenhum dinheiro entra em conta bancária.`;
+}
+
+export function paidOnCreditText(name: string, amount: number): string {
+  return `A conta a pagar nasce já paga com o cartão ${name}: ${formatMoney(amount)} entram na fatura, e nenhuma conta bancária muda agora.`;
 }
 
 export function cardNumberText(card: { brand: string; last_digits: string }): string {

@@ -1881,18 +1881,18 @@ async fn the_expense_report_answers_amounts_by_permission(pool: PgPool) {
     assert_eq!(owner["compared_until"], Value::Null);
     assert_eq!(
         owner["total"],
-        json!({ "paid": 25_100, "due": 30_000, "previous_paid": 1_000, "year_before_paid": 0, "offset_paid": 0 })
+        json!({ "paid": 25_100, "due": 30_000, "previous_paid": 1_000, "year_before_paid": 0, "offset_paid": 0, "paid_by_other": 0 })
     );
     assert_eq!(
         owner["categories"],
         json!([{
             "category_id": energy, "category_name": "Energia", "removed": false,
-            "paid": 20_100, "due": 30_000, "previous_paid": 1_000, "year_before_paid": 0, "offset_paid": 0
+            "paid": 20_100, "due": 30_000, "previous_paid": 1_000, "year_before_paid": 0, "offset_paid": 0, "paid_by_other": 0
         }])
     );
     assert_eq!(
         owner["personnel"],
-        json!({ "paid": 5_000, "due": 0, "previous_paid": 0, "year_before_paid": 0, "offset_paid": 0 })
+        json!({ "paid": 5_000, "due": 0, "previous_paid": 0, "year_before_paid": 0, "offset_paid": 0, "paid_by_other": 0 })
     );
     assert_eq!(
         owner["outside"],
@@ -2094,6 +2094,8 @@ fn every_operation_documents_the_responses_it_can_give() {
                     || path == "/cards/{id}"
                     || path == "/card-bill-payments/{id}"
                     || path == "/card-entries/{id}"
+                    || path == "/card-labels/{id}"
+                    || path == "/titles/{id}/paid-by-other/{number}"
                     || path.starts_with("/sharing-links/")
                     || path == "/intercompany-payments/{id}")
             {
@@ -2172,6 +2174,8 @@ fn every_operation_documents_the_responses_it_can_give() {
                     "/card-bills/{id}/carry",
                     "/cards/{id}/charges",
                     "/cards/{id}/refunds",
+                    "/card-labels",
+                    "/titles/{id}/paid-by-other",
                 ]
                 .contains(&path.as_str())
                     && method == "post"
@@ -2198,7 +2202,7 @@ fn every_operation_documents_the_responses_it_can_give() {
     operation_ids.sort();
     operation_ids.dedup();
     assert_eq!(operation_ids.len(), total);
-    assert_eq!(total, 185);
+    assert_eq!(total, 191);
 }
 
 impl Api {

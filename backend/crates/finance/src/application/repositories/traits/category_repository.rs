@@ -16,6 +16,8 @@ pub struct CategoryTotals {
     /// #140 A2.6: the live "Não cobrar" settlements in the period (`not_charged`,
     /// `creditor_forgave`), never inside `done`.
     pub not_charged: i64,
+    /// ADR 0053 D9: the part of `done` paid with someone else's card and not paid back.
+    pub paid_by_other: i64,
 }
 
 #[async_trait]

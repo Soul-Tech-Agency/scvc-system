@@ -1346,16 +1346,24 @@ async fn the_dashboards_receiving_capacity_equals_the_report_with_a_card(pool: P
         let report = api
             .ok(Method::GET, "/finance/reports/receiving-capacity", None)
             .await;
-        let total = crate::find_receiving_capacity_totals(
-            &mut conn,
-            api.company_id,
-            &[],
-            chrono::Utc::now(),
-        )
-        .await
-        .unwrap()
-        .total;
-        assert_eq!(json!(total), report["data"]["capacity"]);
+        let balance = crate::find_account_balance_total(&mut conn, api.company_id, None)
+            .await
+            .unwrap()
+            .unwrap();
+        let mut total = None;
+        for known in [Some(balance), None] {
+            total = crate::find_receiving_capacity_totals(
+                &mut conn,
+                api.company_id,
+                known,
+                &[],
+                chrono::Utc::now(),
+            )
+            .await
+            .unwrap()
+            .total;
+            assert_eq!(json!(total), report["data"]["capacity"]);
+        }
         total.unwrap()
     };
 
@@ -1452,3 +1460,9 @@ async fn a_charge_or_a_refund_of_the_payroll_restricts_the_documents_of_its_bill
     assert_eq!(shown(payroll_reader).await, [false; 4]);
     assert_eq!(opened(docs.owner()).await, [true; 4]);
 }
+
+#[path = "paid_by_other_tests.rs"]
+mod paid_by_other_tests;
+
+#[path = "card_everywhere_tests.rs"]
+mod card_everywhere_tests;

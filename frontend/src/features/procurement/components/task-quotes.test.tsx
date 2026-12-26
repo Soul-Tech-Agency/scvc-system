@@ -98,6 +98,7 @@ describe("TaskQuotes", () => {
 
     await userEvent.click(screen.getByRole("button", { name: "Loja A" }));
     const sheet = within(await screen.findByRole("dialog", { name: "Loja A" }));
+    expect(await sheet.findByLabelText("Adicionar arquivo")).toBeInTheDocument();
     expect(sheet.getAllByRole("button").map((button) => button.textContent)).toEqual(["Tirar a escolha", "Corrigir cotação", "Fechar"]);
     expect(sheet.getByText("Total com frete")).toBeInTheDocument();
   });

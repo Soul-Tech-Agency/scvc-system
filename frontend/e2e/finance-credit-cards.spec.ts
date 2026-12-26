@@ -14,11 +14,12 @@ import {
   aCreditCard,
   aSettlement,
   aTitle,
+  aTransaction,
   accountPageOf,
   anAccount,
   anInstallment,
 } from "@/features/finance/test/factories";
-import { pageOf } from "@/test/factories";
+import { aPartner, pageOf } from "@/test/factories";
 import { documentsOf } from "@/test/finance-documents/factories";
 
 import { wcagViolations } from "./support/axe";
@@ -35,6 +36,8 @@ const UNDO = "Estornar o pagamento de 04/11/2026";
 const card = aCreditCard();
 const bank = anAccount();
 const cardAccount = aCard({ id: CARD_ID, name: "Conta do cartão", has_bills: true, balance: -150_000 });
+const label = { id: "01960000-0000-7000-8000-0000000000e1", name: "Cartão Pessoa Exemplo", version: 1, created_at: "2026-01-01T12:00:00Z" };
+const person = aPartner({ id: "01960000-0000-7000-8000-0000000000e2", name: "Pessoa Exemplo" });
 const title = aTitle({ installments: [anInstallment()] });
 
 function handlers(extra: Handlers = {}): Handlers {
@@ -42,6 +45,7 @@ function handlers(extra: Handlers = {}): Handlers {
     ...signedIn(),
     "GET /accounts": () => ({ status: 200, body: accountPageOf([bank, cardAccount]) }),
     "GET /accounts/*": () => ({ status: 200, body: { data: bank } }),
+    "GET /card-labels": () => ({ status: 200, body: pageOf([label]) }),
     "GET /cards": () => ({ status: 200, body: pageOf([card]) }),
     "GET /cards/*": () => ({ status: 200, body: { data: card } }),
     "GET /cards/*/bills": () => ({ status: 200, body: pageOf([aCardBill()]) }),
@@ -201,6 +205,92 @@ test("pays a bill and undoes the payment", async ({ page }) => {
   await expect(page.getByText("Pagamento estornado.")).toBeVisible();
   expect(undone).toBe(payments[0].id);
   await expect(page.getByRole("button", { name: "Pagar fatura" })).toBeVisible();
+});
+
+function billsOf(request: { url: () => string }) {
+  const query = new URL(request.url()).searchParams;
+  const count = Number(query.get("installments"));
+  return {
+    status: 200,
+    body: {
+      data: {
+        refused: false,
+        reopened: [],
+        bills: Array.from({ length: count }, (_, index) => ({
+          installment: index + 1,
+          month: `2026-0${index + 1}`,
+          closes_on: `2026-0${index + 1}-25`,
+          due_on: `2026-0${index + 2}-05`,
+          amount: Number(query.get("amount")) / count,
+          paid: false,
+          open_amount: Number(query.get("amount")) / count,
+          closed: false,
+        })),
+      },
+    },
+  };
+}
+
+test("registers a lançamento bought with a credit card", async ({ page }) => {
+  let body: unknown = null;
+  await open(page, "/financeiro/lancamentos/novo?tipo=saida", {
+    "GET /cards/*/purchase-bills": billsOf,
+    "GET /transactions": () => ({ status: 200, body: pageOf([]) }),
+    "POST /transactions": (request) => {
+      body = request.postDataJSON();
+      return { status: 201, body: { data: aTransaction({ account_id: CARD_ID }) } };
+    },
+  });
+  await page.getByRole("combobox", { name: "Pagar com" }).click();
+  await page.getByRole("option", { name: /Cartão Exemplo/ }).click();
+  await page.getByRole("textbox", { name: "Valor" }).fill("90,00");
+  await page.getByRole("textbox", { name: "Descrição" }).fill("Peça");
+  await page.getByRole("combobox", { name: "Categoria" }).click();
+  await page.getByRole("option").first().click();
+  await page.getByRole("textbox", { name: "Parcelas no cartão" }).fill("3");
+  await expect(page.getByRole("list", { name: "Faturas da compra" }).getByRole("listitem")).toHaveCount(3);
+  await expectSound(page);
+  await page.getByRole("button", { name: "Registrar saída" }).click();
+  await expect(page).toHaveURL(new RegExp(`conta=${CARD_ID}`));
+  expect(body).toMatchObject({ account_id: CARD_ID, card_id: CREDIT_CARD_ID, installments: 3, amount: 9_000 });
+});
+
+test("says how a purchase already paid with a credit card is recorded", async ({ page }) => {
+  await open(page, "/financeiro/compras-de-insumos/nova", {
+    "GET /cards/*/purchase-bills": billsOf,
+    "GET /products": () => ({ status: 200, body: pageOf([]) }),
+  });
+  await page.getByRole("textbox", { name: "Custo total do item 1" }).fill("90,00");
+  await page.getByRole("radio", { name: "Já foi pago" }).click();
+  await page.getByRole("combobox", { name: "Pago com" }).click();
+  await page.getByRole("option", { name: /Cartão Exemplo/ }).click();
+  await page.getByRole("textbox", { name: "Parcelas no cartão" }).fill("2");
+  await expect(page.getByRole("list", { name: "Faturas da compra" }).getByRole("listitem")).toHaveCount(2);
+  await expect(page.getByText(/nasce já paga com o cartão Cartão Exemplo: R\$\s90,00 entram na fatura/)).toBeVisible();
+  await expectSound(page);
+});
+
+test("receives a conta on a credit card as a credit of the bill", async ({ page }) => {
+  let body: unknown = null;
+  const receivable = { ...title, kind: "receivable" as const };
+  await open(page, `/financeiro/contas-a-receber/${TITLE_ID}`, {
+    "GET /titles/*": () => ({ status: 200, body: { data: receivable } }),
+    "POST /settlements": (request) => {
+      body = request.postDataJSON();
+      return { status: 201, body: { data: aSettlement() } };
+    },
+  });
+  await page.getByRole("button", { name: "Dar baixa" }).first().click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("combobox", { name: "Receber na conta" }).click();
+  await page.getByRole("option", { name: /Cartão Exemplo/ }).click();
+  await expect(dialog.getByText(/^Este valor vira crédito na fatura de Cartão Exemplo/)).toBeVisible();
+  await expect(dialog.getByRole("textbox", { name: "Parcelas no cartão" })).toHaveCount(0);
+  await expectSound(page);
+  await dialog.getByRole("button", { name: "Dar baixa" }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(body).toMatchObject({ account_id: CARD_ID, card_id: CREDIT_CARD_ID });
+  expect(body).not.toHaveProperty("installments");
 });
 
 test("pays a conta with a credit card in installments", async ({ page }) => {
@@ -404,5 +494,166 @@ test("lists the bills beside the accounts in Contas a pagar", async ({ page }) =
   await expect(page.getByText("Parcialmente paga").filter({ visible: true })).toBeVisible();
   await expect(page.getByRole("link", { name: title.description }).filter({ visible: true })).toBeVisible();
   expect(calls).not.toContain("GET /titles");
+  await expectSound(page);
+});
+
+test("pays a bill under someone else's card, and undoes it", async ({ page }) => {
+  let paid = false;
+  let undone = false;
+  const sent: unknown[] = [];
+  await open(page, `/financeiro/contas-a-pagar/${TITLE_ID}`, {
+    "GET /titles/*": () => ({
+      status: 200,
+      body: {
+        data: paid
+          ? aTitle({
+              status: "settled",
+              open_amount: 0,
+              settled_amount: 184_000,
+              has_settlements: true,
+              installments: [anInstallment({ status: "settled", open: 0, settled: 184_000, settled_money: 184_000 })],
+              settlements: [
+                aSettlement({
+                  kind: "offset",
+                  account_id: null,
+                  account_name: null,
+                  amount: 184_000,
+                  net: 184_000,
+                  settled_on: "2026-01-10",
+                  offset_purpose: "paid_by_other",
+                  card_label: { id: label.id, name: label.name },
+                }),
+              ],
+            })
+          : title,
+      },
+    }),
+    "POST /titles/*/paid-by-other": (request) => {
+      sent.push(request.postDataJSON());
+      paid = true;
+      return {
+        status: 201,
+        body: {
+          data: {
+            id: label.id,
+            title_id: TITLE_ID,
+            installment_number: 1,
+            paid_on: "2026-01-10",
+            reimburse: false,
+            label_id: label.id,
+            partner_id: null,
+            amount: 184_000,
+          },
+        },
+      };
+    },
+    "DELETE /titles/*/paid-by-other/*": () => {
+      paid = false;
+      undone = true;
+      return { status: 204 };
+    },
+  });
+
+  await page.getByRole("button", { name: /Mais ações/ }).click();
+  await page.getByRole("menuitem", { name: "Pago por outra pessoa" }).click();
+  const dialog = page.getByRole("dialog", { name: "Pago por outra pessoa" });
+  await expect(dialog.getByRole("radio", { checked: true })).toHaveCount(0);
+  await dialog.getByRole("textbox", { name: "Data em que a pessoa pagou" }).fill("10/01/2026");
+  await dialog.getByRole("radio", { name: "Não" }).click();
+  await expect(dialog.getByText(/para gastos que a companhia não vai devolver/)).toBeVisible();
+  await expectSound(page);
+  await dialog.getByRole("combobox", { name: "Cartão de outra pessoa" }).click();
+  await page.getByRole("option", { name: label.name }).click();
+  await dialog.getByRole("button", { name: "Salvar" }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(sent).toEqual([
+    { version: title.version, installment_number: 1, paid_on: "2026-01-10", reimburse: false, label_id: label.id },
+  ]);
+  await expect(page.getByText(`Pago com cartão de outra pessoa: ${label.name}`).filter({ visible: true })).toBeVisible();
+  await expectSound(page);
+
+  await page.getByRole("button", { name: "Desfazer pagamento de 10/01/2026" }).filter({ visible: true }).click();
+  const confirm = page.getByRole("alertdialog", { name: `Desfazer pagamento feito por ${label.name}?` });
+  await expectSound(page);
+  await confirm.getByRole("button", { name: "Desfazer pagamento" }).click();
+  await expect(confirm).toHaveCount(0);
+  expect(undone).toBe(true);
+});
+
+test("keeps a bill open for the person the company will pay back", async ({ page }) => {
+  let marked = false;
+  const sent: unknown[] = [];
+  await open(page, `/financeiro/contas-a-pagar/${TITLE_ID}`, {
+    "GET /partners": () => ({ status: 200, body: pageOf([person]) }),
+    "GET /partners/*": () => ({ status: 200, body: { data: person } }),
+    "GET /titles/*": () => ({
+      status: 200,
+      body: {
+        data: marked
+          ? aTitle({
+              partner_name: "Loja Exemplo",
+              installments: [
+                anInstallment({
+                  reimbursement: { partner_id: person.id, partner_name: person.name, paid_on: "2026-01-10" },
+                }),
+              ],
+            })
+          : title,
+      },
+    }),
+    "POST /titles/*/paid-by-other": (request) => {
+      sent.push(request.postDataJSON());
+      marked = true;
+      return {
+        status: 201,
+        body: {
+          data: {
+            id: label.id,
+            title_id: TITLE_ID,
+            installment_number: 1,
+            paid_on: "2026-01-10",
+            reimburse: true,
+            label_id: null,
+            partner_id: person.id,
+            amount: null,
+          },
+        },
+      };
+    },
+    "DELETE /titles/*/paid-by-other/*": () => {
+      marked = false;
+      return { status: 204 };
+    },
+  });
+
+  await page.getByRole("button", { name: /Mais ações/ }).click();
+  await page.getByRole("menuitem", { name: "Pago por outra pessoa" }).click();
+  const dialog = page.getByRole("dialog", { name: "Pago por outra pessoa" });
+  await dialog.getByRole("textbox", { name: "Data em que a pessoa pagou" }).fill("10/01/2026");
+  await dialog.getByRole("radio", { name: "Sim, reembolsar" }).click();
+  await dialog.getByRole("combobox", { name: "Quem pagou" }).click();
+  await page.getByRole("option", { name: /Pessoa Exemplo/ }).click();
+  await expectSound(page);
+  await dialog.getByRole("button", { name: "Salvar" }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(sent).toEqual([
+    { version: title.version, installment_number: 1, paid_on: "2026-01-10", reimburse: true, partner_id: person.id },
+  ]);
+  await expect(page.getByText("A reembolsar: Pessoa Exemplo").filter({ visible: true })).toBeVisible();
+  await expect(page.getByText("Pago à Loja Exemplo em 10/01/2026").filter({ visible: true })).toBeVisible();
+  await expectSound(page);
+  await page.getByRole("button", { name: "Desfazer reembolso a pagar da parcela 1" }).filter({ visible: true }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Desfazer reembolso a pagar" }).click();
+  await expect(page.getByText("A reembolsar: Pessoa Exemplo")).toHaveCount(0);
+});
+
+test("lists someone else's cards in Contas e caixa", async ({ page }) => {
+  await open(page, "/financeiro/contas");
+  const section = page.getByRole("region", { name: "Cartões de outras pessoas" });
+  await expect(section.getByText(label.name)).toBeVisible();
+  await expectSound(page);
+  await section.getByRole("button", { name: `Ações de ${label.name}` }).click();
+  await page.getByRole("menuitem", { name: "Mudar o nome" }).click();
+  await expect(page.getByRole("dialog", { name: "Mudar o nome" }).getByRole("textbox", { name: "Nome" })).toHaveValue(label.name);
   await expectSound(page);
 });

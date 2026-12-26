@@ -22,6 +22,7 @@ use crate::enterprise::value_objects::period_touch::PeriodTouch;
 use crate::enterprise::value_objects::reopen_reason::ReopenReason;
 use crate::enterprise::value_objects::transaction_origin::TransactionOrigin;
 use crate::infra::database::period_close_repository::{PgPeriodCloseRepository, current_snapshot};
+use crate::infra::database::period_lock_tests::wait_for_a_lock;
 use crate::infra::database::testing::migrate;
 use crate::infra::database::unit_of_work::{PgUnitOfWork, company_key};
 
@@ -207,23 +208,6 @@ async fn bounded<T>(task: tokio::task::JoinHandle<T>) -> T {
         .unwrap()
 }
 
-async fn wait_for_a_lock(pool: &PgPool) {
-    for _ in 0..500 {
-        let waiting: i64 = sqlx::query_scalar(
-            "SELECT count(*) FROM pg_stat_activity
-             WHERE datname = current_database() AND wait_event_type = 'Lock'",
-        )
-        .fetch_one(pool)
-        .await
-        .unwrap();
-        if waiting > 0 {
-            return;
-        }
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
-    panic!("nothing waited for the lock");
-}
-
 async fn key_is_free(pool: &PgPool, key: &str) -> bool {
     let mut conn = pool.acquire().await.unwrap();
     let got: bool =
@@ -394,7 +378,7 @@ async fn a_month_close_waits_for_a_new_account_holding_the_company_key_and_then_
             company.close(&first, JULY).await
         })
     };
-    wait_for_a_lock(&pool).await;
+    let closing = wait_for_a_lock(&pool, closing).await;
     sqlx::query(
         "INSERT INTO finance.accounts
            (id, company_id, name, kind, opening_balance, opening_on, version, created_at)
@@ -437,7 +421,7 @@ async fn a_new_account_waits_for_the_closer_holding_the_company_key_and_then_is_
             company.close(&first, JULY).await
         })
     };
-    wait_for_a_lock(&pool).await;
+    let closing = wait_for_a_lock(&pool, closing).await;
 
     assert!(!key_is_free(&pool, &company_key(company.company_id)).await);
     assert!(!key_is_free(&pool, &period_key(company.company_id, date(JULY))).await);
@@ -505,7 +489,7 @@ async fn an_opening_change_holding_the_company_key_lets_the_account_close_finish
             company.close(&first, JULY).await
         })
     };
-    wait_for_a_lock(&pool).await;
+    let closing = wait_for_a_lock(&pool, closing).await;
 
     sqlx::query("UPDATE finance.accounts SET opening_on = '2026-01-02' WHERE id = $1")
         .bind(first.id())
@@ -575,7 +559,7 @@ async fn fechar_mes_waits_for_an_account_reopen_and_then_names_the_reopened_acco
             company.close_month(JULY).await
         })
     };
-    wait_for_a_lock(&pool).await;
+    let closing = wait_for_a_lock(&pool, closing).await;
     reopening.commit().await.unwrap();
 
     assert_eq!(
@@ -628,7 +612,7 @@ async fn an_account_reopen_waits_for_fechar_mes_and_then_answers_conflict(pool: 
                 .await
         })
     };
-    wait_for_a_lock(&pool).await;
+    let reopening = wait_for_a_lock(&pool, reopening).await;
     closing.commit().await.unwrap();
 
     let reopened = bounded(reopening).await;
@@ -716,7 +700,7 @@ async fn a_settings_change_waits_for_a_closer_holding_the_company_key_without_ho
                 .await
         })
     };
-    wait_for_a_lock(&pool).await;
+    let changing = wait_for_a_lock(&pool, changing).await;
 
     let free: Option<Uuid> =
         sqlx::query_scalar("SELECT id FROM finance.accounts WHERE id = $1 FOR UPDATE NOWAIT")
@@ -996,7 +980,7 @@ async fn fechar_mes_waits_for_an_account_being_removed_and_then_does_not_count_i
             company.close_month(JULY).await
         })
     };
-    wait_for_a_lock(&pool).await;
+    let closing = wait_for_a_lock(&pool, closing).await;
     removing.commit().await.unwrap();
 
     assert_eq!(bounded(closing).await.unwrap(), MonthCloseWrite::Closed);
@@ -1024,7 +1008,7 @@ async fn an_account_removal_waits_for_fechar_mes_holding_the_account_row_share_l
                 .await
         })
     };
-    wait_for_a_lock(&pool).await;
+    let removing = wait_for_a_lock(&pool, removing).await;
 
     closing.rollback().await.unwrap();
 

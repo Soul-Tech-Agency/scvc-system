@@ -12,6 +12,7 @@ use super::credit_card_repository::{
 use super::document_repository::restricted_in;
 use super::queries::{find_category_expenses, find_payroll_record_ids};
 use super::repositories;
+use super::shareholder_repository::TITLE_LINES;
 use super::testing::migrate;
 use super::title_repository::PgTitleRepository;
 use crate::application::repositories::traits::credit_card_repository::CreditCardRepository;
@@ -432,4 +433,88 @@ async fn the_reads_that_subtract_refunds_hold_on_a_large_company(pool: PgPool) {
     assert!(!records.is_empty() && !documents.is_empty());
     assert!(!restricted.is_empty());
     assert_eq!(refunds, 500);
+}
+
+/// 20 thousand titles of 400 partners in each of two companies, 400 of them owed to a person.
+#[sqlx::test(migrations = false)]
+async fn what_is_owed_to_a_partner_is_read_by_the_partner_index(pool: PgPool) {
+    migrate(&pool).await;
+    let company_id = Uuid::now_v7();
+    let mut conn = pool.acquire().await.unwrap().detach();
+    sqlx::raw_sql("SET session_replication_role = replica; SET jit = off")
+        .execute(&mut conn)
+        .await
+        .unwrap();
+    for company in [company_id, Uuid::now_v7()] {
+        for sql in [
+            "INSERT INTO finance.titles
+               (id, company_id, kind, description, partner_id, category_id, origin, created_at)
+             SELECT gen_random_uuid(), $1, 'payable', 'Conta ' || n,
+                    md5($1::text || n % 400)::uuid, $1, 'manual', now() - make_interval(secs => n)
+             FROM generate_series(1, 20000) n",
+            "INSERT INTO finance.installments (title_id, company_id, number, due_on, amount, settled)
+             SELECT id, $1, 1, DATE '2026-01-01', 20000, 0
+             FROM finance.titles WHERE company_id = $1",
+            "INSERT INTO finance.title_reimbursements
+               (id, company_id, title_id, installment_number, partner_id, paid_on, created_at)
+             SELECT gen_random_uuid(), $1, id, 1, md5($1::text || (n + 200) % 400)::uuid, '2026-01-10', now()
+             FROM (SELECT id, row_number() OVER () AS n
+                   FROM (SELECT id FROM finance.titles WHERE company_id = $1 LIMIT 400) t) owed",
+        ] {
+            sqlx::raw_sql(AssertSqlSafe(
+                sql.replace("$1", &format!("'{company}'::uuid")),
+            ))
+            .execute(&mut conn)
+            .await
+            .unwrap();
+        }
+    }
+    sqlx::raw_sql("SET session_replication_role = origin; ANALYZE")
+        .execute(&mut conn)
+        .await
+        .unwrap();
+    let partner: Uuid = sqlx::query_scalar(
+        "SELECT partner_id FROM finance.title_reimbursements WHERE company_id = $1 LIMIT 1",
+    )
+    .bind(company_id)
+    .fetch_one(&mut conn)
+    .await
+    .unwrap();
+    let filter = TitleFilter {
+        kind: Some(TitleKind::Payable),
+        partner_id: Some(partner),
+        ..TitleFilter::default()
+    };
+    for statement in [
+        format!(
+            "PREPARE payables AS {}",
+            payables_sql(&filter, PAYABLES_PAGE, 14)
+        ),
+        format!(
+            "PREPARE position (uuid, uuid[]) AS {TITLE_LINES}
+             SELECT partner_id, kind, COUNT(*), SUM(open_amount) FROM lines GROUP BY 1, 2"
+        ),
+    ] {
+        sqlx::raw_sql(AssertSqlSafe(statement))
+            .execute(&mut conn)
+            .await
+            .unwrap();
+    }
+
+    let mut plans = Vec::new();
+    for execute in [
+        format!(
+            "EXECUTE payables ('{company_id}', 'payable', '{partner}', NULL, NULL, NULL, NULL, NULL,
+                               current_date, NULL, NULL, 20, 0)"
+        ),
+        format!("EXECUTE position ('{company_id}', ARRAY['{partner}']::uuid[])"),
+    ] {
+        plans.push(explain(&mut conn, "force_custom_plan", &execute).await);
+    }
+    conn.close().await.unwrap();
+
+    for plan in plans {
+        assert!(plan.contains("titles_partner_idx"), "{plan}");
+        assert!(!plan.contains("hashed SubPlan"), "{plan}");
+    }
 }

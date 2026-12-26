@@ -21,6 +21,7 @@ pub mod monthly_withholding;
 pub mod offset;
 pub mod partner_contract;
 pub mod partner_contract_attachment;
+pub mod person_card_label;
 pub mod producer_withholding;
 pub mod purchase;
 pub mod quality_standard;

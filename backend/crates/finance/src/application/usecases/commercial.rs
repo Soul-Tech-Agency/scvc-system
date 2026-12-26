@@ -4,7 +4,8 @@ use chrono::NaiveDate;
 use shared_kernel::{Actor, DomainError, UseCaseError};
 use uuid::Uuid;
 
-use super::{Repositories, barter, rule};
+use super::card::used::{CardUse, UsedCard};
+use super::{Repositories, barter, invalid, rule};
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::enterprise::entities::board_price::BoardPrice;
 use crate::enterprise::entities::contract::Contract;
@@ -49,20 +50,37 @@ pub struct GeneratedTitle<'a> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PaidFromInput {
     pub account_id: Uuid,
+    /// The card it was paid with, as in a settlement; `installments` only on a credit card.
+    pub card_id: Option<Uuid>,
+    pub installments: Option<i16>,
     pub settled_on: NaiveDate,
 }
 
+/// Settles the whole title, and answers what the audit says of the card, `null` without one.
 pub async fn settle_paid(
     repositories: &Repositories,
     title: &mut Title,
     paid_from: PaidFromInput,
     changes: &mut Changes,
-) -> Result<(), UseCaseError> {
+) -> Result<serde_json::Value, UseCaseError> {
     let account = repositories
         .accounts
         .find(title.company_id(), paid_from.account_id)
         .await?
         .ok_or(UseCaseError::NotFound("account"))?;
+    let card = UsedCard::find(
+        repositories,
+        title.company_id(),
+        CardUse {
+            card_id: paid_from.card_id,
+            installments: paid_from.installments,
+            account_id: account.id(),
+            direction: title.kind().direction(),
+            on: paid_from.settled_on,
+        },
+    )
+    .await
+    .map_err(of_paid_from)?;
     account.check_date(paid_from.settled_on, "paid_from.settled_on")?;
     let amount = title.amount();
     let settlement = Settlement::new(SettlementDraft {
@@ -76,19 +94,35 @@ pub async fn settle_paid(
         settled_on: paid_from.settled_on,
     })?;
     title.settle(1, amount)?;
-    changes
-        .transactions
-        .push(Stored::New(Transaction::new(TransactionDraft {
-            company_id: title.company_id(),
-            account_id: account.id(),
-            direction: title.kind().direction(),
-            amount: settlement.net(),
-            occurred_on: settlement.settled_on(),
-            description: title.description(),
-            origin: TransactionOrigin::Settlement(settlement.id()),
-        })?));
+    let transaction = Transaction::new(TransactionDraft {
+        company_id: title.company_id(),
+        account_id: account.id(),
+        direction: title.kind().direction(),
+        amount: settlement.net(),
+        occurred_on: settlement.settled_on(),
+        description: title.description(),
+        origin: TransactionOrigin::Settlement(settlement.id()),
+    })?;
+    let entered = match card {
+        Some(card) => card
+            .enter(&transaction, changes)
+            .map_err(|error| of_paid_from(error.into()))?,
+        None => serde_json::Value::Null,
+    };
+    changes.transactions.push(Stored::New(transaction));
     changes.settlements.push(Stored::New(settlement));
-    Ok(())
+    Ok(entered)
+}
+
+/// The `installments` of the card aren't the ones of the title.
+fn of_paid_from(error: UseCaseError) -> UseCaseError {
+    match error {
+        UseCaseError::Domain(DomainError::Invalid {
+            field: "installments",
+            message,
+        }) => invalid("paid_from.installments", &message),
+        other => other,
+    }
 }
 
 pub fn generated(title: GeneratedTitle<'_>) -> Result<Title, DomainError> {

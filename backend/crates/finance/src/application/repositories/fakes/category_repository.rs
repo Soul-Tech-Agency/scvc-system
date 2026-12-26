@@ -174,7 +174,7 @@ impl CategoryRepository for FakeFinance {
     ) -> Result<Vec<CategoryTotals>, RepositoryError> {
         let state = self.state();
         let within = |date: NaiveDate| date >= from && date <= to;
-        let mut totals: HashMap<Uuid, (i64, i64, i64)> = HashMap::new();
+        let mut totals: HashMap<Uuid, (i64, i64, i64, i64)> = HashMap::new();
         let not_charged = |settlement: &crate::enterprise::entities::settlement::Settlement| {
             settlement.offset_id().is_some_and(|offset_id| {
                 state
@@ -212,6 +212,16 @@ impl CategoryRepository for FakeFinance {
             let entry = totals.entry(title.category_id()).or_default();
             entry.0 += due;
             entry.1 += done.iter().map(|settlement| settlement.net()).sum::<i64>();
+            entry.3 += done
+                .iter()
+                .filter(|settlement| {
+                    state.offsets.iter().any(|offset| {
+                        settlement.offset_id() == Some(offset.id())
+                            && offset.purpose() == crate::enterprise::value_objects::offset_purpose::OffsetPurpose::PaidByOther
+                    })
+                })
+                .map(|settlement| settlement.amount())
+                .sum::<i64>();
             entry.2 += waived
                 .iter()
                 .map(|settlement| settlement.amount())
@@ -237,13 +247,14 @@ impl CategoryRepository for FakeFinance {
         Ok(categories
             .into_iter()
             .map(|category| {
-                let (due, done, not_charged) =
+                let (due, done, not_charged, paid_by_other) =
                     totals.get(&category.id()).copied().unwrap_or_default();
                 CategoryTotals {
                     category_id: category.id(),
                     due,
                     done,
                     not_charged,
+                    paid_by_other,
                 }
             })
             .collect())

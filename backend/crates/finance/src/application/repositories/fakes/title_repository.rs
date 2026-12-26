@@ -16,9 +16,14 @@ fn matches(title: &Title, filter: &TitleFilter, today: NaiveDate, not_charged: i
     let only_not_charged =
         title.open_amount() == 0 && not_charged > 0 && not_charged == title.settled();
     filter.kind.is_none_or(|kind| title.kind() == kind)
-        && filter
-            .partner_id
-            .is_none_or(|id| title.partner_id() == Some(id))
+        && filter.partner_id.is_none_or(|id| {
+            title.partner_id() == Some(id)
+                || title.installments().iter().any(|installment| {
+                    installment
+                        .reimbursement()
+                        .is_some_and(|owed| owed.partner_id == id)
+                })
+        })
         && filter
             .category_id
             .is_none_or(|id| title.category_id() == id)
@@ -145,8 +150,26 @@ impl TitleRepository for FakeFinance {
                 .then(b.created_at().cmp(&a.created_at()))
                 .then(b.id().cmp(&a.id()))
         });
-        let open_amount = titles.iter().map(Title::open_amount).sum();
-        let overdue_amount = titles.iter().map(|title| title.overdue_amount(today)).sum();
+        let owed = |overdue: bool| -> i64 {
+            titles
+                .iter()
+                .flat_map(|title| {
+                    title
+                        .installments()
+                        .iter()
+                        .filter(|installment| {
+                            let creditor = installment
+                                .reimbursement()
+                                .map(|owed| owed.partner_id)
+                                .or(title.partner_id());
+                            filter.partner_id.is_none() || creditor == filter.partner_id
+                        })
+                        .filter(|installment| !overdue || installment.is_overdue(today))
+                        .map(|installment| installment.open())
+                })
+                .sum()
+        };
+        let (open_amount, overdue_amount) = (owed(false), owed(true));
         let page = paginate(titles, page);
         Ok(TitlePage {
             items: page.items,
