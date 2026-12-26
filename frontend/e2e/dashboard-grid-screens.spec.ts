@@ -889,3 +889,49 @@ test.describe("dragging with a finger (G4)", () => {
     await soundAt(page, 1024);
   });
 });
+
+test.use({ video: { mode: "on", size: { width: 1280, height: 800 } }, viewport: { width: 1280, height: 800 } });
+
+test.describe("capture", () => {
+
+  const SHOWN = [
+    aCard(1, { title: "Saldo das contas", grid: { x: 0, y: 0, w: 4, h: 2 } }),
+    aCard(2, { title: "A receber em aberto", grid: { x: 4, y: 0, w: 4, h: 2 } }),
+    aCard(3, { title: "A pagar em aberto", grid: { x: 8, y: 0, w: 4, h: 2 } }),
+    aCard(4, { title: "Caixa projetado", grid: { x: 0, y: 2, w: 4, h: 2 } }),
+    aCard(5, { title: "Vencidos a pagar", grid: { x: 4, y: 2, w: 8, h: 2 } }),
+  ];
+  const NUMBERS = ["182340.55", "96210.00", "41870.30", "236680.25", "1250.00"];
+
+  for (const colorScheme of ["light", "dark"] as const) {
+    test(`capture ${colorScheme}`, async ({ page }, info) => {
+      await page.emulateMedia({ colorScheme });
+      await edit(page, SHOWN, SHOWN.map(({ id }, index) => aValue({ id, value: NUMBERS[index] })));
+      const shot = async (name: string) => page.screenshot({ path: info.outputPath(`${colorScheme}-${name}.png`) });
+      await page.getByRole("button", { name: "Cancelar", exact: true }).click();
+      await shot("0-page");
+      await page.getByRole("button", { name: "Editar", exact: true }).click();
+      await page.waitForTimeout(500);
+      await shot("1-before");
+      const from = await cornersOf(page, "Saldo das contas");
+      await page.mouse.move(from.x + 60, from.y + 90);
+      await page.mouse.down();
+      await page.mouse.move(from.x + 60 + from.width + 16, from.y + 100, { steps: 45 });
+      await page.waitForTimeout(600);
+      await shot("2-during");
+      await page.mouse.move(from.x + 60 + 2 * (from.width + 16), from.y + 190, { steps: 45 });
+      await page.waitForTimeout(600);
+      await page.mouse.up();
+      await page.waitForTimeout(600);
+      await shot("3-after");
+      const corner = await cornersOf(page, "Caixa projetado");
+      await page.mouse.move(corner.right - 8, corner.bottom - 8);
+      await page.mouse.down();
+      await page.mouse.move(corner.right + 210, corner.bottom + 130, { steps: 60 });
+      await shot("4-resizing");
+      await page.mouse.up();
+      await page.waitForTimeout(800);
+      await shot("5-resized");
+    });
+  }
+});
