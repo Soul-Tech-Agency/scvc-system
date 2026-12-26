@@ -21,6 +21,8 @@ pub struct TerminationRunCounts {
 
 pub struct PublishTerminationsResponse {
     pub data: TerminationRunCounts,
+    /// The failures the run went on after.
+    pub failures: Vec<UseCaseError>,
 }
 
 /// The daily job of #88: publishes `EmployeeTerminated` for each termination whose effect day
@@ -56,6 +58,7 @@ impl PublishTerminationsUseCase {
         let now = self.clock.now();
         let today = date_of(now);
         let mut counts = TerminationRunCounts::default();
+        let mut failures = Vec::new();
         for company_id in self.terminations.companies(today).await? {
             match self.companies.find(company_id).await {
                 Ok(Some(_)) => {}
@@ -67,6 +70,7 @@ impl PublishTerminationsUseCase {
                         error = %error,
                         "termination run could not read one company"
                     );
+                    failures.push(error);
                     continue;
                 }
             }
@@ -79,6 +83,7 @@ impl PublishTerminationsUseCase {
                         error = %error,
                         "termination run could not list one company's employees"
                     );
+                    failures.push(error.into());
                     continue;
                 }
             };
@@ -100,6 +105,7 @@ impl PublishTerminationsUseCase {
                             error = %error,
                             "termination could not be published for one employee"
                         );
+                        failures.push(error.into());
                     }
                 }
             }
@@ -116,7 +122,10 @@ impl PublishTerminationsUseCase {
             "failed": counts.failed,
         }));
         self.terminations.record_run(&action).await?;
-        Ok(PublishTerminationsResponse { data: counts })
+        Ok(PublishTerminationsResponse {
+            data: counts,
+            failures,
+        })
     }
 }
 

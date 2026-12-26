@@ -33,6 +33,8 @@ pub struct LaunchRunCounts {
 
 pub struct LaunchSalariesResponse {
     pub data: LaunchRunCounts,
+    /// The failures the run went on after.
+    pub failures: Vec<UseCaseError>,
 }
 
 /// The daily job (Decision 4): for each employee with a salary, one transaction that
@@ -79,6 +81,7 @@ impl LaunchSalariesUseCase {
         let now = self.clock.now();
         let today = date_of(now);
         let mut counts = LaunchRunCounts::default();
+        let mut failures = Vec::new();
         for company_id in self.ledger.companies().await? {
             match self.companies.find(company_id).await {
                 Ok(Some(_)) => {}
@@ -90,6 +93,7 @@ impl LaunchSalariesUseCase {
                         error = %error,
                         "salary launch could not read one company"
                     );
+                    failures.push(error);
                     continue;
                 }
             }
@@ -107,6 +111,7 @@ impl LaunchSalariesUseCase {
                         error = %error,
                         "salary launch could not list one company's employees"
                     );
+                    failures.push(error.into());
                     continue;
                 }
             };
@@ -123,6 +128,7 @@ impl LaunchSalariesUseCase {
                             error = %error,
                             "salary guard could not read finance for one employee"
                         );
+                        failures.push(error);
                         continue;
                     }
                 };
@@ -152,6 +158,7 @@ impl LaunchSalariesUseCase {
                             error = %error,
                             "salary launch failed for one employee"
                         );
+                        failures.push(error.into());
                     }
                 }
             }
@@ -172,7 +179,10 @@ impl LaunchSalariesUseCase {
             "failed": counts.failed,
         }));
         self.ledger.record_run(&action).await?;
-        Ok(LaunchSalariesResponse { data: counts })
+        Ok(LaunchSalariesResponse {
+            data: counts,
+            failures,
+        })
     }
 
     /// Both reads of the employee's decision, before his transaction (E5-4): the reference

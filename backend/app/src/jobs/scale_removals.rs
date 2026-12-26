@@ -13,6 +13,7 @@ pub fn job() -> Job {
             Box::pin(weighing::resolve_scale_removals(pool, links, request_id))
         },
     )
+    .quick()
 }
 
 #[cfg(test)]

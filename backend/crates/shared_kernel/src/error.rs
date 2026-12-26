@@ -222,6 +222,36 @@ pub enum UseCaseError {
     },
 }
 
+/// The failures a scheduled run went on after, as the error that ends it: a run that left work
+/// undone never looks finished.
+#[derive(Debug)]
+pub struct RunFailures(Vec<UseCaseError>);
+
+impl RunFailures {
+    pub fn check(failures: Vec<UseCaseError>) -> Result<(), UseCaseError> {
+        if failures.is_empty() {
+            return Ok(());
+        }
+        Err(RepositoryError::Unexpected(Box::new(Self(failures))).into())
+    }
+
+    pub fn failures(&self) -> &[UseCaseError] {
+        &self.0
+    }
+}
+
+impl std::fmt::Display for RunFailures {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(formatter, "{} failed", self.0.len())?;
+        match self.0.first() {
+            Some(first) => write!(formatter, "; the first: {first}"),
+            None => Ok(()),
+        }
+    }
+}
+
+impl std::error::Error for RunFailures {}
+
 impl From<RepositoryError> for UseCaseError {
     fn from(error: RepositoryError) -> Self {
         match error {

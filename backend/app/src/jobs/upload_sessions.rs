@@ -42,6 +42,7 @@ pub fn job(file_storage: Arc<dyn FileStorage>) -> Job {
             })
         },
     )
+    .external()
 }
 
 #[derive(Debug, Default, PartialEq, Eq)]

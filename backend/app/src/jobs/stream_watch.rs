@@ -18,5 +18,6 @@ pub fn job(watch: Arc<monitoring::StreamWatch>) -> Job {
             })
         },
     )
+    .quick()
     .quiet()
 }

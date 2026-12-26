@@ -745,8 +745,8 @@ impl staff::CompanyDirectory for FailingFor {
     }
 }
 
-/// CR L1 (per-company isolation): one company's read error counts `failed` and the run goes
-/// on with the others; the run is recorded. The next run recovers the failed company.
+/// CR L1 (per-company isolation): after one company's read error the run goes on with the
+/// others, is recorded and ends as failed. The next run recovers the failed company.
 #[sqlx::test]
 async fn qa_s2_one_companys_read_error_does_not_abort_the_run(pool: PgPool) {
     let api = Running::start(pool).await;
@@ -762,24 +762,26 @@ async fn qa_s2_one_companys_read_error_does_not_abort_the_run(pool: PgPool) {
         .unwrap();
     let runs = audited(&api, "staff.salary_launch_run", None).await;
 
-    let counts = job_with(
-        &api,
+    let error = staff::launch_salaries(
+        api.pool.clone(),
+        Arc::new(crate::adapters::FinanceSalaryDirectory::new(
+            api.pool.clone(),
+        )),
         Arc::new(FailingFor {
             company_id: broken.company_id(),
             inner: crate::adapters::PartyCompanyDirectory::new(api.pool.clone()),
         }),
+        None,
     )
-    .await;
+    .await
+    .unwrap_err();
+    deliver_pending(&api).await;
 
-    assert_eq!(
-        (
-            counts.failed,
-            counts.companies,
-            counts.ensured_on_settlement
-        ),
-        (1, 1, 1),
-        "{counts:?}"
-    );
+    let UseCaseError::Repository(RepositoryError::Unexpected(cause)) = error else {
+        panic!("{error:?}");
+    };
+    let failed = cause.downcast_ref::<shared_kernel::RunFailures>().unwrap();
+    assert_eq!(failed.failures().len(), 1, "{failed}");
     assert_eq!(
         live_due_months(&api, &healthy).await,
         due_months(&[0, 1, 2])
