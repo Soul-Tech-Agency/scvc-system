@@ -354,6 +354,16 @@ describe("TaskFiles", () => {
     expect(screen.queryByRole("button", { name: "Tirar foto" })).not.toBeInTheDocument();
   });
 
+  it("puts the focus on the heading when the only file, open in the viewer, is removed meanwhile", async () => {
+    const { state, section, queryClient } = await open([aFile({ kind: "photo", name: "praia.jpg" })]);
+    await userEvent.click(await section.findByRole("button", { name: "Ver praia.jpg" }));
+    expect(await screen.findByRole("dialog", { name: "Foto 1 de 1" })).toBeInTheDocument();
+    state.files = [];
+    void queryClient.invalidateQueries();
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    await waitFor(() => expect(section.getByRole("heading", { name: "Arquivos" })).toHaveFocus());
+  });
+
   it("says the list failed and reads it again", async () => {
     serveMe();
     serveTask(aTask({ caller_is_responsible: true }));

@@ -1,48 +1,46 @@
+import type { components } from "@/lib/api/schema";
 import { fileExtension } from "@/lib/files";
 import { MEDIA_MESSAGES, mediaKind, reducePhoto, reducedPhotoProblem } from "@/lib/media";
 
-import type { TaskFile } from "../api/files";
+export type RecordFileKind = components["schemas"]["TaskFileKindData"];
 
-export type TaskFileKind = TaskFile["kind"];
+export const RECORD_FILE_MAX_BYTES = 20 * 1_024 * 1_024;
 
-export const TASK_FILES_LIMIT = 20;
-export const TASK_FILE_MAX_BYTES = 20 * 1_024 * 1_024;
-
-export const TASK_FILE_KIND_LABELS: Record<TaskFileKind, string> = {
+export const RECORD_FILE_KIND_LABELS: Record<RecordFileKind, string> = {
   photo: "Foto",
   pdf: "PDF",
   word: "Word",
   excel: "Excel",
 };
 
-export const TASK_FILE_MESSAGES = {
+export const RECORD_FILE_MESSAGES = {
   type: "Envie PDF, foto (JPG, PNG ou WEBP), Word (DOCX) ou Excel (XLSX).",
   tooLarge: "O arquivo passa de 20 MB.",
 } as const;
 
-export const TASK_FILE_ACCEPT =
+export const RECORD_FILE_ACCEPT =
   "image/jpeg,image/png,image/webp,application/pdf,.jpg,.jpeg,.png,.webp,.pdf,.docx,.xlsx";
 
-const KINDS: Readonly<Record<string, TaskFileKind>> = { ".pdf": "pdf", ".docx": "word", ".xlsx": "excel" };
+const KINDS: Readonly<Record<string, RecordFileKind>> = { ".pdf": "pdf", ".docx": "word", ".xlsx": "excel" };
 
-export function taskFileKind(file: Pick<File, "type" | "name">): TaskFileKind | null {
+export function recordFileKind(file: Pick<File, "type" | "name">): RecordFileKind | null {
   if (mediaKind(file) === "photo") return "photo";
   const extension = fileExtension(file.name);
   return Object.hasOwn(KINDS, extension) ? KINDS[extension] : null;
 }
 
-export type PreparedTaskFile = { file: File; problem: null } | { file: null; problem: string };
+export type PreparedRecordFile = { file: File; problem: null } | { file: null; problem: string };
 
-function refused(problem: string): PreparedTaskFile {
+function refused(problem: string): PreparedRecordFile {
   return { file: null, problem };
 }
 
-export async function prepareTaskFile(file: File): Promise<PreparedTaskFile> {
-  const kind = taskFileKind(file);
-  if (!kind) return refused(TASK_FILE_MESSAGES.type);
+export async function prepareRecordFile(file: File): Promise<PreparedRecordFile> {
+  const kind = recordFileKind(file);
+  if (!kind) return refused(RECORD_FILE_MESSAGES.type);
   if (file.size === 0) return refused(MEDIA_MESSAGES.empty);
   if (kind !== "photo") {
-    return file.size > TASK_FILE_MAX_BYTES ? refused(TASK_FILE_MESSAGES.tooLarge) : { file, problem: null };
+    return file.size > RECORD_FILE_MAX_BYTES ? refused(RECORD_FILE_MESSAGES.tooLarge) : { file, problem: null };
   }
   try {
     const reduced = await reducePhoto(file);

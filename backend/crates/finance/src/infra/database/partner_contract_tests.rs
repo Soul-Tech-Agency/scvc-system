@@ -1825,9 +1825,9 @@ mod export_tests {
     fn stored_paths(entries: &[shared_kernel::export::ExportEntry]) -> Vec<(String, String)> {
         entries
             .iter()
-            .map(|entry| match entry.content() {
-                ExportContent::Stored { key } => (entry.path().to_string(), key.clone()),
-                ExportContent::Bytes(_) => panic!("a stored entry was expected"),
+            .filter_map(|entry| match entry.content() {
+                ExportContent::Stored { key } => Some((entry.path().to_string(), key.clone())),
+                ExportContent::Bytes(_) => None,
             })
             .collect()
     }
@@ -1862,11 +1862,7 @@ mod export_tests {
         .await
         .unwrap();
 
-        let (tables, has_files) =
-            crate::infra::database::export::export_company_page(&pool, pg.kit.company_id, 1)
-                .await
-                .unwrap();
-        let (files, more) = export_company_page(&pool, pg.kit.company_id, 2)
+        let (tables, more) = export_company_page(&pool, pg.kit.company_id, 1)
             .await
             .unwrap();
 
@@ -1880,7 +1876,6 @@ mod export_tests {
         .to_string();
         let number = contract.number().as_str().replace('/', "-");
         let expected_path = format!("financeiro/contratos-de-socios/contrato-socio-{number}-1.pdf");
-        assert!(has_files);
         assert!(csv.contains(&kept.id().to_string()));
         assert!(csv.contains(&removed.id().to_string()));
         assert!(csv.contains(&load.id().to_string()));
@@ -1889,7 +1884,7 @@ mod export_tests {
         assert_eq!(csv.lines().count(), 3, "header and the two notes");
         assert!(!more);
         assert_eq!(
-            stored_paths(&files),
+            stored_paths(&tables),
             [(expected_path, kept.file().key())],
             "only the note not removed has a file"
         );
@@ -1916,13 +1911,13 @@ mod export_tests {
         .await
         .unwrap();
 
-        let (files, more) = export_company_page(&pool, pg.kit.company_id, 2)
+        let (tables, more) = export_company_page(&pool, pg.kit.company_id, 1)
             .await
             .unwrap();
         let data = PgCompanyDataRepository::new(pool.clone());
         let counted = data.count(pg.kit.company_id).await.unwrap();
 
-        assert!(files.is_empty() && !more);
+        assert!(stored_paths(&tables).is_empty() && !more);
         assert_eq!(counted.partner_contract_attachments, 1);
         let purged = PurgeCompanyFinanceUseCase::new(
             Arc::new(PgCompanyDataRepository::new(pool.clone())),
@@ -2033,10 +2028,7 @@ mod export_tests {
         let b = send(&pg, &dash, "b").await;
         let c = send(&pg, &alone, "c").await;
 
-        let (tables, _) = export_company_page(&pool, pg.kit.company_id, 1)
-            .await
-            .unwrap();
-        let (files, more) = export_company_page(&pool, pg.kit.company_id, 2)
+        let (tables, more) = export_company_page(&pool, pg.kit.company_id, 1)
             .await
             .unwrap();
 
@@ -2051,7 +2043,7 @@ mod export_tests {
             (alone_path.clone(), c.file().key()),
         ];
         expected.sort();
-        assert_eq!(stored_paths(&files), expected);
+        assert_eq!(stored_paths(&tables), expected);
         assert_ne!(suffixed(&slash), suffixed(&dash));
         assert!(!more);
         assert!(row(&csv, a.id()).contains(&suffixed(&slash)));
@@ -2060,7 +2052,7 @@ mod export_tests {
     }
 
     #[sqlx::test(migrations = false)]
-    async fn the_files_of_both_kinds_share_pages_of_one_hundred_in_path_order(pool: PgPool) {
+    async fn the_files_of_both_kinds_come_together_in_path_order(pool: PgPool) {
         let pg = Pg::new(&pool).await;
         for index in 0..6 {
             let contract = company_contract(&pg, &format!("C{index}")).await;
@@ -2087,40 +2079,22 @@ mod export_tests {
             .await;
         }
 
-        let (_, has_files) = export_company_page(&pool, pg.kit.company_id, 1)
-            .await
-            .unwrap();
-        let (first, more_after_first) = export_company_page(&pool, pg.kit.company_id, 2)
-            .await
-            .unwrap();
-        let (second, more_after_second) = export_company_page(&pool, pg.kit.company_id, 3)
-            .await
-            .unwrap();
-        let (third, _) = export_company_page(&pool, pg.kit.company_id, 4)
+        let (entries, more) = export_company_page(&pool, pg.kit.company_id, 1)
             .await
             .unwrap();
 
-        assert!(has_files);
-        assert_eq!(first.len(), 100);
-        assert!(more_after_first);
-        assert_eq!(second.len(), 5);
-        assert!(!more_after_second);
-        assert!(third.is_empty());
-        let first = stored_paths(&first);
-        let second = stored_paths(&second);
+        assert!(!more);
+        let all = stored_paths(&entries);
         let company = |entries: &[(String, String)]| {
             entries
                 .iter()
                 .filter(|(path, _)| path.starts_with("financeiro/contratos-assinados/"))
                 .count()
         };
-        assert_eq!(company(&first), 60);
-        assert_eq!(first.len() - company(&first), 40);
-        assert!(second.iter().all(|(path, _)| path.starts_with(FOLDER)));
-        let all: Vec<(String, String)> = first.into_iter().chain(second).collect();
+        assert_eq!((company(&all), all.len()), (60, 105));
         let mut sorted = all.clone();
         sorted.sort();
-        assert_eq!(all, sorted, "the pages follow the path order");
+        assert_eq!(all, sorted, "the files follow the path order");
         let paths: std::collections::HashSet<&str> =
             all.iter().map(|(path, _)| path.as_str()).collect();
         let keys: std::collections::HashSet<&str> =
@@ -2142,10 +2116,7 @@ mod export_tests {
         .await
         .unwrap();
 
-        let (tables, has_files) = export_company_page(&pool, pg.kit.company_id, 1)
-            .await
-            .unwrap();
-        let (files, more) = export_company_page(&pool, pg.kit.company_id, 2)
+        let (tables, more) = export_company_page(&pool, pg.kit.company_id, 1)
             .await
             .unwrap();
 
@@ -2164,8 +2135,7 @@ mod export_tests {
             line.contains(&format!(";{};Sócio;", contract.id())),
             "{line}"
         );
-        assert!(!has_files);
-        assert!(files.is_empty() && !more);
+        assert!(stored_paths(&tables).is_empty() && !more);
     }
 }
 
@@ -2174,7 +2144,7 @@ mod export_tests {
 mod qa_s1c_export {
     use bytes::Bytes;
     use futures_util::StreamExt;
-    use shared_kernel::export::{ExportContent, ExportEntry};
+    use shared_kernel::export::ExportContent;
 
     use super::*;
     use crate::application::usecases::partner_contract::attachment::remove::{
@@ -2254,11 +2224,11 @@ mod qa_s1c_export {
             .unwrap();
     }
 
-    /// Every file page of the export, concatenated; the first page also carries the tables.
+    /// The partner attachments' CSV and the files the export stores for them.
     async fn export(pool: &PgPool, company: Uuid) -> (String, Vec<(String, String)>) {
-        let (tables, mut more) = export_company_page(pool, company, 1).await.unwrap();
+        let (entries, _) = export_company_page(pool, company, 1).await.unwrap();
         let csv = String::from_utf8(
-            tables
+            entries
                 .iter()
                 .find(|entry| entry.path() == CSV)
                 .expect("the partner attachments csv")
@@ -2266,30 +2236,14 @@ mod qa_s1c_export {
                 .to_vec(),
         )
         .unwrap();
-        let mut stored = Vec::new();
-        let mut page = 2;
-        loop {
-            let (entries, next): (Vec<ExportEntry>, bool) =
-                export_company_page(pool, company, page).await.unwrap();
-            for entry in entries.iter().filter(|e| e.path().starts_with(FOLDER)) {
-                match entry.content() {
-                    ExportContent::Stored { key } => {
-                        stored.push((entry.path().to_string(), key.clone()))
-                    }
-                    ExportContent::Bytes(_) => panic!("a stored entry was expected"),
-                }
-            }
-            page += 1;
-            if !next {
-                break;
-            }
-        }
-        assert!(
-            more || stored.is_empty(),
-            "has_files must announce the files"
-        );
-        more = false;
-        let _ = more;
+        let stored = entries
+            .iter()
+            .filter(|entry| entry.path().starts_with(FOLDER))
+            .map(|entry| match entry.content() {
+                ExportContent::Stored { key } => (entry.path().to_string(), key.clone()),
+                ExportContent::Bytes(_) => panic!("a stored entry was expected"),
+            })
+            .collect();
         (csv, stored)
     }
 
@@ -2397,13 +2351,13 @@ mod qa_s1c_export {
         let contract = other.registered().await;
         send(&other, &contract, "x").await;
 
-        let (tables, has_files) = export_company_page(&pool, pg.kit.company_id, 1)
+        let (tables, _) = export_company_page(&pool, pg.kit.company_id, 1)
             .await
             .unwrap();
         let csv = tables.iter().find(|e| e.path() == CSV).expect("csv exists");
 
         assert_eq!(String::from_utf8_lossy(csv.bytes()).lines().count(), 1);
-        assert!(!has_files);
+        assert!(!tables.iter().any(|entry| entry.path().starts_with(FOLDER)));
     }
 
     #[sqlx::test(migrations = false)]

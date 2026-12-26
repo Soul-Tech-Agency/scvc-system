@@ -68,7 +68,6 @@ import {
   ALREADY_SAVED_MESSAGE,
   REGISTER_KEY_ERRORS,
   RENEWED_CODE,
-  isEarlierRecordError,
   isFirstAnswerLost,
   useRegisterKey,
 } from "@/lib/api/register-key";
@@ -802,7 +801,6 @@ function ApplicationFormBody({ preset, presetLoading = false }: { preset: Planti
   const { companyId, renew: renewKey } = useRegisterKey(REGISTER_APPLICATION_PATH);
   const outcome = useRegisterOutcome();
   const answerLost = useRef(false);
-  const [repeatAnother, setRepeatAnother] = useState(false);
   const cleared = useRef("");
   const [, setEtapa] = useQueryState(
     "etapa",
@@ -896,20 +894,18 @@ function ApplicationFormBody({ preset, presetLoading = false }: { preset: Planti
       alreadySaved = saved.alreadySaved;
     } catch (error) {
       if (isFirstAnswerLost(error)) answerLost.current = true;
-      if (isApiError(error) && isEarlierRecordError(error.code)) setRepeatAnother(context.another);
       placeError(error);
       if (outcome.refusedAfterLeaving(error)) throw new ApiError({ status: 422, code: RENEWED_CODE, message: "" });
       throw error;
     }
     answerLost.current = false;
-    setRepeatAnother(false);
     outcome.saved(alreadySaved, APPLICATION_FORM_TEXTS.done);
     const activeCompanyId = getActiveCompanyId();
     if (activeCompanyId && activeCompanyId !== companyId) {
       router.push(leavePath);
       return;
     }
-    if (!context.another && !repeatAnother) {
+    if (!context.another) {
       router.push(canReadApplications ? applicationPath(id) : leavePath);
       return;
     }
@@ -1209,7 +1205,6 @@ function ApplicationFormBody({ preset, presetLoading = false }: { preset: Planti
           pendingLabel: APPLICATION_FORM_TEXTS.pending,
           announcement: () => cleared.current,
         }}
-        restartOnSave={repeatAnother ? { announcement: () => cleared.current } : undefined}
         hasPreset={preset !== null || presetLoading}
         submitDisabled={blockers.length > 0 || presetLoading}
       />

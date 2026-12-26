@@ -269,7 +269,7 @@ async fn a_refused_file_leaves_nothing_stored_and_gives_the_upload_back(pool: Pg
 }
 
 #[sqlx::test(migrations = false)]
-async fn two_files_at_once_never_pass_the_20_and_more_than_100_are_exported_in_pages(pool: PgPool) {
+async fn two_files_at_once_never_pass_the_20_and_more_than_100_are_exported(pool: PgPool) {
     let api = Api::new(&pool).await;
     let area = api.area("Geral").await;
     let mut tasks = Vec::new();
@@ -310,18 +310,20 @@ async fn two_files_at_once_never_pass_the_20_and_more_than_100_are_exported_in_p
     );
     assert_eq!(api.storage.keys().len(), 1);
 
-    let page = |number| crate::export_company_page(&pool, api.company_id, number);
-    let (tables, more) = page(1).await.unwrap();
-    let (files, still_more) = page(2).await.unwrap();
-    let (rest, last) = page(3).await.unwrap();
-    assert!(more && still_more && !last);
-    assert_eq!((files.len(), rest.len()), (100, 15));
-    let csv = tables
+    let (entries, more) = crate::export_company_page(&pool, api.company_id, 1)
+        .await
+        .unwrap();
+    assert!(!more);
+    let files: Vec<_> = entries
+        .iter()
+        .filter(|entry| matches!(entry.content(), ExportContent::Stored { .. }))
+        .collect();
+    assert_eq!(files.len(), 115);
+    let csv = entries
         .iter()
         .find(|entry| entry.path() == "tarefas/arquivos.csv")
         .unwrap();
     let text = String::from_utf8_lossy(csv.bytes()).to_string();
     assert!(text.contains(";'=nota.pdf;"), "{text}");
-    assert!(text.contains(files[0].path()));
-    assert!(matches!(files[0].content(), ExportContent::Stored { .. }));
+    assert!(files.iter().all(|file| text.contains(file.path())));
 }

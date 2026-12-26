@@ -291,7 +291,7 @@ Under the table, `text-sm text-muted-foreground`: "Total de cada loja: {quantida
 | Aprovado | "Marcar compra" on the approved store only; the others have none (the API would answer `choice_not_approved`) |
 | Aguardando aprovação, Comprado, Cancelado | none |
 
-**The row menu** ("Ações da cotação {loja}"): "Corrigir cotação" (owner or `quote:update`) and, after a `Separator`, "Remover cotação" (owner or `quote:delete`, `text-destructive`); both only in Em cotação and Não aprovado. They open `quote-dialog.md` and its removal confirmation.
+**The row menu** ("Ações da cotação {loja}"): "Arquivos", in every status, which opens the quote's sheet with its details and files (the same block as in the task, see `../tasks/task-with-quotes.md`; who may send is what the API answers in `meta.can_send`; without it and without files the block says "Nenhum arquivo."; up to 5 files); "Corrigir cotação" (owner or `quote:update`) and, after a `Separator`, "Remover cotação" (owner or `quote:delete`, `text-destructive`); these two only in Em cotação and Não aprovado. They open `quote-dialog.md` and its removal confirmation.
 
 **When the quotes are locked** a line sits between the heading and the table: Aguardando aprovação and Aprovado, "A loja já foi escolhida. Para mudar uma cotação, desfaça a escolha."; Comprado, "O pedido foi comprado. Para mudar uma cotação, desfaça a compra."; Cancelado, "O pedido está cancelado. As cotações ficam como estavam."
 
@@ -332,7 +332,7 @@ As documented (flat names): `id`, `number` (`012/2026`), `requested_on`, `item`,
 | Not available | `NotAvailableState` |
 | Settings could not be read | `Alert` warning above the table: "Não foi possível saber se a companhia exige aprovação." and "Tentar de novo"; the buttons that depend on the rule (the row buttons and the two "sem cotação" ones) are not drawn until it is read (a wrong guess would end in `approval_required` or `approval_not_required`) |
 | 409 `conflict`, or a 422 that says the status changed (`purchase_request_choice_made`, `purchase_request_bought`, `purchase_request_canceled`, `purchase_request_not_awaiting_approval`, `purchase_request_no_choice`) | shown inside the dialog that tried it (each dialog's spec): the API's message and "Atualizar", which reads the request again and closes the dialog; on a 409, the quote dialog and "Escolher {loja}?" stay open with what was typed and list what changed |
-| Canceled | read-only: no button, no menu but "Ver histórico"; the table and the block say so |
+| Canceled | read-only: no button, no menu but "Ver histórico" and each quote's "Arquivos"; the table and the block say so |
 | Success | the toast of the action and the new state of the page |
 
 ## Responsive

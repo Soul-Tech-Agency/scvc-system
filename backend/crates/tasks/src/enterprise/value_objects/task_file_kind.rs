@@ -16,7 +16,7 @@ text_enum!(TaskFileKind, "kind", "Tipo de arquivo inválido.", {
     Word => "word",
 });
 
-pub fn refused() -> DomainError {
+fn refused() -> DomainError {
     DomainError::Invalid {
         field: "file",
         message: UploadPurpose::TasksTaskFile.refused_message().to_string(),

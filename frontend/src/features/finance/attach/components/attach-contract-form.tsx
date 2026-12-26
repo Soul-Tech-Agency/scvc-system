@@ -190,7 +190,7 @@ export function AttachContractForm({
         </Alert>
       ) : null}
       <div data-bottom-actions className="sticky bottom-0 -mx-4 border-t bg-background p-4 pb-[max(1rem,env(safe-area-inset-bottom))] md:static md:mx-0 md:border-0 md:p-0 [@media(max-height:480px)]:static">
-        <PendingButton type="submit" pending={items.some(isBusy)} pendingLabel={ATTACH_TEXTS.attaching} className="h-11 w-full md:w-auto">
+        <PendingButton type="submit" pending={items.some(isBusy)} pendingLabel={ATTACH_TEXTS.attaching} className="w-full md:w-auto">
           {label}
         </PendingButton>
       </div>

@@ -96,7 +96,6 @@ function UpdateButton({ entry, wide, onUpdate }: { entry: BoardPrice; wide: bool
       size={wide ? "default" : "sm"}
       aria-label={`${BOARD_PRICES_TEXTS.update} a lousa de ${boardPriceProduct(entry)}`}
       onClick={onUpdate}
-      className={wide ? "h-11" : undefined}
     >
       {BOARD_PRICES_TEXTS.update}
     </Button>

@@ -246,7 +246,7 @@ function SettlementForm({
   const upload = useFileUpload("finance_document", companyId);
   const keyOf = useRegisterKeys(REGISTER_SETTLEMENT_PATH);
   const outcome = useRegisterOutcome();
-  const [kept, setKept] = useState<SettlementTitle | null>(null);
+  const [kept, setKept] = useState<SettlementTitle | null>(given);
   const title = kept ?? given;
   const [showReceipt] = useState(canShowReceipt);
   const receipt = useReceiptDraft(upload.companyId);

@@ -262,7 +262,7 @@ function RemoveFixationButton({
         onClick={() => {
           if (!used) onRemove();
         }}
-        className={cn(wide && "h-11", used && "cursor-not-allowed opacity-60")}
+        className={cn(used && "cursor-not-allowed opacity-60")}
       >
         Remover
       </Button>

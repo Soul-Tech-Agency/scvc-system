@@ -14,11 +14,12 @@ pub use application::ports::product_catalog::{ProductCatalog, ProductInfo};
 pub use application::ports::task_directory::{TaskDirectory, TaskSummary};
 pub use application::queries::purchase_request::PurchaseRequestSummary;
 pub use enterprise::value_objects::expense_link::ExpenseOrigin;
-pub use infra::database::export::export_company;
+pub use infra::database::export::export_company_page;
 pub use infra::database::queries::find_purchase_requests;
 pub use infra::database::write_idempotency::sweep_write_idempotency;
 pub use infra::events::subscribers;
 pub use infra::http::{ApiDoc, router};
+pub use infra::quote_file_precheck;
 
 pub const PERMISSIONS: &[&str] = &[
     "purchase_request:create",

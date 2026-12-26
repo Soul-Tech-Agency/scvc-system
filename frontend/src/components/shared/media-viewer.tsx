@@ -15,6 +15,7 @@ import {
 import { Spinner } from "@/components/ui/spinner";
 import { getActiveCompanyId } from "@/lib/active-company";
 import { errorMessage } from "@/lib/api/api-error";
+import { useReturnFocus } from "@/lib/use-return-focus";
 
 export const MEDIA_VIEWER_TEXTS = {
   close: "Fechar",
@@ -112,6 +113,7 @@ export function MediaViewer({ items, index, onIndexChange, onClose, onCloseAutoF
   const open = item !== undefined && index !== null;
   const total = items.length;
   const position = index ?? 0;
+  const returnFocus = useReturnFocus(onCloseAutoFocus);
 
   const move = (delta: number) => {
     const next = position + delta;
@@ -122,7 +124,8 @@ export function MediaViewer({ items, index, onIndexChange, onClose, onCloseAutoF
     <Dialog open={open} onOpenChange={(next) => (next ? undefined : onClose())}>
       <DialogContent
         className="h-dvh max-w-none gap-3 overflow-y-auto rounded-none max-sm:max-h-dvh max-sm:rounded-none sm:h-auto sm:max-w-3xl sm:rounded-lg"
-        onCloseAutoFocus={onCloseAutoFocus}
+        onOpenAutoFocus={returnFocus.onOpenAutoFocus}
+        onCloseAutoFocus={returnFocus.onCloseAutoFocus}
         onKeyDown={(event) => {
           if (event.key === "ArrowLeft") move(-1);
           else if (event.key === "ArrowRight") move(1);

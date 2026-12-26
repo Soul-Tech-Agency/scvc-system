@@ -190,6 +190,23 @@ describe("Signed copies on the contract page", () => {
     );
   });
 
+  it("keeps the focus on the list when the open photo is removed meanwhile", async () => {
+    const photo = anAttachment({ kind: "photo", content_type: "image/jpeg", file_name: "contrato-004-2026-1.jpg" });
+    let copies = [photo];
+    serveContract(() => withCopies(copies));
+    serveAttachmentRoutes();
+    const { queryClient } = renderPage(<ContractPage id={CONTRACT_ID} />);
+    const list = (await screen.findByRole("listitem", { name: photo.file_name })).closest("ul");
+    await userEvent.click(screen.getByRole("button", { name: `Abrir ${photo.file_name}` }));
+    expect(await screen.findByRole("dialog", { name: "Foto 1 de 1" })).toBeInTheDocument();
+
+    copies = [{ ...photo, removed_by: { user_id: USER_BETO, name: "Beto" }, removed_at: "2026-10-30T20:00:00Z" }];
+    void queryClient.invalidateQueries();
+
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    await waitFor(() => expect(list).toHaveFocus());
+  });
+
   it("sends a PDF and closes the sheet when every file ends", async () => {
     const success = vi.spyOn(notify, "success");
     let copies = [] as ReturnType<typeof anAttachment>[];

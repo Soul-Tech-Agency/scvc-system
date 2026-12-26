@@ -1,13 +1,12 @@
 use std::sync::Arc;
 
-use bytes::{Bytes, BytesMut};
+use bytes::Bytes;
 use futures_util::StreamExt;
 use sha2::{Digest, Sha256};
 use shared_kernel::events::ActionPerformed;
 use shared_kernel::photo::preview;
 use shared_kernel::storage::{
-    ByteStream, FileStorage, MediaType, OriginalName, StagedFile, StagedUploads, office_turn,
-    office_type,
+    ByteStream, FileStorage, OriginalName, StagedFile, StagedUploads, read_record_file,
 };
 use shared_kernel::{Actor, RepositoryError, UseCaseError};
 use tracing::Instrument;
@@ -18,7 +17,6 @@ use super::{PERSONAL_FIELDS, TaskFilesResponse, delete_objects, file_state, resp
 use crate::application::repositories::traits::task_file_repository::{Added, TaskFileRepository};
 use crate::application::usecases::labels::Lookups;
 use crate::enterprise::entities::task_file::{MAX_FILES, NewTaskFile, TaskFile, limit_reached};
-use crate::enterprise::value_objects::task_file_kind::refused;
 
 pub struct AttachTaskFileRequest {
     pub task_id: Uuid,
@@ -41,18 +39,6 @@ pub struct AttachTaskFileUseCase {
 
 fn single(bytes: Bytes) -> ByteStream {
     futures_util::stream::once(async move { Ok(bytes) }).boxed()
-}
-
-async fn read(staged: &mut StagedFile) -> Result<Bytes, UseCaseError> {
-    let limit = TASK_FILE.max_bytes();
-    let mut bytes = BytesMut::new();
-    while let Some(chunk) = staged.body.next().await {
-        bytes.extend_from_slice(&chunk?);
-        if bytes.len() as u64 > limit {
-            return Err(refused().into());
-        }
-    }
-    Ok(bytes.freeze())
 }
 
 impl AttachTaskFileUseCase {
@@ -124,14 +110,7 @@ impl AttachTaskFileUseCase {
         uploaded_by: Uuid,
         mut staged: StagedFile,
     ) -> Result<(TaskFile, bool), UseCaseError> {
-        let (media, bytes) = if staged.media_type == MediaType::Zip {
-            let turn = office_turn().await?;
-            let bytes = read(&mut staged).await?;
-            let media = office_type(&turn, bytes.clone()).await?;
-            (media.ok_or_else(refused)?, bytes)
-        } else {
-            (staged.media_type, read(&mut staged).await?)
-        };
+        let (media, bytes) = read_record_file(TASK_FILE, &mut staged).await?;
         let file = TaskFile::new(NewTaskFile {
             company_id: actor.company_id(),
             task_id: request.task_id,

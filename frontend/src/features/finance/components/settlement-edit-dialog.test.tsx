@@ -209,6 +209,30 @@ describe("Editar a baixa (finance-entry-correction S2)", () => {
     expect(within(dialog).getByRole("textbox", { name: "Valor recebido" })).toHaveValue("45.000,00");
   });
 
+  it("AC-19: keeps the version the form was opened with", async () => {
+    let title = rk();
+    serveAccounts([bb, sicredi]);
+    serveTitle(() => title);
+    const { queryClient } = renderPage(<TitlePage id={TITLE_ID} kind="receivable" />);
+    const served = serveSettlementUpdate(() => ({ status: 409, code: "conflict", message: CONTRACT_MESSAGES.conflict }));
+    const dialog = await openDialog();
+    await retype(within(dialog).getByRole("textbox", { name: "Data da baixa" }), "03/10/2026");
+    title = rk({ version: 5, settlements: [{ ...nfeDate, amount: 4_700_000, net: 4_700_000 }] });
+    await act(() => queryClient.invalidateQueries());
+    await save(dialog);
+
+    await userEvent.click(await within(dialog).findByRole("button", { name: "Atualizar" }));
+    await waitFor(() => expect(within(dialog).getByRole("textbox", { name: "Valor recebido" })).toHaveValue("47.000,00"));
+    await retype(within(dialog).getByRole("textbox", { name: "Data da baixa" }), "03/10/2026");
+    await save(dialog);
+    await waitFor(() =>
+      expect(served.bodies).toEqual([
+        { settled_on: "2026-10-03", version: 4 },
+        { settled_on: "2026-10-03", version: 5 },
+      ]),
+    );
+  });
+
   it("AC-21: a baixa reversed meanwhile closes the dialog with a toast", async () => {
     const info = vi.spyOn(notify, "info");
     await openTitle();

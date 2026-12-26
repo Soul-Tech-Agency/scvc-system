@@ -479,3 +479,64 @@ async fn the_assistant_unmarks_a_quote_of_a_request_of_a_task(pool: PgPool) {
         .await;
     assert_eq!(unmarked["mark"], Value::Null);
 }
+
+#[sqlx::test]
+async fn the_history_hides_a_removed_quote_s_files_from_who_does_not_see_the_price(pool: PgPool) {
+    let connected = connect_assistant_with(pool, "read").await;
+    let Connected {
+        api,
+        session,
+        company,
+        ..
+    } = &connected;
+    let request = created(
+        &connected,
+        "/purchase-requests",
+        json!({
+            "item": "Câmera externa", "quantity": "8", "unit": "unit",
+            "requested_by": "Ana", "quote": quote("Loja A"),
+        }),
+    )
+    .await;
+    let quote_id = id_of(&request["quotes"][0]);
+    sqlx::query(
+        "INSERT INTO procurement.quote_files
+           (id, company_id, quote_id, kind, content_type, size_bytes, sha256, original_name,
+            uploaded_by, uploaded_at)
+         VALUES ($1, $2::uuid, $3::uuid, 'pdf', 'application/pdf', 9, repeat('a', 64),
+                 'orcamento.pdf', $1, now())",
+    )
+    .bind(Uuid::now_v7())
+    .bind(company)
+    .bind(&quote_id)
+    .execute(&api.pool)
+    .await
+    .unwrap();
+    let path = format!("/purchase-requests/{}/quotes/{quote_id}", id_of(&request));
+    let call = |method: &'static str, path: String| async move {
+        let (status, _, body) = api
+            .call(method, &path, Some(session), Some(company), None)
+            .await;
+        assert_eq!(status, StatusCode::OK, "{path} {body}");
+        body
+    };
+    call("DELETE", path).await;
+    api.dispatcher.deliver_pending().await;
+    let history = "/change-records?action=procurement.quote.remove".to_string();
+    let file = |body: &Value| body["data"][0]["before"]["files"][0].clone();
+
+    let seen = call("GET", history.clone()).await;
+    assert_eq!(file(&seen)["original_name"], "orcamento.pdf", "{seen}");
+
+    without_permissions(&connected, dora(&api.pool).await).await;
+    sqlx::query(
+        "INSERT INTO party.member_permissions (member_id, permission)
+         SELECT id, 'change_record:read' FROM party.members",
+    )
+    .execute(&api.pool)
+    .await
+    .unwrap();
+    let hidden = call("GET", history).await;
+    assert_eq!(file(&hidden)["original_name"], "[restricted]", "{hidden}");
+    assert!(!hidden.to_string().contains("orcamento.pdf"));
+}

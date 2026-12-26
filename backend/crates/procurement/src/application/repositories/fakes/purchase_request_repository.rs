@@ -6,9 +6,10 @@ use uuid::Uuid;
 
 use super::{FakeProcurement, State, fold, names_matching};
 use crate::application::repositories::traits::purchase_request_repository::{
-    Audit, PurchaseRequestFilter, PurchaseRequestRepository,
+    Audit, FilesAudit, PurchaseRequestFilter, PurchaseRequestRepository,
 };
 use crate::enterprise::entities::purchase_request::PurchaseRequest;
+use crate::enterprise::entities::quote_file::QuoteFile;
 use crate::enterprise::value_objects::request_number::RequestNumber;
 
 fn matches(request: &PurchaseRequest, filter: &PurchaseRequestFilter) -> bool {
@@ -217,6 +218,16 @@ impl PurchaseRequestRepository for FakeProcurement {
         PurchaseRequestRepository::save(self, request, action, &[]).await?;
         self.state().attempts.push((attempt.clone(), quote_id));
         Ok(())
+    }
+
+    async fn save_without_quote(
+        &self,
+        request: &PurchaseRequest,
+        _quote_id: Uuid,
+        audit: &FilesAudit<'_>,
+    ) -> Result<Vec<QuoteFile>, RepositoryError> {
+        PurchaseRequestRepository::save(self, request, &audit(&[]), &[]).await?;
+        Ok(Vec::new())
     }
 
     async fn save_received(
