@@ -14,8 +14,8 @@ pub const COMPANY_HEADER_PARAMETER: &str = "XCompanyId";
 const TIMEOUT_RESPONSE: &str = "Timeout";
 const UPLOADS: &str = "/uploads";
 const TIMEOUT_OR_BUSY_RESPONSE: &str = "TimeoutOrBusy";
-const TOO_MANY_UNFINISHED_RESPONSE: &str = "TooManyUnfinishedUploads";
-const OWN_429_UNFINISHED: &str = "; or more than 10 uploads that did not finish, by this caller in 10 minutes (`too_many_requests`)";
+const UPLOAD_WAITING_RESPONSE: &str = "UploadWaitingTooLong";
+const OWN_429_WAITING: &str = "; or this caller's uploads kept the server waiting for more than 5 minutes in 10 (`too_many_requests`)";
 const OWN_503_TIMEOUT: &str = "; or the request took longer than its time limit and was canceled (`timeout`, with the kernel's `ErrorBody`)";
 const OUTSIDE_THE_MIDDLEWARE: [&str; 1] = ["/health"];
 
@@ -157,9 +157,9 @@ fn document_the_timeout(spec: &mut utoipa::openapi::OpenApi) {
         )),
     );
     responses.insert(
-        TOO_MANY_UNFINISHED_RESPONSE.to_string(),
+        UPLOAD_WAITING_RESPONSE.to_string(),
         RefOr::T(unavailable_response(
-            "More than 10 uploads that did not finish, by this caller in 10 minutes (`too_many_requests`)",
+            "This caller's uploads kept the server waiting for more than 5 minutes in 10 (`too_many_requests`)",
         )),
     );
 
@@ -185,12 +185,12 @@ fn document_the_timeout(spec: &mut utoipa::openapi::OpenApi) {
             && crate::middleware::is_file_upload(&axum::http::Method::POST, path)
         {
             match upload.responses.responses.get_mut("429") {
-                Some(RefOr::T(own)) => own.description.push_str(OWN_429_UNFINISHED),
+                Some(RefOr::T(own)) => own.description.push_str(OWN_429_WAITING),
                 Some(RefOr::Ref(_)) => {}
                 None => {
                     upload.responses.responses.insert(
                         "429".to_string(),
-                        RefOr::Ref(Ref::from_response_name(TOO_MANY_UNFINISHED_RESPONSE)),
+                        RefOr::Ref(Ref::from_response_name(UPLOAD_WAITING_RESPONSE)),
                     );
                 }
             }

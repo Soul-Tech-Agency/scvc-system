@@ -1948,7 +1948,7 @@
             }
           },
           "429": {
-            "$ref": "#/components/responses/TooManyUnfinishedUploads"
+            "$ref": "#/components/responses/UploadWaitingTooLong"
           },
           "500": {
             "description": "Unexpected error (`internal`)",
@@ -21866,7 +21866,7 @@
             }
           },
           "429": {
-            "description": "More than 5 certificates sent by this user in 10 minutes (`too_many_requests`); or more than 10 uploads that did not finish, by this caller in 10 minutes (`too_many_requests`)",
+            "description": "More than 5 certificates sent by this user in 10 minutes (`too_many_requests`); or this caller's uploads kept the server waiting for more than 5 minutes in 10 (`too_many_requests`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -28569,7 +28569,7 @@
             }
           },
           "429": {
-            "$ref": "#/components/responses/TooManyUnfinishedUploads"
+            "$ref": "#/components/responses/UploadWaitingTooLong"
           },
           "500": {
             "description": "Unexpected error (`internal`)",
@@ -40513,7 +40513,7 @@
             }
           },
           "429": {
-            "$ref": "#/components/responses/TooManyUnfinishedUploads"
+            "$ref": "#/components/responses/UploadWaitingTooLong"
           },
           "500": {
             "description": "Unexpected error (`internal`)",
@@ -42787,7 +42787,7 @@
             }
           },
           "429": {
-            "$ref": "#/components/responses/TooManyUnfinishedUploads"
+            "$ref": "#/components/responses/UploadWaitingTooLong"
           },
           "500": {
             "description": "Unexpected error (`internal`)",
@@ -62499,7 +62499,7 @@
             }
           },
           "429": {
-            "$ref": "#/components/responses/TooManyUnfinishedUploads"
+            "$ref": "#/components/responses/UploadWaitingTooLong"
           },
           "500": {
             "description": "Unexpected error (`internal`)",
@@ -114604,8 +114604,8 @@
           }
         }
       },
-      "TooManyUnfinishedUploads": {
-        "description": "More than 10 uploads that did not finish, by this caller in 10 minutes (`too_many_requests`)",
+      "UploadWaitingTooLong": {
+        "description": "This caller's uploads kept the server waiting for more than 5 minutes in 10 (`too_many_requests`)",
         "content": {
           "application/json": {
             "schema": {

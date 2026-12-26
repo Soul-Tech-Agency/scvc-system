@@ -12,7 +12,7 @@ use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use uuid::Uuid;
 
 use crate::middleware::rate_limit::RateLimiter;
-use crate::middleware::timeout::{BodyEnd, is_file_upload, is_media_upload, is_part_upload};
+use crate::middleware::timeout::{BodyWait, is_file_upload, is_media_upload, is_part_upload};
 use crate::middleware::upload_meter::UploadMeter;
 use crate::middleware::user_rate_limit::too_many;
 
@@ -24,8 +24,9 @@ const MAX_MEDIA_UPLOADS_PER_COMPANY: usize = 6;
 const MAX_PARTS: usize = 32;
 const MAX_PARTS_PER_CALLER: usize = 4;
 const MAX_PARTS_PER_COMPANY: usize = 8;
-const UNFINISHED_LIMIT: usize = 10;
-const UNFINISHED_WINDOW: Duration = Duration::from_secs(10 * 60);
+const WAIT_UNIT: Duration = Duration::from_secs(5);
+const WAIT_UNITS: usize = 60;
+const WAIT_WINDOW: Duration = Duration::from_secs(10 * 60);
 
 type Held = Arc<Mutex<HashMap<Uuid, usize>>>;
 
@@ -38,7 +39,7 @@ pub struct UploadLimit {
     per_company: usize,
     by_company: Held,
     meter: Option<&'static UploadMeter>,
-    unfinished: Option<Arc<RateLimiter<Uuid>>>,
+    waiting: Option<Arc<RateLimiter<Uuid>>>,
 }
 
 struct HeldSlot {
@@ -50,6 +51,23 @@ struct Slots {
     _caller: Option<HeldSlot>,
     _company: Option<HeldSlot>,
     _server: OwnedSemaphorePermit,
+}
+
+/// Charges the caller, when the request ends or is dropped, for the time its body kept the slot
+/// waiting.
+struct Charge<'a> {
+    budget: &'a RateLimiter<Uuid>,
+    caller: Uuid,
+    wait: BodyWait,
+}
+
+impl Drop for Charge<'_> {
+    fn drop(&mut self) {
+        let now = Instant::now();
+        for _ in 0..self.wait.lag().as_secs() / WAIT_UNIT.as_secs() {
+            self.budget.allow(self.caller, now);
+        }
+    }
 }
 
 impl Drop for HeldSlot {
@@ -106,7 +124,7 @@ impl UploadLimit {
 
     fn with_slots(slots: usize) -> Self {
         Self {
-            unfinished: Some(RateLimiter::shared(UNFINISHED_LIMIT, UNFINISHED_WINDOW)),
+            waiting: Some(RateLimiter::shared(WAIT_UNITS, WAIT_WINDOW)),
             ..Self::of(
                 is_file_upload,
                 slots,
@@ -130,7 +148,7 @@ impl UploadLimit {
             per_company,
             by_company: Arc::new(Mutex::new(HashMap::new())),
             meter: None,
-            unfinished: None,
+            waiting: None,
         }
     }
 
@@ -182,32 +200,28 @@ pub async fn limit(
     }
 
     let budget = upload_limit
-        .unfinished
+        .waiting
         .as_deref()
         .and_then(|budget| Some((budget, caller_id(&request)?)));
-    let now = Instant::now();
-    if budget.is_some_and(|(budget, caller)| !budget.allow(caller, now)) {
-        return too_many(UNFINISHED_WINDOW.as_secs());
+    if budget.is_some_and(|(budget, caller)| !budget.has_room(&caller, Instant::now())) {
+        return too_many(WAIT_WINDOW.as_secs());
     }
-    let refund = || {
-        if let Some((budget, caller)) = budget {
-            budget.refund(&caller, now);
-        }
-    };
 
     let Some(_slots) = upload_limit.enter(&request) else {
-        refund();
         if let Some(meter) = upload_limit.meter {
             meter.refused();
         }
         return busy();
     };
     let _in_flight = upload_limit.meter.map(UploadMeter::enter);
-    let end = request.extensions().get::<BodyEnd>().cloned();
+    let _charge = budget.and_then(|(budget, caller)| {
+        Some(Charge {
+            budget,
+            caller,
+            wait: request.extensions().get::<BodyWait>()?.clone(),
+        })
+    });
     let response = next.run(request).await;
-    if !end.is_some_and(|end| end.was_cut()) {
-        refund();
-    }
     if let Some(meter) = upload_limit.meter
         && response.status().is_success()
     {
@@ -394,12 +408,17 @@ mod tests {
         assert_eq!(next.await.unwrap().unwrap().status(), StatusCode::OK);
     }
 
-    mod unfinished {
+    mod waiting {
+        use std::sync::atomic::{AtomicBool, Ordering};
+
         use axum::http::header::RETRY_AFTER;
         use futures_util::{StreamExt, stream};
 
         use super::*;
         use crate::middleware::timeout::{self, Timeouts};
+
+        const STATEMENT: &str = "/accounts/1/statements/2026-07";
+        const LATE: Duration = Duration::from_secs(29);
 
         async fn read(body: Body) -> StatusCode {
             match to_bytes(body, usize::MAX).await {
@@ -409,10 +428,26 @@ mod tests {
             }
         }
 
+        async fn read_with_its_own_pace(body: Body) -> StatusCode {
+            tokio::time::timeout(Duration::from_secs(20), read(body))
+                .await
+                .unwrap_or(StatusCode::SERVICE_UNAVAILABLE)
+        }
+
+        async fn read_then_work(body: Body) -> StatusCode {
+            let status = read(body).await;
+            tokio::time::sleep(Duration::from_secs(60)).await;
+            status
+        }
+
         fn uploads(uploads: UploadLimit) -> Router {
             Router::new()
                 .route("/invoices", post(read))
-                .route("/payroll/imports", post(read))
+                .route(
+                    "/accounts/{id}/statements/{month}",
+                    post(read_with_its_own_pace),
+                )
+                .route("/payroll/imports", post(read_then_work))
                 .route("/contracts/{id}/attachments", post(read))
                 .layer(axum::middleware::from_fn_with_state(uploads, limit))
                 .layer(axum::middleware::from_fn_with_state(
@@ -431,11 +466,11 @@ mod tests {
             )
         }
 
-        fn breaks() -> Body {
-            Body::from_stream(stream::iter([
-                Ok("part"),
-                Err(std::io::Error::from(std::io::ErrorKind::ConnectionReset)),
-            ]))
+        fn arrives_after(wait: Duration) -> Body {
+            Body::from_stream(stream::once(async move {
+                tokio::time::sleep(wait).await;
+                Ok::<_, std::io::Error>("file")
+            }))
         }
 
         async fn send(router: &Router, caller: CallerKind, path: &str, body: Body) -> Response {
@@ -444,19 +479,22 @@ mod tests {
             router.clone().oneshot(request).await.unwrap()
         }
 
+        async fn sends_a_file(router: &Router, caller: CallerKind) -> StatusCode {
+            send(router, caller, "/invoices", Body::from("file"))
+                .await
+                .status()
+        }
+
         fn person() -> CallerKind {
             CallerKind::User(Uuid::now_v7())
         }
 
         #[tokio::test(start_paused = true)]
-        async fn after_ten_the_next_is_refused_before_its_body_and_others_still_send() {
-            use std::sync::atomic::{AtomicBool, Ordering};
-
+        async fn a_spent_budget_refuses_the_next_before_its_body_and_others_still_send() {
             let router = uploads(UploadLimit::new());
             for caller in [person(), CallerKind::Integration(Uuid::now_v7())] {
-                for sent in 0..10 {
-                    let path = ["/invoices", "/payroll/imports"][sent % 2];
-                    let response = send(&router, caller, path, stops()).await;
+                for _ in 0..10 {
+                    let response = send(&router, caller, "/invoices", stops()).await;
                     assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
                 }
                 let was_read = Arc::new(AtomicBool::new(false));
@@ -479,54 +517,108 @@ mod tests {
                     } })
                 );
                 assert!(!was_read.load(Ordering::SeqCst));
-                let other = send(&router, person(), "/invoices", Body::from("file")).await;
-                assert_eq!(other.status(), StatusCode::CREATED);
+                assert_eq!(sends_a_file(&router, person()).await, StatusCode::CREATED);
             }
         }
 
         #[tokio::test(start_paused = true)]
-        async fn a_finished_a_refused_and_a_busy_upload_spend_nothing() {
+        async fn a_whole_body_that_came_late_is_charged() {
+            let router = uploads(UploadLimit::new());
+            let caller = person();
+            for _ in 0..12 {
+                let response = send(&router, caller, "/invoices", arrives_after(LATE)).await;
+                assert_eq!(response.status(), StatusCode::CREATED);
+            }
+
+            let next = sends_a_file(&router, caller).await;
+            assert_eq!(next, StatusCode::TOO_MANY_REQUESTS);
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn a_body_cut_by_the_pace_of_its_route_is_charged() {
+            let router = uploads(UploadLimit::new());
+            let caller = person();
+            for _ in 0..15 {
+                let response = send(&router, caller, STATEMENT, stops()).await;
+                assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+            }
+
+            let next = sends_a_file(&router, caller).await;
+            assert_eq!(next, StatusCode::TOO_MANY_REQUESTS);
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn a_client_that_leaves_while_the_server_waits_is_charged() {
+            let router = uploads(UploadLimit::new());
+            let caller = person();
+            for _ in 0..12 {
+                let left = send(&router, caller, "/invoices", stops());
+                assert!(tokio::time::timeout(LATE, left).await.is_err());
+            }
+
+            let next = sends_a_file(&router, caller).await;
+            assert_eq!(next, StatusCode::TOO_MANY_REQUESTS);
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn fast_refused_and_busy_uploads_charge_nothing() {
             let upload_limit = UploadLimit::with_slots(1);
             let router = uploads(upload_limit.clone());
             let caller = person();
-            for _ in 0..9 {
-                send(&router, caller, "/invoices", stops()).await;
+            for _ in 0..11 {
+                send(&router, caller, "/invoices", arrives_after(LATE)).await;
             }
 
-            for _ in 0..3 {
-                let finished = send(&router, caller, "/invoices", Body::from("file"));
-                assert_eq!(finished.await.status(), StatusCode::CREATED);
-                let refused = send(&router, caller, "/invoices", Body::empty());
-                assert_eq!(refused.await.status(), StatusCode::FORBIDDEN);
+            for _ in 0..10 {
+                assert_eq!(sends_a_file(&router, caller).await, StatusCode::CREATED);
+                let refused = send(&router, caller, "/invoices", Body::empty()).await;
+                assert_eq!(refused.status(), StatusCode::FORBIDDEN);
                 let held = Arc::clone(&upload_limit.slots).try_acquire_owned().unwrap();
-                let busy = send(&router, caller, "/invoices", Body::from("file"));
-                assert_eq!(busy.await.status(), StatusCode::SERVICE_UNAVAILABLE);
+                let busy = sends_a_file(&router, caller).await;
+                assert_eq!(busy, StatusCode::SERVICE_UNAVAILABLE);
                 drop(held);
             }
-            send(&router, caller, "/invoices", stops()).await;
 
-            let next = send(&router, caller, "/invoices", Body::from("file")).await;
-            assert_eq!(next.status(), StatusCode::TOO_MANY_REQUESTS);
+            assert_eq!(sends_a_file(&router, caller).await, StatusCode::CREATED);
         }
 
         #[tokio::test(start_paused = true)]
-        async fn a_client_that_leaves_in_the_middle_spends_one() {
+        async fn the_work_of_the_server_charges_nothing_even_when_the_page_is_closed() {
             let router = uploads(UploadLimit::new());
             let caller = person();
-            for _ in 0..5 {
-                let broken = send(&router, caller, "/invoices", breaks()).await;
-                assert_eq!(broken.status(), StatusCode::BAD_REQUEST);
-                let left = send(&router, caller, "/invoices", stops());
-                let left = tokio::time::timeout(Duration::from_secs(1), left).await;
-                assert!(left.is_err());
+            for _ in 0..12 {
+                let closed = send(&router, caller, "/payroll/imports", Body::from("file"));
+                let closed = tokio::time::timeout(Duration::from_secs(40), closed).await;
+                assert!(closed.is_err());
+                let whole = send(&router, caller, "/payroll/imports", Body::from("file")).await;
+                assert_eq!(whole.status(), StatusCode::CREATED);
             }
 
-            let next = send(&router, caller, "/invoices", Body::from("file")).await;
-            assert_eq!(next.status(), StatusCode::TOO_MANY_REQUESTS);
+            assert_eq!(sends_a_file(&router, caller).await, StatusCode::CREATED);
         }
 
         #[tokio::test(start_paused = true)]
-        async fn the_streamed_uploads_and_the_parts_have_no_such_budget() {
+        async fn a_second_upload_is_not_refused_while_one_runs() {
+            let router = uploads(UploadLimit::new());
+            let caller = person();
+            for _ in 0..11 {
+                send(&router, caller, "/invoices", arrives_after(LATE)).await;
+            }
+
+            let (first, second) =
+                tokio::join!(send(&router, caller, "/invoices", stops()), async {
+                    tokio::time::sleep(LATE).await;
+                    sends_a_file(&router, caller).await
+                });
+
+            assert_eq!(first.status(), StatusCode::SERVICE_UNAVAILABLE);
+            assert_eq!(second, StatusCode::CREATED);
+            let next = sends_a_file(&router, caller).await;
+            assert_eq!(next, StatusCode::TOO_MANY_REQUESTS);
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn only_the_eight_slots_have_the_budget() {
             let router = uploads(UploadLimit::new());
             let caller = person();
             for _ in 0..11 {
@@ -535,10 +627,12 @@ mod tests {
                 assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
             }
 
-            let parts = UploadLimit::parts(&crate::middleware::upload_meter::METER);
-            assert!(parts.unfinished.is_none());
-            let next = send(&router, caller, "/invoices", Body::from("file")).await;
-            assert_eq!(next.status(), StatusCode::CREATED);
+            assert!(
+                UploadLimit::parts(&crate::middleware::upload_meter::METER)
+                    .waiting
+                    .is_none()
+            );
+            assert_eq!(sends_a_file(&router, caller).await, StatusCode::CREATED);
         }
     }
 

@@ -1,4 +1,5 @@
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
 
 use axum::body::{Body, Bytes};
@@ -19,22 +20,48 @@ const INTERNAL: Duration = Duration::from_secs(5);
 const BODY_WAIT: Duration = Duration::from_secs(30);
 const BODY_BYTES_PER_SECOND: u64 = 18 * 1024;
 
-enum Cut {
-    Late,
-    Broken,
+#[derive(Default)]
+struct Waited {
+    micros: AtomicU64,
+    received: AtomicU64,
+    late: AtomicBool,
 }
 
-/// How an upload's body ended, put in the request's extensions for the layers inside.
+/// How long an upload's body kept the server waiting, put in the request's extensions for the
+/// layers inside.
 #[derive(Clone, Default)]
-pub struct BodyEnd(Arc<OnceLock<Cut>>);
+pub struct BodyWait(Arc<Waited>);
 
-impl BodyEnd {
-    pub fn was_cut(&self) -> bool {
-        self.0.get().is_some()
+impl BodyWait {
+    fn waited(&self) -> Duration {
+        Duration::from_micros(self.0.micros.load(Ordering::Relaxed))
+    }
+
+    fn earned(&self) -> Duration {
+        let received = self.0.received.load(Ordering::Relaxed);
+        Duration::from_millis(received * 1000 / BODY_BYTES_PER_SECOND)
+    }
+
+    /// The wait beyond what the bytes received take at `BODY_BYTES_PER_SECOND`.
+    pub fn lag(&self) -> Duration {
+        self.waited().saturating_sub(self.earned())
     }
 
     fn was_late(&self) -> bool {
-        matches!(self.0.get(), Some(Cut::Late))
+        self.0.late.load(Ordering::Relaxed)
+    }
+}
+
+/// One read of the body: its time counts also when the read is dropped before it ends.
+struct Reading<'a> {
+    wait: &'a BodyWait,
+    since: Instant,
+}
+
+impl Drop for Reading<'_> {
+    fn drop(&mut self) {
+        let micros = u64::try_from(self.since.elapsed().as_micros()).unwrap_or(u64::MAX);
+        self.wait.0.micros.fetch_add(micros, Ordering::Relaxed);
     }
 }
 
@@ -193,17 +220,17 @@ fn is_invoice_action(path: &str, action: &str) -> bool {
 
 pub async fn limit(State(timeouts): State<Timeouts>, request: Request, next: Next) -> Response {
     let timeout = timeouts.for_request(request.method(), request.uri().path());
-    let end = BodyEnd::default();
+    let wait = BodyWait::default();
     let request = if is_upload(request.method(), request.uri().path()) {
-        let mut request = request.map(|body| Body::from_stream(paced(body, end.clone())));
-        request.extensions_mut().insert(end.clone());
+        let mut request = request.map(|body| Body::from_stream(paced(body, wait.clone())));
+        request.extensions_mut().insert(wait.clone());
         request
     } else {
         request
     };
 
     match tokio::time::timeout(timeout, next.run(request)).await {
-        Ok(_) if end.was_late() => timeout_response(),
+        Ok(_) if wait.was_late() => timeout_response(),
         Ok(response) => response,
         Err(_) => timed_out(timeout),
     }
@@ -213,35 +240,41 @@ pub async fn limit(State(timeouts): State<Timeouts>, request: Request, next: Nex
 /// spent waiting for it passes `BODY_WAIT` plus what its bytes take at `BODY_BYTES_PER_SECOND`.
 /// The time the handler takes between two reads doesn't count, but on a form part of it does: the
 /// parser asks for the next bytes before it hands over the ones it has.
-fn paced(body: Body, end: BodyEnd) -> impl Stream<Item = Result<Bytes, axum::Error>> {
-    stream::try_unfold(
-        (body.into_data_stream(), 0_u64, Duration::ZERO),
-        move |(mut chunks, received, waited)| {
-            let end = end.clone();
-            async move {
-                let earned = Duration::from_millis(received * 1000 / BODY_BYTES_PER_SECOND);
-                let left = (BODY_WAIT + earned).saturating_sub(waited).min(BODY_WAIT);
-                let asked = Instant::now();
-                match tokio::time::timeout(left, chunks.next()).await {
-                    Ok(None) => Ok(None),
-                    Ok(Some(chunk)) => {
-                        let chunk = chunk.inspect_err(|_| {
-                            let _ = end.0.set(Cut::Broken);
-                        })?;
-                        let received = received + chunk.len() as u64;
-                        Ok(Some((chunk, (chunks, received, waited + asked.elapsed()))))
-                    }
-                    Err(_) => {
-                        let _ = end.0.set(Cut::Late);
-                        tracing::warn!(received, "the upload's body stopped or came too slowly");
-                        Err(axum::Error::new(std::io::Error::from(
-                            std::io::ErrorKind::TimedOut,
-                        )))
-                    }
+fn paced(body: Body, wait: BodyWait) -> impl Stream<Item = Result<Bytes, axum::Error>> {
+    stream::try_unfold(body.into_data_stream(), move |mut chunks| {
+        let wait = wait.clone();
+        async move {
+            let left = (BODY_WAIT + wait.earned())
+                .saturating_sub(wait.waited())
+                .min(BODY_WAIT);
+            let reading = Reading {
+                wait: &wait,
+                since: Instant::now(),
+            };
+            let next = tokio::time::timeout(left, chunks.next()).await;
+            drop(reading);
+            match next {
+                Ok(None) => Ok(None),
+                Ok(Some(chunk)) => {
+                    let chunk = chunk?;
+                    wait.0
+                        .received
+                        .fetch_add(chunk.len() as u64, Ordering::Relaxed);
+                    Ok(Some((chunk, chunks)))
+                }
+                Err(_) => {
+                    wait.0.late.store(true, Ordering::Relaxed);
+                    tracing::warn!(
+                        received = wait.0.received.load(Ordering::Relaxed),
+                        "the upload's body stopped or came too slowly"
+                    );
+                    Err(axum::Error::new(std::io::Error::from(
+                        std::io::ErrorKind::TimedOut,
+                    )))
                 }
             }
-        },
-    )
+        }
+    })
 }
 
 pub(super) fn timed_out(timeout: Duration) -> Response {
