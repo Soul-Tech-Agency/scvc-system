@@ -6,6 +6,7 @@ import {
   type FormEventHandler,
   type MouseEventHandler,
   type Ref,
+  type RefObject,
 } from "react";
 
 type InputHandlers = {
@@ -13,12 +14,24 @@ type InputHandlers = {
   onFocus?: FocusEventHandler<HTMLInputElement>;
   onBlur?: FocusEventHandler<HTMLInputElement>;
   onInput?: FormEventHandler<HTMLInputElement>;
-  onMouseUp?: MouseEventHandler<HTMLInputElement>;
-  onClick?: MouseEventHandler<HTMLInputElement>;
+  onMouseDown?: MouseEventHandler<HTMLInputElement>;
 };
 
-function selectAll(input: HTMLInputElement) {
+export function selectAll(input: HTMLInputElement) {
   input.setSelectionRange(0, input.value.length);
+}
+
+export function keepSelectedUntilClick(input: HTMLInputElement, awaitingClick: RefObject<boolean>) {
+  const holdCaret = (event: MouseEvent) => {
+    if (awaitingClick.current) event.preventDefault();
+  };
+  const settle = () => {
+    const collapsed = input.selectionStart === input.selectionEnd;
+    if (awaitingClick.current && collapsed && document.activeElement === input) selectAll(input);
+    awaitingClick.current = false;
+  };
+  window.addEventListener("mouseup", holdCaret, { capture: true, once: true });
+  window.addEventListener("click", settle, { capture: true, once: true });
 }
 
 export function isZero(value: unknown): boolean {
@@ -28,7 +41,7 @@ export function isZero(value: unknown): boolean {
 
 export function useFilledInput(
   value: unknown,
-  { ref, onFocus, onBlur, onInput, onMouseUp, onClick }: InputHandlers,
+  { ref, onFocus, onBlur, onInput, onMouseDown }: InputHandlers,
 ) {
   const input = useRef<HTMLInputElement>(null);
   const typing = useRef(false);
@@ -74,15 +87,9 @@ export function useFilledInput(
       markTyped();
       onInput?.(event);
     },
-    onMouseUp: (event) => {
-      if (awaitingClick.current) event.preventDefault();
-      onMouseUp?.(event);
-    },
-    onClick: (event) => {
-      const field = event.currentTarget;
-      if (awaitingClick.current && field.selectionStart === field.selectionEnd) selectAll(field);
-      awaitingClick.current = false;
-      onClick?.(event);
+    onMouseDown: (event) => {
+      keepSelectedUntilClick(event.currentTarget, awaitingClick);
+      onMouseDown?.(event);
     },
   };
 

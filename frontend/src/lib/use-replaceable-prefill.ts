@@ -7,25 +7,23 @@ import {
   type Ref,
 } from "react";
 
+import { keepSelectedUntilClick, selectAll } from "./filled-input";
+
 type PrefillOptions = {
   ref?: Ref<HTMLInputElement>;
   value: unknown;
   replaceable: boolean;
   onFocus?: FocusEventHandler<HTMLInputElement>;
-  onMouseUp?: MouseEventHandler<HTMLInputElement>;
-  onClick?: MouseEventHandler<HTMLInputElement>;
+  onMouseDown?: MouseEventHandler<HTMLInputElement>;
 };
 
-function selectAll(input: HTMLInputElement) {
-  input.setSelectionRange(0, input.value.length);
-}
-
-export function useReplaceablePrefill({ ref, value, replaceable, onFocus, onMouseUp, onClick }: PrefillOptions) {
+export function useReplaceablePrefill({ ref, value, replaceable, onFocus, onMouseDown }: PrefillOptions) {
   const input = useRef<HTMLInputElement>(null);
   const awaitingClick = useRef(false);
   useImperativeHandle(ref, () => input.current as HTMLInputElement);
 
   useLayoutEffect(() => {
+    if (!replaceable) awaitingClick.current = false;
     if (!replaceable || !input.current || document.activeElement !== input.current) return;
     awaitingClick.current = true;
     selectAll(input.current);
@@ -39,17 +37,10 @@ export function useReplaceablePrefill({ ref, value, replaceable, onFocus, onMous
     onFocus?.(event);
   };
 
-  const handleMouseUp: MouseEventHandler<HTMLInputElement> = (event) => {
-    if (replaceable && awaitingClick.current) event.preventDefault();
-    onMouseUp?.(event);
+  const handleMouseDown: MouseEventHandler<HTMLInputElement> = (event) => {
+    keepSelectedUntilClick(event.currentTarget, awaitingClick);
+    onMouseDown?.(event);
   };
 
-  const handleClick: MouseEventHandler<HTMLInputElement> = (event) => {
-    const field = event.currentTarget;
-    if (replaceable && awaitingClick.current && field.selectionStart === field.selectionEnd) selectAll(field);
-    awaitingClick.current = false;
-    onClick?.(event);
-  };
-
-  return { ref: input, onFocus: handleFocus, onMouseUp: handleMouseUp, onClick: handleClick };
+  return { ref: input, onFocus: handleFocus, onMouseDown: handleMouseDown };
 }
