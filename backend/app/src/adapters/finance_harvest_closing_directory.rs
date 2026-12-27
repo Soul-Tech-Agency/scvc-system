@@ -26,6 +26,10 @@ impl inventory::HarvestClosingDirectory for FinanceHarvestClosingDirectory {
                 .await?,
         )
     }
+
+    async fn all_in_force(&self, company_id: Uuid) -> Result<Vec<Uuid>, UseCaseError> {
+        Ok(finance::find_closed_harvest_ids(&self.pool, company_id).await?)
+    }
 }
 
 #[cfg(test)]
@@ -74,7 +78,10 @@ mod tests {
         closing(&pool, company_id, reopened, false, true).await;
         closing(&pool, Uuid::now_v7(), other_company, false, false).await;
 
-        let mut closed = FinanceHarvestClosingDirectory::new(pool)
+        let directory = FinanceHarvestClosingDirectory::new(pool);
+        let mut all = directory.all_in_force(company_id).await.unwrap();
+        all.sort();
+        let mut closed = directory
             .in_force(
                 company_id,
                 &[full, partial, reopened, other_company, untouched],
@@ -86,5 +93,6 @@ mod tests {
         let mut expected = vec![full, partial];
         expected.sort();
         assert_eq!(closed, expected);
+        assert_eq!(all, expected);
     }
 }

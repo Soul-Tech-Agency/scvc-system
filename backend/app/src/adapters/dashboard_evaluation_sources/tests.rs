@@ -98,7 +98,8 @@ async fn every_port_call_is_one_statement_on_the_snapshot_and_keeps_its_timeout(
     assert_one_statement!(snapshot, receiving_capacity(&grain));
     assert_one_statement!(snapshot, board_prices(&ids));
     assert_one_statement!(snapshot, stock(None, StockOwner::ThirdParties, &ids, &ids));
-    assert_one_statement!(snapshot, negative_balances());
+    assert_one_statement!(snapshot, closed_harvests());
+    assert_one_statement!(snapshot, negative_balances(&ids));
     assert_one_statement!(snapshot, third_party_grain());
     assert_one_statement!(snapshot, harvests(&ids));
     assert_one_statement!(snapshot, harvests_in_progress("soybean", today));

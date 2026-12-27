@@ -308,17 +308,21 @@ pub async fn find_company_products(
     Ok(rows.into_iter().map(product_summary).collect())
 }
 
+/// Without the balances of `closed_harvest_ids`: a closed harvest raises no warning.
 pub async fn count_negative_partner_balances(
     conn: &mut PgConnection,
     company_id: Uuid,
+    closed_harvest_ids: &[Uuid],
 ) -> Result<i64, RepositoryError> {
     Ok(sqlx::query_scalar(
         "SELECT count(*)
          FROM inventory.stock_balances b
          JOIN inventory.products p ON p.id = b.product_id AND p.company_id = b.company_id
-         WHERE b.company_id = $1 AND b.quantity < 0 AND b.owner_id IS NOT NULL",
+         WHERE b.company_id = $1 AND b.quantity < 0 AND b.owner_id IS NOT NULL
+           AND (b.harvest_id IS NULL OR b.harvest_id <> ALL($2::uuid[]))",
     )
     .bind(company_id)
+    .bind(closed_harvest_ids)
     .fetch_one(conn)
     .await?)
 }
@@ -427,6 +431,7 @@ mod tests {
     use sqlx::{Connection, PgPool};
 
     use super::*;
+    use crate::application::ports::fakes::harvest_closing_directory::FakeHarvestClosingDirectory;
     use crate::application::ports::fakes::partner_directory::FakePartnerDirectory;
     use crate::application::repositories::traits::harvest_repository::HarvestRepository;
     use crate::application::repositories::traits::product_repository::ProductRepository;
@@ -615,15 +620,24 @@ mod tests {
             subcategory: None,
             include_zero: false,
             negative: false,
+            exclude_closed_harvests: false,
         }
     }
 
     fn balance_list(pool: &PgPool) -> ListStockBalancesUseCase {
+        balance_list_with(pool, FakeHarvestClosingDirectory::default())
+    }
+
+    fn balance_list_with(
+        pool: &PgPool,
+        closings: FakeHarvestClosingDirectory,
+    ) -> ListStockBalancesUseCase {
         ListStockBalancesUseCase::new(
             Arc::new(PgStockBalanceRepository::new(pool.clone())),
             Arc::new(PgProductRepository::new(pool.clone())),
             Arc::new(PgHarvestRepository::new(pool.clone())),
             Arc::new(FakePartnerDirectory::default()),
+            Arc::new(closings),
         )
     }
 
@@ -872,7 +886,7 @@ mod tests {
         let mut conn = pool.acquire().await.unwrap();
 
         for company_id in [seed.company_id, seed.foreign.company_id()] {
-            let count = count_negative_partner_balances(&mut conn, company_id)
+            let count = count_negative_partner_balances(&mut conn, company_id, &[])
                 .await
                 .unwrap();
             let listed = balance_list(&pool)
@@ -893,14 +907,65 @@ mod tests {
             assert_eq!(count, i64::try_from(debts.len()).unwrap());
         }
 
-        let own = count_negative_partner_balances(&mut conn, seed.company_id)
+        let own = count_negative_partner_balances(&mut conn, seed.company_id, &[])
             .await
             .unwrap();
-        let nobody = count_negative_partner_balances(&mut conn, Uuid::now_v7())
+        let nobody = count_negative_partner_balances(&mut conn, Uuid::now_v7(), &[])
             .await
             .unwrap();
         assert_eq!(own, 5);
         assert_eq!(nobody, 0);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_closed_harvest_leaves_the_count_and_the_list_alike_but_not_the_one_without_harvest(
+        pool: PgPool,
+    ) {
+        let seed = seed(&pool).await;
+        let mut conn = pool.acquire().await.unwrap();
+        let (current, previous) = (seed.current.id(), seed.previous.id());
+
+        for (closed, expected) in [
+            (vec![], 5),
+            (vec![current], 4),
+            (vec![current, previous], 3),
+        ] {
+            let count = count_negative_partner_balances(&mut conn, seed.company_id, &closed)
+                .await
+                .unwrap();
+            let closings = closed
+                .iter()
+                .fold(FakeHarvestClosingDirectory::default(), |closings, id| {
+                    closings.closed(seed.company_id, *id)
+                });
+            let usecase = balance_list_with(&pool, closings);
+            let mut listed = Vec::new();
+            for page in [1, 2] {
+                let answer = usecase
+                    .handle(
+                        &reader(seed.company_id),
+                        ListStockBalancesRequest {
+                            page: Some(page),
+                            per_page: Some(3),
+                            negative: true,
+                            exclude_closed_harvests: true,
+                            ..balances_request()
+                        },
+                    )
+                    .await
+                    .unwrap();
+                assert_eq!(answer.meta.total, expected);
+                listed.extend(answer.data);
+            }
+
+            assert_eq!(count, expected);
+            assert_eq!(i64::try_from(listed.len()).unwrap(), expected);
+            assert!(
+                listed
+                    .iter()
+                    .all(|balance| { balance.harvest_id().is_none_or(|id| !closed.contains(&id)) })
+            );
+        }
     }
 
     #[sqlx::test(migrations = false)]
@@ -1820,7 +1885,7 @@ mod tests {
         .await
         .unwrap();
         counts.push(executions(&mut snapshot).await);
-        count_negative_partner_balances(&mut snapshot, company_id)
+        count_negative_partner_balances(&mut snapshot, company_id, &[])
             .await
             .unwrap();
         counts.push(executions(&mut snapshot).await);

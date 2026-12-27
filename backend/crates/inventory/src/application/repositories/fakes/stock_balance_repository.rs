@@ -43,6 +43,7 @@ impl StockBalanceRepository for FakeMovementRepository {
                         })
                         && (filter.include_zero || *quantity != 0)
                         && (!filter.negative || *quantity < 0)
+                        && harvest_id.is_none_or(|id| !filter.without_harvests.contains(&id))
                 },
             )
             .collect();

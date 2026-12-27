@@ -24,7 +24,8 @@ macro_rules! filter_balances {
             AND ($7::text IS NULL OR p.category = $7)
             AND ($8::text IS NULL OR p.subcategory = $8)
             AND ($9::boolean OR b.quantity <> 0)
-            AND (NOT $10::boolean OR b.quantity < 0)"
+            AND (NOT $10::boolean OR b.quantity < 0)
+            AND (b.harvest_id IS NULL OR b.harvest_id <> ALL($11::uuid[]))"
     };
 }
 
@@ -60,7 +61,7 @@ impl StockBalanceRepository for PgStockBalanceRepository {
             "SELECT b.company_id, b.product_id, b.owner_id, b.harvest_id, b.quantity, b.value",
             filter_balances!(),
             " ORDER BY p.name, b.product_id, b.owner_id NULLS FIRST, b.harvest_id NULLS FIRST
-              LIMIT $11 OFFSET $12"
+              LIMIT $12 OFFSET $13"
         ))
         .bind(company_id)
         .bind(filter.product_id)
@@ -72,6 +73,7 @@ impl StockBalanceRepository for PgStockBalanceRepository {
         .bind(filter.subcategory.as_deref())
         .bind(filter.include_zero)
         .bind(filter.negative)
+        .bind(&filter.without_harvests)
         .bind(page.limit())
         .bind(page.offset())
         .fetch_all(&self.pool)
@@ -102,6 +104,7 @@ impl StockBalanceRepository for PgStockBalanceRepository {
             .bind(filter.subcategory.as_deref())
             .bind(filter.include_zero)
             .bind(filter.negative)
+            .bind(&filter.without_harvests)
             .fetch_one(&self.pool)
             .await?;
 

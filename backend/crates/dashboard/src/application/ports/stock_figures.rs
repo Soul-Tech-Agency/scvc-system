@@ -37,7 +37,12 @@ pub trait StockFigures: Send {
         product_ids: &[Uuid],
     ) -> Result<HashMap<Uuid, i128>, UseCaseError>;
 
-    async fn negative_balances(&mut self, call: SourceCall) -> Result<i64, UseCaseError>;
+    /// Without those of `closed_harvest_ids`.
+    async fn negative_balances(
+        &mut self,
+        call: SourceCall,
+        closed_harvest_ids: &[Uuid],
+    ) -> Result<i64, UseCaseError>;
 
     async fn third_party_grain(
         &mut self,

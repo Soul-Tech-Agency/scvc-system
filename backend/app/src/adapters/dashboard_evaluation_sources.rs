@@ -169,6 +169,10 @@ impl dashboard::FinanceFigures for Snapshot {
         source_call!(self, call, finance::count_unsigned_contracts)
     }
 
+    async fn closed_harvests(&mut self, call: SourceCall) -> Result<Vec<Uuid>, UseCaseError> {
+        source_call!(self, call, finance::find_closed_harvest_ids)
+    }
+
     async fn positions(
         &mut self,
         call: SourceCall,
@@ -637,8 +641,17 @@ impl dashboard::StockFigures for Snapshot {
         Ok(widened(sums))
     }
 
-    async fn negative_balances(&mut self, call: SourceCall) -> Result<i64, UseCaseError> {
-        source_call!(self, call, inventory::count_negative_partner_balances)
+    async fn negative_balances(
+        &mut self,
+        call: SourceCall,
+        closed_harvest_ids: &[Uuid],
+    ) -> Result<i64, UseCaseError> {
+        source_call!(
+            self,
+            call,
+            inventory::count_negative_partner_balances,
+            closed_harvest_ids
+        )
     }
 
     async fn third_party_grain(

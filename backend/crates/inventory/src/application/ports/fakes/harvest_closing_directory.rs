@@ -39,4 +39,13 @@ impl HarvestClosingDirectory for FakeHarvestClosingDirectory {
             .filter(|harvest_id| self.closed.contains(&(company_id, *harvest_id)))
             .collect())
     }
+
+    async fn all_in_force(&self, company_id: Uuid) -> Result<Vec<Uuid>, UseCaseError> {
+        Ok(self
+            .closed
+            .iter()
+            .filter(|(company, _)| *company == company_id)
+            .map(|(_, harvest_id)| *harvest_id)
+            .collect())
+    }
 }

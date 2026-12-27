@@ -13,4 +13,7 @@ pub trait HarvestClosingDirectory: Send + Sync {
         company_id: Uuid,
         harvest_ids: &[Uuid],
     ) -> Result<Vec<Uuid>, UseCaseError>;
+
+    /// Every harvest of the company with a closing in force, by the same rule.
+    async fn all_in_force(&self, company_id: Uuid) -> Result<Vec<Uuid>, UseCaseError>;
 }

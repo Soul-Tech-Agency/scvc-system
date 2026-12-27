@@ -63160,6 +63160,15 @@
             "schema": {
               "type": "boolean"
             }
+          },
+          {
+            "name": "exclude_closed_harvests",
+            "in": "query",
+            "description": "`true` leaves out the balances of the harvests with a closing in force (\"Fechar safra\", partial included), which no longer raise warnings; the ones without harvest stay, and a harvest reopened comes back. With `negative=true`, the balances the notice counts. `false`, as without it, answers every harvest.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
