@@ -13,7 +13,7 @@ use uuid::Uuid;
 
 use super::*;
 use crate::application::usecases::fixtures::{
-    CATALOG, ana, anonymous, bruno, company_owned_by, jose,
+    CATALOG, ana, anonymous, bruno, company_owned_by, jose, nothing_open,
 };
 use crate::enterprise::entities::company::Company;
 use crate::enterprise::entities::user::User;
@@ -46,7 +46,7 @@ async fn send(
     if let Some(actor) = actor {
         extensions.insert(actor);
     }
-    let response = router(pool.clone(), catalog())
+    let response = router(pool.clone(), catalog(), nothing_open())
         .oneshot(request)
         .await
         .unwrap();

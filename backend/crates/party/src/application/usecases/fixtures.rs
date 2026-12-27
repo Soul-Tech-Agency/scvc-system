@@ -9,6 +9,8 @@ use shared_kernel::value_objects::{
 use shared_kernel::{Actor, Caller, CallerKind};
 use uuid::Uuid;
 
+use crate::application::ports::fakes::open_items::FakeOpenItems;
+use crate::application::ports::partner_purge_guard::PartnerPurgeGuard;
 use crate::enterprise::entities::company::Company;
 use crate::enterprise::entities::partner::Partner;
 use crate::enterprise::entities::partner_payment_account::PartnerPaymentAccount;
@@ -172,6 +174,10 @@ pub fn bank(number: &str) -> PaymentDetails {
 pub fn decode<E: Event>(envelope: &EventEnvelope) -> E {
     assert_eq!(envelope.event_type, E::TYPE);
     envelope.decode().unwrap()
+}
+
+pub fn nothing_open() -> PartnerPurgeGuard {
+    Arc::new(FakeOpenItems::default()).guard()
 }
 
 pub fn no_documents() -> Arc<crate::application::repositories::fakes::partner_document_repository::FakePartnerDocumentRepository>{

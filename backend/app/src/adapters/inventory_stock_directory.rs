@@ -91,6 +91,17 @@ impl finance::StockDirectory for InventoryStockDirectory {
 }
 
 #[async_trait]
+impl party::StockDirectory for InventoryStockDirectory {
+    async fn has_partner_balance(
+        &self,
+        company_id: Uuid,
+        partner_id: Uuid,
+    ) -> Result<bool, UseCaseError> {
+        Ok(inventory::has_partner_balance(&self.pool, company_id, partner_id).await?)
+    }
+}
+
+#[async_trait]
 impl farming::StockDirectory for InventoryStockDirectory {
     async fn quantity(
         &self,

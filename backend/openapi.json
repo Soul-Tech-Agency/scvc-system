@@ -39871,6 +39871,16 @@
               }
             }
           },
+          "422": {
+            "description": "The partner still has a grain balance, an open title or an open contract (`partner_has_open_items`); the message names each one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
           "500": {
             "description": "Unexpected error (`internal`)",
             "content": {

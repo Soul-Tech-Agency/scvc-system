@@ -26,7 +26,8 @@ use crate::adapters::{
     PartyCompanyDirectory, PartyMemberDirectory, PartyMembershipDirectory, PartyOwnerCount,
     PartyOwnerDirectory, PartyPartnerDirectory, PartyUserDirectory,
     ProcurementPurchaseRequestDirectory, StaffEmployeeDirectory, StaffPayrollEmployeeDirectory,
-    TasksTaskDirectory, WeighingTicketDirectory, fiscal_ports, printable_forms_ports,
+    TasksTaskDirectory, WeighingTicketDirectory, fiscal_ports, partner_purge_guard,
+    printable_forms_ports,
 };
 use crate::config::{Config, Environment, MediaConfig};
 use crate::gateways::Gateways;
@@ -352,7 +353,7 @@ fn api_routes(
             config.cameras().is_some(),
         )))
         .merge(company_kind::serving(
-            party::router(pool.clone(), catalog.clone()),
+            party::router(pool.clone(), catalog.clone(), partner_purge_guard(&pool)),
             party::COMPANY_KINDS,
         ))
         .merge(company_kind::serving(
@@ -735,6 +736,7 @@ mod tests {
     mod fix_invoice_detail_matching;
     mod int84_flags;
     mod partner_incomplete;
+    mod partner_purge_blocks;
     mod printable_forms_qa;
     mod printable_forms_wiring;
     mod qa_74_s1_salary_guard;

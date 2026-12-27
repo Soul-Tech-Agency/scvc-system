@@ -9,7 +9,8 @@ use tower::ServiceExt;
 use uuid::Uuid;
 
 async fn call(pool: &PgPool, request: Request<Body>) -> Value {
-    let response = party::router(pool.clone(), crate::router::permission_catalog(true))
+    let guard = crate::adapters::partner_purge_guard(pool);
+    let response = party::router(pool.clone(), crate::router::permission_catalog(true), guard)
         .oneshot(request)
         .await
         .unwrap();

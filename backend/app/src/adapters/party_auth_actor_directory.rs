@@ -47,7 +47,8 @@ mod tests {
     use super::*;
 
     async fn sign_up(pool: &PgPool, name: &str) -> Uuid {
-        let response = party::router(pool.clone(), party::PERMISSIONS.into())
+        let guard = crate::adapters::partner_purge_guard(pool);
+        let response = party::router(pool.clone(), party::PERMISSIONS.into(), guard)
             .oneshot(
                 axum::http::Request::post("/users")
                     .header("content-type", "application/json")

@@ -7,12 +7,13 @@ use shared_kernel::idempotency::{self, Attempt, Stored};
 use shared_kernel::value_objects::{
     Address, AddressFields, Document, DocumentKind, PartnerType, Phone,
 };
-use shared_kernel::{Page, PageRequest, RepositoryError, outbox};
+use shared_kernel::{Page, PageRequest, RepositoryError, UseCaseError, outbox};
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
 use super::corrupt;
 use super::write_idempotency::{self, WRITE_IDEMPOTENCY};
+use crate::application::ports::partner_purge_guard::PartnerPurgeGuard;
 use crate::application::repositories::traits::partner_repository::{
     PartnerFilter, PartnerRepository,
 };
@@ -568,49 +569,55 @@ impl PartnerRepository for PgPartnerRepository {
         partner: &Partner,
         action: &ActionPerformed,
         events: &[EventEnvelope],
-    ) -> Result<(), RepositoryError> {
-        let mut tx = self.pool.begin().await?;
+        guard: &PartnerPurgeGuard,
+    ) -> Result<(), UseCaseError> {
+        let mut tx = self.pool.begin().await.map_err(RepositoryError::from)?;
         sqlx::query("SELECT 1 FROM party.partners WHERE company_id = $1 AND id = $2 FOR UPDATE")
             .bind(partner.company_id())
             .bind(partner.id())
             .execute(&mut *tx)
-            .await?;
-        sqlx::query("DELETE FROM party.company_links WHERE partner_id = $1")
-            .bind(partner.id())
-            .execute(&mut *tx)
-            .await?;
-        sqlx::query("DELETE FROM party.partner_phones WHERE company_id = $1 AND partner_id = $2")
-            .bind(partner.company_id())
-            .bind(partner.id())
-            .execute(&mut *tx)
-            .await?;
-        sqlx::query(
-            "DELETE FROM party.partner_documents WHERE company_id = $1 AND partner_id = $2",
-        )
-        .bind(partner.company_id())
-        .bind(partner.id())
-        .execute(&mut *tx)
-        .await?;
-        sqlx::query(
-            "UPDATE party.write_idempotency SET request_hash = repeat('0', 64)
-             WHERE company_id = $1 AND record_id = $2",
-        )
-        .bind(partner.company_id())
-        .bind(partner.id())
-        .execute(&mut *tx)
-        .await?;
-        let deleted = sqlx::query("DELETE FROM party.partners WHERE id = $1 AND company_id = $2")
-            .bind(partner.id())
-            .bind(partner.company_id())
-            .execute(&mut *tx)
-            .await?;
-        if deleted.rows_affected() != 1 {
-            return Err(RepositoryError::Conflict("party.partners".to_string()));
-        }
+            .await
+            .map_err(RepositoryError::from)?;
+        guard.check(partner.company_id(), partner.id()).await?;
+        delete_partner(&mut tx, partner).await?;
         outbox::enqueue(&mut tx, action, events).await?;
-        tx.commit().await?;
+        tx.commit().await.map_err(RepositoryError::from)?;
         Ok(())
     }
+}
+
+async fn delete_partner(conn: &mut PgConnection, partner: &Partner) -> Result<(), RepositoryError> {
+    sqlx::query("DELETE FROM party.company_links WHERE partner_id = $1")
+        .bind(partner.id())
+        .execute(&mut *conn)
+        .await?;
+    sqlx::query("DELETE FROM party.partner_phones WHERE company_id = $1 AND partner_id = $2")
+        .bind(partner.company_id())
+        .bind(partner.id())
+        .execute(&mut *conn)
+        .await?;
+    sqlx::query("DELETE FROM party.partner_documents WHERE company_id = $1 AND partner_id = $2")
+        .bind(partner.company_id())
+        .bind(partner.id())
+        .execute(&mut *conn)
+        .await?;
+    sqlx::query(
+        "UPDATE party.write_idempotency SET request_hash = repeat('0', 64)
+         WHERE company_id = $1 AND record_id = $2",
+    )
+    .bind(partner.company_id())
+    .bind(partner.id())
+    .execute(&mut *conn)
+    .await?;
+    let deleted = sqlx::query("DELETE FROM party.partners WHERE id = $1 AND company_id = $2")
+        .bind(partner.id())
+        .bind(partner.company_id())
+        .execute(&mut *conn)
+        .await?;
+    if deleted.rows_affected() != 1 {
+        return Err(RepositoryError::Conflict("party.partners".to_string()));
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -618,10 +625,13 @@ mod tests {
     use shared_kernel::events::PartnerPurged;
 
     use super::*;
+    use crate::application::ports::fakes::open_items::FakeOpenItems;
     use crate::application::repositories::traits::company_repository::CompanyRepository;
     use crate::application::repositories::traits::partner_repository::PartnerSearch;
     use crate::application::repositories::traits::user_repository::UserRepository;
-    use crate::application::usecases::fixtures::{anonymous, bruno, company_owned_by, partner};
+    use crate::application::usecases::fixtures::{
+        anonymous, bruno, company_owned_by, nothing_open, partner,
+    };
     use crate::enterprise::entities::company::Company;
     use crate::infra::database::company_repository::PgCompanyRepository;
     use crate::infra::database::testing::{migrate, outbox_types, wait_for_a_row_lock_wait};
@@ -1194,7 +1204,7 @@ mod tests {
         );
 
         repository
-            .purge(&stored, &action(stored.id()), &[event])
+            .purge(&stored, &action(stored.id()), &[event], &nothing_open())
             .await
             .unwrap();
 
@@ -1620,7 +1630,7 @@ mod tests {
             .unwrap();
 
         repository
-            .purge(&stored, &action(stored.id()), &[])
+            .purge(&stored, &action(stored.id()), &[], &nothing_open())
             .await
             .unwrap();
 
@@ -1629,6 +1639,43 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(left, 0);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_purge_refused_inside_the_transaction_deletes_and_publishes_nothing(pool: PgPool) {
+        migrate(&pool).await;
+        let company = company(&pool).await;
+        let repository = PgPartnerRepository::new(pool.clone());
+        let stored = partner(company.id(), "João", "52998224725");
+        repository
+            .register(&stored, &action(stored.id()))
+            .await
+            .unwrap();
+        let published = outbox_types(&pool).await.len();
+        let guard = std::sync::Arc::new(FakeOpenItems {
+            title: true,
+            ..FakeOpenItems::default()
+        })
+        .guard();
+
+        let refused = repository
+            .purge(&stored, &action(stored.id()), &[], &guard)
+            .await;
+
+        assert!(matches!(
+            refused,
+            Err(UseCaseError::Domain(shared_kernel::DomainError::Rule {
+                code: "partner_has_open_items",
+                ..
+            }))
+        ));
+        let kept = repository
+            .find_any(company.id(), stored.id())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(kept.phone(), stored.phone());
+        assert_eq!(outbox_types(&pool).await.len(), published);
     }
 
     #[sqlx::test(migrations = false)]
@@ -1679,7 +1726,7 @@ mod tests {
         }
 
         repository
-            .purge(&purged, &action(purged.id()), &[])
+            .purge(&purged, &action(purged.id()), &[], &nothing_open())
             .await
             .unwrap();
 
@@ -1727,18 +1774,25 @@ mod tests {
             .await
             .unwrap();
         let purge_action = action(stored.id());
+        let items = std::sync::Arc::new(FakeOpenItems::default());
+        let guard = items.guard();
 
-        let (purged, saved) = tokio::join!(repository.purge(&stored, &purge_action, &[]), async {
-            wait_for_a_row_lock_wait(&pool).await;
-            sqlx::query("DELETE FROM party.partner_phones WHERE partner_id = $1")
-                .bind(stored.id())
-                .execute(&mut *saving)
-                .await?;
-            saving.commit().await
-        });
+        let (purged, saved) = tokio::join!(
+            repository.purge(&stored, &purge_action, &[], &guard),
+            async {
+                wait_for_a_row_lock_wait(&pool).await;
+                assert!(items.asked().is_empty());
+                sqlx::query("DELETE FROM party.partner_phones WHERE partner_id = $1")
+                    .bind(stored.id())
+                    .execute(&mut *saving)
+                    .await?;
+                saving.commit().await
+            }
+        );
 
         saved.unwrap();
         purged.unwrap();
+        assert_eq!(items.asked(), [(company.id(), stored.id())]);
         let left: i64 = sqlx::query_scalar("SELECT count(*) FROM party.partner_phones")
             .fetch_one(&pool)
             .await
