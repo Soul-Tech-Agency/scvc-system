@@ -151,7 +151,7 @@ function UndoForm({
     }
   };
 
-  const submit = form.handleSubmit(async ({ reason }) => {
+  const submit = async ({ reason }: UndoDoNotPostValues) => {
     if (sending.current) return;
     if (ticked === false) {
       setMissingTick(true);
@@ -161,7 +161,7 @@ function UndoForm({
     sending.current = true;
     await send(reason);
     sending.current = false;
-  });
+  };
 
   if (forbidden) {
     return (
@@ -179,7 +179,7 @@ function UndoForm({
   }
 
   return (
-    <form noValidate onSubmit={(event) => void submit(event)} className="flex flex-col gap-4">
+    <form noValidate onSubmit={(event) => void form.handleSubmit(submit)(event)} className="flex flex-col gap-4">
       <DoNotPostReason id={`${id}-reason`} registered={form.register("reason")} error={form.formState.errors.reason} pending={pending} />
       {problem ? (
         <ProblemAlert message={problem.message}>

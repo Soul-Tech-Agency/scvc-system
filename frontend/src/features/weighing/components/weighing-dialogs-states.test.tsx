@@ -287,8 +287,17 @@ describe("ThirdPartyDialog states", () => {
 });
 
 describe("TicketStatusBlock waiting", () => {
+  const statusActions = () => ({
+    onLink: vi.fn(),
+    onRepost: vi.fn(),
+    onRevert: vi.fn(),
+    onDoNotPost: vi.fn(),
+    onUndoMark: vi.fn(),
+    onRefresh: vi.fn(),
+  });
+
   function block(ticket: Ticket, props: Partial<Parameters<typeof TicketStatusBlock>[0]> = {}) {
-    const actions = { onLink: vi.fn(), onRepost: vi.fn(), onRevert: vi.fn(), onRefresh: vi.fn() };
+    const actions = statusActions();
     renderPage(<TicketStatusBlock ticket={ticket} actions={actions} timedOut={false} refreshing={false} urgent={false} {...props} />);
     return actions;
   }
@@ -332,7 +341,7 @@ describe("TicketStatusBlock waiting", () => {
     const first = renderPage(
       <TicketStatusBlock
         ticket={aTicket({ stock_status: "rejected", stock_rejection: "invalid" })}
-        actions={{ onLink: vi.fn(), onRepost: vi.fn(), onRevert: vi.fn(), onRefresh: vi.fn() }}
+        actions={statusActions()}
         timedOut={false}
         refreshing={false}
         urgent
@@ -345,7 +354,7 @@ describe("TicketStatusBlock waiting", () => {
     renderPage(
       <TicketStatusBlock
         ticket={aTicket({ stock_status: "rejected", stock_rejection: "invalid" })}
-        actions={{ onLink: vi.fn(), onRepost: vi.fn(), onRevert: vi.fn(), onRefresh: vi.fn() }}
+        actions={statusActions()}
         timedOut={false}
         refreshing={false}
         urgent={false}

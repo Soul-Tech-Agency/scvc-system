@@ -165,13 +165,13 @@ describe("the dialog «Não lançar»", () => {
     const dialog = await openMark();
     expect(dialog).toHaveTextContent("Ticket: 17.460 kg de Milho, 14/10/2026 09:12");
     const first = await within(dialog).findByRole("radio", {
-      name: /^14\/10\/2026 · Cooperativa Sul\s*Saída digitada · 17\.460 kg$/,
+      name: /^14\/10\/2026 · Cooperativa Sul\s*Saída digitada · 17\.460\skg$/,
     });
     await waitFor(() => expect(first).toHaveFocus());
     expect(first).not.toBeChecked();
     expect(
-      within(dialog).getByRole("radio", { name: /^14\/10\/2026 · Sem comprador\s*Ticket manual M-12 · 60\.000 kg$/ }),
-    ).toHaveAccessibleDescription("Sobram 17.460 kg (ticket 1201)");
+      within(dialog).getByRole("radio", { name: /^14\/10\/2026 · Sem comprador\s*Ticket manual M-12 · 60\.000\skg$/ }),
+    ).toHaveAccessibleDescription(/^Sobram 17\.460\skg \(ticket 1201\)$/);
     expect(within(dialog).getAllByRole("link", { name: /^Ver/ })[0]).toHaveAttribute(
       "href",
       `/estoque/movimentos/${EXIT_ID}`,

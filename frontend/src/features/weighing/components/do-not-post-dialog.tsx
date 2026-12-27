@@ -169,61 +169,60 @@ function MarkForm({
     void exits.refetch();
   };
 
-  const submit = form.handleSubmit(
-    async ({ reason }) => {
-      if (pending) return;
-      if (!chosen) {
-        form.setError("exit", { type: "custom", message: DO_NOT_POST_MESSAGES.exit }, { shouldFocus: true });
+  const save = async ({ reason }: MarkDoNotPostValues) => {
+    if (pending) return;
+    if (!chosen) {
+      form.setError("exit", { type: "custom", message: DO_NOT_POST_MESSAGES.exit }, { shouldFocus: true });
+      return;
+    }
+    if (!agreed) {
+      setUnconfirmed(true);
+      checkbox.current?.focus();
+      return;
+    }
+    setProblem(null);
+    try {
+      const next = await mark.mutateAsync({
+        id: ticket.id,
+        body: {
+          covered_by: chosen.covered_by,
+          covered_by_id: chosen.covered_by_id,
+          reason,
+          moved_from_ticket_id: chosen.moved_from_ticket_id,
+          ...(difference === null ? {} : { confirmed_difference_kg: chosen.difference_kg }),
+        },
+      });
+      notify.success(MARKED_TOAST);
+      onSaved?.(next);
+      onClose();
+    } catch (error) {
+      const found = problemOf(error);
+      if (found === "forbidden") {
+        setForbidden(true);
         return;
       }
-      if (!agreed) {
+      if (found === null) return;
+      if (isReasonRefused(error)) {
+        form.setError("reason", { type: "invalid", message: found.message });
+        return;
+      }
+      if (hasCode(error, "covering_exit_difference")) {
+        setConfirmed(null);
         setUnconfirmed(true);
-        checkbox.current?.focus();
+        const now = detailOf(error, "confirmed_difference_kg");
+        setTold(now === null ? null : { exit: exitKey(chosen), kg: now });
+        if (differenceText({ ...chosen, difference_kg: now }) === null) setProblem(found);
+        void exits.refetch();
         return;
       }
-      setProblem(null);
-      try {
-        const next = await mark.mutateAsync({
-          id: ticket.id,
-          body: {
-            covered_by: chosen.covered_by,
-            covered_by_id: chosen.covered_by_id,
-            reason,
-            moved_from_ticket_id: chosen.moved_from_ticket_id,
-            ...(difference === null ? {} : { confirmed_difference_kg: chosen.difference_kg }),
-          },
-        });
-        notify.success(MARKED_TOAST);
-        onSaved?.(next);
-        onClose();
-      } catch (error) {
-        const found = problemOf(error);
-        if (found === "forbidden") {
-          setForbidden(true);
-          return;
-        }
-        if (found === null) return;
-        if (isReasonRefused(error)) {
-          form.setError("reason", { type: "invalid", message: found.message });
-          return;
-        }
-        if (hasCode(error, "covering_exit_difference")) {
-          setConfirmed(null);
-          setUnconfirmed(true);
-          const now = detailOf(error, "confirmed_difference_kg");
-          setTold(now === null ? null : { exit: exitKey(chosen), kg: now });
-          if (differenceText({ ...chosen, difference_kg: now }) === null) setProblem(found);
-          void exits.refetch();
-          return;
-        }
-        setProblem(found);
-        if (hasCode(error, ...EXIT_CODES)) void exits.refetch();
-      }
-    },
-    () => {
-      if (!agreed) setUnconfirmed(true);
-    },
-  );
+      setProblem(found);
+      if (hasCode(error, ...EXIT_CODES)) void exits.refetch();
+    }
+  };
+
+  const askToConfirm = () => {
+    if (!agreed) setUnconfirmed(true);
+  };
 
   const text = (() => {
     if (noPermission) return <p className="text-sm">{MARK_FORBIDDEN}</p>;
@@ -235,7 +234,12 @@ function MarkForm({
   })();
 
   return (
-    <form ref={box} noValidate onSubmit={(event) => void submit(event)} className="flex min-h-0 flex-col gap-4">
+    <form
+      ref={box}
+      noValidate
+      onSubmit={(event) => void form.handleSubmit(save, askToConfirm)(event)}
+      className="flex min-h-0 flex-col gap-4"
+    >
       <div className="-mx-6 flex min-h-0 flex-col gap-6 overflow-y-auto px-6 py-1">
         {text}
         {text === null ? (
