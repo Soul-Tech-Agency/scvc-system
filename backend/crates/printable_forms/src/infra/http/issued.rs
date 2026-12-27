@@ -112,7 +112,9 @@ pub struct ContractPickData {
     product_name: Option<String>,
     #[schema(required = true)]
     harvest_name: Option<String>,
-    quantity_grams: i64,
+    /// Null in a contract by value, whose `quantity_text` is its value in reais
+    #[schema(required = true)]
+    quantity_grams: Option<i64>,
     #[schema(example = "1.000,00 sc")]
     quantity_text: String,
     closed: bool,

@@ -449,6 +449,7 @@ async fn the_success_shapes_are_data_and_data_with_meta(pool: PgPool) {
         "published_version",
         "required_permissions",
         "status",
+        "uses_quantity",
     ];
     assert_eq!(keys(created.data()), expected);
     assert_eq!(created.data()["status"], "draft");
@@ -483,7 +484,8 @@ async fn the_success_shapes_are_data_and_data_with_meta(pool: PgPool) {
             "name",
             "published_version",
             "required_permissions",
-            "status"
+            "status",
+            "uses_quantity"
         ]
     );
 
@@ -509,7 +511,14 @@ async fn the_success_shapes_are_data_and_data_with_meta(pool: PgPool) {
             None,
         )
         .await;
-    assert!(catalog.data()["groups"].is_array());
+    let groups = catalog.data()["groups"].as_array().unwrap();
+    let offered: Vec<&Value> = groups
+        .iter()
+        .flat_map(|group| group["variables"].as_array().unwrap())
+        .map(|variable| &variable["key"])
+        .collect();
+    assert_eq!(offered.len(), 42);
+    assert!(!offered.contains(&&json!("contract.quantity_or_value")));
 }
 
 #[sqlx::test(migrations = false)]

@@ -96,6 +96,7 @@ impl printable_forms::ContractPicker for FinanceContractPicker {
                     product_name: products.get(&pick.product_id).cloned(),
                     harvest_name: harvests.get(&pick.harvest_id).cloned(),
                     quantity_grams: pick.quantity_grams,
+                    agreed_value: pick.agreed_value,
                     closed: pick.closed,
                     created_at: pick.created_at,
                 })

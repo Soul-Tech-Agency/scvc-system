@@ -561,6 +561,55 @@ async fn a_search_with_like_wildcards_matches_them_literally(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = false)]
+async fn the_sql_quantity_flag_matches_the_published_definition(pool: PgPool) {
+    use crate::enterprise::services::fixtures::{paragraph, v};
+    use crate::enterprise::value_objects::document_definition::{
+        PartnerRole, PlainInline, SignatureLine,
+    };
+    use crate::enterprise::value_objects::variable_key::VariableKey::{
+        self, ContractQuantityKg, ContractQuantityOrValue, ContractQuantitySacks, ContractTotal,
+    };
+
+    let repository = repository(pool).await;
+    let with = |body: VariableKey, caption: VariableKey| DocumentDefinition {
+        data_source: DataSource::SaleContract,
+        partner_role: Some(PartnerRole::Buyer),
+        body: vec![paragraph(vec![v(body)])],
+        signatures: Some(vec![SignatureLine {
+            label: vec![PlainInline::Text("COMPRADOR".to_string())],
+            caption: vec![PlainInline::Variable(caption)],
+        }]),
+        ..DocumentDefinition::empty()
+    };
+    for (name, definition, expected) in [
+        ("A sacas", with(ContractQuantitySacks, ContractTotal), true),
+        ("B kg", with(ContractTotal, ContractQuantityKg), true),
+        (
+            "C valor",
+            with(ContractQuantityOrValue, ContractTotal),
+            false,
+        ),
+    ] {
+        assert_eq!(definition.uses_quantity(), expected, "{name}");
+        let template = created(&repository, company(), name, definition).await;
+        publish(&repository, &template, 1, 1).await.unwrap();
+    }
+    let draft = with(ContractQuantitySacks, ContractTotal);
+    created(&repository, company(), "D rascunho", draft).await;
+
+    let page = PageRequest::new(None, None).unwrap();
+    let flags: Vec<bool> = repository
+        .list(company(), &TemplateFilter::default(), &page)
+        .await
+        .unwrap()
+        .items
+        .into_iter()
+        .map(|item| item.uses_quantity)
+        .collect();
+    assert_eq!(flags, [true, true, false, false]);
+}
+
+#[sqlx::test(migrations = false)]
 async fn the_sql_partner_flag_matches_required_permissions(pool: PgPool) {
     use crate::enterprise::services::fixtures::{paragraph, v};
     use crate::enterprise::services::record_permissions::{required_for, required_permissions};

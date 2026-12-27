@@ -4,6 +4,7 @@ pub mod list;
 pub mod lousa;
 #[cfg(test)]
 mod lousa_tests;
+pub mod price_waiting;
 pub mod update;
 
 use serde_json::json;

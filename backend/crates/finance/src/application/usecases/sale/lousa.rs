@@ -33,28 +33,6 @@ pub fn price_load(
     Ok(())
 }
 
-/// The waiting loads that `entry`, not saved yet, prices: it is the one in effect at their moment.
-pub async fn loads_priced_by(
-    repositories: &Repositories,
-    entry: &BoardPrice,
-) -> Result<Vec<(Sale, BoardPrice)>, UseCaseError> {
-    let mut loads = Vec::new();
-    for sale in repositories
-        .sales
-        .awaiting_contract_lousa(entry.company_id(), entry.product_id())
-        .await?
-    {
-        if sale.occurred_at() < entry.effective_at() {
-            continue;
-        }
-        let current = in_effect(repositories, &sale).await?;
-        if current.is_none_or(|current| current.effective_at() < entry.effective_at()) {
-            loads.push((sale, entry.clone()));
-        }
-    }
-    Ok(loads)
-}
-
 pub async fn in_effect(
     repositories: &Repositories,
     sale: &Sale,
@@ -65,16 +43,16 @@ pub async fn in_effect(
         .await?)
 }
 
-/// Prices each load by its lousa, with its receivable and its commission, and answers their ids.
-pub async fn price_loads(
+/// Prices each load by its lousa, with its receivable and its commission.
+async fn price_loads(
     repositories: &Repositories,
     ports: &Ports,
     actor: &Actor,
     loads: Vec<(Sale, BoardPrice)>,
     changes: &mut Changes,
-) -> Result<Vec<Uuid>, UseCaseError> {
+) -> Result<(), UseCaseError> {
     let Some((first, _)) = loads.first() else {
-        return Ok(Vec::new());
+        return Ok(());
     };
     let company_id = actor.company_id();
     let name = product_name(ports, company_id, first.product_id()).await?;
@@ -111,7 +89,6 @@ pub async fn price_loads(
     let mut books = price(repositories, company_id, &deliveries).await?;
     settle_books(&mut books, repositories, ports, actor).await?;
 
-    let mut ids = Vec::new();
     for (stored, sale, title) in priced {
         let own: Vec<Book> = books
             .iter()
@@ -131,17 +108,16 @@ pub async fn price_loads(
         if let Some(title) = title {
             changes.titles.push(Stored::New(title));
         }
-        ids.push(sale.id());
         changes.sales.push(Stored::Changed(sale));
     }
     changes.touched_contracts.extend(contracts.into_values());
     write_books(&books, changes);
-    Ok(ids)
+    Ok(())
 }
 
-/// Prices the loads still waiting while a lousa is in effect at their moment: it was registered at
-/// the same time as the load, or by a version that didn't price them. Each load is its own
-/// transaction, and one that fails keeps waiting: what the caller did is already saved.
+/// Prices the loads waiting while a lousa is in effect at their moment: the one just registered, or
+/// an earlier one that couldn't price them. Each load is its own transaction, and one that fails
+/// keeps waiting: what the caller did is already saved.
 pub async fn price_left_behind(
     repositories: &Repositories,
     ports: &Ports,
@@ -149,11 +125,24 @@ pub async fn price_left_behind(
     waiting: Vec<Sale>,
 ) {
     for sale in waiting {
-        let id = sale.id();
-        if let Err(error) = price_one(repositories, ports, actor, sale).await {
-            tracing::warn!(%error, sale_id = %id, "a load waiting for the lousa was not priced");
-        }
+        try_price(repositories, ports, actor, sale).await;
     }
+}
+
+/// Whether the load was priced, in its own transaction; a failure is only logged.
+pub(super) async fn try_price(
+    repositories: &Repositories,
+    ports: &Ports,
+    actor: &Actor,
+    sale: Sale,
+) -> bool {
+    let id = sale.id();
+    price_one(repositories, ports, actor, sale)
+        .await
+        .unwrap_or_else(|error| {
+            tracing::warn!(%error, sale_id = %id, "a load waiting for the lousa was not priced");
+            false
+        })
 }
 
 async fn price_one(
@@ -161,12 +150,12 @@ async fn price_one(
     ports: &Ports,
     actor: &Actor,
     sale: Sale,
-) -> Result<(), UseCaseError> {
+) -> Result<bool, UseCaseError> {
     if sale.status() != CommercialStatus::Pending || sale.unpriced_quantity() == 0 {
-        return Ok(());
+        return Ok(false);
     }
     let Some(lousa) = in_effect(repositories, &sale).await? else {
-        return Ok(());
+        return Ok(false);
     };
     let mut changes = Changes::default();
     price_loads(
@@ -177,6 +166,5 @@ async fn price_one(
         &mut changes,
     )
     .await?;
-    repositories.unit_of_work.commit(changes).await?;
-    Ok(())
+    Ok(repositories.unit_of_work.commit(changes).await?)
 }

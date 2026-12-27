@@ -711,8 +711,12 @@ async fn the_same_request_sent_twice_registers_one_contract() {
         ..sale(&kit)
     };
 
-    let first = register(&kit, request()).await.unwrap();
-    let second = register(&kit, request()).await.unwrap();
+    let owner = kit.owner();
+    let registering = RegisterContractUseCase::new(kit.repositories.clone(), kit.ports.clone())
+        .opening_by_value();
+
+    let first = registering.handle(&owner, request()).await.unwrap();
+    let second = registering.handle(&owner, request()).await.unwrap();
 
     assert!(!first.replayed && second.replayed);
     assert_eq!(first.data.contract.id(), second.data.contract.id());

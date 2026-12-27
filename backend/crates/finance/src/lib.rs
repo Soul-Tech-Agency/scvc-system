@@ -139,6 +139,42 @@ pub async fn purge_expired_statements(
     .map(|response| response.data)
 }
 
+/// Prices up to 100 loads of contracts at the lousa that still wait although one is in effect at
+/// their moment (#149), run by `app` as `System` in a daily job. Answers how many it priced.
+#[allow(clippy::too_many_arguments)]
+pub async fn price_waiting_loads(
+    pool: &sqlx::PgPool,
+    actor: &shared_kernel::Actor,
+    partners: std::sync::Arc<dyn PartnerDirectory>,
+    products: std::sync::Arc<dyn ProductCatalog>,
+    harvests: std::sync::Arc<dyn HarvestCatalog>,
+    tickets: std::sync::Arc<dyn TicketDirectory>,
+    stock: std::sync::Arc<dyn StockDirectory>,
+    members: std::sync::Arc<dyn MemberDirectory>,
+    plantings: std::sync::Arc<dyn PlantingDirectory>,
+    purchase_requests: std::sync::Arc<dyn PurchaseRequestDirectory>,
+) -> Result<usize, shared_kernel::UseCaseError> {
+    application::usecases::sale::price_waiting::PriceWaitingLoadsUseCase::new(
+        infra::database::repositories(pool),
+        application::usecases::Ports {
+            partners,
+            products,
+            harvests,
+            tickets,
+            stock,
+            members,
+            plantings,
+            purchase_requests,
+        },
+    )
+    .handle(
+        actor,
+        application::usecases::sale::price_waiting::PriceWaitingLoadsRequest,
+    )
+    .await
+    .map(|response| response.data)
+}
+
 pub const PERMISSIONS: &[&str] = &[
     "account:create",
     "account:read",

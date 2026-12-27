@@ -8,7 +8,7 @@ use uuid::Uuid;
 use super::{board_price_json, label_ids};
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::commercial::sale_title;
-use crate::application::usecases::sale::lousa::{loads_priced_by, price_left_behind, price_loads};
+use crate::application::usecases::sale::lousa::price_left_behind;
 use crate::application::usecases::sale::sale_json;
 use crate::application::usecases::{
     Labels, Ports, Repositories, conflict, find_product, load_labels, rule, system_category,
@@ -116,11 +116,6 @@ impl RegisterBoardPriceUseCase {
                 changes.sales.push(Stored::Changed(sale));
             }
         }
-
-        let loads = loads_priced_by(&self.repositories, &entry).await?;
-        priced.extend(
-            price_loads(&self.repositories, &self.ports, actor, loads, &mut changes).await?,
-        );
 
         changes.actions.insert(
             0,

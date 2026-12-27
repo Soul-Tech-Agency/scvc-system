@@ -166,6 +166,21 @@ pub fn pricing(pricing: Pricing) -> &'static str {
     }
 }
 
+pub fn contract_measure(agreed_value: Option<i64>) -> &'static str {
+    match agreed_value {
+        Some(_) => "Valor em reais",
+        None => "Quantidade de sacas",
+    }
+}
+
+/// How the loads of a contract by value are priced: its purchases a fixar take the lousa.
+pub fn load_price(pricing: Pricing) -> &'static str {
+    match pricing {
+        Pricing::Fixed(_) => "Preço fixo",
+        Pricing::ToBeFixed | Pricing::BoardPrice => "Lousa do dia",
+    }
+}
+
 pub fn payment_modality(modality: PaymentModality) -> &'static str {
     match modality {
         PaymentModality::Term => "A prazo",

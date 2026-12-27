@@ -23,6 +23,8 @@ Order (`IssueDocumentUseCase`), never changed without the ADR:
 - `field_values` holds `DocumentValues`: only the variables the version uses (`null` = blank in the register, `""` = doesn't apply), today, the record label, every free field.
 - `search_text` holds only the partner's name, the partner's document when the version prints it, the contract number and the free-field texts, normalized.
 
+**A contract by value** (#149, AC-16) prints "—" as "Quantidade (sacas)" and "Quantidade (kg)", its value as "Valor total" and "Valor total por extenso", and "Lousa do dia" (or the fixed price) as "Forma de preço", "Preço por saca" and "Preço por saca por extenso". The contract picker answers it with `quantity_grams: null` and its value in `quantity_text`. Documents already issued keep their stored values.
+
 ## Reads
 
 | Usecase | Route | Permission |

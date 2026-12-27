@@ -67,7 +67,7 @@ A `Pending` purchase or sale is priced again, in the same transaction as the cha
 - a fixation is registered on its sale contract: the new fixation's quantity goes to the unpriced items of that contract, oldest sale first, and the fixation's receivable is generated with their value;
 - a lousa entry in effect at its moment is registered, for a sale to a producer that waits for one, or for a sale of a contract at `BoardPrice`, also when the contract was closed meanwhile.
 
-A sale of a contract at `BoardPrice` may still wait although a lousa is in effect at its moment: the two were saved at the same time, or an older version registered the lousa. It is priced, by the lousa of its own moment, right after any lousa entry of its product is registered or after its own `sale update` (sending the same contract is enough), each sale in its own transaction. One that fails keeps waiting, is logged, and doesn't undo what the user did.
+A sale of a contract at `BoardPrice` is priced right after the lousa entry is saved, never in its transaction: each sale in its own, by the lousa of its own moment. One that fails or collides with another write of the contract keeps waiting and is logged; the entry stays saved and the other sales are priced. So one may still wait although a lousa is in effect at its moment, as when the two are saved at the same time: it is tried again after the next lousa entry of its product, after its own `sale update` (sending the same contract is enough), or by the daily pass of `PriceWaitingLoadsUseCase` as `System` (03:30, up to 100 loads priced, oldest first; see `app/docs/jobs.md`). A sale to a producer is priced in the entry's own transaction.
 
 ## Titles
 

@@ -9289,6 +9289,9 @@ async fn a_contract_by_value_is_answered_and_never_registered_or_updated(pool: P
             json!({ "pricing": "fixed", "price_per_sack": 6_500, "payment_modality": "on_delivery" }),
         )
         .await;
+    for field in ["agreed_value", "delivered_value", "missing_value"] {
+        assert_eq!(contract.get(field), Some(&Value::Null), "{field}");
+    }
     let path = format!("/contracts/{}", id(&contract));
     sqlx::query(
         "UPDATE finance.contracts
@@ -9307,7 +9310,34 @@ async fn a_contract_by_value_is_answered_and_never_registered_or_updated(pool: P
         assert_eq!(data["pricing"], "board_price");
         assert_eq!(data["price_per_sack"], Value::Null);
         assert_eq!(data["premium"], 150);
+        assert_eq!(data["agreed_value"], 10_000_000);
+        assert_eq!(data["delivered_value"], 0);
+        assert_eq!(data["missing_value"], 10_000_000);
+        assert_eq!(data["unpriced_delivered"], 0);
     }
+    let left = json!({ "contracts": 1, "value": 10_000_000 });
+    let nothing = json!({ "contracts": 0, "value": 0 });
+    let grain_merchant = shared_kernel::value_objects::CompanyKind::GrainMerchant;
+    let (status, totals) = totals_call(&api, None, Some(grain_merchant), "").await;
+    assert_eq!(status, StatusCode::OK, "{totals}");
+    let open = &totals["groups"][0]["products"][0]["open"];
+    assert_eq!(open["sale"]["by_value"], left);
+    assert_eq!(open["sale"]["to_move"]["quantity"], 0);
+    assert_eq!(open["purchase"]["by_value"], nothing);
+    let position = api
+        .ok(
+            Method::GET,
+            &format!(
+                "/finance/reports/harvest-position?harvest_id={}",
+                api.harvest
+            ),
+            None,
+        )
+        .await;
+    let product = &position["data"]["products"][0];
+    assert_eq!(product["to_deliver_by_value"], left);
+    assert_eq!(product["to_receive_by_value"], nothing);
+    assert_eq!(product["to_deliver"], 0);
 
     let refused = api
         .error(Method::PATCH, &path, Some(json!({ "quantity": SACK })))

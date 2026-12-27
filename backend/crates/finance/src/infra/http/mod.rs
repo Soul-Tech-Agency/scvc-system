@@ -1065,6 +1065,7 @@ pub struct StatementsApiDoc;
         shareholder::BillMarkResponseBody,
         common::TitleSummaryData,
         common::ContractSummaryData,
+        common::ValueLeftData,
         common::RateValueData,
         common::RateBody,
         common::RateData,

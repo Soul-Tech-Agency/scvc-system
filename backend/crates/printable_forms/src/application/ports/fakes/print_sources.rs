@@ -120,6 +120,9 @@ impl ContractPicker for FakePrintSources {
                 product_name: contract.product_name.clone(),
                 harvest_name: contract.harvest_name.clone(),
                 quantity_grams: contract.quantity_grams,
+                agreed_value: contract
+                    .total_value
+                    .filter(|_| contract.quantity_grams.is_none()),
                 closed: contract.closed,
                 created_at: contract.created_at,
             })

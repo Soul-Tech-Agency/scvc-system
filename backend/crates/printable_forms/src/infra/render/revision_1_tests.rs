@@ -152,7 +152,7 @@ fn contract(kind: ContractKind) -> ContractPrint {
         partner_id: Uuid::from_u128(1),
         product_name: Some("Soja em grãos".to_string()),
         harvest_name: Some("2026/27".to_string()),
-        quantity_grams: 61_234_567,
+        quantity_grams: Some(61_234_567),
         pricing: Pricing::Fixed {
             price_per_sack: 12_345,
         },
@@ -534,7 +534,11 @@ fn every_variable_is_pinned_with_a_value_and_every_blank_as_a_line() {
             .map(|(key, _)| key.as_str())
             .collect()
     };
-    let every: BTreeSet<&str> = VariableKey::ALL.iter().map(|key| key.as_str()).collect();
+    let every: BTreeSet<&str> = VariableKey::ALL
+        .iter()
+        .filter(|key| key.is_open())
+        .map(|key| key.as_str())
+        .collect();
     assert_eq!(
         with(|text| text.as_deref().is_some_and(|text| !text.is_empty())),
         every

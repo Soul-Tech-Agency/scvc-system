@@ -1,12 +1,13 @@
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
-use shared_kernel::{DomainError, RepositoryError, UseCaseError};
+use shared_kernel::{Actor, DomainError, RepositoryError, UseCaseError};
 use uuid::Uuid;
 
+use super::price_waiting::{AT_MOST, PriceWaitingLoadsRequest, PriceWaitingLoadsUseCase};
 use super::update::{UpdateSaleRequest, UpdateSaleUseCase};
 use crate::application::repositories::fakes::{FakeFinance, State};
-use crate::application::repositories::traits::unit_of_work::{Changes, UnitOfWork};
+use crate::application::repositories::traits::unit_of_work::{Changes, Stored, UnitOfWork};
 use crate::application::usecases::Repositories;
 use crate::application::usecases::board_price::register::{
     RegisterBoardPriceRequest, RegisterBoardPriceUseCase,
@@ -125,6 +126,28 @@ fn racing(kit: &Kit, rival: impl FnOnce(&mut State) + Send + 'static) -> Reposit
     }
 }
 
+/// Refuses once, as a concurrent load of the same contract would, the commit that has the sale.
+struct RefusingUnitOfWork {
+    store: Arc<FakeFinance>,
+    refused: Mutex<Option<Uuid>>,
+}
+
+#[async_trait]
+impl UnitOfWork for RefusingUnitOfWork {
+    async fn commit(&self, changes: Changes) -> Result<bool, RepositoryError> {
+        let refused = *self.refused.lock().unwrap();
+        let has_it = changes
+            .sales
+            .iter()
+            .any(|sale| matches!(sale, Stored::Changed(sale) if Some(sale.id()) == refused));
+        if has_it {
+            *self.refused.lock().unwrap() = None;
+            return Err(RepositoryError::Conflict("contract".to_string()));
+        }
+        UnitOfWork::commit(self.store.as_ref(), changes).await
+    }
+}
+
 #[tokio::test]
 async fn each_load_takes_the_lousa_of_its_moment_plus_the_adicional() {
     let kit = Kit::new();
@@ -193,6 +216,34 @@ async fn without_a_lousa_the_load_waits_and_the_one_of_its_moment_prices_it() {
         .unwrap();
     assert!(action.subject_ids.contains(&kit.buyer));
     assert!(action.subject_ids.contains(&kit.broker));
+}
+
+#[tokio::test]
+async fn a_load_that_collides_stops_neither_the_lousa_nor_the_others_and_is_tried_again() {
+    let kit = Kit::new();
+    let contract = at_the_lousa(&kit);
+    let collides = load(&kit, &contract, "2026-03-10T15:00:00Z").await;
+    let other = load(&kit, &contract, "2026-03-10T16:00:00Z").await;
+    let repositories = Repositories {
+        unit_of_work: Arc::new(RefusingUnitOfWork {
+            store: kit.store.clone(),
+            refused: Mutex::new(Some(collides.id())),
+        }),
+        ..kit.repositories.clone()
+    };
+
+    post(&repositories, &kit, "2026-03-10T11:00:00Z", 12_000).await;
+
+    assert_eq!(kit.store.state().board_prices.len(), 1);
+    assert_eq!(price_of(&kit, collides.id()), None);
+    assert_eq!(price_of(&kit, other.id()), Some(12_200));
+    assert_eq!(kit.store.titles().len(), 1);
+
+    post(&repositories, &kit, "2026-03-20T11:00:00Z", 13_000).await;
+
+    assert_eq!(price_of(&kit, collides.id()), Some(12_200));
+    assert_eq!(price_of(&kit, other.id()), Some(12_200));
+    assert_eq!(kit.store.titles().len(), 2);
 }
 
 #[tokio::test]
@@ -286,4 +337,56 @@ async fn a_lousa_used_by_a_load_is_not_removed_and_a_new_one_never_changes_the_l
             ..
         }))
     ));
+}
+
+#[tokio::test]
+async fn the_daily_pass_prices_the_late_loads_and_one_that_fails_takes_no_place() {
+    let kit = Kit::new();
+    let contract = at_the_lousa(&kit);
+    let too_early = left_waiting(&kit, &contract, "2026-03-09T15:00:00Z");
+    kit.board_price(kit.soybean.id, "2026-03-10T11:00:00Z", 12_000);
+    let fails = left_waiting(&kit, &contract, "2026-03-10T12:00:00Z");
+    let last = left_waiting(&kit, &contract, "2026-03-12T15:00:00Z");
+    for _ in 0..AT_MOST {
+        left_waiting(&kit, &contract, "2026-03-11T15:00:00Z");
+    }
+    let repositories = Repositories {
+        unit_of_work: Arc::new(RefusingUnitOfWork {
+            store: kit.store.clone(),
+            refused: Mutex::new(Some(fails.id())),
+        }),
+        ..kit.repositories.clone()
+    };
+    let pass = PriceWaitingLoadsUseCase::new(repositories, kit.ports.clone());
+    let system = Actor::system(None, Uuid::nil());
+
+    let first = pass
+        .handle(&system, PriceWaitingLoadsRequest)
+        .await
+        .unwrap();
+
+    assert_eq!(first.data, AT_MOST);
+    assert_eq!(price_of(&kit, fails.id()), None);
+    assert_eq!(price_of(&kit, last.id()), None);
+
+    let second = pass
+        .handle(&system, PriceWaitingLoadsRequest)
+        .await
+        .unwrap();
+
+    assert_eq!(second.data, 2);
+    assert_eq!(price_of(&kit, fails.id()), Some(12_200));
+    assert_eq!(price_of(&kit, last.id()), Some(12_200));
+    assert_eq!(price_of(&kit, too_early.id()), None);
+}
+
+#[tokio::test]
+async fn only_the_system_runs_the_daily_pass() {
+    let kit = Kit::new();
+
+    let refused = PriceWaitingLoadsUseCase::new(kit.repositories.clone(), kit.ports.clone())
+        .handle(&kit.owner(), PriceWaitingLoadsRequest)
+        .await;
+
+    assert!(matches!(refused, Err(UseCaseError::Forbidden("system"))));
 }
