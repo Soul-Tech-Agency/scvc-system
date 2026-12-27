@@ -1,6 +1,6 @@
 # Charging the difference of a contract closed short (backlog #148)
 
-**Status:** the API part of slice 2 (`missing`) in code; the origin (slice 1) goes out one release before slice 3, and the rest waits for Q1 and Q2 · **Track:** Full (money, migration) · **Modules:** `finance`, `mcp`, frontend · **Company kinds:** both (a farm has sale contracts only) · **Rules:** [finance, Contract](../../../backend/crates/finance/docs/contracts.md#contract), [Barter](../../../backend/crates/finance/docs/contracts.md#barter), [Titles](../../../backend/crates/finance/docs/titles-and-settlements.md) · Related: [harvest-position-delivered](harvest-position-delivered.md) (#114), [contract-by-value](contract-by-value.md) (#149)
+**Status:** the API part of slice 2 (`missing`) in code; the origin (slice 1) goes out one release before slice 3; Q1 and Q2 decided by the user (2026-12-27), ready to build · **Track:** Full (money, migration) · **Modules:** `finance`, `mcp`, frontend · **Company kinds:** both (a farm has sale contracts only) · **Rules:** [finance, Contract](../../../backend/crates/finance/docs/contracts.md#contract), [Barter](../../../backend/crates/finance/docs/contracts.md#barter), [Titles](../../../backend/crates/finance/docs/titles-and-settlements.md) · Related: [harvest-position-delivered](harvest-position-delivered.md) (#114), [contract-by-value](contract-by-value.md) (#149)
 
 ## Problem
 
@@ -25,7 +25,7 @@ A contract is closed with less grain than agreed and nothing in the system recor
 | Sale | the company | the company didn't deliver | the company owes the buyer | payable |
 | Sale | the company | the buyer didn't take the grain | the buyer owes the company | receivable |
 
-Only the first row is certain from the user's words ("a gente pode cobrar"). The sale rows are **Q2**: the words were an answer about the farm's **sale** contracts, where the default debtor is the company itself. The system never guesses the reason.
+In a sale contract, whoever closes chooses each time who owes, with neither preselected (user, 2026-12-27). The system never guesses the reason.
 
 ## User stories
 
@@ -59,10 +59,11 @@ Proposed from existing rules, **not decided** (the coordinator tells the user; a
 - **AC-15** Several buyers on a sale contract: the charge is the principal's.
 - **AC-16** Only at the closing. A contract closed earlier without the charge gets a manual title.
 
-On Q1 (value) and Q2 (sale contract):
+Decided by the user, 2026-12-27 (value and sale contract):
 
-- **AC-17** (Q1, a) Given João's contract, then the value starts at 300 × (125,00 − 110,00) = R$ 4.500,00, shown with its account, and can be changed; above 0. When the lousa isn't above the price, the contract has no price (a fixar), or there is no lousa, the field starts empty and is typed.
-- **AC-18** (Q2, a) Given a sale contract, then whoever closes chooses "O comprador deve para nós" (receivable) or "Nós devemos ao comprador" (payable), with neither preselected.
+- **AC-17** Given João's contract, then the value starts at 300 × (125,00 − 110,00) = R$ 4.500,00, shown with its account, and can be changed; above 0.
+- **AC-17a** **No suggestion:** given a result of zero or below (the lousa isn't above the price), a contract without a price (a fixar), or no lousa (a farm never has one), then nothing is suggested: once the charge is marked, the field starts empty and a value above 0 is typed. The system never shows a negative value, never turns it into a charge the other way, and closing without a charge works as always.
+- **AC-18** Given a sale contract with the charge marked, then whoever closes must choose "O comprador deve para nós" (receivable) or "Nós devemos ao comprador" (payable), with neither preselected; without a choice, 422 `invalid`, "Escolha quem deve.", contract still open. The suggestion is the same in both.
 
 Assistant and keys:
 
@@ -94,10 +95,10 @@ Old screen, new API: no body, closes as today. **New screen, old API: the charge
 
 | # | What | Files | Needs | Can run beside |
 |---|---|---|---|---|
-| 1 | Origin, categories, migration, title description (AC-4), and `remove` refusing a contract with a live charge. The origin is a new value in a closed list, so it goes out **one release before** slice 3, only read (2026-12-27; it replaces "in the same release"), and with it slice 3's migration (what was charged, kept on the closing): with a migration left in slice 3, there would be no version to go back to | `finance`: `title_origin.rs`, `category.rs`, `contract/remove.rs`, migration, export labels | the Architect; Q1 | the designer; #114 |
+| 1 | Origin, categories, migration, title description (AC-4), and `remove` refusing a contract with a live charge. The origin is a new value in a closed list, so it goes out **one release before** slice 3, only read (2026-12-27; it replaces "in the same release"), and with it slice 3's migration (what was charged, kept on the closing): with a migration left in slice 3, there would be no version to go back to | `finance`: `title_origin.rs`, `category.rs`, `contract/remove.rs`, migration, export labels | the Architect | the designer; #114 |
 | 2 | The dialog says how much is missing (first part of AC-1), from the contract's `missing`; no charge | `contract-dialogs.tsx`, `contract-page.tsx`, `contracts-page.tsx` | the designer; **no answer needed** | 1 |
-| 3 | Close with the charge, purchase contracts (AC-1 to AC-17) | `contract/close.rs`, `infra/http/contract.rs`, `unit_of_work.rs` | 1, Q1 | — |
-| 4 | Sale contracts (AC-13, AC-15, AC-18) | the same | 3, Q2 | — |
+| 3 | Close with the charge, purchase contracts (AC-1 to AC-17a) | `contract/close.rs`, `infra/http/contract.rs`, `unit_of_work.rs` | 1 live | — |
+| 4 | Sale contracts (AC-13, AC-15, AC-18) | the same | 3 | — |
 | 5 | "Cancelar cobrança", export, preview (AC-12, AC-19), integration | `finance`, `mcp/src/enrichers.rs`, `openapi.json`, `schema.ts` | 3, 4 | — |
 | 6 | The option on the screens | `contract-dialogs.tsx`, `api/contracts.ts`, `title` pages (origin label) | 5, the designer | #149's screens, except the same files |
 
@@ -107,5 +108,4 @@ Automatic charges; interest and fines; reopening a contract; the note of the cha
 
 ## Open questions
 
-1. **Q1. How is the difference calculated?** (a, **recommended**) missing sacas × (lousa of the day − contract price), as a suggestion that can be changed: charges the real loss; without a gain in price the value is typed. (b) missing sacas × the whole contract price: a much higher charge (R$ 33.000,00 in the example) for grain that was never paid. (c) always typed: simplest, no suggestion and more mistakes.
-2. **Q2. In a sale contract, who owes?** (a, **recommended**) whoever closes chooses, each time. (b) always the company owes the buyer: wrong when the buyer gave up. (c) no charge on sale contracts: ships sooner, and the farm, which has only sale contracts, doesn't get it.
+None. Answered by the user, 2026-12-27: Q1, missing sacas × (lousa of the day − contract price), a suggestion that can be changed (AC-17, AC-17a); Q2, whoever closes a sale contract chooses who owes (AC-18).

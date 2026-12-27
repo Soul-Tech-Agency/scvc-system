@@ -103,7 +103,7 @@ Example: purchase contract 005/2026, João, Soja 2025/26, R$ 100.000,00.
 - **AC-15** **Exports:** the contracts' CSV gains "Contrato por", "Valor do contrato" and "Preço de cada carga"; "Quantidade (kg)" is empty, never 0.
 - **AC-16** **Printed templates:** "Quantidade (sacas)" and "Quantidade (kg)" print "—"; "Valor total" prints the contract's value; the price prints "Lousa do dia" or the fixed price; a new variable "Quantidade ou valor". Before issuing a template that uses a quantity, the screen warns. Issued documents never change.
 - **AC-17** **Close:** given R$ 64.000,00 left, when the contract is closed, then it closes as today, the dialog and the contract show "Faltaram R$ 64.000,00", and no account is created unless the person marks the charge.
-- **AC-17a** **Charge, "Preço fixo"** (slice 10): given the example above, then the dialog offers "Cobrar a diferença" unmarked and, once marked, shows "542,37 sc que faltaram × (R$ 125,00 da lousa − R$ 118,00 do contrato)" and R$ 3.796,61, which can be changed. In this purchase contract, João owes: one conta a receber from him, in the same transaction as the closing. #148's AC-3 to AC-12, AC-14 to AC-16 and AC-19 hold.
+- **AC-17a** **Charge, "Preço fixo"** (slice 10): given the example above, then the dialog offers "Cobrar a diferença" unmarked and, once marked, shows "542,37 sc que faltaram × (R$ 125,00 da lousa − R$ 118,00 do contrato)" and R$ 3.796,61, which can be changed. In this purchase contract, João owes: one conta a receber from him, in the same transaction as the closing. #148's AC-3 to AC-12, AC-14 to AC-16, AC-18 (in a sale contract, whoever closes chooses who owes) and AC-19 hold.
 - **AC-17b** **No suggestion:** given the lousa at R$ 118,00 or below, or no lousa, then the amount starts empty and is required, above 0, once the charge is marked.
 - **AC-17c** **"Lousa do dia", complete or over:** the option doesn't appear, and the API refuses a charge with 422 `invalid`, "O contrato não tem diferença a cobrar.".
 - **AC-18** Assistant and keys: same permissions; the preview says "Contrato por valor: R$ 100.000,00, sem quantidade de sacas." and "Preço de cada carga: lousa do dia." or "Preço fixo: R$ 118,00 por saca." The assistant never picks the mode by itself: without it, it asks.
@@ -160,6 +160,6 @@ Turning an existing contract into one by value; an estimate in sacas by the lous
 
 ## Open questions
 
-None blocks R1 to R3. Q1, Q3, Q4 and the approval were answered by the user (2026-12-27); Q2 follows the existing rule of the accounts.
+None. Q1, Q3, Q4 and the approval were answered by the user (2026-12-27); Q2 follows the existing rule of the accounts.
 
-1. **In a sale contract closed short, who owes?** It is [#148](contract-short-close-charge.md)'s Q2 and blocks only the sale part of slice 10. **Recommended:** whoever closes chooses each time, "O comprador deve para nós" or "Nós devemos ao comprador", with neither preselected. In a purchase contract the producer owes, no question.
+Who owes in a sale contract closed short (slice 10) was answered too, the same day: whoever closes chooses each time, with neither preselected ([#148](contract-short-close-charge.md), AC-18).
