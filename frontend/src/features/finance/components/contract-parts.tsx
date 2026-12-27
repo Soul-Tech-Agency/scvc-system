@@ -11,6 +11,8 @@ import { kindOfContract } from "../lib/contracts";
 import { PartialMarginBadge, ToBeFixedBadge, UnpricedMarginBadge } from "./finance-badges";
 
 export const MARGIN_TEXTS = {
+  label: "Margem bruta",
+  help: "Diferença entre o preço de venda e o preço médio de compra. Não desconta frete, secagem, impostos, comissões nem o custo do prazo de pagamento.",
   total: "no total",
   partial: "A margem usa só a parte que já tem preço.",
   unpriced: "Ainda não há preço de um dos lados, então não há margem para mostrar.",

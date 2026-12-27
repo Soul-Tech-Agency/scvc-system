@@ -283,7 +283,7 @@ describe("ContractPage, the broker", () => {
     expect(links).toContain("Comissão por sacaR$ 0,10 / scA comissão do corretor deste contrato, por saca.");
     expect(links).toContain("Margem por saca após a comissãoR$ 4,90 / sc");
     expect(links).toContain("Margem total após a comissãoR$ 2.450,00 no total");
-    expect(links).toContain("Margem por sacaR$ 5,00 / sc");
+    expect(links).toContain("Margem bruta por sacaR$ 5,00 / sc");
     expect(within(section("Ligações")).getByRole("link", { name: "011/2026 · Produtor A" })).toBeInTheDocument();
   });
 

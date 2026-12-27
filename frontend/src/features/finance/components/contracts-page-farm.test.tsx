@@ -20,7 +20,7 @@ describe("ContractsPage on a farm", () => {
     await screen.findByRole("table", { name: "Lista de contratos de compra e venda" });
     expect(lastQuery(contracts).get("kind")).toBe("sale");
     expect(screen.queryByRole("columnheader", { name: "Cobertura" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("columnheader", { name: "Margem" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("columnheader", { name: "Margem bruta" })).not.toBeInTheDocument();
     expect(screen.queryByText("Tipo")).not.toBeInTheDocument();
   });
 
