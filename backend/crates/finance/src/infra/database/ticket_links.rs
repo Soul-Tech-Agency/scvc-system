@@ -97,7 +97,7 @@ const TITLE_OF: &str = "LEFT JOIN LATERAL (
              WHERE $3 = 'sale' AND a.company_id = $1 AND a.sale_id = o.id) k
        JOIN finance.titles t ON t.origin = k.origin AND t.origin_id = k.origin_id
        LEFT JOIN finance.installments i ON i.title_id = t.id
-       WHERE t.company_id = $1 AND t.deleted_at IS NULL
+       WHERE t.company_id = $1 AND t.deleted_at IS NULL AND t.reversed_by_offset_id IS NULL
        GROUP BY t.id
      ) t ON TRUE";
 

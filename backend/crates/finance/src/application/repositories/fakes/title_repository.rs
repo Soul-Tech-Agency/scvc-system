@@ -100,11 +100,33 @@ impl TitleRepository for FakeFinance {
             .filter(|title| {
                 title.company_id() == company_id
                     && !title.is_removed()
+                    && !title.is_reversed()
                     && origins.contains(&title.origin())
             })
             .cloned()
             .map(Title::reloaded)
             .collect())
+    }
+
+    async fn by_origins_with_history(
+        &self,
+        company_id: Uuid,
+        origins: &[TitleOrigin],
+    ) -> Result<Vec<Title>, RepositoryError> {
+        let mut titles: Vec<Title> = self
+            .state()
+            .titles
+            .iter()
+            .filter(|title| {
+                title.company_id() == company_id
+                    && !title.is_removed()
+                    && origins.contains(&title.origin())
+            })
+            .cloned()
+            .map(Title::reloaded)
+            .collect();
+        titles.sort_by_key(|title| (title.origin_seq(), title.id()));
+        Ok(titles)
     }
 
     async fn list(

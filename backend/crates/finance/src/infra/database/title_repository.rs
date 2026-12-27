@@ -409,7 +409,34 @@ impl TitleRepository for PgTitleRepository {
         let mut conn = self.pool.acquire().await?;
         let rows = sqlx::query_as::<_, TitleRow>(concat!(
             select_titles!(),
-            " WHERE t.company_id = $1 AND t.origin_id = ANY($2) AND t.deleted_at IS NULL"
+            " WHERE t.company_id = $1 AND t.origin_id = ANY($2) AND t.deleted_at IS NULL
+              AND t.reversed_by_offset_id IS NULL"
+        ))
+        .bind(company_id)
+        .bind(&ids)
+        .fetch_all(&mut *conn)
+        .await?;
+        Ok(assemble(&mut conn, rows)
+            .await?
+            .into_iter()
+            .filter(|title| origins.contains(&title.origin()))
+            .collect())
+    }
+
+    async fn by_origins_with_history(
+        &self,
+        company_id: Uuid,
+        origins: &[TitleOrigin],
+    ) -> Result<Vec<Title>, RepositoryError> {
+        let ids: Vec<Uuid> = origins.iter().filter_map(TitleOrigin::id).collect();
+        if ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let mut conn = self.pool.acquire().await?;
+        let rows = sqlx::query_as::<_, TitleRow>(concat!(
+            select_titles!(),
+            " WHERE t.company_id = $1 AND t.origin_id = ANY($2) AND t.deleted_at IS NULL
+              ORDER BY t.origin_seq, t.id"
         ))
         .bind(company_id)
         .bind(&ids)

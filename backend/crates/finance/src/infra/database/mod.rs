@@ -279,6 +279,8 @@ mod title_reversal_pointer_qa_tests;
 #[cfg(test)]
 mod title_reversal_pointer_tests;
 #[cfg(test)]
+mod title_reversal_reader_tests;
+#[cfg(test)]
 mod transaction_correction_tests;
 #[cfg(test)]
 mod withdrawal_waiver_tests;

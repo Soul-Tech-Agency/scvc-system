@@ -206,6 +206,9 @@ impl CategoryRepository for FakeFinance {
                 settlement.title_id() == title.id()
                     && !settlement.is_removed()
                     && within(settlement.settled_on())
+                    && !state.offsets.iter().any(|offset| {
+                        settlement.offset_id() == Some(offset.id()) && offset.is_reversal()
+                    })
             });
             let (waived, done): (Vec<_>, Vec<_>) =
                 settled.partition(|settlement| not_charged(settlement));

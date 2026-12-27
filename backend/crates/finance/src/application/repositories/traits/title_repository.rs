@@ -104,7 +104,16 @@ pub trait TitleRepository: Send + Sync {
         payment_id: Uuid,
     ) -> Result<Option<Title>, RepositoryError>;
 
+    /// The active titles of the operations: neither removed nor reversed.
     async fn by_origins(
+        &self,
+        company_id: Uuid,
+        origins: &[TitleOrigin],
+    ) -> Result<Vec<Title>, RepositoryError>;
+
+    /// As `by_origins` with the reversed ones, by `origin_seq` (ADR 0037 R2 §14.2).
+    #[allow(dead_code)]
+    async fn by_origins_with_history(
         &self,
         company_id: Uuid,
         origins: &[TitleOrigin],
