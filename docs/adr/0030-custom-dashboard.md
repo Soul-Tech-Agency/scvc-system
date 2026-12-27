@@ -7,6 +7,7 @@
 - **Delta 4 (2026-12-24, drift check on main @ 566c6b52; additive, no user decision changed):** the facts were checked again on `main`, and each change is marked "Delta 4" where it lands. **Formula depth:** the board's open item "formula depth (Architect)" is resolved: the design allows 5 levels of groups, and the tree depth goes to 12 counting the leaf (D2, fragment). The spec's AC-13 leaves this limit to the Architect. Also: the base and the facts (Context); D3's source queries take the evaluation's connection, which removes D3's clash with D7; grain is `category = grain`, own units convert exactly, and existing queries are reused (D3); the kernel's `contention` and the `upload_limit` gate pattern are named (D7); a fifth path that cannot end a membership is listed, and S1-P's party docs task changes (D8); the export is paged (D8); D9's feature flags and gate; the order in `migrate()` (D10); S1-D adds its own workspace lines, S1-K also edits `events/mod.rs` (D12); the redirect's catalog gate (D11). Nothing of #80, #88 or ADR 0029 is built on main: no `dashboard` crate, no `MemberRemoved`, no `num-rational`.
 - **Delta 5 (2026-12-24, charts, S2; proposed; accepted in review on 2026-12-24 by the Database Architect, the screens and, for the figures, Code Review, whose text changes are folded in):** the design of the whole S2 is the new section D13, which answers the spec's 13 points for the Architect. It takes C-1 to C-7 as decided. It corrects the S2 row of D12, and marks in D2, D6, D7 and D8 what D13 changes. S1's cards, routes and values do not change. Nothing of S2 is built.
 - **Delta 6 (2026-12-25, the new model; proposed, not reviewed):** the grid, the sizes, the typed formula, functions, and a card used in another, for [custom-dashboard-grid](../product/features/custom-dashboard-grid.md): the new section D14. It replaces D11's empty start, its 3-column grid and its editor page, and marks in D2, D5, D6, D11, D12 and D13 what changes. No migration. The user's answers D-1 to D-4 are awaited; each is marked in D14.
+- **Delta 7 (2026-12-27, own charts, S2c; proposed; security and database review of 2026-12-27 folded in):** "Monte o seu gráfico" and "Personalizar", in the new section D15, on what G10 and S2d built since. It keeps D13's stored form, answer and formula by month, and **drops the migration of D13.6**, so S2c has a way back. It adds six figures to D13.9, lists the figures by month apart in the catalog, gives each member one chart at a time instead of two, and marks D12 and D13 where they change. Three questions for the user in D15.13.
 **Spec:** `docs/product/features/custom-dashboard.md` (backlog #80), rebuilt in parallel by the Product Owner (`agent/w198`). Aligned with `origin/agent/w198` @ e4c20bec (U-1, U-2, AC-2's expansion, AC-8b) and the user's answers of 2026-11-26: see "Alignment with the spec".
 **Contract fragment:** [0030-custom-dashboard.openapi.yaml](0030-custom-dashboard.openapi.yaml).
 **Base:** `port/cameras-service-contracts` (production lineage `build/first-round`); since Delta 4, `main` @ 566c6b52, which holds that lineage. **Related:** ADR 0011 (contracts totals), ADR 0013 (negative balances), ADR 0004 (assistant classes), `backend/docs/events-and-queries.md` (ports), `backend/docs/gateways-and-audit.md`, `backend/docs/production-data.md` (stored JSON).
@@ -387,7 +388,7 @@ A chart is a card of `kind: "chart"`. It has the card's `id` and `title`, a `wid
 - A card put back **counts in the 24**. When it does not fit, the save is 422 on `cards` and nothing is lost.
 - **The screen does the same** with what it does not know in a card or an answer (kind, chart id, form, shape, note, reason, a card without `formula`): that one card shows the state, and the page never falls. At a save it sends the card back as received.
 - What a member **sends** is read as strictly as today, that exception apart.
-- **Release rule: the first chart goes out only in a publish later than S2-0's,** never in the same one, so the version before any chart already reads one. After that a rollback from S2a, which has no migration, to S2-0 loses nothing. S2c has one (D13.6), and a binary does not start on a database with a migration it does not have: there is no rollback from S2c to S2-0. **A rollback to S1's own reader is not allowed once a chart was saved.** The delivery records of S2a and S2c say "só para a frente" (DBA H6).
+- **Release rule: the first chart goes out only in a publish later than S2-0's,** never in the same one, so the version before any chart already reads one. After that a rollback from S2a, which has no migration, to S2-0 loses nothing. S2c has one (D13.6), and a binary does not start on a database with a migration it does not have: there is no rollback from S2c to S2-0 (**Delta 7:** S2c has no migration, so there is one, D15.9). **A rollback to S1's own reader is not allowed once a chart was saved.** The delivery records of S2a and S2c say "só para a frente" (DBA H6).
 - **An open tab** of an older frontend sends the `version` it read, so it gets 409 when a newer tab added a chart. If it reads the layout again, it receives a card it does not know: S2-0's frontend draws the unsupported card. How a tab loaded before S2-0 draws an unknown card was not tested; S2-0 tests it and, if it breaks, reloading fixes it.
 
 **Rejected:** storing only `series` and expanding the ready-made charts into formulas (9 of the 21 charts of S2a and S2b have no formula, and a correction to a ready-made chart would not reach the saved ones); a table per chart.
@@ -459,7 +460,7 @@ Reading the stock back from today's balance would read fewer lines, but it canno
 
 - **`GET /dashboard/values` leaves charts out**: `cards` has the number cards only. With no number card it evaluates nothing. The screen knows from `GET /dashboard` which cards are charts, and keeps their space.
 - **Each chart is one `POST /dashboard/charts/preview`,** with the body of S1's preview (`card_id`, or an unsaved `card`). It is a route apart so that D7's gate, which decides by path, tells charts from numbers. A number card there, or a chart in `/dashboard/preview`, is 422 `invalid` (**Delta 6:** from G10 a number card there answers its history, D14.5). One request holds one chart, and "Tentar de novo" is the same call. The route is `closed` to the assistant, as the others.
-- **At most two charts at once per person.** The screen asks for the nearest to the view first. The second starts only when the first took more than 3 s and no `values` is running, so one slow chart does not hold the others. A chart waiting its turn leaves the queue when it goes out of view; one already asked is not canceled, and its answer is kept.
+- **At most two charts at once per person** (**Delta 7:** one, from S2c-2b, D15.7). The screen asks for the nearest to the view first. The second starts only when the first took more than 3 s and no `values` is running, so one slow chart does not hold the others. A chart waiting its turn leaves the queue when it goes out of view; one already asked is not canceled, and its answer is kept.
 - **`meta.version`** is the version of the layout the chart was read from. When it is newer than the screen's, the screen reads the layout again and does not draw the values under an old title.
 - **503 `busy`:** S1's rule, one retry after 2 s; then the card shows its error with "Tentar de novo".
 - **Two charts may read two moments.** Each answer is one snapshot; `meta.evaluated_at` gives its time, and the screen shows the oldest (AC-60). Two charts may then differ by an entry recorded between them.
@@ -468,7 +469,7 @@ Reading the stock back from today's balance would read fewer lines, but it canno
 
 | Cap | Numbers (`PUT`, `values`, `preview`, `suggestions`) | Charts |
 |---|---|---|
-| per member | 2, as today | 2 |
+| per member | 2, as today | 2 (**Delta 7:** 1, D15.7) |
 | per company | 2, as today | 2 |
 | server, all evaluations | `min(4, pool / 4)`, shared by both, as today | also at most half of it: 2 with a pool of 20, 1 with the minimum of 10 |
 
@@ -481,12 +482,12 @@ A chart takes its own three slots first and then one of the server's, so at leas
 | Limit | Decision |
 |---|---|
 | Cards | **24, and every one may be a chart** (AC-59 confirmed by D13.1) |
-| 48 source calls | per evaluation, as they run: at a save, the number cards together, as today, and each chart alone. A chart has at most 12 figures, so it needs at most 15 calls (12, the products, the harvests, the sócios) and **is never refused for this**. A member sees S1's message only when the number cards alone pass 48 |
-| Layout, 32 KB | unchanged in S2-0, S2a and S2b. **S2c raises the body of `PUT /dashboard` to 96 KB** and widens the table's backstop from 65,536 to 131,072 bytes. The preview's body stays 32 KB |
+| 48 source calls | per evaluation, as they run: at a save, the number cards together, as today, and each chart alone. A chart has at most 12 figures, so it needs at most 15 calls (12, the products, the harvests, the sócios) and **is never refused for this**. A member sees S1's message only when the number cards alone pass 48. **Delta 7:** at most 27 since S2d (D15.7) |
+| Layout, 32 KB | unchanged in S2-0, S2a and S2b. **S2c raises the body of `PUT /dashboard` to 96 KB** and widens the table's backstop from 65,536 to 131,072 bytes. The preview's body stays 32 KB. **Delta 7:** 64 KB, and the backstop stays (D15.2) |
 | 20 s per evaluation, 8 s per call, the caps of the numbers | unchanged; charts have their own caps (D13.5) |
 
-- **What the member sees at a save:** with these numbers, 24 cards within the limits of D2 and D13.2 always fit, so size never stops a save made on the screen. Today it answers 400 without a useful text; between now and S2c, that remains possible only for number cards with very long formulas, as in S1.
-- **S2c's migration** (DBA): `SET LOCAL lock_timeout = '5s'`, then one `ALTER TABLE` that drops `dashboards_layout_size` and adds it wider. It narrows nothing. Its down is refused while a larger layout exists. S2-0's, S2a's and S2b's binaries do not start after it (D13.2).
+- **What the member sees at a save:** with these numbers, 24 cards within the limits of D2 and D13.2 always fit, so size never stops a save made on the screen. Today it answers 400 without a useful text; between now and S2c, that remains possible only for number cards with very long formulas, as in S1. **Delta 7:** D15.2 changes this for 24 charts close to 12 figures each.
+- **S2c's migration** (DBA): `SET LOCAL lock_timeout = '5s'`, then one `ALTER TABLE` that drops `dashboards_layout_size` and adds it wider. It narrows nothing. Its down is refused while a larger layout exists. S2-0's, S2a's and S2b's binaries do not start after it (D13.2). **Delta 7:** replaced, S2c has no migration (D15.2).
 
 ### D13.7 Definitions shared, not copied (point 7)
 
@@ -517,7 +518,7 @@ Each rule has one place in `finance`, used by the screen that owns it and by the
 
 ### D13.9 The catalog (points 6 and 12)
 
-`GET /dashboard/catalog` gains `charts` (what the member may add: id, shape, each option with whether it is required, `customizable`, and from S2c the equivalent `series` and `format`), `categories` (id, name, kind, only with `category:read`; payroll ones only with a payroll permission; never the inter-company ones) and, on each metric, `reads`: a list of `now`, `month`, `month_end`. A number card takes only metrics that read `now`; a formula by month takes only the other two. **Delta 6:** `reads` comes with G10, for the history of a number (D14.5).
+`GET /dashboard/catalog` gains `charts` (what the member may add: id, shape, each option with whether it is required, `customizable`, and from S2c the equivalent `series` and `format`), `categories` (id, name, kind, only with `category:read`; payroll ones only with a payroll permission; never the inter-company ones) and, on each metric, `reads`: a list of `now`, `month`, `month_end`. A number card takes only metrics that read `now`; a formula by month takes only the other two. **Delta 6:** `reads` comes with G10, for the history of a number (D14.5). **Delta 7:** the metrics that read only `month` come in `month_metrics`, apart (D15.4).
 
 | Metric | Reads | Permission |
 |---|---|---|
@@ -549,7 +550,7 @@ Each rule has one place in `finance`, used by the screen that owns it and by the
 | **S2-0** | `dashboard`, then the frontend | the tolerant reader and the unsupported card (D13.2) |
 | **S2a** money | `finance`: D13.7's fragments, `account_months`, `account_balances`, `open_by_due`, `categories_by_month`. `dashboard`: storage of `ready`, the answer, the save's count, charts 1 to 11. Integration: adapters, JIT off (D13.1), the charts' caps in `dashboard_limit.rs` and their route (D13.5), `assistant-operations.txt`, `openapi.json`, `schema.ts`. Frontend | charts 1 to 11, loading by view |
 | **S2b** grain | `finance`: `trades_by_month`, `board_prices_by_month`. `inventory`: the three stock calls. The same others | charts 12 to 21 |
-| **S2c** own charts | `dashboard`: `series`, D13.8, `reads`, Personalizar; the migration and the body limit of D13.6. Integration, frontend | "Monte o seu gráfico" |
+| **S2c** own charts | `dashboard`: `series`, D13.8, `reads`, Personalizar; the migration and the body limit of D13.6. Integration, frontend | "Monte o seu gráfico". **Delta 7:** the slices of D15.11, without the migration |
 | **S2d** the rest | one module at a time | charts 22 to 34 |
 
 - **The label waits for S2c.** S2a reads only `ready`, so a stored card with `series` is an unsupported card and personal data as a whole. `/cards/{i}/series/{j}/label` enters `personal_fields` in the commit that starts to read `series`.
@@ -756,7 +757,7 @@ At most two developers at once on this: one owner of `backend/crates/dashboard/*
 - **D-4 (waiting):** (a), G7 before G8 and G9. Option (b) swaps them on the screen's side and changes nothing here.
 - **S2a's server doesn't enter `main` before G8.** Not publishing it isn't enough: everything on `main` goes out in the next publish, and S2a as it is saves charts of width 2 or 3 with no place. G8 merges it with its corrections.
 - **Publishes:** G1 and G2 first; everything else after, in any grouping that keeps a server slice with or before its screen.
-- **S2b and S2c after.** S2b brings the history of the stock and the lousa. S2c keeps its migration and its one-way release (D13.6), and `reads` is already there.
+- **S2b and S2c after.** S2b brings the history of the stock and the lousa. S2c keeps its migration and its one-way release (D13.6), and `reads` is already there. **Delta 7:** S2c has no migration and is not one-way (D15.9).
 - **Track:** Full for G2, G3, G8, G10, G11 and G13 (stored data, permissions, money); QA [Security] on G11 and G13 checks D14.3's states.
 
 ### D14.8 Validation
@@ -772,6 +773,261 @@ At most two developers at once on this: one owner of `backend/crates/dashboard/*
 
 Beyond the product file's list: a place or size refused; another card pushed over 12 numbers by this edit; a card that can't be used in this version; a name the member can't see inside a figure; a function typed before G12, when there is no list to show; the depth message, now reachable in the bar.
 
+## D15. Own charts: "Monte o seu gráfico" and "Personalizar" (S2c, Delta 7, proposed)
+
+The spec is [Monte o seu gráfico](../product/features/custom-dashboard.md#monte-o-seu-gráfico) (AC-53 to AC-58). D13.2, D13.3, D13.8 and D13.9 already decided the stored form, the answer and the formula by month. This section checks them against `main` @ 26a9d3fb and closes what they left open. **It changes one accepted decision: S2c has no migration** (D15.2).
+
+### D15.1 What exists and is reused
+
+| Need | Already there |
+|---|---|
+| A formula applied month by month, with missing months | `evaluation/history.rs` (G10): one reading per figure for the window, D5's evaluator per month |
+| Every figure by month | the ports of the ready-made charts (S2a, S2b, S2d). **No new SQL and no new port** |
+| One chart, unsaved or stored | `POST /dashboard/charts/preview` |
+| Limits, waiting and `busy` | `dashboard_limit.rs`, charts' caps (D13.5) |
+| Drawing, queue, table, notes | `chart-card.tsx`, `use-chart-queue.ts` |
+| Writing a formula | `FormulaBar`, functions included. The page of chips is not built again |
+| Seeing a chart before adding it | the preview of G15 (AC-108 to AC-113 of [custom-dashboard-grid](../product/features/custom-dashboard-grid.md)). Its spec is approved; its code is not on `main` |
+
+No new dependency, table, column, route, permission or event.
+
+### D15.2 Storage
+
+D13.2's second form, as it is written there: `kind: "chart"` with `months`, `format` and `series`, in the member's `layout`, plus D14.1's `grid`, `model` and `phone`. In the code, `ChartCard` holds **either** a `ReadyChart` or a `SeriesChart`; a card with both, or with neither, is 400.
+
+- **Nothing stored is rewritten.** `layout_schema` stays 1. "Personalizar" replaces `ready` by `series` in one card, under the same id, only in the member's own save. Both are `chart`, so D13.2's rule on `kind` allows it.
+- **No migration (replaces D13.6's).** It would only widen a `CHECK`, and it would cost the way back: a binary does not start on a database with a migration it does not have. Measured on generated JSON, longest names, as the table counts it (limit 65,536 bytes):
+
+  | Dashboard | Size |
+  |---|---|
+  | 24 own charts of 2 figures | 16 KB |
+  | 24 own charts of 6 figures, every filter filled | 45 KB |
+  | 20 own charts of 12 figures, every filter filled | 60 KB |
+  | 24 own charts of 12 figures, every filter filled | 72 KB: **does not fit** |
+
+- **The body goes from 36 KB to 64 KB**, in the two places that hold it, changed together: `LAYOUT_BODY_LIMIT` (`infra/http/mod.rs`) and `BODY_LIMIT` (`dashboard_limit.rs`). The preview shares the limit. What fits the table always fits the body.
+- **A layout over the table's limit is 422 on `cards`,** not today's 500, and changes nothing. The repository recognizes the constraint `dashboards_layout_size` in its own `insert` and `update` and answers it as a conflict of that name, so `shared_kernel` does not change. **In `write`, that branch comes before the generic `Conflict`,** which means a stale version: in the other order the member would be told to reload, for nothing. If members ever reach it, the `CHECK` is widened then, in a release of its own.
+- **D13.6's promise changes:** "24 cards always fit" no longer holds for 24 charts close to 12 figures each with every filter.
+
+**Rejected:** a table per chart or per series (the version, the order, the place, the purge, the export and the audit are the layout's, and a save would write two places); storing the text of the formula (D14.2); D13.6's migration.
+
+### D15.3 Limits and validation
+
+Checked by the server at a save and at a preview, whatever the screen did. A stored card is read by the same rules (D13.2).
+
+| Rule | Refused with 422 on |
+|---|---|
+| 1 to 3 series; at most 12 numbers in the whole chart, constants included; at least one figure | `cards/3/series` |
+| one unit for all the series; one made only of fixed numbers takes the others' | `cards/3/series` |
+| `months` 6 or 12 | `cards/3/months` |
+| label of 1 to 40 characters, under the title's text rules | `cards/3/series/1/label` |
+| depth 24 (D14.3); only figures that read `month` or `month_end`; no `season`, `due_until` or `harvest: current`; a harvest only for grain; no `{ "card" }` leaf (question 1) | `cards/3/series/1/formula` |
+| `percent` only when the result has no unit | `cards/3/format` |
+
+- **An absent `harvest` means every harvest and sem safra** in a series, and the current one in a number (D13.9). So a series never goes through `reads_current_harvest`, `select_harvest` or `needs.rs`: it has its own reading of the filters.
+- The rules that need the product (unit, grain) load it in the save's reading, as `product_rules.rs` does for numbers, and are **not raised for a product that is not found** (D4).
+- **A number card refuses a figure that reads only `month`** (422 on its formula): the ids below enter the same `Metric::parse`.
+- Two series may have the same label.
+- **Functions are accepted** (D14.3). A figure missing in any branch makes that month missing, SEERRO included.
+
+### D15.4 The figures
+
+D13.9's eleven, and six more for S2d's charts, **which come last, in S2c-5**. Each has the permission, the kinds and the statement of its ready-made chart.
+
+| Metric | Reads | Filters | Permission | Kinds |
+|---|---|---|---|---|
+| `finance.withdrawn` | `month` | product, harvest | `withdrawal:read` | `GrainMerchant` |
+| `weighing.weighed_in`, `weighing.weighed_out` | `month` | product | `ticket:read` | `GrainMerchant` |
+| `inventory.grain_lost` | `month` | product, harvest | `movement:read` | both |
+| `finance.input_purchases` | `month` | — | `input_purchase:read` | both |
+| `farming.harvested` | `month` | `crop` (required), harvest | `field_harvest:read` | `Farm` |
+
+- **Kinds of D13.9's:** the money figures are for both. `finance.grain_sold` is for both, because of chart 21; the other five of trades are `GrainMerchant`'s. The stock of `third_parties` in a series is `not_served` to a `Farm` (AC-52).
+- **The stock of third parties is accepted in a series,** with the note `todays_shareholders`; in the history of a number it stays out (D14.5).
+- `category_id` and `crop` are new filters, taken only by `finance.category_amount` and `farming.harvested`. `crop` comes with S2c-5.
+- **The catalog lists the figures that read only `month` apart, in `month_metrics`.** Everything on the screen that reads `metrics` takes them as figures of a number card, so an open tab, or the screen of the version before, would offer "Entradas" as a number that can't be saved. The bar of a series receives `month_metrics` plus the `metrics` that read `month_end`. `FormulaBar` already receives its catalog, so it does not know the difference. `GET /dashboard/catalog` goes through `Metric::ALL`, the list `Metric::parse` reads, so **the commit that adds the ids also keeps them out of `metrics`**: until S2c-2b its answer is identical to today's.
+- **One definition per figure.** The functions that turn a source's answer into months (payroll left out, a canceled withdrawal, the average) leave `chart_evaluator.rs` and `history.rs` for one file, `evaluation/month_figures.rs`, used by the ready-made charts, the history and the series. The rule that drops payroll exists once.
+- **The products and the harvests of the whole chart are loaded once, in one call each, before any figure.** The reader loads products only the first time and replaces its harvests at each load, so `chosen_grain`, which loads for one product, is not reused per figure: the second product would be `not_found`. Each figure then only checks its product and harvest against what was loaded.
+
+### D15.5 Permission and isolation
+
+- **Who sees it.** Only its owner: no route takes a user id (D4). What can change after a save is the owner's own permission.
+- **Every figure of every series is checked at every read, before a transaction is opened,** constants and the side not chosen of a function included. Without one of them the whole chart is `no_permission`: no value, month, unit, note or label goes out.
+- **One function decides, over the whole leaf:** `month_refusal(leaf, actor, kind)` answers `no_permission`, `not_served` or nothing, in that order. The evaluation, `month_metrics` and the `series` of the catalog all use it. Its `match` names every metric, **with no `_`**: a figure that reads only `now` is refused, and a new one does not compile until someone decides. It takes the leaf, not the metric, because the answer depends on the filters:
+
+  | Leaf | Needs |
+  |---|---|
+  | most figures | one permission, D13.9's or D15.4's |
+  | `finance.account_balance` | `account:read` **and** `transaction:read` |
+  | `finance.expenses_with_personnel` | `finance_report:read` **and** (`payroll_summary:read` **or** `payroll:read`) |
+  | `finance.category_amount` | `finance_report:read` **and** `category:read`; a payroll category, also a payroll permission, known after the reading |
+  | `inventory.stock` of `third_parties` | `stock_balance:read`, and never in a `Farm` |
+
+  `Metric::readable_by`, `month_end_readable_by` and `served_to` **never decide a series**: a `Definition` has one permission, and `served_to` ends in `_ => true` and does not see the owner. They stay for the numbers.
+- **By month, a figure asks what its chart asks,** not what the number asks: a balance also needs `transaction:read` (D13.9).
+- **Payroll.** `finance.expenses_with_personnel` needs a payroll permission before anything is read. `finance.expenses_without_personnel` is the same number for everyone. `finance.category_amount` learns that a category is payroll only from its row, inside the snapshot: then the answer is `no_permission`, and it **wins over any other state of the chart**, as D6's order says, even when that figure was not the first to be read. So **every `category_amount` of the chart is read before any other figure,** and the evaluation does not stop at the first error (the history does). One payroll category refused makes the chart `no_permission`; without one, a category that could not be read makes it `failed`, since nobody knows what it is.
+- **What can be deduced.** Money out less the expenses without personnel comes near the payroll, for who has `transaction:read` and `finance_report:read`. Charts 1 and 10 already give this member both numbers, so a series widens nothing. Declared, not closed.
+- **A save accepts a figure the member can't read** (D4). The catalog and the bar offer only the readable ones.
+- **Company.** Each reading filters `company_id`; an account, category, product or harvest of another company answers `not_found`, the same as a removed one, and never a 422 that tells them apart.
+- **`chosen` is `null`** in an own chart, which may have several products: no name comes in the answer. The screen writes the names from the catalog, under `product:read`, `harvest:read`, `account:read` and `category:read`.
+
+### D15.6 Routes
+
+No new route. All stay `closed` to the assistant and refuse integration keys.
+
+| Route | Change |
+|---|---|
+| `GET` and `PUT /dashboard` | the card with `series`; body of 64 KB |
+| `POST /dashboard/charts/preview` | takes that card, unsaved or by `card_id`. `uses` with it is 422 |
+| `GET /dashboard/catalog` | `month_metrics`; `customizable`, `series` and `format` on the charts marked Σ, already resolved for the member's permission (D13.9): 12 from S2c-2b, and 28 to 32 from S2c-5 |
+
+**The answer** is D13.3's with `key: null` and the member's `label` in each series. Notes are the union of the figures' notes, each once; `not_profit` belongs to chart 5 and not to its figures, so it leaves with "Personalizar" (question 2). `empty` is D13.3's rule over every series: a goal of fixed numbers is a value, and a balance is one even at zero. The `mixed_units` warning is one for the chart.
+
+`series` in the catalog is a template: the leaves have no account, category, product, harvest or crop, and the screen writes the chart's options into each leaf that takes them.
+
+### D15.7 Cost
+
+- **Calls.** At most 12 figures of two calls (withdrawals and harvested), plus the products, the harvests and the sócios: **27, under the 48** (15 until S2c-5), so a chart is never refused for this. It corrects the 15 of D13.6, written before S2d.
+- **One reading per source call.** Today only the stock and the lousa are remembered by month. `account_months`, `trades_by_month`, `categories_by_month` and `category_by_month` must be too, and S2c-5 adds the S2d readings, or six figures of the same trades would run the same statement six times.
+- **Time,** from D13.1's table, for the heaviest chart possible (12 different figures of the third parties' stock), at one reading each:
+
+  | Company | One chart |
+  |---|---|
+  | typical | 0.2 s |
+  | large | 4.5 s |
+  | one product with 1,000,000 movements | 10 s, under the 20 s of the evaluation; each call under its 8 s |
+
+  An ordinary chart (balance ÷ money out) is one statement: 2 ms and 96 ms. D13.1 has no measure of the withdrawals, scale, losses, inputs and harvested statements: S2c-5 measures them on the large seed, for the DBA, before they enter a series.
+- **The numbers never wait** (D13.5).
+- **One chart at a time per member,** instead of two, for every chart, from S2c-2b:
+  - the server: the charts' cap per member in `dashboard_limit.rs` becomes a constant of its own, 1. The numbers' stays 2;
+  - the screen, in the same slice: `isFull` in `use-chart-queue.ts` is one request. A preview goes first in the queue, but waits for the answer before it;
+  - **the price:** a slow chart now holds the member's others, which D13.5 avoided after 3 s. A second tab, or a screen reopened during a heavy chart, may show "Tentar de novo".
+- **The load** (S2c-2b): the large seed, with the screen's rule (3 s of waiting, one retry after 2 s), before S2c-4 is published.
+- **While writing,** one request half a second after the last key, never at each key. Names and titles ask for nothing: the preview sends fixed labels and the screen draws its own.
+
+### D15.8 When something disappears
+
+The card is never changed or removed by the system.
+
+| What | The chart | Comes back |
+|---|---|---|
+| the member loses a permission of any figure | `no_permission`, whole | alone, with the permission |
+| an account, category, product or harvest removed, or never of this company | `unavailable`, `not_found`; the rest of the formula stays editable | with the record, or by editing |
+| an account that became a credit card | `unavailable`, `card_has_bills` | by editing |
+| the company changes kind | `unavailable`, `not_served` | with the kind |
+| a figure is taken out of the catalog by us | it stops being offered. **Its id stays readable forever,** as a chart's (D13.2) | — |
+| a source fails, or the time ends | `failed`, whole, with "Tentar de novo" | next reading |
+| the member leaves, or the user or the company is purged | the row is deleted (D8) | no |
+
+`finance`'s preview of the card accounts already counts these charts: `find_cards_naming_accounts` looks for `account_id` at any depth. S2c-2a adds the test.
+
+**Audit and export.** `/cards/{i}/title` and each `/cards/{i}/series/{j}/label` are `personal_fields`, from the commit that starts to read `series`. The export carries the card as stored: `contents-and-format.md` names the series' names among the personal data. Logs never have a label.
+
+### D15.9 Going back
+
+**There is a way back,** to any version that has the tolerant reader (S2-0), 26a9d3fb included:
+
+- The version before reads a card with `series` as **unsupported**: kept with the same content, not evaluated, movable, and the other cards work. Its save puts the card back. This holds for the new figures too, since they live only inside these cards.
+- A chart that was customized does not go back to its ready-made form there. It returns as it was with the new version.
+- That version accepts a body of 36 KB. A dashboard over it is read, and its own charts are sent only by id, so it usually still saves; when it doesn't, nothing is lost.
+- The audit and the export of that version treat the card as personal whole (D8).
+- **An open tab of the screen before** draws it as unsupported and sends it back as received.
+- **Three actions of the member delete such a card there,** and it does not return with the new version: starting again from the suggestions ("restaurar o pronto", which replaces the whole layout), the reset, and removing the card. The same is true of any unsupported card. The delivery record says it.
+- `api` and `web` go back together. A return to S1's own reader stays forbidden (D13.2).
+
+Before S2c-4 nobody can create such a chart from the screen. The slices before it, published first, leave a version to go back to that still draws the charts. Recommended, not required.
+
+### D15.10 On the screen
+
+- **"Personalizar"** is in the panel of a chart on the grid, only for a `customizable` one. The preview is the element itself (AC-84). It is a change of the draft: "Desfazer", "Cancelar" and leaving without saving bring the ready-made chart back. The names of the series start as those the chart shows. On the others, the panel shows the sentence of the fixed calculation.
+- **"Monte o seu gráfico"** is an entry of the gallery, beside "Conta". It opens **G15's preview**, with the panel's fields under it. Until there is a figure, the preview says "Escolha pelo menos um número do sistema."; then it shows the real chart. **Only "Adicionar" puts it on the grid;** "Voltar" adds nothing. It has nothing to show before that, so it can't be dragged from the gallery.
+- **One panel for both:** months, format, and for each series its name and a `FormulaBar`; "Adicionar série" up to 3. The formula enters the draft when it settles, half a second after the last key; "Adicionar" and "Salvar" wait for it, and an unreadable formula blocks both with its message.
+- **The bar by month** differs in three places only: the words "(no mês)" and "(no fim do mês)", the harvest's default ("Todas as safras", with no "Safra atual" and no type), and the sentence about the figures not listed.
+- **Drawing:** a third filling for the third series, told apart by more than color (`--chart-3` exists; the design is the designer's). "Ver tudo" shows the formula of each series in words (AC-54).
+
+### D15.11 Slices
+
+Track: **Full** for all (stored data, permissions, money). One branch each, at most one day, in this order. The review of a slice can run while the next one is written.
+
+**S2c-1a: one place for the calculations (server; no answer changes)**
+- `backend/crates/dashboard/`: `evaluation/month_figures.rs` (new), `chart_evaluator.rs`, `history.rs`, `reader.rs`.
+- Accepted when:
+  - the tests of the ready-made charts and of the history pass **unchanged**;
+  - the same reading asked twice in one evaluation runs one statement (the counting executor); with another account, product, harvest, category or window it runs again.
+
+**S2c-1b: D13.9's eleven figures and their permission (server; nothing visible, nothing stored)**
+- `dashboard`: `metric.rs`, `formula.rs` (`category_id`), `application/catalog.rs` (`month_refusal`), `month_figures.rs`, `reader.rs`, `layout_json.rs` (the filter, and the refusal in a number), `usecases/dashboard/catalog.rs`; `docs/catalog-and-evaluation.md`.
+- Accepted when:
+  - **the answer of `GET /dashboard/catalog` is identical to the one before,** for each kind, with every permission and with none;
+  - `month_refusal` is tested for every metric, each permission taken away alone, both kinds and both owners of the stock;
+  - figures of two products and two harvests are all right in one evaluation, with one call for the products and one for the harvests; another company's id is `not_found`;
+  - a number card refuses a figure that reads only `month`.
+
+**S2c-2a: the card is stored (server)**
+- `dashboard`: `chart_card.rs`, `series_chart.rs` (new), `card_field.rs`, `layout_json.rs`, `layout_state.rs`, `update.rs`, `product_rules.rs`, `dashboard_repository.rs`, `usecases/dashboard/mod.rs`, `infra/http/`; `docs/layout-and-formula.md`. Integration: `BODY_LIMIT` in `dashboard_limit.rs`, `openapi.json`, `schema.ts`, `data_export/docs/contents-and-format.md`.
+- **Not published without S2c-2b:** until then the preview of such a card answers `failed`.
+- Accepted when:
+  - every row of D15.3;
+  - `ready` → `series` keeps id, place, model and order on the phone; a dashboard saved by 26a9d3fb is read the same and not rewritten;
+  - **going back:** a layout with `series`, read and saved by the code of 26a9d3fb (run once, in the integration), comes back with the same content;
+  - over the table's limit it is 422 on `cards`, not the 409 of a stale version, and the stored layout stays; a stale version is still 409;
+  - labels are in `personal_fields`, a purge erases them, and no log has one; `finance`'s preview of the card accounts counts the chart.
+
+**S2c-2b: the chart is drawn by the server (server, integration, one line of the screen)**
+- `dashboard`: `evaluation/series_chart.rs` (new), `chart.rs`, `preview_chart.rs`, `application/catalog.rs`, `usecases/dashboard/catalog.rs`, `infra/http/`; `docs/charts.md`, `integration.md`, and item 1 of "Pending". Integration: the cap in `dashboard_limit.rs`, `openapi.json`, `schema.ts`. Screen: `lib/use-chart-queue.ts` and its tests; `frontend/docs/design/screens/dashboard/home.md` ("never more than two at a time").
+- Accepted when:
+  - AC-53 to AC-57 pass with the spec's numbers, over HTTP;
+  - **for each of the 12 charts marked Σ among 1 to 21, the catalog's `series` gives the same points as the chart,** with and without payroll permission;
+  - each permission taken away in turn, in each series, in a condition and in the side not chosen, leaves no value, month, note or label in the answer;
+  - a payroll category is `no_permission` inside SEERRO, in the side not chosen of SE, and beside a figure that is `unavailable` or failed; a category whose reading fails is `failed`;
+  - every row of D15.8;
+  - a member's second chart waits and gets `busy`, in the same company or in another one; a company's third does too; the screen never has two requests of charts at once, a preview included;
+  - the load of D15.7.
+
+**S2c-3: reading it and writing it (screen; no entry yet)**
+- `frontend/src/features/dashboard/`: `api/chart-types.ts`, `api/dashboard.ts`, `api/keys.ts`, `lib/known-chart.ts`, `chart-model.ts`, `chart-text.ts`, `chart-requests.ts`, `chart-card.tsx`, `chart-plot.tsx`, `chart-table.tsx`; the bar by month: `lib/month-catalog.ts` (new), `formula-text/figure-words.ts`, `formula-text/suggestions.ts`, `lib/validation.ts`, `measure-filters.tsx`. Before it, the designer: `frontend/docs/design/screens/dashboard/charts.md` and `formula-bar.md`.
+- Accepted when:
+  - a stored chart of 1, 2 and 3 series, of 6 and 12 months, draws in the three models, in both themes, at 360 px and with 200% text, with its table for a screen reader;
+  - a missing month shows "—" and its reason, never 0;
+  - `no_permission` shows no name, unit or month;
+  - the bar by month offers only `month` and `month_end`, never "Safra atual", and the bar of a number is unchanged;
+  - an answer it does not know is the unsupported card, and the page stays.
+
+**S2c-4: "Personalizar" and "Monte o seu gráfico" (screen)**
+- **Waits for G15's code on `main`:** both edit the same files.
+- `card-panel.tsx`, `series-fields.tsx` (new), `gallery.tsx`, G15's preview, `edit-grid.tsx`, `card-controls.tsx`, `lib/gallery.ts`, `lib/chart-choice.ts`, `lib/texts.ts`; `frontend/docs/design/screens/dashboard/home.md`; `frontend/e2e/`.
+- Accepted when:
+  - AC-58 as D15.10 says it, and leaving without saving changes nothing;
+  - AC-109 to AC-111 and AC-113 hold for an own chart: **nothing reaches the grid before "Adicionar",** and "Voltar" returns the focus to the entry;
+  - typing asks once when it settles, and renaming asks nothing;
+  - the 13th number, the 4th series, two units and a chart of only fixed numbers are refused at their place;
+  - on the phone, by keyboard, with a screen reader and with axe;
+  - end to end on the real server: build "Meses de caixa", see it, add, save, reload; then take `account:read` away and see no value.
+
+**S2c-5: the six figures of S2d, and "Personalizar" of charts 28 to 32 (server and screen)**
+- **The last one, and nothing waits for it.** Leaving it out is the user's decision (question 3): these charts would then stay ready-made only, which postpones part of AC-58.
+- `dashboard`: `metric.rs`, `formula.rs` and `layout_json.rs` (`crop`), `application/catalog.rs`, `month_figures.rs`, `chart_evaluator.rs`, `reader.rs`; `docs/catalog-and-evaluation.md`. Integration: `openapi.json`, `schema.ts`. Screen: `formula-text/figure-words.ts`, `formula-text/suggestions.ts`, `measure-filters.tsx`, `lib/validation.ts`; `formula-bar.md`.
+- Accepted when:
+  - the tests of charts 28 to 32 pass **unchanged**, and their `series` gives the same points;
+  - `month_refusal` covers the six, and the catalog's `metrics` stays identical;
+  - `farming.harvested` without `crop`, or with a harvest of another crop, is refused as D15.3 and D15.8 say;
+  - the DBA has the `EXPLAIN` and the time of the five statements not measured, and the load of D15.7 runs again if one is heavier than the stock's.
+
+### D15.12 For the reviewers
+
+- **Database Architect:** the load of D15.7 (S2c-2b) and the five statements not measured (S2c-5).
+- **QA [Security]:** `month_refusal` row by row, and the payroll category found out only after the reading.
+- **Texts to write** (they do not hold the work): the dashboard too large to save, a figure by month in a number card, and the words of each new figure in the bar.
+
+### D15.13 Questions for the user
+
+None holds S2c-1a to S2c-2b.
+
+1. **Usar outro card na conta do gráfico?** Num card de número, a fórmula já pode usar o resultado de outro card. No gráfico isso também pode ser feito, mas só com cards que têm valor em cada mês. **Recomendação: não agora.** Você escolhe os números direto no gráfico, e nada fica impedido para depois.
+2. **O aviso "não é lucro" ao personalizar "Sobra do mês".** O gráfico pronto avisa que a sobra não é lucro. Depois de personalizado, a conta passa a ser sua e pode ser outra. **Recomendação: tirar o aviso do gráfico personalizado** e manter no pronto.
+3. **Personalizar também retiradas, balança, quebras, insumos e colheita?** Esses cinco gráficos (28 a 32) já existem prontos. Poder mudar a conta deles, e usar esses números nos seus gráficos, custa mais um dia de trabalho. **Recomendação: fazer, mas por último.** O resto sai antes e não depende disso. Se você preferir não fazer, eles continuam como estão hoje.
+
 ## Validation expectations
 
 - **dashboard:** the formula limits (depth, leaves, card count, size); the units table of D5 row by row; exact division (`(a ÷ 3) × 3 = a`), overflow → `too_large`, zero → `division_by_zero`, rounding per unit; each `format` applied once by the API (`integer`, `percent` of a ratio, on `value` and on `lines`); `percent` on a result with a unit is 422 at save and preview, and not for an unknown product; each `reason` code and `product_id` only with `no_board_price` and never for another company's id; preview by `card_id` (the stored card, 404 for one not in the layout, both or neither 422, counted in the caps); each state; a leaf without permission never computes the card; the version rules (0 then 1, stale 409, reset keeps the row and `GET` returns its version, a tab before the reset gets 409); suggestions only on an empty dashboard, only readable metrics and only the company's kind and modules (a farm gets no contracts to deliver or receive and no capacity, but may add `contracts_to_deliver` by hand), the expansion of 5 to 8 per product with no empty card, the cap of 24 with `meta.truncated`, a stale `version` is 409; `DELETE` with a stale `version` is 409; the current harvest per crop and type (one crop, several crops in a formula, none; a corn verão and a corn safrinha both current: two `lines` on a one-leaf card, a formula leaf without `season` is 422, with `season` one value; an untyped harvest in progress is its own line; `harvest` on a non-grain product is 422; a formula with one leaf at `no_current_harvest` is that state; the state precedence of D6; `lines` present means `ok`, `value` null); a failing source makes only its cards `failed`; `MemberRemoved` deletes the row once (a replayed event changes nothing) and leaves a row created after `removed_at`; the evaluator's zero-divisor check, the 10^36 clamp, checked rounding and percent, and the property test (D5); the catalog's empty `products` without `product:read` and `harvests` without `harvest:read`; another company's product and harvest ids at save and preview (accepted, `unavailable`, no product-dependent 422, no name); the 48-call cap (422); the audit's `personal_fields` for titles and labels; the purges; another member's row unreachable.
@@ -779,7 +1035,7 @@ Beyond the product file's list: a place or size refused; another card pushed ove
 - **party:** each path of D8's table publishes `MemberRemoved` once per active membership it ends, built by the usecase and written by the save in the same transaction (a soft remove one, with `removed_at` = `deleted_at`; a leave one; a user remove with two companies two beside `UserRemoved`; a purge after a soft remove none; a purge of an active member one; user purge one per active membership); remove → re-add → purge of the old row publishes nothing and leaves the re-added member's dashboard; a rolled-back transaction publishes nothing.
 - **app:** the adapters, each on the evaluation's transaction and never the pool, none changing `statement_timeout`; the caps (the server-wide cap, a third concurrent evaluation of a member or company waits, then 503; the `WARN` line); the evaluation's bounds (a fake source issuing two statements in one port call fails the adapter test; a slow source query is canceled at its statement timeout and fails only its cards, the next port call still answers; past the 20 s deadline the remaining cards are `failed` and the answer is 200; one snapshot for every card; the connection returned to the pool has no `statement_timeout` left); the export JSON (`paineis/<user_id>.json`) has no value, no name and only current members; the operations coverage; integration keys get 403.
 - **frontend:** Avisos unchanged on top; who lands on the home (a card or a notice, else the redirect); empty state and suggestions; the editor's preview; every card state; the warning.
-- **Charts (Delta 5):** D13.12. **The new model (Delta 6):** D14.8.
+- **Charts (Delta 5):** D13.12. **The new model (Delta 6):** D14.8. **Own charts (Delta 7):** D15.11.
 - **E2E:** a member builds "Saldo das contas − A pagar em aberto" and sees it after a reload; a member without `account:read` sees `no_permission` on that card.
 
 ## Consequences
@@ -809,6 +1065,8 @@ Aligned with the PO's rebuilt spec (`origin/agent/w198` @ e4c20bec, `docs/produc
 - **A farm's "Posição da safra" is not a dashboard measure in S1** (U-2 (a), decided 2026-11-26): D3 offers the position and average-price metrics to `GrainMerchant` only. The spec's catalog row says the same (e4c20bec).
 
 ## Questions for the user
+
+**Delta 7:** three, in D15.13.
 
 **Delta 6:** D-1 to D-4 of [custom-dashboard-grid](../product/features/custom-dashboard-grid.md#open-questions) are open. Before it, none: U-1 and U-2 were decided on 2026-11-26 (Context).
 

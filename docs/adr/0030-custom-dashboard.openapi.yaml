@@ -36,7 +36,7 @@ paths:
       tags: [dashboard]
       description: >-
         Replaces the layout. version is the one read (0 for the first save); stale is 409 conflict. Validates ADR 0030 D2:
-        at most 24 cards, titles 1..60 characters, 12 leaves and depth 12 per formula (the leaf counted; ADR Delta 4), body 32 KB (36 KB from G2, D14.1). A metric the member cannot
+        at most 24 cards, titles 1..60 characters, 12 leaves and depth 12 per formula (the leaf counted; ADR Delta 4), body 32 KB (36 KB from G2, D14.1; 64 KB from S2c, D15.2). A metric the member cannot
         read is accepted (the card shows no_permission). Audited with titles as personal fields.
       parameters: [ { $ref: '#/components/parameters/XCompanyId' } ]
       requestBody:
@@ -268,6 +268,7 @@ components:
               properties:
                 account_id: { type: string, format: uuid }
                 category_id: { type: string, format: uuid, description: "S2c, only finance.category_amount." }
+                crop: { type: string, description: "S2c-5 (D15.4), only farming.harvested, where it is required." }
                 due_until: { type: string, format: date }
                 owner: { type: string, enum: [company, third_parties] }
                 product_id: { type: string, format: uuid }
@@ -445,7 +446,7 @@ components:
       required: [id, kind, title, width, months, format, series]
       description: >-
         S2c. At most 12 leaves in all the series together, constants included; one unit for every series; only metrics that
-        read month or month_end (catalog); no harvest current, season or due_until.
+        read month or month_end (catalog); no harvest current, season, due_until or card. An absent harvest is every harvest and sem safra (D15.3).
       properties:
         id: { type: string, format: uuid }
         kind: { type: string, enum: [chart] }
@@ -511,7 +512,7 @@ components:
       properties:
         data:
           type: object
-          required: [metrics, charts, categories, accounts, products, harvests]
+          required: [metrics, month_metrics, charts, categories, accounts, products, harvests]
           properties:
             metrics:
               type: array
@@ -524,6 +525,18 @@ components:
                   unit: { type: string, enum: [brl, quantity, count, brl_per_sc, brl_or_quantity] }
                   params: { type: array, items: { type: string, enum: [account_id, due_until, product_id, harvest, season, owner, unit, category_id] } }
                   reads: { type: array, items: { type: string, enum: [now, month, month_end] }, description: "A number card takes now; a chart's series, month and month_end (D13.9)." }
+            month_metrics:
+              type: array
+              description: S2c (D15.4). The figures that read only month, apart from metrics, which a number card takes. Only those the member may read and the kind has.
+              items:
+                type: object
+                required: [id, name, unit, params, reads]
+                properties:
+                  id: { type: string }
+                  name: { type: string }
+                  unit: { type: string, enum: [brl, quantity, brl_per_sc] }
+                  params: { type: array, items: { type: string, enum: [account_id, category_id, product_id, harvest, crop] } }
+                  reads: { type: array, items: { type: string, enum: [month] } }
             charts:
               type: array
               description: The ready-made charts the member may add in this company (permission and kind).
