@@ -466,13 +466,11 @@ mod tests {
         task.place(Some(area), Some(sector)).unwrap();
         let refused = task.place(None, Some(sector));
 
-        assert_eq!(
+        assert!(matches!(
             refused,
-            Err(DomainError::Invalid {
-                field: "sector_id",
-                message: "Escolha um setor ativo desta área.".to_string(),
-            })
-        );
+            Err(DomainError::Invalid { field: "sector_id", message })
+                if message == "Escolha um setor ativo desta área."
+        ));
         assert_eq!(
             (task.area_id(), task.sector_id()),
             (Some(area), Some(sector))
