@@ -23,7 +23,7 @@ A talhão: a plot of the farm.
 | id | `Uuid` | generated in `new` |
 | company_id | `Uuid` | |
 | property_id | `Option<Uuid>` | a propriedade of the company, not removed; `None` = no propriedade |
-| name | `String` | required; unique among the talhões not removed of the same propriedade (or, without one, among those without one); case-sensitive today. **To change (user, 2026-11-27, Phase 0 review, row P-077 answered NO; not built, backlog #115):** unique case-insensitively ("Talhão A" = "talhão a"); the rejected provisional rule (night mode, 2026-10-25: case-sensitive names) no longer stands; existing duplicates in production need a read-only check before the unique index (spec: `docs/product/features/field-name-uniqueness.md`, at the repository root) |
+| name | `String` | required; unique among the talhões not removed of the same propriedade (or, without one, among those without one); without regard to case ("Talhão A" = "talhão a" = "TALHÃO A"; user, 2026-11-27, row P-077, backlog #115). Accents and inner spaces still tell names apart, and the name is kept as typed. Checked only when the name or the propriedade changes, and never against the talhão itself, so a pair that already existed stays and keeps being edited. Slice 1, the rule in the code: built in code, not verified. Slice 2, the unique index, is not built: until then two registrations at the same moment can still create a pair (spec: `docs/product/features/field-name-uniqueness.md`, at the repository root) |
 | area_m2 | `i64` | required; greater than 0; the area in square meters (see Area) |
 | created_at | `DateTime<Utc>` | set in `new` |
 | deleted_at | `Option<DateTime<Utc>>` | set by `remove` |
@@ -90,7 +90,7 @@ A plantio: one talhão in one safra (an `inventory` `Harvest`, which gives the c
 | Code | Status | Message | When |
 |---|---|---|---|
 | `property_name_in_use` | 409 | Já existe uma propriedade com este nome. | property `register` or `update` with a name in use |
-| `field_name_in_use` | 409 | Já existe um talhão com este nome nesta propriedade. | field `register` or `update` with a name in use in the same propriedade, or among those without one |
+| `field_name_in_use` | 409 | Já existe um talhão com este nome nesta propriedade. | field `register` or `update` with a name in use, in any case, in the same propriedade, or among those without one |
 | `planting_exists` | 409 | O talhão já tem plantio nesta safra. | planting `register` of a talhão already in that safra |
 | `field_removed` | 422 | Este talhão foi removido. | a new plantio, application, or colheita on a removed talhão |
 | `property_in_use` | 422 | A propriedade já tem talhões e não pode ser apagada. | property `purge` of one a talhão uses or used |
@@ -108,5 +108,5 @@ An area of 0 or below is `invalid` on `area_m2` ("A área deve ser maior que zer
 | Table | Description |
 |---|---|
 | `farming.properties` | propriedades; unique `(company_id, name)` among those not removed |
-| `farming.fields` | talhões; unique `(company_id, property_id, name)` with `NULLS NOT DISTINCT` among those not removed; `CHECK (area_m2 > 0)` |
+| `farming.fields` | talhões; unique `(company_id, property_id, name)` with `NULLS NOT DISTINCT` among those not removed (case-sensitive: the rule without regard to case is only in the code, see Field); `CHECK (area_m2 > 0)` |
 | `farming.plantings` | plantios; with `version`; unique `(field_id, harvest_id)` among those not removed; `CHECK (planted_area_m2 > 0)`; index on `(company_id, harvest_id)` |

@@ -1,6 +1,6 @@
 # Talhão names unique without regard to case (backlog #115)
 
-**Status:** slice 1 ready; slice 2 waits for the production count and the user's approval of the index · **Track:** Full (slice 2 is a migration) · **Modules:** `farming`; no frontend change · **Company kinds:** `Farm` · **Rules:** [farming, Field](../../../backend/crates/farming/docs/fields-and-plantings.md#field), [Errors](../../../backend/crates/farming/docs/fields-and-plantings.md#errors), [production data](../../../backend/docs/production-data.md)
+**Status:** slice 1 built in code, not verified (tests written, not run); slice 2 waits for the production count and the user's approval of the index · **Track:** Full (slice 2 is a migration) · **Modules:** `farming`; no frontend change · **Company kinds:** `Farm` · **Rules:** [farming, Field](../../../backend/crates/farming/docs/fields-and-plantings.md#field), [Errors](../../../backend/crates/farming/docs/fields-and-plantings.md#errors), [production data](../../../backend/docs/production-data.md)
 
 ## Problem
 

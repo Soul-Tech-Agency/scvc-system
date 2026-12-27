@@ -14,9 +14,12 @@ import { aHarvest } from "@/test/factories";
 import {
   HARVEST_ID,
   HARVEST_RECORD_ID,
+  LOAD_ERROR,
   PLANTING_ID,
   aHarvestRecord,
   aPlanting,
+  holdPlanting,
+  leaveWindowAndComeBack,
   renderPage,
   serveFarmFilters,
   serveHarvests,
@@ -208,6 +211,90 @@ describe("HarvestRecordCreatePage", () => {
   it("is forbidden without field_harvest:create", () => {
     renderPage(<HarvestRecordCreatePage />, { membership: restrictedTo("field_harvest:read") });
     expect(screen.getByRole("heading", { name: /permissão/i })).toBeInTheDocument();
+  });
+});
+
+describe("HarvestRecordCreatePage, typing while the plantio loads", () => {
+  const open = async () => {
+    renderPage(<HarvestRecordCreatePage />, { searchParams: `?plantio=${PLANTING_ID}` });
+    await screen.findByRole("heading", { name: "De onde e para onde" });
+  };
+  const fill = async () => {
+    const date = screen.getByRole("textbox", { name: "Data da colheita" });
+    await userEvent.clear(date);
+    await userEvent.type(date, "02042026");
+    await userEvent.click(screen.getByRole("combobox", { name: "Destino (opcional)" }));
+    await userEvent.click(await screen.findByRole("option", { name: /Cerealista Boa Safra/ }));
+  };
+  const expectFilled = () => {
+    expect(screen.getByRole("textbox", { name: "Data da colheita" })).toHaveValue("02/04/2026");
+    expect(screen.getByRole("combobox", { name: "Destino (opcional)" })).toHaveTextContent("Cerealista Boa Safra");
+  };
+  const talhaoShows = (text: string) =>
+    waitFor(() => expect(screen.getByRole("combobox", { name: "Talhão" })).toHaveTextContent(text));
+
+  it("keeps the date and the destination, and fills the safra and the talhão (AC-2)", async () => {
+    const planting = holdPlanting();
+    await open();
+    await fill();
+    expect(screen.getByRole("button", { name: "Continuar" })).toBeDisabled();
+    await planting.answer("found");
+
+    await talhaoShows("Talhão A");
+    expect(screen.getByRole("heading", { name: "De onde e para onde" })).toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "Safra" })).toHaveTextContent("Soja 2025/26");
+    expectFilled();
+  });
+
+  it("keeps the safra chosen by hand and leaves the talhão to be chosen (AC-3)", async () => {
+    serveHarvests([
+      aHarvest({ id: HARVEST_ID, name: "Soja 2025/26" }),
+      aHarvest({ id: "h2", name: "Milho 2026", crop: "corn", starts_on: "2026-02-01", ends_on: "2026-08-30" }),
+    ]);
+    const planting = holdPlanting();
+    await open();
+    await userEvent.click(screen.getByRole("combobox", { name: "Safra" }));
+    await userEvent.click(await screen.findByRole("option", { name: /Milho 2026/ }));
+    await planting.answer("found");
+
+    await talhaoShows("Escolha o talhão");
+    expect(screen.getByRole("combobox", { name: "Safra" })).toHaveTextContent("Milho 2026");
+  });
+
+  it("keeps the form under the error, and through the loads that follow (AC-4, AC-5)", async () => {
+    const planting = holdPlanting();
+    await open();
+    await fill();
+    await planting.answer("failed");
+    expect(await screen.findByText(LOAD_ERROR)).toBeInTheDocument();
+    expectFilled();
+
+    leaveWindowAndComeBack();
+    await planting.waiting();
+    expectFilled();
+    await planting.answer("failed");
+    await userEvent.click(await screen.findByRole("button", { name: "Tentar de novo" }));
+    await planting.answer("found");
+
+    await talhaoShows("Talhão A");
+    expectFilled();
+  });
+
+  it("leaves the talhão to be chosen when the plantio is not found, keeping what was typed (AC-4)", async () => {
+    const planting = holdPlanting();
+    await open();
+    await fill();
+    await planting.answer("missing");
+
+    await talhaoShows("Escolha o talhão");
+    expectFilled();
+  });
+
+  it("opens on the load when nothing was typed (AC-7)", async () => {
+    const planting = holdPlanting();
+    await open();
+    await planting.answer("found");
+    expect(await screen.findByRole("heading", { name: "A carga" })).toBeInTheDocument();
   });
 });
 

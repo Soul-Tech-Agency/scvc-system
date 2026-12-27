@@ -19,6 +19,8 @@ import {
   aField,
   aHarvestRecord,
   harvestedCosts,
+  holdField,
+  leaveWindowAndComeBack,
   renderPage,
   serveHarvestRecords,
   serveFields,
@@ -240,5 +242,33 @@ describe("PlantingPage", () => {
     await userEvent.type(area, "101");
     await userEvent.click(within(dialog).getByRole("button", { name: "Salvar" }));
     expect(await within(dialog).findByText("A área plantada não pode passar da área do talhão.")).toBeInTheDocument();
+  });
+
+  it("keeps the plantio's dialog and what was typed when the talhão's area is read again (AC-6)", async () => {
+    servePlantings();
+    serveCosts();
+    const field = holdField();
+    const { queryClient } = renderPage(<PlantingPage id={PLANTING_ID} />);
+    await screen.findByRole("heading", { level: 1, name: "Talhão A · Soja 2025/26" });
+    await userEvent.click(screen.getByRole("button", { name: "Mais ações" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Editar plantio" }));
+    await field.answer("failed");
+    const dialog = await screen.findByRole("dialog", { name: "Editar plantio" });
+    const cultivar = await within(dialog).findByRole("textbox", { name: "Cultivar (opcional)" });
+    await userEvent.clear(cultivar);
+    await userEvent.type(cultivar, "TMG 7063");
+
+    leaveWindowAndComeBack();
+    await field.waiting();
+    expect(cultivar).toBeInTheDocument();
+    await field.answer("failed");
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+    expect(cultivar).toBeInTheDocument();
+
+    leaveWindowAndComeBack();
+    await field.answer("found");
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+    expect(cultivar).toBeInTheDocument();
+    expect(cultivar).toHaveValue("TMG 7063");
   });
 });

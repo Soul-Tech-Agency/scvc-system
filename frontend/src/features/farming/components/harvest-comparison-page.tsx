@@ -339,7 +339,7 @@ function EditPlanting({
 }) {
   const planting = useQuery({ ...plantingQueryOptions(row?.planting_id ?? ""), enabled: row !== null });
   const field = useQuery({ ...fieldQueryOptions(row?.field_id ?? ""), enabled: row !== null });
-  const ready = row !== null && planting.data !== undefined && !field.isPending;
+  const ready = row !== null && planting.data !== undefined && (field.data !== undefined || field.isFetchedAfterMount);
   return (
     <PlantingDialog
       mode={

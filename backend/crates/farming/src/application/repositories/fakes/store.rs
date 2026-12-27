@@ -171,6 +171,16 @@ impl FakeStore {
         Ok(())
     }
 
+    fn breaks_fields_name_key(&self, field: &Field) -> bool {
+        self.fields.lock().unwrap().iter().any(|stored| {
+            stored.company_id() == field.company_id()
+                && !stored.is_removed()
+                && stored.property_id() == field.property_id()
+                && stored.name() == field.name()
+                && stored.id() != field.id()
+        })
+    }
+
     fn property_name(&self, id: Option<Uuid>) -> Option<String> {
         id.and_then(|id| self.property(id))
             .map(|property| property.name().to_string())
@@ -375,7 +385,7 @@ impl FieldRepository for FakeStore {
             field.company_id() == company_id
                 && !field.is_removed()
                 && field.property_id() == property_id
-                && field.name() == name
+                && field.name().to_lowercase() == name.to_lowercase()
                 && Some(field.id()) != except
         }))
     }
@@ -394,15 +404,7 @@ impl FieldRepository for FakeStore {
         field: &Field,
         action: &ActionPerformed,
     ) -> Result<(), RepositoryError> {
-        if FieldRepository::name_taken(
-            self,
-            field.company_id(),
-            field.property_id(),
-            field.name(),
-            None,
-        )
-        .await?
-        {
+        if self.breaks_fields_name_key(field) {
             return Err(conflict("fields_name_key"));
         }
         self.add_field(field.clone());
@@ -411,16 +413,7 @@ impl FieldRepository for FakeStore {
     }
 
     async fn save(&self, field: &Field, action: &ActionPerformed) -> Result<(), RepositoryError> {
-        if !field.is_removed()
-            && FieldRepository::name_taken(
-                self,
-                field.company_id(),
-                field.property_id(),
-                field.name(),
-                Some(field.id()),
-            )
-            .await?
-        {
+        if !field.is_removed() && self.breaks_fields_name_key(field) {
             return Err(conflict("fields_name_key"));
         }
         replace(&mut self.fields.lock().unwrap(), field, |stored| {

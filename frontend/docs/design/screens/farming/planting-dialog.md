@@ -74,7 +74,8 @@ Opened from the comparison of a safra (the safra is known): the description line
 
 | State | What the user sees |
 |---|---|
-| Loading (the talhão or the safra of the preset) | a `Skeleton` in the description line; the form is usable once the area is known |
+| Loading (the talhão or the safra of the preset) | a `Skeleton` in the description line; the form is usable once the area is known, or once its first reading failed (the API still checks the limit) |
+| The talhão's area read again with the dialog open | nothing changes: the dialog stays open with what was typed |
 | Submitting | "Adicionando…" or "Salvando…" on the button; the form disabled |
 | 409 `planting_exists` | `FieldError` under the field that is not known (the "Safra" from a talhão, the "Talhão" from a safra): the API's message, "O talhão já tem plantio nesta safra." |
 | 422 `invalid` | the API's message under the field in `field`; a field not in the form goes to an `Alert` in the dialog |

@@ -161,6 +161,65 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_name_that_differs_only_by_case_is_in_use() {
+        let world = World::new();
+        let parauna = world.property("Paraúna");
+        world.field(Some(&parauna), "Talhão A", 10_000);
+        world.field(None, "Talhão B", 10_000);
+
+        for (property_id, name) in [
+            (Some(parauna.id()), "talhão a"),
+            (Some(parauna.id()), "TALHÃO A"),
+            (Some(parauna.id()), " Talhão a "),
+            (None, "talhão b"),
+        ] {
+            assert!(
+                matches!(
+                    usecase(&world)
+                        .handle(&world.owner(), request(property_id, name, 10_000))
+                        .await,
+                    Err(UseCaseError::Conflict {
+                        code: "field_name_in_use",
+                        ..
+                    })
+                ),
+                "{name}"
+            );
+        }
+        assert!(world.store.actions().is_empty());
+    }
+
+    #[tokio::test]
+    async fn the_same_letters_are_accepted_elsewhere_after_a_removal_and_with_another_spelling() {
+        let world = World::new();
+        let parauna = world.property("Paraúna");
+        let zebu = world.property("Zebu");
+        world.field(Some(&parauna), "Talhão A", 10_000);
+        world.removed_field(Some(&parauna), "Talhão C");
+
+        for (property_id, name) in [
+            (Some(zebu.id()), "talhão a"),
+            (None, "talhão a"),
+            (Some(parauna.id()), "talhão c"),
+            (Some(parauna.id()), "Talhao A"),
+            (Some(parauna.id()), "Talhão  A"),
+        ] {
+            let details = usecase(&world)
+                .handle(&world.owner(), request(property_id, name, 10_000))
+                .await
+                .unwrap()
+                .data;
+            assert_eq!(details.field.name(), name);
+        }
+        assert!(
+            usecase(&world)
+                .handle(&world.stranger(), request(None, "TALHÃO A", 10_000))
+                .await
+                .is_ok()
+        );
+    }
+
+    #[tokio::test]
     async fn an_area_of_zero_or_below_or_a_bad_name_is_invalid() {
         let world = World::new();
 

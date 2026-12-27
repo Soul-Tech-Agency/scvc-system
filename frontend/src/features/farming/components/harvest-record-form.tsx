@@ -64,6 +64,7 @@ import {
   type UpdateHarvestRecordBody,
 } from "../api/harvest-records";
 import { FARMING_PATHS, plantingPath } from "../lib/paths";
+import { useFillFromPlanting, usePresetPlanting } from "../lib/use-preset-planting";
 import {
   discountText,
   harvestRecordFormSchema,
@@ -284,18 +285,25 @@ function PartnerPicker({
   );
 }
 
-function CreateBody({ preset, presetLoading = false }: { preset: Planting | null; presetLoading?: boolean }) {
+function CreateBody() {
   const router = useFormRouter();
   const queryClient = useQueryClient();
-  const [plantio] = useQueryState("plantio", parseAsString);
+  const preset = usePresetPlanting();
+  const { plantio } = preset;
   const [safra] = useQueryState("safra", parseAsString);
   const [today] = useState(() => todayInBrasilia());
   const schema = useMemo(() => harvestRecordFormSchema(today), [today]);
   const form = useForm<HarvestRecordFormInput, unknown, HarvestRecordFormValues>({
     resolver: zodResolver(schema),
     mode: "onTouched",
-    defaultValues: defaultsOf(today, preset, safra),
+    defaultValues: defaultsOf(today, preset.planting, plantio === null ? safra : null),
   });
+  const stepsKey = useFillFromPlanting(
+    form,
+    preset,
+    (arrived) => defaultsOf(today, arrived, null),
+    (typed, filled) => ({ ...typed, harvest: filled.harvest, planting: filled.planting }),
+  );
   const register = useRegisterHarvestRecord();
   const { companyId, renew: renewKey } = useRegisterKey(REGISTER_HARVEST_RECORD_PATH);
   const outcome = useRegisterOutcome();
@@ -400,7 +408,7 @@ function CreateBody({ preset, presetLoading = false }: { preset: Planting | null
               <HarvestSelect
                 {...controlProps}
                 ref={field.ref}
-                required
+                required={preset.absent || field.value !== null}
                 value={field.value}
                 pickDefault={(list) => pickHarvestInProgress(list, today)}
                 onChange={(next) => {
@@ -419,7 +427,7 @@ function CreateBody({ preset, presetLoading = false }: { preset: Planting | null
             name="planting"
             label="Talhão"
             render={({ field, controlProps }) =>
-              presetLoading ? (
+              preset.firstLoad ? (
                 <Skeleton data-testid="planting-preset-skeleton" className="h-11 w-full md:h-10" />
               ) : (
                 <PlantingCombobox
@@ -505,7 +513,9 @@ function CreateBody({ preset, presetLoading = false }: { preset: Planting | null
           </AlertDescription>
         </Alert>
       ) : null}
+      {preset.failure ? <ErrorAlert message={preset.failure} onRetry={preset.retry} className="mb-4" /> : null}
       <StepForm
+        key={stepsKey}
         form={form}
         steps={steps}
         mode="steps"
@@ -521,8 +531,8 @@ function CreateBody({ preset, presetLoading = false }: { preset: Planting | null
           pendingLabel: HARVEST_FORM_TEXTS.pending,
           announcement: () => cleared.current,
         }}
-        hasPreset={preset !== null || presetLoading}
-        submitDisabled={blockers.length > 0 || presetLoading}
+        hasPreset={!preset.absent}
+        submitDisabled={blockers.length > 0 || (preset.loading && plantingId === null)}
       />
       <PlantingDialog
         mode={addingTo ? { kind: "from-harvest", harvest: addingTo } : null}
@@ -539,16 +549,6 @@ function CreateBody({ preset, presetLoading = false }: { preset: Planting | null
 
 function CreateLoader() {
   const canReadRecords = useCan("field_harvest:read");
-  const [plantio] = useQueryState("plantio", parseAsString);
-  const preset = useQuery({ ...plantingQueryOptions(plantio ?? ""), enabled: plantio !== null });
-  let body;
-  if (plantio !== null && preset.isPending) {
-    body = <CreateBody key="loading" preset={null} presetLoading />;
-  } else if (plantio !== null && preset.isLoadingError && !(isApiError(preset.error) && preset.error.status === 404)) {
-    body = <ErrorAlert message={errorMessage(preset.error)} onRetry={() => void preset.refetch()} />;
-  } else {
-    body = <CreateBody key="ready" preset={preset.data ?? null} />;
-  }
   return (
     <div className="mx-auto w-full max-w-2xl">
       <PageHeader
@@ -560,7 +560,7 @@ function CreateLoader() {
           />
         }
       />
-      {body}
+      <CreateBody />
     </div>
   );
 }

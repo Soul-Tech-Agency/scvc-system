@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { accountKeys } from "@/lib/account/keys";
 import { draftKey, writeDraft } from "@/lib/drafts";
 import { notify } from "@/lib/notify";
-import { aUser, errorBody } from "@/test/factories";
+import { aHarvest, aUser, errorBody } from "@/test/factories";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { router } from "@/test/navigation";
@@ -14,16 +14,20 @@ import { createTestQueryClient, restrictedTo } from "@/test/render";
 import {
   APPLICATION_ID,
   DISPERSE_ID,
+  LOAD_ERROR,
   PLANTING_ID,
   aPlanting,
   anApplication,
   disperseBalance,
   farm,
+  holdPlanting,
+  leaveWindowAndComeBack,
   renderPage,
   serveBalances,
   serveHarvests,
   servePlantings,
   serveProducts,
+  soy,
   withStatus,
 } from "../test/helpers";
 import { ApplicationFormPage, insufficientItem } from "./application-form";
@@ -343,6 +347,111 @@ describe("ApplicationFormPage", () => {
     expect(talhao).toHaveTextContent("Escolha o talhão");
     await waitFor(() => expect(talhao).toHaveFocus());
     expect(router.push).not.toHaveBeenCalled();
+  });
+});
+
+describe("ApplicationFormPage, typing while the plantio loads", () => {
+  const open = async () => {
+    renderPage(<ApplicationFormPage />, { searchParams: `?plantio=${PLANTING_ID}` });
+    await screen.findByRole("heading", { name: "O talhão e a data" });
+  };
+  const typeStart = async () => {
+    const start = screen.getByRole("textbox", { name: "Início" });
+    await userEvent.clear(start);
+    await userEvent.type(start, "10112025");
+  };
+  const typeNotes = async () => {
+    await userEvent.click(screen.getByRole("button", { name: /Mais detalhes/ }));
+    await userEvent.type(screen.getByRole("textbox", { name: "Observações (opcional)" }), "Vento fraco");
+  };
+  const talhaoShows = (text: string) =>
+    waitFor(() => expect(screen.getByRole("combobox", { name: "Talhão" })).toHaveTextContent(text));
+
+  it("keeps what was typed and the focus, and fills the safra, the talhão, and the area (AC-1)", async () => {
+    const planting = holdPlanting();
+    await open();
+    await typeStart();
+    await typeNotes();
+    expect(screen.getByRole("button", { name: "Continuar" })).toBeDisabled();
+    await planting.answer("found");
+
+    await talhaoShows("Talhão A");
+    expect(screen.getByRole("heading", { name: "O talhão e a data" })).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "Início" })).toHaveValue("10/11/2025");
+    expect(screen.getByRole("textbox", { name: "Observações (opcional)" })).toHaveValue("Vento fraco");
+    expect(screen.getByRole("textbox", { name: "Observações (opcional)" })).toHaveFocus();
+    expect(screen.getByRole("combobox", { name: "Safra" })).toHaveTextContent("Soja 2025/26");
+    expect(screen.getByRole("textbox", { name: "Área aplicada" })).toHaveValue("100");
+    await userEvent.click(screen.getByRole("button", { name: "Continuar" }));
+    expect(await screen.findByRole("heading", { name: "Produtos" })).toBeInTheDocument();
+  });
+
+  it("never overwrites a typed area (AC-3)", async () => {
+    const planting = holdPlanting();
+    await open();
+    await userEvent.click(screen.getByRole("button", { name: /Mais detalhes/ }));
+    await userEvent.type(screen.getByRole("textbox", { name: "Área aplicada" }), "30");
+    await planting.answer("found");
+
+    await talhaoShows("Talhão A");
+    expect(screen.getByRole("textbox", { name: "Área aplicada" })).toHaveValue("30");
+  });
+
+  it("keeps the safra chosen by hand and leaves the talhão to be chosen (AC-3)", async () => {
+    serveHarvests([
+      soy,
+      aHarvest({ id: "h2", name: "Milho 2026", crop: "corn", starts_on: "2026-02-01", ends_on: "2026-08-30" }),
+    ]);
+    const planting = holdPlanting();
+    await open();
+    await choose("Safra", "Milho 2026");
+    await planting.answer("found");
+
+    await talhaoShows("Escolha o talhão");
+    expect(screen.getByRole("combobox", { name: "Safra" })).toHaveTextContent("Milho 2026");
+  });
+
+  it("keeps the form under the error, and through the loads that follow (AC-4, AC-5)", async () => {
+    const planting = holdPlanting();
+    await open();
+    await typeStart();
+    await typeNotes();
+    await planting.answer("failed");
+    expect(await screen.findByText(LOAD_ERROR)).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "Observações (opcional)" })).toHaveValue("Vento fraco");
+
+    leaveWindowAndComeBack();
+    await planting.waiting();
+    expect(screen.getByRole("textbox", { name: "Observações (opcional)" })).toHaveValue("Vento fraco");
+    await planting.answer("failed");
+    await userEvent.click(await screen.findByRole("button", { name: "Tentar de novo" }));
+    await planting.answer("found");
+
+    await talhaoShows("Talhão A");
+    expect(screen.queryByText(LOAD_ERROR)).not.toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "Início" })).toHaveValue("10/11/2025");
+    expect(screen.getByRole("textbox", { name: "Observações (opcional)" })).toHaveValue("Vento fraco");
+  });
+
+  it("leaves the talhão to be chosen when the plantio is not found, keeping what was typed (AC-4)", async () => {
+    const planting = holdPlanting();
+    await open();
+    await typeStart();
+    await planting.answer("missing");
+
+    await talhaoShows("Escolha o talhão");
+    await waitFor(() => expect(screen.getByRole("combobox", { name: "Safra" })).toHaveTextContent("Soja 2025/26"));
+    expect(screen.getByRole("textbox", { name: "Início" })).toHaveValue("10/11/2025");
+    expect(screen.queryByRole("button", { name: "Tentar de novo" })).not.toBeInTheDocument();
+  });
+
+  it("opens on the products when nothing was typed (AC-7)", async () => {
+    const planting = holdPlanting();
+    await open();
+    expect(screen.getByRole("button", { name: "Continuar" })).toBeDisabled();
+    await planting.answer("found");
+    expect(await screen.findByRole("heading", { name: "Produtos" })).toBeInTheDocument();
+    expect(await screen.findByText(/Talhão A · Soja 2025\/26 · área aplicada: o talhão inteiro,/)).toBeInTheDocument();
   });
 });
 
