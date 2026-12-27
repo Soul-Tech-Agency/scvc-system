@@ -12,7 +12,7 @@ import { normalizeSearch } from "@/lib/normalize-search";
 import { formatQuantity } from "@/lib/units";
 
 import { contractQueryOptions, useContractCandidates, type CandidateFilters, type Contract } from "../api/contracts";
-import { TO_BE_FIXED_LABEL, contractCountText, contractTitle } from "../lib/contracts";
+import { TO_BE_FIXED_LABEL, contractCountText, contractTitle, toDeliverOf } from "../lib/contracts";
 import { newContractPath } from "../lib/paths";
 import { LINK_CLASS } from "@/components/shared/text-link";
 import type { PickerAriaProps } from "./picker-select";
@@ -50,10 +50,6 @@ export function contractSummaryLine(
   return [contract.harvest_name, formatQuantity(contract.quantity, "sc"), contractPriceText(contract)]
     .filter(Boolean)
     .join(" · ");
-}
-
-export function toDeliverOf(contract: Pick<Contract, "quantity" | "delivered">): number {
-  return Math.max(0, contract.quantity - contract.delivered);
 }
 
 function optionOf(contract: Contract): ComboboxOption {

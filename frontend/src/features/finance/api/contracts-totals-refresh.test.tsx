@@ -7,17 +7,22 @@ import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { createTestQueryClient } from "@/test/render";
 
-import { CONTRACT_ID, HARVEST_ID, SALE_CONTRACT_ID, SOY_ID, aContract, aFixation, sacks } from "../test/factories";
+import { CONTRACT_ID, HARVEST_ID, SALE_CONTRACT_ID, SOY_ID, SALE_ID, aContract, aFixation, aSale, sacks } from "../test/factories";
 import { useCloseContract, useRegisterContract, useRemoveContract, useUpdateContract } from "./contracts";
 import { useRegisterFixation } from "./fixations";
-import { contractsTotalsKeys } from "./keys";
+import { contractsTotalsKeys, farmPositionKeys } from "./keys";
+import { useUpdateSale } from "./sales";
 
 const PARAMS = { status: "open" } as const;
 const KEY = contractsTotalsKeys.list(PARAMS);
+const FARM_KEY = farmPositionKeys.contracts(HARVEST_ID);
+const PRODUCTION_KEY = farmPositionKeys.production(HARVEST_ID);
 
 function seeded() {
   const client = createTestQueryClient();
   client.setQueryData(KEY, { company_kind: "grain_merchant", groups: [] });
+  client.setQueryData(FARM_KEY, []);
+  client.setQueryData(PRODUCTION_KEY, { rows: [] });
   const wrapper = ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={client}>{children}</QueryClientProvider>
   );
@@ -25,10 +30,10 @@ function seeded() {
 }
 
 function stale(client: ReturnType<typeof seeded>["client"]) {
-  return client.getQueryState(KEY)?.isInvalidated === true;
+  return [KEY, FARM_KEY].every((key) => client.getQueryState(key)?.isInvalidated === true);
 }
 
-describe("the contracts totals follow the contracts", () => {
+describe("the contracts totals and the farm's position follow the contracts", () => {
   it("is refreshed by close, remove, update and register", async () => {
     server.use(
       http.post("/contracts", ({ response }) => response(201).json({ data: aContract() })),
@@ -67,6 +72,15 @@ describe("the contracts totals follow the contracts", () => {
       }
       await waitFor(() => expect(stale(client)).toBe(true));
     }
+  });
+
+  it("is refreshed by a sale's price or contract, without reading the farm's production again (#114)", async () => {
+    server.use(http.patch("/sales/{id}", ({ response }) => response(200).json({ data: aSale() })));
+    const { client, wrapper } = seeded();
+    const { result } = renderHook(() => useUpdateSale(SALE_ID), { wrapper });
+    await result.current.mutateAsync({ buyer_id: "b1", price_per_sack: 5_800 });
+    await waitFor(() => expect(stale(client)).toBe(true));
+    expect(client.getQueryState(PRODUCTION_KEY)?.isInvalidated).toBe(false);
   });
 
   it("is refreshed by a fixation", async () => {
