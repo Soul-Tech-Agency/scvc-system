@@ -46,6 +46,7 @@ use crate::infra::database::unit_of_work::PgUnitOfWork;
 
 mod credit_card;
 mod export;
+mod not_charged;
 mod removal;
 
 const NOT_OFFERED: &str = "Esta conta não está disponível para esta companhia.";

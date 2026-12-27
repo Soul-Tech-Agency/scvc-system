@@ -1,8 +1,8 @@
 use std::collections::HashMap;
 
-use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
+use axum::{Extension, Json};
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 use shared_kernel::http::{ApiJson, ApiPath, ApiQuery, ErrorBody, IdempotentJson};
@@ -11,10 +11,12 @@ use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 use super::common::{FinanceState, present};
+use super::intercompany_not_charged::{OwnerDirectoryHandle, Owners};
 use super::settlement::SettlementData;
 use crate::application::ports::partner_directory::PartnerPaymentAccount;
 use crate::application::usecases::Labels;
 use crate::application::usecases::document::summary::{SettlementBlock, TitleDocumentsSummary};
+use crate::application::usecases::intercompany::not_charged::can_not_charge_pair;
 use crate::application::usecases::title::get::{GetTitleRequest, GetTitleUseCase};
 use crate::application::usecases::title::list::{
     ListTitlesRequest, ListTitlesUseCase, TitleTotals,
@@ -329,7 +331,7 @@ pub struct NotChargedData {
     /// `not_charged`, `creditor_forgave`, or `intercompany_not_charged`
     #[schema(example = "not_charged")]
     purpose: String,
-    /// The pair, for `intercompany_not_charged` (not built yet: always `null`)
+    /// The pair between the two companies, for `intercompany_not_charged`
     #[schema(required = true)]
     intercompany_settlement_id: Option<Uuid>,
     /// What it closed on this title
@@ -359,7 +361,7 @@ impl NotChargedData {
                 Self {
                     offset_id: offset.id(),
                     purpose: offset.purpose().as_str().to_string(),
-                    intercompany_settlement_id: None,
+                    intercompany_settlement_id: offset.intercompany_settlement_id(),
                     amount: entry
                         .settlements
                         .iter()
@@ -399,6 +401,12 @@ pub struct TitleDetailData {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(value_type = Option<bool>)]
     can_not_charge: Option<bool>,
+    /// Only in `GET /titles/{id}`: whether the caller may "Não cobrar" this inter-company title now
+    /// in both companies at once (an owner of both, an open title, the other company not deleted);
+    /// the server still checks
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(value_type = Option<bool>)]
+    can_not_charge_pair: Option<bool>,
 }
 
 impl TitleDetailData {
@@ -407,10 +415,16 @@ impl TitleDetailData {
         self
     }
 
+    fn with_can_not_charge_pair(mut self, can: bool) -> Self {
+        self.can_not_charge_pair = Some(can);
+        self
+    }
+
     pub(super) fn new(view: &TitleView, labels: &Labels) -> Self {
         Self {
             not_charged: NotChargedData::of(view.title.id(), labels),
             can_not_charge: None,
+            can_not_charge_pair: None,
             title: TitleData::new(&view.title, labels),
             settlements: view
                 .settlements
@@ -790,17 +804,31 @@ pub async fn list(
 )]
 pub async fn get(
     State(finance): FinanceState,
+    owners: Owners,
     actor: Actor,
     ApiPath(id): ApiPath<Uuid>,
 ) -> Result<Json<TitleWithPaymentAccountBody>, UseCaseError> {
     let response = GetTitleUseCase::new(finance.repositories.clone(), finance.ports.clone())
         .handle(&actor, GetTitleRequest { id })
         .await?;
+    let can_not_charge_pair = match owners {
+        Some(Extension(OwnerDirectoryHandle(owners))) => {
+            can_not_charge_pair(
+                &finance.repositories,
+                owners.as_ref(),
+                &actor,
+                &response.data.title,
+            )
+            .await?
+        }
+        None => false,
+    };
     Ok(Json(TitleWithPaymentAccountBody {
         data: TitleWithPaymentAccountData {
             title: TitleDetailData::new(&response.data, &response.labels)
                 .with_documents(response.documents.as_ref(), &response.settlement_documents)
-                .with_can_not_charge(response.can_not_charge),
+                .with_can_not_charge(response.can_not_charge)
+                .with_can_not_charge_pair(can_not_charge_pair),
             partner_payment_account: response
                 .partner_payment_account
                 .map(TitlePaymentAccountData::from),

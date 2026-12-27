@@ -14,6 +14,7 @@ use crate::application::repositories::traits::unit_of_work::Stored;
 use crate::enterprise::entities::account_offer::{AccountOffer, AccountOfferData, OfferWithdrawal};
 use crate::enterprise::entities::intercompany_payment::IntercompanyPayment;
 use crate::enterprise::entities::intercompany_refund::IntercompanyRefund;
+use crate::enterprise::entities::intercompany_settlement::IntercompanySettlement;
 use crate::enterprise::entities::sharing_link::{LinkRemoval, SharingLink, SharingLinkData, pair};
 
 const SELECT_LINKS: &str = "SELECT id, low_company_id, high_company_id, created_by, created_at,
@@ -284,6 +285,14 @@ impl SharingRepository for PgSharingRepository {
         id: Uuid,
     ) -> Result<Option<IntercompanyRefund>, RepositoryError> {
         payments::find_refund(&self.pool, company_id, id).await
+    }
+
+    async fn intercompany_settlement(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+    ) -> Result<Option<IntercompanySettlement>, RepositoryError> {
+        payments::find_intercompany_settlement(&self.pool, company_id, id).await
     }
 
     async fn intercompany_refunds_of(

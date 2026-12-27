@@ -17,7 +17,8 @@ use super::credit_card_repository::{lock_credit_cards, write_card_entries, write
 use super::harvest_closing_repository::{insert_closing, update_closing};
 use super::intercompany_repository::write_refund as write_intercompany_refund;
 use super::intercompany_repository::{
-    insert_payment, lock_offer_use, lock_reversed_payments, lock_reversed_titles, mark_reversed,
+    insert_payment, lock_intercompany_settlements, lock_offer_use, lock_reversed_payments,
+    lock_reversed_titles, mark_reversed, write_intercompany_settlement,
 };
 use super::monthly_withholding_repository::MonthRow;
 use super::paid_by_other_repository::{
@@ -1051,12 +1052,13 @@ async fn write_offset(
             sqlx::query(
                 "INSERT INTO finance.offsets
                    (id, company_id, contract_id, sale_id, amount, settled_on, created_at,
-                    deleted_at, allocation_id, purpose, reason, created_by)
+                    deleted_at, allocation_id, purpose, reason, created_by,
+                    intercompany_settlement_id)
                  VALUES ($1, $2, $3, $4, $5, $6, $7, $8,
                          (SELECT a.id FROM finance.sale_allocations a
                           WHERE a.sale_id = $4 AND a.contract_id = $3 AND a.company_id = $2
                             AND a.ended_at IS NULL),
-                         $9, $10, $11)",
+                         $9, $10, $11, $12)",
             )
             .bind(offset.id())
             .bind(offset.company_id())
@@ -1069,6 +1071,7 @@ async fn write_offset(
             .bind(offset.purpose().as_str())
             .bind(offset.reason())
             .bind(offset.created_by())
+            .bind(offset.intercompany_settlement_id())
             .execute(&mut *conn)
             .await
             .map_err(write_error)?;
@@ -2704,6 +2707,7 @@ impl PgUnitOfWork {
         lock_purchase_requests(&mut tx, &mut changes).await?;
         lock_names(&mut tx, &changes).await?;
         lock_reversed_payments(&mut tx, &changes).await?;
+        lock_intercompany_settlements(&mut tx, &changes).await?;
         for offer_use in &changes.offer_uses {
             lock_offer_use(&mut tx, offer_use).await?;
         }
@@ -2876,6 +2880,9 @@ impl PgUnitOfWork {
                 &changes.purged_title_marks,
             )
             .await?;
+        }
+        for change in &changes.intercompany_settlements {
+            write_intercompany_settlement(&mut tx, change).await?;
         }
         for change in &changes.offsets {
             write_offset(&mut tx, change).await?;

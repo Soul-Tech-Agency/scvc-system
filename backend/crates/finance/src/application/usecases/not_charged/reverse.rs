@@ -17,6 +17,10 @@ use crate::enterprise::value_objects::period_touch::PeriodTouch;
 pub const OFFSET_IS_INTERCOMPANY: &str =
     "Este Não cobrado vale para as duas companhias. Estorne pelo acerto entre companhias.";
 
+pub fn offset_is_intercompany() -> UseCaseError {
+    rule("offset_is_intercompany", OFFSET_IS_INTERCOMPANY)
+}
+
 pub struct ReverseOffsetRequest {
     pub id: Uuid,
     pub reason: String,
@@ -60,7 +64,7 @@ impl ReverseOffsetUseCase {
             .await?
             .ok_or(UseCaseError::NotFound("offset"))?;
         if offset.purpose() == OffsetPurpose::IntercompanyNotCharged {
-            return Err(rule("offset_is_intercompany", OFFSET_IS_INTERCOMPANY));
+            return Err(offset_is_intercompany());
         }
         if !offset.is_not_charged() {
             return Err(UseCaseError::NotFound("offset"));

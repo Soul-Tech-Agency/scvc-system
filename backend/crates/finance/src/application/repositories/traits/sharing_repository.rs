@@ -10,6 +10,7 @@ use crate::enterprise::entities::intercompany_payment::{
     AccountSide, IntercompanyPayment, PaymentSide,
 };
 use crate::enterprise::entities::intercompany_refund::IntercompanyRefund;
+use crate::enterprise::entities::intercompany_settlement::IntercompanySettlement;
 use crate::enterprise::entities::sharing_link::SharingLink;
 use crate::enterprise::value_objects::period::DatePeriod;
 
@@ -182,6 +183,14 @@ pub trait SharingRepository: Send + Sync {
         company_id: Uuid,
         id: Uuid,
     ) -> Result<Option<IntercompanyRefund>, RepositoryError>;
+
+    /// The whole row of a "Não cobrar" between two companies where the company is a side, reversed
+    /// or not (#140 A3).
+    async fn intercompany_settlement(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+    ) -> Result<Option<IntercompanySettlement>, RepositoryError>;
 
     /// The live refunds of those payments where the company is a side, by date, `created_at` and
     /// id.

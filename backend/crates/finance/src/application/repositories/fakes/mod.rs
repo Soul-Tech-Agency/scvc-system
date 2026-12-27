@@ -143,6 +143,8 @@ pub struct State {
         Vec<crate::enterprise::entities::intercompany_payment::IntercompanyPayment>,
     pub intercompany_refunds:
         Vec<crate::enterprise::entities::intercompany_refund::IntercompanyRefund>,
+    pub intercompany_settlements:
+        Vec<crate::enterprise::entities::intercompany_settlement::IntercompanySettlement>,
     pub shareholder_prices:
         Vec<crate::enterprise::entities::shareholder_reference_price::ShareholderReferencePrice>,
     pub shareholder_marks:

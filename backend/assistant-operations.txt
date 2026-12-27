@@ -216,6 +216,9 @@ finance_intercompany_payment_register      closed     -        Pagar com conta d
 finance_intercompany_payment_remove        closed     soft     Estornar pagamento com conta de outra companhia
 finance_intercompany_refund_register       closed     -        Registrar reembolso de outra companhia
 finance_intercompany_refund_remove         closed     soft     Estornar reembolso de outra companhia
+finance_intercompany_settlement_preview    closed     -        Prévia de não cobrar entre companhias
+finance_intercompany_settlement_register   closed     -        Não cobrar entre companhias
+finance_intercompany_settlement_reverse    closed     soft     Estornar não cobrado entre companhias
 finance_month_close                        closed     -        -
 finance_month_reopen                       closed     -        -
 finance_offered_account_list               full_read  -        Listar contas oferecidas por outras companhias

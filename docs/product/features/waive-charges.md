@@ -257,7 +257,7 @@ The preview shows these steps and their effects. **Nothing is applied** without 
 | N0 | The S0 report | — | — | — | done (2026-12-14) |
 | **N1** | **"Não cobrar" per item on a title of one company** (manual titles between the companies first, then any receivable; the debtor's "Perdoado pelo credor"). Backend: ADR 0042 M1's schema (`generalize_offsets`, `validate_offsets`, approved as Q-A and covering the renamed values), purposes `not_charged` and `creditor_forgave`, `POST /titles/{id}/not-charged` with the AC-5 preview, the reversal, the guards, the labels, the status "Não cobrado", the report split. Screens: the dialog ("Tudo", "Hoje"), the preview, the badge and status, "Estornar" | AC-1 to AC-10, AC-20 to AC-22, AC-28, AC-29, AC-33, AC-34, AC-35, AC-36 (AC-34a with ADR 0048's E8) | backend 1 day; frontend 1 day in parallel (MSW); designer ½ day first | ADR 0042 M1 + amendment #140, without M1a's encontro; `finance` free | ready |
 | N1c | The commission choice on a receivable with a commission | AC-8b | ½ day backend, ½ day frontend | N1; ADR 0037 R2 commission reversal and broker debit (B3/R2 steps) | ready (W-12, D-2 decided); built after R2's commission steps |
-| **N2** | **"Não cobrar" between the two companies** (#78 inter-company titles): the pair only (`intercompany_not_charged`, ADR 0042 D5 without the encontro and the position) | AC-11 to AC-15, AC-34 | backend 1 day after N1's schema; frontend ½ day | N1's migration; QA [Security] on D5 | ready |
+| **N2** | **"Não cobrar" between the two companies** (#78 inter-company titles): the pair only (`intercompany_not_charged`, ADR 0042 D5 without the encontro and the position) | AC-11 to AC-15, AC-34 | backend 1 day after N1's schema; frontend ½ day | N1's migration; QA [Security] on D5 | server built; screen ready |
 | **N3** | **An expense paid for the other company becomes an inter-company balance**: the read-only preview, then the conversion of the items the user approves | AC-16 to AC-19, AC-37 | preview 2–3 h (read-only); the apply guided, item by item, with existing tools (D-28) | #78 in production; the Cerealista's account offered to the Fazenda; "pode aplicar" | ready (no code) |
 | N4 | "Não cobrar" at launch on a manual receivable | AC-23 | ½ day backend, ½ day frontend | N1 | specified |
 | N5 | Quirera in grain and grain debts | AC-24 to AC-27, AC-32 | per #127 | #127 S2 (the list) and its ADR (M-3); quirera after #127 S5 (D-27) | = #127 S3, plus the residue product |
@@ -313,7 +313,12 @@ Answered 2026-12-15 (night): Q-4 (não cobrar) of ADR 0048, sim (D-32).
 
 Answered 2026-12-15 (night): K-14 (não cobrar), sim (D-33; feito no estoque pelo #127). K-13 was closed as an alignment, not a question.
 
-No open question.
+**Open (N2, 2026-12-27; nothing of these is built):**
+- N2-1: depois que uma das companhias é excluída definitivamente, a dívida que sobra na outra não pode ser baixada: o par responde 422 e o Não cobrar de uma companhia só é recusado para acerto entre companhias. Recomendação: permitir o Não cobrar de uma companhia só quando o outro lado foi excluído definitivamente.
+- N2-2: com a outra companhia removida e ainda não excluída definitivamente, registrar e estornar respondem 403, porque ninguém é dono das duas. Recomendação: manter; restaurar a companhia antes.
+- N2-3: as dívidas de reembolso entre companhias (ADR 0053) não estão nesta spec, e o par as recusa (`intercompany_settlement_titles`). Recomendação: permitir numa fatia seguinte.
+
+**Pending (N2, 2026-12-27; not built):** the reason and the reversal reason of a "Não cobrar" between two companies are also copied to its pair row (`finance.intercompany_settlements.reason`, `.reversal_reason`). When AC-34a's purge of the reasons is built, it must cover these copies too, together with the pair's two offsets. To settle first: AC-34a and the amendment #140 A13.1 leave `intercompany_not_charged` out, because it carries no partner, so which request reaches a pair is not defined.
 
 **For the accountant (through the user; doesn't block building):**
 - how a waived balance between the two companies is booked (creditor: loss or donation; debtor: revenue from debt forgiveness);

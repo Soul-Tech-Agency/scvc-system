@@ -25,6 +25,7 @@ use crate::enterprise::entities::harvest_closing::HarvestClosing;
 use crate::enterprise::entities::input_purchase::InputPurchase;
 use crate::enterprise::entities::intercompany_payment::IntercompanyPayment;
 use crate::enterprise::entities::intercompany_refund::IntercompanyRefund;
+use crate::enterprise::entities::intercompany_settlement::IntercompanySettlement;
 use crate::enterprise::entities::monthly_withholding::MonthlyWithholding;
 use crate::enterprise::entities::offset::Offset;
 use crate::enterprise::entities::partner_contract::PartnerContract;
@@ -87,6 +88,9 @@ pub const PAYMENT_REFUNDED: &str = "finance.intercompany_payments.refunded";
 pub const INTERCOMPANY_REFUND_GONE: &str = "finance.intercompany_refunds.gone";
 /// The conflict a reversal's commit answers when the payment row, locked, is already reversed.
 pub const PAYMENT_GONE: &str = "finance.intercompany_payments.gone";
+/// The conflict a commit answers when the settlement between two companies, locked, is already
+/// reversed or lost a side.
+pub const INTERCOMPANY_SETTLEMENT_GONE: &str = "finance.intercompany_settlements.gone";
 /// The conflict a reversal's commit answers when an inter-company title, locked, has a live
 /// settlement.
 pub const PAYMENT_SETTLED: &str = "finance.intercompany_payments.settled";
@@ -260,6 +264,12 @@ pub struct Changes {
     /// ADR 0053 D10: each one's payment is locked `FOR UPDATE` where a reversal locks its own, and
     /// what was refunded is read after it.
     pub intercompany_refunds: Vec<Stored<IntercompanyRefund>>,
+    /// #140 A3.3: the payments whose two titles this commit closes, locked `FOR SHARE` before any
+    /// title, each still live and with both companies.
+    pub held_payments: Vec<Uuid>,
+    /// A `New` one is inserted before the offsets (their FK points to it); a `Changed` one is a
+    /// reversal, its row locked `FOR UPDATE` before any title.
+    pub intercompany_settlements: Vec<Stored<IntercompanySettlement>>,
     pub accounts: Vec<Stored<Account>>,
     pub purged_accounts: Vec<Account>,
     /// ADR 0053 D4, step 4 of the lock order: after the name key, before any other row.
@@ -340,6 +350,11 @@ impl Changes {
                 self.intercompany_payments.is_empty(),
             ),
             ("intercompany_refunds", self.intercompany_refunds.is_empty()),
+            ("held_payments", self.held_payments.is_empty()),
+            (
+                "intercompany_settlements",
+                self.intercompany_settlements.is_empty(),
+            ),
             ("offer_uses", self.offer_uses.is_empty()),
             ("sharing_links", self.sharing_links.is_empty()),
             ("account_offers", self.account_offers.is_empty()),
@@ -530,6 +545,13 @@ mod salary_month_disjoint_tests {
                 "intercompany_payments",
                 Changes {
                     intercompany_payments: vec![Stored::Changed(intercompany_payment())],
+                    ..guarded()
+                },
+            ),
+            (
+                "held_payments",
+                Changes {
+                    held_payments: vec![Uuid::now_v7()],
                     ..guarded()
                 },
             ),

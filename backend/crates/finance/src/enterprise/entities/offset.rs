@@ -24,6 +24,7 @@ pub struct Offset {
     created_by: Option<Uuid>,
     reversed_by: Option<Uuid>,
     reversal_reason: Option<String>,
+    intercompany_settlement_id: Option<Uuid>,
 }
 
 pub struct OffsetRecord {
@@ -40,6 +41,7 @@ pub struct OffsetRecord {
     pub created_by: Option<Uuid>,
     pub reversed_by: Option<Uuid>,
     pub reversal_reason: Option<String>,
+    pub intercompany_settlement_id: Option<Uuid>,
 }
 
 pub struct OffsetDraft {
@@ -170,6 +172,7 @@ impl Offset {
             created_by: None,
             reversed_by: None,
             reversal_reason: None,
+            intercompany_settlement_id: None,
         };
         let side = |title: &Title, number: i16, part: i64| {
             Settlement::offset(
@@ -217,11 +220,37 @@ impl Offset {
             created_by: record.created_by,
             reversed_by: record.reversed_by,
             reversal_reason: record.reversal_reason,
+            intercompany_settlement_id: record.intercompany_settlement_id,
         })
     }
 
     pub fn not_charge(
         draft: NotChargedDraft,
+        title: &mut Title,
+    ) -> Result<PlannedOffset, DomainError> {
+        let purpose = not_charged_purpose(title.kind());
+        Self::close_without_money(draft, purpose, None, title)
+    }
+
+    /// One company's half of a "Não cobrar" between two companies (#140 A3): the other half and
+    /// the pair row are written in the same commit.
+    pub fn not_charge_between(
+        draft: NotChargedDraft,
+        intercompany_settlement_id: Uuid,
+        title: &mut Title,
+    ) -> Result<PlannedOffset, DomainError> {
+        Self::close_without_money(
+            draft,
+            OffsetPurpose::IntercompanyNotCharged,
+            Some(intercompany_settlement_id),
+            title,
+        )
+    }
+
+    fn close_without_money(
+        draft: NotChargedDraft,
+        purpose: OffsetPurpose,
+        intercompany_settlement_id: Option<Uuid>,
         title: &mut Title,
     ) -> Result<PlannedOffset, DomainError> {
         if draft.amount <= 0 {
@@ -239,7 +268,8 @@ impl Offset {
         let offset = Offset {
             id: Uuid::now_v7(),
             company_id: draft.company_id,
-            purpose: not_charged_purpose(title.kind()),
+            purpose,
+            intercompany_settlement_id,
             contract_id: None,
             sale_id: None,
             amount: draft.amount,
@@ -289,6 +319,7 @@ impl Offset {
             created_by: Some(draft.created_by),
             reversed_by: None,
             reversal_reason: None,
+            intercompany_settlement_id: None,
         };
         let settlement = Settlement::offset(
             offset.company_id,
@@ -329,6 +360,7 @@ impl Offset {
             created_by: Some(created_by),
             reversed_by: None,
             reversal_reason: None,
+            intercompany_settlement_id: None,
         };
         let settlements = settle_in_order(&mut [title], amount, |title, number, part| {
             Settlement::offset(
@@ -391,6 +423,10 @@ impl Offset {
 
     pub fn reversal_reason(&self) -> Option<&str> {
         self.reversal_reason.as_deref()
+    }
+
+    pub fn intercompany_settlement_id(&self) -> Option<Uuid> {
+        self.intercompany_settlement_id
     }
 
     pub fn id(&self) -> Uuid {
@@ -567,6 +603,7 @@ mod tests {
             created_by: None,
             reversed_by: None,
             reversal_reason: None,
+            intercompany_settlement_id: None,
         }
     }
 

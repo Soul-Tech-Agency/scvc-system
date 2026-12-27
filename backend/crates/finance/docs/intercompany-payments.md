@@ -84,6 +84,8 @@ While credit cards aren't offered (`CREDIT_CARDS_OFFERED`), paying with one and 
 |---|---|
 | `DELETE`/`PATCH /settlements/{id}` of kind `intercompany` | 422 `settlement_intercompany` "Esta baixa foi paga com a conta de outra companhia. Estorne pelo pagamento." |
 | `DELETE`/`PATCH /transactions/{id}` of origin `intercompany` | 422 `transaction_from_intercompany_payment` "Este lançamento é de um pagamento para outra companhia: estorne pelo pagamento." |
+| `DELETE`/`PATCH /settlements/{id}` of a "Não cobrar" between two companies, `POST /offsets/{id}/reverse` of one | 422 `offset_is_intercompany` |
+| `POST /titles/{id}/not-charged` on an inter-company title | 422 `offset_title_intercompany` |
 | `PATCH /titles/{id}` changing an inter-company title's category | 422 `title_category_fixed` "A categoria do acerto entre companhias não muda." |
 | Removing an inter-company title | 422 `title_generated` |
 | Barter offset (`Offset::plan`) | inter-company titles are left out of the candidates by origin |
@@ -118,7 +120,27 @@ While credit cards aren't offered (`CREDIT_CARDS_OFFERED`), paying with one and 
 - Moving: A moves a purchase or a refund of B between its bills as any other (`POST /card-entries/{id}/move`, owner or `settlement:update`). Only A's bills refuse it (closed, or with a payment); no amount, date, debt or anything B reads changes, so B's closed month doesn't matter.
 - Two at once, or a refund and a reversal: the payment's row is locked `FOR UPDATE` first and the sums read after it.
 
+## "Não cobrar" between the two companies (#140 N2, ADR 0042 D5 and amendment A3)
+
+Closes the same amount of the receivable in A and of the payable in B, together or not at all, with no account and no transaction. One commit and one `finance.intercompany_settlements` row (the pair, kind `not_charged`), one `intercompany_not_charged` offset per company and its settlements.
+
+| Route | Answer |
+|---|---|
+| `POST /intercompany-settlements/preview` `{ kind, title_id, amount, settled_on, reason, version }` | 200: this company's title and what stays open; of the other, only `company_name`, `title_kind` and `fits`; the `preview_token` |
+| `POST /intercompany-settlements` (the same plus `preview_token`; optional `Idempotency-Key`) | 201 the pair in the active company's view; 200 for a replay; a reversed one `idempotency_record_removed` |
+| `POST /intercompany-settlements/{id}/reverse` `{ reason, version }` | 200, from either company; every row is kept |
+
+- **Who:** an owner of **both** companies, as a user on the screen; anyone else, an integration key or an assistant connection: 403, the same answer whichever company is not theirs. A company deleted and not yet purged has no owner: 403.
+- **Checks, in order:** reason, date and amount (as `docs/titles-and-settlements.md`, Waiving a charge or debt); the title (404); a title that isn't a payment's receivable or payable, a refund's included (422 `intercompany_settlement_titles`); the other side purged (422 `intercompany_payment_side_purged`); the other company's owner (403); `version` (409); the date before either issue date; the amount above what is open here or there (422 `settlement_exceeds_installment`, never the other company's figure); the month closed in either company (422 `period_closed`); the token over both titles (409 `preview_stale`).
+- **Reversal:** 404 when it isn't the company's or was already reversed; 422 `intercompany_settlement_side_purged` once the other company was purged. While a pair is live, the payment's reversal answers `intercompany_title_has_settlements`.
+- **Audit:** `finance.intercompany_settlement.create` / `.reverse`, one copy per company (the active one first), each with its own title and offset and the other company's **name** only; `/reason`, `/reversal_reason` and `/title/description` are personal; `read_permission` `title:read`.
+- **Locks:** the register locks the payment `FOR SHARE`, the reversal locks the pair's row `FOR UPDATE`, both before any title; then the titles, the pair, the offsets, the settlements.
+- **Export:** each company's `baixas.csv` and `compensacoes.csv` carry its own rows, "Não cobrado entre companhias".
+
 ## Purge (D4.3)
+
+The company's side of `intercompany_settlements` leaves by the same rule, its rows locked right after the payments'.
+
 
 The company's side of `intercompany_refunds` leaves by the same rule, always just before `intercompany_payments`. Before the expense's company loses its titles, its payments of a title that is payroll at that moment get `payroll = true`: the other company reads that mark once the title is gone.
 
@@ -129,6 +151,8 @@ The company's side of `intercompany_refunds` leaves by the same rule, always jus
 
 `finance.intercompany_payments` (migration `20261111190000`): see Delta 3b. The pairwise CHECKs `intercompany_payments_expense_side`/`_account_side` keep each side whole, `_one_side` keeps one, `_link` allows `link_id` only while both exist. No foreign key on the side columns (purge deadlocks); `settlements.intercompany_payment_id` references the row (`NOT VALID`, validated by `20261111200000` with the widened CHECKs and the partial index `settlements_intercompany_payment_idx`). The downs refuse while any inter-company row or system category exists. Deploy: migrate first; forward-fix only after the first inter-company row.
 
+`finance.intercompany_settlements` (migration `20270104120000`): each side's company and offset (no foreign key, as the payments), the names at creation, and the CHECKs `_initiator_side`, `_counterpart_side`, `_one_side`, `_link`, `_other`, `_deleted`; `offsets.intercompany_settlement_id` references it. `20270104120100` validates the offsets' foreign key and CHECKs. The down refuses while a pair exists; forward-fix only after the first one.
+
 ## Not here
 
-The export columns (S3) are built (see `export_company` in `docs/integration.md`). The assistant's gate "full on both" and the enrichers (S5): until S5, `finance_intercompany_payment_register`/`_remove`, and `finance_intercompany_refund_register`/`_remove`, are `closed` in `assistant-operations.txt`, so the assistant uses no other company's credit card. Whoever opens them makes the preview refuse an offered account with `credit_card` while `CREDIT_CARDS_OFFERED` is false. Closing periods (S6) are decided, not built (#129 slice 2, user 2026-12-14, Q-12b): a payment or its reversal is refused with `period_closed` when the offering company's account is closed for its date or the paying company's month of that date is closed (see Intercompany in `docs/period-close.md`). The paying company's month is already checked for a payment with a credit card.
+The export columns (S3) are built (see `export_company` in `docs/integration.md`). The assistant's gate "full on both" and the enrichers (S5): until S5, `finance_intercompany_payment_register`/`_remove`, `finance_intercompany_refund_register`/`_remove`, and always `finance_intercompany_settlement_*` (only an owner, on the screen), are `closed` in `assistant-operations.txt`, so the assistant uses no other company's credit card. Whoever opens them makes the preview refuse an offered account with `credit_card` while `CREDIT_CARDS_OFFERED` is false. Closing periods (S6) are decided, not built (#129 slice 2, user 2026-12-14, Q-12b): a payment or its reversal is refused with `period_closed` when the offering company's account is closed for its date or the paying company's month of that date is closed (see Intercompany in `docs/period-close.md`). The paying company's month is already checked for a payment with a credit card.
