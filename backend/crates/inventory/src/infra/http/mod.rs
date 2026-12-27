@@ -97,6 +97,7 @@ pub struct GrainDebtDirectories {
 
 type InventoryState = axum::extract::State<Arc<UseCases>>;
 
+#[allow(clippy::too_many_arguments)]
 pub fn router(
     pool: PgPool,
     partners: Arc<dyn PartnerDirectory>,
