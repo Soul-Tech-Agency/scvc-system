@@ -80,6 +80,9 @@ export const titleKeys = resourceKeys<TitleListParams>("titles");
 export const settlementKeys = resourceKeys<SettlementListParams>("settlements");
 export const boardPriceKeys = resourceKeys<BoardPriceListParams>("board-prices");
 export const contractKeys = resourceKeys<ContractListParams>("contracts");
+export const serverClockKeys = {
+  offset: [FINANCE_SCOPE, "server-clock"] as const,
+};
 export const contractsTotalsKeys = {
   all: [FINANCE_SCOPE, "contracts", "totals"] as const,
   list: (params: ContractsTotalsParams) => [FINANCE_SCOPE, "contracts", "totals", params] as const,

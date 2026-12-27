@@ -18,12 +18,14 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { useCompanyWhileOpen } from "@/lib/active-company";
+import { LOST_ANSWER_MESSAGE, isLostAnswer } from "@/lib/api/register-key";
 import { errorMessage, isApiError, isHandledByTheShell, NETWORK_ERROR_CODE } from "@/lib/api/api-error";
 import { notify } from "@/lib/notify";
 import { useReturnFocus } from "@/lib/use-return-focus";
 
-import { refreshAfterNotCharged, useReverseNotCharged, type NotChargedEntry } from "../api/not-charged";
-import { NOT_CHARGED_REVERSE_TEXTS, NOT_CHARGED_TEXTS, reverseKindOf } from "../lib/not-charged-texts";
+import { refreshAfterNotCharged, refreshAfterPair, useReverseNotCharged, type NotChargedEntry } from "../api/not-charged";
+import { NOT_CHARGED_REVERSE_TEXTS, NOT_CHARGED_TEXTS, OTHER_COMPANY, reverseKindOf } from "../lib/not-charged-texts";
 import {
   reverseNotChargedSchema,
   type ReverseNotChargedFormInput,
@@ -35,6 +37,7 @@ export type ReverseNotChargedTarget = {
   entry: NotChargedEntry;
   titleId: string;
   description: string;
+  company: string | null;
   version: number;
 };
 
@@ -53,6 +56,8 @@ function ReverseForm({
 }) {
   const queryClient = useQueryClient();
   const texts = NOT_CHARGED_REVERSE_TEXTS[reverseKindOf(target.entry.purpose)];
+  const pairId = target.entry.intercompany_settlement_id;
+  const refresh = pairId ? refreshAfterPair : refreshAfterNotCharged;
   const formId = useId();
   const [problem, setProblem] = useState<Problem | null>(null);
   const refreshButton = useRef<HTMLButtonElement>(null);
@@ -75,9 +80,13 @@ function ReverseForm({
       return;
     }
     if (isHandledByTheShell(error)) return;
+    if (pairId && isLostAnswer(error)) {
+      setProblem({ message: LOST_ANSWER_MESSAGE, action: null });
+      return;
+    }
     if (error.status === 404) {
       notify.error(texts.alreadyReversed);
-      void refreshAfterNotCharged(queryClient);
+      void refresh(queryClient);
       onClose();
       return;
     }
@@ -91,6 +100,10 @@ function ReverseForm({
     }
     if (error.code === "offset_is_intercompany") {
       setProblem({ message: NOT_CHARGED_TEXTS.reverseIntercompany, action: "close" });
+      return;
+    }
+    if (error.code === "intercompany_payment_side_purged" || error.code === "intercompany_settlement_side_purged") {
+      setProblem({ message: error.message, action: "close" });
       return;
     }
     if (error.status === 403) {
@@ -107,7 +120,12 @@ function ReverseForm({
   const submit = async (values: ReverseNotChargedFormValues) => {
     setProblem(null);
     try {
-      await reverse.mutateAsync({ offsetId: target.entry.offset_id, reason: values.reason, version: target.version });
+      await reverse.mutateAsync({
+        offsetId: target.entry.offset_id,
+        pairId,
+        reason: values.reason,
+        version: target.version,
+      });
     } catch (error) {
       fail(error);
       return;
@@ -132,7 +150,7 @@ function ReverseForm({
                 size="sm"
                 className="max-sm:h-11"
                 onClick={() => {
-                  void refreshAfterNotCharged(queryClient);
+                  void refresh(queryClient);
                   onClose();
                 }}
               >
@@ -185,7 +203,7 @@ function ReverseForm({
               pendingLabel={NOT_CHARGED_TEXTS.reversing}
               className="max-sm:w-full"
             >
-              {NOT_CHARGED_TEXTS.reverse}
+              {texts.confirm}
             </PendingButton>
           </>
         )}
@@ -196,16 +214,19 @@ function ReverseForm({
 
 export function ReverseNotChargedDialog({
   target,
+  companyId,
   onOpenChange,
   onDone,
   onCloseAutoFocus,
 }: {
   target: ReverseNotChargedTarget | null;
+  companyId?: string;
   onOpenChange: (open: boolean) => void;
   onDone?: () => void;
   onCloseAutoFocus?: (event: Event) => void;
 }) {
-  const reverse = useReverseNotCharged();
+  const openCompanyId = useCompanyWhileOpen(target !== null);
+  const reverse = useReverseNotCharged(companyId ?? openCompanyId ?? undefined);
   const returnFocus = useReturnFocus(onCloseAutoFocus);
   const busy = reverse.isPending;
   const texts = NOT_CHARGED_REVERSE_TEXTS[reverseKindOf(target?.entry.purpose ?? "")];
@@ -243,7 +264,7 @@ export function ReverseNotChargedDialog({
                   <span>
                     {texts.summary(target.description, target.entry.settled_on, target.entry.amount)}
                   </span>
-                  <span>{texts.effect(target.entry.amount)}</span>
+                  <span>{texts.effect(target.entry.amount, target.company ?? OTHER_COMPANY)}</span>
                 </>
               ) : null}
             </div>

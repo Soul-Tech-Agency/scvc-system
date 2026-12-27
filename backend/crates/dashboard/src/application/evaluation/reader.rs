@@ -340,7 +340,10 @@ impl SourceReader {
     pub async fn negative_balances(&mut self) -> Result<i64, Failure> {
         remembered!(
             self.negative_balances[()],
-            read!(self, "negative balances", negative_balances())
+            match read!(self, "closed harvests", closed_harvests()) {
+                Ok(closed) => read!(self, "negative balances", negative_balances(&closed)),
+                Err(failure) => Err(failure),
+            }
         )
     }
 

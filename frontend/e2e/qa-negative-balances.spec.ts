@@ -117,6 +117,8 @@ test.describe("Saldos negativos (AC-18 to AC-21)", () => {
     await expect(page.getByText("Diesel S10").locator("visible=true")).toHaveCount(0);
     await expect.poll(() => seen.list.at(-1)?.get("negative")).toBe("true");
     expect(seen.list.at(-1)?.has("include_zero")).toBe(false);
+    expect(seen.list.at(-1)?.get("exclude_closed_harvests")).toBe("true");
+    expect(seen.count.every((query) => query.get("exclude_closed_harvests") === "true")).toBe(true);
     // The count stays company-wide.
     expect(seen.count.every((query) => !query.has("category") && !query.has("owner"))).toBe(true);
     await expectAccessible(page);

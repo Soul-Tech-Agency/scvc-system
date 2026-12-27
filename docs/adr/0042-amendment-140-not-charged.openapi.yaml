@@ -175,7 +175,7 @@ paths:
                   preview_token: "eyJ0IjoiZXhhbXBsZSJ9.c3ludGhldGljLXNpZ25hdHVyZQ"
         '403': { $ref: '#/components/responses/Error' }
         '404': { $ref: '#/components/responses/Error' }
-        '422': { description: "`invalid`; `intercompany_settlement_titles`; `intercompany_payment_side_purged`; `intercompany_settlement_side_purged`; `settlement_exceeds_installment` (\"O valor passa do que está em aberto nesta companhia.\" / \"… na outra companhia.\", never the other's figure)", content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '422': { description: "`invalid`; `intercompany_settlement_titles`; `intercompany_payment_side_purged`; `settlement_exceeds_installment` (\"O valor passa do que está em aberto nesta companhia.\" / \"… na outra companhia.\", never the other's figure)", content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
   /intercompany-settlements:
     post:
       operationId: finance_intercompany_settlement_register

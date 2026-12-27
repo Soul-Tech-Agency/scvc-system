@@ -39,6 +39,7 @@ pub struct CompanyExport {
     company_name: String,
     requested_by: Uuid,
     owner_ids: Vec<Uuid>,
+    other_downloader_ids: Vec<Uuid>,
     attempts: i32,
     stage: Stage,
     requester_purged_at: Option<DateTime<Utc>>,
@@ -60,6 +61,7 @@ pub struct CompanyExportRecord {
     pub company_name: String,
     pub requested_by: Uuid,
     pub owner_ids: Vec<Uuid>,
+    pub other_downloader_ids: Vec<Uuid>,
     pub status: ExportStatus,
     pub attempts: i32,
     pub last_error: Option<String>,
@@ -84,6 +86,12 @@ pub fn retry_delay(attempts: i32) -> TimeDelta {
 
 impl CompanyExport {
     pub fn new(fields: NewCompanyExport) -> Result<Self, DomainError> {
+        let mut other_downloader_ids = Vec::new();
+        for owner_id in &fields.owner_ids {
+            if *owner_id != fields.requested_by && !other_downloader_ids.contains(owner_id) {
+                other_downloader_ids.push(*owner_id);
+            }
+        }
         Ok(Self {
             id: Uuid::now_v7(),
             company_id: fields.company_id,
@@ -91,6 +99,7 @@ impl CompanyExport {
             company_name: company_name(fields.company_name)?,
             requested_by: fields.requested_by,
             owner_ids: fields.owner_ids,
+            other_downloader_ids,
             attempts: 0,
             stage: Stage::Building { retry: None },
             requester_purged_at: None,
@@ -150,6 +159,7 @@ impl CompanyExport {
             company_name: company_name(record.company_name)?,
             requested_by: record.requested_by,
             owner_ids: record.owner_ids,
+            other_downloader_ids: record.other_downloader_ids,
             attempts: record.attempts,
             stage,
             requester_purged_at: record.requester_purged_at,
@@ -179,6 +189,10 @@ impl CompanyExport {
 
     pub fn owner_ids(&self) -> &[Uuid] {
         &self.owner_ids
+    }
+
+    pub fn other_downloader_ids(&self) -> &[Uuid] {
+        &self.other_downloader_ids
     }
 
     pub fn status(&self) -> ExportStatus {
@@ -228,6 +242,7 @@ impl CompanyExport {
         }
     }
 
+    #[cfg(test)]
     pub fn requester_purged_at(&self) -> Option<DateTime<Utc>> {
         self.requester_purged_at
     }
@@ -240,14 +255,22 @@ impl CompanyExport {
         ExportFile::key_of(self.id)
     }
 
-    pub fn is_downloadable_at(&self, now: DateTime<Utc>) -> bool {
-        matches!(self.stage, Stage::Ready { expires_at, .. }
-            if now < expires_at && self.requester_purged_at.is_none())
+    pub fn is_downloadable_by(&self, user_id: Uuid, now: DateTime<Utc>) -> bool {
+        let has_access = if user_id == self.requested_by {
+            self.requester_purged_at.is_none()
+        } else {
+            self.other_downloader_ids.contains(&user_id)
+        };
+        has_access && matches!(self.stage, Stage::Ready { expires_at, .. } if now < expires_at)
+    }
+
+    pub fn has_no_downloaders(&self) -> bool {
+        self.requester_purged_at.is_some() && self.other_downloader_ids.is_empty()
     }
 
     pub fn is_due_for_expiry_at(&self, now: DateTime<Utc>) -> bool {
         matches!(self.stage, Stage::Ready { expires_at, .. }
-            if expires_at <= now || self.requester_purged_at.is_some())
+            if expires_at <= now || self.has_no_downloaders())
     }
 
     pub fn is_due_for_build_at(&self, now: DateTime<Utc>) -> bool {
@@ -331,10 +354,15 @@ impl CompanyExport {
         Ok(())
     }
 
-    pub fn mark_requester_purged(&mut self, at: DateTime<Utc>) {
-        if self.requester_purged_at.is_none() && self.status() != ExportStatus::Expired {
-            self.requester_purged_at = Some(at);
+    pub fn mark_user_purged(&mut self, user_id: Uuid, at: DateTime<Utc>) {
+        if self.status() == ExportStatus::Expired {
+            return;
         }
+        if user_id == self.requested_by {
+            self.requester_purged_at = self.requester_purged_at.or(Some(at));
+        }
+        self.other_downloader_ids
+            .retain(|downloader_id| *downloader_id != user_id);
     }
 }
 
@@ -374,12 +402,16 @@ pub(crate) mod tests {
     const SHA256: &str = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08";
 
     pub fn building() -> CompanyExport {
+        building_with_owners(&[Uuid::now_v7()])
+    }
+
+    pub fn building_with_owners(owner_ids: &[Uuid]) -> CompanyExport {
         CompanyExport::new(NewCompanyExport {
             company_id: Uuid::now_v7(),
             purge_request_id: Uuid::now_v7(),
             company_name: "Fazenda Santa Rita".to_string(),
-            requested_by: Uuid::now_v7(),
-            owner_ids: vec![Uuid::now_v7()],
+            requested_by: owner_ids[0],
+            owner_ids: owner_ids.to_vec(),
         })
         .unwrap()
     }
@@ -395,7 +427,11 @@ pub(crate) mod tests {
     }
 
     pub fn ready_at(ready_at: DateTime<Utc>) -> CompanyExport {
-        let mut export = building();
+        ready_with_owners(&[Uuid::now_v7()], ready_at)
+    }
+
+    pub fn ready_with_owners(owner_ids: &[Uuid], ready_at: DateTime<Utc>) -> CompanyExport {
+        let mut export = building_with_owners(owner_ids);
         let file = file_of(&export);
         export.mark_ready(file, ready_at).unwrap();
         export
@@ -409,6 +445,7 @@ pub(crate) mod tests {
             company_name: export.company_name().to_string(),
             requested_by: export.requested_by(),
             owner_ids: export.owner_ids().to_vec(),
+            other_downloader_ids: export.other_downloader_ids().to_vec(),
             status: export.status(),
             attempts: export.attempts(),
             last_error: export.last_error().map(str::to_string),
@@ -671,9 +708,11 @@ pub(crate) mod tests {
         let ready = ready_at(now - TimeDelta::days(29));
         let past = ready_at(now - TimeDelta::days(30));
 
-        assert!(ready.is_downloadable_at(now));
-        assert!(!past.is_downloadable_at(now));
-        assert!(!building().is_downloadable_at(now));
+        let waiting = building();
+
+        assert!(ready.is_downloadable_by(ready.requested_by(), now));
+        assert!(!past.is_downloadable_by(past.requested_by(), now));
+        assert!(!waiting.is_downloadable_by(waiting.requested_by(), now));
     }
 
     #[test]
@@ -681,10 +720,61 @@ pub(crate) mod tests {
         let now = Utc::now();
         let mut export = ready_at(now);
 
-        export.mark_requester_purged(now);
+        export.mark_user_purged(export.requested_by(), now);
 
-        assert!(!export.is_downloadable_at(now));
+        assert!(!export.is_downloadable_by(export.requested_by(), now));
         assert!(export.is_due_for_expiry_at(now));
+    }
+
+    #[test]
+    fn every_owner_downloads_it_until_its_30_days_pass_and_nobody_else_does() {
+        let (requester, owner, stranger) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+        let export = ready_with_owners(&[requester, owner, owner], Utc::now());
+        let expires_at = export.expires_at().unwrap();
+        let last_moment = expires_at - TimeDelta::microseconds(1);
+
+        assert_eq!(export.other_downloader_ids(), [owner]);
+        for user_id in [requester, owner] {
+            assert!(export.is_downloadable_by(user_id, last_moment));
+            assert!(!export.is_downloadable_by(user_id, expires_at));
+        }
+        assert!(!export.is_downloadable_by(stranger, last_moment));
+    }
+
+    #[test]
+    fn a_purged_owner_loses_only_his_access_and_the_last_one_leaves_it_due_for_expiry() {
+        let now = Utc::now();
+        let owners = [Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7()];
+
+        for order in [[0, 1, 2], [2, 0, 1], [1, 2, 0]] {
+            let mut export = ready_with_owners(&owners, now);
+            for (purged, index) in order.into_iter().enumerate() {
+                assert!(!export.has_no_downloaders());
+                assert!(!export.is_due_for_expiry_at(now));
+
+                export.mark_user_purged(owners[index], now);
+
+                for (position, index) in order.into_iter().enumerate() {
+                    assert_eq!(
+                        export.is_downloadable_by(owners[index], now),
+                        position > purged
+                    );
+                }
+            }
+            assert!(export.has_no_downloaders());
+            assert!(export.is_due_for_expiry_at(now));
+            assert_eq!(export.owner_ids(), owners);
+        }
+    }
+
+    #[test]
+    fn purging_someone_without_access_changes_nothing() {
+        let mut export = ready_with_owners(&[Uuid::now_v7(), Uuid::now_v7()], Utc::now());
+        let before = export.clone();
+
+        export.mark_user_purged(Uuid::now_v7(), Utc::now());
+
+        assert_eq!(export, before);
     }
 
     #[test]
@@ -757,7 +847,7 @@ pub(crate) mod tests {
         stored
             .mark_ready(file_of(&stored), now - TimeDelta::days(31))
             .unwrap();
-        stored.mark_requester_purged(now - TimeDelta::days(1));
+        stored.mark_user_purged(stored.requested_by(), now - TimeDelta::days(1));
         let mut saved_by_the_job = stored.clone();
         saved_by_the_job.expire().unwrap();
 
@@ -780,7 +870,7 @@ pub(crate) mod tests {
 
         let mut read = export.seen_at(now);
 
-        assert!(!read.is_downloadable_at(now));
+        assert!(!read.is_downloadable_by(read.requested_by(), now));
         assert!(matches!(
             read.expire(),
             Err(DomainError::Rule {
@@ -795,7 +885,7 @@ pub(crate) mod tests {
         let now = Utc::now();
         let mut export = ready_at(now);
 
-        export.mark_requester_purged(now);
+        export.mark_user_purged(export.requested_by(), now);
 
         assert!(export.is_due_for_expiry_at(now));
     }
@@ -804,12 +894,12 @@ pub(crate) mod tests {
     fn marking_the_requester_purged_keeps_the_first_time_and_skips_an_expired_export() {
         let first = Utc::now() - TimeDelta::hours(1);
         let mut export = building();
-        export.mark_requester_purged(first);
-        export.mark_requester_purged(Utc::now());
+        export.mark_user_purged(export.requested_by(), first);
+        export.mark_user_purged(export.requested_by(), Utc::now());
         let mut expired = ready_at(Utc::now());
         expired.expire().unwrap();
 
-        expired.mark_requester_purged(Utc::now());
+        expired.mark_user_purged(expired.requested_by(), Utc::now());
 
         assert_eq!(export.requester_purged_at(), Some(first));
         assert_eq!(expired.requester_purged_at(), None);
@@ -820,7 +910,7 @@ pub(crate) mod tests {
         let mut expired = ready_at(Utc::now());
         expired.expire().unwrap();
         let mut purged = building();
-        purged.mark_requester_purged(Utc::now());
+        purged.mark_user_purged(purged.requested_by(), Utc::now());
         purged
             .record_failure("archive/unexpected", Utc::now())
             .unwrap();
@@ -950,7 +1040,7 @@ pub(crate) mod tests {
     fn a_building_export_of_a_purged_requester_is_not_due_for_expiry() {
         let now = Utc::now();
         let mut export = building();
-        export.mark_requester_purged(now);
+        export.mark_user_purged(export.requested_by(), now);
 
         assert!(!export.is_due_for_expiry_at(now + TimeDelta::days(60)));
         assert!(export.is_due_for_build_at(now));
@@ -962,7 +1052,7 @@ pub(crate) mod tests {
         let mut export = ready_at(now - TimeDelta::days(31));
         export.expire().unwrap();
 
-        assert!(!export.is_downloadable_at(now));
+        assert!(!export.is_downloadable_by(export.requested_by(), now));
         assert!(!export.is_due_for_expiry_at(now));
         assert!(!export.is_due_for_build_at(now));
         assert_eq!(export.last_error(), None);

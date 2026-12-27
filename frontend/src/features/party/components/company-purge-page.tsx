@@ -104,7 +104,7 @@ export const PURGE_TEXTS = {
   archiveParagraphs: [
     "Não vão: o certificado digital, as chaves de integração, as sessões e os códigos.",
     "Guarde os XMLs das notas por 5 anos: é uma obrigação legal da empresa.",
-    "Só você poderá baixar o arquivo. Os outros donos são avisados.",
+    "Todos os donos da companhia poderão baixar o arquivo por 30 dias.",
   ],
   channelLegend: "Onde você quer receber o código?",
   receiveCode: "Receber código",

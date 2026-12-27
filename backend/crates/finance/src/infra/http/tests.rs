@@ -1160,6 +1160,115 @@ async fn a_purchase_fixation_takes_the_lousa_of_its_moment_and_keeps_it(pool: Pg
 }
 
 #[sqlx::test(migrations = false)]
+async fn a_purchase_takes_its_moment_and_its_price_never_follows_a_later_entry(pool: PgPool) {
+    let api = api(&pool).await;
+    api.stock.set(
+        api.company_id,
+        api.soybean,
+        Some(api.producer),
+        Some(api.harvest),
+        800 * SACK,
+    );
+    let lousa = |effective_at: &str, price: i64| json!({ "product_id": api.soybean, "effective_at": effective_at, "price_per_sack": price });
+    let morning = api
+        .created("/board-prices", lousa("2026-03-10T08:00:00-03:00", 12_000))
+        .await;
+    api.created("/board-prices", lousa("2026-03-10T14:00:00-03:00", 12_150))
+        .await;
+    let body = |purchased_at: Value| {
+        json!({
+            "producer_id": api.producer, "product_id": api.soybean, "harvest_id": api.harvest,
+            "quantity": 10 * SACK, "purchased_on": "2026-03-10", "purchased_at": purchased_at,
+            "spot_price": { "premium": 100 }
+        })
+    };
+
+    let eleven = api
+        .created("/purchases", body(json!("2026-03-10T11:00:00-03:00")))
+        .await;
+    let two = api
+        .created("/purchases", body(json!("2026-03-10T17:00:00Z")))
+        .await;
+    let unknown = api.created("/purchases", body(Value::Null)).await;
+    let mut unpriced = body(json!("2026-03-10T11:00:00-03:00"));
+    unpriced.as_object_mut().unwrap().remove("spot_price");
+    let waiting = api.created("/purchases", unpriced).await;
+
+    assert_eq!(eleven["items"][0]["price_per_sack"], 12_100);
+    assert_eq!(eleven["purchased_on"], "2026-03-10");
+    assert_eq!(eleven["purchased_at"], "2026-03-10T14:00:00Z");
+    assert_eq!(two["items"][0]["price_per_sack"], 12_250);
+    assert_eq!(unknown["items"][0]["price_per_sack"], 12_250);
+    assert_eq!(unknown["purchased_at"], Value::Null);
+
+    let count = api.ok(Method::GET, "/purchases", None).await["meta"]["total"].clone();
+    for (purchased_at, message) in [
+        (
+            "2999-03-10T11:00:00-03:00",
+            "A data e a hora da compra não podem estar no futuro.",
+        ),
+        (
+            "2026-03-11T00:00:00-03:00",
+            "A hora informada não é do dia da compra.",
+        ),
+    ] {
+        let (status, answer) = api
+            .owner(Method::POST, "/purchases", Some(body(json!(purchased_at))))
+            .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{answer}");
+        assert_eq!(answer["error"]["code"], "invalid");
+        assert_eq!(answer["error"]["field"], "purchased_at");
+        assert_eq!(answer["error"]["message"], message);
+    }
+    let uri = format!("/purchases/{}", id(&waiting));
+    for (method, uri, sent) in [
+        (
+            Method::POST,
+            "/purchases",
+            body(json!("2026-03-10T11:00:00")),
+        ),
+        (
+            Method::PATCH,
+            uri.as_str(),
+            json!({ "spot_price": {}, "purchased_at": "2026-03-10T15:00:00-03:00" }),
+        ),
+    ] {
+        let (status, code) = api.error(method, uri, Some(sent)).await;
+        assert_eq!(
+            (status, code.as_str()),
+            (StatusCode::BAD_REQUEST, "bad_request")
+        );
+    }
+
+    let ten = api
+        .created("/board-prices", lousa("2026-03-10T10:00:00-03:00", 12_500))
+        .await;
+    let priced = api
+        .ok(
+            Method::PATCH,
+            &uri,
+            Some(json!({ "spot_price": { "premium": 100 } })),
+        )
+        .await;
+    assert_eq!(priced["data"]["items"][0]["board_price_id"], ten["id"]);
+    assert_eq!(priced["data"]["purchased_at"], "2026-03-10T14:00:00Z");
+    let kept = api
+        .ok(Method::GET, &format!("/purchases/{}", id(&eleven)), None)
+        .await;
+    assert_eq!(kept["data"]["items"][0]["price_per_sack"], 12_100);
+    assert_eq!(kept["data"]["items"][0]["board_price_id"], morning["id"]);
+    let listed = api.ok(Method::GET, "/purchases", None).await;
+    assert_eq!(listed["meta"]["total"], count);
+    let moments: Vec<bool> = listed["data"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|purchase| purchase["purchased_at"].is_string())
+        .collect();
+    assert_eq!(moments, [true, false, true, true]);
+}
+
+#[sqlx::test(migrations = false)]
 async fn a_purchase_below_the_balance_needs_the_confirmation_and_answers_the_negative_balance(
     pool: PgPool,
 ) {
@@ -2087,6 +2196,8 @@ fn every_operation_documents_the_responses_it_can_give() {
                 && path != "/service-statements/preview"
                 && path != "/service-statements/{id}/reverse"
                 && path != "/titles/{id}/not-charged/preview"
+                && path != "/intercompany-settlements/preview"
+                && path != "/intercompany-settlements/{id}/reverse"
                 && path != "/card-accounts/preview"
                 && path != "/offsets/{id}/reverse"
                 && !path.ends_with("/recompute-competence")
@@ -2186,6 +2297,7 @@ fn every_operation_documents_the_responses_it_can_give() {
                     "/card-labels",
                     "/titles/{id}/paid-by-other",
                     "/titles/{id}/not-charged",
+                    "/intercompany-settlements",
                 ]
                 .contains(&path.as_str())
                     && method == "post"
@@ -2212,7 +2324,7 @@ fn every_operation_documents_the_responses_it_can_give() {
     operation_ids.sort();
     operation_ids.dedup();
     assert_eq!(operation_ids.len(), total);
-    assert_eq!(total, 194);
+    assert_eq!(total, 197);
 }
 
 impl Api {

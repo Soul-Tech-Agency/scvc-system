@@ -98,7 +98,8 @@ async fn every_port_call_is_one_statement_on_the_snapshot_and_keeps_its_timeout(
     assert_one_statement!(snapshot, receiving_capacity(&grain));
     assert_one_statement!(snapshot, board_prices(&ids));
     assert_one_statement!(snapshot, stock(None, StockOwner::ThirdParties, &ids, &ids));
-    assert_one_statement!(snapshot, negative_balances());
+    assert_one_statement!(snapshot, closed_harvests());
+    assert_one_statement!(snapshot, negative_balances(&ids));
     assert_one_statement!(snapshot, third_party_grain());
     assert_one_statement!(snapshot, harvests(&ids));
     assert_one_statement!(snapshot, harvests_in_progress("soybean", today));
@@ -250,7 +251,10 @@ async fn a_source_that_fails_or_is_too_slow_leaves_the_next_call_working(pool: P
         assert_eq!(snapshot.unsigned_contracts(call(LIMIT)).await.unwrap(), 0);
     }
     assert!(too_large(&mut snapshot, call(LIMIT)).await.is_err());
-    assert_eq!(snapshot.negative_balances(call(LIMIT)).await.unwrap(), 0);
+    assert_eq!(
+        snapshot.negative_balances(call(LIMIT), &[]).await.unwrap(),
+        0
+    );
 
     drop(snapshot);
     let returned: String = sqlx::query_scalar("SHOW statement_timeout")

@@ -192,7 +192,7 @@ impl Company {
             });
         }
 
-        let request = CompanyPurgeRequest::new(self.id, user_id, channel)?;
+        let request = CompanyPurgeRequest::new(self.id, user_id, channel, self.owner_ids())?;
         Ok(self.purge_request.insert(request))
     }
 
@@ -342,6 +342,9 @@ impl Company {
             .into_iter()
             .partition(|member| member.user_id() == user_id);
         self.members = kept;
+        if let Some(request) = self.purge_request.as_mut() {
+            request.forget_owner(user_id);
+        }
         Ok(purged)
     }
 
@@ -927,6 +930,48 @@ mod tests {
         assert_eq!(request.channel(), Channel::Email);
         assert_eq!(request.status(), CompanyPurgeStatus::AwaitingCode);
         assert!(company.deleted_at().is_none());
+    }
+
+    #[test]
+    fn a_purge_request_keeps_the_owners_of_the_moment_it_was_asked() {
+        let (owner_id, other_owner) = (Uuid::now_v7(), Uuid::now_v7());
+        let (former_owner, promoted) = (Uuid::now_v7(), Uuid::now_v7());
+        let mut company = company(owner_id);
+        for user_id in [other_owner, former_owner] {
+            company
+                .add_member(user_id, Role::Owner, BTreeSet::new())
+                .unwrap();
+        }
+        company
+            .add_member(promoted, Role::Restricted, BTreeSet::new())
+            .unwrap();
+        company.remove_member_of(former_owner).unwrap();
+        company.request_purge(owner_id, Channel::Email).unwrap();
+
+        company.remove_member_of(other_owner).unwrap();
+        let member_id = company.active_member_of(promoted).unwrap().id();
+        company
+            .change_member_access(member_id, Role::Owner, BTreeSet::new())
+            .unwrap();
+
+        assert_eq!(
+            company.purge_request().unwrap().owner_ids(),
+            [owner_id, other_owner]
+        );
+    }
+
+    #[test]
+    fn a_purged_user_leaves_the_owners_of_the_purge_request() {
+        let (owner_id, other_owner) = (Uuid::now_v7(), Uuid::now_v7());
+        let mut company = company(owner_id);
+        company
+            .add_member(other_owner, Role::Owner, BTreeSet::new())
+            .unwrap();
+        company.request_purge(owner_id, Channel::Email).unwrap();
+
+        company.purge_members_of(other_owner).unwrap();
+
+        assert_eq!(company.purge_request().unwrap().owner_ids(), [owner_id]);
     }
 
     #[test]

@@ -101,7 +101,7 @@ describe("StockBalancesPage: negative balances, QA regressions (AC-18 to AC-21)"
     renderPage(<StockBalancesPage />, { searchParams: "?negativo=sim&categoria=fuel" });
 
     expect(await screen.findByText("Nada encontrado")).toBeInTheDocument();
-    expect(screen.queryByText("Nenhum parceiro está com saldo negativo agora.")).toBeNull();
+    expect(screen.queryByText(/Nenhum parceiro está com saldo negativo agora/)).toBeNull();
   });
 
   it("never sends include_zero with the negative filter, even for a stale zerados in the URL", async () => {

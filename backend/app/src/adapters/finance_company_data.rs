@@ -1,8 +1,10 @@
 use async_trait::async_trait;
-use data_export::{CompanyDataSource, ExportBatch};
+use data_export::{CompanyDataSource, ExportBatch, FIRST_PAGE};
 use shared_kernel::UseCaseError;
 use sqlx::PgPool;
 use uuid::Uuid;
+
+use super::PartyOwnerDirectory;
 
 pub struct FinanceCompanyData {
     pool: PgPool,
@@ -21,8 +23,12 @@ impl CompanyDataSource for FinanceCompanyData {
     }
 
     async fn files(&self, company_id: Uuid, page: u32) -> Result<ExportBatch, UseCaseError> {
-        let (entries, has_more) =
+        let (mut entries, has_more) =
             finance::export_company_page(&self.pool, company_id, page).await?;
+        if page == FIRST_PAGE {
+            let owners = PartyOwnerDirectory::new(self.pool.clone());
+            entries.extend(finance::export_sharing(&self.pool, &owners, company_id).await?);
+        }
         Ok(ExportBatch { entries, has_more })
     }
 }
@@ -52,10 +58,13 @@ impl CompanyDataSource for FinanceStatementsData {
 
 #[cfg(test)]
 mod tests {
-    use data_export::FIRST_PAGE;
-
     use super::*;
-    use crate::adapters::testing::{paths_of, statement_of, text_of};
+    use crate::adapters::testing::{company_of, paths_of, sign_up, statement_of, text_of};
+
+    const SHARED: [&str; 2] = [
+        "financeiro/vinculos_de_contas.csv",
+        "financeiro/contas_oferecidas.csv",
+    ];
 
     #[sqlx::test]
     async fn hands_the_finance_files_at_once_in_its_folder(pool: PgPool) {
@@ -102,6 +111,60 @@ mod tests {
         assert!(settings.contains(&company_id.to_string()));
         assert!(!settings.contains(&other_id.to_string()));
         assert!(second.entries.is_empty() && !second.has_more);
+    }
+
+    #[sqlx::test]
+    async fn hands_the_links_and_offers_once_naming_the_other_company(pool: PgPool) {
+        party::migrate(&pool).await.unwrap();
+        finance::migrate(&pool).await.unwrap();
+        let ana = sign_up(&pool, "ana@example.com", "+5514999999999", "52998224725").await;
+        let grain = company_of(&pool, ana, "11.222.333/0001-81").await;
+        let farm = company_of(&pool, ana, "11.222.333/0002-62").await;
+        let (name,): (String,) = sqlx::query_as("SELECT name FROM party.companies WHERE id = $1")
+            .bind(farm)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        let link = Uuid::now_v7();
+        sqlx::query(
+            "INSERT INTO finance.sharing_links
+               (id, low_company_id, high_company_id, created_by, created_at)
+             VALUES ($1, LEAST($2, $3), GREATEST($2, $3), $4, now())",
+        )
+        .bind(link)
+        .bind(grain)
+        .bind(farm)
+        .bind(ana)
+        .execute(&pool)
+        .await
+        .unwrap();
+        let source = FinanceCompanyData::new(pool);
+
+        let first = source.files(grain, FIRST_PAGE).await.unwrap();
+        let second = source.files(grain, FIRST_PAGE + 1).await.unwrap();
+
+        for path in SHARED {
+            let times = paths_of(&first).iter().filter(|own| **own == path).count();
+            assert_eq!(times, 1, "{path}");
+        }
+        let links = text_of(&first, SHARED[0]);
+        assert_eq!(links.lines().count(), 2, "{links}");
+        assert!(links.contains(&format!("{link};{name};")), "{links}");
+        assert!(!links.contains(&farm.to_string()), "{links}");
+        assert_eq!(text_of(&first, SHARED[1]).lines().count(), 1);
+        assert!(second.entries.is_empty() && !second.has_more);
+    }
+
+    #[sqlx::test]
+    async fn a_company_without_links_gets_the_two_files_with_their_header_only(pool: PgPool) {
+        finance::migrate(&pool).await.unwrap();
+        let source = FinanceCompanyData::new(pool);
+
+        let batch = source.files(Uuid::now_v7(), FIRST_PAGE).await.unwrap();
+
+        for path in SHARED {
+            assert_eq!(text_of(&batch, path).lines().count(), 1, "{path}");
+        }
     }
 
     #[sqlx::test]

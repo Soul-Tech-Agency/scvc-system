@@ -99,7 +99,7 @@ import {
   installmentStatusOf,
   isNotChargedSettlement,
 } from "../api/not-charged";
-import { INSTALLMENTS_NOT_CHARGED_TEXTS } from "../lib/not-charged-texts";
+import { INSTALLMENTS_NOT_CHARGED_TEXTS, notChargedWordsOf } from "../lib/not-charged-texts";
 import { useTitleShareholderMark } from "./title-shareholder-mark";
 import {
   REFUND_SETTLEMENT,
@@ -293,10 +293,18 @@ function PartnerValue({ title }: { title: TitleDetail }) {
   return <TextLink href={partnerPath(title.partner_id)}>{title.partner_name}</TextLink>;
 }
 
-function InstallmentStatus({ installment, kind }: { installment: Installment; kind: TitleKind }) {
+function InstallmentStatus({
+  installment,
+  kind,
+  origin,
+}: {
+  installment: Installment;
+  kind: TitleKind;
+  origin: string;
+}) {
   return (
     <span className="flex flex-wrap items-center gap-1.5">
-      <TitleStatusBadge status={installmentStatusOf(installment)} kind={kind} />
+      <TitleStatusBadge status={installmentStatusOf(installment)} kind={kind} origin={origin} />
       {installment.overdue ? <OverdueBadge /> : null}
     </span>
   );
@@ -353,7 +361,7 @@ function InstallmentsSection({
   const isDesktop = useMediaQuery("(min-width: 768px)", true);
   const showNotCharged = notChargedAmount > 0;
   const settledLabel = showNotCharged ? INSTALLMENTS_NOT_CHARGED_TEXTS.money : TITLE_KIND_TEXTS[kind].settledAmount;
-  const notChargedLabel = INSTALLMENTS_NOT_CHARGED_TEXTS.column[kind];
+  const notChargedLabel = INSTALLMENTS_NOT_CHARGED_TEXTS.column[notChargedWordsOf(kind, title.origin)];
   const settleButton = (installment: Installment, wide: boolean) =>
     canSettle && installment.open > 0 ? (
       <Button
@@ -429,7 +437,7 @@ function InstallmentsSection({
                   </TableCell>
                   <TableCell className="px-3">
                     <span className="flex flex-col gap-1.5 py-1">
-                      <InstallmentStatus installment={installment} kind={kind} />
+                      <InstallmentStatus installment={installment} kind={kind} origin={title.origin} />
                       <InstallmentReimbursement
                         installment={installment}
                         store={title.partner_name}
@@ -473,7 +481,7 @@ function InstallmentsSection({
                   <Money value={installment.open} />
                 </dd>
               </dl>
-              <InstallmentStatus installment={installment} kind={kind} />
+              <InstallmentStatus installment={installment} kind={kind} origin={title.origin} />
               <InstallmentReimbursement
                 installment={installment}
                 store={title.partner_name}
@@ -889,7 +897,7 @@ function TitleView({
   const [reverseRefundOpen, setReverseRefundOpen] = useState(false);
   const listPath = titleListPath(kind);
   const shareholderMark = useTitleShareholderMark(title);
-  const notCharged = useTitleNotCharged(title, kind);
+  const notCharged = useTitleNotCharged(title, kind, companyId);
   const [markingOther, setMarkingOther] = useState(false);
   const [undoing, setUndoing] = useState<UndoTarget | null>(null);
   const [confirmingUndo, setConfirmingUndo] = useState(false);
@@ -952,7 +960,7 @@ function TitleView({
         badges={
           <>
             <TitleKindBadge kind={kind} />
-            <TitleStatusBadge status={title.status} kind={kind} />
+            <TitleStatusBadge status={title.status} kind={kind} origin={title.origin} />
             {notCharged.seal}
             {title.overdue ? <OverdueBadge /> : null}
           </>

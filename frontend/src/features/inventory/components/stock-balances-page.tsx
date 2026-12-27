@@ -43,6 +43,7 @@ import { RowActions, type RowAction } from "./row-actions";
 import { stockChip, useHarvestName, useOwnerName } from "./stock-filter-chips";
 import {
   CategoryFilter,
+  ClosedHarvestsSwitch,
   HarvestFilter,
   NegativeBalancesSwitch,
   OwnerFilter,
@@ -62,6 +63,7 @@ const balanceFilters = {
   safra: parseAsString,
   zerados: parseAsBoolean.withDefault(false),
   negativo: parseAsStringLiteral([NEGATIVE_FILTER_VALUE] as const),
+  fechadas: parseAsBoolean.withDefault(false),
   categoria: parseAsString,
   tipo: parseAsString,
 };
@@ -72,6 +74,7 @@ type FilterValues = {
   safra: string | null;
   zerados: boolean;
   negativo: typeof NEGATIVE_FILTER_VALUE | null;
+  fechadas: boolean;
   categoria: string | null;
   tipo: string | null;
 };
@@ -195,9 +198,11 @@ function BalancesList() {
     useListFilters(balanceFilters);
   const harvest = useHarvestFilter(filters.safra);
   const onlyNegative = filters.negativo !== null;
+  const canHideClosed = onlyNegative && harvest.harvestId === null;
+  const hidesClosed = canHideClosed && !filters.fechadas;
   const activeKeys = harvest
     .activeKeys(rawKeys)
-    .filter((key) => !(onlyNegative && key === "zerados"));
+    .filter((key) => !(onlyNegative && key === "zerados") && (canHideClosed || key !== "fechadas"));
   const isFiltered = activeKeys.length > 0;
   const harvestName = useHarvestName(harvest.harvestId);
   const clearAll = () => clearWithHarvest(harvest, clearFilters, setFilters);
@@ -209,6 +214,7 @@ function BalancesList() {
     ...(filters.categoria ? { category: filters.categoria } : {}),
     ...(filters.tipo ? { subcategory: filters.tipo } : {}),
     ...(onlyNegative ? { negative: true } : filters.zerados ? { include_zero: true } : {}),
+    ...(hidesClosed ? { exclude_closed_harvests: true } : {}),
   };
   const balances = useStockBalances(params);
   const actionsFor = useBalanceActions();
@@ -283,12 +289,16 @@ function BalancesList() {
 
   const total = balances.data?.meta.total;
   const narrowed = activeKeys.some((key) => key !== "zerados");
-  const negativeOnly = onlyNegative && activeKeys.every((key) => key === "negativo" || key === "zerados");
+  const negativeOnly = onlyNegative && activeKeys.every((key) => key === "negativo" || key === "fechadas");
   const empty = negativeOnly ? (
     <EmptyState
       icon={CircleCheck}
       title={NEGATIVE_BALANCE_TEXTS.emptyTitle}
-      description={NEGATIVE_BALANCE_TEXTS.emptyText}
+      description={
+        hidesClosed
+          ? `${NEGATIVE_BALANCE_TEXTS.emptyText} ${NEGATIVE_BALANCE_TEXTS.closedHidden}`
+          : NEGATIVE_BALANCE_TEXTS.emptyText
+      }
       action={
         <Button type="button" variant="outline" onClick={clearAll}>
           {CLEAR_FILTERS_LABEL}
@@ -298,9 +308,11 @@ function BalancesList() {
   ) : narrowed ? (
     <FilteredEmpty
       description={
-        filters.zerados || onlyNegative
-          ? "Nenhum saldo corresponde aos filtros escolhidos. Confira o que você escolheu ou limpe os filtros."
-          : "Nenhum saldo corresponde aos filtros escolhidos. Confira o que você escolheu ou limpe os filtros. Saldos zerados não aparecem; ligue \"Mostrar saldos zerados\" para vê-los."
+        hidesClosed
+          ? `Nenhum saldo corresponde aos filtros escolhidos. Confira o que você escolheu ou limpe os filtros. ${NEGATIVE_BALANCE_TEXTS.closedHidden}`
+          : filters.zerados || onlyNegative
+            ? "Nenhum saldo corresponde aos filtros escolhidos. Confira o que você escolheu ou limpe os filtros."
+            : "Nenhum saldo corresponde aos filtros escolhidos. Confira o que você escolheu ou limpe os filtros. Saldos zerados não aparecem; ligue \"Mostrar saldos zerados\" para vê-los."
       }
       onClear={clearAll}
     />
@@ -328,7 +340,16 @@ function BalancesList() {
         showAction={!onlyNegative}
         onShow={() => {
           focusNegativeSwitch(filterArea.current);
-          setFilters({ negativo: NEGATIVE_FILTER_VALUE, zerados: null, safra: harvest.toParam(null) });
+          setFilters({
+            produto: null,
+            dono: null,
+            safra: harvest.toParam(null),
+            zerados: null,
+            negativo: NEGATIVE_FILTER_VALUE,
+            fechadas: null,
+            categoria: null,
+            tipo: null,
+          });
         }}
       />
       <div ref={filterArea} className="mb-4">
@@ -364,11 +385,19 @@ function BalancesList() {
                     change(
                       on
                         ? { negativo: NEGATIVE_FILTER_VALUE, zerados: false, safra: harvest.toParam(null) }
-                        : { negativo: null },
+                        : { negativo: null, fechadas: false },
                     )
                   }
                 />
               </FilterField>
+              {values.negativo !== null && harvest.shown(values.safra) === null ? (
+                <FilterField kind="switch">
+                  <ClosedHarvestsSwitch
+                    checked={values.fechadas}
+                    onChange={(fechadas) => change({ fechadas })}
+                  />
+                </FilterField>
+              ) : null}
             </>
           )}
           renderMore={(values, change) => (
@@ -426,7 +455,14 @@ function BalancesList() {
               NEGATIVE_BALANCE_TEXTS.badge,
               onlyNegative ? NEGATIVE_BALANCE_TEXTS.chipValue : null,
               setFilters,
-              { negativo: null },
+              { negativo: null, fechadas: null },
+            ),
+            ...stockChip(
+              "fechadas",
+              NEGATIVE_BALANCE_TEXTS.closedChip,
+              canHideClosed && filters.fechadas ? "mostrar" : null,
+              setFilters,
+              { fechadas: null },
             ),
             ...stockChip(
               "zerados",
@@ -436,7 +472,7 @@ function BalancesList() {
               { zerados: null },
             ),
           ]}
-          filterCount={7}
+          filterCount={8}
           activeCount={activeKeys.length}
           isFiltered={isFiltered}
           onClear={clearAll}

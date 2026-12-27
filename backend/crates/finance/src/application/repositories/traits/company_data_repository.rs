@@ -49,6 +49,8 @@ pub struct CompanyFinanceCounts {
     pub intercompany_payments: i64,
     /// The refund rows where the company is a side.
     pub intercompany_refunds: i64,
+    /// The "Não cobrar" pairs where the company is a side.
+    pub intercompany_settlements: i64,
     pub service_contracts: i64,
     pub service_lines: i64,
     pub service_ticket_links: i64,

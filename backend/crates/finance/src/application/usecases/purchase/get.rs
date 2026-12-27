@@ -70,6 +70,7 @@ mod tests {
             product_id: kit.soybean.id,
             quantity: sacks(10),
             purchased_on: date("2026-03-10"),
+            purchased_at: None,
             harvest_id: Some(kit.harvest.id),
         })
         .unwrap();
@@ -121,6 +122,7 @@ mod tests {
             product_id: kit.soybean.id,
             quantity: sacks(500),
             purchased_on: date("2026-03-10"),
+            purchased_at: None,
             harvest_id: Some(kit.harvest.id),
         })
         .unwrap();

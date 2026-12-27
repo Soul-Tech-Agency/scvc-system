@@ -57,7 +57,9 @@ pub use application::usecases::bank_statement::retention::StatementsPurgeReport;
 pub use application::usecases::document::purge::PurgeReport as DocumentsPurgeReport;
 pub use enterprise::value_objects::ticket_direction::TicketDirection;
 pub use infra::database::contract_print::{find_contract_for_print, search_contracts_for_print};
-pub use infra::database::export::{export_company, export_company_page, export_statements_page};
+pub use infra::database::export::{
+    export_company, export_company_page, export_sharing, export_statements_page,
+};
 pub use infra::database::fiscal_note_titles::{
     find_matching_operations, find_title_by_fiscal_invoice,
 };
@@ -71,7 +73,7 @@ pub use infra::database::payroll_queries::{
 };
 pub use infra::database::queries::{
     DocumentNoteRef, find_board_prices_in_effect, find_categories, find_category_expenses,
-    find_document_by_access_key, find_employee_payment_partner_ids,
+    find_closed_harvest_ids, find_document_by_access_key, find_employee_payment_partner_ids,
     find_harvests_with_closing_in_force, find_operation_ids, find_partner_open_items,
     find_payable_payments, find_payroll_category_ids, find_payroll_record_ids,
     find_payroll_title_ids, find_planting_expenses, find_salary_payment_months,
@@ -84,8 +86,9 @@ pub use infra::events::{fiscal_note_subscriber, subscribers, withholding_compete
 pub use infra::http::title_from_fiscal_note::{FiscalNoteTitlesApiDoc, fiscal_note_titles_router};
 pub use infra::http::{
     ApiDoc, DocumentsApiDoc, NotChargedPreviewKey, StatementsApiDoc, attach_targets_router,
-    card_preview_router, documents_router, not_charged_router, router, service_contracts_router,
-    shareholder_router, sharing_router, statements_router, upload_prechecks, with_staged_uploads,
+    card_preview_router, documents_router, intercompany_not_charged_router, not_charged_router,
+    router, service_contracts_router, shareholder_router, sharing_router, statements_router,
+    upload_prechecks, with_owner_directory, with_staged_uploads,
 };
 
 #[doc(hidden)]

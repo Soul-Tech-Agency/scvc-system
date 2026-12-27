@@ -32,6 +32,10 @@ pub fn format_date(date: NaiveDate) -> String {
     date.format("%d/%m/%Y").to_string()
 }
 
+pub fn format_time(moment: DateTime<Utc>) -> String {
+    moment.with_timezone(&Sao_Paulo).format("%H:%M").to_string()
+}
+
 pub fn first_of_month(date: NaiveDate) -> NaiveDate {
     date.with_day(1).unwrap_or(date)
 }

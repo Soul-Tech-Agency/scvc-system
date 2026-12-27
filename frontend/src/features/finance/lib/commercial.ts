@@ -75,6 +75,11 @@ function momentText(at: string | null): string | null {
   return `${time} de ${formatCalendarDate(date)}`;
 }
 
+export function purchaseMomentText(purchase: Pick<Purchase, "purchased_on" | "purchased_at">): string {
+  const day = formatCalendarDate(purchase.purchased_on);
+  return purchase.purchased_at ? `${day} às ${brasiliaParts(purchase.purchased_at).time}` : day;
+}
+
 export function purchasePrice(purchase: Pick<Purchase, "items">): number | null {
   return purchase.items[0]?.price_per_sack ?? null;
 }

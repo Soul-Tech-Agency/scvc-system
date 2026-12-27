@@ -14,7 +14,8 @@ macro_rules! select_exports {
     ($rest:literal) => {
         concat!(
             "SELECT e.id, e.company_id, e.purge_request_id, e.company_name, e.requested_by,
-                    e.owner_ids, e.status, e.attempts, e.last_error, e.next_attempt_at,
+                    e.owner_ids, e.other_downloader_ids, e.status, e.attempts,
+                    e.last_error, e.next_attempt_at,
                     e.ready_at, e.expires_at, e.requester_purged_at, e.created_at,
                     f.key AS file_key, f.name AS file_name, f.size_bytes AS file_size_bytes,
                     f.sha256 AS file_sha256
@@ -33,6 +34,7 @@ struct CompanyExportRow {
     company_name: String,
     requested_by: Uuid,
     owner_ids: Vec<Uuid>,
+    other_downloader_ids: Vec<Uuid>,
     status: String,
     attempts: i32,
     last_error: Option<String>,
@@ -68,6 +70,7 @@ impl CompanyExportRow {
             company_name: self.company_name,
             requested_by: self.requested_by,
             owner_ids: self.owner_ids,
+            other_downloader_ids: self.other_downloader_ids,
             status: self.status.parse().map_err(corrupt)?,
             attempts: self.attempts,
             last_error: self.last_error,
@@ -145,8 +148,8 @@ impl CompanyExportRepository for PgCompanyExportRepository {
         let inserted = sqlx::query(
             "INSERT INTO data_export.company_exports
                (id, company_id, purge_request_id, company_name, requested_by, owner_ids,
-                status, attempts, created_at)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+                status, attempts, created_at, other_downloader_ids)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
              ON CONFLICT (purge_request_id) DO NOTHING",
         )
         .bind(export.id())
@@ -158,6 +161,7 @@ impl CompanyExportRepository for PgCompanyExportRepository {
         .bind(export.status().as_str())
         .bind(export.attempts())
         .bind(export.created_at())
+        .bind(export.other_downloader_ids())
         .execute(&mut *tx)
         .await?;
         let registered = inserted.rows_affected() > 0;
@@ -197,7 +201,9 @@ impl CompanyExportRepository for PgCompanyExportRepository {
         exports(
             sqlx::query_as(select_exports!(
                 "WHERE e.status = 'ready'
-                   AND (e.expires_at <= $1 OR e.requester_purged_at IS NOT NULL)
+                   AND (e.expires_at <= $1
+                        OR (e.requester_purged_at IS NOT NULL
+                            AND cardinality(e.other_downloader_ids) = 0))
                  ORDER BY e.expires_at, e.id"
             ))
             .bind(now)
@@ -206,20 +212,21 @@ impl CompanyExportRepository for PgCompanyExportRepository {
         )
     }
 
-    async fn list_of_requester(
+    async fn list_of_downloader(
         &self,
         user_id: Uuid,
         page: &PageRequest,
     ) -> Result<Page<CompanyExport>, RepositoryError> {
         let total: i64 = sqlx::query_scalar(
-            "SELECT count(*) FROM data_export.company_exports WHERE requested_by = $1",
+            "SELECT count(*) FROM data_export.company_exports
+             WHERE requested_by = $1 OR $1 = ANY(other_downloader_ids)",
         )
         .bind(user_id)
         .fetch_one(&self.pool)
         .await?;
         let items = exports(
             sqlx::query_as(select_exports!(
-                "WHERE e.requested_by = $1
+                "WHERE e.requested_by = $1 OR $1 = ANY(e.other_downloader_ids)
                  ORDER BY e.created_at DESC, e.id DESC
                  LIMIT $2 OFFSET $3"
             ))
@@ -232,13 +239,13 @@ impl CompanyExportRepository for PgCompanyExportRepository {
         Ok(Page { items, total })
     }
 
-    async fn find_of_requester(
+    async fn find_of_downloader(
         &self,
         user_id: Uuid,
         id: Uuid,
     ) -> Result<Option<CompanyExport>, RepositoryError> {
         sqlx::query_as::<_, CompanyExportRow>(select_exports!(
-            "WHERE e.id = $1 AND e.requested_by = $2"
+            "WHERE e.id = $1 AND (e.requested_by = $2 OR $2 = ANY(e.other_downloader_ids))"
         ))
         .bind(id)
         .bind(user_id)
@@ -248,13 +255,14 @@ impl CompanyExportRepository for PgCompanyExportRepository {
         .transpose()
     }
 
-    async fn list_active_of_requester(
+    async fn list_active_of_downloader(
         &self,
         user_id: Uuid,
     ) -> Result<Vec<CompanyExport>, RepositoryError> {
         exports(
             sqlx::query_as(select_exports!(
-                "WHERE e.requested_by = $1 AND e.status IN ('building', 'ready')
+                "WHERE (e.requested_by = $1 OR $1 = ANY(e.other_downloader_ids))
+                   AND e.status IN ('building', 'ready')
                  ORDER BY e.created_at, e.id"
             ))
             .bind(user_id)
@@ -332,11 +340,27 @@ impl CompanyExportRepository for PgCompanyExportRepository {
         }
 
         sqlx::query(
+            "UPDATE data_export.company_exports SET requester_purged_at = $2
+             WHERE requested_by = $1 AND status <> 'expired' AND requester_purged_at IS NULL",
+        )
+        .bind(user_id)
+        .bind(purged_at)
+        .execute(&mut *tx)
+        .await?;
+        sqlx::query(
+            "UPDATE data_export.company_exports
+             SET other_downloader_ids = array_remove(other_downloader_ids, $1)
+             WHERE $1 = ANY(other_downloader_ids) AND status <> 'expired'",
+        )
+        .bind(user_id)
+        .execute(&mut *tx)
+        .await?;
+        sqlx::query(
             "UPDATE data_export.company_exports SET status = 'expired'
-             WHERE id = ANY($1) AND requested_by = $2 AND status = 'ready'",
+             WHERE id = ANY($1) AND status = 'ready'
+               AND requester_purged_at IS NOT NULL AND cardinality(other_downloader_ids) = 0",
         )
         .bind(expired)
-        .bind(user_id)
         .execute(&mut *tx)
         .await?;
         sqlx::query(
@@ -345,14 +369,6 @@ impl CompanyExportRepository for PgCompanyExportRepository {
              WHERE f.export_id = e.id AND e.id = ANY($1) AND e.status = 'expired'",
         )
         .bind(expired)
-        .execute(&mut *tx)
-        .await?;
-        sqlx::query(
-            "UPDATE data_export.company_exports SET requester_purged_at = $2
-             WHERE requested_by = $1 AND status <> 'expired' AND requester_purged_at IS NULL",
-        )
-        .bind(user_id)
-        .bind(purged_at)
         .execute(&mut *tx)
         .await?;
         outbox::enqueue(&mut tx, action, &[]).await?;
@@ -374,12 +390,16 @@ mod tests {
     use crate::infra::database::testing::{migrate, outbox_types};
 
     fn new_export(requested_by: Uuid) -> CompanyExport {
+        new_export_of(&[requested_by])
+    }
+
+    fn new_export_of(owner_ids: &[Uuid]) -> CompanyExport {
         CompanyExport::new(NewCompanyExport {
             company_id: Uuid::now_v7(),
             purge_request_id: Uuid::now_v7(),
             company_name: "Fazenda Santa Rita".to_string(),
-            requested_by,
-            owner_ids: vec![requested_by, Uuid::now_v7()],
+            requested_by: owner_ids[0],
+            owner_ids: owner_ids.to_vec(),
         })
         .unwrap()
     }
@@ -450,7 +470,7 @@ mod tests {
         registered(&repository, &export).await;
 
         let found = repository
-            .find_of_requester(requested_by, export.id())
+            .find_of_downloader(requested_by, export.id())
             .await
             .unwrap()
             .unwrap();
@@ -526,6 +546,7 @@ mod tests {
                 requested_by: export.requested_by(),
                 owner_ids: export.owner_ids().to_vec(),
                 expires_at: export.expires_at().unwrap(),
+                owners_can_download: false,
             },
         );
 
@@ -535,7 +556,7 @@ mod tests {
             .unwrap();
 
         let found = repository
-            .find_of_requester(export.requested_by(), export.id())
+            .find_of_downloader(export.requested_by(), export.id())
             .await
             .unwrap()
             .unwrap();
@@ -587,7 +608,7 @@ mod tests {
             .unwrap();
 
         let found = repository
-            .find_of_requester(export.requested_by(), export.id())
+            .find_of_downloader(export.requested_by(), export.id())
             .await
             .unwrap()
             .unwrap();
@@ -692,7 +713,7 @@ mod tests {
             .unwrap();
 
         let found = repository
-            .find_of_requester(export.requested_by(), export.id())
+            .find_of_downloader(export.requested_by(), export.id())
             .await
             .unwrap()
             .unwrap();
@@ -761,11 +782,11 @@ mod tests {
         }
 
         let first = repository
-            .list_of_requester(ana, &PageRequest::new(Some(1), Some(2)).unwrap())
+            .list_of_downloader(ana, &PageRequest::new(Some(1), Some(2)).unwrap())
             .await
             .unwrap();
         let second = repository
-            .list_of_requester(ana, &PageRequest::new(Some(2), Some(2)).unwrap())
+            .list_of_downloader(ana, &PageRequest::new(Some(2), Some(2)).unwrap())
             .await
             .unwrap();
 
@@ -796,7 +817,7 @@ mod tests {
         registered(&repository, &export).await;
 
         let found = repository
-            .find_of_requester(Uuid::now_v7(), export.id())
+            .find_of_downloader(Uuid::now_v7(), export.id())
             .await
             .unwrap();
 
@@ -903,7 +924,7 @@ mod tests {
         made_ready(&repository, &mut export, Utc::now()).await;
 
         let found = repository
-            .find_of_requester(user_id, export.id())
+            .find_of_downloader(user_id, export.id())
             .await
             .unwrap()
             .unwrap();
@@ -957,14 +978,14 @@ mod tests {
         assert!(matches!(early_expiry, Err(RepositoryError::Conflict(_))));
         assert_eq!(outbox_types(&pool).await, before);
         let still_ready = repository
-            .find_of_requester(ready.requested_by(), ready.id())
+            .find_of_downloader(ready.requested_by(), ready.id())
             .await
             .unwrap()
             .unwrap();
         assert_eq!(still_ready.status(), ExportStatus::Ready);
         assert_eq!(still_ready.attempts(), 0);
         let still_waiting = repository
-            .find_of_requester(waiting.requested_by(), waiting.id())
+            .find_of_downloader(waiting.requested_by(), waiting.id())
             .await
             .unwrap()
             .unwrap();
@@ -995,7 +1016,7 @@ mod tests {
             .unwrap();
 
         let kept = repository
-            .find_of_requester(other_id, theirs.id())
+            .find_of_downloader(other_id, theirs.id())
             .await
             .unwrap()
             .unwrap();
@@ -1032,7 +1053,7 @@ mod tests {
             .unwrap();
 
         let active: Vec<Uuid> = repository
-            .list_active_of_requester(ana)
+            .list_active_of_downloader(ana)
             .await
             .unwrap()
             .iter()
@@ -1057,7 +1078,7 @@ mod tests {
         assert!(inbox::contains(&mut conn, INBOX, &event).await.unwrap());
         assert_eq!(outbox_types(&pool).await, ["ActionPerformed"]);
         let found = repository
-            .find_of_requester(export.requested_by(), export.id())
+            .find_of_downloader(export.requested_by(), export.id())
             .await
             .unwrap()
             .unwrap();
@@ -1081,10 +1102,107 @@ mod tests {
         .unwrap();
 
         let found = repository
-            .find_of_requester(export.requested_by(), export.id())
+            .find_of_downloader(export.requested_by(), export.id())
             .await;
 
         assert!(matches!(found, Err(RepositoryError::Unexpected(_))));
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_other_owners_reach_the_export_until_each_one_is_purged(pool: PgPool) {
+        migrate(&pool).await;
+        let repository = PgCompanyExportRepository::new(pool.clone());
+        let (ana, bruno, carla) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+        let mut export = new_export_of(&[ana, bruno]);
+        let other_company = new_export_of(&[ana, carla]);
+        registered(&repository, &export).await;
+        registered(&repository, &other_company).await;
+        made_ready(&repository, &mut export, Utc::now()).await;
+        let page = PageRequest::new(None, None).unwrap();
+
+        let of_bruno = repository.list_of_downloader(bruno, &page).await.unwrap();
+        assert_eq!(of_bruno.total, 1);
+        assert_eq!(of_bruno.items[0].id(), export.id());
+        assert!(
+            repository
+                .find_of_downloader(bruno, other_company.id())
+                .await
+                .unwrap()
+                .is_none()
+        );
+
+        for (user_id, status) in [(ana, ExportStatus::Ready), (bruno, ExportStatus::Expired)] {
+            repository
+                .purge_user(
+                    user_id,
+                    &[export.id()],
+                    Utc::now(),
+                    &action(&export, "data_export.user_purged"),
+                    &entry("data_export.UserPurged"),
+                )
+                .await
+                .unwrap();
+
+            let found = repository
+                .find_of_downloader(ana, export.id())
+                .await
+                .unwrap()
+                .unwrap();
+            assert_eq!(found.status(), status);
+            assert!(!found.is_downloadable_by(user_id, Utc::now()));
+            assert_eq!(found.owner_ids(), [ana, bruno]);
+        }
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn only_the_last_purge_leaves_a_ready_export_due_for_expiry(pool: PgPool) {
+        migrate(&pool).await;
+        let repository = PgCompanyExportRepository::new(pool.clone());
+        let (ana, bruno) = (Uuid::now_v7(), Uuid::now_v7());
+        let mut export = new_export_of(&[ana, bruno]);
+        registered(&repository, &export).await;
+        made_ready(&repository, &mut export, Utc::now()).await;
+
+        for (user_id, due) in [(ana, 0), (bruno, 1)] {
+            repository
+                .purge_user(
+                    user_id,
+                    &[],
+                    Utc::now(),
+                    &action(&export, "data_export.user_purged"),
+                    &entry("data_export.UserPurged"),
+                )
+                .await
+                .unwrap();
+
+            let listed = repository.list_due_for_expiry(Utc::now()).await.unwrap();
+            assert_eq!(listed.len(), due);
+        }
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_row_written_before_the_rule_stays_with_the_requester_only(pool: PgPool) {
+        migrate(&pool).await;
+        let repository = PgCompanyExportRepository::new(pool.clone());
+        let (ana, bruno, id) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+        sqlx::query(
+            "INSERT INTO data_export.company_exports
+               (id, company_id, purge_request_id, company_name, requested_by, owner_ids,
+                status, created_at)
+             VALUES ($1, $2, $3, 'Fazenda Santa Rita', $4, $5, 'building', now())",
+        )
+        .bind(id)
+        .bind(Uuid::now_v7())
+        .bind(Uuid::now_v7())
+        .bind(ana)
+        .bind(vec![ana, bruno])
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        let find = |user_id| repository.find_of_downloader(user_id, id);
+        assert!(find(ana).await.unwrap().is_some());
+        assert!(find(bruno).await.unwrap().is_none());
     }
 
     #[sqlx::test(migrations = false)]
@@ -1115,16 +1233,16 @@ mod tests {
 
         assert!(purged);
         assert!(!again);
-        let find = |id| repository.find_of_requester(user_id, id);
+        let find = |id| repository.find_of_downloader(user_id, id);
         let expired = find(ready.id()).await.unwrap().unwrap();
         assert_eq!(expired.status(), ExportStatus::Expired);
         assert_eq!(expired.file(), None);
-        assert_eq!(expired.requester_purged_at(), None);
+        assert!(expired.requester_purged_at().is_some());
         let marked = find(waiting.id()).await.unwrap().unwrap();
         assert_eq!(marked.status(), ExportStatus::Building);
         assert!(marked.requester_purged_at().is_some());
         let untouched = repository
-            .find_of_requester(other.requested_by(), other.id())
+            .find_of_downloader(other.requested_by(), other.id())
             .await
             .unwrap()
             .unwrap();

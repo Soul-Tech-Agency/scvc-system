@@ -955,7 +955,7 @@ async fn ac_43_the_export_has_the_cards_bills_and_payments(pool: PgPool) {
         .into_iter()
         .find(|line| line.starts_with(&id(&bought)))
         .unwrap();
-    assert!(settlement.ends_with(&format!(";{}", id(&card))));
+    assert!(settlement.ends_with(&format!(";{};", id(&card))));
     assert_eq!(
         lines("financeiro/lancamentos.csv")
             .iter()

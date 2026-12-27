@@ -15,6 +15,7 @@ import { changedSaleBody, rereadSaleValues, salePriceSchema } from "./sale-price
 import { withdrawalFeeSchema } from "./withdrawal-fee-schema";
 
 const TODAY = "2026-03-10";
+const NOW = Date.parse("2026-03-10T15:30:20.500-03:00");
 
 function input(overrides: Partial<PurchaseFormInput> = {}): PurchaseFormInput {
   return {
@@ -25,6 +26,7 @@ function input(overrides: Partial<PurchaseFormInput> = {}): PurchaseFormInput {
     quantity: sacks(200),
     unit: "sc",
     date: TODAY,
+    time: "11:00",
     pricing: "spot",
     boardPrice: "bp1",
     boardPricePrice: 12_000,
@@ -41,7 +43,7 @@ function issues(result: { success: boolean; error?: { issues: { path: PropertyKe
 }
 
 describe("purchaseFormSchema", () => {
-  const schema = purchaseFormSchema(TODAY);
+  const schema = purchaseFormSchema(() => NOW);
 
   it("asks for what is missing with the spec's words", () => {
     const result = schema.safeParse(
@@ -60,7 +62,7 @@ describe("purchaseFormSchema", () => {
       date: "A data não pode ser no futuro.",
     });
     expect(issues(schema.safeParse(input({ boardPrice: null, premium: null })))).toEqual({
-      boardPrice: "Escolha a lousa.",
+      boardPrice: "Lance a lousa ou mude a data ou a hora.",
       premium: "Informe o adicional. Use R$ 0,00 se não houver.",
     });
     expect(issues(schema.safeParse(input({ pricing: "contract", contract: null })))).toEqual({
@@ -68,7 +70,42 @@ describe("purchaseFormSchema", () => {
     });
     expect(
       issues(schema.safeParse(input({ pricing: "contract", contract: CONTRACT_ID, contractPricing: "to_be_fixed", boardPrice: null }))),
-    ).toEqual({ boardPrice: "Escolha a lousa." });
+    ).toEqual({ boardPrice: "Lance a lousa ou mude a data ou a hora." });
+  });
+
+  it("asks for the time and refuses an invalid or a future one", () => {
+    const time = (typed: string | null, date: string | null = TODAY) =>
+      issues(schema.safeParse(input({ time: typed, date }))).time;
+    expect(time("")).toBe("Informe a hora da compra.");
+    expect(time("11:0")).toBe("Hora inválida. Use hh:mm.");
+    expect(time("25:00")).toBe("Hora inválida. Use hh:mm.");
+    expect(time("15:31")).toBe("A data e a hora da compra não podem estar no futuro.");
+    expect(time("15:30")).toBeUndefined();
+    expect(time(null, "2026-03-09")).toBe("Informe a hora da compra.");
+  });
+
+  it("asks only for the date or the time while they are incomplete, not for a lousa", () => {
+    const none = { boardPrice: null, boardPricePrice: null };
+    expect(issues(schema.safeParse(input({ ...none, time: "" })))).toEqual({ time: "Informe a hora da compra." });
+    expect(issues(schema.safeParse(input({ ...none, date: "10/0" })))).toEqual({ date: "Data inválida. Use dd/mm/aaaa." });
+  });
+
+  it("sends the exact instant while the date and the time are untouched (AC-14)", () => {
+    const now = { date: null, time: null };
+    expect(schema.safeParse(input(now)).data).toMatchObject({
+      purchased_on: TODAY,
+      purchased_at: "2026-03-10T15:30:20.500-03:00",
+    });
+    expect(schema.safeParse(input({ ...now, boardPriceSince: "2026-03-10T18:31:00.123456Z" })).data?.purchased_at).toBe(
+      "2026-03-10T15:31:00.124-03:00",
+    );
+    const midnight = purchaseFormSchema(() => Date.parse("2026-03-11T00:00:05-03:00"));
+    expect(midnight.safeParse(input(now)).data?.purchased_on).toBe("2026-03-11");
+  });
+
+  it("sends the moment held after a lost answer, whatever the clock says", () => {
+    const held = { purchased_on: "2026-03-09", purchased_at: "2026-03-09T23:59:59.900-03:00" };
+    expect(purchaseFormSchema(() => NOW, held).safeParse(input({ date: null, time: null })).data).toMatchObject(held);
   });
 
   it("sends a spot purchase with the lousa used and the adicional", () => {
@@ -79,6 +116,7 @@ describe("purchaseFormSchema", () => {
       harvest_id: HARVEST_ID,
       quantity: sacks(200),
       purchased_on: TODAY,
+      purchased_at: "2026-03-10T11:00:00-03:00",
       spot_price: { board_price_id: "bp1", premium: 100 },
     });
   });
@@ -100,6 +138,7 @@ describe("purchaseFormSchema", () => {
       harvest_id: null,
       quantity: sacks(200),
       purchased_on: TODAY,
+      purchased_at: "2026-03-10T11:00:00-03:00",
     });
   });
 

@@ -193,6 +193,7 @@ impl BuildCompanyExportsUseCase {
                 requested_by: export.requested_by(),
                 owner_ids: export.owner_ids().to_vec(),
                 expires_at,
+                owners_can_download: !export.other_downloader_ids().is_empty(),
             },
         );
         self.company_export_repository
@@ -205,22 +206,19 @@ impl BuildCompanyExportsUseCase {
 
         match self
             .company_export_repository
-            .find_of_requester(export.requested_by(), export.id())
+            .find_of_downloader(export.requested_by(), export.id())
             .await
         {
-            Ok(stored) => {
-                if let Some(purged_at) = stored.and_then(|stored| stored.requester_purged_at()) {
-                    export.mark_requester_purged(purged_at);
-                }
-            }
+            Ok(Some(stored)) => export = stored,
+            Ok(None) => {}
             Err(error) => tracing::error!(
                 export_id = %export.id(),
                 error = %error,
-                "the ready export could not be read again; the expiry job checks its requester"
+                "the ready export could not be read again; the expiry job checks who can download it"
             ),
         }
 
-        if export.requester_purged_at().is_some() {
+        if export.has_no_downloaders() {
             let expired = expire_file(
                 &actor,
                 self.company_export_repository.as_ref(),
@@ -232,7 +230,7 @@ impl BuildCompanyExportsUseCase {
                 tracing::error!(
                     export_id = %export.id(),
                     error = %error,
-                    "the export of a purged requester could not be expired; the expiry job tries again"
+                    "the export nobody can download anymore could not be expired; the expiry job tries again"
                 );
             }
         }
@@ -550,7 +548,7 @@ mod tests {
     };
     use crate::application::usecases::company_export::fixtures::not_system;
     use crate::enterprise::entities::company_export::NewCompanyExport;
-    use crate::enterprise::entities::company_export::tests::building;
+    use crate::enterprise::entities::company_export::tests::{building, building_with_owners};
     use crate::enterprise::value_objects::company_export::export_status::ExportStatus;
     use shared_kernel::storage::InMemoryFileStorage;
     use shared_kernel::storage::{ByteStream, StoredFile};
@@ -856,6 +854,7 @@ mod tests {
                 requested_by: export.requested_by(),
                 owner_ids: export.owner_ids().to_vec(),
                 expires_at: ready.expires_at().unwrap(),
+                owners_can_download: false,
             }
         );
     }
@@ -1222,7 +1221,7 @@ mod tests {
     #[tokio::test]
     async fn the_export_of_a_purged_requester_is_expired_as_soon_as_it_is_ready() {
         let mut export = building();
-        export.mark_requester_purged(Utc::now());
+        export.mark_user_purged(export.requested_by(), Utc::now());
         let setup = Setup::new(vec![export.clone()]);
 
         setup.run().await;
@@ -1248,9 +1247,26 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn the_export_of_a_purged_requester_stays_ready_for_the_other_owners() {
+        let (requester, owner) = (Uuid::now_v7(), Uuid::now_v7());
+        let mut export = building_with_owners(&[requester, owner]);
+        export.mark_user_purged(requester, Utc::now());
+        let setup = Setup::new(vec![export.clone()]);
+
+        setup.run().await;
+
+        let ready = setup.repository.find(export.id()).unwrap();
+        assert!(ready.is_downloadable_by(owner, Utc::now()));
+        assert!(!ready.is_downloadable_by(requester, Utc::now()));
+        assert_eq!(setup.storage.keys(), [export.storage_key()]);
+        let payload: CompanyExportReady = setup.repository.events()[0].decode().unwrap();
+        assert!(payload.owners_can_download);
+    }
+
+    #[tokio::test]
     async fn when_the_file_of_a_purged_requester_cannot_be_deleted_it_stays_ready() {
         let mut export = building();
-        export.mark_requester_purged(Utc::now());
+        export.mark_user_purged(export.requested_by(), Utc::now());
         let setup = Setup::new(vec![export.clone()]);
         setup.storage.fail_deletes(true);
 

@@ -1,15 +1,18 @@
-use chrono::{DateTime, NaiveDate, Utc};
+use chrono::{DateTime, Duration, NaiveDate, SubsecRound, Utc};
 use shared_kernel::DomainError;
 use uuid::Uuid;
 
 use crate::enterprise::entities::withholding_tax::WithholdingTax;
-use crate::enterprise::value_objects::calendar::today;
+use crate::enterprise::value_objects::calendar::{date_of, today};
 use crate::enterprise::value_objects::commercial_status::CommercialStatus;
 use crate::enterprise::value_objects::competence::Competence;
 use crate::enterprise::value_objects::money::{cents, value_of};
 use crate::enterprise::value_objects::text::NAME;
 use crate::enterprise::value_objects::withholding_rate::{FULL_RATE, WithholdingRate};
 use crate::enterprise::value_objects::withholding_status::WithholdingStatus;
+
+/// How far ahead of the server's clock a caller's may be.
+const CLOCK_AHEAD_MINUTES: i64 = 5;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PurchaseWithholding {
@@ -196,6 +199,7 @@ pub struct Purchase {
     product_id: Uuid,
     quantity: i64,
     purchased_on: NaiveDate,
+    purchased_at: Option<DateTime<Utc>>,
     harvest_id: Option<Uuid>,
     spot_price: Option<SpotPrice>,
     contract_id: Option<Uuid>,
@@ -215,6 +219,7 @@ pub struct PurchaseDraft {
     pub product_id: Uuid,
     pub quantity: i64,
     pub purchased_on: NaiveDate,
+    pub purchased_at: Option<DateTime<Utc>>,
     pub harvest_id: Option<Uuid>,
 }
 
@@ -225,6 +230,7 @@ pub struct PurchaseRecord {
     pub product_id: Uuid,
     pub quantity: i64,
     pub purchased_on: NaiveDate,
+    pub purchased_at: Option<DateTime<Utc>>,
     pub harvest_id: Option<Uuid>,
     pub spot_price: Option<SpotPrice>,
     pub contract_id: Option<Uuid>,
@@ -248,9 +254,35 @@ fn check_quantity(quantity: i64) -> Result<(), DomainError> {
     Ok(())
 }
 
+/// The moment to save: a caller's clock a little ahead becomes `now`, before the day is checked.
+fn agreed_moment(
+    moment: DateTime<Utc>,
+    purchased_on: NaiveDate,
+    now: DateTime<Utc>,
+) -> Result<DateTime<Utc>, DomainError> {
+    if moment > now + Duration::minutes(CLOCK_AHEAD_MINUTES) {
+        return Err(DomainError::Invalid {
+            field: "purchased_at",
+            message: "A data e a hora da compra não podem estar no futuro.".to_string(),
+        });
+    }
+    let moment = moment.min(now).trunc_subsecs(6);
+    if date_of(moment) != purchased_on {
+        return Err(DomainError::Invalid {
+            field: "purchased_at",
+            message: "A hora informada não é do dia da compra.".to_string(),
+        });
+    }
+    Ok(moment)
+}
+
 impl Purchase {
     pub fn new(draft: PurchaseDraft) -> Result<Self, DomainError> {
         check_quantity(draft.quantity)?;
+        let purchased_at = draft
+            .purchased_at
+            .map(|moment| agreed_moment(moment, draft.purchased_on, shared_kernel::now()))
+            .transpose()?;
         if draft.purchased_on > today() {
             return Err(DomainError::Invalid {
                 field: "purchased_on",
@@ -264,6 +296,7 @@ impl Purchase {
             product_id: draft.product_id,
             quantity: draft.quantity,
             purchased_on: draft.purchased_on,
+            purchased_at,
             harvest_id: draft.harvest_id,
             spot_price: None,
             contract_id: None,
@@ -293,6 +326,7 @@ impl Purchase {
             product_id: record.product_id,
             quantity: record.quantity,
             purchased_on: record.purchased_on,
+            purchased_at: record.purchased_at,
             harvest_id: record.harvest_id,
             spot_price: record.spot_price,
             contract_id: record.contract_id,
@@ -329,6 +363,11 @@ impl Purchase {
 
     pub fn purchased_on(&self) -> NaiveDate {
         self.purchased_on
+    }
+
+    /// The moment it was agreed; `None` when the time is unknown.
+    pub fn purchased_at(&self) -> Option<DateTime<Utc>> {
+        self.purchased_at
     }
 
     pub fn harvest_id(&self) -> Option<Uuid> {
@@ -574,6 +613,7 @@ mod tests {
             product_id: Uuid::now_v7(),
             quantity,
             purchased_on: "2026-03-10".parse().unwrap(),
+            purchased_at: None,
             harvest_id: None,
         })
         .unwrap()
@@ -630,12 +670,133 @@ mod tests {
                 product_id: Uuid::now_v7(),
                 quantity,
                 purchased_on,
+                purchased_at: None,
                 harvest_id: None,
             }) {
                 Err(DomainError::Invalid { field: got, .. }) => assert_eq!(got, field),
                 other => panic!("expected invalid {field}, got {other:?}"),
             }
         }
+    }
+
+    fn agreed(
+        purchased_on: NaiveDate,
+        purchased_at: DateTime<Utc>,
+    ) -> Result<Purchase, DomainError> {
+        Purchase::new(PurchaseDraft {
+            company_id: Uuid::now_v7(),
+            producer_id: Uuid::now_v7(),
+            product_id: Uuid::now_v7(),
+            quantity: 1_000,
+            purchased_on,
+            purchased_at: Some(purchased_at),
+            harvest_id: None,
+        })
+    }
+
+    fn refusal<T: std::fmt::Debug>(result: Result<T, DomainError>) -> String {
+        match result {
+            Err(DomainError::Invalid { field, message }) => {
+                assert_eq!(field, "purchased_at");
+                message
+            }
+            other => panic!("expected invalid purchased_at, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn the_moment_is_of_the_purchases_day_in_brasilia() {
+        let day: NaiveDate = "2026-03-10".parse().unwrap();
+        for inside in [
+            "2026-03-10T00:00:00-03:00",
+            "2026-03-10T23:30:00-03:00",
+            "2026-03-10T23:59:59.999999999-03:00",
+            "2026-03-11T02:30:00Z",
+        ] {
+            let purchase = agreed(day, inside.parse().unwrap()).unwrap();
+            assert_eq!(purchase.purchased_on(), day, "{inside}");
+            assert_eq!(date_of(purchase.purchased_at().unwrap()), day, "{inside}");
+            assert_eq!(
+                purchase.competence(),
+                &Competence::of_purchase(day),
+                "{inside}"
+            );
+        }
+        for outside in [
+            "2026-03-09T23:59:59-03:00",
+            "2026-03-11T00:00:00-03:00",
+            "2026-03-10T02:59:59Z",
+        ] {
+            assert_eq!(
+                refusal(agreed(day, outside.parse().unwrap())),
+                "A hora informada não é do dia da compra.",
+                "{outside}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_moment_is_not_in_the_future_and_may_be_now() {
+        let now = shared_kernel::now();
+        let later = now + Duration::hours(30);
+
+        let purchase = agreed(date_of(now), now).unwrap();
+        assert_eq!(purchase.purchased_at(), Some(now));
+        assert_eq!(
+            refusal(agreed(date_of(later), later)),
+            "A data e a hora da compra não podem estar no futuro."
+        );
+    }
+
+    #[test]
+    fn a_clock_up_to_five_minutes_ahead_is_saved_as_now() {
+        let now: DateTime<Utc> = "2026-03-10T11:00:00-03:00".parse().unwrap();
+        let day = date_of(now);
+        let limit = now + Duration::minutes(5);
+
+        for ahead in [now, now + Duration::seconds(40), limit] {
+            assert_eq!(agreed_moment(ahead, day, now).unwrap(), now, "{ahead}");
+        }
+        let before = now - Duration::microseconds(1);
+        assert_eq!(agreed_moment(before, day, now).unwrap(), before);
+        for over in [
+            limit + Duration::nanoseconds(1),
+            limit + Duration::seconds(1),
+        ] {
+            assert_eq!(
+                refusal(agreed_moment(over, day, now)),
+                "A data e a hora da compra não podem estar no futuro.",
+                "{over}"
+            );
+        }
+        let saved = agreed(
+            date_of(shared_kernel::now()),
+            shared_kernel::now() + Duration::minutes(2),
+        )
+        .unwrap();
+        assert!(saved.purchased_at().unwrap() <= shared_kernel::now());
+    }
+
+    #[test]
+    fn a_clock_ahead_across_midnight_is_still_of_the_servers_day() {
+        let now: DateTime<Utc> = "2026-03-10T23:59:50-03:00".parse().unwrap();
+        let ahead: DateTime<Utc> = "2026-03-11T00:00:20-03:00".parse().unwrap();
+        let today = date_of(now);
+        let tomorrow = date_of(ahead);
+
+        assert_eq!(agreed_moment(ahead, today, now).unwrap(), now);
+        assert_eq!(
+            refusal(agreed_moment(ahead, tomorrow, now)),
+            "A hora informada não é do dia da compra."
+        );
+        let after = ahead + Duration::seconds(10);
+        assert_eq!(agreed_moment(ahead, tomorrow, after).unwrap(), ahead);
+        assert_eq!(agreed_moment(now, today, after).unwrap(), now);
+    }
+
+    #[test]
+    fn without_a_moment_the_time_is_unknown() {
+        assert_eq!(purchase(1_000).purchased_at(), None);
     }
 
     #[test]

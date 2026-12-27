@@ -920,7 +920,7 @@ async fn a_merchant_with_4_crops_and_4_harvests_of_each_fits_in_the_limit(pool: 
     let (status, body) = api.owner(Method::GET, "/dashboard/values", None).await;
 
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(api.world.sources.calls().len() - before, 47);
+    assert_eq!(api.world.sources.calls().len() - before, 48);
     for value in body["data"]["cards"].as_array().unwrap() {
         assert!(value["state"] == "ok" || value["reason"]["code"] == "no_priced_purchase");
     }

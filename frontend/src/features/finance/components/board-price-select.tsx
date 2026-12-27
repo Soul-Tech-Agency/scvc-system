@@ -2,7 +2,7 @@
 
 import { TriangleAlert } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useId, useState, type Ref } from "react";
+import { useEffect, useId, useState, type RefCallback } from "react";
 
 import { NoPermissionText } from "@/components/shared/record-combobox";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -16,6 +16,7 @@ import { cn } from "@/lib/utils";
 
 import { useBoardPricesOfDay, type BoardPrice } from "../api/board-prices";
 import { brasiliaParts } from "../lib/moment";
+import type { BoardPriceMoment } from "../lib/purchase-moment";
 import { BoardPriceDialog } from "./board-price-dialog";
 import { PICKER_LOAD_ERROR, type PickerAriaProps } from "./picker-select";
 
@@ -28,6 +29,7 @@ export const BOARD_PRICE_SELECT_TEXTS = {
   now: "(em vigor agora)",
   lastOfDay: "(a última do dia)",
   fromDayBefore: "(vinda do dia anterior)",
+  incomplete: "Informe a data e a hora para ver a lousa.",
 };
 
 export function missingBoardPriceText(productName: string | null): string {
@@ -58,6 +60,20 @@ export function singleBoardPriceText(entry: BoardPrice): string {
   return `Lousa usada: ${formatMoney(entry.price_per_sack)} · desde ${time} de ${formatCalendarDate(date)}`;
 }
 
+export function boardPriceAt(entries: readonly BoardPrice[], at: BoardPriceMoment): BoardPrice | null {
+  if (at === null) return null;
+  return entries
+    .filter((entry) => at === "latest" || Date.parse(entry.effective_at) <= at)
+    .reduce<BoardPrice | null>(
+      (last, entry) => (last && Date.parse(last.effective_at) >= Date.parse(entry.effective_at) ? last : entry),
+      null,
+    );
+}
+
+export function momentBoardPriceText(entry: BoardPrice, date: string, time: string): string {
+  return `Lousa usada: ${formatMoney(entry.price_per_sack)} · em vigor às ${time} de ${formatCalendarDate(date)}`;
+}
+
 function OptionText({ option }: { option: BoardPriceOption }) {
   return (
     <span>
@@ -75,12 +91,14 @@ export type BoardPriceSelectProps = PickerAriaProps & {
   productId: string | null;
   productName: string | null;
   date: string | null;
+  at?: BoardPriceMoment;
+  time?: string;
   value: string | null;
   onChange: (value: string | null, entry: BoardPrice | null) => void;
   postHref?: string;
   disabled?: boolean;
   className?: string;
-  ref?: Ref<HTMLButtonElement>;
+  ref?: RefCallback<HTMLElement>;
   onBlur?: () => void;
 };
 
@@ -89,6 +107,8 @@ export function BoardPriceSelect({
   productId,
   productName,
   date,
+  at,
+  time = "",
   value,
   onChange,
   postHref,
@@ -112,14 +132,27 @@ export function BoardPriceSelect({
   const known = options.some((option) => option.entry.id === value);
   const preferred = entries.find((entry) => entry.id === posted) ?? last;
   const loaded = list.data !== undefined;
+  const picked = at === undefined ? null : boardPriceAt(entries, at);
 
   useEffect(() => {
+    if (at !== undefined) {
+      if ((loaded || at === null) && (picked?.id ?? null) !== value) onChange(picked?.id ?? null, picked);
+      return;
+    }
     if (!loaded || known) return;
     if (preferred) onChange(preferred.id, preferred);
     else if (value !== null) onChange(null, null);
-  }, [loaded, known, preferred, value, onChange]);
+  }, [at, picked, loaded, known, preferred, value, onChange]);
 
   if (!canRead) return <NoPermissionText id={id} text={BOARD_PRICE_SELECT_TEXTS.noPermission} />;
+
+  if (at === null) {
+    return (
+      <p id={id} className={cn("text-sm text-muted-foreground", className)}>
+        {BOARD_PRICE_SELECT_TEXTS.incomplete}
+      </p>
+    );
+  }
 
   if (!ready) {
     return (
@@ -167,7 +200,7 @@ export function BoardPriceSelect({
     />
   );
 
-  if (options.length === 0) {
+  if (at === undefined ? options.length === 0 : picked === null) {
     return (
       <>
         <Alert id={id} variant="warning" role="status" className={className}>
@@ -194,6 +227,20 @@ export function BoardPriceSelect({
         </Alert>
         {dialog}
       </>
+    );
+  }
+
+  if (picked) {
+    return (
+      <p
+        id={id}
+        ref={ref}
+        tabIndex={-1}
+        aria-describedby={aria["aria-describedby"]}
+        className={cn("text-sm tabular-nums", className)}
+      >
+        {momentBoardPriceText(picked, date, time)}
+      </p>
     );
   }
 

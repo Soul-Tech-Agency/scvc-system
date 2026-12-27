@@ -99,7 +99,7 @@ Card `format`: `auto` is the table above; `number` shows the number with the gro
 
 A value above what the browser keeps exact is "Valor muito grande" (7.12), the same component.
 
-**"Saldos negativos (quantidade)"** is **informational** (decided 2026-11-26): a plain number like any `count` card, with no alert color, icon, badge, or warning words; nothing in the card says "problema" or "atenção". Its title is the member's (suggested "Saldos negativos (quantidade)").
+**"Saldos negativos (quantidade)"** is **informational** (decided 2026-11-26): a plain number like any `count` card, with no alert color, icon, badge, or warning words; nothing in the card says "problema" or "atenção". Its title is the member's (suggested "Saldos negativos (quantidade)"). It leaves out the harvests that are closed, like the notice in Estoque (user, 2026-12-27).
 
 ## One line per harvest in progress (AC-8a, Q-E)
 

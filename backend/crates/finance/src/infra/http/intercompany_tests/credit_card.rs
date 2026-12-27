@@ -654,6 +654,9 @@ async fn ac_36b_what_the_debt_does_not_cover_becomes_owed_by_a(pool: PgPool) {
         let titles = api.read(company_id, &uri).await;
         assert_eq!(titles["data"][0]["counterpart_company_name"], other);
         assert_eq!(titles["data"][0]["amount"], 10_000);
+        let exported = super::export::rows(&pool, company_id, "financeiro/titulos.csv").await;
+        let row = super::export::row(&exported, id(&titles["data"][0]["id"]));
+        assert_eq!(row["Companhia"], other);
     }
 
     api.settle(api.farm, "intercompany_refund_payable", 1_000)

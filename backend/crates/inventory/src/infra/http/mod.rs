@@ -156,13 +156,14 @@ pub fn router(
             products.clone(),
             harvests.clone(),
             partners.clone(),
-            harvest_closings,
+            harvest_closings.clone(),
         ),
         list_stock_balances: ListStockBalancesUseCase::new(
             balances,
             products.clone(),
             harvests.clone(),
             partners.clone(),
+            harvest_closings,
         ),
         list_grain_debts: ListGrainDebtsUseCase::new(
             debts.clone(),

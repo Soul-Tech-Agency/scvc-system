@@ -229,6 +229,8 @@ mod intercompany_migration_tests;
 #[cfg(test)]
 mod intercompany_refund_migration_tests;
 #[cfg(test)]
+mod intercompany_settlement_migration_tests;
+#[cfg(test)]
 mod not_charged_tests;
 #[cfg(test)]
 mod offset_purpose_migration_tests;
@@ -287,7 +289,7 @@ pub(crate) mod testing {
         crate::migrate(pool).await.unwrap();
     }
 
-    const LATEST: [(&str, &str, &str); 25] = [
+    const LATEST: [(&str, &str, &str); 27] = [
         (
             "20261202100000",
             include_str!(
@@ -467,6 +469,22 @@ pub(crate) mod testing {
             ),
             include_str!(
                 "../../../migrations/20270107120100_validate_contract_shortfall_charges.down.sql"
+            ),
+        ),
+        (
+            "20270107140000",
+            include_str!("../../../migrations/20270107140000_add_intercompany_settlements.up.sql"),
+            include_str!(
+                "../../../migrations/20270107140000_add_intercompany_settlements.down.sql"
+            ),
+        ),
+        (
+            "20270107140100",
+            include_str!(
+                "../../../migrations/20270107140100_validate_intercompany_settlements.up.sql"
+            ),
+            include_str!(
+                "../../../migrations/20270107140100_validate_intercompany_settlements.down.sql"
             ),
         ),
     ];

@@ -13,8 +13,8 @@ use crate::application::repositories::traits::sharing_repository::{
     ExpenseView, LiveOffer, OfferState, PaymentFilter, PaymentView,
 };
 use crate::application::repositories::traits::unit_of_work::{
-    Changes, INTERCOMPANY_REFUND_GONE, OFFER_GONE, OfferUse, PAYMENT_GONE, PAYMENT_REFUNDED,
-    PAYMENT_SETTLED, Stored,
+    Changes, INTERCOMPANY_REFUND_GONE, INTERCOMPANY_SETTLEMENT_GONE, OFFER_GONE, OfferUse,
+    PAYMENT_GONE, PAYMENT_REFUNDED, PAYMENT_SETTLED, Stored,
 };
 use crate::enterprise::entities::intercompany_payment::{
     AccountSide, ExpenseSide, IntercompanyPayment, IntercompanyPaymentData, PaymentReversal,
@@ -22,6 +22,9 @@ use crate::enterprise::entities::intercompany_payment::{
 };
 use crate::enterprise::entities::intercompany_refund::{
     IntercompanyRefund, RefundAccountSide, RefundExpenseSide, RefundReversal,
+};
+use crate::enterprise::entities::intercompany_settlement::{
+    IntercompanySettlement, PairReversal, PairSide,
 };
 
 fn gone(name: &str) -> RepositoryError {
@@ -722,6 +725,174 @@ pub(super) async fn write_refund(
             .await?;
             if reversed.rows_affected() != 1 {
                 return Err(gone(INTERCOMPANY_REFUND_GONE));
+            }
+        }
+    }
+    Ok(())
+}
+
+#[derive(sqlx::FromRow)]
+struct PairRow {
+    id: Uuid,
+    link_id: Option<Uuid>,
+    initiator_company_id: Option<Uuid>,
+    initiator_record_id: Option<Uuid>,
+    initiator_company_name: String,
+    counterpart_company_id: Option<Uuid>,
+    counterpart_record_id: Option<Uuid>,
+    counterpart_company_name: String,
+    amount: i64,
+    settled_on: NaiveDate,
+    reason: String,
+    created_by: Uuid,
+    created_at: DateTime<Utc>,
+    deleted_at: Option<DateTime<Utc>>,
+    deleted_by: Option<Uuid>,
+    reversal_reason: Option<String>,
+}
+
+impl From<PairRow> for IntercompanySettlement {
+    fn from(row: PairRow) -> Self {
+        let side = |company_id: Option<Uuid>, offset_id: Option<Uuid>| {
+            company_id
+                .zip(offset_id)
+                .map(|(company_id, offset_id)| PairSide {
+                    company_id,
+                    offset_id,
+                })
+        };
+        Self {
+            id: row.id,
+            link_id: row.link_id,
+            initiator: side(row.initiator_company_id, row.initiator_record_id),
+            initiator_company_name: row.initiator_company_name,
+            counterpart: side(row.counterpart_company_id, row.counterpart_record_id),
+            counterpart_company_name: row.counterpart_company_name,
+            amount: row.amount,
+            settled_on: row.settled_on,
+            reason: row.reason,
+            created_by: row.created_by,
+            created_at: row.created_at,
+            reversal: row
+                .deleted_by
+                .zip(row.deleted_at)
+                .zip(row.reversal_reason)
+                .map(|((reversed_by, reversed_at), reason)| PairReversal {
+                    reversed_by,
+                    reversed_at,
+                    reason,
+                }),
+        }
+    }
+}
+
+pub(super) async fn find_intercompany_settlement(
+    pool: &PgPool,
+    company_id: Uuid,
+    id: Uuid,
+) -> Result<Option<IntercompanySettlement>, RepositoryError> {
+    let row: Option<PairRow> = sqlx::query_as(
+        "SELECT id, link_id, initiator_company_id, initiator_record_id, initiator_company_name,
+                counterpart_company_id, counterpart_record_id, counterpart_company_name, amount,
+                settled_on, reason, created_by, created_at, deleted_at, deleted_by, reversal_reason
+         FROM finance.intercompany_settlements
+         WHERE id = $2 AND kind = 'not_charged'
+           AND (initiator_company_id = $1 OR counterpart_company_id = $1)",
+    )
+    .bind(company_id)
+    .bind(id)
+    .fetch_optional(pool)
+    .await?;
+    Ok(row.map(Into::into))
+}
+
+/// #140 A3.3: before any title, the payments whose titles a new pair closes, `FOR SHARE`, and the
+/// row of a pair being reversed, `FOR UPDATE`; each state read on the locked row.
+pub(super) async fn lock_intercompany_settlements(
+    conn: &mut PgConnection,
+    changes: &Changes,
+) -> Result<(), RepositoryError> {
+    if !changes.held_payments.is_empty() {
+        let held: Vec<Uuid> = sqlx::query_scalar(
+            "SELECT id FROM finance.intercompany_payments
+             WHERE id = ANY($1) AND deleted_at IS NULL
+               AND expense_company_id IS NOT NULL AND account_company_id IS NOT NULL
+             ORDER BY id FOR SHARE",
+        )
+        .bind(&changes.held_payments)
+        .fetch_all(&mut *conn)
+        .await?;
+        if held.len() != changes.held_payments.len() {
+            return Err(gone(PAYMENT_GONE));
+        }
+    }
+    for change in &changes.intercompany_settlements {
+        let Stored::Changed(pair) = change else {
+            continue;
+        };
+        let live: Option<Uuid> = sqlx::query_scalar(
+            "SELECT id FROM finance.intercompany_settlements
+             WHERE id = $1 AND deleted_at IS NULL
+               AND initiator_company_id IS NOT NULL AND counterpart_company_id IS NOT NULL
+             FOR UPDATE",
+        )
+        .bind(pair.id)
+        .fetch_optional(&mut *conn)
+        .await?;
+        if live.is_none() {
+            return Err(gone(INTERCOMPANY_SETTLEMENT_GONE));
+        }
+    }
+    Ok(())
+}
+
+pub(super) async fn write_intercompany_settlement(
+    conn: &mut PgConnection,
+    change: &Stored<IntercompanySettlement>,
+) -> Result<(), RepositoryError> {
+    match change {
+        Stored::New(pair) => {
+            let (initiator, counterpart) = (pair.initiator.as_ref(), pair.counterpart.as_ref());
+            sqlx::query(
+                "INSERT INTO finance.intercompany_settlements
+                   (id, kind, link_id, initiator_company_id, initiator_record_id,
+                    initiator_company_name, counterpart_company_id, counterpart_record_id,
+                    counterpart_company_name, amount, settled_on, reason, created_by, created_at)
+                 VALUES ($1, 'not_charged', $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)",
+            )
+            .bind(pair.id)
+            .bind(pair.link_id)
+            .bind(initiator.map(|side| side.company_id))
+            .bind(initiator.map(|side| side.offset_id))
+            .bind(&pair.initiator_company_name)
+            .bind(counterpart.map(|side| side.company_id))
+            .bind(counterpart.map(|side| side.offset_id))
+            .bind(&pair.counterpart_company_name)
+            .bind(pair.amount)
+            .bind(pair.settled_on)
+            .bind(&pair.reason)
+            .bind(pair.created_by)
+            .bind(pair.created_at)
+            .execute(&mut *conn)
+            .await?;
+        }
+        Stored::Changed(pair) => {
+            let Some(reversal) = &pair.reversal else {
+                return Ok(());
+            };
+            let reversed = sqlx::query(
+                "UPDATE finance.intercompany_settlements
+                 SET deleted_at = $2, deleted_by = $3, reversal_reason = $4
+                 WHERE id = $1 AND deleted_at IS NULL",
+            )
+            .bind(pair.id)
+            .bind(reversal.reversed_at)
+            .bind(reversal.reversed_by)
+            .bind(&reversal.reason)
+            .execute(&mut *conn)
+            .await?;
+            if reversed.rows_affected() != 1 {
+                return Err(gone(INTERCOMPANY_SETTLEMENT_GONE));
             }
         }
     }

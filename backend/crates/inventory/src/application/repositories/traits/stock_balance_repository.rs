@@ -16,6 +16,8 @@ pub struct StockBalanceFilter {
     pub subcategory: Option<String>,
     pub include_zero: bool,
     pub negative: bool,
+    /// The balances of these harvests are left out.
+    pub without_harvests: Vec<Uuid>,
 }
 
 #[async_trait]

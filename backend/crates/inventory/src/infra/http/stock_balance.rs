@@ -95,6 +95,8 @@ pub struct StockBalanceListQuery {
     subcategory: Option<String>,
     include_zero: Option<bool>,
     negative: Option<bool>,
+    /// `true` leaves out the balances of the harvests with a closing in force ("Fechar safra", partial included), which no longer raise warnings; the ones without harvest stay, and a harvest reopened comes back. With `negative=true`, the balances the notice counts. `false`, as without it, answers every harvest.
+    exclude_closed_harvests: Option<bool>,
 }
 
 #[utoipa::path(
@@ -134,6 +136,7 @@ pub async fn list(
                 subcategory: query.subcategory,
                 include_zero: query.include_zero.unwrap_or(false),
                 negative: query.negative.unwrap_or(false),
+                exclude_closed_harvests: query.exclude_closed_harvests.unwrap_or(false),
             },
         )
         .await?;

@@ -3,6 +3,7 @@ use std::sync::Arc;
 use shared_kernel::{Actor, PageMeta, PageRequest, UseCaseError};
 use uuid::Uuid;
 
+use crate::application::ports::harvest_closing_directory::HarvestClosingDirectory;
 use crate::application::ports::partner_directory::PartnerDirectory;
 use crate::application::repositories::traits::harvest_repository::HarvestRepository;
 use crate::application::repositories::traits::product_repository::ProductRepository;
@@ -25,6 +26,7 @@ pub struct ListStockBalancesRequest {
     pub subcategory: Option<String>,
     pub include_zero: bool,
     pub negative: bool,
+    pub exclude_closed_harvests: bool,
 }
 
 pub struct ListStockBalancesResponse {
@@ -38,6 +40,7 @@ pub struct ListStockBalancesUseCase {
     product_repository: Arc<dyn ProductRepository>,
     harvest_repository: Arc<dyn HarvestRepository>,
     partner_directory: Arc<dyn PartnerDirectory>,
+    harvest_closings: Arc<dyn HarvestClosingDirectory>,
 }
 
 impl ListStockBalancesUseCase {
@@ -46,12 +49,14 @@ impl ListStockBalancesUseCase {
         product_repository: Arc<dyn ProductRepository>,
         harvest_repository: Arc<dyn HarvestRepository>,
         partner_directory: Arc<dyn PartnerDirectory>,
+        harvest_closings: Arc<dyn HarvestClosingDirectory>,
     ) -> Self {
         Self {
             stock_balance_repository,
             product_repository,
             harvest_repository,
             partner_directory,
+            harvest_closings,
         }
     }
 
@@ -64,7 +69,7 @@ impl ListStockBalancesUseCase {
         let page = PageRequest::new(request.page, request.per_page)?;
         let categories =
             CategoryFilter::new(request.category.as_deref(), request.subcategory.as_deref())?;
-        let filter = StockBalanceFilter {
+        let mut filter = StockBalanceFilter {
             product_id: request.product_id,
             owner: OwnerScope::new(request.owner_id, request.company_stock)?,
             harvest: HarvestScope::new(request.harvest_id, request.without_harvest)?,
@@ -72,7 +77,14 @@ impl ListStockBalancesUseCase {
             subcategory: categories.subcategory,
             include_zero: request.include_zero,
             negative: request.negative,
+            without_harvests: Vec::new(),
         };
+        if request.exclude_closed_harvests {
+            filter.without_harvests = self
+                .harvest_closings
+                .all_in_force(actor.company_id())
+                .await?;
+        }
 
         let balances = self
             .stock_balance_repository
@@ -116,6 +128,7 @@ mod tests {
     use shared_kernel::DomainError;
 
     use super::*;
+    use crate::application::ports::fakes::harvest_closing_directory::FakeHarvestClosingDirectory;
     use crate::application::ports::fakes::partner_directory::FakePartnerDirectory;
     use crate::application::repositories::fakes::harvest_repository::FakeHarvestRepository;
     use crate::application::repositories::fakes::movement_repository::FakeMovementRepository;
@@ -160,6 +173,7 @@ mod tests {
             ])),
             Arc::new(FakeHarvestRepository::with(vec![harvest.clone()])),
             Arc::new(FakePartnerDirectory::default().with(company_id, joao, "João da Silva")),
+            Arc::new(FakeHarvestClosingDirectory::default()),
         );
         Stock {
             company_id,
@@ -184,6 +198,7 @@ mod tests {
             subcategory: None,
             include_zero: false,
             negative: false,
+            exclude_closed_harvests: false,
         }
     }
 
@@ -241,6 +256,65 @@ mod tests {
         assert!(negative.data[0].is_negative());
         assert_eq!(negative.data[0].company_id(), stock.company_id);
         assert_eq!(own.meta.total, 0);
+    }
+
+    #[tokio::test]
+    async fn the_closed_harvests_leave_the_list_only_when_asked_and_only_in_their_company() {
+        let company_id = Uuid::now_v7();
+        let soybean = soybean(company_id);
+        let (closed, open) = (Uuid::now_v7(), Uuid::now_v7());
+        let mut balances = FakeMovementRepository::default()
+            .with_products(std::slice::from_ref(&soybean))
+            .with_balance(
+                (company_id, soybean.id(), Some(Uuid::now_v7()), None),
+                -1,
+                0,
+            );
+        for (harvest_id, count) in [(closed, 3), (open, 2)] {
+            for _ in 0..count {
+                let key = (
+                    company_id,
+                    soybean.id(),
+                    Some(Uuid::now_v7()),
+                    Some(harvest_id),
+                );
+                balances = balances.with_balance(key, -1_000, 0);
+            }
+        }
+        let usecase = ListStockBalancesUseCase::new(
+            Arc::new(balances),
+            Arc::new(FakeProductRepository::with(vec![soybean])),
+            Arc::new(FakeHarvestRepository::default()),
+            Arc::new(FakePartnerDirectory::default()),
+            Arc::new(
+                FakeHarvestClosingDirectory::default()
+                    .closed(company_id, closed)
+                    .closed(Uuid::now_v7(), open),
+            ),
+        );
+        let actor = member(company_id, &["stock_balance:read"]);
+        let page = |page: u32, exclude_closed_harvests: bool| ListStockBalancesRequest {
+            page: Some(page),
+            per_page: Some(2),
+            negative: true,
+            exclude_closed_harvests,
+            ..request()
+        };
+
+        let all = usecase.handle(&actor, page(1, false)).await.unwrap();
+        let first = usecase.handle(&actor, page(1, true)).await.unwrap();
+        let second = usecase.handle(&actor, page(2, true)).await.unwrap();
+
+        assert_eq!(all.meta.total, 6);
+        assert_eq!((first.meta.total, second.meta.total), (3, 3));
+        assert_eq!((first.data.len(), second.data.len()), (2, 1));
+        assert!(
+            first
+                .data
+                .iter()
+                .chain(&second.data)
+                .all(|balance| balance.harvest_id() != Some(closed))
+        );
     }
 
     #[tokio::test]
@@ -398,6 +472,7 @@ mod tests {
             ])),
             Arc::new(FakeHarvestRepository::with(vec![harvest.clone()])),
             Arc::new(FakePartnerDirectory::default().with(company_id, joao, "João da Silva")),
+            Arc::new(FakeHarvestClosingDirectory::default()),
         );
         let actor = member(company_id, &["stock_balance:read"]);
 

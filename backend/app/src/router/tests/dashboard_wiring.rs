@@ -2029,3 +2029,103 @@ async fn a_withdrawal_with_its_charge_canceled_counts_and_a_reversed_exit_does_n
     );
     assert_eq!(after["chart"], before["chart"]);
 }
+
+impl Desk<'_> {
+    async fn close(&self, company: &str, harvest: &str) {
+        sqlx::query(
+            "INSERT INTO finance.harvest_closings
+               (id, company_id, harvest_id, closed_at, closed_by, partial)
+             VALUES ($1, $2::uuid, $3::uuid, now(), $4, false)",
+        )
+        .bind(Uuid::now_v7())
+        .bind(company)
+        .bind(harvest)
+        .bind(Uuid::now_v7())
+        .execute(&self.api.pool)
+        .await
+        .unwrap();
+    }
+
+    async fn reopen(&self, harvest: &str) {
+        sqlx::query(
+            "UPDATE finance.harvest_closings
+             SET reopened_at = now(), reopened_by = $2, reopen_reason = 'Ajuste'
+             WHERE harvest_id = $1::uuid AND reopened_at IS NULL",
+        )
+        .bind(harvest)
+        .bind(Uuid::now_v7())
+        .execute(&self.api.pool)
+        .await
+        .unwrap();
+    }
+
+    async fn total(&self, path: &str) -> i64 {
+        self.ok("GET", path, None).await["meta"]["total"]
+            .as_i64()
+            .unwrap()
+    }
+
+    /// The notice's count, which the card must show too.
+    async fn warned(&self) -> i64 {
+        let notice = self
+            .total("/stock-balances?negative=true&exclude_closed_harvests=true&per_page=1")
+            .await;
+        assert_eq!(self.values().await[0]["value"], notice.to_string());
+        notice
+    }
+
+    async fn stored_balances(&self) -> Vec<(Uuid, Option<Uuid>, Option<Uuid>, i64)> {
+        sqlx::query_as(
+            "SELECT product_id, owner_id, harvest_id, quantity FROM inventory.stock_balances
+             WHERE company_id = $1::uuid ORDER BY 1, 2, 3",
+        )
+        .bind(&self.company)
+        .fetch_all(&self.api.pool)
+        .await
+        .unwrap()
+    }
+}
+
+#[sqlx::test]
+async fn a_closed_harvest_stops_warning_in_the_notice_and_the_card_until_it_is_reopened(
+    pool: PgPool,
+) {
+    let api = Running::start(pool).await;
+    let desk = desk(&api).await;
+    let soybean = desk.grain("Soja", "soybean").await;
+    let corn = desk.grain("Milho", "corn").await;
+    let old = desk.harvest_in_progress("soybean").await;
+    let new = desk.harvest_in_progress("corn").await;
+    for (product, harvest, count) in [(&soybean, &old, 3), (&corn, &new, 2)] {
+        for _ in 0..count {
+            desk.balance(product, Some(Uuid::now_v7()), harvest, -60_000)
+                .await;
+        }
+    }
+    desk.save(
+        0,
+        &[card(
+            "Saldos negativos (quantidade)",
+            "inventory.negative_count",
+            json!({}),
+        )],
+    )
+    .await;
+    let before = desk.stored_balances().await;
+
+    assert_eq!(desk.warned().await, 5);
+    desk.close(&Uuid::now_v7().to_string(), &old).await;
+    assert_eq!(desk.warned().await, 5);
+    desk.close(&desk.company, &old).await;
+    assert_eq!(desk.warned().await, 2);
+    desk.close(&desk.company, &new).await;
+    assert_eq!(desk.warned().await, 0);
+    assert_eq!(desk.total("/stock-balances?negative=true").await, 5);
+    assert_eq!(desk.total("/grain-debts").await, 5);
+    desk.reopen(&new).await;
+    assert_eq!(desk.warned().await, 2);
+    desk.close(&desk.company, &new).await;
+    assert_eq!(desk.warned().await, 0);
+
+    assert_eq!(desk.stored_balances().await, before);
+}

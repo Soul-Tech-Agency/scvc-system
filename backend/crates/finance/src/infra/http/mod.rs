@@ -22,6 +22,7 @@ mod harvest_closing;
 mod harvest_position;
 mod input_purchase;
 mod intercompany;
+mod intercompany_not_charged;
 mod not_charged;
 mod paid_by_other;
 mod partner_contract;
@@ -79,6 +80,7 @@ use shared_kernel::storage::{UploadPrecheck, UploadPurpose};
 
 pub use attach_targets::attach_targets_router;
 pub use card_preview::card_preview_router;
+pub use intercompany_not_charged::{intercompany_not_charged_router, with_owner_directory};
 pub use sharing::sharing_router;
 #[cfg(test)]
 use sharing::sharing_router_offering_credit;
@@ -901,6 +903,9 @@ pub struct StatementsApiDoc;
         intercompany::remove,
         intercompany::refund,
         intercompany::remove_refund,
+        intercompany_not_charged::preview,
+        intercompany_not_charged::register,
+        intercompany_not_charged::reverse,
         title::list,
         title::get,
         title::update,
@@ -1440,6 +1445,17 @@ pub struct StatementsApiDoc;
         intercompany::IntercompanyRefundBody,
         intercompany::IntercompanyPaymentBody,
         intercompany::IntercompanyPaymentListBody,
+        intercompany_not_charged::IntercompanySettlementKind,
+        intercompany_not_charged::IntercompanySettlementPreviewBody,
+        intercompany_not_charged::RegisterIntercompanySettlementBody,
+        intercompany_not_charged::ReverseIntercompanySettlementBody,
+        intercompany_not_charged::IntercompanySettlementThisCompanyData,
+        intercompany_not_charged::IntercompanySettlementOtherCompanyData,
+        intercompany_not_charged::IntercompanySettlementPreviewData,
+        intercompany_not_charged::IntercompanySettlementPreviewResponseBody,
+        intercompany_not_charged::IntercompanySettlementReversalData,
+        intercompany_not_charged::IntercompanySettlementData,
+        intercompany_not_charged::IntercompanySettlementBody,
         attach_targets::AttachTargetsData,
         attach_targets::AttachTargetData,
         attach_targets::AttachLabelData,
