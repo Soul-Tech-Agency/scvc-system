@@ -486,7 +486,9 @@ fn amend(
         })?;
     let map = TicketAliasMap::from_aliases(aliases);
     let mut events = Vec::new();
-    if moves && let Some(request) = next.restock(&map.links(&next)) {
+    if (moves || next.waits_as_possible_duplicate())
+        && let Some(request) = next.restock(&map.links(&next))
+    {
         events.push(stock_requested(actor, &next, request));
     }
     let action = ActionPerformed::new(actor, "weighing.ticket.update", "ticket", next.id())

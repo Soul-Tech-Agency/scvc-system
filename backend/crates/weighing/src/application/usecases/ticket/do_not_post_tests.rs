@@ -1,6 +1,6 @@
 use shared_kernel::events::TicketStockRequested;
 use shared_kernel::value_objects::PartnerType;
-use shared_kernel::{DomainError, UseCaseError};
+use shared_kernel::{Actor, DomainError, UseCaseError};
 use uuid::Uuid;
 
 use super::register::{RegisterTicketRequest, RegisterTicketUseCase};
@@ -13,16 +13,16 @@ use super::request_stock::{RequestTicketStockRequest, RequestTicketStockUseCase}
 use super::revert::{RevertTicketRequest, RevertTicketUseCase};
 use super::update::{UpdateTicketRequest, UpdateTicketUseCase};
 use crate::application::usecases::fixtures::{
-    World, inbox, integration, owner, system, system_caller,
+    World, inbox, integration, member, owner, system, system_caller,
 };
-use crate::enterprise::entities::ticket::Ticket;
+use crate::enterprise::entities::ticket::{POSSIBLE_DUPLICATE, Ticket};
 use crate::enterprise::value_objects::stock_status::StockStatus;
 
 async fn marked(world: &World) -> Ticket {
     let ticket = world.ticket_in(StockStatus::Rejected).await;
     world.store.update_ticket(ticket.id(), |ticket| {
         ticket.mark_repost_due();
-        ticket.mark_do_not_post();
+        ticket.mark_for_test();
     });
     world.store.ticket(ticket.id()).unwrap()
 }
@@ -74,6 +74,7 @@ async fn a_person_cannot_repost_a_marked_ticket() {
             RepostTicketRequest {
                 id: ticket.id(),
                 harvest_id: None,
+                post_anyway: false,
             },
         )
         .await;
@@ -107,6 +108,7 @@ async fn a_resend_with_other_weights_changes_a_marked_ticket_but_does_not_post_i
 
     assert_eq!(resent.id(), ticket.id());
     assert_eq!(resent.gross_weight_kg(), 33_100);
+    assert_eq!(resent.covered_difference_grams(), Some(560_000));
     assert_out_of_the_stock(&world, ticket.id());
 }
 
@@ -224,4 +226,63 @@ async fn a_manual_ticket_that_covers_none_is_reverted_as_before() {
         .data;
 
     assert_eq!(reverted.stock().status(), StockStatus::ReversalRequested);
+}
+
+async fn waiting_beside_a_marked_ticket(world: &World) -> Ticket {
+    marked(world).await;
+    let ticket = world
+        .import_request(RegisterTicketRequest {
+            external_id: "9002".to_string(),
+            scale_code: "1240".to_string(),
+            ..world.request()
+        })
+        .await;
+    world.store.update_ticket(ticket.id(), |ticket| {
+        assert!(ticket.record_rejected(POSSIBLE_DUPLICATE));
+    });
+    world.store.forget_writes();
+    world.store.ticket(ticket.id()).unwrap()
+}
+
+async fn post_anyway(world: &World, actor: &Actor, id: Uuid) -> Result<Ticket, UseCaseError> {
+    RepostTicketUseCase::new(world.store.clone(), world.sources())
+        .handle(
+            actor,
+            RepostTicketRequest {
+                id,
+                harvest_id: None,
+                post_anyway: true,
+            },
+        )
+        .await
+        .map(|response| response.data)
+}
+
+#[tokio::test]
+async fn only_a_person_with_the_permission_posts_a_possible_duplicate_anyway() {
+    let world = World::new().linked();
+    let ticket = waiting_beside_a_marked_ticket(&world).await;
+    let company_id = world.company_id;
+
+    let key = post_anyway(
+        &world,
+        &integration(company_id, &["ticket:update"]),
+        ticket.id(),
+    )
+    .await;
+    let reader = post_anyway(&world, &member(company_id, &["ticket:read"]), ticket.id()).await;
+    let elsewhere = post_anyway(&world, &owner(Uuid::now_v7()), ticket.id()).await;
+    assert!(matches!(key, Err(UseCaseError::Forbidden(_))));
+    assert!(matches!(reader, Err(UseCaseError::Forbidden(_))));
+    assert!(matches!(elsewhere, Err(UseCaseError::NotFound("ticket"))));
+    assert!(world.store.published::<TicketStockRequested>().is_empty());
+
+    let posted = post_anyway(&world, &member(company_id, &["ticket:update"]), ticket.id())
+        .await
+        .unwrap();
+    assert_eq!(posted.stock().status(), StockStatus::Requested);
+    assert_eq!(
+        posted.stock().posted_anyway_for(),
+        ticket.load_key().as_deref()
+    );
 }

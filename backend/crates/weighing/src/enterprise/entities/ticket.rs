@@ -1,6 +1,7 @@
 use std::collections::HashSet;
 
 use chrono::{DateTime, Duration, Utc};
+use chrono_tz::America::Sao_Paulo;
 use rust_decimal::Decimal;
 use shared_kernel::DomainError;
 use shared_kernel::value_objects::{PartnerType, TicketStockKind};
@@ -20,6 +21,7 @@ use crate::enterprise::value_objects::direction::Direction;
 use crate::enterprise::value_objects::discount_values::{
     DiscountPercentage, DiscountWeight, MeasuredValue,
 };
+use crate::enterprise::value_objects::do_not_post::DoNotPost;
 use crate::enterprise::value_objects::manual_ticket::{
     ManualTicketData, SourceDocument, TicketOrigin,
 };
@@ -52,7 +54,12 @@ pub const PARTNER_TYPES: [PartnerType; 5] = [
 const IN_STOCK_CORRECTION: &str =
     "Desfaça o lançamento do ticket no estoque antes de corrigir este campo.";
 const IN_STOCK_REMOVAL: &str = "Desfaça o lançamento do ticket no estoque antes de removê-lo.";
+const IN_STOCK_MARK: &str =
+    "Desfaça o lançamento do ticket no estoque antes de marcar «Não lançar».";
 const IN_STOCK_RESEND: &str = "Desfaça o lançamento do ticket no estoque antes de reenviá-lo.";
+/// The refusal of a ticket that waits for a person because one marked "Não
+/// lançar" has the same tractor plate, direction and day (#150).
+pub const POSSIBLE_DUPLICATE: &str = "possible_duplicate";
 pub const SCALE_RESEND_REASON: &str = "Corrigido pela balança";
 pub const MAX_REMOVALS_PER_DAY: usize = 5;
 pub const MAX_CHANGES_PER_DAY: usize = 5;
@@ -312,8 +319,7 @@ pub struct TicketStock {
     negative_balance: Option<NegativeBalance>,
     repost_due: bool,
     posted_harvest: Option<Option<Uuid>>,
-    do_not_post: bool,
-    covered_quantity_grams: Option<i64>,
+    do_not_post: Option<DoNotPost>,
     posted_anyway_for: Option<String>,
 }
 
@@ -329,8 +335,7 @@ impl TicketStock {
             negative_balance: None,
             repost_due: false,
             posted_harvest: None,
-            do_not_post: false,
-            covered_quantity_grams: None,
+            do_not_post: None,
             posted_anyway_for: None,
         }
     }
@@ -342,22 +347,27 @@ impl TicketStock {
 
     /// Restores the mark "Não lançar" (#150): the load left in an exit typed by
     /// hand, so this ticket never goes to the stock.
-    pub fn with_do_not_post(mut self, do_not_post: bool) -> Self {
+    pub fn with_do_not_post(mut self, do_not_post: Option<DoNotPost>) -> Self {
         self.do_not_post = do_not_post;
         self
     }
 
-    /// Restores what goes with the mark (#150): how much the exit still had when
-    /// it was chosen, and the comparison a person overrode to post a possible
-    /// duplicate.
-    pub fn with_do_not_post_details(
-        mut self,
-        covered_quantity_grams: Option<i64>,
-        posted_anyway_for: Option<String>,
-    ) -> Self {
-        self.covered_quantity_grams = covered_quantity_grams;
+    /// Restores the comparison a person overrode to post a possible duplicate.
+    pub fn with_posted_anyway_for(mut self, posted_anyway_for: Option<String>) -> Self {
         self.posted_anyway_for = posted_anyway_for;
         self
+    }
+
+    pub fn do_not_post(&self) -> bool {
+        self.do_not_post.is_some()
+    }
+
+    pub fn mark(&self) -> Option<&DoNotPost> {
+        self.do_not_post.as_ref()
+    }
+
+    pub fn posted_anyway_for(&self) -> Option<&str> {
+        self.posted_anyway_for.as_deref()
     }
 
     pub fn posted_harvest(&self) -> Option<Option<Uuid>> {
@@ -399,8 +409,7 @@ impl TicketStock {
             negative_balance: None,
             repost_due: false,
             posted_harvest: None,
-            do_not_post: false,
-            covered_quantity_grams: None,
+            do_not_post: None,
             posted_anyway_for: None,
         })
     }
@@ -1620,7 +1629,7 @@ impl Ticket {
         self.stock.rejection = None;
         self.stock.negative_balance = None;
         let quantity_grams = self.final_weight_grams();
-        if self.stock.do_not_post
+        if self.stock.do_not_post.is_some()
             || self.third_party
             || links.no_stock
             || self.product.is_none()
@@ -1719,11 +1728,106 @@ impl Ticket {
         Ok(self.send_to_stock(links))
     }
 
-    #[cfg(test)]
-    pub fn mark_do_not_post(&mut self) {
+    /// What tells two tickets of the same load apart from others (#150): the
+    /// direction, the tractor plate and the Brasília day of the second weighing.
+    pub fn load_key(&self) -> Option<String> {
+        let plate = self.tractor_plate()?;
+        let day = self
+            .second_weighing_at
+            .with_timezone(&Sao_Paulo)
+            .date_naive();
+        Some(format!(
+            "{}:{}:{day}",
+            self.direction.as_str(),
+            plate.as_str()
+        ))
+    }
+
+    /// A person saw the possible duplicate and posts it anyway: it isn't
+    /// compared again until its load key changes.
+    pub fn post_anyway(&mut self) {
+        self.stock.posted_anyway_for = self.load_key();
+    }
+
+    pub fn waits_as_possible_duplicate(&self) -> bool {
+        self.stock.status == StockStatus::Rejected
+            && self.stock.rejection.as_deref() == Some(POSSIBLE_DUPLICATE)
+    }
+
+    /// Which tickets can be marked "Não lançar" (#150 AC-2).
+    pub fn ensure_markable(&self, links: &TicketLinks) -> Result<(), DomainError> {
+        if self.stock.do_not_post.is_some() {
+            return Err(rule(
+                "ticket_not_markable",
+                "Este ticket já está marcado «Não lançar».",
+            ));
+        }
+        if self.stock.status.in_stock() {
+            return Err(rule("ticket_in_stock", IN_STOCK_MARK));
+        }
+        if self.manual().is_some()
+            || self.direction != Direction::Outbound
+            || self.third_party
+            || self.stock.status == StockStatus::Skipped
+            || links.product_id.is_none()
+            || !links.producer.own_stock()
+        {
+            return Err(rule(
+                "ticket_not_markable",
+                "Só um ticket de saída da balança, do estoque próprio e com o produto vinculado, pode ser marcado «Não lançar».",
+            ));
+        }
+        Ok(())
+    }
+
+    /// The load left in the exit `mark` names, so this ticket never goes to the
+    /// stock. `ensure_markable` comes first.
+    pub fn mark_do_not_post(&mut self, mark: DoNotPost) {
         self.stock.status = StockStatus::Skipped;
         self.stock.rejection = None;
-        self.stock.do_not_post = true;
+        self.stock.repost_due = false;
+        self.stock.do_not_post = Some(mark);
+    }
+
+    /// Ends the mark. The ticket waits as one not checked yet, so one deleted at
+    /// the scale goes nowhere until it returns.
+    pub fn release_do_not_post(&mut self) -> Option<DoNotPost> {
+        let mark = self.stock.do_not_post.take()?;
+        self.stock.status = StockStatus::AwaitingLinks;
+        Some(mark)
+    }
+
+    /// Undoes the mark and sends the ticket through the normal check at once.
+    pub fn undo_do_not_post(
+        &mut self,
+        links: &TicketLinks,
+    ) -> Result<Option<StockRequest>, DomainError> {
+        if self.release_do_not_post().is_none() {
+            return Err(rule(
+                "ticket_not_marked",
+                "Este ticket não está marcado «Não lançar».",
+            ));
+        }
+        Ok(self.request_stock(links))
+    }
+
+    /// How much more (or less, below zero) the ticket weighs than what the exit
+    /// that covers it still had.
+    pub fn covered_difference_grams(&self) -> Option<i64> {
+        let covered = self.stock.do_not_post.as_ref()?.covered_quantity_grams?;
+        Some(self.final_weight_grams() - covered)
+    }
+
+    #[cfg(test)]
+    pub fn mark_for_test(&mut self) {
+        self.mark_do_not_post(DoNotPost {
+            at: DateTime::UNIX_EPOCH,
+            user_id: Uuid::nil(),
+            reason: "Venda digitada".to_string(),
+            covered_by: crate::enterprise::value_objects::do_not_post::CoveringExitKind::Movement,
+            covered_by_id: Uuid::nil(),
+            covered_quantity_grams: Some(17_000_000),
+        });
     }
 
     #[cfg(test)]
@@ -1832,6 +1936,7 @@ impl Ticket {
 
     pub fn remove(&mut self) -> Result<(), DomainError> {
         self.ensure_removable()?;
+        self.stock.do_not_post = None;
         if self.deleted_at.is_none() {
             self.deleted_at = Some(moment(Utc::now()));
         }
@@ -2166,12 +2271,14 @@ impl Ticket {
             self.stock.rejection = None;
             return None;
         }
-        match self.stock.status {
-            StockStatus::Skipped | StockStatus::AwaitingLinks if !self.held_by_scale_removal() => {
-                self.send_to_stock(links)
-            }
-            _ => None,
+        let out_of_stock = matches!(
+            self.stock.status,
+            StockStatus::Skipped | StockStatus::AwaitingLinks
+        ) || self.waits_as_possible_duplicate();
+        if out_of_stock && !self.held_by_scale_removal() {
+            return self.send_to_stock(links);
         }
+        None
     }
 
     #[cfg(test)]
@@ -2338,7 +2445,7 @@ mod tests {
     fn a_ticket_marked_do_not_post_is_never_sent_to_the_stock() {
         let marked = || {
             let mut ticket = ticket_in(StockStatus::Rejected);
-            ticket.mark_do_not_post();
+            ticket.mark_for_test();
             ticket
         };
         let mut unmarked = ticket_in(StockStatus::Skipped);
@@ -2364,9 +2471,140 @@ mod tests {
         assert!(!marked().awaits_rollout_repost());
     }
 
+    fn own_stock() -> TicketLinks {
+        TicketLinks {
+            producer: ParticipantLink::OwnStock,
+            ..linked()
+        }
+    }
+
+    fn exit_in(status: StockStatus) -> Ticket {
+        let mut ticket = ticket_in(status);
+        ticket.direction = Direction::Outbound;
+        ticket
+    }
+
+    #[test]
+    fn only_an_own_stock_exit_of_the_scale_out_of_the_stock_is_markable() {
+        for status in [
+            StockStatus::AwaitingLinks,
+            StockStatus::Rejected,
+            StockStatus::Reverted,
+        ] {
+            assert!(exit_in(status).ensure_markable(&own_stock()).is_ok());
+        }
+        for status in [
+            StockStatus::Requested,
+            StockStatus::Posted,
+            StockStatus::ReversalRequested,
+        ] {
+            assert!(matches!(
+                exit_in(status).ensure_markable(&own_stock()),
+                Err(DomainError::Rule {
+                    code: "ticket_in_stock",
+                    ..
+                })
+            ));
+        }
+        let mut third_party = exit_in(StockStatus::Rejected);
+        third_party.third_party = true;
+        let mut marked = exit_in(StockStatus::Rejected);
+        marked.mark_for_test();
+        let refused = [
+            (ticket_in(StockStatus::Rejected), own_stock()),
+            (third_party, own_stock()),
+            (marked, own_stock()),
+            (exit_in(StockStatus::Skipped), own_stock()),
+            (exit_in(StockStatus::Rejected), linked()),
+            (
+                exit_in(StockStatus::Rejected),
+                TicketLinks {
+                    product_id: None,
+                    ..own_stock()
+                },
+            ),
+        ];
+        for (ticket, links) in refused {
+            assert!(matches!(
+                ticket.ensure_markable(&links),
+                Err(DomainError::Rule {
+                    code: "ticket_not_markable",
+                    ..
+                })
+            ));
+        }
+    }
+
+    #[test]
+    fn undoing_the_mark_clears_it_and_checks_the_ticket_again() {
+        let mut ticket = exit_in(StockStatus::Rejected);
+        assert!(matches!(
+            ticket.undo_do_not_post(&own_stock()),
+            Err(DomainError::Rule {
+                code: "ticket_not_marked",
+                ..
+            })
+        ));
+        ticket.mark_for_test();
+        assert_eq!(ticket.covered_difference_grams(), Some(460_000));
+
+        assert!(ticket.undo_do_not_post(&own_stock()).unwrap().is_some());
+
+        assert_eq!(ticket.stock().status(), StockStatus::Requested);
+        assert_eq!(ticket.stock().mark(), None);
+        assert_eq!(ticket.covered_difference_grams(), None);
+    }
+
+    #[test]
+    fn removing_a_marked_ticket_ends_the_mark() {
+        let mut ticket = exit_in(StockStatus::Rejected);
+        ticket.mark_for_test();
+
+        ticket.remove().unwrap();
+
+        assert_eq!(ticket.stock().mark(), None);
+        assert_eq!(ticket.stock().status(), StockStatus::Skipped);
+    }
+
+    #[test]
+    fn the_load_key_is_the_direction_the_plate_and_the_brasilia_day() {
+        let ticket = Ticket::new(TicketDraft {
+            direction: Direction::Outbound,
+            tractor_plate: Some(Plate::new("ABC1D23").unwrap()),
+            first_weighing_at: "2026-10-14T01:00:00Z".parse().unwrap(),
+            second_weighing_at: "2026-10-14T02:30:00Z".parse().unwrap(),
+            ..draft()
+        })
+        .unwrap();
+        let without_plate = Ticket::new(TicketDraft {
+            tractor_plate: None,
+            ..draft()
+        })
+        .unwrap();
+
+        assert_eq!(
+            ticket.load_key().as_deref(),
+            Some("outbound:ABC1D23:2026-10-13")
+        );
+        assert_eq!(without_plate.load_key(), None);
+    }
+
+    #[test]
+    fn only_a_refusal_as_possible_duplicate_is_checked_again_by_a_correction() {
+        let mut waiting = Ticket::new(draft()).unwrap();
+        waiting.admit(&linked()).unwrap();
+        assert!(waiting.record_rejected(POSSIBLE_DUPLICATE));
+        let mut refused = ticket_in(StockStatus::Rejected);
+
+        assert!(waiting.restock(&linked()).is_some());
+        assert_eq!(waiting.stock().status(), StockStatus::Requested);
+        assert_eq!(refused.restock(&linked()), None);
+        assert_eq!(refused.stock().status(), StockStatus::Rejected);
+    }
+
     fn marked_as(ticket: &Ticket) -> Ticket {
         let mut expected = ticket.clone();
-        expected.mark_do_not_post();
+        expected.mark_for_test();
         expected
     }
 

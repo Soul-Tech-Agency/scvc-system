@@ -626,6 +626,9 @@ weighing_scale_register                    write      -        Cadastrar balanç
 weighing_scale_remove                      write      soft     Remover balança
 weighing_scale_review_summary              read       -        Consultar resumo das exclusões da balança para revisar
 weighing_scale_update                      write      -        Atualizar balança
+weighing_ticket_covering_exit_list         closed     -        -
+weighing_ticket_do_not_post                closed     -        -
+weighing_ticket_do_not_post_undo           closed     -        -
 weighing_ticket_get                        read       -        Consultar ticket de pesagem
 weighing_ticket_list                       read       -        Listar tickets de pesagem
 weighing_ticket_purge                      purge      physical Excluir ticket de pesagem de vez

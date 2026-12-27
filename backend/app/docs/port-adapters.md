@@ -17,6 +17,7 @@ Each adapter implements a module's port by calling another module's public query
 | `procurement::TaskDirectory` | `TasksTaskDirectory` | `tasks::find_task_summaries`, and `tasks::find_task_responsibles` of the `company_id` it receives: a member responsible is matched by his user id, an employee through `StaffEmployeeDirectory` (`staff::find_employee_people`, today in Brasília time), so a terminated or unlinked employee has no right |
 | `procurement::ExpensePaymentDirectory` | `FinanceExpensePaymentDirectory` | `finance::find_payable_payments` of the `company_id` it receives, in one call for the whole list |
 | `finance::StockDirectory` | `InventoryStockDirectory` | `inventory::find_balances` |
+| `weighing::ManualExits` | `InventoryManualExits` | `inventory::find_manual_exits`, and `inventory::hold_manual_exit` on the connection of the mark that asks, never the pool (#150) |
 | `inventory::CoveredTickets` | `WeighingCoveredTickets` | `weighing::find_ticket_covered_by_movement`, on the connection of the reversal that asks, never the pool (#150) |
 | `party::StockDirectory` | `InventoryStockDirectory` | `inventory::has_partner_balance` |
 | `party::FinanceDirectory` | `FinancePartnerOpenItems` | `finance::find_partner_open_items`; `adapters::partner_purge_guard` gives both ports to `party::router` (ADR 0058) |

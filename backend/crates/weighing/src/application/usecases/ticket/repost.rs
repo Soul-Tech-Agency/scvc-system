@@ -1,18 +1,24 @@
 use std::sync::Arc;
 
+use serde_json::json;
 use shared_kernel::events::ActionPerformed;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
 use super::{
-    TicketAliasMap, TicketLabels, TicketSources, ensure_harvest_open, stock_json, stock_requested,
+    TicketAliasMap, TicketLabels, TicketSources, ensure_harvest_open, possible_duplicate_message,
+    rule, stock_json, stock_requested,
 };
-use crate::application::repositories::traits::ticket_repository::{Admission, TicketRepository};
+use crate::application::repositories::traits::ticket_repository::{
+    Admission, PossibleDuplicate, TicketRepository,
+};
 use crate::enterprise::entities::ticket::Ticket;
 
 pub struct RepostTicketRequest {
     pub id: Uuid,
     pub harvest_id: Option<Option<Uuid>>,
+    /// The person saw the possible duplicate and posts it anyway (#150).
+    pub post_anyway: bool,
 }
 
 pub struct RepostTicketResponse {
@@ -39,8 +45,11 @@ impl RepostTicketUseCase {
         request: RepostTicketRequest,
     ) -> Result<RepostTicketResponse, UseCaseError> {
         actor.require("ticket:update")?;
+        if request.post_anyway && actor.user_id().is_none() {
+            return Err(UseCaseError::Forbidden("user"));
+        }
 
-        let ticket = self
+        let mut ticket = self
             .ticket_repository
             .find_by_id(actor.company_id(), request.id)
             .await?
@@ -76,21 +85,49 @@ impl RepostTicketUseCase {
             )
             .await?;
         }
+        let compared = self.compared(&ticket).await?;
+        if !compared.is_empty() {
+            let by_assistant = actor.caller().assistant_connection_id().is_some();
+            if !request.post_anyway || by_assistant {
+                return Err(rule(
+                    "possible_duplicate",
+                    &possible_duplicate_message(&compared),
+                ));
+            }
+            ticket.post_anyway();
+        }
         let Admission {
             ticket,
-            action,
+            mut action,
             events,
             ..
         } = reposted(actor, ticket, harvest_id, &aliases)?;
-        self.ticket_repository
+        if !compared.is_empty()
+            && let Some(after) = action.after.as_mut()
+        {
+            after["possible_duplicates"] = compared
+                .iter()
+                .map(|other| json!({ "ticket_id": other.other_id, "scale_code": other.other_code }))
+                .collect();
+        }
+        let ticket = self
+            .ticket_repository
             .save(&ticket, &action, &events)
-            .await?;
+            .await?
+            .unwrap_or(ticket);
 
         let labels = TicketLabels::load(&self.sources, actor.company_id(), &[&ticket]).await?;
         Ok(RepostTicketResponse {
             data: ticket,
             labels,
         })
+    }
+
+    async fn compared(&self, ticket: &Ticket) -> Result<Vec<PossibleDuplicate>, UseCaseError> {
+        Ok(self
+            .ticket_repository
+            .possible_duplicates(ticket.company_id(), &[ticket.id()])
+            .await?)
     }
 }
 
@@ -153,6 +190,7 @@ mod tests {
                 RepostTicketRequest {
                     id: ticket.id(),
                     harvest_id: Some(Some(world.harvest)),
+                    post_anyway: false,
                 },
             )
             .await
@@ -194,6 +232,7 @@ mod tests {
                 RepostTicketRequest {
                     id: ticket.id(),
                     harvest_id: None,
+                    post_anyway: false,
                 },
             )
             .await
@@ -230,6 +269,7 @@ mod tests {
                 RepostTicketRequest {
                     id: ticket.id(),
                     harvest_id: None,
+                    post_anyway: false,
                 },
             )
             .await
@@ -277,6 +317,7 @@ mod tests {
                 RepostTicketRequest {
                     id: ticket.id(),
                     harvest_id: None,
+                    post_anyway: false,
                 },
             )
             .await
@@ -300,6 +341,7 @@ mod tests {
                 RepostTicketRequest {
                     id: ticket.id(),
                     harvest_id: Some(Some(world.harvest)),
+                    post_anyway: false,
                 },
             )
             .await
@@ -314,6 +356,7 @@ mod tests {
                 RepostTicketRequest {
                     id: ticket.id(),
                     harvest_id: None,
+                    post_anyway: false,
                 },
             )
             .await
@@ -328,6 +371,7 @@ mod tests {
                 RepostTicketRequest {
                     id: ticket.id(),
                     harvest_id: Some(None),
+                    post_anyway: false,
                 },
             )
             .await
@@ -354,6 +398,7 @@ mod tests {
                 RepostTicketRequest {
                     id: ticket.id(),
                     harvest_id: None,
+                    post_anyway: false,
                 },
             )
             .await
@@ -375,7 +420,8 @@ mod tests {
                     &clerk(&world),
                     RepostTicketRequest {
                         id: ticket.id(),
-                        harvest_id: None
+                        harvest_id: None,
+                        post_anyway: false,
                     }
                 )
                 .await,
@@ -399,6 +445,7 @@ mod tests {
                     RepostTicketRequest {
                         id: ticket.id(),
                         harvest_id: Some(Some(Uuid::now_v7())),
+                        post_anyway: false,
                     },
                 )
                 .await,
@@ -417,6 +464,7 @@ mod tests {
         let request = || RepostTicketRequest {
             id: ticket.id(),
             harvest_id: None,
+            post_anyway: false,
         };
 
         assert!(matches!(
@@ -446,6 +494,7 @@ mod tests {
                     RepostTicketRequest {
                         id: ticket.id(),
                         harvest_id: None,
+                        post_anyway: false,
                     },
                 )
                 .await,

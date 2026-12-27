@@ -121,9 +121,11 @@ impl DecideScaleChangeUseCase {
                 )),
             );
         }
-        self.ticket_repository
+        let ticket = self
+            .ticket_repository
             .save_scale_change_resolution(&ticket, &records, None, None)
-            .await?;
+            .await?
+            .unwrap_or(ticket);
 
         let labels = TicketLabels::load(&self.sources, actor.company_id(), &[&ticket]).await?;
         Ok(DecideScaleChangeResponse {

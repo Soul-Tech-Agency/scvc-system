@@ -2,6 +2,7 @@ pub mod alert_awaiting;
 pub mod apply_stock_result;
 pub mod awaiting_alert;
 pub mod check_duplicates;
+pub mod covering_exits;
 pub mod decide_scale_change;
 pub mod dispatch_awaiting_alerts;
 #[cfg(test)]
@@ -9,6 +10,9 @@ mod do_not_post_tests;
 pub mod get;
 pub mod keep_scale_removal;
 pub mod list;
+pub mod mark_do_not_post;
+#[cfg(test)]
+mod mark_do_not_post_tests;
 pub mod purge;
 pub mod redo;
 pub mod register;
@@ -28,6 +32,7 @@ mod scale_change_tests;
 pub mod scale_review_summary;
 pub mod set_scale_removal_reason;
 pub mod summarize_auto_reversals;
+pub mod undo_do_not_post;
 pub mod update;
 
 use std::collections::HashMap;
@@ -51,7 +56,7 @@ use crate::application::repositories::traits::participant_alias_repository::Part
 use crate::application::repositories::traits::product_alias_repository::ProductAliasRepository;
 use crate::application::repositories::traits::scale_repository::ScaleRepository;
 use crate::application::repositories::traits::ticket_repository::{
-    Recorded, RedoView, TicketAliases, TicketRepository,
+    PossibleDuplicate, Recorded, RedoView, TicketAliases, TicketRepository,
 };
 use crate::enterprise::entities::discount_alias::DiscountAlias;
 use crate::enterprise::entities::participant_alias::ParticipantAlias;
@@ -65,6 +70,7 @@ use crate::enterprise::value_objects::deletion_reason::DeletionReason;
 use crate::enterprise::value_objects::manual_ticket::{ManualTicketData, SourceDocument};
 use crate::enterprise::value_objects::participant_link::ParticipantLink;
 use crate::enterprise::value_objects::plate::Plate;
+use crate::enterprise::value_objects::weights::kilograms;
 use shared_kernel::events::{ScaleReviewKind, TicketScaleRemovalToReview};
 
 #[derive(Clone)]
@@ -338,6 +344,12 @@ impl TicketLabels {
                         .iter()
                         .filter_map(|ticket| ticket.manual())
                         .map(|manual| manual.created_by_user_id),
+                )
+                .chain(
+                    tickets
+                        .iter()
+                        .filter_map(|ticket| ticket.stock().mark())
+                        .map(|mark| mark.user_id),
                 ),
         );
 
@@ -745,6 +757,27 @@ pub async fn ensure_covers_no_ticket(
     }
 }
 
+fn possible_duplicate_message(others: &[PossibleDuplicate]) -> String {
+    let others: Vec<String> = others
+        .iter()
+        .map(|other| {
+            let removed = if other.other_removed_at_scale {
+                " e excluído na balança"
+            } else {
+                ""
+            };
+            format!(
+                "do ticket {}, marcado «Não lançar»{removed}",
+                other.other_code
+            )
+        })
+        .collect();
+    format!(
+        "Possível duplicado {}. Confira antes de lançar.",
+        others.join("; ")
+    )
+}
+
 pub fn stock_json(ticket: &Ticket) -> Value {
     let stock = ticket.stock();
     json!({
@@ -759,6 +792,33 @@ pub fn stock_json(ticket: &Ticket) -> Value {
             .negative_balance()
             .and_then(|balance| balance.harvest_id()),
     })
+}
+
+pub const MARK_REASON: &str = "/do_not_post/reason";
+
+/// The mark "Não lançar" as the audit keeps it, `null` without one; its reason is
+/// a personal field (`MARK_REASON`).
+pub fn mark_json(ticket: &Ticket) -> Value {
+    let Some(mark) = ticket.stock().mark() else {
+        return Value::Null;
+    };
+    let kg = |grams: i64| kilograms(grams).to_string();
+    json!({
+        "at": mark.at,
+        "user_id": mark.user_id,
+        "reason": mark.reason,
+        "covered_by": mark.covered_by.as_str(),
+        "covered_by_id": mark.covered_by_id,
+        "covered_quantity_kg": mark.covered_quantity_grams.map(kg),
+        "ticket_weight_kg": kg(ticket.final_weight_grams()),
+        "difference_kg": ticket.covered_difference_grams().map(kg),
+    })
+}
+
+fn stock_and_mark_json(ticket: &Ticket) -> Value {
+    let mut value = stock_json(ticket);
+    value["do_not_post"] = mark_json(ticket);
+    value
 }
 
 pub const MANUAL_PERSONAL_FIELDS: [&str; 2] = ["/manual/reason_text", "/manual/source_document"];
@@ -1641,6 +1701,7 @@ mod tests {
                 repost::RepostTicketRequest {
                     id: ticket.id(),
                     harvest_id: None,
+                    post_anyway: false,
                 },
             )
             .await

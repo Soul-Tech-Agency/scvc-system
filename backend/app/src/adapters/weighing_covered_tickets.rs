@@ -20,7 +20,7 @@ impl inventory::CoveredTickets for WeighingCoveredTickets {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use std::collections::BTreeSet;
     use std::sync::Arc;
     use std::time::Duration;
@@ -60,14 +60,14 @@ mod tests {
         )
     }
 
-    async fn migrate(pool: &PgPool) {
+    pub(in crate::adapters) async fn migrate(pool: &PgPool) {
         party::migrate(pool).await.unwrap();
         inventory::migrate(pool).await.unwrap();
         weighing::migrate(pool).await.unwrap();
         finance::migrate(pool).await.unwrap();
     }
 
-    async fn manual_exit(pool: &PgPool, company_id: Uuid) -> Uuid {
+    pub(in crate::adapters) async fn manual_exit(pool: &PgPool, company_id: Uuid) -> Uuid {
         let product_id = product_of(
             pool,
             company_id,

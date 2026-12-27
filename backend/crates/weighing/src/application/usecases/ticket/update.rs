@@ -118,7 +118,9 @@ impl UpdateTicketUseCase {
         )
         .await?;
         let mut events = Vec::new();
-        if moves_stock && let Some(request) = ticket.restock(&aliases.links(&ticket)) {
+        if (moves_stock || ticket.waits_as_possible_duplicate())
+            && let Some(request) = ticket.restock(&aliases.links(&ticket))
+        {
             events.push(stock_requested(actor, &ticket, request));
         }
         let action = ActionPerformed::new(actor, "weighing.ticket.update", "ticket", ticket.id())
@@ -131,9 +133,11 @@ impl UpdateTicketUseCase {
                     .into_iter()
                     .chain(aliases.partner_ids(&ticket)),
             ));
-        self.ticket_repository
+        let ticket = self
+            .ticket_repository
             .save(&ticket, &action, &events)
-            .await?;
+            .await?
+            .unwrap_or(ticket);
 
         let labels = TicketLabels::load(&self.sources, actor.company_id(), &[&ticket]).await?;
         Ok(UpdateTicketResponse {
@@ -2289,6 +2293,7 @@ mod manual_tests {
                 RepostTicketRequest {
                     id: ticket.id(),
                     harvest_id: None,
+                    post_anyway: false,
                 },
             )
             .await
@@ -2535,6 +2540,7 @@ mod manual_tests {
                 RepostTicketRequest {
                     id: ticket.id(),
                     harvest_id: None,
+                    post_anyway: false,
                 },
             )
             .await;
@@ -2552,7 +2558,14 @@ mod manual_tests {
             let id = ticket.id();
             async move {
                 RepostTicketUseCase::new(store, sources)
-                    .handle(&actor, RepostTicketRequest { id, harvest_id })
+                    .handle(
+                        &actor,
+                        RepostTicketRequest {
+                            id,
+                            harvest_id,
+                            post_anyway: false,
+                        },
+                    )
                     .await
                     .map(|response| response.data)
             }

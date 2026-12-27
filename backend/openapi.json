@@ -67695,11 +67695,27 @@
               "type": "string"
             },
             "example": "manual"
+          },
+          {
+            "name": "possible_duplicate",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "do_not_post",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
           "200": {
-            "description": "The company's tickets not removed, latest second weighing first (`second_weighing_at`, then `id`). `from` and `to` bound `second_weighing_at`, both included (URL-encode the `+` of an offset). `scale_code` matches the whole code. `product_id` keeps the tickets whose product code is linked to that product; `partner_id` those where any participant's code is linked to that partner, only in the role `partner_type` when given. `search` matches part of the ticket code, the scale's ticket id, a plate, or a participant's or product's name (without accents or capitals). `negative_balance=true` keeps the tickets whose posting left the producer's grain balance below zero (`stock_negative_balance` set), `false` the others. In every ticket, `stock_negative_balance.quantity_kg` (the balance after the posting) is `null` unless the caller is an owner or has `stock_balance:read`",
+            "description": "The company's tickets not removed, latest second weighing first (`second_weighing_at`, then `id`). `from` and `to` bound `second_weighing_at`, both included (URL-encode the `+` of an offset). `scale_code` matches the whole code. `product_id` keeps the tickets whose product code is linked to that product; `partner_id` those where any participant's code is linked to that partner, only in the role `partner_type` when given. `search` matches part of the ticket code, the scale's ticket id, a plate, or a participant's or product's name (without accents or capitals). `negative_balance=true` keeps the tickets whose posting left the producer's grain balance below zero (`stock_negative_balance` set), `false` the others. `possible_duplicate=true` keeps the tickets waiting for a person because one of the same load is marked \"Não lançar\" (`rejected` with `possible_duplicate`), `false` the others. `do_not_post=true` keeps the tickets marked \"Não lançar\", `false` the others. In every ticket, `stock_negative_balance.quantity_kg` (the balance after the posting) is `null` unless the caller is an owner or has `stock_balance:read`",
             "content": {
               "application/json": {
                 "schema": {
@@ -68241,6 +68257,357 @@
         ]
       }
     },
+    "/tickets/{id}/covering-exits": {
+      "get": {
+        "tags": [
+          "weighing"
+        ],
+        "operationId": "weighing_ticket_covering_exit_list",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The ticket's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The exits typed by hand that can cover the ticket (a manual `Exit` of the stock or a `posted` manual ticket, not reversed, same product, company's own stock) and still have something left, nearest date first. `free_kg` is what the exit has left, `difference_kg` the ticket's weight minus it, `covers` the tickets it already covers. With `moved_from_ticket_id`, listed first, the exit covers a ticket of the same load deleted at the scale, whose weight counts as free: send that id in the mark to move the exit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoveringExitListBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed id (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `ticket:update`, or an integration key (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such ticket in the company, or it was removed (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The ticket is in the stock (`ticket_in_stock`), or it isn't an own-stock exit of the scale with its product linked, waiting, `rejected` or `reverted`, or is already marked (`ticket_not_markable`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/tickets/{id}/do-not-post": {
+      "post": {
+        "tags": [
+          "weighing"
+        ],
+        "operationId": "weighing_ticket_do_not_post",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The ticket's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "`covered_by` and `covered_by_id`: the exit typed by hand this load left in, one of `covering-exits`. `reason`: required, 3 to 500 characters. `difference_confirmed`: `true` when the person saw that the weights differ. `moved_from_ticket_id`: the ticket of the same load deleted at the scale whose exit moves to this one",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MarkDoNotPostBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The ticket marked \"Não lançar\": `skipped`, with `do_not_post`. It never goes to the stock while marked, and the exit can't be reversed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TicketBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `ticket:update`, or an integration key (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such ticket in the company, or it was removed, this one or `moved_from_ticket_id` (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The ticket was changed at the same time, or the one its exit comes from (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid `reason` (`invalid`, with `field`); the ticket is in the stock (`ticket_in_stock`) or can't be marked (`ticket_not_markable`); no exit chosen, or it can't cover this ticket (`covering_exit_required`); the exit has nothing left (`covering_exit_used`); the weights differ and `difference_confirmed` didn't come, with the difference in the message (`covering_exit_difference`); the exit of `moved_from_ticket_id` can't move, because that ticket still exists at the scale or isn't of the same load (`exit_not_movable`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/tickets/{id}/do-not-post/undo": {
+      "post": {
+        "tags": [
+          "weighing"
+        ],
+        "operationId": "weighing_ticket_do_not_post_undo",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The ticket's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "`reason`: required, 3 to 500 characters",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UndoDoNotPostBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The ticket without the mark, sent through the stock check at once: `requested`, `awaiting_links`, or `rejected` with `possible_duplicate`; one deleted at the scale goes nowhere until it returns (`awaiting_links`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TicketBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `ticket:update`, or an integration key (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such ticket in the company, or it was removed (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The ticket was changed at the same time (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid `reason` (`invalid`, with `field`), or the ticket isn't marked (`ticket_not_marked`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/tickets/{id}/purge": {
       "post": {
         "tags": [
@@ -68376,7 +68743,7 @@
           }
         ],
         "requestBody": {
-          "description": "`harvest_id`: a harvest of the company for the ticket's stock, or `null` to let the stock pick it by the ticket's date; absent keeps the ticket's choice. Send `{}` to keep it",
+          "description": "`harvest_id`: a harvest of the company for the ticket's stock, or `null` to let the stock pick it by the ticket's date; absent keeps the ticket's choice. Send `{}` to keep it. `post_anyway`: `true` posts a ticket the comparison holds (`possible_duplicate`), after a person saw the warning",
           "content": {
             "application/json": {
               "schema": {
@@ -68388,7 +68755,7 @@
         },
         "responses": {
           "200": {
-            "description": "The ticket sent through the stock check again, its refusal cleared: `requested` (the stock is asked again), `awaiting_links`, or `skipped`",
+            "description": "The ticket sent through the stock check again, its refusal cleared: `requested` (the stock is asked again), `awaiting_links`, or `skipped`; or `rejected` with `possible_duplicate` when a ticket of the same load was marked \"Não lançar\" at that moment",
             "content": {
               "application/json": {
                 "schema": {
@@ -68418,7 +68785,7 @@
             }
           },
           "403": {
-            "description": "Missing `ticket:update` (`forbidden`)",
+            "description": "Missing `ticket:update`, or `post_anyway` by an integration key (`forbidden`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -68448,7 +68815,7 @@
             }
           },
           "422": {
-            "description": "The ticket is not `rejected` or `reverted` (`ticket_not_repostable`); a manual ticket's date, product or direction changed into a harvest with a closing in force, or a person's repost of a manual ticket in such a harvest (`manual_ticket_harvest_closed`, with `harvest_id`)",
+            "description": "The ticket is not `rejected` or `reverted` (`ticket_not_repostable`); a manual ticket's date, product or direction changed into a harvest with a closing in force, or a person's repost of a manual ticket in such a harvest (`manual_ticket_harvest_closed`, with `harvest_id`); a ticket of the same load (tractor plate, direction and Brasília day of the second weighing) is marked \"Não lançar\" and `post_anyway` didn't come (`possible_duplicate`, naming it)",
             "content": {
               "application/json": {
                 "schema": {
@@ -82234,6 +82601,128 @@
           }
         }
       },
+      "CoveredTicketData": {
+        "type": "object",
+        "required": [
+          "ticket_id",
+          "scale_code",
+          "weight_kg",
+          "removed_at_scale"
+        ],
+        "properties": {
+          "removed_at_scale": {
+            "type": "boolean"
+          },
+          "scale_code": {
+            "type": "string",
+            "example": "1234"
+          },
+          "ticket_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "weight_kg": {
+            "type": "string",
+            "example": "30000"
+          }
+        }
+      },
+      "CoveringExitData": {
+        "type": "object",
+        "required": [
+          "covered_by",
+          "covered_by_id",
+          "code",
+          "occurred_at",
+          "partner_id",
+          "partner_name",
+          "quantity_kg",
+          "free_kg",
+          "difference_kg",
+          "covers",
+          "moved_from_ticket_id"
+        ],
+        "properties": {
+          "code": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "M-12"
+          },
+          "covered_by": {
+            "$ref": "#/components/schemas/CoveringExitKindData"
+          },
+          "covered_by_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "covers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CoveredTicketData"
+            }
+          },
+          "difference_kg": {
+            "type": "string",
+            "example": "500"
+          },
+          "free_kg": {
+            "type": "string",
+            "example": "30000"
+          },
+          "moved_from_ticket_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "occurred_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "partner_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "partner_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Ana Souza"
+          },
+          "quantity_kg": {
+            "type": "string",
+            "example": "30000"
+          }
+        }
+      },
+      "CoveringExitKindData": {
+        "type": "string",
+        "enum": [
+          "movement",
+          "manual_ticket"
+        ]
+      },
+      "CoveringExitListBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CoveringExitData"
+            }
+          }
+        }
+      },
       "CreateChargeProfileBody": {
         "allOf": [
           {
@@ -91930,6 +92419,46 @@
             "example": "Entrega no mesmo dia"
           }
         }
+      },
+      "MarkDoNotPostBody": {
+        "type": "object",
+        "properties": {
+          "covered_by": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CoveringExitKindData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "covered_by_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "difference_confirmed": {
+            "type": "boolean"
+          },
+          "moved_from_ticket_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Venda digitada antes da balança voltar"
+          }
+        },
+        "additionalProperties": false
       },
       "MatchedDocumentData": {
         "type": "object",
@@ -104406,6 +104935,10 @@
               "null"
             ],
             "format": "uuid"
+          },
+          "post_anyway": {
+            "type": "boolean",
+            "description": "\"Lançar mesmo assim\": the person saw the `possible_duplicate` warning and it is another load. Only a user may send `true`; not honoured for an assistant."
           }
         },
         "additionalProperties": false
@@ -111511,6 +112044,7 @@
           "harvest_id",
           "harvest_name",
           "stock_negative_balance",
+          "do_not_post",
           "alerted_at",
           "scale_removal",
           "scale_change",
@@ -111559,6 +112093,16 @@
             "items": {
               "$ref": "#/components/schemas/TicketDiscountData"
             }
+          },
+          "do_not_post": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TicketDoNotPostData"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "external_id": {
             "type": "string",
@@ -111617,6 +112161,12 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/TicketParticipantData"
+            }
+          },
+          "possible_duplicates": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TicketPossibleDuplicateData"
             }
           },
           "product": {
@@ -111812,6 +112362,61 @@
           "weight_kg": {
             "type": "string",
             "example": "540.5"
+          }
+        }
+      },
+      "TicketDoNotPostData": {
+        "type": "object",
+        "required": [
+          "covered_by",
+          "covered_by_id",
+          "marked_at",
+          "user_id",
+          "user_name",
+          "reason",
+          "covered_quantity_kg",
+          "difference_kg"
+        ],
+        "properties": {
+          "covered_by": {
+            "$ref": "#/components/schemas/CoveringExitKindData"
+          },
+          "covered_by_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "covered_quantity_kg": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "29500"
+          },
+          "difference_kg": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "500"
+          },
+          "marked_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "reason": {
+            "type": "string",
+            "example": "Venda digitada antes da balança voltar"
+          },
+          "user_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "user_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Ana Souza"
           }
         }
       },
@@ -112150,6 +112755,34 @@
           },
           "partner_type": {
             "$ref": "#/components/schemas/PartnerType"
+          }
+        }
+      },
+      "TicketPossibleDuplicateData": {
+        "type": "object",
+        "description": "A scale ticket with the same tractor plate, direction and Brasília day of the second weighing, one of the two marked \"Não lançar\".",
+        "required": [
+          "ticket_id",
+          "scale_code",
+          "do_not_post",
+          "removed_at_scale"
+        ],
+        "properties": {
+          "do_not_post": {
+            "type": "boolean",
+            "description": "Whether the other ticket is the one marked \"Não lançar\"."
+          },
+          "removed_at_scale": {
+            "type": "boolean",
+            "description": "Whether the other ticket is deleted at the scale now (not returned nor kept)."
+          },
+          "scale_code": {
+            "type": "string",
+            "example": "1234"
+          },
+          "ticket_id": {
+            "type": "string",
+            "format": "uuid"
           }
         }
       },
@@ -114289,6 +114922,19 @@
             "$ref": "#/components/schemas/TransferData"
           }
         }
+      },
+      "UndoDoNotPostBody": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "A venda digitada era de outra carga"
+          }
+        },
+        "additionalProperties": false
       },
       "UnlinkBody": {
         "type": "object",

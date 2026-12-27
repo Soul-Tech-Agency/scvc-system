@@ -88,7 +88,7 @@ impl RepostDueTicketsUseCase {
             after["cause"] = json!(CAUSE);
         }
         match self.ticket_repository.save(&ticket, &action, &events).await {
-            Ok(()) => Ok(Some(ticket)),
+            Ok(held) => Ok(Some(held.unwrap_or(ticket))),
             Err(RepositoryError::Conflict(_)) => {
                 tracing::warn!(ticket_id = %ticket.id(), "ticket changed while being reposted by the rollout");
                 Ok(None)
@@ -209,6 +209,7 @@ mod tests {
                 RepostTicketRequest {
                     id: ticket.id(),
                     harvest_id: Some(Some(world.harvest)),
+                    post_anyway: false,
                 },
             )
             .await
@@ -241,6 +242,7 @@ mod tests {
                 RepostTicketRequest {
                     id: in_closed.id(),
                     harvest_id: Some(Some(world.harvest)),
+                    post_anyway: false,
                 },
             )
             .await

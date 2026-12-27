@@ -46,12 +46,14 @@ use crate::application::usecases::scale::set_auto_reversal::SetScaleAutoReversal
 use crate::application::usecases::scale::update::UpdateScaleUseCase;
 use crate::application::usecases::scale_program::get::GetScaleProgramUseCase;
 use crate::application::usecases::ticket::check_duplicates::CheckManualDuplicatesUseCase;
+use crate::application::usecases::ticket::covering_exits::ListCoveringExitsUseCase;
 use crate::application::usecases::ticket::decide_scale_change::{
     DecideScaleChangeUseCase, ScaleChangeDecision,
 };
 use crate::application::usecases::ticket::get::GetTicketUseCase;
 use crate::application::usecases::ticket::keep_scale_removal::KeepScaleRemovalUseCase;
 use crate::application::usecases::ticket::list::ListTicketsUseCase;
+use crate::application::usecases::ticket::mark_do_not_post::MarkDoNotPostUseCase;
 use crate::application::usecases::ticket::purge::PurgeTicketUseCase;
 use crate::application::usecases::ticket::redo::RejectScaleRedoUseCase;
 use crate::application::usecases::ticket::register::RegisterTicketUseCase;
@@ -63,9 +65,11 @@ use crate::application::usecases::ticket::revert::RevertTicketUseCase;
 use crate::application::usecases::ticket::revert_scale_removal::RevertScaleRemovalUseCase;
 use crate::application::usecases::ticket::scale_review_summary::ScaleReviewSummaryUseCase;
 use crate::application::usecases::ticket::set_scale_removal_reason::SetScaleRemovalReasonUseCase;
+use crate::application::usecases::ticket::undo_do_not_post::UndoDoNotPostUseCase;
 use crate::application::usecases::ticket::update::UpdateTicketUseCase;
 use crate::enterprise::value_objects::awaiting_alert::AwaitingAlertMode;
 use crate::infra::database::discount_alias_repository::PgDiscountAliasRepository;
+use crate::infra::database::manual_exits::ManualExits;
 use crate::infra::database::participant_alias_repository::PgParticipantAliasRepository;
 use crate::infra::database::product_alias_repository::PgProductAliasRepository;
 use crate::infra::database::scale_repository::PgScaleRepository;
@@ -89,6 +93,9 @@ struct UseCases {
     purge_ticket: PurgeTicketUseCase,
     repost_ticket: RepostTicketUseCase,
     revert_ticket: RevertTicketUseCase,
+    list_covering_exits: ListCoveringExitsUseCase,
+    mark_do_not_post: MarkDoNotPostUseCase,
+    undo_do_not_post: UndoDoNotPostUseCase,
     report_presence: ReportScalePresenceUseCase,
     keep_scale_removal: KeepScaleRemovalUseCase,
     revert_scale_removal: RevertScaleRemovalUseCase,
@@ -128,6 +135,7 @@ pub fn router(
     alert_mode: AwaitingAlertMode,
     scale_program: Arc<dyn ScaleProgramSource>,
     closed_harvests: Arc<dyn ClosedHarvests>,
+    manual_exits: Arc<dyn ManualExits>,
 ) -> Router {
     let sources = ticket_sources(
         &pool,
@@ -138,7 +146,8 @@ pub fn router(
         closed_harvests,
     );
     let scales: Arc<dyn ScaleRepository> = Arc::new(PgScaleRepository::new(pool.clone()));
-    let tickets: Arc<dyn TicketRepository> = Arc::new(PgTicketRepository::new(pool.clone()));
+    let tickets: Arc<dyn TicketRepository> =
+        Arc::new(PgTicketRepository::new(pool.clone()).with_manual_exits(manual_exits));
     let participant_aliases: Arc<dyn ParticipantAliasRepository> =
         Arc::new(PgParticipantAliasRepository::new(pool.clone()));
     let product_aliases: Arc<dyn ProductAliasRepository> =
@@ -164,6 +173,9 @@ pub fn router(
         purge_ticket: PurgeTicketUseCase::new(tickets.clone(), sources.clone()),
         repost_ticket: RepostTicketUseCase::new(tickets.clone(), sources.clone()),
         revert_ticket: RevertTicketUseCase::new(tickets.clone(), sources.clone()),
+        list_covering_exits: ListCoveringExitsUseCase::new(tickets.clone(), sources.clone()),
+        mark_do_not_post: MarkDoNotPostUseCase::new(tickets.clone(), sources.clone()),
+        undo_do_not_post: UndoDoNotPostUseCase::new(tickets.clone(), sources.clone()),
         report_presence: ReportScalePresenceUseCase::new(tickets.clone(), sources.clone()),
         keep_scale_removal: KeepScaleRemovalUseCase::new(tickets.clone(), sources.clone()),
         revert_scale_removal: RevertScaleRemovalUseCase::new(tickets.clone(), sources.clone()),
@@ -237,6 +249,12 @@ pub fn router(
         .route("/tickets/{id}/purge", post(ticket::purge))
         .route("/tickets/{id}/repost", post(ticket::repost))
         .route("/tickets/{id}/revert", post(ticket::revert))
+        .route("/tickets/{id}/covering-exits", get(ticket::covering_exits))
+        .route("/tickets/{id}/do-not-post", post(ticket::mark_do_not_post))
+        .route(
+            "/tickets/{id}/do-not-post/undo",
+            post(ticket::undo_do_not_post),
+        )
         .route(
             "/tickets/{id}/scale-removal/keep",
             post(ticket::keep_scale_removal),
@@ -333,6 +351,9 @@ pub fn manual_ticket_router(
         ticket::purge,
         ticket::repost,
         ticket::revert,
+        ticket::covering_exits,
+        ticket::mark_do_not_post,
+        ticket::undo_do_not_post,
         ticket::report_presence,
         ticket::set_scale_removal_reason,
         ticket::keep_scale_removal,
@@ -384,6 +405,14 @@ pub fn manual_ticket_router(
         ticket::DiscountChoiceBody,
         ticket::UpdateTicketBody,
         ticket::RepostTicketBody,
+        ticket::TicketPossibleDuplicateData,
+        ticket::TicketDoNotPostData,
+        ticket::CoveringExitKindData,
+        ticket::CoveringExitListBody,
+        ticket::CoveringExitData,
+        ticket::CoveredTicketData,
+        ticket::MarkDoNotPostBody,
+        ticket::UndoDoNotPostBody,
         ticket::TicketProductData,
         ticket::TicketParticipantData,
         ticket::TicketDiscountData,
@@ -480,6 +509,7 @@ mod tests {
     use crate::application::ports::product_catalog::CatalogProduct;
     use crate::application::ports::scale_program_source::ScaleProgramManifest;
     use crate::application::usecases::fixtures::World;
+    use crate::infra::database::manual_exits::fakes::FakeManualExits;
     use crate::infra::database::testing::{migrate, published};
 
     enum As {
@@ -513,6 +543,7 @@ mod tests {
                     crate::application::ports::fakes::closed_harvests::FakeClosedHarvests::default(
                     ),
                 ),
+                Arc::new(FakeManualExits::default()),
             )
             .merge(manual_ticket_router(
                 pool.clone(),
@@ -551,6 +582,7 @@ mod tests {
                     crate::application::ports::fakes::closed_harvests::FakeClosedHarvests::default(
                     ),
                 ),
+                Arc::new(FakeManualExits::default()),
             ),
             user_id: Uuid::now_v7(),
             world,
@@ -762,6 +794,7 @@ mod tests {
             Arc::new(
                 crate::application::ports::fakes::closed_harvests::FakeClosedHarvests::default(),
             ),
+            Arc::new(FakeManualExits::default()),
         );
         let mut request = Request::builder()
             .method(Method::GET)
@@ -1157,6 +1190,154 @@ mod tests {
         let requested = published::<TicketStockRequested>(&pool).await;
         assert_eq!(requested.len(), 1);
         assert_eq!(requested[0].ticket_id.to_string(), id);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_possible_duplicate_is_shown_filtered_and_posted_only_by_a_person(pool: PgPool) {
+        let api = api(&pool).await;
+        let scale = api.scale().await;
+        let (_, first) = api.send(&scale["id"], api.ticket()).await;
+        api.link(&first).await;
+        sqlx::query(
+            "UPDATE weighing.ticket_stock
+             SET stock_status = 'skipped', not_posted_at = now(), not_posted_by_user_id = $1,
+                 not_posted_reason = 'Venda digitada', covered_by = 'movement', covered_by_id = $1",
+        )
+        .bind(Uuid::now_v7())
+        .execute(&pool)
+        .await
+        .unwrap();
+        let mut second = api.ticket();
+        second["external_id"] = json!("9002");
+        second["scale_code"] = json!("1240");
+        let (_, sent) = api.send(&scale["id"], second).await;
+        let uri = format!("/tickets/{}", sent["data"]["id"].as_str().unwrap());
+        let repost = format!("{uri}/repost");
+        let warning = json!([{
+            "ticket_id": first["data"]["id"],
+            "scale_code": "48213",
+            "do_not_post": true,
+            "removed_at_scale": false
+        }]);
+
+        let (_, read) = api.owner(Method::GET, &uri, None).await;
+        let (_, listed) = api
+            .owner(Method::GET, "/tickets?possible_duplicate=true", None)
+            .await;
+        let (refused, body) = api.owner(Method::POST, &repost, Some(json!({}))).await;
+        let confirmed = json!({ "post_anyway": true });
+        let (key, _) = api
+            .call(
+                As::Key(&["ticket:update"]),
+                Method::POST,
+                &repost,
+                Some(confirmed.clone()),
+            )
+            .await;
+        let (posted, answer) = api.owner(Method::POST, &repost, Some(confirmed)).await;
+        let (_, after) = api.owner(Method::GET, &uri, None).await;
+
+        assert_eq!(sent["data"]["stock_status"], "rejected");
+        assert_eq!(sent["data"]["stock_rejection"], "possible_duplicate");
+        assert_eq!(read["data"]["possible_duplicates"], warning);
+        assert_eq!(listed["meta"]["total"], 1);
+        assert_eq!(listed["data"][0]["possible_duplicates"], warning);
+        assert_eq!(refused, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(body["error"]["code"], "possible_duplicate");
+        assert_eq!(key, StatusCode::FORBIDDEN);
+        assert_eq!(posted, StatusCode::OK);
+        assert_eq!(answer["data"]["stock_status"], "requested");
+        assert_eq!(after["data"]["possible_duplicates"], json!([]));
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_ticket_is_marked_do_not_post_against_a_manual_ticket_and_undone(pool: PgPool) {
+        let api = api(&pool).await;
+        let scale = api.scale().await;
+        let mut outbound = api.ticket();
+        outbound["direction"] = json!("outbound");
+        outbound["gross_weight_kg"] = json!(45_040);
+        let (_, sent) = api.send(&scale["id"], outbound).await;
+        api.link(&sent).await;
+        sqlx::query(
+            "UPDATE weighing.participant_aliases SET partner_id = NULL, own_stock = true
+             WHERE partner_type = 'producer'",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        let mut body = manual_body(&api);
+        body["direction"] = json!("outbound");
+        body["partners"] = json!({ "customer": api.world.joao });
+        body["own_stock"] = json!(true);
+        let (status, manual) = api.owner(Method::POST, "/manual-tickets", Some(body)).await;
+        assert_eq!(status, StatusCode::CREATED, "{manual}");
+        let manual_id: Uuid = manual["data"]["id"].as_str().unwrap().parse().unwrap();
+        sqlx::query(
+            "UPDATE weighing.ticket_stock SET stock_status = 'posted', stock_movement_id = $2
+             WHERE ticket_id = $1",
+        )
+        .bind(manual_id)
+        .bind(Uuid::now_v7())
+        .execute(&pool)
+        .await
+        .unwrap();
+        let uri = format!("/tickets/{}", sent["data"]["id"].as_str().unwrap());
+        let mark = format!("{uri}/do-not-post");
+        let undo = format!("{mark}/undo");
+        let mut request = json!({
+            "covered_by": "manual_ticket",
+            "covered_by_id": manual_id,
+            "reason": "Venda digitada antes"
+        });
+
+        let (listing, exits) = api
+            .owner(Method::GET, &format!("{uri}/covering-exits"), None)
+            .await;
+        let (refused, difference) = api.owner(Method::POST, &mark, Some(request.clone())).await;
+        request["difference_confirmed"] = json!(true);
+        let (key, _) = api
+            .call(
+                As::Key(&["ticket:update"]),
+                Method::POST,
+                &mark,
+                Some(request.clone()),
+            )
+            .await;
+        let (stranger, _) = api
+            .call(As::Stranger, Method::POST, &mark, Some(request.clone()))
+            .await;
+        let (marked, _) = api.owner(Method::POST, &mark, Some(request)).await;
+        let (_, read) = api.owner(Method::GET, &uri, None).await;
+        let (_, listed) = api
+            .owner(Method::GET, "/tickets?do_not_post=true", None)
+            .await;
+        let reason = json!({ "reason": "Era outra carga" });
+        let (undone, answer) = api.owner(Method::POST, &undo, Some(reason.clone())).await;
+        let (again, body) = api.owner(Method::POST, &undo, Some(reason)).await;
+
+        assert_eq!(listing, StatusCode::OK, "{exits}");
+        assert_eq!(exits["data"][0]["covered_by"], "manual_ticket");
+        assert_eq!(exits["data"][0]["code"], "M-1");
+        assert_eq!(exits["data"][0]["partner_name"], "João da Silva");
+        assert_eq!(exits["data"][0]["difference_kg"], "-500");
+        assert_eq!(refused, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(difference["error"]["code"], "covering_exit_difference");
+        assert_eq!(key, StatusCode::FORBIDDEN);
+        assert_ne!(stranger, StatusCode::OK);
+        assert_eq!(marked, StatusCode::OK);
+        assert_eq!(read["data"]["stock_status"], "skipped");
+        let shown = &read["data"]["do_not_post"];
+        assert_eq!(shown["covered_by_id"], manual_id.to_string());
+        assert_eq!(shown["reason"], "Venda digitada antes");
+        assert_eq!(shown["covered_quantity_kg"], "30000");
+        assert_eq!(shown["difference_kg"], "-500");
+        assert_eq!(listed["meta"]["total"], 1);
+        assert_eq!(undone, StatusCode::OK, "{answer}");
+        assert_eq!(answer["data"]["stock_status"], "requested");
+        assert!(answer["data"]["do_not_post"].is_null());
+        assert_eq!(again, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(body["error"]["code"], "ticket_not_marked");
     }
 
     #[sqlx::test(migrations = false)]
@@ -1813,7 +1994,7 @@ mod tests {
                 assert!(operation["responses"]["500"].is_object(), "{method} {path}");
             }
         }
-        assert_eq!(ids.len(), 35);
+        assert_eq!(ids.len(), 38);
     }
 
     #[test]

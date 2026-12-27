@@ -24,7 +24,7 @@ use crate::infra::database::testing::{PgWorld, action, published};
 const DO_NOT_POST_VERSION: i64 = 20270106120000;
 
 /// Marks as the route of a later release will: the ticket's row, by its version.
-async fn mark(
+pub(super) async fn mark(
     conn: &mut PgConnection,
     ticket: &Ticket,
     covered_by: &str,
@@ -58,18 +58,18 @@ async fn mark(
     true
 }
 
-async fn waiting_with_links(pg: &PgWorld) -> Ticket {
+pub(super) async fn waiting_with_links(pg: &PgWorld) -> Ticket {
     let ticket = pg.import(pg.request()).await;
     pg.link().await;
     assert_eq!(ticket.stock().status(), StockStatus::AwaitingLinks);
     pg.stored(ticket.id()).await
 }
 
-fn job(pg: &PgWorld) -> RequestTicketStockUseCase {
+pub(super) fn job(pg: &PgWorld) -> RequestTicketStockUseCase {
     RequestTicketStockUseCase::new(pg.tickets(), pg.sources().aliases)
 }
 
-async fn posted_manual_exit(pg: &PgWorld) -> Ticket {
+pub(super) async fn posted_manual_exit(pg: &PgWorld) -> Ticket {
     let ticket = RegisterManualTicketUseCase::new(pg.tickets(), pg.sources())
         .handle(
             &owner(pg.company_id()),
@@ -234,11 +234,11 @@ async fn the_details_of_a_mark_are_read_and_no_save_changes_them(pool: PgPool) {
     .unwrap();
 
     let read = pg.stored(ticket.id()).await;
-    let expected = read
-        .stock()
-        .clone()
-        .with_do_not_post_details(Some(29_500_000), Some("compared".to_string()));
-    assert_eq!(read.stock(), &expected);
+    let expected = read.stock().clone();
+    let mark = expected.mark().unwrap();
+    assert_eq!(mark.covered_quantity_grams, Some(29_500_000));
+    assert_eq!(mark.reason, "Venda digitada");
+    assert_eq!(expected.posted_anyway_for(), Some("compared"));
     pg.tickets()
         .save(&read, &action(read.id()), &[])
         .await
