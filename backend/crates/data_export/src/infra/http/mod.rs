@@ -55,7 +55,7 @@ pub fn router(pool: PgPool, file_storage: Arc<dyn FileStorage>) -> Router {
         company_export::CompanyExportData,
         company_export::CompanyExportListBody,
     )),
-    tags((name = "data_export", description = "The .zip with a purged company's data, for the owner who asked for the purge"))
+    tags((name = "data_export", description = "The .zip with a purged company's data, for each one who owned it when the purge was requested"))
 )]
 pub struct ApiDoc;
 
@@ -117,12 +117,20 @@ mod tests {
         requested_by: Uuid,
         ready_at: Option<chrono::DateTime<Utc>>,
     ) -> CompanyExport {
+        saved_of(repository, &[requested_by], ready_at).await
+    }
+
+    async fn saved_of(
+        repository: &PgCompanyExportRepository,
+        owner_ids: &[Uuid],
+        ready_at: Option<chrono::DateTime<Utc>>,
+    ) -> CompanyExport {
         let mut export = CompanyExport::new(NewCompanyExport {
             company_id: Uuid::now_v7(),
             purge_request_id: Uuid::now_v7(),
             company_name: "Fazenda Santa Rita".to_string(),
-            requested_by,
-            owner_ids: vec![requested_by],
+            requested_by: owner_ids[0],
+            owner_ids: owner_ids.to_vec(),
         })
         .unwrap();
         let action = ActionPerformed::new(
@@ -338,6 +346,54 @@ mod tests {
         );
         assert_eq!(reply.headers[CONTENT_LENGTH], ZIP.len().to_string());
         assert_eq!(reply.headers[CACHE_CONTROL], "no-store");
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn each_owner_downloads_until_his_account_is_purged(pool: PgPool) {
+        use shared_kernel::events::{EventEnvelope, UserPurged};
+
+        let (repository, storage) = setup(&pool).await;
+        let (ana, bruno, member) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+        let export = saved_of(&repository, &[ana, bruno], Some(Utc::now())).await;
+        storage.insert(&export.storage_key(), ZIP);
+        let app = router(pool.clone(), storage.clone());
+        let uri = format!("/company-exports/{}/download", export.id());
+        let subscribers = crate::subscribers(pool, storage.clone());
+        let user_purged = subscribers
+            .iter()
+            .find(|subscriber| subscriber.name() == "data_export.UserPurged")
+            .unwrap();
+
+        let of_bruno = send(&app, user(bruno), &uri).await;
+        assert_eq!(of_bruno.status, StatusCode::OK);
+        assert_eq!(of_bruno.body, ZIP);
+        assert_eq!(of_bruno.headers[CACHE_CONTROL], "no-store");
+        let listed = send(&app, user(bruno), "/company-exports").await.json();
+        assert_eq!(listed["data"][0]["id"], export.id().to_string());
+        assert_eq!(
+            send(&app, user(member), &uri).await.status,
+            StatusCode::NOT_FOUND
+        );
+        let nothing = send(&app, user(member), "/company-exports").await.json();
+        assert_eq!(nothing["meta"]["total"], 0);
+
+        let purged = EventEnvelope::new(&Caller::system(None), &UserPurged { user_id: ana });
+        user_purged.handle(&purged).await.unwrap();
+
+        assert_eq!(
+            send(&app, user(ana), &uri).await.status,
+            StatusCode::NOT_FOUND
+        );
+        assert_eq!(send(&app, user(bruno), &uri).await.status, StatusCode::OK);
+
+        let purged = EventEnvelope::new(&Caller::system(None), &UserPurged { user_id: bruno });
+        user_purged.handle(&purged).await.unwrap();
+
+        assert_eq!(
+            send(&app, user(bruno), &uri).await.status,
+            StatusCode::NOT_FOUND
+        );
+        assert!(storage.keys().is_empty());
     }
 
     #[sqlx::test(migrations = false)]

@@ -52,6 +52,7 @@ pub fn purchase_json(purchase: &Purchase) -> serde_json::Value {
         "product_id": purchase.product_id(),
         "quantity": purchase.quantity(),
         "purchased_on": purchase.purchased_on(),
+        "purchased_at": purchase.purchased_at(),
         "harvest_id": purchase.harvest_id(),
         "spot_price": purchase.spot_price().map(|spot| json!({
             "board_price_id": spot.board_price_id(),

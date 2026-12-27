@@ -31,6 +31,7 @@ describe("audit fields", () => {
     expect(fieldLabelText(["brand"])).toBe("Bandeira");
     expect(fieldLabelText(["last_digits"])).toBe("4 últimos dígitos");
     expect(fieldLabelText(["bank_account_id"])).toBe("Conta do débito");
+    expect(fieldLabelText(["purchased_at"])).toBe("Hora da compra");
     expect(fieldLabelText(["card_id"])).toBe("Cartão");
   });
 

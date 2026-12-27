@@ -493,6 +493,7 @@ async fn changing_a_purchase_whose_payable_has_a_live_creditor_forgiveness_is_re
                 harvest_id: Some(kit.harvest.id),
                 quantity: sacks(500),
                 purchased_on: date("2026-03-10"),
+                purchased_at: None,
                 spot_price: Some(SpotPriceInput {
                     board_price_id: None,
                     premium: None,

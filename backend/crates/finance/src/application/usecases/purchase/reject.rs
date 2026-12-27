@@ -131,6 +131,7 @@ mod tests {
             product_id: kit.soybean.id,
             quantity: sacks(10),
             purchased_on: date("2026-03-10"),
+            purchased_at: None,
             harvest_id: None,
         })
         .unwrap();
@@ -265,6 +266,7 @@ mod tests {
                     harvest_id: Some(kit.harvest.id),
                     quantity: sacks(500),
                     purchased_on: date(purchased_on),
+                    purchased_at: None,
                     spot_price: Some(SpotPriceInput {
                         board_price_id: None,
                         premium: None,
@@ -418,6 +420,7 @@ mod tests {
                     harvest_id: Some(kit.harvest.id),
                     quantity: sacks(500),
                     purchased_on: date("2026-03-11"),
+                    purchased_at: None,
                     spot_price: None,
                     contract: None,
                     withholding_tax_ids: None,
@@ -507,6 +510,7 @@ mod tests {
                     harvest_id: Some(kit.harvest.id),
                     quantity: sacks(500),
                     purchased_on: date("2026-03-10"),
+                    purchased_at: None,
                     spot_price: None,
                     contract: Some(ContractInput {
                         contract_id: contract.id(),
@@ -579,6 +583,7 @@ mod tests {
                             harvest_id: Some(kit.harvest.id),
                             quantity: sacks(500),
                             purchased_on: date("2026-03-10"),
+                            purchased_at: None,
                             spot_price: None,
                             contract: Some(ContractInput {
                                 contract_id: contract.id(),

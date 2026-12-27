@@ -798,6 +798,7 @@ export function aPurchase(overrides: Partial<PurchaseData> = {}): PurchaseData {
     harvest_id: HARVEST_ID,
     harvest_name: "Soja 2025/26",
     purchased_on: "2026-03-12",
+    purchased_at: null,
     quantity: sacks(200),
     status: "priced",
     value: 1_200_000,

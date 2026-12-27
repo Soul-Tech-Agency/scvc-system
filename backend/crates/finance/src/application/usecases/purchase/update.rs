@@ -283,7 +283,9 @@ mod tests {
     use shared_kernel::DomainError;
 
     use super::*;
-    use crate::application::usecases::fixtures::{Kit, assert_typed_text_is_personal, date, sacks};
+    use crate::application::usecases::fixtures::{
+        Kit, assert_typed_text_is_personal, date, moment, sacks,
+    };
     use crate::enterprise::entities::purchase::PurchaseDraft;
     use crate::enterprise::value_objects::contract_kind::ContractKind;
     use crate::enterprise::value_objects::payment_modality::PaymentModality;
@@ -298,6 +300,7 @@ mod tests {
             product_id: kit.soybean.id,
             quantity: sacks(100),
             purchased_on: date("2026-03-10"),
+            purchased_at: None,
             harvest_id,
         })
         .unwrap();
@@ -344,6 +347,53 @@ mod tests {
             kit.store.action_names().last().map(String::as_str),
             Some("finance.purchase.update")
         );
+    }
+
+    #[tokio::test]
+    async fn pricing_days_later_takes_the_lousa_of_the_purchases_moment_and_keeps_it() {
+        let kit = Kit::new();
+        let morning = kit.board_price(kit.soybean.id, "2026-03-10T08:00:00-03:00", 12_000);
+        let afternoon = kit.board_price(kit.soybean.id, "2026-03-10T14:00:00-03:00", 12_150);
+        kit.board_price(kit.soybean.id, "2026-03-12T08:00:00-03:00", 13_000);
+        let at = moment("2026-03-10T11:00:00-03:00");
+
+        for (purchased_at, used) in [(Some(at), &morning), (None, &afternoon)] {
+            let purchase = Purchase::new(PurchaseDraft {
+                company_id: kit.company_id,
+                producer_id: kit.producer,
+                product_id: kit.soybean.id,
+                quantity: sacks(100),
+                purchased_on: date("2026-03-10"),
+                purchased_at,
+                harvest_id: None,
+            })
+            .unwrap();
+            kit.store
+                .seed(|state| state.purchases.push(purchase.clone()));
+
+            let priced = UpdatePurchaseUseCase::new(kit.repositories.clone(), kit.ports.clone())
+                .handle(
+                    &kit.owner(),
+                    UpdatePurchaseRequest {
+                        id: purchase.id(),
+                        spot_price: Some(SpotPriceInput {
+                            board_price_id: None,
+                            premium: None,
+                        }),
+                        ..UpdatePurchaseRequest::default()
+                    },
+                )
+                .await
+                .unwrap()
+                .data;
+
+            assert_eq!(priced.item().board_price_id(), Some(used.id()));
+            assert_eq!(priced.purchased_at(), purchased_at);
+            let action = kit.store.actions().pop().unwrap();
+            assert_eq!(action.before.unwrap()["purchased_at"], json!(purchased_at));
+            let after = action.after.unwrap();
+            assert_eq!(after["purchase"]["purchased_at"], json!(purchased_at));
+        }
     }
 
     #[tokio::test]
@@ -554,6 +604,7 @@ mod tests {
                     harvest_id: Some(kit.harvest.id),
                     quantity: sacks(500),
                     purchased_on: date(purchased_on),
+                    purchased_at: None,
                     spot_price: Some(SpotPriceInput {
                         board_price_id: None,
                         premium: None,
@@ -1140,6 +1191,7 @@ mod tests {
             product_id: kit.soybean.id,
             quantity: grams,
             purchased_on: date("2026-03-10"),
+            purchased_at: None,
             harvest_id: Some(kit.harvest.id),
         })
         .unwrap()

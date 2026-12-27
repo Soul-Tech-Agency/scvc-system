@@ -4026,6 +4026,143 @@ mod tests {
         assert_eq!(anonymous.status(), StatusCode::UNAUTHORIZED);
     }
 
+    #[sqlx::test]
+    async fn the_owners_of_the_purge_request_download_the_zip_and_one_added_later_does_not(
+        pool: PgPool,
+    ) {
+        let api = Running::start(pool).await;
+        let token = api.sign_up_and_log_in().await;
+        let company = api.company_of(&token).await;
+        let ana = confirmed_user_ana(&api).await;
+        let (status, _, body) = api
+            .call(
+                "POST",
+                "/users",
+                None,
+                None,
+                Some(json!({
+                    "name": "Pedro",
+                    "email": "pedro@example.com",
+                    "phone": "(14) 97777-1111",
+                    "document": "111.444.777-35",
+                    "confirmation_channel": "email"
+                })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+        let pedro: Uuid = sqlx::query_scalar(
+            "UPDATE party.users
+             SET confirmed_at = now(), email_proven_at = now(), phone_proven_at = now()
+             WHERE email = 'pedro@example.com' RETURNING id",
+        )
+        .fetch_one(&api.pool)
+        .await
+        .unwrap();
+        let add_owner = async |contact: &str| {
+            let (status, _, body) = api
+                .call(
+                    "POST",
+                    "/members",
+                    Some(&token),
+                    Some(&company),
+                    Some(json!({ "contact": contact, "role": "owner" })),
+                )
+                .await;
+            assert_eq!(status, StatusCode::CREATED, "{body}");
+            body["data"]["id"].as_str().unwrap().to_string()
+        };
+        let ana_member = add_owner("ana@example.com").await;
+
+        let (status, _, requested) = api
+            .call(
+                "POST",
+                "/company/purge",
+                Some(&token),
+                Some(&company),
+                Some(json!({ "channel": "whatsapp" })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::ACCEPTED, "{requested}");
+        let code = code_in(api.sent_with("company_purge_code").await.last().unwrap());
+        let (status, _, confirmed) = api
+            .call(
+                "POST",
+                "/auth/company-purge-confirmations",
+                Some(&token),
+                None,
+                Some(json!({ "purge_request_id": requested["data"]["id"], "code": code })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{confirmed}");
+        api.dispatcher.deliver_pending().await;
+
+        let (status, _, body) = api
+            .call(
+                "DELETE",
+                &format!("/members/{ana_member}"),
+                Some(&token),
+                Some(&company),
+                None,
+            )
+            .await;
+        assert!(status.is_success(), "{status} {body}");
+        add_owner("pedro@example.com").await;
+
+        sqlx::query(
+            "UPDATE party.company_purge_requests SET purge_at = now() - interval '1 minute'
+             WHERE status = 'scheduled'",
+        )
+        .execute(&api.pool)
+        .await
+        .unwrap();
+        let started = party::start_scheduled_company_purges(api.pool.clone(), None)
+            .await
+            .unwrap();
+        assert_eq!(started, 1);
+        api.dispatcher.deliver_pending().await;
+        let built = data_export::build_company_exports(
+            api.pool.clone(),
+            None,
+            Arc::new(crate::adapters::PartyCompanyDocument::new(api.pool.clone())),
+            crate::adapters::company_data_sources(&api.pool),
+            api.file_storage.clone(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(built, 1);
+
+        let notices = api.sent_with("company_purged_notice").await;
+        let mut told: Vec<&str> = notices
+            .iter()
+            .map(|message| message.destination.as_str())
+            .collect();
+        told.sort_unstable();
+        assert_eq!(told, ["+5514999999999", "ana@example.com"]);
+
+        let ana = session_of(&api.pool, ana).await;
+        let pedro = session_of(&api.pool, pedro).await;
+        let (_, _, exports) = api
+            .call("GET", "/company-exports", Some(&ana), None, None)
+            .await;
+        assert_eq!(exports["meta"]["total"], 1, "{exports}");
+        let download = format!(
+            "/company-exports/{}/download",
+            exports["data"][0]["id"].as_str().unwrap()
+        );
+        for owner in [&token, &ana] {
+            let (status, headers, _) = api.call("GET", &download, Some(owner), None, None).await;
+            assert_eq!(status, StatusCode::OK);
+            assert_eq!(headers["content-type"], "application/zip");
+            assert_eq!(headers["cache-control"], "no-store");
+        }
+        let (_, _, exports) = api
+            .call("GET", "/company-exports", Some(&pedro), None, None)
+            .await;
+        assert_eq!(exports["meta"]["total"], 0, "{exports}");
+        let (status, _, _) = api.call("GET", &download, Some(&pedro), None, None).await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+    }
+
     fn scale_ticket(
         scale_id: &str,
         external_id: &str,

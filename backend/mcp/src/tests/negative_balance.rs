@@ -23,6 +23,8 @@ const BROKEN_PRODUCT: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000b4";
 const STRAY_HARVEST: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000b5";
 const STORED: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000b6";
 const CONTRACT: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000b7";
+const FIXED_CONTRACT: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000ba";
+const DENIED_CONTRACT: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000bb";
 /// Its balance row carries no names (null), as F1 of the H4b QA.
 const NAMELESS_HARVEST: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000b8";
 /// Its balance row carries no names and the harvest record has none either.
@@ -122,6 +124,23 @@ async fn server() -> (super::Server, State) {
                 get(|Path(id): Path<String>| async move {
                     let name = (id != UNNAMED_HARVEST).then_some("2024/25");
                     Json(json!({ "data": { "id": id, "name": name } }))
+                }),
+            )
+            .route(
+                "/contracts/{id}",
+                get(|Path(id): Path<String>| async move {
+                    if id == DENIED_CONTRACT {
+                        return StatusCode::FORBIDDEN.into_response();
+                    }
+                    let (pricing, price) = if id == FIXED_CONTRACT {
+                        ("fixed", json!(12_000))
+                    } else {
+                        ("to_be_fixed", Value::Null)
+                    };
+                    Json(json!({ "data": {
+                        "id": id, "kind": "purchase", "pricing": pricing, "price_per_sack": price,
+                    } }))
+                    .into_response()
                 }),
             )
             .route(
@@ -595,4 +614,83 @@ async fn purchases_of_one_batch_count_in_sequence() {
     assert_eq!(answer["items"][0]["status"], "done", "{answer}");
     assert_eq!(answer["items"][1]["status"], "done", "{answer}");
     assert_eq!(state.lock().unwrap().balances[COMPANY], -sc(20));
+}
+
+// #96 AC-12: the moment in Brasília, or that there is none; a named entry or a fixed
+// contract gives the price itself.
+#[tokio::test]
+async fn a_purchases_preview_says_its_moment_or_that_it_has_none() {
+    let (server, state) = server().await;
+    let agreed = "Compra feita em 10/03/2026 às 11:00";
+    let unknown = "Sem hora: vale a lousa do fim do dia.";
+
+    for (extra, expected) in [
+        (
+            json!({ "purchased_at": "2026-03-10T11:00:00-03:00" }),
+            vec![agreed],
+        ),
+        (
+            json!({ "purchased_at": "2026-03-10T14:00:59Z", "contract": { "contract_id": CONTRACT } }),
+            vec![agreed],
+        ),
+        (
+            json!({ "purchased_at": "2026-03-11T02:30:00Z", "spot_price": { "board_price_id": STORED } }),
+            vec!["Compra feita em 10/03/2026 às 23:30"],
+        ),
+        (json!({}), vec![unknown]),
+        (
+            json!({ "purchased_at": null, "spot_price": { "board_price_id": null } }),
+            vec![unknown],
+        ),
+        (
+            json!({ "spot_price": { "board_price_id": STORED } }),
+            vec![],
+        ),
+        (
+            json!({ "contract": { "contract_id": CONTRACT, "board_price_id": STORED } }),
+            vec![],
+        ),
+        (
+            json!({ "contract": { "contract_id": CONTRACT } }),
+            vec![unknown],
+        ),
+        (
+            json!({ "contract": { "contract_id": FIXED_CONTRACT } }),
+            vec![],
+        ),
+        (
+            json!({ "purchased_at": "2026-03-10T11:00:00-03:00", "contract": { "contract_id": FIXED_CONTRACT } }),
+            vec![agreed],
+        ),
+        (
+            json!({ "contract": { "contract_id": DENIED_CONTRACT } }),
+            vec![],
+        ),
+    ] {
+        let item = register_with(sc(10), Some(HARVEST), PRODUCT, extra.clone());
+        let shown = preview(&server, json!([item])).await;
+        assert_eq!(shown["items"][0]["lines"], json!(expected), "{extra}");
+        assert_eq!(
+            shown["apply"]["items"][0]["body"]["purchased_at"],
+            extra["purchased_at"]
+        );
+    }
+
+    let item = register_with(
+        sc(130),
+        Some(HARVEST),
+        PRODUCT,
+        json!({ "purchased_at": "2026-03-10T11:00:00-03:00" }),
+    );
+    let shown = preview(&server, json!([item])).await;
+    assert_eq!(
+        shown["items"][0]["lines"],
+        json!([line("30,00", "100,00"), agreed])
+    );
+    let answer = apply_as(&server, FULL, &shown).await;
+    assert_eq!(answer["items"][0]["status"], "done", "{answer}");
+    assert_eq!(
+        state.lock().unwrap().posted[0]["purchased_at"],
+        "2026-03-10T11:00:00-03:00"
+    );
 }

@@ -21,6 +21,10 @@ pub struct FakeCompanyExportRepository {
     failing_saves: Mutex<HashSet<Uuid>>,
 }
 
+fn reaches(export: &CompanyExport, user_id: Uuid) -> bool {
+    export.requested_by() == user_id || export.other_downloader_ids().contains(&user_id)
+}
+
 impl FakeCompanyExportRepository {
     pub fn with(exports: Vec<CompanyExport>) -> Self {
         Self {
@@ -91,6 +95,7 @@ impl FakeCompanyExportRepository {
             .ok_or_else(|| RepositoryError::Conflict("company_exports_status".to_string()))?;
         let mut updated = record(export);
         updated.requester_purged_at = saved.requester_purged_at();
+        updated.other_downloader_ids = saved.other_downloader_ids().to_vec();
         *saved = CompanyExport::restore(updated)
             .map_err(|error| RepositoryError::Unexpected(Box::new(error)))?;
         self.actions.lock().unwrap().extend(action.cloned());
@@ -153,7 +158,7 @@ impl CompanyExportRepository for FakeCompanyExportRepository {
         Ok(due)
     }
 
-    async fn list_of_requester(
+    async fn list_of_downloader(
         &self,
         user_id: Uuid,
         page: &PageRequest,
@@ -161,7 +166,7 @@ impl CompanyExportRepository for FakeCompanyExportRepository {
         let mut exports: Vec<CompanyExport> = self
             .all()
             .into_iter()
-            .filter(|export| export.requested_by() == user_id)
+            .filter(|export| reaches(export, user_id))
             .collect();
         exports.sort_by_key(|export| std::cmp::Reverse((export.created_at(), export.id())));
         let total = exports.len() as i64;
@@ -175,26 +180,22 @@ impl CompanyExportRepository for FakeCompanyExportRepository {
         })
     }
 
-    async fn find_of_requester(
+    async fn find_of_downloader(
         &self,
         user_id: Uuid,
         id: Uuid,
     ) -> Result<Option<CompanyExport>, RepositoryError> {
-        Ok(self
-            .find(id)
-            .filter(|export| export.requested_by() == user_id))
+        Ok(self.find(id).filter(|export| reaches(export, user_id)))
     }
 
-    async fn list_active_of_requester(
+    async fn list_active_of_downloader(
         &self,
         user_id: Uuid,
     ) -> Result<Vec<CompanyExport>, RepositoryError> {
         let mut active: Vec<CompanyExport> = self
             .all()
             .into_iter()
-            .filter(|export| {
-                export.requested_by() == user_id && export.status() != ExportStatus::Expired
-            })
+            .filter(|export| reaches(export, user_id) && export.status() != ExportStatus::Expired)
             .collect();
         active.sort_by_key(|export| (export.created_at(), export.id()));
         Ok(active)
@@ -238,16 +239,14 @@ impl CompanyExportRepository for FakeCompanyExportRepository {
         }
         let mut exports = self.exports.lock().unwrap();
         for export in exports.iter_mut() {
+            export.mark_user_purged(user_id, purged_at);
             if expired.contains(&export.id())
-                && export.requested_by() == user_id
+                && export.has_no_downloaders()
                 && export.status() == ExportStatus::Ready
             {
                 export
                     .expire()
                     .map_err(|error| RepositoryError::Unexpected(Box::new(error)))?;
-            }
-            if export.requested_by() == user_id {
-                export.mark_requester_purged(purged_at);
             }
         }
         self.actions.lock().unwrap().push(action.clone());

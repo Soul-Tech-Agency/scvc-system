@@ -24,7 +24,7 @@ Desktop, a purchase priced by a contract a fixar (the example of AC-4):
 | Compras de grão / Compra de Soja                                             |
 |                                                                              |
 | Compra de Soja  [Precificada]                              [Mais ações v]    |
-| Ana · 10/03/2026                                                             |
+| Ana · 10/03/2026 às 11:00                                                    |
 |                                                                              |
 | +--------------------------------------------------------------------------+ |
 | | (v) Precificada                                                          | |
@@ -38,7 +38,7 @@ Desktop, a purchase priced by a contract a fixar (the example of AC-4):
 |   Produto      Soja                                                          |
 |   Safra        Soja 2025/26                                                  |
 |   Quantidade   200,00 sc  (12.000 kg)                                        |
-|   Data         10/03/2026                                                    |
+|   Data         10/03/2026 às 11:00                                           |
 |   Contrato     Contrato de compra 004/2026 · Ana (500,00 sc, a fixar)        |
 |                                                                              |
 | Valores                                                                      |
@@ -101,7 +101,7 @@ Phone (360 px): the status block comes first and is the largest thing on the pag
 | Breadcrumb | "Compras de grão / Compra de {produto}"; below 640 px a single link "Compras de grão" |
 | Title | "Compra de {produto}" |
 | Badge | the situation (6.9: Sem preço, Precificada, Cancelada, Desfeita) |
-| Description | "{produtor} · {data}" |
+| Description | "{produtor} · {data} às {hora}" (only the date without a time) |
 | Button "Definir preço" | `default`; owner or `purchase:update`; only while Sem preço; **below 768 px only** (`md:hidden`). From 768 px the one primary button is the status block's "Definir preço", next to the words that explain it, so a desktop page never has two (6.15) |
 | Menu "Mais ações" | "Ver o movimento" (owner or `movement:read`; when it exists); "Ver conta a pagar" (owner or `title:read`; when it exists); "Mudar os impostos retidos" (owner or `purchase:update` **and** `withholding_tax:read`; the purchase is Sem preço, or Precificada with a conta that has no baixa; goes to `/comercial/compras/{id}/impostos`); "Ver os impostos retidos do mês" (owner or `purchase:read`; when the purchase has a withholding; goes to `/financeiro/impostos-retidos?periodo=personalizado&de={primeiro dia}&ate={último dia}` of the purchase's month); "Ver histórico" (owner or `change_record:read`); a `Separator`; "Estornar compra" (owner or `movement:create`, `text-destructive`; only when the purchase has a movement and is Precificada or Sem preço) |
 
@@ -143,7 +143,7 @@ One block, always first. Its title is the situation's word, with the hidden pref
 | Produto | the name as a link to `/estoque/produtos/{product_id}` (with `product:read`); "Produto removido" when `product_name` is `null` | `product_id`, `product_name` |
 | Safra | the name as a link to `/estoque/safras/{harvest_id}` (with `harvest:read`), "Sem safra" (`harvest_id` is `null`), or "Safra removida" (`harvest_id` is set and `harvest_name` is `null`) | `harvest_id`, `harvest_name` |
 | Quantidade | `Quantity` in sacas with the kilos beside it | `quantity` |
-| Data | `purchased_on` | `purchased_on` |
+| Data | `purchased_on`, with the hour of `purchased_at` when known | `purchased_on`, `purchased_at` |
 | Contrato | the full name of `contract.md`, "How a contract is named" ("Contrato de compra 004/2026 · {produtor}"; "Contrato de compra · {produtor}" without a number) with the quantity and the price ("500,00 sc, a fixar"), as a link to `/comercial/contratos/{contract_id}` (with `contract:read`); absent without a contract (`contract_id` is `null`) | `contract_id`, `contract_number`, `contract_partner_name`, `contract_quantity`, `contract_pricing` (`fixed`, `to_be_fixed`), `contract_price_per_sack`, `contract_premium`, `contract_payment_modality` |
 | Comissão do corretor | shown only when `commission` is not `null`. The API sends it **only to a caller with `commission:read`** and `null` to anyone else, exactly as for a purchase that has none (Q121, decided), so the screen has no permission check of its own and **the row is simply absent in both cases**: nothing says that a commission exists to a member who may not see it. When present: "{valor} · {situação}" ("R$ 50,00 · Ganha"; "Aguardando o preço" while the value is `null`), with the link "Ver as comissões deste contrato" (to `/financeiro/comissoes?contrato={contract_id}&periodo=todos`). The situations are those of `commissions.md` (Aguardando preço, Ganha, Cancelada, Revertida) | `commission` (`id`, `value`, `status`) |
 
@@ -209,11 +209,11 @@ The block `OperationInvoices` (`components/shared`, specified in `screens/fiscal
 ```
 +--------------------------------------------------------------+
 | Definir o preço da compra de Soja                       [x]  |
-| Marco · 100,00 sc · 08/03/2026                               |
+| Marco · 100,00 sc · 08/03/2026 às 11:00                      |
 |                                                              |
 | (•) Pela lousa do dia      ( ) Por um contrato               |
 | Lousa usada                                                  |
-| [ R$ 120,00 · desde 08:00 de 08/03/2026                  v ] |
+| Lousa usada: R$ 120,00 · em vigor às 11:00 de 08/03/2026     |
 | Adicional por saca                                           |
 | [ R$ 0,00 ] por saca                                         |
 |                                                              |
@@ -225,11 +225,11 @@ The block `OperationInvoices` (`components/shared`, specified in `screens/fiscal
 +--------------------------------------------------------------+
 ```
 
-The fields are the price block of `purchase-form.md` ("Pela lousa do dia" or "Por um contrato", the lousa used, the adicional, the contract), for this purchase's producer, product, harvest, and date; the same messages, errors, and due-date lines. Two things differ in the dialog. "Lançar lousa", offered when no lousa is in effect (or when the API answers `board_price_missing`), is a **link** to `/comercial/lousa?produto={id}`, not a second dialog on top of this one; and a purchase without a harvest has "Por um contrato" disabled (contracts are of a harvest) and the dialog cannot choose a harvest, so its note reads "Contratos são de uma safra, e esta compra não tem safra." (Q107). The announcements are those of the form ("Campos da lousa mostrados", "Campos do contrato mostrados"). `sm:max-w-lg`. The API has no way to clear a price choice and a pending purchase has none to clear, so the dialog has no "Tirar a escolha atual" button (removed: it assumed a `PATCH` that sends the price as none, which the API does not take).
+The fields are the price block of `purchase-form.md` ("Pela lousa do dia" or "Por um contrato", the lousa used, the adicional, the contract), for this purchase's producer, product, harvest, and date; the same messages, errors, and due-date lines. With `purchased_at`, the description is "Marco · 100,00 sc · 08/03/2026 às 11:00" and the lousa is the read-only line of that moment; without it, the description has only the date and the lousa is chosen among the entries of the day, as in "The lousa used" of `purchase-form.md`. There is no date or time field here, so with no lousa at that moment the submit says only "Lance a lousa." Two things differ in the dialog. "Lançar lousa", offered when no lousa is in effect (or when the API answers `board_price_missing`), is a **link** to `/comercial/lousa?produto={id}`, not a second dialog on top of this one; and a purchase without a harvest has "Por um contrato" disabled (contracts are of a harvest) and the dialog cannot choose a harvest, so its note reads "Contratos são de uma safra, e esta compra não tem safra." (Q107). The announcements are those of the form ("Campos da lousa mostrados", "Campos do contrato mostrados"). `sm:max-w-lg`. The API has no way to clear a price choice and a pending purchase has none to clear, so the dialog has no "Tirar a escolha atual" button (removed: it assumed a `PATCH` that sends the price as none, which the API does not take).
 
 | Action | What it does | Call |
 |---|---|---|
-| Definir preço (submit; pending "Salvando…") | on 200 the dialog closes, toast "Preço definido.", the page asks for the purchase again and shows the new block (and the conta) | `PATCH /purchases/{id}` with **one** of `spot_price: { board_price_id, premium }` (both optional: the lousa in effect at the end of the purchase's date, and no adicional) or `contract: { contract_id, board_price_id }` (`board_price_id` only for a contract a fixar); both together is a 422 `invalid` on `contract`, neither changes nothing; any other field is a 400 (`finance_purchase_update`) |
+| Definir preço (submit; pending "Salvando…") | on 200 the dialog closes, toast "Preço definido.", the page asks for the purchase again and shows the new block (and the conta) | `PATCH /purchases/{id}` with **one** of `spot_price: { board_price_id, premium }` (both optional: the lousa in effect at the end of the purchase's date, and no adicional) or `contract: { contract_id, board_price_id }` (`board_price_id` only for a contract a fixar); both together is a 422 `invalid` on `contract`, neither changes nothing; never `purchased_at`: any other field is a 400 (`finance_purchase_update`) |
 | Cancelar, `X`, Esc | closes with no question | none |
 
 Errors: `purchase_not_pending` ("Esta compra já tem preço ou foi cancelada.") as an `Alert` destructive inside the dialog with the button "Atualizar"; `board_price_missing`, `board_price_not_in_effect`, `contract_mismatch`, `contract_harvest_mismatch`, and `contract_closed` under their fields, as in the form; 409 `conflict` (the purchase or the contract changed at the same time) as an `Alert` with "Atualizar"; the rest as in section 9.
@@ -255,7 +255,7 @@ As built (flat names; Q34 and Q37 answered):
 
 | Part | Fields |
 |---|---|
-| Purchase | `id`, `producer_id`, `producer_name`, `product_id`, `product_name`, `harvest_id`, `harvest_name` (both `null` for sem safra), `quantity`, `purchased_on`, `status`, `stock_movement_id` (`null` until the grain moved), `rejection_code` (when the stock refused), `value`, `created_at` |
+| Purchase | `id`, `producer_id`, `producer_name`, `product_id`, `product_name`, `harvest_id`, `harvest_name` (both `null` for sem safra), `quantity`, `purchased_on`, `purchased_at` (`null` when unknown), `status`, `stock_movement_id` (`null` until the grain moved), `rejection_code` (when the stock refused), `value`, `created_at` |
 | Price | `spot_price: { board_price_id, board_price, board_price_effective_at, premium }` or `null`; `contract_id`, `contract_number` (`null` without a number), `contract_kind`, `contract_partner_name`, `contract_quantity`, `contract_pricing`, `contract_price_per_sack`, `contract_premium`, `contract_payment_modality` (all `null` without a contract) |
 | Item (one) | `items[0]`: `quantity`, `price_per_sack`, `board_price_id`, `board_price`, `board_price_effective_at`, `value` |
 | Conta | `title_id`, `title_description`, `title_amount` (the **net** value when taxes were withheld), `title_status`, `title_overdue`, `title_next_due_on`, `title_installments_count`, `title_has_settlements` (all `null` without one) |

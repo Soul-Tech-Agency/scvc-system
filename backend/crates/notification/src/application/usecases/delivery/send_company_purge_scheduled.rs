@@ -165,7 +165,7 @@ mod tests {
         );
         assert_eq!(
             sent[2].body,
-            "Ana pediu para apagar a companhia Fazenda Santa Rita do Safra. Ela será apagada em 15/10/2026 às 22:05. Até lá, qualquer dono pode cancelar o pedido no Safra. Depois, os dados serão exportados para quem pediu e apagados."
+            "Ana pediu para apagar a companhia Fazenda Santa Rita do Safra. Ela será apagada em 15/10/2026 às 22:05. Até lá, qualquer dono pode cancelar o pedido no Safra. Depois, os dados serão exportados para os donos e apagados."
         );
         assert!(
             deliveries

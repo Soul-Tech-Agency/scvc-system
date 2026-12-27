@@ -1,6 +1,6 @@
 use std::collections::BTreeSet;
 
-use chrono::NaiveDate;
+use chrono::{DateTime, NaiveDate, Utc};
 use serde_json::json;
 use shared_kernel::events::{ActionPerformed, EventEnvelope, PurchaseRegistered};
 use shared_kernel::idempotency::{Attempt, Outcome, RequestKey, key_reused, once};
@@ -36,6 +36,7 @@ pub struct RegisterPurchaseRequest {
     pub harvest_id: Option<Uuid>,
     pub quantity: i64,
     pub purchased_on: NaiveDate,
+    pub purchased_at: Option<DateTime<Utc>>,
     pub spot_price: Option<SpotPriceInput>,
     pub contract: Option<ContractInput>,
     pub withholding_tax_ids: Option<Vec<Uuid>>,
@@ -162,6 +163,7 @@ impl RegisterPurchaseUseCase {
             product_id: request.product_id,
             quantity: request.quantity,
             purchased_on: request.purchased_on,
+            purchased_at: request.purchased_at,
             harvest_id: request.harvest_id,
         })?;
         if request.installments.is_some()
@@ -337,8 +339,9 @@ mod tests {
 
     use super::*;
     use crate::application::usecases::fixtures::{
-        Kit, assert_typed_text_is_personal, date, decode, sacks,
+        Kit, assert_typed_text_is_personal, date, decode, moment, sacks,
     };
+    use crate::enterprise::entities::board_price::{BoardPrice, BoardPriceRecord};
     use crate::enterprise::value_objects::commercial_status::CommercialStatus;
     use crate::enterprise::value_objects::contract_kind::ContractKind;
     use crate::enterprise::value_objects::payment_modality::PaymentModality;
@@ -355,6 +358,7 @@ mod tests {
             harvest_id: Some(kit.harvest.id),
             quantity: sacks(sacks_count),
             purchased_on: date(purchased_on),
+            purchased_at: None,
             spot_price: None,
             contract: None,
             withholding_tax_ids: None,
@@ -565,6 +569,212 @@ mod tests {
             other => panic!("expected board_price_missing, got {:?}", other.err()),
         }
         assert_eq!(kit.store.commits(), 0);
+    }
+
+    fn agreed(kit: &Kit, at: &str, board_price_id: Option<Uuid>) -> RegisterPurchaseRequest {
+        RegisterPurchaseRequest {
+            purchased_at: Some(moment(at)),
+            spot_price: Some(SpotPriceInput {
+                board_price_id,
+                premium: Some(100),
+            }),
+            ..request(kit, 10, "2026-03-10")
+        }
+    }
+
+    fn two_prices_in_the_day(kit: &Kit) -> (BoardPrice, BoardPrice) {
+        with_stock(kit, 800);
+        (
+            kit.board_price(kit.soybean.id, "2026-03-10T08:00:00-03:00", 12_000),
+            kit.board_price(kit.soybean.id, "2026-03-10T14:00:00-03:00", 12_150),
+        )
+    }
+
+    fn refused_rule(result: Result<RegisterPurchaseResponse, UseCaseError>) -> (String, String) {
+        match result {
+            Err(UseCaseError::Domain(DomainError::Rule { code, message })) => {
+                (code.to_string(), message)
+            }
+            other => panic!("expected a rule, got {:?}", other.err()),
+        }
+    }
+
+    #[tokio::test]
+    async fn the_lousa_of_the_moment_prices_a_spot_purchase_and_a_fixation_alike() {
+        let kit = Kit::new();
+        two_prices_in_the_day(&kit);
+        kit.board_price(kit.soybean.id, "2026-03-08T08:00:00-03:00", 11_900);
+        let contract = kit.contract(
+            ContractKind::Purchase,
+            500,
+            Pricing::ToBeFixed,
+            PaymentModality::OnFixation,
+            Some(0),
+            None,
+        );
+
+        for (at, price) in [
+            ("2026-03-10T00:00:00-03:00", 12_000),
+            ("2026-03-10T07:59:59.999999-03:00", 12_000),
+            ("2026-03-10T08:00:00-03:00", 12_100),
+            ("2026-03-10T11:00:00-03:00", 12_100),
+            ("2026-03-10T13:59:59.999999-03:00", 12_100),
+            ("2026-03-10T14:00:00-03:00", 12_250),
+            ("2026-03-11T02:30:00Z", 12_250),
+        ] {
+            let spot = register(&kit, agreed(&kit, at, None)).await;
+            let fixation = register(
+                &kit,
+                RegisterPurchaseRequest {
+                    spot_price: None,
+                    contract: Some(ContractInput {
+                        contract_id: contract.id(),
+                        board_price_id: None,
+                    }),
+                    ..agreed(&kit, at, None)
+                },
+            )
+            .await;
+
+            assert_eq!(spot.item().price_per_sack(), Some(price), "{at}");
+            assert_eq!(fixation.item().price_per_sack(), Some(price), "{at}");
+            assert_eq!(spot.purchased_at(), Some(moment(at)));
+        }
+    }
+
+    #[tokio::test]
+    async fn without_a_lousa_at_the_moment_it_is_refused_even_with_one_later_in_the_day() {
+        let kit = Kit::new();
+        two_prices_in_the_day(&kit);
+        let usecase = RegisterPurchaseUseCase::new(kit.repositories.clone(), kit.ports.clone());
+
+        let refused = usecase
+            .handle(
+                &kit.owner(),
+                agreed(&kit, "2026-03-10T07:00:00-03:00", None),
+            )
+            .await;
+
+        assert_eq!(
+            refused_rule(refused),
+            (
+                "board_price_missing".to_string(),
+                "Não há lousa de Soja em vigor nesse momento.".to_string()
+            )
+        );
+        assert_eq!(kit.store.commits(), 0);
+    }
+
+    #[tokio::test]
+    async fn a_named_entry_must_be_the_one_in_effect_at_the_moment() {
+        let kit = Kit::new();
+        let (morning, afternoon) = two_prices_in_the_day(&kit);
+        let usecase = RegisterPurchaseUseCase::new(kit.repositories.clone(), kit.ports.clone());
+
+        for (at, named) in [
+            ("2026-03-10T14:00:00-03:00", &morning),
+            ("2026-03-10T11:00:00-03:00", &afternoon),
+            ("2026-03-10T07:00:00-03:00", &morning),
+        ] {
+            let refused = usecase
+                .handle(&kit.owner(), agreed(&kit, at, Some(named.id())))
+                .await;
+            assert_eq!(
+                refused_rule(refused),
+                (
+                    "board_price_not_in_effect".to_string(),
+                    "Essa lousa não estava em vigor nesse horário para este produto.".to_string()
+                ),
+                "{at}"
+            );
+        }
+        assert_eq!(kit.store.commits(), 0);
+
+        let request = agreed(&kit, "2026-03-10T11:00:00-03:00", Some(morning.id()));
+        let purchase = register(&kit, request).await;
+        assert_eq!(purchase.item().board_price_id(), Some(morning.id()));
+    }
+
+    #[tokio::test]
+    async fn without_a_moment_the_end_of_the_day_and_any_entry_of_the_day_still_count() {
+        let kit = Kit::new();
+        let (morning, afternoon) = two_prices_in_the_day(&kit);
+
+        for (named, used) in [(None, &afternoon), (Some(morning.id()), &morning)] {
+            let purchase = register(
+                &kit,
+                RegisterPurchaseRequest {
+                    purchased_at: None,
+                    ..agreed(&kit, "2026-03-10T11:00:00-03:00", named)
+                },
+            )
+            .await;
+
+            assert_eq!(purchase.item().board_price_id(), Some(used.id()));
+            assert_eq!(purchase.purchased_at(), None);
+            let after = kit.store.actions().pop().unwrap().after.unwrap();
+            assert_eq!(after["purchase"]["purchased_at"], json!(null));
+        }
+    }
+
+    #[tokio::test]
+    async fn the_lousa_of_another_company_never_prices_the_moment() {
+        let kit = Kit::new();
+        two_prices_in_the_day(&kit);
+        let foreign = BoardPrice::restore(BoardPriceRecord {
+            id: Uuid::now_v7(),
+            company_id: Uuid::now_v7(),
+            product_id: kit.soybean.id,
+            effective_at: moment("2026-03-10T10:00:00-03:00"),
+            price_per_sack: 99_000,
+            created_at: Utc::now(),
+        })
+        .unwrap();
+        kit.store
+            .seed(|state| state.board_prices.push(foreign.clone()));
+        let at = "2026-03-10T11:00:00-03:00";
+
+        let purchase = register(&kit, agreed(&kit, at, None)).await;
+        let named = RegisterPurchaseUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(&kit.owner(), agreed(&kit, at, Some(foreign.id())))
+            .await;
+
+        assert_eq!(purchase.item().price_per_sack(), Some(12_100));
+        assert!(matches!(named, Err(UseCaseError::NotFound("board_price"))));
+    }
+
+    #[tokio::test]
+    async fn the_day_and_not_the_time_decides_the_month_closed_or_not() {
+        let kit = Kit::new();
+        two_prices_in_the_day(&kit);
+        kit.withholding_tax("Funrural", 163, true);
+        let late = "2026-03-31T23:30:00-03:00";
+
+        for closed in [false, true] {
+            if closed {
+                kit.store.close_month(kit.company_id, date("2026-03-01"));
+            }
+            for purchased_at in [None, Some(moment(late))] {
+                let purchase = register(
+                    &kit,
+                    RegisterPurchaseRequest {
+                        purchased_on: date("2026-03-31"),
+                        purchased_at,
+                        ..agreed(&kit, late, None)
+                    },
+                )
+                .await;
+
+                assert_eq!(purchase.item().price_per_sack(), Some(12_250));
+                assert_eq!(purchase.competence().month(), date("2026-03-01"));
+                let payable = kit.payable_of(purchase.id());
+                assert_eq!(payable.installments()[0].due_on(), date("2026-03-31"));
+                assert_eq!(payable.description(), "Compra de Soja em 31/03/2026");
+                let event: PurchaseRegistered = decode(kit.store.events().last().unwrap());
+                assert_eq!(event.occurred_at, moment("2026-03-31T03:00:00Z"));
+            }
+        }
+        assert_eq!(kit.month_payables().len(), 1);
     }
 
     #[tokio::test]

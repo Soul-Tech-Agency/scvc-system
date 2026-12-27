@@ -151,6 +151,9 @@ describe("ActiveCompanyPurgePage, step 1", { timeout: 30_000 }, () => {
     expect(
       screen.getByText("Guarde os XMLs das notas por 5 anos: é uma obrigação legal da empresa."),
     ).toBeInTheDocument();
+    expect(
+      screen.getByText("Todos os donos da companhia poderão baixar o arquivo por 30 dias."),
+    ).toBeInTheDocument();
     expect(screen.getByRole("group", { name: "Onde você quer receber o código?" })).toBeInTheDocument();
     expect(whatsapp()).toBeChecked();
     expect(whatsapp()).toHaveAccessibleDescription("(14) •••••-1111");

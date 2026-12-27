@@ -1940,9 +1940,9 @@ async fn write_purchase(
                    (id, company_id, producer_id, product_id, quantity, purchased_on, harvest_id,
                     contract_id, status, stock_movement_id, rejection_code, version, created_at,
                     competence, competence_source, competence_pending, competence_pending_reason,
-                    competence_warnings)
+                    competence_warnings, purchased_at)
                  VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16,
-                         $17, $18)",
+                         $17, $18, $19)",
             )
             .bind(purchase.id())
             .bind(purchase.company_id())
@@ -1962,6 +1962,7 @@ async fn write_purchase(
             .bind(pending.map(|pending| pending.month()))
             .bind(pending.map(|pending| pending.reason().as_str()))
             .bind(super::competence::warnings_json(competence.warnings()))
+            .bind(purchase.purchased_at())
             .execute(&mut *conn)
             .await
             .map_err(write_error)?;

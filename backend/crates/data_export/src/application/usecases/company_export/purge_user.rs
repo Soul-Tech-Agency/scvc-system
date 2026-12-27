@@ -45,7 +45,7 @@ impl PurgeUserExportsUseCase {
 
         let active = self
             .company_export_repository
-            .list_active_of_requester(request.user_id)
+            .list_active_of_downloader(request.user_id)
             .await?;
         if active.is_empty() {
             self.company_export_repository
@@ -56,14 +56,19 @@ impl PurgeUserExportsUseCase {
 
         let purged_at = Utc::now();
         let mut expired = Vec::new();
+        let mut kept = 0;
         let mut exports = Vec::with_capacity(active.len());
         for mut export in active {
+            export.mark_user_purged(request.user_id, purged_at);
             if let Some(file) = export.file() {
-                self.file_storage.delete(file.key()).await?;
-                expired.push(export.id());
-                export.expire()?;
+                if export.has_no_downloaders() {
+                    self.file_storage.delete(file.key()).await?;
+                    expired.push(export.id());
+                    export.expire()?;
+                } else {
+                    kept += 1;
+                }
             }
-            export.mark_requester_purged(purged_at);
             exports.push(export);
         }
 
@@ -71,7 +76,8 @@ impl PurgeUserExportsUseCase {
             ActionPerformed::new(caller, "data_export.user_purged", "user", request.user_id)
                 .after(json!({
                     "expired": expired.len(),
-                    "building": exports.len() - expired.len(),
+                    "building": exports.len() - expired.len() - kept,
+                    "kept": kept,
                 }))
                 .subject_ids([request.user_id]);
         let purged = self
@@ -98,7 +104,9 @@ mod tests {
     use super::*;
     use crate::application::repositories::fakes::company_export_repository::FakeCompanyExportRepository;
     use crate::application::usecases::company_export::fixtures::{inbox, not_system};
-    use crate::enterprise::entities::company_export::tests::{building, ready_at};
+    use crate::enterprise::entities::company_export::tests::{
+        building, building_with_owners, ready_at, ready_with_owners,
+    };
     use crate::enterprise::entities::company_export::{CompanyExport, NewCompanyExport};
     use crate::enterprise::value_objects::company_export::export_status::ExportStatus;
     use shared_kernel::storage::InMemoryFileStorage;
@@ -232,7 +240,7 @@ mod tests {
         assert_eq!(actions[0].before, None);
         assert_eq!(
             actions[0].after,
-            Some(json!({ "expired": 1, "building": 2 }))
+            Some(json!({ "expired": 1, "building": 2, "kept": 0 }))
         );
         assert_eq!(actions[0].subject_ids, [user_id]);
         assert!(setup.repository.inbox_has(&entry));
@@ -343,23 +351,45 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn an_owner_who_did_not_ask_for_the_purge_keeps_the_export() {
-        let (requester, other_owner) = (Uuid::now_v7(), Uuid::now_v7());
-        let mut record = crate::enterprise::entities::company_export::tests::record(&of(
-            requester,
-            ready_at(Utc::now()),
-        ));
-        record.owner_ids = vec![requester, other_owner];
-        let export = CompanyExport::restore(record).unwrap();
+    async fn purging_one_owner_keeps_the_file_for_the_others_until_the_last_one() {
+        let owners = [Uuid::now_v7(), Uuid::now_v7()];
+        for (first, last) in [(owners[0], owners[1]), (owners[1], owners[0])] {
+            let export = ready_with_owners(&owners, Utc::now());
+            let setup = Setup::new(vec![export.clone()]);
+
+            setup.purge(first, inbox(SUBSCRIBER)).await.unwrap();
+
+            let saved = setup.repository.find(export.id()).unwrap();
+            assert_eq!(saved.status(), ExportStatus::Ready);
+            assert!(!saved.is_downloadable_by(first, Utc::now()));
+            assert!(saved.is_downloadable_by(last, Utc::now()));
+            assert_eq!(setup.storage.keys(), [export.storage_key()]);
+            assert_eq!(
+                setup.repository.actions()[0].after,
+                Some(json!({ "expired": 0, "building": 0, "kept": 1 }))
+            );
+
+            setup.purge(last, inbox(SUBSCRIBER)).await.unwrap();
+
+            let saved = setup.repository.find(export.id()).unwrap();
+            assert_eq!(saved.status(), ExportStatus::Expired);
+            assert!(setup.storage.keys().is_empty());
+        }
+    }
+
+    #[tokio::test]
+    async fn purging_another_owner_while_it_is_built_ends_only_his_access() {
+        let (requester, owner) = (Uuid::now_v7(), Uuid::now_v7());
+        let export = building_with_owners(&[requester, owner]);
         let setup = Setup::new(vec![export.clone()]);
 
-        let acted = setup.purge(other_owner, inbox(SUBSCRIBER)).await.unwrap();
+        setup.purge(owner, inbox(SUBSCRIBER)).await.unwrap();
 
-        assert!(acted.is_empty());
         let saved = setup.repository.find(export.id()).unwrap();
-        assert_eq!(saved.status(), ExportStatus::Ready);
+        assert_eq!(saved.status(), ExportStatus::Building);
         assert_eq!(saved.requester_purged_at(), None);
-        assert_eq!(setup.storage.keys(), [export.storage_key()]);
+        assert!(saved.other_downloader_ids().is_empty());
+        assert_eq!(saved.owner_ids(), [requester, owner]);
     }
 
     #[tokio::test]

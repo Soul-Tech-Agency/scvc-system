@@ -27,19 +27,19 @@ pub trait CompanyExportRepository: Send + Sync {
         now: DateTime<Utc>,
     ) -> Result<Vec<CompanyExport>, RepositoryError>;
 
-    async fn list_of_requester(
+    async fn list_of_downloader(
         &self,
         user_id: Uuid,
         page: &PageRequest,
     ) -> Result<Page<CompanyExport>, RepositoryError>;
 
-    async fn find_of_requester(
+    async fn find_of_downloader(
         &self,
         user_id: Uuid,
         id: Uuid,
     ) -> Result<Option<CompanyExport>, RepositoryError>;
 
-    async fn list_active_of_requester(
+    async fn list_active_of_downloader(
         &self,
         user_id: Uuid,
     ) -> Result<Vec<CompanyExport>, RepositoryError>;

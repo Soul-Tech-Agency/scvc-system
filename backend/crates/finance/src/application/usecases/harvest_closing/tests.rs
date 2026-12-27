@@ -49,6 +49,7 @@ fn bought(kit: &Kit, grams: i64, price: i64) {
         product_id: kit.soybean.id,
         quantity: grams,
         purchased_on: date("2026-03-10"),
+        purchased_at: None,
         harvest_id: Some(kit.harvest.id),
     })
     .unwrap();
@@ -99,6 +100,7 @@ fn example() -> Example {
         product_id: kit.soybean.id,
         quantity: sacks(1_000),
         purchased_on: date("2026-03-10"),
+        purchased_at: None,
         harvest_id: Some(kit.harvest.id),
     })
     .unwrap();

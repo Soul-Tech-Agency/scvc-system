@@ -127,6 +127,7 @@ impl Case {
                     harvest_id: Some(self.docs.kit.harvest.id),
                     quantity,
                     purchased_on: date(purchased_on),
+                    purchased_at: None,
                     spot_price: Some(SpotPriceInput {
                         board_price_id: None,
                         premium: None,
@@ -904,6 +905,7 @@ async fn a_purchase_write_waiting_on_a_locked_month_answers_conflict_after_the_t
                     harvest_id: Some(case.docs.kit.harvest.id),
                     quantity: sacks(500),
                     purchased_on: date("2026-09-11"),
+                    purchased_at: None,
                     spot_price: Some(SpotPriceInput {
                         board_price_id: None,
                         premium: None,
