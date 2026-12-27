@@ -158,6 +158,7 @@ export function aTitle(overrides: Partial<TitleDetailData> = {}): TitleDetailDat
     open_amount: 10_980_000,
     origin: "purchase",
     origin_id: "01960000-0000-7000-8000-000000000201",
+    origin_sale_id: null,
     origin_status: "registered",
     overdue: false,
     partner_id: "01960000-0000-7000-8000-0000000000b1",

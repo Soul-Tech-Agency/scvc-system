@@ -959,7 +959,7 @@ function TitleView({
         }
         actions={
           <div className="flex flex-wrap gap-2 max-sm:w-full">
-            {canSettle && title.status !== "settled" && title.status !== "not_charged" ? (
+            {canSettle && !["settled", "not_charged", "reversed"].includes(title.status) ? (
               <Button
                 type="button"
                 className="max-sm:w-full"

@@ -252,6 +252,7 @@ const ORIGIN_ROUTES: Readonly<Record<string, string>> = {
 export const ORIGIN_READ_PERMISSIONS: Readonly<Record<string, string>> = {
   purchase: "purchase:read",
   sale: "sale:read",
+  sale_allocation: "sale:read",
   withdrawal: "withdrawal:read",
   freight: "freight:read",
   input_purchase: "input_purchase:read",
@@ -264,6 +265,14 @@ export function originPath(origin: string, originId: string | null): string | nu
   if (origin === "brokerage") return originId ? brokerageCommissionsPath(originId) : null;
   const route = ORIGIN_ROUTES[origin];
   return route && originId ? `${route}/${originId}` : null;
+}
+
+export type TitleOriginOf = { origin: string; origin_id: string | null; origin_sale_id?: string | null };
+
+export function titleOriginPath(title: TitleOriginOf): string | null {
+  return title.origin === "sale_allocation"
+    ? originPath("sale", title.origin_sale_id ?? null)
+    : originPath(title.origin, title.origin_id);
 }
 
 export function originTitlesPath(kind: "payable" | "receivable", origin: string, originId: string): string {

@@ -9592,7 +9592,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The brokers' commissions, latest `earned_on` first, then `created_at` and `id`; `from` and `to` are dates on `earned_on`; `status` is `pending` (a percentage waiting for its delivery's price), `earned`, `canceled`, or `reverted` (its delivery was undone after the broker's payable was paid, kept for the user to settle by hand). Each one carries its contract, its broker, its delivery (`origin` and `origin_id`, `null` for the `fixed` amount), and its brokerage's `due_on` and payable (`title_id`, `title_status`), all three `null` while the brokerage has no date (\"a pagar, sem data\"). `meta.totals` sums the whole filtered set: `earned` (earned and reverted commissions), `without_due_date` (those of brokerages without a date), `open` and `settled` (those of brokerages with a date, the payable's payments counted against the oldest commissions first)",
+            "description": "The brokers' commissions, latest `earned_on` first, then `created_at` and `id`; `from` and `to` are dates on `earned_on`; `status` is `pending` (a percentage waiting for its delivery's price), `earned`, `canceled`, or `reverted` (its delivery was undone after the broker's payable was paid, kept for the user to settle by hand). Each one carries its contract, its broker, its delivery (`origin` and `origin_id`: `purchase` or `sale` with its id, `sale_allocation` with the id of the sale's allocation to the contract, `null` for the `fixed` amount; `origin_sale_id` the sale of a `sale_allocation` commission, `null` otherwise), and its brokerage's `due_on` and payable (`title_id`, `title_status`), all three `null` while the brokerage has no date (\"a pagar, sem data\"). `meta.totals` sums the whole filtered set: `earned` (earned and reverted commissions), `without_due_date` (those of brokerages without a date), `open` and `settled` (those of brokerages with a date, the payable's payments counted against the oldest commissions first)",
             "content": {
               "application/json": {
                 "schema": {
@@ -55993,7 +55993,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The sale, with its priced items and its receivable, and its broker's `commission` (`id`, `value`, `status`), `null` without one and for a caller without `commission:read`. `allocations` lists its active shares by contract, in `position` order (contract number, buyer, pricing, `contract_price_per_sack` (the `fixed` price, `null` a fixar), `contract_status` (`open` or `closed`), `over_contract` (the contract's `delivered` passes its quantity, \"Acima do contrato\"), quantity, `position`, value, unpriced quantity, receivable, and commission, `null` without `commission:read`), and `unallocated_quantity` what no contract takes; the flat `contract_*` fields are filled only when one allocation takes the whole quantity",
+            "description": "The sale, with its priced items and its receivable, and its broker's `commission` (`id`, `value`, `status`), `null` without one and for a caller without `commission:read`. `allocations` lists its active shares by contract, in `position` order (contract number, buyer, pricing, `contract_price_per_sack` (the `fixed` price, `null` a fixar), `contract_status` (`open` or `closed`), `over_contract` (the contract's `delivered` passes its quantity, \"Acima do contrato\"), quantity, `position`, value, unpriced quantity, its own receivable (`sale_allocation` origin) as `title_id`, `title_status`, `title_next_due_on`, `title_overdue` and the other `title_*` fields, all `null` for a part a fixar, whose money is in the fixations' receivables, and its commission, `null` without `commission:read`), and `unallocated_quantity` what no contract takes; the flat `contract_*` fields are filled only when one allocation takes the whole quantity, and the flat `title_*` and `commission` then show that allocation's, otherwise the sale's own (the remainder's)",
             "content": {
               "application/json": {
                 "schema": {
@@ -69971,7 +69971,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The company's titles not removed, by the next open due date (settled ones last), then latest first. `status`: `open` (anything left to settle, partial and overdue included), `overdue` (an open installment past its due date), `settled`, or `not_charged` (closed only by \"Não cobrar\", never in `settled`); `not_charged=true` keeps the titles with a live \"Não cobrar\"; `from` and `to` keep the titles with an installment due in the period; `origin` is `manual`, `purchase`, `sale`, `fixation`, `withdrawal`, `freight`, `input_purchase`, `brokerage`, or `monthly_withholding`. `meta.totals` sums what is left to settle in the whole filtered set, and the overdue part of it",
+            "description": "The company's titles not removed, by the next open due date (settled ones last), then latest first. `status`: `open` (anything left to settle, partial and overdue included), `overdue` (an open installment past its due date), `settled`, or `not_charged` (closed only by \"Não cobrar\", never in `settled`); `not_charged=true` keeps the titles with a live \"Não cobrar\"; `from` and `to` keep the titles with an installment due in the period; `origin` is `manual`, `purchase`, `sale`, `fixation`, `withdrawal`, `freight`, `input_purchase`, `brokerage`, `monthly_withholding`, or another origin a title answers; `origin=sale` also keeps the receivables of a sale's shares (`sale_allocation`). Each title carries `origin_sale_id`, the sale of a `sale_allocation` title (`null` for every other origin). `meta.totals` sums what is left to settle in the whole filtered set, and the overdue part of it",
             "content": {
               "application/json": {
                 "schema": {
@@ -79859,6 +79859,7 @@
           "broker_name",
           "origin",
           "origin_id",
+          "origin_sale_id",
           "earned_on",
           "rate",
           "value",
@@ -79936,6 +79937,13 @@
             "example": "sale"
           },
           "origin_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "origin_sale_id": {
             "type": [
               "string",
               "null"
@@ -112783,6 +112791,7 @@
               "category_system_key",
               "origin",
               "origin_id",
+              "origin_sale_id",
               "origin_status",
               "planting_id",
               "planting_name",
@@ -112897,6 +112906,13 @@
                 ],
                 "format": "uuid"
               },
+              "origin_sale_id": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "uuid"
+              },
               "origin_status": {
                 "type": [
                   "string",
@@ -112957,7 +112973,7 @@
               },
               "status": {
                 "type": "string",
-                "description": "`open`, `partial`, `settled`, or `not_charged` (closed only by \"Não cobrar\", #140 W-8 (a))",
+                "description": "`open`, `partial`, `settled`, `not_charged` (closed only by \"Não cobrar\", #140 W-8 (a)), or\n`reversed` (\"Estornado\": closed for good by a reversal, ADR 0042 D2.R 1)",
                 "example": "partial"
               },
               "version": {

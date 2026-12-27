@@ -98,6 +98,7 @@ export function TitleStatusBadge({ status, kind }: { status: string; kind: Title
   if (status === "not_charged") {
     return <StatusBadge variant="secondary" icon={CircleSlash} label={NOT_CHARGED_KIND_TEXTS[kind].state} />;
   }
+  if (status === "reversed") return <StatusBadge variant="secondary" icon={Undo2} label="Estornado" />;
   return <StatusBadge variant="outline" icon={CircleDashed} label="Em aberto" />;
 }
 

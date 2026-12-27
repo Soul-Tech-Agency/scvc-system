@@ -41,7 +41,7 @@ import {
 import { useCategoryChipName, usePartnerChipName, usePlantingChipName } from "../lib/filter-names";
 import { hiddenChips, phoneChips } from "../lib/phone-chips";
 import { isForbidden } from "../lib/page-errors";
-import { cardBillPath, historyPath, newTitlePath, originPath, titleEditPath, titleHref } from "../lib/paths";
+import { cardBillPath, historyPath, newTitlePath, titleEditPath, titleHref, titleOriginPath } from "../lib/paths";
 import { peopleToReimburse } from "../lib/paid-by-other";
 import { toReimburseText } from "../lib/paid-by-other-texts";
 import { TitleDocumentMarkers } from "../documents/components/document-indicators";
@@ -246,6 +246,7 @@ function useTitleActions(kind: TitleKind) {
   const canReadOrigin: Readonly<Record<string, boolean>> = {
     purchase: canReadPurchase,
     sale: canReadSale,
+    sale_allocation: canReadSale,
     withdrawal: canReadWithdrawal,
     freight: canReadFreight,
     input_purchase: canReadInputPurchase,
@@ -255,7 +256,7 @@ function useTitleActions(kind: TitleKind) {
     title: Title,
     handlers: { settle: () => void; remove: () => void; notCharge: () => void },
   ): RowAction[] => {
-    const origin = originPath(title.origin, title.origin_id);
+    const origin = titleOriginPath(title);
     const removeHint =
       title.origin !== "manual"
         ? generatedTitleHint(title.origin)
@@ -264,7 +265,7 @@ function useTitleActions(kind: TitleKind) {
           : null;
     return [
       { kind: "link", label: "Ver conta", href: titleHref(title.id, kind) },
-      ...(canSettle && title.status !== "settled"
+      ...(canSettle && title.status !== "settled" && title.status !== "reversed"
         ? [
             {
               kind: "select" as const,
