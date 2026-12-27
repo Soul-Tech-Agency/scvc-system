@@ -584,6 +584,7 @@ mod tests {
             status,
             purge_at,
             canceled_by: None,
+            owner_ids: Vec::new(),
             created_at: Utc::now(),
         })
         .unwrap()

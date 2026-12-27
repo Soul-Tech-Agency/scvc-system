@@ -46,9 +46,9 @@ impl DownloadCompanyExportUseCase {
 
         let export = self
             .company_export_repository
-            .find_of_requester(user_id, request.id)
+            .find_of_downloader(user_id, request.id)
             .await?
-            .filter(|export| export.is_downloadable_at(Utc::now()))
+            .filter(|export| export.is_downloadable_by(user_id, Utc::now()))
             .ok_or(UseCaseError::NotFound("company_export"))?;
         let key = export
             .file()
@@ -75,7 +75,9 @@ mod tests {
     use super::*;
     use crate::application::repositories::fakes::company_export_repository::FakeCompanyExportRepository;
     use crate::application::usecases::company_export::fixtures::user;
-    use crate::enterprise::entities::company_export::tests::{building, ready_at};
+    use crate::enterprise::entities::company_export::tests::{
+        building, ready_at, ready_with_owners, record,
+    };
     use shared_kernel::storage::InMemoryFileStorage;
 
     const ZIP: &[u8] = b"PK\x03\x04 the zip";
@@ -124,13 +126,63 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn anyone_but_the_requester_gets_not_found() {
-        let export = ready_at(Utc::now());
-        let owner = export.owner_ids()[0];
+    async fn every_owner_of_the_list_downloads_it_and_anyone_else_gets_not_found() {
+        let (requester, owner, member) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+        let export = ready_with_owners(&[requester, owner], Utc::now());
 
-        for user_id in [owner, Uuid::now_v7()] {
-            assert!(not_found(download(&export, &user(user_id)).await));
+        for user_id in [requester, owner] {
+            assert!(download(&export, &user(user_id)).await.is_ok());
         }
+        assert!(not_found(download(&export, &user(member)).await));
+    }
+
+    #[tokio::test]
+    async fn an_owner_of_one_company_does_not_download_the_file_of_another() {
+        let (ana, bruno) = (Uuid::now_v7(), Uuid::now_v7());
+        let first = ready_with_owners(&[Uuid::now_v7(), ana], Utc::now());
+        let second = ready_with_owners(&[Uuid::now_v7(), bruno], Utc::now());
+
+        assert!(download(&first, &user(ana)).await.is_ok());
+        assert!(download(&second, &user(bruno)).await.is_ok());
+        assert!(not_found(download(&second, &user(ana)).await));
+        assert!(not_found(download(&first, &user(bruno)).await));
+    }
+
+    #[tokio::test]
+    async fn another_owner_loses_it_after_30_days_too() {
+        let (requester, owner) = (Uuid::now_v7(), Uuid::now_v7());
+        let now = Utc::now();
+        let inside = now - TimeDelta::days(30) + TimeDelta::minutes(1);
+        let last_day = ready_with_owners(&[requester, owner], inside);
+        let past = ready_with_owners(&[requester, owner], now - TimeDelta::days(30));
+
+        assert!(download(&last_day, &user(owner)).await.is_ok());
+        assert!(not_found(download(&past, &user(owner)).await));
+    }
+
+    #[tokio::test]
+    async fn a_purged_owner_gets_not_found_while_the_others_still_download_it() {
+        let owners = [Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7()];
+        for purged in owners {
+            let mut export = ready_with_owners(&owners, Utc::now());
+            export.mark_user_purged(purged, Utc::now());
+
+            for owner in owners {
+                let result = download(&export, &user(owner)).await;
+                assert_eq!(not_found(result), owner == purged);
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn an_owner_of_an_export_registered_before_the_rule_gets_not_found() {
+        let (requester, owner) = (Uuid::now_v7(), Uuid::now_v7());
+        let mut old = record(&ready_with_owners(&[requester, owner], Utc::now()));
+        old.other_downloader_ids = Vec::new();
+        let export = CompanyExport::restore(old).unwrap();
+
+        assert!(download(&export, &user(requester)).await.is_ok());
+        assert!(not_found(download(&export, &user(owner)).await));
     }
 
     #[tokio::test]
@@ -164,7 +216,7 @@ mod tests {
     #[tokio::test]
     async fn once_the_requester_is_purged_it_is_not_found_even_before_the_file_is_deleted() {
         let mut export = ready_at(Utc::now());
-        export.mark_requester_purged(Utc::now());
+        export.mark_user_purged(export.requested_by(), Utc::now());
 
         assert!(not_found(
             download(&export, &user(export.requested_by())).await
@@ -263,7 +315,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_storage_is_not_touched_for_anyone_but_the_requester() {
+    async fn the_storage_is_not_touched_for_anyone_without_access() {
         let export = ready_at(Utc::now());
         let storage = Arc::new(InMemoryFileStorage::with(&export.storage_key(), ZIP));
         storage.fail_gets(true);

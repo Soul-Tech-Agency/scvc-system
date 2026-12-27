@@ -213,6 +213,7 @@ mod tests {
                 requested_by: owner.id(),
                 owner_ids: vec![owner.id()],
                 expires_at: Utc::now() + TimeDelta::days(30),
+                owners_can_download: true,
             },
         );
         let subscribers = crate::infra::events::subscribers(pool.clone());
@@ -370,6 +371,7 @@ mod tests {
                     requested_by: owner.id(),
                     owner_ids: vec![owner.id()],
                     expires_at: Utc::now() + TimeDelta::days(30),
+                    owners_can_download: true,
                 },
             )
         }

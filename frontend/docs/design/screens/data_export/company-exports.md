@@ -103,7 +103,7 @@ As built: `id`, `company_name`, `status` (`building`, `ready`, `expired`), `size
 |---|---|
 | Loading, first | the real title; 3 skeleton rows (3 list items on a phone) |
 | Loaded | as in the layout |
-| Empty | `Empty` with icon `Archive`, title "Nenhum arquivo de dados", text "Quando você pedir para apagar uma companhia, o arquivo com os dados dela aparece aqui.", and the button "Voltar às companhias" (`/companhias`) |
+| Empty | `Empty` with icon `Archive`, title "Nenhum arquivo de dados", text "Quando uma companhia sua for apagada, o arquivo com os dados dela aparece aqui.", and the button "Voltar às companhias" (`/companhias`) |
 | Waiting | the rows `Building` and the refresh above |
 | Error | `Alert` destructive with the API's message and "Tentar de novo" |
 | 401 | the global handling (section 9) |

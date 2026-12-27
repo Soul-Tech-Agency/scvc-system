@@ -59,7 +59,8 @@ What the system does after the code (not screens, but the page says it): the req
 |  sessões e os códigos.                                           |
 |  Guarde os XMLs das notas por 5 anos: é uma obrigação legal da   |
 |  empresa.                                                        |
-|  Só você poderá baixar o arquivo. Os outros donos são avisados.  |
+|  Todos os donos da companhia poderão baixar o arquivo por 30     |
+|  dias.                                                           |
 |                                                                  |
 | Onde você quer receber o código?                                 |
 | (•) WhatsApp   (14) •••••-1111                                   |

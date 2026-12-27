@@ -121,6 +121,11 @@ fn started_events(
             },
         )
     });
+    let owner_ids = if request.owner_ids().is_empty() {
+        company.owner_ids()
+    } else {
+        request.owner_ids().to_vec()
+    };
     let export = EventEnvelope::new(
         actor,
         &CompanyExportRequested {
@@ -128,7 +133,7 @@ fn started_events(
             company_id: company.id(),
             company_name: company.name().to_string(),
             requested_by: request.requested_by(),
-            owner_ids: company.owner_ids(),
+            owner_ids,
         },
     );
     removed.into_iter().chain([export]).collect()
@@ -146,6 +151,8 @@ mod tests {
     use super::*;
     use crate::application::repositories::fakes::company_repository::FakeCompanyRepository;
     use crate::application::usecases::fixtures::{company_owned_by, decode, user_caller};
+    use crate::enterprise::entities::company::CompanyRecord;
+    use crate::enterprise::entities::company_purge_request::CompanyPurgeRequestRecord;
     use crate::enterprise::value_objects::company_purge_request::status::CompanyPurgeStatus;
     use crate::enterprise::value_objects::member::role::Role;
 
@@ -176,13 +183,14 @@ mod tests {
     async fn ac9_a_due_purge_removes_the_company_and_asks_for_the_export() {
         let owner_id = Uuid::now_v7();
         let other_owner = Uuid::now_v7();
-        let mut company = due(owner_id);
+        let mut company = company_owned_by(owner_id);
         company
             .add_member(other_owner, Role::Owner, BTreeSet::new())
             .unwrap();
         company
             .add_member(Uuid::now_v7(), Role::Restricted, BTreeSet::new())
             .unwrap();
+        let company = scheduled_at(company, owner_id, Utc::now() - TimeDelta::hours(25));
         let repository = Arc::new(FakeCompanyRepository::with(vec![company.clone()]));
 
         let started = StartScheduledCompanyPurgesUseCase::new(repository.clone())
@@ -218,6 +226,74 @@ mod tests {
         assert_eq!(action.actor, CallerKind::System);
         assert_eq!(action.company_id, Some(company.id()));
         assert_eq!(action.after.as_ref().unwrap()["status"], "exporting");
+    }
+
+    #[tokio::test]
+    async fn the_export_goes_to_the_owners_of_the_request_not_to_those_of_the_start() {
+        let (owner_id, removed_later) = (Uuid::now_v7(), Uuid::now_v7());
+        let mut company = company_owned_by(owner_id);
+        company
+            .add_member(removed_later, Role::Owner, BTreeSet::new())
+            .unwrap();
+        let mut company = scheduled_at(company, owner_id, Utc::now() - TimeDelta::hours(25));
+        company.remove_member_of(removed_later).unwrap();
+        company
+            .add_member(Uuid::now_v7(), Role::Owner, BTreeSet::new())
+            .unwrap();
+        let repository = Arc::new(FakeCompanyRepository::with(vec![company]));
+
+        StartScheduledCompanyPurgesUseCase::new(repository.clone())
+            .handle(&system(), StartScheduledCompanyPurgesRequest)
+            .await
+            .unwrap();
+
+        let requested = decode::<CompanyExportRequested>(&repository.events()[1]);
+        assert_eq!(requested.owner_ids, [owner_id, removed_later]);
+    }
+
+    #[tokio::test]
+    async fn a_request_from_before_the_rule_takes_the_owners_of_the_start() {
+        let (owner_id, other_owner) = (Uuid::now_v7(), Uuid::now_v7());
+        let mut current = company_owned_by(owner_id);
+        current
+            .add_member(other_owner, Role::Owner, BTreeSet::new())
+            .unwrap();
+        let company = Company::restore(CompanyRecord {
+            id: current.id(),
+            name: current.name().to_string(),
+            document: current.document().clone(),
+            kind: current.kind(),
+            assistant_enabled: current.assistant_enabled(),
+            version: current.version(),
+            created_at: current.created_at(),
+            deleted_at: None,
+            members: current.members().to_vec(),
+            purge_request: Some(
+                CompanyPurgeRequest::restore(CompanyPurgeRequestRecord {
+                    id: Uuid::now_v7(),
+                    company_id: current.id(),
+                    requested_by: owner_id,
+                    requested_by_name: None,
+                    channel: Channel::Email,
+                    status: CompanyPurgeStatus::Scheduled,
+                    purge_at: Some(Utc::now() - TimeDelta::hours(1)),
+                    canceled_by: None,
+                    owner_ids: Vec::new(),
+                    created_at: Utc::now() - TimeDelta::hours(25),
+                })
+                .unwrap(),
+            ),
+        })
+        .unwrap();
+        let repository = Arc::new(FakeCompanyRepository::with(vec![company]));
+
+        StartScheduledCompanyPurgesUseCase::new(repository.clone())
+            .handle(&system(), StartScheduledCompanyPurgesRequest)
+            .await
+            .unwrap();
+
+        let requested = decode::<CompanyExportRequested>(&repository.events()[1]);
+        assert_eq!(requested.owner_ids, [owner_id, other_owner]);
     }
 
     #[tokio::test]
@@ -392,6 +468,38 @@ mod tests {
         assert_eq!(action.before.as_ref().unwrap()["status"], "scheduled");
         assert_eq!(action.after.as_ref().unwrap()["status"], "canceled");
         assert!(action.after.as_ref().unwrap()["canceled_by"].is_null());
+    }
+
+    #[tokio::test]
+    async fn a_request_whose_owners_were_all_purged_is_canceled_without_an_export() {
+        let (owner_id, other_owner) = (Uuid::now_v7(), Uuid::now_v7());
+        let mut company = company_owned_by(owner_id);
+        company
+            .add_member(other_owner, Role::Owner, BTreeSet::new())
+            .unwrap();
+        let mut company = scheduled_at(company, owner_id, Utc::now() - TimeDelta::hours(25));
+        company
+            .add_member(Uuid::now_v7(), Role::Owner, BTreeSet::new())
+            .unwrap();
+        for user_id in [owner_id, other_owner] {
+            company.purge_members_of(user_id).unwrap();
+        }
+        assert!(company.purge_request().unwrap().owner_ids().is_empty());
+        let repository = Arc::new(FakeCompanyRepository::with(vec![company]));
+
+        let handled = StartScheduledCompanyPurgesUseCase::new(repository.clone())
+            .handle(&system(), StartScheduledCompanyPurgesRequest)
+            .await
+            .unwrap()
+            .data;
+
+        assert_eq!(handled[0].status(), CompanyPurgeStatus::Canceled);
+        let types: Vec<String> = repository
+            .events()
+            .iter()
+            .map(|event| event.event_type.clone())
+            .collect();
+        assert_eq!(types, ["CompanyPurgeCanceled"]);
     }
 
     #[tokio::test]

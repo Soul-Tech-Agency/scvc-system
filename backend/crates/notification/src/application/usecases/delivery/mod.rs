@@ -32,6 +32,7 @@ use crate::enterprise::value_objects::delivery::destination::Destination;
 
 const AN_INTEGRATION: &str = "Uma integração";
 const A_MEMBER: &str = "Um membro";
+const A_USER: &str = "um usuário da empresa";
 
 pub struct Outgoing {
     pub user_id: Uuid,

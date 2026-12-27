@@ -448,6 +448,7 @@ mod tests {
                 requested_by: id(),
                 owner_ids: vec![id()],
                 expires_at: now(),
+                owners_can_download: true,
             },
             "CompanyExportReady",
             false,
@@ -458,6 +459,7 @@ mod tests {
                 "requested_by",
                 "owner_ids",
                 "expires_at",
+                "owners_can_download",
             ],
         );
         assert_event(

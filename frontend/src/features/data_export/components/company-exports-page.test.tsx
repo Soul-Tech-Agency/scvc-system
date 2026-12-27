@@ -99,7 +99,7 @@ describe("CompanyExportsPage", () => {
     expect(await screen.findByRole("heading", { name: "Nenhum arquivo de dados" })).toBeInTheDocument();
     expect(
       screen.getByText(
-        "Quando você pedir para apagar uma companhia, o arquivo com os dados dela aparece aqui.",
+        "Quando uma companhia sua for apagada, o arquivo com os dados dela aparece aqui.",
       ),
     ).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Voltar às companhias" })).toHaveAttribute("href", "/companhias");

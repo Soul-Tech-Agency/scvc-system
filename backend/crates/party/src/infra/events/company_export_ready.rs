@@ -93,6 +93,7 @@ mod tests {
                 requested_by: owner_id,
                 owner_ids: vec![owner_id],
                 expires_at: Utc::now() + TimeDelta::days(30),
+                owners_can_download: true,
             },
         )
     }

@@ -105,6 +105,7 @@ pub enum Content {
     CompanyPurgedNotice {
         company_name: String,
         requester_name: String,
+        expires_at: Option<DateTime<Utc>>,
     },
     PaymentAccountChanged {
         company_name: String,
@@ -387,7 +388,7 @@ impl Content {
                 (
                     format!("A companhia {company_name} será apagada em {purge_on}"),
                     format!(
-                        "{requester_name} pediu para apagar a companhia {company_name} do {app_name}. Ela será apagada em {purge_on} às {}. Até lá, qualquer dono pode cancelar o pedido no {app_name}. Depois, os dados serão exportados para quem pediu e apagados.",
+                        "{requester_name} pediu para apagar a companhia {company_name} do {app_name}. Ela será apagada em {purge_on} às {}. Até lá, qualquer dono pode cancelar o pedido no {app_name}. Depois, os dados serão exportados para os donos e apagados.",
                         time(purge_at)
                     ),
                 )
@@ -426,13 +427,20 @@ impl Content {
                 Content::CompanyPurgedNotice {
                     company_name,
                     requester_name,
+                    expires_at,
                 },
                 _,
             ) => (
                 format!("A companhia {company_name} foi apagada"),
-                format!(
-                    "A companhia {company_name} foi apagada do {app_name} a pedido de {requester_name}. O arquivo com os dados dela ficou com quem pediu."
-                ),
+                match expires_at {
+                    Some(expires_at) => format!(
+                        "A companhia {company_name} foi apagada do {app_name} a pedido de {requester_name}. O arquivo com os dados dela fica disponível para você baixar por 30 dias, até {}.",
+                        date(expires_at)
+                    ),
+                    None => format!(
+                        "A companhia {company_name} foi apagada do {app_name} a pedido de {requester_name}. O arquivo com os dados dela ficou com quem pediu."
+                    ),
+                },
             ),
             (
                 Content::PaymentAccountChanged {
@@ -1657,7 +1665,7 @@ mod tests {
             email(&content),
             (
                 "A companhia Fazenda Santa Rita será apagada em 15/10/2026".to_string(),
-                "Ana pediu para apagar a companhia Fazenda Santa Rita do Safra. Ela será apagada em 15/10/2026 às 22:05. Até lá, qualquer dono pode cancelar o pedido no Safra. Depois, os dados serão exportados para quem pediu e apagados.".to_string()
+                "Ana pediu para apagar a companhia Fazenda Santa Rita do Safra. Ela será apagada em 15/10/2026 às 22:05. Até lá, qualquer dono pode cancelar o pedido no Safra. Depois, os dados serão exportados para os donos e apagados.".to_string()
             )
         );
     }
@@ -1708,10 +1716,28 @@ mod tests {
     }
 
     #[test]
-    fn renders_the_company_purged_notice() {
+    fn renders_the_company_purged_notice_with_the_last_day_of_the_file() {
         let content = Content::CompanyPurgedNotice {
             company_name: "Fazenda Santa Rita".to_string(),
             requester_name: "Ana".to_string(),
+            expires_at: Some(at(2026, 11, 15, 2, 0)),
+        };
+
+        assert_eq!(
+            email(&content),
+            (
+                "A companhia Fazenda Santa Rita foi apagada".to_string(),
+                "A companhia Fazenda Santa Rita foi apagada do Safra a pedido de Ana. O arquivo com os dados dela fica disponível para você baixar por 30 dias, até 14/11/2026.".to_string()
+            )
+        );
+    }
+
+    #[test]
+    fn renders_the_company_purged_notice_of_a_file_only_the_requester_can_download() {
+        let content = Content::CompanyPurgedNotice {
+            company_name: "Fazenda Santa Rita".to_string(),
+            requester_name: "Ana".to_string(),
+            expires_at: None,
         };
 
         assert_eq!(

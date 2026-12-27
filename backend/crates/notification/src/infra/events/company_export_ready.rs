@@ -47,6 +47,7 @@ impl EventSubscriber for CompanyExportReadySubscriber {
                     requested_by: payload.requested_by,
                     owner_ids: payload.owner_ids,
                     expires_at: payload.expires_at,
+                    owners_can_download: payload.owners_can_download,
                     inbox: InboxEntry {
                         event_id: event.id,
                         subscriber: self.name(),
@@ -101,6 +102,7 @@ mod tests {
                 requested_by: ana.user_id,
                 owner_ids: vec![ana.user_id, bruno.user_id],
                 expires_at: Utc.with_ymd_and_hms(2026, 11, 15, 2, 0, 0).unwrap(),
+                owners_can_download: true,
             },
         );
 

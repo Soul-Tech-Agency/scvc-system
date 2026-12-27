@@ -90,11 +90,12 @@ impl ExpireCompanyExportsUseCase {
 #[cfg(test)]
 mod tests {
     use chrono::TimeDelta;
+    use uuid::Uuid;
 
     use super::*;
     use crate::application::repositories::fakes::company_export_repository::FakeCompanyExportRepository;
     use crate::application::usecases::company_export::fixtures::not_system;
-    use crate::enterprise::entities::company_export::tests::{building, ready_at};
+    use crate::enterprise::entities::company_export::tests::{building, ready_at, ready_with_owners};
     use crate::enterprise::value_objects::company_export::export_status::ExportStatus;
     use shared_kernel::storage::InMemoryFileStorage;
 
@@ -173,13 +174,26 @@ mod tests {
     #[tokio::test]
     async fn expires_at_once_a_ready_export_whose_requester_was_purged() {
         let mut export = ready_at(Utc::now());
-        export.mark_requester_purged(Utc::now());
+        export.mark_user_purged(export.requested_by(), Utc::now());
         let setup = Setup::new(vec![export.clone()]);
 
         setup.run().await;
 
         assert_eq!(setup.status_of(&export), ExportStatus::Expired);
         assert!(setup.storage.keys().is_empty());
+    }
+
+    #[tokio::test]
+    async fn keeps_the_file_of_a_purged_requester_while_another_owner_can_download_it() {
+        let (requester, owner) = (Uuid::now_v7(), Uuid::now_v7());
+        let mut export = ready_with_owners(&[requester, owner], Utc::now());
+        export.mark_user_purged(requester, Utc::now());
+        let setup = Setup::new(vec![export.clone()]);
+
+        assert!(setup.run().await.is_empty());
+
+        assert_eq!(setup.status_of(&export), ExportStatus::Ready);
+        assert_eq!(setup.storage.keys(), [export.storage_key()]);
     }
 
     #[tokio::test]
@@ -294,7 +308,7 @@ mod tests {
     async fn the_exports_of_a_purged_requester_and_those_past_30_days_expire_together() {
         let now = Utc::now();
         let mut purged = ready_at(now);
-        purged.mark_requester_purged(now);
+        purged.mark_user_purged(purged.requested_by(), now);
         let old = ready_at(now - TimeDelta::days(45));
         let fresh = ready_at(now - TimeDelta::days(1));
         let setup = Setup::new(vec![purged.clone(), old.clone(), fresh.clone()]);

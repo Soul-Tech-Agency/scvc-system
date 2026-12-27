@@ -10543,7 +10543,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The exports the user asked for, newest first: `building` while the .zip is being built, `ready` while it can be downloaded (`size_bytes`, `ready_at`, and `expires_at`, 30 days later), and `expired` from `expires_at` on, even before its file is deleted, with `ready_at` and `expires_at` but no `size_bytes`",
+            "description": "The exports of the purged companies the user owned when the purge was requested, newest first: `building` while the .zip is being built, `ready` while it can be downloaded (`size_bytes`, `ready_at`, and `expires_at`, 30 days later), and `expired` from `expires_at` on, even before its file is deleted, with `ready_at` and `expires_at` but no `size_bytes`",
             "content": {
               "application/json": {
                 "schema": {
@@ -10692,7 +10692,7 @@
             }
           },
           "404": {
-            "description": "No such export asked for by the user, or it is not ready, or its 30 days have passed (`not_found`)",
+            "description": "No such export the user can download, or it is not ready, or its 30 days have passed (`not_found`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -118543,7 +118543,7 @@
     },
     {
       "name": "data_export",
-      "description": "The .zip with a purged company's data, for the owner who asked for the purge"
+      "description": "The .zip with a purged company's data, for each one who owned it when the purge was requested"
     },
     {
       "name": "monitoring",

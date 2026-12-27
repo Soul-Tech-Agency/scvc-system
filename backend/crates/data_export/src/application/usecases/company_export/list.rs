@@ -37,7 +37,7 @@ impl ListCompanyExportsUseCase {
 
         let exports = self
             .company_export_repository
-            .list_of_requester(user_id, &page)
+            .list_of_downloader(user_id, &page)
             .await?;
         let now = Utc::now();
 
@@ -61,7 +61,7 @@ mod tests {
     use super::*;
     use crate::application::repositories::fakes::company_export_repository::FakeCompanyExportRepository;
     use crate::application::usecases::company_export::fixtures::user;
-    use crate::enterprise::entities::company_export::tests::{file_of, ready_at};
+    use crate::enterprise::entities::company_export::tests::{file_of, ready_at, ready_with_owners};
     use crate::enterprise::entities::company_export::{CompanyExport, NewCompanyExport};
     use crate::enterprise::value_objects::company_export::export_status::ExportStatus;
 
@@ -106,6 +106,22 @@ mod tests {
         assert_eq!(response.meta.total, 2);
         assert_eq!(response.meta.page, 1);
         assert_eq!(response.meta.per_page, 20);
+    }
+
+    #[tokio::test]
+    async fn another_owner_sees_the_export_of_his_company_only() {
+        let (ana, bruno) = (Uuid::now_v7(), Uuid::now_v7());
+        let his = ready_with_owners(&[ana, bruno], Utc::now());
+        let not_his = ready_with_owners(&[ana, Uuid::now_v7()], Utc::now());
+        let repository = Arc::new(FakeCompanyExportRepository::with(vec![his.clone(), not_his]));
+
+        let response = ListCompanyExportsUseCase::new(repository)
+            .handle(&user(bruno), request(None, None))
+            .await
+            .unwrap();
+
+        assert_eq!(response.data, [his]);
+        assert_eq!(response.meta.total, 1);
     }
 
     #[tokio::test]
