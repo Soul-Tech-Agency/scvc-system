@@ -112416,7 +112416,8 @@
             "example": "500"
           },
           "exit": {
-            "$ref": "#/components/schemas/TicketDoNotPostExitData"
+            "$ref": "#/components/schemas/TicketDoNotPostExitData",
+            "description": "Only in `GET /tickets` and `GET /tickets/{id}`."
           },
           "exit_free_kg": {
             "type": [

@@ -489,3 +489,29 @@ async fn only_the_fifty_nearest_exits_are_read_and_the_answer_says_there_are_mor
     let some = nearest().await;
     assert_eq!((some.exits.len(), some.has_more), (50, true));
 }
+
+#[sqlx::test(migrations = false)]
+async fn a_mark_without_an_exit_says_when_the_nearest_ones_are_all_used(pool: PgPool) {
+    let marking = Marking::new(pool).await;
+    let ticket = marking.import("9001", "1234", "ABC1D23").await;
+    marking.link().await;
+    for _ in 0..51 {
+        marking.exit_of(marking.pg.company_id(), 0);
+    }
+
+    let refused = marking
+        .mark(MarkDoNotPostRequest {
+            exit: None,
+            ..marking.request(&ticket, movement(Uuid::nil()))
+        })
+        .await;
+
+    let Err(UseCaseError::Domain(DomainError::Rule { code, message })) = refused else {
+        panic!("a mark needs an exit");
+    };
+    assert_eq!(code, "covering_exit_required");
+    assert_eq!(
+        message,
+        "As saídas mais próximas desta carga já cobrem outros tickets."
+    );
+}

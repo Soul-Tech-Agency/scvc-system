@@ -410,6 +410,7 @@ pub struct TicketDoNotPostData {
     /// What the exit has left now, for a ticket lighter than what it had; `null` for the others and once nothing is left. Only in `GET /tickets` and `GET /tickets/{id}`.
     #[schema(required = true, example = "30000")]
     exit_free_kg: Option<String>,
+    /// Only in `GET /tickets` and `GET /tickets/{id}`.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
     exit: Option<TicketDoNotPostExitData>,

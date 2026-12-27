@@ -18,6 +18,7 @@ use crate::enterprise::value_objects::weights::{kilograms, moment};
 
 const CHOOSE_EXIT: &str = "Escolha a saída já lançada desta carga.";
 const NO_EXIT: &str = "Não há saída lançada à mão para esta carga. Lance o ticket no estoque.";
+const NEAREST_USED: &str = "As saídas mais próximas desta carga já cobrem outros tickets.";
 const USED_EXIT: &str =
     "Esta saída já cobre outros tickets e não tem mais quantidade. Escolha outra saída.";
 
@@ -107,10 +108,10 @@ impl MarkDoNotPostUseCase {
         let Some((kind, id)) = request.exit else {
             let (options, has_more) =
                 available(self.ticket_repository.as_ref(), &ticket, links.product_id).await?;
-            let message = if options.is_empty() && !has_more {
-                NO_EXIT
-            } else {
-                CHOOSE_EXIT
+            let message = match (options.is_empty(), has_more) {
+                (true, true) => NEAREST_USED,
+                (true, false) => NO_EXIT,
+                (false, _) => CHOOSE_EXIT,
             };
             return Err(rule("covering_exit_required", message));
         };
