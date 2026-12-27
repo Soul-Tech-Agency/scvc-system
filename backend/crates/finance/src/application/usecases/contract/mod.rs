@@ -9,6 +9,10 @@ pub mod update;
 
 #[cfg(test)]
 mod buyers_tests;
+#[cfg(test)]
+mod by_value_tests;
+#[cfg(test)]
+mod close_short_tests;
 
 use serde_json::json;
 use shared_kernel::{Actor, UseCaseError};
@@ -32,8 +36,6 @@ fn kind_name(kind: ContractKind) -> &'static str {
 }
 
 /// The description of the title that charges `missing` grams of a contract closed short (#148).
-/// Unused until the close can charge.
-#[allow(dead_code)]
 pub fn shortfall_description(contract: &Contract, missing: i64) -> String {
     let number = contract
         .number()
@@ -86,11 +88,14 @@ pub async fn ensure_number_free(
     Ok(())
 }
 
-/// Until contracts by value are switched on (#149), one that exists is only read.
+/// Whether a contract by value (#149) can be registered and updated. On from slice 9, once the
+/// screens and the figures in reais are live; until then, one that exists is only read.
+pub const CONTRACTS_BY_VALUE_OPEN: bool = false;
+
 pub fn contract_by_value_unavailable() -> UseCaseError {
     rule(
         "contract_by_value_unavailable",
-        "Contrato por valor ainda não pode ser alterado nem receber esta venda.",
+        "Contrato por valor ainda não pode ser registrado nem alterado.",
     )
 }
 

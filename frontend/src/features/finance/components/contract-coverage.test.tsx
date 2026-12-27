@@ -90,6 +90,12 @@ describe("ContractCoverage", () => {
     expect(container.querySelector("[aria-hidden='true']")).toHaveTextContent("250,00 de 1.000,00 sc · 25%");
   });
 
+  it("draws no bar for a contract without a quantity (#149 AC-10)", () => {
+    const { container } = render(<ContractCoverage covered={0} quantity={null} kind="sale" />);
+    expect(screen.queryByRole("img")).not.toBeInTheDocument();
+    expect(plain(container)).toBe("—não se aplica a contrato por valor");
+  });
+
   it("derives state and percent from the figures", () => {
     expect(coverageState(0, 10)).toBe("empty");
     expect(coverageState(5, 10)).toBe("partial");

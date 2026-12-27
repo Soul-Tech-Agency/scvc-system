@@ -122,6 +122,15 @@ pub fn stock_rejection(code: &str) -> &str {
         "invalid" => "Dados inválidos",
         "product_unit_not_kilogram" => "Produto não está em quilos",
         "movement_not_found" => "Movimento não encontrado",
+        "possible_duplicate" => "Possível duplicado",
+        other => other,
+    }
+}
+
+pub fn covered_by(kind: &str) -> &str {
+    match kind {
+        "movement" => "Saída digitada",
+        "manual_ticket" => "Ticket manual",
         other => other,
     }
 }
@@ -251,6 +260,7 @@ mod tests {
                 "invalid",
                 "product_unit_not_kilogram",
                 "movement_not_found",
+                "possible_duplicate",
             ]
             .map(stock_rejection),
             [
@@ -261,6 +271,7 @@ mod tests {
                 "Dados inválidos",
                 "Produto não está em quilos",
                 "Movimento não encontrado",
+                "Possível duplicado",
             ]
         );
     }

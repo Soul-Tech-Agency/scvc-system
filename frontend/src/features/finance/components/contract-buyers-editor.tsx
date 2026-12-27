@@ -32,6 +32,7 @@ export const BUYERS_TEXTS = {
   removed: (name: string, count: number) => `${name} removido. ${count} de ${MAX_ADDITIONAL_BUYERS}.`,
   principalOut: (name: string) => `${name} saiu da lista de outros compradores.`,
   needsFixedPrice: "Contrato a fixar ainda não aceita mais de um comprador.",
+  needsFixedLoadPrice: "Contrato pela lousa do dia ainda não aceita mais de um comprador.",
   barterBlocks: "A troca ainda não aceita mais de um comprador. Tire a troca para incluir outros compradores.",
   reload: "Recarregar compradores",
   loading: "Carregando…",

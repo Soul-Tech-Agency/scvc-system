@@ -26,6 +26,8 @@ stateDiagram-v2
     Closed --> Closed: só leitura
 ```
 
+**Contract by value (#149):** a contract without a quantity follows `contract-by-value.md`, section 2.
+
 ## How a contract is named
 
 A contract has a **number** (`number`, `docs/product/features/contract-number.md`), like "004/2026", that the office uses on paper; the screens speak of a contract the way the office does. One rule serves every screen that names a contract (this page, the lists, the pickers, the dialogs, the chips, the purchases and sales, the commissions, the links):

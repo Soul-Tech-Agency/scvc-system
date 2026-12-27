@@ -16,6 +16,7 @@ import {
   PRODUCER_ID,
   SALE_CONTRACT_ID,
   SOY_ID,
+  WITHOUT_QUANTITY,
   aBrokerage,
   aContract,
   aQualityItem,
@@ -51,6 +52,16 @@ function editSetup(contract: Contract) {
 beforeEach(() => resetNavigation());
 
 describe("ContractEditPage", () => {
+  it("shows a contract without a quantity as read-only, so it never becomes one of sacas (#149)", async () => {
+    const patches = editSetup(aContract({ number: "012/2026", ...WITHOUT_QUANTITY }));
+    renderPage(<ContractEditPage id={CONTRACT_ID} />);
+
+    expect(await screen.findByText("Contrato por valor ainda não pode ser registrado nem alterado.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Salvar" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+    expect(patches).toEqual([]);
+  });
+
   it("is one page with the sections of the steps, locks what a delivery fixed, and sends only what changed", async () => {
     const success = vi.spyOn(notify, "success");
     const patches = editSetup(aContract({ number: "012/2026", delivered: sacks(200) }));
@@ -327,7 +338,8 @@ describe("contract changes", () => {
     partner_id: PRODUCER_ID,
     product_id: SOY_ID,
     harvest_id: "other",
-    quantity: aContract().quantity,
+    quantity: sacks(500),
+    agreed_value: null,
     pricing: "to_be_fixed" as const,
     price_per_sack: null,
     premium: 0,

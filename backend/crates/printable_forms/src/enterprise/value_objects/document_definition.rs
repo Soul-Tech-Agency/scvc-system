@@ -412,6 +412,17 @@ impl DocumentDefinition {
         })
     }
 
+    pub fn uses_quantity(&self) -> bool {
+        self.chips().into_iter().any(|(_, chip)| {
+            matches!(
+                chip,
+                Chip::Variable(
+                    VariableKey::ContractQuantitySacks | VariableKey::ContractQuantityKg
+                )
+            )
+        })
+    }
+
     pub fn free_field(&self, id: &FreeFieldId) -> Option<&FreeField> {
         self.free_fields.iter().find(|field| &field.id == id)
     }

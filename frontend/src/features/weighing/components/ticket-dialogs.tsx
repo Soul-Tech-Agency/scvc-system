@@ -14,13 +14,24 @@ import {
   ticketHref,
 } from "../lib/labels";
 import type { MenuEntry } from "@/components/shared/actions-menu";
+import { canBeCovered } from "../lib/do-not-post";
+import { DO_NOT_POST_LABEL, DoNotPostDialog, UndoToMarkDialog } from "./do-not-post-dialog";
+import { UndoDoNotPostDialog } from "./undo-do-not-post-dialog";
 import { RepostTicketDialog } from "./repost-ticket-dialog";
 import { RemoveTicketDialog, RevertTicketDialog } from "./stock-dialogs";
 import { KEEP_FIRST } from "../lib/scale-removal";
 import { ScaleRemovalReasonDialog } from "./scale-removal-dialogs";
 import { ThirdPartyDialog } from "./third-party-dialog";
 
-export type TicketDialog = "revert" | "repost" | "remove" | "third-party" | "scale-reason";
+export type TicketDialog =
+  | "revert"
+  | "repost"
+  | "remove"
+  | "third-party"
+  | "scale-reason"
+  | "do-not-post"
+  | "undo-to-mark"
+  | "undo-mark";
 
 export function thirdPartyLabel(ticket: Pick<Ticket, "third_party">): string {
   return ticket.third_party ? "Desmarcar pesagem avulsa" : "Marcar como avulsa";
@@ -40,7 +51,7 @@ export function useTicketListEntries() {
       ...(canUpdate
         ? ([
             ...(held ? [] : [{ kind: "link", label: "Corrigir", href: correctionHref(ticket.id) } as const]),
-            ...(isManualTicket(ticket)
+            ...(isManualTicket(ticket) || ticket.do_not_post
               ? []
               : [
                   {
@@ -61,8 +72,11 @@ export function useTicketListEntries() {
             },
           ]
         : []),
-      ...(canUpdate && !held && isRepostable(ticket.stock_status)
+      ...(canUpdate && !held && isRepostable(ticket)
         ? [{ kind: "action" as const, label: "Relançar no estoque", onSelect: () => open("repost") }]
+        : []),
+      ...(canUpdate && !held && ticket.stock_status !== "posted" && canBeCovered(ticket)
+        ? [{ kind: "action" as const, label: DO_NOT_POST_LABEL, onSelect: () => open("do-not-post") }]
         : []),
       ...(canUpdate && !held && ticket.stock_status === "posted"
         ? [{ kind: "action" as const, label: "Desfazer lançamento", onSelect: () => open("revert") }]
@@ -93,6 +107,7 @@ export function TicketDialogs({
   onRemoved,
   onGone,
   onChanged,
+  onUndoneToMark,
   onCloseAutoFocus,
 }: {
   ticket: Ticket;
@@ -102,6 +117,7 @@ export function TicketDialogs({
   onRemoved: () => void;
   onGone: () => void;
   onChanged?: (ticket: Ticket) => void;
+  onUndoneToMark?: () => void;
   onCloseAutoFocus?: (event: Event) => void;
 }) {
   const changeOpen = (open: boolean) => {
@@ -149,6 +165,33 @@ export function TicketDialogs({
         onOpenChange={changeOpen}
         onRefresh={onRefresh}
         onGone={onGone}
+        onSaved={onChanged}
+        onCloseAutoFocus={onCloseAutoFocus}
+      />
+      <DoNotPostDialog
+        ticket={ticket}
+        open={dialog === "do-not-post"}
+        onOpenChange={changeOpen}
+        onRefresh={onRefresh}
+        onSaved={onChanged}
+        onCloseAutoFocus={onCloseAutoFocus}
+      />
+      <UndoToMarkDialog
+        ticket={ticket}
+        open={dialog === "undo-to-mark"}
+        onOpenChange={changeOpen}
+        onRefresh={onRefresh}
+        onSaved={(next) => {
+          onChanged?.(next);
+          onUndoneToMark?.();
+        }}
+        onCloseAutoFocus={onCloseAutoFocus}
+      />
+      <UndoDoNotPostDialog
+        ticket={ticket}
+        open={dialog === "undo-mark"}
+        onOpenChange={changeOpen}
+        onRefresh={onRefresh}
         onSaved={onChanged}
         onCloseAutoFocus={onCloseAutoFocus}
       />

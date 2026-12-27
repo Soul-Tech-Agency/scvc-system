@@ -312,4 +312,63 @@ impl SaleRepository for PgSaleRepository {
         .await?;
         assemble(&mut conn, rows).await
     }
+
+    async fn awaiting_contract_lousa(
+        &self,
+        company_id: Uuid,
+        product_id: Uuid,
+    ) -> Result<Vec<Sale>, RepositoryError> {
+        let mut conn = self.pool.acquire().await?;
+        let rows = sqlx::query_as::<_, SaleRow>(concat!(
+            select_sales!(),
+            " WHERE s.company_id = $1 AND s.product_id = $2 AND s.status = 'pending'
+                AND s.id IN (
+                  SELECT a.sale_id FROM finance.contracts c
+                  JOIN finance.sale_allocations a
+                    ON a.contract_id = c.id AND a.company_id = c.company_id
+                   AND a.ended_at IS NULL
+                  JOIN finance.sale_items i
+                    ON i.allocation_id = a.id AND i.price_per_sack IS NULL
+                  WHERE c.company_id = $1 AND c.product_id = $2 AND c.pricing = 'board_price')
+              ORDER BY s.occurred_at, s.id"
+        ))
+        .bind(company_id)
+        .bind(product_id)
+        .fetch_all(&mut *conn)
+        .await?;
+        assemble(&mut conn, rows).await
+    }
+
+    async fn late_for_contract_lousa(
+        &self,
+        after: Option<(DateTime<Utc>, Uuid)>,
+        limit: i64,
+    ) -> Result<Vec<Sale>, RepositoryError> {
+        let mut conn = self.pool.acquire().await?;
+        let rows = sqlx::query_as::<_, SaleRow>(concat!(
+            select_sales!(),
+            " WHERE s.status = 'pending'
+                AND ($1::timestamptz IS NULL OR (s.occurred_at, s.id) > ($1, $2::uuid))
+                AND s.id IN (
+                  SELECT a.sale_id FROM finance.contracts c
+                  JOIN finance.sale_allocations a
+                    ON a.contract_id = c.id AND a.company_id = c.company_id
+                   AND a.ended_at IS NULL
+                  JOIN finance.sale_items i
+                    ON i.allocation_id = a.id AND i.price_per_sack IS NULL
+                  WHERE c.pricing = 'board_price')
+                AND EXISTS (
+                  SELECT 1 FROM finance.board_prices b
+                  WHERE b.company_id = s.company_id AND b.product_id = s.product_id
+                    AND b.effective_at <= s.occurred_at)
+              ORDER BY s.occurred_at, s.id
+              LIMIT $3"
+        ))
+        .bind(after.map(|(occurred_at, _)| occurred_at))
+        .bind(after.map(|(_, id)| id))
+        .bind(limit)
+        .fetch_all(&mut *conn)
+        .await?;
+        assemble(&mut conn, rows).await
+    }
 }

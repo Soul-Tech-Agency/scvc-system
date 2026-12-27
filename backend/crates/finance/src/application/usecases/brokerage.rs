@@ -233,6 +233,10 @@ impl Book {
         self.brokerage.broker_id()
     }
 
+    pub fn contract_id(&self) -> Uuid {
+        self.contract.id()
+    }
+
     pub fn is_live(&self) -> bool {
         self.state != State::Deleted && self.brokerage.is_current()
     }

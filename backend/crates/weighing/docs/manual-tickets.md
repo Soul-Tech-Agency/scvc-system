@@ -90,7 +90,7 @@ Owner or `manual_ticket:create`, users only. Body `{ tractor_plate, direction, s
 ## Export
 
 - `balancas.csv` leaves the manual scale out.
-- `tickets.csv` ends with "Origem" (`Balança` / `Manual`), "Número manual" (`M-{n}`), "Motivo do ticket manual" (the reason's words; "Outro: {texto}"), "Nº do documento de origem", "Lançado por" (the user's id); a manual ticket's "Id da balança" is empty.
+- `tickets.csv` ends with "Origem" (`Balança` / `Manual`), "Número manual" (`M-{n}`), "Motivo do ticket manual" (the reason's words; "Outro: {texto}"), "Nº do documento de origem", "Lançado por" (the user's id), then the seven columns of "Não lançar" (`docs/stock.md`): when, who, the reason, what covers it, that exit's id, its quantity, and the load posted anyway; a manual ticket's "Id da balança" is empty.
 - `codigos_da_balanca.csv` keeps the manual aliases, with "Ticket manual" in "Id da balança" and empty names.
 
 ## Audit

@@ -13,7 +13,9 @@ use super::contract_attachment::ContractAttachmentData;
 use super::quality_standard::{QualityItemBody, QualityItemData, item_inputs};
 use crate::application::usecases::Labels;
 use crate::application::usecases::brokerage::{BrokerageInput, BrokeragePatch};
-use crate::application::usecases::contract::close::{CloseContractRequest, CloseContractUseCase};
+use crate::application::usecases::contract::close::{
+    CloseContractRequest, CloseContractUseCase, ShortfallChargeInput,
+};
 use crate::application::usecases::contract::figures::ContractView;
 use crate::application::usecases::contract::get::{GetContractRequest, GetContractUseCase};
 use crate::application::usecases::contract::list::{ListContractsRequest, ListContractsUseCase};
@@ -60,8 +62,10 @@ pub struct RegisterContractBody {
     partner_id: Uuid,
     product_id: Uuid,
     harvest_id: Option<Uuid>,
-    #[schema(example = 30_000_000)]
-    quantity: i64,
+    #[schema(required = true, value_type = i64, example = 30_000_000)]
+    quantity: Option<i64>,
+    #[schema(ignore)]
+    agreed_value: Option<i64>,
     #[schema(example = "fixed")]
     pricing: String,
     #[schema(example = 6_000)]
@@ -88,6 +92,54 @@ pub struct RegisterContractBody {
 #[serde(deny_unknown_fields)]
 pub struct BarterBody {
     input_purchase_ids: Vec<Uuid>,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ContractChargeBody {
+    #[schema(example = 450_000)]
+    amount: i64,
+    #[schema(example = "2027-01-15")]
+    due_on: NaiveDate,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CloseContractBody {
+    charge: Option<ContractChargeBody>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct ContractShortfallData {
+    #[schema(example = "partner")]
+    owed_by: String,
+    #[schema(example = 18_000_000)]
+    quantity: i64,
+    #[schema(required = true, example = 11_000)]
+    contract_price: Option<i64>,
+    #[schema(required = true, example = 12_500)]
+    board_price: Option<i64>,
+    #[schema(required = true, example = 450_000)]
+    suggested_amount: Option<i64>,
+    #[schema(example = 450_000)]
+    amount: i64,
+    #[schema(required = true)]
+    title_id: Option<Uuid>,
+}
+
+impl ContractShortfallData {
+    fn of(view: &ContractView) -> Option<Self> {
+        let charged = view.contract.shortfall()?;
+        Some(Self {
+            owed_by: charged.owed_by.as_str().to_string(),
+            quantity: charged.quantity,
+            contract_price: charged.contract_price,
+            board_price: charged.board_price,
+            suggested_amount: charged.suggested_amount,
+            amount: charged.amount,
+            title_id: view.shortfall_title_id,
+        })
+    }
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -160,6 +212,8 @@ pub struct UpdateContractBody {
     #[schema(value_type = Option<NaiveDate>)]
     payment_due_on: Option<Option<NaiveDate>>,
     quantity: Option<i64>,
+    #[schema(ignore)]
+    agreed_value: Option<i64>,
     pricing: Option<String>,
     #[serde(default, deserialize_with = "present")]
     #[schema(value_type = Option<i64>)]
@@ -308,8 +362,10 @@ pub struct ContractData {
     harvest_id: Uuid,
     #[schema(required = true, example = "Soja 2025/26")]
     harvest_name: Option<String>,
-    #[schema(required = true, value_type = i64)]
+    #[schema(required = true)]
     quantity: Option<i64>,
+    #[schema(required = true, example = 10_000_000)]
+    agreed_value: Option<i64>,
     #[schema(example = "fixed")]
     pricing: String,
     #[schema(required = true)]
@@ -330,14 +386,20 @@ pub struct ContractData {
     status: String,
     #[schema(required = true)]
     closed_at: Option<DateTime<Utc>>,
+    #[schema(required = true)]
+    shortfall: Option<ContractShortfallData>,
     delivered: i64,
-    #[schema(required = true, value_type = i64)]
+    #[schema(required = true)]
     missing: Option<i64>,
+    #[schema(required = true, example = 3_600_000)]
+    delivered_value: Option<i64>,
+    #[schema(required = true, example = 6_400_000)]
+    missing_value: Option<i64>,
     complete: bool,
     over_delivered: bool,
     fixed: i64,
     covered: i64,
-    #[schema(required = true, value_type = i64)]
+    #[schema(required = true)]
     uncovered: Option<i64>,
     #[schema(required = true)]
     effective_price: Option<i64>,
@@ -398,6 +460,7 @@ impl ContractData {
             harvest_id: contract.harvest_id(),
             harvest_name: labels.harvest(contract.harvest_id()).map(str::to_string),
             quantity: contract.quantity(),
+            agreed_value: contract.agreed_value(),
             pricing: contract.pricing().as_str().to_string(),
             price_per_sack: contract.pricing().price_per_sack(),
             premium: contract.premium(),
@@ -413,8 +476,11 @@ impl ContractData {
                 "open".to_string()
             },
             closed_at: contract.closed_at(),
+            shortfall: ContractShortfallData::of(view),
             delivered: figures.delivered,
             missing: figures.missing,
+            delivered_value: figures.delivered_value,
+            missing_value: figures.missing_value,
             complete: figures.complete,
             over_delivered: figures.over_delivered,
             fixed: figures.fixed,
@@ -496,7 +562,7 @@ pub struct ContractNumberBody {
     data: ContractNumberData,
 }
 
-const FIGURES: &str = "With its `quality_items` (a sale contract's classification standard, in order; empty for none) and its figures: `delivered` (the purchases or sales not canceled allocated to it), `missing` (`max(quantity - delivered, 0)`, what a close leaves undelivered), `fixed`, `covered`, `uncovered`, `effective_price` (the fixed price, or the average price of a purchase contract's purchases or of a sale contract's fixations; null while nothing is priced), `unpriced_delivered` (a sale contract a fixar: delivered grams waiting for a fixation), `average_linked_price`, and the gross margin (`margin_per_sack`, `margin_total`, null with nothing priced on a side; `margin_partial` while a side isn't priced for all of the linked quantity); its current `brokerage` (`null` without a broker): the broker, his `rate` (`kind` `per_sack` or `fixed` with `value` in cents, or `percentage` with `value` a decimal string), and his `due_on` (`null` while none is agreed), read with `contract:read`, and what the company owes him, `commissions_total` (its earned and reverted commissions) and its payable (`title_id`, `title_status`, `title_amount`, `title_has_settlements`), all `null` for a caller without `commission:read`; `commission_per_sack` (`null` without a broker), and the margin after both sides' commissions (`margin_after_commission_per_sack`, `margin_after_commission_total`, `null` when the margin is); `additional_buyers_count` and, on a sale contract only, `buyers` (the principal first, `principal: true`, then the additional buyers by name, compared without case or accents, each with its `partner_id`, `name`, and `document`, digits only; `document` is `null` for a caller without `partner:read` and when the stored document is not valid; `name` and `document` are `null` for a partner removed since); a purchase contract has no `buyers`";
+const FIGURES: &str = "With its `quality_items` (a sale contract's classification standard, in order; empty for none) and its figures: `delivered` (the purchases or sales not canceled allocated to it; in a contract by value, without the reversed ones either), `missing` (`max(quantity - delivered, 0)`, what a close leaves undelivered), `fixed`, `covered`, `uncovered`, `effective_price` (the fixed price, or the average price of a purchase contract's purchases, of a sale contract's fixations, or of the sales of a sale contract at the lousa; null while nothing is priced), `unpriced_delivered` (a sale contract a fixar: delivered grams waiting for a fixation; a contract by value: delivered grams without a price), `average_linked_price`, and the gross margin (`margin_per_sack`, `margin_total`, null with nothing priced on a side; `margin_partial` while a side isn't priced for all of the linked quantity); its current `brokerage` (`null` without a broker): the broker, his `rate` (`kind` `per_sack` or `fixed` with `value` in cents, or `percentage` with `value` a decimal string), and his `due_on` (`null` while none is agreed), read with `contract:read`, and what the company owes him, `commissions_total` (its earned and reverted commissions) and its payable (`title_id`, `title_status`, `title_amount`, `title_has_settlements`), all `null` for a caller without `commission:read`; `commission_per_sack` (`null` without a broker), and the margin after both sides' commissions (`margin_after_commission_per_sack`, `margin_after_commission_total`, `null` when the margin is); `additional_buyers_count` and, on a sale contract only, `buyers` (the principal first, `principal: true`, then the additional buyers by name, compared without case or accents, each with its `partner_id`, `name`, and `document`, digits only; `document` is `null` for a caller without `partner:read` and when the stored document is not valid; `name` and `document` are `null` for a partner removed since); a purchase contract has no `buyers`. A contract **by value** has an `agreed_value` in cents instead of a `quantity`: `delivered_value` is the gross value of its priced loads and `missing_value` is `max(agreed_value - delivered_value, 0)`, the three `null` in a contract by quantity; `quantity`, `missing`, and `uncovered` are `null`, `complete` and `over_delivered` compare the values, and a `fixed` commission has no `commission_per_sack`. `pricing` `board_price` is only of a sale contract by value: each sale takes the lousa in effect at its moment plus `premium`";
 
 #[utoipa::path(
     post,
@@ -538,6 +604,7 @@ pub async fn register(
                     product_id: body.product_id,
                     harvest_id: body.harvest_id,
                     quantity: body.quantity,
+                    agreed_value: body.agreed_value,
                     pricing: body.pricing,
                     price_per_sack: body.price_per_sack,
                     premium: body.premium,
@@ -717,6 +784,7 @@ pub async fn update(
                 payment_term_days: body.payment_term_days,
                 payment_due_on: body.payment_due_on,
                 quantity: body.quantity,
+                agreed_value: body.agreed_value,
                 pricing: body.pricing,
                 price_per_sack: body.price_per_sack,
                 premium: body.premium,
@@ -746,13 +814,15 @@ pub async fn update(
     tag = "finance",
     security(("session" = []), ("integration_key" = [])),
     params(("id" = Uuid, Path, description = "The contract's id")),
+    request_body(content = Option<CloseContractBody>, description = "Optional: no body, `{}`, or `charge: null` closes without charging. `charge`, on a purchase contract closed with less delivered than agreed, creates one account receivable from the producer with the closing: `amount` in cents, above 0, and `due_on`, today or later, both always typed (the server never fills an amount)"),
     responses(
-        (status = 200, description = "The contract, closed: it takes no new allocations, fixations, or links, and keeps its links as history. Closing a closed contract changes nothing", body = ContractBody),
-        (status = 400, description = "Malformed id (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 200, description = "The contract, closed: it takes no new allocations, fixations, or links, and keeps its links as history. `shortfall` says what was charged (`null` when nothing was): who owes, the missing grams (by value, what the value left buys at the fixed price), the contract's price, the lousa of the closing, the suggested amount (missing sacas × (lousa − price); `null` when not above 0 or without one of the two), the amount, and the account (`title_id`, `null` without `title:read` or once the account is removed). Closing a closed contract changes nothing and charges nothing", body = ContractBody),
+        (status = 400, description = "Malformed id or body, or an unknown field (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
-        (status = 403, description = "Missing `contract:update` (`forbidden`)", body = ErrorBody),
+        (status = 403, description = "Missing `contract:update`, or `title:create` with a `charge`; the assistant with a `charge` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such contract in the company, or it was removed (`not_found`)", body = ErrorBody),
         (status = 409, description = "It was changed at the same time (`conflict`)", body = ErrorBody),
+        (status = 422, description = "With a `charge`, and the contract stays open: nothing is missing, or it is by value at the lousa of the day (`invalid`, `charge`), an amount of 0 or less (`invalid`, `charge.amount`), a due date before today (`invalid`, `charge.due_on`), or a sale contract, not charged here yet (`contract_shortfall_unavailable`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -760,9 +830,16 @@ pub async fn close(
     State(finance): FinanceState,
     actor: Actor,
     ApiPath(id): ApiPath<Uuid>,
+    body: Option<ApiJson<CloseContractBody>>,
 ) -> Result<Json<ContractBody>, UseCaseError> {
+    let charge = body
+        .and_then(|ApiJson(body)| body.charge)
+        .map(|charge| ShortfallChargeInput {
+            amount: charge.amount,
+            due_on: charge.due_on,
+        });
     let response = CloseContractUseCase::new(finance.repositories.clone(), finance.ports.clone())
-        .handle(&actor, CloseContractRequest { id })
+        .handle(&actor, CloseContractRequest { id, charge })
         .await?;
     Ok(Json(ContractBody {
         data: ContractData::new(&response.data, &response.labels),

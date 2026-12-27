@@ -1478,6 +1478,10 @@ async fn every_other_origin_may_be_not_charged_with_the_purpose_of_its_kind() {
             TitleOrigin::InputPurchase(Uuid::now_v7()),
         ),
         (TitleKind::Payable, TitleOrigin::Brokerage(Uuid::now_v7())),
+        (
+            TitleKind::Payable,
+            TitleOrigin::ContractShortfall(Uuid::now_v7()),
+        ),
     ] {
         let title = title_with(&kit, kind, origin, &[9_000]);
 
@@ -1491,6 +1495,37 @@ async fn every_other_origin_may_be_not_charged_with_the_purpose_of_its_kind() {
         assert_eq!(previewed.open_after, 0, "{origin:?}");
     }
     assert_eq!(kit.store.commits(), 0);
+}
+
+#[tokio::test]
+async fn the_difference_of_a_contract_is_not_charged_or_forgiven_and_reopened_by_the_reverse() {
+    for (kind, purpose) in [
+        (TitleKind::Receivable, OffsetPurpose::NotCharged),
+        (TitleKind::Payable, OffsetPurpose::CreditorForgave),
+    ] {
+        let kit = Kit::new();
+        let owner = kit.owner();
+        let origin = TitleOrigin::ContractShortfall(Uuid::now_v7());
+        let title = title_with(&kit, kind, origin, &[450_000]);
+
+        let saved = preview_and_register(&kit, &owner, &title, 450_000).await;
+        let offset = offsets(&kit).remove(0);
+        let reopened = reverse(
+            &kit,
+            &owner,
+            offset.id(),
+            "Lançado por engano.",
+            saved.version(),
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(offset.purpose(), purpose);
+        assert_eq!(saved.open_amount(), 0);
+        assert_eq!(saved.origin(), origin);
+        assert_eq!(reopened.open_amount(), 450_000);
+        assert!(kit.store.state().transactions.is_empty());
+    }
 }
 
 #[tokio::test]

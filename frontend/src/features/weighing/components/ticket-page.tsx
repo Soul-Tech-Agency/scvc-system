@@ -18,7 +18,7 @@ import { formatDateTime } from "@/lib/formatters";
 import { usePageError } from "@/lib/page-hold";
 
 import { isManualTicket, manualOf } from "../lib/manual-ticket";
-import type { StockStatus, Ticket } from "../api/tickets";
+import type { Ticket } from "../api/tickets";
 import {
   EX_MEMBER,
   TICKETS_PATH,
@@ -26,6 +26,8 @@ import {
   auditHref,
   correctionHref,
   isInStock,
+  situationOf,
+  type Situation,
 } from "../lib/labels";
 import { isForbidden, isNotFound } from "../lib/page-errors";
 import { settledText, useWaitedTicket } from "../lib/use-waited-ticket";
@@ -72,7 +74,7 @@ function useMoreActions(ticket: Ticket, open: (dialog: TicketDialog) => void): M
   const inStock = isInStock(ticket.stock_status) ? UNDO_FIRST : null;
   const held = isHeldAtScale(ticket) ? KEEP_FIRST : null;
   return [
-    ...(canUpdate && !isManualTicket(ticket)
+    ...(canUpdate && !isManualTicket(ticket) && !ticket.do_not_post
       ? [
           {
             kind: "action" as const,
@@ -152,6 +154,7 @@ function TicketView({ ticket, timedOut, refreshing, onRefresh, onGone, extra }: 
   const [decision, setDecision] = useState<DecisionMode | null>(null);
   const [lastDecision, setLastDecision] = useState<DecisionMode>("keep");
   const [reasonOpen, setReasonOpen] = useState(false);
+  const [undoingToMark, setUndoingToMark] = useState<"asked" | "answering" | null>(null);
   const title = ticketTitle(ticket);
   const held = isHeldAtScale(ticket);
   const isManual = isManualTicket(ticket);
@@ -169,11 +172,25 @@ function TicketView({ ticket, timedOut, refreshing, onRefresh, onGone, extra }: 
     <CorrectedLine ticket={ticket} />
   ) : undefined;
 
+  if (undoingToMark !== null) {
+    if (ticket.stock_status === "reverted") {
+      setUndoingToMark(null);
+      if (dialog === null && !linkOpen && decision === null && !reasonOpen) setDialog("do-not-post");
+    } else if (timedOut) {
+      setUndoingToMark(null);
+    } else if (ticket.stock_status === "reversal_requested") {
+      if (undoingToMark === "asked") setUndoingToMark("answering");
+    } else if (undoingToMark === "answering") {
+      setUndoingToMark(null);
+    }
+  }
+
   const remember = () => {
     opener.current = document.activeElement;
   };
   const open = (next: TicketDialog) => {
     remember();
+    setUndoingToMark(null);
     setDialog(next);
   };
   const link = (code: LinkCode) => {
@@ -212,7 +229,7 @@ function TicketView({ ticket, timedOut, refreshing, onRefresh, onGone, extra }: 
         badges={
           <>
             <DirectionBadge direction={ticket.direction} />
-            <SituationBadge status={ticket.stock_status} />
+            <SituationBadge ticket={ticket} />
             <TicketMarks ticket={ticket} manual={isManual} />
             <ScaleRemovalMarks removal={ticket.scale_removal} />
             <ScaleChangeBadge ticket={ticket} />
@@ -254,6 +271,8 @@ function TicketView({ ticket, timedOut, refreshing, onRefresh, onGone, extra }: 
           onLink: link,
           onRepost: () => open("repost"),
           onRevert: () => open("revert"),
+          onDoNotPost: () => open(ticket.stock_status === "posted" ? "undo-to-mark" : "do-not-post"),
+          onUndoMark: () => open("undo-mark"),
           onRefresh,
         }}
       />
@@ -272,6 +291,7 @@ function TicketView({ ticket, timedOut, refreshing, onRefresh, onGone, extra }: 
         onRemoved={() => router.push(TICKETS_PATH)}
         onGone={onGone}
         onChanged={() => setUrgent(true)}
+        onUndoneToMark={() => setUndoingToMark("asked")}
         onCloseAutoFocus={returnFocus}
       />
       {ticket.scale_removal ? (
@@ -315,20 +335,21 @@ function TicketView({ ticket, timedOut, refreshing, onRefresh, onGone, extra }: 
 function TicketDetail({ id, renderExtra }: { id: string; renderExtra?: (ticket: Ticket) => ReactNode }) {
   const { ticket, timedOut, restart } = useWaitedTicket(id);
   const ticketError = usePageError(ticket);
-  const [seen, setSeen] = useState<StockStatus | null>(null);
+  const [seen, setSeen] = useState<Situation | null>(null);
   const [seenScale, setSeenScale] = useState<string | null | undefined>(undefined);
   const [announcement, setAnnouncement] = useState("");
   const data = ticket.data;
 
   const scaleLabel = data ? (scaleBadgeLook(data.scale_removal)?.label ?? null) : undefined;
-  if (data && (data.stock_status !== seen || scaleLabel !== seenScale)) {
+  const situation = data ? situationOf(data) : null;
+  if (data && situation !== null && (situation !== seen || scaleLabel !== seenScale)) {
     const parts: string[] = [];
-    if (data.stock_status !== seen && seen !== null) parts.push(settledText(data.stock_status));
+    if (situation !== seen && seen !== null) parts.push(settledText(situation));
     if (scaleLabel !== seenScale && seenScale !== undefined && scaleLabel) {
       parts.push(`Situação na balança: ${scaleLabel}.`);
     }
     if (parts.length > 0) setAnnouncement(parts.join(" "));
-    setSeen(data.stock_status);
+    setSeen(situation);
     setSeenScale(scaleLabel);
   }
 

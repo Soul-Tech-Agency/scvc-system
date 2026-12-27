@@ -1,6 +1,7 @@
 #[cfg(test)]
 mod company_key_migration_tests;
 pub mod company_stock_repository;
+pub mod covered_tickets;
 pub mod dashboard_queries;
 pub mod export;
 pub mod grain_debt_repository;

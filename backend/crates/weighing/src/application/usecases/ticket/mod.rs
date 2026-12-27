@@ -2,6 +2,7 @@ pub mod alert_awaiting;
 pub mod apply_stock_result;
 pub mod awaiting_alert;
 pub mod check_duplicates;
+pub mod covering_exits;
 pub mod decide_scale_change;
 pub mod dispatch_awaiting_alerts;
 #[cfg(test)]
@@ -9,6 +10,9 @@ mod do_not_post_tests;
 pub mod get;
 pub mod keep_scale_removal;
 pub mod list;
+pub mod mark_do_not_post;
+#[cfg(test)]
+mod mark_do_not_post_tests;
 pub mod purge;
 pub mod redo;
 pub mod register;
@@ -28,6 +32,7 @@ mod scale_change_tests;
 pub mod scale_review_summary;
 pub mod set_scale_removal_reason;
 pub mod summarize_auto_reversals;
+pub mod undo_do_not_post;
 pub mod update;
 
 use std::collections::HashMap;
@@ -37,7 +42,7 @@ use chrono::{DateTime, Utc};
 use serde_json::{Value, json};
 use shared_kernel::events::{ActionPerformed, EventEnvelope, TicketStockRequested};
 use shared_kernel::value_objects::PartnerType;
-use shared_kernel::{Actor, UseCaseError};
+use shared_kernel::{Actor, Detailed, DetailedStatus, PathMessage, UseCaseError};
 use uuid::Uuid;
 
 use super::{rule, unique};
@@ -51,7 +56,7 @@ use crate::application::repositories::traits::participant_alias_repository::Part
 use crate::application::repositories::traits::product_alias_repository::ProductAliasRepository;
 use crate::application::repositories::traits::scale_repository::ScaleRepository;
 use crate::application::repositories::traits::ticket_repository::{
-    Recorded, RedoView, TicketAliases, TicketRepository,
+    CoveringExit, PossibleDuplicate, Recorded, RedoView, TicketAliases, TicketRepository,
 };
 use crate::enterprise::entities::discount_alias::DiscountAlias;
 use crate::enterprise::entities::participant_alias::ParticipantAlias;
@@ -62,9 +67,11 @@ use crate::enterprise::entities::scale_removal::ScaleRemoval;
 use crate::enterprise::entities::ticket::{RemovalChange, StockRequest, Ticket, TicketLinks};
 use crate::enterprise::entities::ticket_change::FieldValue;
 use crate::enterprise::value_objects::deletion_reason::DeletionReason;
+use crate::enterprise::value_objects::do_not_post::CoveringExitKind;
 use crate::enterprise::value_objects::manual_ticket::{ManualTicketData, SourceDocument};
 use crate::enterprise::value_objects::participant_link::ParticipantLink;
 use crate::enterprise::value_objects::plate::Plate;
+use crate::enterprise::value_objects::weights::kilograms;
 use shared_kernel::events::{ScaleReviewKind, TicketScaleRemovalToReview};
 
 #[derive(Clone)]
@@ -255,6 +262,7 @@ pub struct TicketLabels {
     partners: HashMap<Uuid, String>,
     harvests: HashMap<Uuid, String>,
     users: HashMap<Uuid, String>,
+    exits: HashMap<Uuid, CoveringExit>,
 }
 
 impl TicketLabels {
@@ -338,6 +346,12 @@ impl TicketLabels {
                         .iter()
                         .filter_map(|ticket| ticket.manual())
                         .map(|manual| manual.created_by_user_id),
+                )
+                .chain(
+                    tickets
+                        .iter()
+                        .filter_map(|ticket| ticket.stock().mark())
+                        .map(|mark| mark.user_id),
                 ),
         );
 
@@ -384,6 +398,43 @@ impl TicketLabels {
                 .extend(sources.memberships.names(company_id, &ids).await?);
         }
         Ok(())
+    }
+
+    /// The exits that cover the marked ones of `tickets`, with their buyers' names,
+    /// in one read for all.
+    pub async fn load_exits(
+        &mut self,
+        sources: &TicketSources,
+        repository: &dyn TicketRepository,
+        company_id: Uuid,
+        tickets: &[&Ticket],
+    ) -> Result<(), UseCaseError> {
+        let ids = unique(
+            tickets
+                .iter()
+                .filter_map(|ticket| ticket.stock().mark())
+                .map(|mark| mark.covered_by_id),
+        );
+        if ids.is_empty() {
+            return Ok(());
+        }
+        let exits = repository.exits_by_ids(company_id, &ids).await?;
+        let partner_ids: Vec<Uuid> = unique(
+            exits
+                .iter()
+                .filter_map(|exit| exit.partner_id)
+                .filter(|id| !self.partners.contains_key(id)),
+        );
+        if !partner_ids.is_empty() {
+            self.partners
+                .extend(sources.partners.names(company_id, &partner_ids).await?);
+        }
+        self.exits = exits.into_iter().map(|exit| (exit.id, exit)).collect();
+        Ok(())
+    }
+
+    pub fn exit(&self, id: Uuid) -> Option<&CoveringExit> {
+        self.exits.get(&id)
     }
 
     pub fn aliases(&self) -> &TicketAliasMap {
@@ -724,6 +775,15 @@ pub fn sees_balance_quantity(actor: &Actor) -> bool {
     actor.has("stock_balance:read")
 }
 
+/// Who sees the buyer and the quantities of an exit that covers a ticket: who can
+/// read that exit where it lives.
+pub fn sees_exit(actor: &Actor, kind: CoveringExitKind) -> bool {
+    actor.has(match kind {
+        CoveringExitKind::Movement => "movement:read",
+        CoveringExitKind::ManualTicket => "ticket:read",
+    })
+}
+
 /// A manual ticket that covers a ticket marked "Não lançar" keeps its exit in the
 /// stock until the mark is undone. The repository checks it again as it saves.
 pub async fn ensure_covers_no_ticket(
@@ -737,12 +797,43 @@ pub async fn ensure_covers_no_ticket(
         .covered_ticket(ticket.company_id(), ticket.id())
         .await?
     {
-        Some(code) => Err(rule(
-            "exit_covers_ticket",
-            &format!("Esta saída cobre o ticket {code}. Desfaça o «Não lançar» do ticket antes."),
-        )),
+        Some((id, code)) => Err(covers_ticket(id, &code)),
         None => Ok(()),
     }
+}
+
+fn covers_ticket(id: Uuid, code: &str) -> UseCaseError {
+    Detailed::new(
+        DetailedStatus::UnprocessableEntity,
+        "exit_covers_ticket",
+        format!("Esta saída cobre o ticket {code}. Desfaça o «Não lançar» do ticket antes."),
+    )
+    .with_details(vec![
+        PathMessage::new("ticket_id", id.to_string()),
+        PathMessage::new("scale_code", code),
+    ])
+    .into()
+}
+
+fn possible_duplicate_message(others: &[PossibleDuplicate]) -> String {
+    let others: Vec<String> = others
+        .iter()
+        .map(|other| {
+            let removed = if other.other_removed_at_scale {
+                " e excluído na balança"
+            } else {
+                ""
+            };
+            format!(
+                "do ticket {}, marcado «Não lançar»{removed}",
+                other.other_code
+            )
+        })
+        .collect();
+    format!(
+        "Possível duplicado {}. Confira antes de lançar.",
+        others.join("; ")
+    )
 }
 
 pub fn stock_json(ticket: &Ticket) -> Value {
@@ -759,6 +850,33 @@ pub fn stock_json(ticket: &Ticket) -> Value {
             .negative_balance()
             .and_then(|balance| balance.harvest_id()),
     })
+}
+
+pub const MARK_REASON: &str = "/do_not_post/reason";
+
+/// The mark "Não lançar" as the audit keeps it, `null` without one; its reason is
+/// a personal field (`MARK_REASON`).
+pub fn mark_json(ticket: &Ticket) -> Value {
+    let Some(mark) = ticket.stock().mark() else {
+        return Value::Null;
+    };
+    let kg = |grams: i64| kilograms(grams).to_string();
+    json!({
+        "at": mark.at,
+        "user_id": mark.user_id,
+        "reason": mark.reason,
+        "covered_by": mark.covered_by.as_str(),
+        "covered_by_id": mark.covered_by_id,
+        "covered_quantity_kg": mark.covered_quantity_grams.map(kg),
+        "ticket_weight_kg": kg(ticket.final_weight_grams()),
+        "difference_kg": ticket.covered_difference_grams().map(kg),
+    })
+}
+
+fn stock_and_mark_json(ticket: &Ticket) -> Value {
+    let mut value = stock_json(ticket);
+    value["do_not_post"] = mark_json(ticket);
+    value
 }
 
 pub const MANUAL_PERSONAL_FIELDS: [&str; 2] = ["/manual/reason_text", "/manual/source_document"];
@@ -1641,6 +1759,7 @@ mod tests {
                 repost::RepostTicketRequest {
                     id: ticket.id(),
                     harvest_id: None,
+                    post_anyway: false,
                 },
             )
             .await

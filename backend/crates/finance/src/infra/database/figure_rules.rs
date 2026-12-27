@@ -124,9 +124,38 @@ macro_rules! manual_entries_by_category {
     };
 }
 
+/// What a contract by value still lacks, in cents: 0 when it is complete or by quantity.
+macro_rules! left_value {
+    ($contract:literal) => {
+        concat!(
+            "CASE WHEN ",
+            $contract,
+            ".agreed_value IS NULL THEN 0 ELSE GREATEST(",
+            $contract,
+            ".agreed_value - CASE ",
+            $contract,
+            ".kind
+               WHEN 'purchase' THEN (
+                 SELECT COALESCE(SUM(i.value), 0) FROM finance.purchases p
+                 JOIN finance.purchase_items i ON i.purchase_id = p.id
+                 WHERE p.company_id = $1 AND p.contract_id = ",
+            $contract,
+            ".id AND p.status NOT IN ('canceled', 'reverted'))
+               ELSE (
+                 SELECT COALESCE(SUM(i.value), 0) FROM finance.sale_allocations a
+                 JOIN finance.sales s ON s.id = a.sale_id AND s.company_id = a.company_id
+                 JOIN finance.sale_items i ON i.allocation_id = a.id
+                 WHERE a.company_id = $1 AND a.contract_id = ",
+            $contract,
+            ".id AND a.ended_at IS NULL AND s.status NOT IN ('canceled', 'reverted'))
+               END, 0) END"
+        )
+    };
+}
+
 pub(super) use {
     account_balance, counted_accounts, counted_purchases, counted_sales, is_card_with_bills,
-    is_charged, is_open, is_outside, is_own_category, is_past_due, is_payroll_title,
+    is_charged, is_open, is_outside, is_own_category, is_past_due, is_payroll_title, left_value,
     manual_entries_by_category, open_amount, open_titles_by_category, settled_amount,
     settlements_by_category,
 };

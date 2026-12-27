@@ -14,8 +14,9 @@ use super::store::{FakeAlert, FakeStore};
 use crate::application::repositories::traits::scale_repository::ScaleRepository;
 use crate::application::repositories::traits::ticket_repository::{
     Admission, Admit, AdmitManual, AlertBatch, AlertRequest, AlertSettlement, AutoReversalDigest,
-    AwaitingScale, CapNotice, Decide, DueAlert, DueRemoval, DueScale, DuplicateMatch, Duplicates,
-    ManualChoices, ManualSlot, OriginFilter, PresenceVerdict, Recorded, RedoView, RedoWrite,
+    AwaitingScale, CapNotice, CoveredTicket, CoveringExit, Decide, DecideMark, DueAlert,
+    DueRemoval, DueScale, DuplicateMatch, Duplicates, ExitChoice, ManualChoices, ManualSlot,
+    NearestExits, OriginFilter, PossibleDuplicate, PresenceVerdict, Recorded, RedoView, RedoWrite,
     ReversalCap, ScaleEvent, ScaleReviewSummary, StockAnswer, TicketAliases, TicketFilter,
     TicketKey, TicketRepository,
 };
@@ -248,6 +249,12 @@ impl FakeStore {
             && filter
                 .removed_at_scale
                 .is_none_or(|wanted| ticket.pending_scale_removal().is_some() == wanted)
+            && filter
+                .do_not_post
+                .is_none_or(|wanted| ticket.stock().do_not_post() == wanted)
+            && filter
+                .possible_duplicate
+                .is_none_or(|wanted| ticket.waits_as_possible_duplicate() == wanted)
             && filter.scale_kept.is_none_or(|wanted| {
                 ticket
                     .pending_scale_removal()
@@ -423,6 +430,30 @@ impl FakeStore {
             participants,
             discounts: Vec::new(),
         }
+    }
+
+    fn exits_with_covers(&self) -> Vec<CoveringExit> {
+        let tickets = self.tickets();
+        let mut exits = self.exits.lock().unwrap().clone();
+        for exit in &mut exits {
+            exit.covers = tickets
+                .iter()
+                .filter(|ticket| {
+                    !ticket.is_removed()
+                        && ticket.stock().mark().is_some_and(|mark| {
+                            (mark.covered_by, mark.covered_by_id) == (exit.kind, exit.id)
+                        })
+                })
+                .map(|ticket| CoveredTicket {
+                    ticket_id: ticket.id(),
+                    scale_code: ticket.scale_code().to_string(),
+                    weight_grams: ticket.final_weight_grams(),
+                    removed_at_scale: ticket.held_by_scale_removal(),
+                    load_key: ticket.load_key(),
+                })
+                .collect();
+        }
+        exits
     }
 
     fn links_complete(&self, ticket: &Ticket) -> bool {
@@ -791,12 +822,105 @@ impl TicketRepository for FakeStore {
         Ok(admission.ticket)
     }
 
+    async fn possible_duplicates(
+        &self,
+        company_id: Uuid,
+        ticket_ids: &[Uuid],
+    ) -> Result<Vec<PossibleDuplicate>, RepositoryError> {
+        let compared: Vec<Ticket> = self
+            .tickets()
+            .into_iter()
+            .filter(|ticket| {
+                ticket.company_id() == company_id
+                    && !ticket.is_removed()
+                    && ticket.manual().is_none()
+                    && ticket.load_key().is_some()
+            })
+            .collect();
+        let dismissed =
+            |ticket: &Ticket| ticket.stock().posted_anyway_for() == ticket.load_key().as_deref();
+        Ok(compared
+            .iter()
+            .filter(|ticket| ticket_ids.contains(&ticket.id()))
+            .flat_map(|ticket| {
+                compared
+                    .iter()
+                    .filter(move |other| {
+                        let (unmarked, wanted) = if ticket.stock().do_not_post() {
+                            (*other, other.stock().status().in_stock())
+                        } else {
+                            let status = ticket.stock().status();
+                            (ticket, status != StockStatus::Skipped)
+                        };
+                        other.id() != ticket.id()
+                            && other.load_key() == ticket.load_key()
+                            && other.stock().do_not_post() != ticket.stock().do_not_post()
+                            && wanted
+                            && !dismissed(unmarked)
+                    })
+                    .map(move |other| PossibleDuplicate {
+                        ticket_id: ticket.id(),
+                        other_id: other.id(),
+                        other_code: other.scale_code().to_string(),
+                        other_do_not_post: other.stock().do_not_post(),
+                        other_removed_at_scale: other.held_by_scale_removal(),
+                    })
+            })
+            .collect())
+    }
+
     async fn covered_ticket(
         &self,
         _company_id: Uuid,
         id: Uuid,
-    ) -> Result<Option<String>, RepositoryError> {
+    ) -> Result<Option<(Uuid, String)>, RepositoryError> {
         Ok(self.covered.lock().unwrap().get(&id).cloned())
+    }
+
+    async fn covering_exits(
+        &self,
+        _company_id: Uuid,
+        product_id: Uuid,
+        near: DateTime<Utc>,
+    ) -> Result<NearestExits, RepositoryError> {
+        let mut exits = self.exits_with_covers();
+        exits.retain(|exit| exit.product_id == product_id);
+        exits.sort_by_key(|exit| ((exit.occurred_at - near).abs(), exit.id));
+        Ok(NearestExits {
+            exits,
+            has_more: false,
+        })
+    }
+
+    async fn exits_by_ids(
+        &self,
+        _company_id: Uuid,
+        ids: &[Uuid],
+    ) -> Result<Vec<CoveringExit>, RepositoryError> {
+        let mut exits = self.exits_with_covers();
+        exits.retain(|exit| ids.contains(&exit.id));
+        Ok(exits)
+    }
+
+    async fn mark_do_not_post(
+        &self,
+        choice: &ExitChoice,
+        decide: &DecideMark<'_>,
+    ) -> Result<Ticket, UseCaseError> {
+        let exits = self.exits_with_covers();
+        let write = decide(
+            exits
+                .iter()
+                .find(|exit| (exit.kind, exit.id) == (choice.kind, choice.id)),
+        )?;
+        self.store_ticket(&write.ticket)?;
+        if let Some(moved) = &write.moved_from {
+            self.store_ticket(moved)?;
+        }
+        for recorded in &write.records {
+            self.record(&recorded.action, &recorded.events);
+        }
+        Ok(write.ticket)
     }
 
     async fn find_event(
@@ -837,13 +961,13 @@ impl TicketRepository for FakeStore {
         ticket: &Ticket,
         action: &ActionPerformed,
         events: &[EventEnvelope],
-    ) -> Result<(), RepositoryError> {
+    ) -> Result<Option<Ticket>, RepositoryError> {
         if self.failing_saves.lock().unwrap().contains(&ticket.id()) {
             return Err(RepositoryError::Unexpected("the database failed".into()));
         }
         self.store_ticket(ticket)?;
         self.record(action, events);
-        Ok(())
+        Ok(None)
     }
 
     async fn report_presence(
@@ -892,7 +1016,7 @@ impl TicketRepository for FakeStore {
         ticket: &Ticket,
         removal: &ScaleRemoval,
         records: &[Recorded],
-    ) -> Result<(), RepositoryError> {
+    ) -> Result<Option<Ticket>, RepositoryError> {
         let pending = self
             .ticket(ticket.id())
             .and_then(|stored| stored.pending_scale_removal().map(ScaleRemoval::id));
@@ -905,7 +1029,7 @@ impl TicketRepository for FakeStore {
         for recorded in records {
             self.record(&recorded.action, &recorded.events);
         }
-        Ok(())
+        Ok(None)
     }
 
     async fn save_scale_resolution(
@@ -915,7 +1039,7 @@ impl TicketRepository for FakeStore {
         records: &[Recorded],
         cap_notice: Option<CapNotice>,
         reversal_cap: Option<ReversalCap>,
-    ) -> Result<(), RepositoryError> {
+    ) -> Result<Option<Ticket>, RepositoryError> {
         if let Some(cap) = reversal_cap {
             let used = ScaleRepository::auto_reversal_volumes(
                 self,
@@ -944,7 +1068,7 @@ impl TicketRepository for FakeStore {
                 scale.notice_cap_for_test(notice.at)
             });
         }
-        Ok(())
+        Ok(None)
     }
 
     async fn scale_removals_due(
@@ -1087,7 +1211,7 @@ impl TicketRepository for FakeStore {
         records: &[Recorded],
         cap_notice: Option<CapNotice>,
         reversal_cap: Option<ReversalCap>,
-    ) -> Result<(), RepositoryError> {
+    ) -> Result<Option<Ticket>, RepositoryError> {
         if let Some(cap) = reversal_cap {
             let used = ScaleRepository::auto_reversal_volumes(
                 self,
@@ -1119,7 +1243,7 @@ impl TicketRepository for FakeStore {
                 scale.notice_cap_for_test(notice.at)
             });
         }
-        Ok(())
+        Ok(None)
     }
 
     async fn scale_changes_due(
@@ -1344,7 +1468,7 @@ impl TicketRepository for FakeStore {
         ticket: Option<(&Ticket, &ScaleRemoval)>,
         redos: &[RedoWrite],
         records: &[Recorded],
-    ) -> Result<(), RepositoryError> {
+    ) -> Result<Option<Ticket>, RepositoryError> {
         let conflict = || RepositoryError::Conflict("weighing.ticket_scale_redos".to_string());
         let mut stored = self.redos();
         for write in redos {
@@ -1391,7 +1515,7 @@ impl TicketRepository for FakeStore {
         for recorded in records {
             self.record(&recorded.action, &recorded.events);
         }
-        Ok(())
+        Ok(None)
     }
 
     async fn answer(

@@ -151,7 +151,7 @@ export type ContractPick = {
   partner_name: string | null;
   product_name: string | null;
   harvest_name: string | null;
-  quantity_grams: number;
+  quantity_grams: number | null;
   quantity_text: string;
   status: "open" | "closed";
   created_at: string;

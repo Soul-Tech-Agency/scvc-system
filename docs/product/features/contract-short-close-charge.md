@@ -1,6 +1,6 @@
 # Charging the difference of a contract closed short (backlog #148)
 
-**Status:** the API part of slice 2 (`missing`) in code; the origin (slice 1) goes out one release before slice 3; Q1 and Q2 decided by the user (2026-12-27), ready to build · **Track:** Full (money, migration) · **Modules:** `finance`, `mcp`, frontend · **Company kinds:** both (a farm has sale contracts only) · **Rules:** [finance, Contract](../../../backend/crates/finance/docs/contracts.md#contract), [Barter](../../../backend/crates/finance/docs/contracts.md#barter), [Titles](../../../backend/crates/finance/docs/titles-and-settlements.md) · Related: [harvest-position-delivered](harvest-position-delivered.md) (#114), [contract-by-value](contract-by-value.md) (#149)
+**Status:** in code: slice 1 (the origin, first contracts release), the API part of slice 2 (`missing`), and slice 3 (the charge of a purchase contract, only in the API, third contracts release); not built: the screen of slice 2 and slices 4 to 6; Q1 and Q2 decided by the user (2026-12-27) · **Track:** Full (money, migration) · **Modules:** `finance`, `mcp`, frontend · **Company kinds:** both (a farm has sale contracts only) · **Rules:** [finance, Contract](../../../backend/crates/finance/docs/contracts.md#contract), [Barter](../../../backend/crates/finance/docs/contracts.md#barter), [Titles](../../../backend/crates/finance/docs/titles-and-settlements.md) · Related: [harvest-position-delivered](harvest-position-delivered.md) (#114), [contract-by-value](contract-by-value.md) (#149)
 
 ## Problem
 
@@ -48,11 +48,11 @@ Certain:
 - **AC-7** Given the contract already closed, before or after the release, then nothing is charged and no figure changes.
 - **AC-8** Given a delivery reversed after the closing, then the charge's value doesn't change by itself.
 
-Proposed from existing rules, **not decided** (the coordinator tells the user; a "no" changes the text here):
+Proposed from existing rules, **not decided** except AC-11 (the coordinator tells the user; a "no" changes the text here):
 
 - **AC-9** Due date typed, starting with today, never before the closing day. The title is always dated the day of the closing, so it never falls in a closed month; its baixa follows the period lock as any other (`period_closed`).
 - **AC-10** Permission: `contract:update` to close, as today; with the charge, `title:create` too; without it the option isn't shown and the API answers 403, contract still open.
-- **AC-11** "Não cobrar" (#140) works on the receivable: owner only, with a reason, reversible. It doesn't exist for a payable.
+- **AC-11** (decided by the user, 2026-12-27) [Não cobrar](../../../backend/crates/finance/docs/titles-and-settlements.md#waiving-a-charge-or-debt-140) (#140) works on the charge both ways, by its own rules: owner only, with a reason, reversible, no account moved. On the receivable it is "Não cobrado"; on the payable, when the buyer forgives what the company owes him, "Perdoado pelo credor", as on any other payable. While either is live, "Cancelar cobrança" (AC-12) answers `title_has_settlements`, "Estorne o Não cobrado antes.".
 - **AC-12** A charge made by mistake is cancelled with "Cancelar cobrança", only while it has no baixa (`title_has_settlements`); the contract stays closed.
 - **AC-13** Barter: the undelivered sacas of the troca aren't charged again, since the inputs' payable already stays open for them; the dialog shows both parts ("Da troca: 200,00 sc, já em aberto na conta dos insumos").
 - **AC-14** Advances: nothing is offset by itself. The dialog says "Adiantamentos já pagos não são descontados aqui.".
@@ -64,6 +64,13 @@ Decided by the user, 2026-12-27 (value and sale contract):
 - **AC-17** Given João's contract, then the value starts at 300 × (125,00 − 110,00) = R$ 4.500,00, shown with its account, and can be changed; above 0.
 - **AC-17a** **No suggestion:** given a result of zero or below (the lousa isn't above the price), a contract without a price (a fixar), or no lousa (a farm never has one), then nothing is suggested: once the charge is marked, the field starts empty and a value above 0 is typed. The system never shows a negative value, never turns it into a charge the other way, and closing without a charge works as always.
 - **AC-18** Given a sale contract with the charge marked, then whoever closes must choose "O comprador deve para nós" (receivable) or "Nós devemos ao comprador" (payable), with neither preselected; without a choice, 422 `invalid`, "Escolha quem deve.", contract still open. The suggestion is the same in both.
+
+The sócio's position (user, 2026-12-27: "nem todo produtor que deve é sócio"). A sócio is a partner in the sócios of the company's Settings; the position reads that list each time it opens and stores nothing, for the charge as for purchases and every other title ([What the position reads](../../../backend/crates/finance/docs/shareholder-position.md#what-the-position-reads)). In a farm there is no position.
+
+- **AC-20** **Not a sócio:** given João isn't in the Settings' sócios, when his charge is created, then it is an ordinary conta a receber, in no sócio's position, and nothing else changes.
+- **AC-21** **A sócio:** given the partner who owes is in the Settings' sócios, then the open part of his charge is in "O sócio deve à Cerealista" and lowers his balance; what was received or not charged leaves it. The conta a receber is the same as anyone's.
+- **AC-22** **Becomes a sócio later:** given João's charge still open, when he is added to the Settings' sócios, then his position shows it from then on, by itself, also when the charge is older.
+- **AC-23** **Stops being a sócio:** given a sócio with an open charge, when he is taken out of the Settings' sócios, then he has no position any more and the conta a receber stays open and unchanged, as an ordinary one.
 
 Assistant and keys:
 
@@ -97,8 +104,8 @@ Old screen, new API: no body, closes as today. **New screen, old API: the charge
 |---|---|---|---|---|
 | 1 | Origin, categories, migration, title description (AC-4), and `remove` refusing a contract with a live charge. The origin is a new value in a closed list, so it goes out **one release before** slice 3, only read (2026-12-27; it replaces "in the same release"), and with it slice 3's migration (what was charged, kept on the closing): with a migration left in slice 3, there would be no version to go back to | `finance`: `title_origin.rs`, `category.rs`, `contract/remove.rs`, migration, export labels | the Architect | the designer; #114 |
 | 2 | The dialog says how much is missing (first part of AC-1), from the contract's `missing`; no charge | `contract-dialogs.tsx`, `contract-page.tsx`, `contracts-page.tsx` | the designer; **no answer needed** | 1 |
-| 3 | Close with the charge, purchase contracts (AC-1 to AC-17a) | `contract/close.rs`, `infra/http/contract.rs`, `unit_of_work.rs` | 1 live | — |
-| 4 | Sale contracts (AC-13, AC-15, AC-18) | the same | 3 | — |
+| 3 | Close with the charge, purchase contracts (AC-1 to AC-17a, AC-20 to AC-23) | `contract/close.rs`, `infra/http/contract.rs`, `unit_of_work.rs` | 1 live | — |
+| 4 | Sale contracts (AC-11 on the payable, AC-13, AC-15, AC-18) | the same | 3 | — |
 | 5 | "Cancelar cobrança", export, preview (AC-12, AC-19), integration | `finance`, `mcp/src/enrichers.rs`, `openapi.json`, `schema.ts` | 3, 4 | — |
 | 6 | The option on the screens | `contract-dialogs.tsx`, `api/contracts.ts`, `title` pages (origin label) | 5, the designer | #149's screens, except the same files |
 
@@ -108,4 +115,4 @@ Automatic charges; interest and fines; reopening a contract; the note of the cha
 
 ## Open questions
 
-None. Answered by the user, 2026-12-27: Q1, missing sacas × (lousa of the day − contract price), a suggestion that can be changed (AC-17, AC-17a); Q2, whoever closes a sale contract chooses who owes (AC-18).
+None. Answered by the user, 2026-12-27: Q1, missing sacas × (lousa of the day − contract price), a suggestion that can be changed (AC-17, AC-17a); Q2, whoever closes a sale contract chooses who owes (AC-18); "Perdoado pelo credor" is allowed when the company owes (AC-11); the charge is in the sócio's position only when the partner who owes is a sócio (AC-20 to AC-23).

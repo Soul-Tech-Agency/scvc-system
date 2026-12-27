@@ -927,8 +927,8 @@ async fn the_export_carries_the_origin_and_keeps_the_manual_scale_out_of_the_sca
     assert!(!file(&files, "balanca/balancas.csv").contains(&hidden.id().to_string()));
     let tickets = file(&files, "balanca/tickets.csv");
     let lines: Vec<&str> = tickets.lines().collect();
-    assert!(lines[0].ends_with(
-        "Origem;Número manual;Motivo do ticket manual;Nº do documento de origem;Lançado por"
+    assert!(lines[0].contains(
+        "Origem;Número manual;Motivo do ticket manual;Nº do documento de origem;Lançado por;"
     ));
     let manual_line = lines
         .iter()
@@ -936,10 +936,14 @@ async fn the_export_carries_the_origin_and_keeps_the_manual_scale_out_of_the_sca
         .unwrap();
     assert!(manual_line.contains(&format!("{};;", ticket.id())));
     assert!(manual_line.ends_with(&format!(
-        "Manual;M-1;Outro: Balança da filial parada;NF 000.123/A;{}",
+        "Manual;M-1;Outro: Balança da filial parada;NF 000.123/A;{};;;;;;;",
         ticket.manual().unwrap().created_by_user_id
     )));
-    assert!(lines.iter().any(|line| line.ends_with("Balança;;;;")));
+    assert!(
+        lines
+            .iter()
+            .any(|line| line.ends_with("Balança;;;;;;;;;;;"))
+    );
     let codes = file(&files, "balanca/codigos_da_balanca.csv");
     assert!(codes.contains(";Ticket manual;"));
     assert!(!codes.contains(&hidden.id().to_string()));

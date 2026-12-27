@@ -97,6 +97,8 @@ pub fn check_linkable(sale: &Contract, purchase: &Contract) -> Result<(), UseCas
         || !purchase.is_open()
         || sale.product_id() != purchase.product_id()
         || sale.harvest_id() != purchase.harvest_id()
+        || sale.agreed_value().is_some()
+        || purchase.agreed_value().is_some()
     {
         return Err(rule("contracts_not_linkable", NOT_LINKABLE));
     }

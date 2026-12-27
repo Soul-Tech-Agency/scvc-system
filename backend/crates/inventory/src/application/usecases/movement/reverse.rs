@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use chrono::Utc;
 use shared_kernel::value_objects::{MovementKind, TransferPurpose};
-use shared_kernel::{Actor, CallerKind, UseCaseError};
+use shared_kernel::{Actor, CallerKind, Detailed, DetailedStatus, PathMessage, UseCaseError};
 use uuid::Uuid;
 
 use super::register::refusal;
@@ -12,7 +12,7 @@ use crate::application::ports::harvest_closing_directory::HarvestClosingDirector
 use crate::application::ports::partner_directory::PartnerDirectory;
 use crate::application::repositories::traits::harvest_repository::HarvestRepository;
 use crate::application::repositories::traits::movement_repository::{
-    MovementRecords, MovementRepository, NegativeBalance, Registration,
+    ExitReversal, MovementRecords, MovementRepository, NegativeBalance, Registration,
 };
 use crate::application::repositories::traits::product_repository::ProductRepository;
 use crate::application::usecases::Labels;
@@ -22,6 +22,7 @@ use crate::enterprise::value_objects::movement::origin::MovementOrigin;
 
 pub const MOVEMENT_NOT_REVERSIBLE: &str = "movement_not_reversible";
 pub const HARVEST_CLOSING_IN_FORCE: &str = "harvest_closing_in_force";
+pub const EXIT_COVERS_TICKET: &str = "exit_covers_ticket";
 
 pub struct ReverseMovementRequest {
     pub id: Uuid,
@@ -55,6 +56,19 @@ fn not_reversible(why: NotReversible) -> UseCaseError {
         reason: Some(why.reason()),
         harvest_id: None,
     }
+}
+
+fn covers_ticket(id: Uuid, code: &str) -> UseCaseError {
+    Detailed::new(
+        DetailedStatus::UnprocessableEntity,
+        EXIT_COVERS_TICKET,
+        format!("Esta saída cobre o ticket {code}. Desfaça o «Não lançar» do ticket antes."),
+    )
+    .with_details(vec![
+        PathMessage::new("ticket_id", id.to_string()),
+        PathMessage::new("scale_code", code),
+    ])
+    .into()
 }
 
 /// ADR 0032 D6: only a session may confirm a negative balance on a reversal;
@@ -153,10 +167,20 @@ impl ReverseMovementUseCase {
         if manual {
             self.refuse_a_closed_harvest(company_id, &movement).await?;
         }
-        let registration = self
-            .movement_repository
-            .register(&reversals, None, &records)
-            .await?;
+        let registration = if manual && movement.kind() == MovementKind::Exit {
+            match self
+                .movement_repository
+                .register_exit_reversal(company_id, movement.id(), &reversals, &records)
+                .await?
+            {
+                ExitReversal::Answered(registration) => registration,
+                ExitReversal::CoversTicket { id, code } => return Err(covers_ticket(id, &code)),
+            }
+        } else {
+            self.movement_repository
+                .register(&reversals, None, &records)
+                .await?
+        };
         let (saved, negative_balances) = match registration {
             Registration::NegativeUnconfirmed(_) | Registration::InsufficientStock(_) if manual => {
                 return Err(refusal(actor, &products, registration, false));
@@ -1229,6 +1253,48 @@ mod tests {
             assert_eq!(movements.stored().len(), 1);
             assert!(movements.actions().is_empty());
         }
+    }
+
+    #[tokio::test]
+    async fn a_manual_exit_that_covers_a_ticket_is_not_reversed() {
+        let company_id = Uuid::now_v7();
+        let product = soybean(company_id);
+        let exit = manual(&product, MovementKind::Exit, None, None, -600, 0, None);
+        let ticket_id = Uuid::now_v7();
+        let movements = Arc::new(
+            FakeMovementRepository::default()
+                .with_movement(exit.clone())
+                .covering(company_id, exit.id(), ticket_id, "1234"),
+        );
+
+        let refused = usecase(movements.clone(), vec![product])
+            .handle(
+                &member(company_id, &["movement:create"]),
+                request(exit.id()),
+            )
+            .await;
+
+        match refused {
+            Err(UseCaseError::Detailed(refusal)) => {
+                assert_eq!(refusal.status, DetailedStatus::UnprocessableEntity);
+                assert_eq!(refusal.code, "exit_covers_ticket");
+                assert_eq!(
+                    refusal.message,
+                    "Esta saída cobre o ticket 1234. Desfaça o «Não lançar» do ticket antes."
+                );
+                assert_eq!(
+                    refusal.details,
+                    [
+                        PathMessage::new("ticket_id", ticket_id.to_string()),
+                        PathMessage::new("scale_code", "1234"),
+                    ]
+                );
+            }
+            other => panic!("expected the covered ticket, got {:?}", other.err()),
+        }
+        assert_eq!(movements.stored().len(), 1);
+        assert!(movements.actions().is_empty());
+        assert!(movements.events().is_empty());
     }
 
     #[tokio::test]

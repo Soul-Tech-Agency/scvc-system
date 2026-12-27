@@ -12,11 +12,15 @@ use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 use super::{WeighingState, present};
-use crate::application::repositories::traits::ticket_repository::{RedoView, ScaleReviewSummary};
+use crate::application::repositories::traits::ticket_repository::{
+    PossibleDuplicate, RedoView, ScaleReviewSummary,
+};
+use crate::application::usecases::ticket::covering_exits::ListCoveringExitsRequest;
 use crate::application::usecases::ticket::decide_scale_change::DecideScaleChangeRequest;
 use crate::application::usecases::ticket::get::GetTicketRequest;
 use crate::application::usecases::ticket::keep_scale_removal::KeepScaleRemovalRequest;
 use crate::application::usecases::ticket::list::ListTicketsRequest;
+use crate::application::usecases::ticket::mark_do_not_post::MarkDoNotPostRequest;
 use crate::application::usecases::ticket::purge::PurgeTicketRequest;
 use crate::application::usecases::ticket::redo::RejectScaleRedoRequest;
 use crate::application::usecases::ticket::register::{
@@ -31,11 +35,12 @@ use crate::application::usecases::ticket::revert::RevertTicketRequest;
 use crate::application::usecases::ticket::revert_scale_removal::RevertScaleRemovalRequest;
 use crate::application::usecases::ticket::scale_review_summary::ScaleReviewSummaryRequest;
 use crate::application::usecases::ticket::set_scale_removal_reason::SetScaleRemovalReasonRequest;
+use crate::application::usecases::ticket::undo_do_not_post::UndoDoNotPostRequest;
 use crate::application::usecases::ticket::update::{
     DiscountChoice, ParticipantChoice, UpdateTicketRequest,
 };
 use crate::application::usecases::ticket::{
-    TicketLabels, sees_balance_quantity, sees_title_amounts,
+    TicketLabels, sees_balance_quantity, sees_exit, sees_title_amounts,
 };
 use crate::enterprise::entities::participant_alias::ParticipantAlias;
 use crate::enterprise::entities::product_alias::ProductAlias;
@@ -48,6 +53,7 @@ use crate::enterprise::entities::ticket_change::{CorrectionSource, FieldChange, 
 use crate::enterprise::value_objects::awaiting_alert::valid_catch_up_id;
 use crate::enterprise::value_objects::deletion_reason::{DeletionReason, DeletionReasonCode};
 use crate::enterprise::value_objects::direction::Direction;
+use crate::enterprise::value_objects::do_not_post::{CoveringExitKind, DoNotPost};
 use crate::enterprise::value_objects::manual_ticket::{ManualReason, ManualTicketData};
 use crate::enterprise::value_objects::plate::Plate;
 use crate::enterprise::value_objects::scale_review::{
@@ -285,6 +291,166 @@ pub struct RepostTicketBody {
     #[serde(default, deserialize_with = "present")]
     #[schema(value_type = Option<Uuid>)]
     harvest_id: Option<Option<Uuid>>,
+    /// "Lançar mesmo assim": the person saw the `possible_duplicate` warning and it is another load. Only a user may send `true`; the assistant, only after the person says so and in a confirmed preview.
+    #[serde(default)]
+    post_anyway: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum CoveringExitKindData {
+    Movement,
+    ManualTicket,
+}
+
+impl From<CoveringExitKind> for CoveringExitKindData {
+    fn from(kind: CoveringExitKind) -> Self {
+        match kind {
+            CoveringExitKind::Movement => CoveringExitKindData::Movement,
+            CoveringExitKind::ManualTicket => CoveringExitKindData::ManualTicket,
+        }
+    }
+}
+
+impl From<CoveringExitKindData> for CoveringExitKind {
+    fn from(kind: CoveringExitKindData) -> Self {
+        match kind {
+            CoveringExitKindData::Movement => CoveringExitKind::Movement,
+            CoveringExitKindData::ManualTicket => CoveringExitKind::ManualTicket,
+        }
+    }
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct MarkDoNotPostBody {
+    covered_by: Option<CoveringExitKindData>,
+    covered_by_id: Option<Uuid>,
+    #[schema(example = "Venda digitada antes da balança voltar")]
+    reason: Option<String>,
+    /// The `difference_kg` the person saw in `covering-exits`, with its sign; not sent when it is zero.
+    #[serde(default)]
+    #[schema(value_type = Option<String>, example = "500")]
+    confirmed_difference_kg: Option<Decimal>,
+    moved_from_ticket_id: Option<Uuid>,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct UndoDoNotPostBody {
+    #[schema(example = "A venda digitada era de outra carga")]
+    reason: Option<String>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct CoveredTicketData {
+    ticket_id: Uuid,
+    #[schema(example = "1234")]
+    scale_code: String,
+    #[schema(example = "30000")]
+    weight_kg: String,
+    removed_at_scale: bool,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct CoveringExitData {
+    covered_by: CoveringExitKindData,
+    covered_by_id: Uuid,
+    #[schema(required = true, example = "M-12")]
+    code: Option<String>,
+    occurred_at: DateTime<Utc>,
+    #[schema(required = true)]
+    partner_id: Option<Uuid>,
+    #[schema(required = true, example = "Ana Souza")]
+    partner_name: Option<String>,
+    #[schema(required = true, example = "30000")]
+    quantity_kg: Option<String>,
+    #[schema(required = true, example = "30000")]
+    free_kg: Option<String>,
+    #[schema(required = true, example = "500")]
+    difference_kg: Option<String>,
+    covers: Vec<CoveredTicketData>,
+    #[schema(required = true)]
+    moved_from_ticket_id: Option<Uuid>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct CoveringExitListBody {
+    data: Vec<CoveringExitData>,
+    /// There are more exits than the 50 nearest of each kind, which are the ones read.
+    has_more: bool,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct TicketDoNotPostExitData {
+    occurred_at: DateTime<Utc>,
+    #[schema(required = true, example = "M-12")]
+    code: Option<String>,
+    #[schema(required = true)]
+    partner_id: Option<Uuid>,
+    #[schema(required = true, example = "Ana Souza")]
+    partner_name: Option<String>,
+    #[schema(required = true, example = "30000")]
+    quantity_kg: Option<String>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct TicketDoNotPostData {
+    covered_by: CoveringExitKindData,
+    covered_by_id: Uuid,
+    marked_at: DateTime<Utc>,
+    user_id: Uuid,
+    #[schema(required = true, example = "Ana Souza")]
+    user_name: Option<String>,
+    #[schema(example = "Venda digitada antes da balança voltar")]
+    reason: String,
+    #[schema(required = true, example = "29500")]
+    covered_quantity_kg: Option<String>,
+    /// How much more the ticket weighs now than what the exit had left when it was marked; `null` when it doesn't.
+    #[schema(required = true, example = "500")]
+    difference_kg: Option<String>,
+    /// What the exit has left now, for a ticket lighter than what it had; `null` for the others and once nothing is left. Only in `GET /tickets` and `GET /tickets/{id}`.
+    #[schema(required = true, example = "30000")]
+    exit_free_kg: Option<String>,
+    /// Only in `GET /tickets` and `GET /tickets/{id}`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    exit: Option<TicketDoNotPostExitData>,
+}
+
+impl TicketDoNotPostData {
+    fn new(ticket: &Ticket, mark: &DoNotPost, labels: &TicketLabels, actor: &Actor) -> Self {
+        let visible = sees_exit(actor, mark.covered_by);
+        let kg = |grams: i64| kilograms(grams).to_string();
+        let above_zero = |grams: &i64| visible && *grams > 0;
+        let exit = labels.exit(mark.covered_by_id);
+        let difference = ticket.covered_difference_grams();
+        let partner_id = exit.and_then(|exit| exit.partner_id).filter(|_| visible);
+        Self {
+            covered_by: mark.covered_by.into(),
+            covered_by_id: mark.covered_by_id,
+            marked_at: mark.at,
+            user_id: mark.user_id,
+            user_name: labels.user_name(mark.user_id).map(str::to_string),
+            reason: mark.reason.clone(),
+            covered_quantity_kg: mark.covered_quantity_grams.filter(|_| visible).map(kg),
+            difference_kg: difference.filter(above_zero).map(kg),
+            exit_free_kg: exit
+                .filter(|_| difference.is_some_and(|grams| grams < 0))
+                .map(|exit| exit.free_grams(None))
+                .filter(above_zero)
+                .map(kg),
+            exit: exit.map(|exit| TicketDoNotPostExitData {
+                occurred_at: exit.occurred_at,
+                code: exit.code.clone(),
+                partner_id,
+                partner_name: partner_id
+                    .and_then(|id| labels.partner_name(id))
+                    .map(str::to_string),
+                quantity_kg: visible.then(|| kg(exit.quantity_grams)),
+            }),
+        }
+    }
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -582,6 +748,33 @@ impl ScaleRedoData {
                     name: user_name(Some(user_id), labels),
                 }),
         }
+    }
+}
+
+/// A scale ticket with the same tractor plate, direction and Brasília day of the second weighing, one of the two marked "Não lançar".
+#[derive(Debug, Serialize, ToSchema)]
+pub struct TicketPossibleDuplicateData {
+    ticket_id: Uuid,
+    #[schema(example = "1234")]
+    scale_code: String,
+    /// Whether the other ticket is the one marked "Não lançar".
+    do_not_post: bool,
+    /// Whether the other ticket is deleted at the scale now (not returned nor kept).
+    removed_at_scale: bool,
+}
+
+impl TicketPossibleDuplicateData {
+    fn of(ticket_id: Uuid, found: &[PossibleDuplicate]) -> Vec<Self> {
+        found
+            .iter()
+            .filter(|other| other.ticket_id == ticket_id)
+            .map(|other| Self {
+                ticket_id: other.other_id,
+                scale_code: other.other_code.clone(),
+                do_not_post: other.other_do_not_post,
+                removed_at_scale: other.other_removed_at_scale,
+            })
+            .collect()
     }
 }
 
@@ -1063,6 +1256,8 @@ pub struct TicketData {
     #[schema(required = true)]
     stock_negative_balance: Option<TicketNegativeBalanceData>,
     #[schema(required = true)]
+    do_not_post: Option<TicketDoNotPostData>,
+    #[schema(required = true)]
     alerted_at: Option<DateTime<Utc>>,
     #[schema(required = true)]
     scale_removal: Option<ScaleRemovalData>,
@@ -1080,6 +1275,9 @@ pub struct TicketData {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
     scale_redo_candidates: Option<Vec<ScaleRedoCandidateData>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    possible_duplicates: Option<Vec<TicketPossibleDuplicateData>>,
     created_at: DateTime<Utc>,
     #[schema(required = true)]
     deleted_at: Option<DateTime<Utc>>,
@@ -1095,6 +1293,7 @@ impl TicketData {
         quantity_visible: bool,
         amounts_visible: bool,
         with_history: bool,
+        actor: &Actor,
     ) -> Self {
         let manual = ticket.manual();
         let scale = labels.scale(ticket.scale_id()).filter(|_| manual.is_none());
@@ -1219,6 +1418,9 @@ impl TicketData {
                     quantity_kg: quantity_visible.then(|| balance.kg().to_string()),
                 }
             }),
+            do_not_post: stock
+                .mark()
+                .map(|mark| TicketDoNotPostData::new(ticket, mark, labels, actor)),
             alerted_at: stock.alerted_at(),
             scale_removal: ticket
                 .latest_scale_removal()
@@ -1242,6 +1444,7 @@ impl TicketData {
             }),
             scale_redos: None,
             scale_redo_candidates: None,
+            possible_duplicates: None,
             created_at: ticket.created_at(),
             deleted_at: ticket.deleted_at(),
             origin: match manual {
@@ -1259,6 +1462,11 @@ pub struct TicketBody {
 }
 
 impl TicketBody {
+    fn with_possible_duplicates(mut self, ticket: &Ticket, found: &[PossibleDuplicate]) -> Self {
+        self.data.possible_duplicates = Some(TicketPossibleDuplicateData::of(ticket.id(), found));
+        self
+    }
+
     fn with_redos(
         mut self,
         ticket: &Ticket,
@@ -1296,6 +1504,7 @@ impl TicketBody {
                 sees_balance_quantity(actor),
                 sees_title_amounts(actor),
                 true,
+                actor,
             ),
         }
     }
@@ -1343,6 +1552,8 @@ pub struct TicketListQuery {
     scale_redo_target: Option<bool>,
     #[param(example = "manual")]
     origin: Option<String>,
+    possible_duplicate: Option<bool>,
+    do_not_post: Option<bool>,
 }
 
 const CATCH_UP_HEADER: &str = "x-scale-catch-up";
@@ -1495,7 +1706,7 @@ pub async fn register(
     security(("session" = []), ("integration_key" = [])),
     params(TicketListQuery),
     responses(
-        (status = 200, description = "The company's tickets not removed, latest second weighing first (`second_weighing_at`, then `id`). `from` and `to` bound `second_weighing_at`, both included (URL-encode the `+` of an offset). `scale_code` matches the whole code. `product_id` keeps the tickets whose product code is linked to that product; `partner_id` those where any participant's code is linked to that partner, only in the role `partner_type` when given. `search` matches part of the ticket code, the scale's ticket id, a plate, or a participant's or product's name (without accents or capitals). `negative_balance=true` keeps the tickets whose posting left the producer's grain balance below zero (`stock_negative_balance` set), `false` the others. In every ticket, `stock_negative_balance.quantity_kg` (the balance after the posting) is `null` unless the caller is an owner or has `stock_balance:read`", body = TicketListBody),
+        (status = 200, description = "The company's tickets not removed, latest second weighing first (`second_weighing_at`, then `id`). `from` and `to` bound `second_weighing_at`, both included (URL-encode the `+` of an offset). `scale_code` matches the whole code. `product_id` keeps the tickets whose product code is linked to that product; `partner_id` those where any participant's code is linked to that partner, only in the role `partner_type` when given. `search` matches part of the ticket code, the scale's ticket id, a plate, or a participant's or product's name (without accents or capitals). `negative_balance=true` keeps the tickets whose posting left the producer's grain balance below zero (`stock_negative_balance` set), `false` the others. `possible_duplicate=true` keeps the tickets waiting for a person because one of the same load is marked \"Não lançar\" (`rejected` with `possible_duplicate`), `false` the others. `do_not_post=true` keeps the tickets marked \"Não lançar\", `false` the others. In every ticket, `stock_negative_balance.quantity_kg` (the balance after the posting) is `null` unless the caller is an owner or has `stock_balance:read`. `do_not_post` is the mark \"Não lançar\", `null` without one; its `exit` is the exit that covers the ticket (`code` only for a manual ticket), absent when it is no longer found, and its partner and quantities are `null` without `movement:read` for a manual `Exit`, or `ticket:read` for a manual ticket", body = TicketListBody),
         (status = 400, description = "Malformed query (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `ticket:read` (`forbidden`)", body = ErrorBody),
@@ -1535,6 +1746,8 @@ pub async fn list(
                 scale_kept: query.scale_kept,
                 scale_redo_target: query.scale_redo_target,
                 origin: query.origin,
+                possible_duplicate: query.possible_duplicate,
+                do_not_post: query.do_not_post,
             },
         )
         .await?;
@@ -1551,6 +1764,7 @@ pub async fn list(
                     quantity_visible,
                     amounts_visible,
                     false,
+                    &actor,
                 );
                 data.scale_redos = Some(
                     response
@@ -1560,6 +1774,10 @@ pub async fn list(
                         .map(|view| ScaleRedoData::new(ticket.id(), view, &response.labels))
                         .collect(),
                 );
+                data.possible_duplicates = Some(TicketPossibleDuplicateData::of(
+                    ticket.id(),
+                    &response.possible_duplicates,
+                ));
                 data
             })
             .collect(),
@@ -1575,7 +1793,7 @@ pub async fn list(
     security(("session" = []), ("integration_key" = [])),
     params(("id" = Uuid, Path, description = "The ticket's id")),
     responses(
-        (status = 200, description = "The ticket with its product, participants, discounts, corrections (oldest first), and stock state, with the names of the scale, its responsible, the linked partners and products, the harvest, and who corrected it (`null` when no longer found). `stock_negative_balance` is set while the ticket is `posted` or `reversal_requested` and its posting left the producer's grain balance below zero: the harvest it landed on (`null`: sem safra) and the balance after the posting (`quantity_kg`, negative, `null` unless the caller is an owner or has `stock_balance:read`), the fact at posting, never recomputed", body = TicketBody),
+        (status = 200, description = "The ticket with its product, participants, discounts, corrections (oldest first), and stock state, with the names of the scale, its responsible, the linked partners and products, the harvest, and who corrected it (`null` when no longer found). `stock_negative_balance` is set while the ticket is `posted` or `reversal_requested` and its posting left the producer's grain balance below zero: the harvest it landed on (`null`: sem safra) and the balance after the posting (`quantity_kg`, negative, `null` unless the caller is an owner or has `stock_balance:read`), the fact at posting, never recomputed. `do_not_post` is the mark \"Não lançar\", `null` without one; its `exit` is the exit that covers the ticket (`code` only for a manual ticket), absent when it is no longer found, and its partner and quantities are `null` without `movement:read` for a manual `Exit`, or `ticket:read` for a manual ticket", body = TicketBody),
         (status = 400, description = "Malformed id (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `ticket:read` (`forbidden`)", body = ErrorBody),
@@ -1593,12 +1811,14 @@ pub async fn get(
         .handle(&actor, GetTicketRequest { id })
         .await?;
     Ok(Json(
-        TicketBody::new(&response.data, &response.labels, &actor).with_redos(
-            &response.data,
-            &response.redos,
-            &response.redo_candidates,
-            &response.labels,
-        ),
+        TicketBody::new(&response.data, &response.labels, &actor)
+            .with_redos(
+                &response.data,
+                &response.redos,
+                &response.redo_candidates,
+                &response.labels,
+            )
+            .with_possible_duplicates(&response.data, &response.possible_duplicates),
     ))
 }
 
@@ -1620,7 +1840,7 @@ pub async fn get(
         (status = 403, description = "Missing `ticket:update`, or not a user: an integration key never corrects a ticket (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such ticket in the company, or it was removed; or an alias that is not of the ticket's scale, or of another role; for a manual ticket, a product or partner not in the company (`not_found`)", body = ErrorBody),
         (status = 409, description = "The ticket was changed at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "Invalid data, such as a missing or short `reason`, the gross weight below the tare, the 2nd weighing before the 1st, or discounts above the net weight (`invalid`, with `field`), or a discount weight that is negative or has more than 3 decimal places (`invalid` on `discounts.<index>.weight_kg`); nothing changes (`ticket_unchanged`); a field that moves the stock (the weights, the discounts...) on a ticket in the stock (`ticket_in_stock`); a manual ticket's gross weight changed to 60.000 kg or more without `weight_confirmed` (`weight_confirmation_required`, `field` `gross_weight_kg`), or a product not measured in kilograms (`product_not_in_kilograms`); a manual ticket's date, product or direction changed into a harvest with a closing in force, or a person's repost of a manual ticket in such a harvest (`manual_ticket_harvest_closed`, with `harvest_id`)", body = ErrorBody),
+        (status = 422, description = "Invalid data, such as a missing or short `reason`, the gross weight below the tare, the 2nd weighing before the 1st, or discounts above the net weight (`invalid`, with `field`), or a discount weight that is negative or has more than 3 decimal places (`invalid` on `discounts.<index>.weight_kg`); nothing changes (`ticket_unchanged`); a field that moves the stock (the weights, the discounts...) on a ticket in the stock (`ticket_in_stock`); a manual ticket's gross weight changed to 60.000 kg or more without `weight_confirmed` (`weight_confirmation_required`, `field` `gross_weight_kg`), or a product not measured in kilograms (`product_not_in_kilograms`); a manual ticket's date, product or direction changed into a harvest with a closing in force, or a person's repost of a manual ticket in such a harvest (`manual_ticket_harvest_closed`, with `harvest_id`); a manual ticket that covers one marked \"Não lançar\" (`exit_covers_ticket`, with `ticket_id` and `scale_code` in `error.details`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -1688,7 +1908,7 @@ pub async fn update(
         (status = 403, description = "Missing `ticket:delete` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such ticket in the company, or it was removed (`not_found`)", body = ErrorBody),
         (status = 409, description = "The ticket was changed at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "The ticket is in the stock: `requested`, `posted`, or `reversal_requested` (`ticket_in_stock`)", body = ErrorBody),
+        (status = 422, description = "The ticket is in the stock: `requested`, `posted`, or `reversal_requested` (`ticket_in_stock`); a manual ticket that covers one marked \"Não lançar\" (`exit_covers_ticket`, with `ticket_id` and `scale_code` in `error.details`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -1751,16 +1971,16 @@ pub async fn purge(
     params(("id" = Uuid, Path, description = "The ticket's id")),
     request_body(
         content = RepostTicketBody,
-        description = "`harvest_id`: a harvest of the company for the ticket's stock, or `null` to let the stock pick it by the ticket's date; absent keeps the ticket's choice. Send `{}` to keep it"
+        description = "`harvest_id`: a harvest of the company for the ticket's stock, or `null` to let the stock pick it by the ticket's date; absent keeps the ticket's choice. Send `{}` to keep it. `post_anyway`: `true` posts a ticket the comparison holds (`possible_duplicate`), after a person saw the warning"
     ),
     responses(
-        (status = 200, description = "The ticket sent through the stock check again, its refusal cleared: `requested` (the stock is asked again), `awaiting_links`, or `skipped`", body = TicketBody),
+        (status = 200, description = "The ticket sent through the stock check again, its refusal cleared: `requested` (the stock is asked again), `awaiting_links`, or `skipped`; or `rejected` with `possible_duplicate` when a ticket of the same load was marked \"Não lançar\" at that moment", body = TicketBody),
         (status = 400, description = "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
-        (status = 403, description = "Missing `ticket:update` (`forbidden`)", body = ErrorBody),
+        (status = 403, description = "Missing `ticket:update`, or `post_anyway` by an integration key (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such ticket in the company, or it was removed; or no such harvest in the company (`not_found`)", body = ErrorBody),
         (status = 409, description = "The ticket was changed at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "The ticket is not `rejected` or `reverted` (`ticket_not_repostable`); a manual ticket's date, product or direction changed into a harvest with a closing in force, or a person's repost of a manual ticket in such a harvest (`manual_ticket_harvest_closed`, with `harvest_id`)", body = ErrorBody),
+        (status = 422, description = "The ticket is not `rejected` or `reverted` (`ticket_not_repostable`); a manual ticket's date, product or direction changed into a harvest with a closing in force, or a person's repost of a manual ticket in such a harvest (`manual_ticket_harvest_closed`, with `harvest_id`); a ticket of the same load (tractor plate, direction and Brasília day of the second weighing) is marked \"Não lançar\" and `post_anyway` didn't come (`possible_duplicate`, naming it)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -1777,6 +1997,165 @@ pub async fn repost(
             RepostTicketRequest {
                 id,
                 harvest_id: body.harvest_id,
+                post_anyway: body.post_anyway,
+            },
+        )
+        .await?;
+    Ok(Json(TicketBody::new(
+        &response.data,
+        &response.labels,
+        &actor,
+    )))
+}
+
+#[utoipa::path(
+    get,
+    path = "/tickets/{id}/covering-exits",
+    operation_id = "weighing_ticket_covering_exit_list",
+    tag = "weighing",
+    security(("session" = [])),
+    params(("id" = Uuid, Path, description = "The ticket's id")),
+    responses(
+        (status = 200, description = "The exits typed by hand that can cover the ticket (a manual `Exit` of the stock or a `posted` manual ticket, not reversed, same product, company's own stock) and still have something left, nearest date first. `free_kg` is what the exit has left, `difference_kg` the ticket's weight minus it, `covers` the tickets it already covers. With `moved_from_ticket_id`, listed first, the exit covers a ticket of the same load deleted at the scale, whose weight counts as free: send that id in the mark to move the exit. It answers for a ticket still in the stock too, to see the exits before its posting is undone. The partner and the quantities are `null` without `movement:read` for a manual `Exit`, or `ticket:read` for a manual ticket", body = CoveringExitListBody),
+        (status = 400, description = "Malformed id (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `ticket:update`, or an integration key (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "No such ticket in the company, or it was removed (`not_found`)", body = ErrorBody),
+        (status = 422, description = "It isn't an own-stock exit of the scale with its product linked, or it is already marked (`ticket_not_markable`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn covering_exits(
+    State(usecases): WeighingState,
+    actor: Actor,
+    ApiPath(id): ApiPath<Uuid>,
+) -> Result<Json<CoveringExitListBody>, UseCaseError> {
+    let response = usecases
+        .list_covering_exits
+        .handle(&actor, ListCoveringExitsRequest { id })
+        .await?;
+    let kg = |grams: i64| kilograms(grams).to_string();
+    let data = response
+        .data
+        .into_iter()
+        .map(|option| {
+            let visible = sees_exit(&actor, option.exit.kind);
+            let partner_id = option.exit.partner_id.filter(|_| visible);
+            CoveringExitData {
+                covered_by: option.exit.kind.into(),
+                covered_by_id: option.exit.id,
+                code: option.exit.code,
+                occurred_at: option.exit.occurred_at,
+                partner_id,
+                partner_name: partner_id.and_then(|id| response.partners.get(&id).cloned()),
+                quantity_kg: visible.then(|| kg(option.exit.quantity_grams)),
+                free_kg: visible.then(|| kg(option.free_grams)),
+                difference_kg: visible.then(|| kg(option.difference_grams)),
+                covers: option
+                    .exit
+                    .covers
+                    .into_iter()
+                    .map(|covered| CoveredTicketData {
+                        ticket_id: covered.ticket_id,
+                        scale_code: covered.scale_code,
+                        weight_kg: kg(covered.weight_grams),
+                        removed_at_scale: covered.removed_at_scale,
+                    })
+                    .collect(),
+                moved_from_ticket_id: option.moved_from,
+            }
+        })
+        .collect();
+    Ok(Json(CoveringExitListBody {
+        data,
+        has_more: response.has_more,
+    }))
+}
+
+#[utoipa::path(
+    post,
+    path = "/tickets/{id}/do-not-post",
+    operation_id = "weighing_ticket_do_not_post",
+    tag = "weighing",
+    description = "The exit is the person's choice: an assistant shows the candidates and asks, even when there is only one, and never picks it.",
+    security(("session" = [])),
+    params(("id" = Uuid, Path, description = "The ticket's id")),
+    request_body(
+        content = MarkDoNotPostBody,
+        description = "`covered_by` and `covered_by_id`: the exit typed by hand this load left in, one of `covering-exits`. `reason`: required, 3 to 500 characters. `confirmed_difference_kg`: the `difference_kg` of the exit in `covering-exits`, as the person saw it (a number or a string), not sent when it is zero. `moved_from_ticket_id`: the ticket of the same load deleted at the scale whose exit moves to this one"
+    ),
+    responses(
+        (status = 200, description = "The ticket marked \"Não lançar\": `skipped`, with `do_not_post`. It never goes to the stock while marked, and the exit can't be reversed", body = TicketBody),
+        (status = 400, description = "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `ticket:update`, or an integration key (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "No such ticket in the company, or it was removed, this one or `moved_from_ticket_id` (`not_found`)", body = ErrorBody),
+        (status = 409, description = "The ticket was changed at the same time, or the one its exit comes from (`conflict`)", body = ErrorBody),
+        (status = 422, description = "Invalid `reason` (`invalid`, with `field`); the ticket is in the stock (`ticket_in_stock`) or can't be marked (`ticket_not_markable`); no exit chosen, or it can't cover this ticket (`covering_exit_required`); the exit has nothing left (`covering_exit_used`); the difference now isn't `confirmed_difference_kg`, with the one of now in the message and in `details`, path `confirmed_difference_kg`, as a plain number (`covering_exit_difference`); the exit of `moved_from_ticket_id` can't move, because that ticket still exists at the scale or isn't of the same load (`exit_not_movable`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn mark_do_not_post(
+    State(usecases): WeighingState,
+    actor: Actor,
+    ApiPath(id): ApiPath<Uuid>,
+    ApiJson(body): ApiJson<MarkDoNotPostBody>,
+) -> Result<Json<TicketBody>, UseCaseError> {
+    let response = usecases
+        .mark_do_not_post
+        .handle(
+            &actor,
+            MarkDoNotPostRequest {
+                id,
+                exit: body
+                    .covered_by
+                    .map(CoveringExitKind::from)
+                    .zip(body.covered_by_id),
+                reason: body.reason.unwrap_or_default(),
+                confirmed_difference_kg: body.confirmed_difference_kg,
+                moved_from: body.moved_from_ticket_id,
+            },
+        )
+        .await?;
+    Ok(Json(TicketBody::new(
+        &response.data,
+        &response.labels,
+        &actor,
+    )))
+}
+
+#[utoipa::path(
+    post,
+    path = "/tickets/{id}/do-not-post/undo",
+    operation_id = "weighing_ticket_do_not_post_undo",
+    tag = "weighing",
+    security(("session" = [])),
+    params(("id" = Uuid, Path, description = "The ticket's id")),
+    request_body(content = UndoDoNotPostBody, description = "`reason`: required, 3 to 500 characters"),
+    responses(
+        (status = 200, description = "The ticket without the mark, sent through the stock check at once: `requested`, `awaiting_links`, or `rejected` with `possible_duplicate`; one deleted at the scale goes nowhere until it returns (`awaiting_links`)", body = TicketBody),
+        (status = 400, description = "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `ticket:update`, or an integration key (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "No such ticket in the company, or it was removed (`not_found`)", body = ErrorBody),
+        (status = 409, description = "The ticket was changed at the same time (`conflict`)", body = ErrorBody),
+        (status = 422, description = "Invalid `reason` (`invalid`, with `field`), or the ticket isn't marked (`ticket_not_marked`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn undo_do_not_post(
+    State(usecases): WeighingState,
+    actor: Actor,
+    ApiPath(id): ApiPath<Uuid>,
+    ApiJson(body): ApiJson<UndoDoNotPostBody>,
+) -> Result<Json<TicketBody>, UseCaseError> {
+    let response = usecases
+        .undo_do_not_post
+        .handle(
+            &actor,
+            UndoDoNotPostRequest {
+                id,
+                reason: body.reason.unwrap_or_default(),
             },
         )
         .await?;
@@ -1801,7 +2180,7 @@ pub async fn repost(
         (status = 403, description = "Missing `ticket:update` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such ticket in the company, or it was removed (`not_found`)", body = ErrorBody),
         (status = 409, description = "The ticket was changed at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "The ticket is not `posted` (`ticket_not_posted`), or it is deleted at the scale and not kept (`ticket_removed_at_scale`): use `POST /tickets/{id}/scale-removal/revert`", body = ErrorBody),
+        (status = 422, description = "The ticket is not `posted` (`ticket_not_posted`), or it is deleted at the scale and not kept (`ticket_removed_at_scale`): use `POST /tickets/{id}/scale-removal/revert`; a manual ticket that covers one marked \"Não lançar\" (`exit_covers_ticket`, with `ticket_id` and `scale_code` in `error.details`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]

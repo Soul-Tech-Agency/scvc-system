@@ -9,11 +9,12 @@ use super::corrupt;
 use super::credit_card_repository::company_bills;
 use super::figure_rules::{
     account_balance, counted_accounts, counted_purchases, counted_sales, is_card_with_bills,
-    is_open, is_own_category, is_past_due, open_amount,
+    is_open, is_own_category, is_past_due, left_value, open_amount,
 };
 use crate::enterprise::value_objects::category_kind::CategoryKind;
 use crate::enterprise::value_objects::money::{GRAMS_PER_SACK, cents, round_div};
 use crate::enterprise::value_objects::title_kind::TitleKind;
+use crate::enterprise::value_objects::value_left::ValueLeft;
 
 type ByHarvest<V> = HashMap<Uuid, HashMap<Uuid, V>>;
 
@@ -47,6 +48,21 @@ pub struct DashboardTitleTotals {
 pub struct ContractOpenQuantities {
     pub to_deliver: i64,
     pub to_receive: i64,
+    /// What is left of the contracts by value, in no quantity above.
+    pub to_deliver_by_value: ValueLeft,
+    pub to_receive_by_value: ValueLeft,
+}
+
+#[derive(sqlx::FromRow)]
+struct ContractOpenRow {
+    harvest_id: Uuid,
+    product_id: Uuid,
+    to_deliver: i64,
+    to_receive: i64,
+    sales_by_value: i64,
+    sales_left: i64,
+    purchases_by_value: i64,
+    purchases_left: i64,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -146,9 +162,14 @@ const UNSIGNED_CONTRACTS: &str = "SELECT count(*) FROM finance.contracts c
          SELECT 1 FROM finance.contract_attachments a
          WHERE a.contract_id = c.id AND a.removed_at IS NULL)";
 
-const CONTRACT_OPEN_QUANTITIES: &str = "WITH open_contracts AS (
-       SELECT id, harvest_id, product_id, kind, quantity FROM finance.contracts
-       WHERE company_id = $1 AND harvest_id = ANY($2) AND closed_at IS NULL AND deleted_at IS NULL
+const CONTRACT_OPEN_QUANTITIES: &str = concat!(
+    "WITH open_contracts AS (
+       SELECT c.id, c.harvest_id, c.product_id, c.kind, c.quantity, ",
+    left_value!("c"),
+    " AS left_value
+       FROM finance.contracts c
+       WHERE c.company_id = $1 AND c.harvest_id = ANY($2) AND c.closed_at IS NULL
+         AND c.deleted_at IS NULL
      ), moved AS (
        SELECT contract_id, SUM(quantity) AS quantity FROM (
          SELECT p.contract_id, i.quantity
@@ -167,9 +188,15 @@ const CONTRACT_OPEN_QUANTITIES: &str = "WITH open_contracts AS (
             COALESCE(SUM(GREATEST(c.quantity - COALESCE(m.quantity, 0), 0))
               FILTER (WHERE c.kind = 'sale'), 0)::bigint AS to_deliver,
             COALESCE(SUM(GREATEST(c.quantity - COALESCE(m.quantity, 0), 0))
-              FILTER (WHERE c.kind = 'purchase'), 0)::bigint AS to_receive
+              FILTER (WHERE c.kind = 'purchase'), 0)::bigint AS to_receive,
+            COUNT(*) FILTER (WHERE c.kind = 'sale' AND c.left_value > 0) AS sales_by_value,
+            COALESCE(SUM(c.left_value) FILTER (WHERE c.kind = 'sale'), 0)::bigint AS sales_left,
+            COUNT(*) FILTER (WHERE c.kind = 'purchase' AND c.left_value > 0) AS purchases_by_value,
+            COALESCE(SUM(c.left_value) FILTER (WHERE c.kind = 'purchase'), 0)::bigint
+              AS purchases_left
      FROM open_contracts c LEFT JOIN moved m ON m.contract_id = c.id
-     GROUP BY c.harvest_id, c.product_id";
+     GROUP BY c.harvest_id, c.product_id"
+);
 
 const HARVEST_TRADE_TOTALS: &str = concat!(
     "WITH trades AS (
@@ -211,11 +238,15 @@ const RECEIVING_CAPACITY_TOTALS: &str = concat!(
          AND (t.kind = 'receivable' AND t.origin IN ('sale', 'fixation')
               OR t.kind = 'payable' AND t.origin = 'purchase')
      ), sale_contracts AS (
-       SELECT id, pricing, quantity, price_per_sack FROM finance.contracts
-       WHERE company_id = $1 AND kind = 'sale' AND closed_at IS NULL AND deleted_at IS NULL
+       SELECT c.id, c.pricing, c.quantity, c.price_per_sack, ",
+    left_value!("c"),
+    " AS left_value
+       FROM finance.contracts c
+       WHERE c.company_id = $1 AND c.kind = 'sale' AND c.closed_at IS NULL
+         AND c.deleted_at IS NULL
      ), to_deliver AS (
        SELECT COALESCE(SUM(div(GREATEST(quantity - moved, 0) * price_per_sack + 30000, 60000)), 0)
-                AS amount
+                + (SELECT COALESCE(SUM(left_value), 0) FROM sale_contracts) AS amount
        FROM (
          SELECT c.quantity, c.price_per_sack, COALESCE((
                   SELECT SUM(a.quantity)
@@ -383,18 +414,26 @@ pub async fn find_contract_open_quantities(
     company_id: Uuid,
     harvest_ids: &[Uuid],
 ) -> Result<ByHarvest<ContractOpenQuantities>, RepositoryError> {
-    let rows: Vec<(Uuid, Uuid, i64, i64)> = sqlx::query_as(CONTRACT_OPEN_QUANTITIES)
+    let rows: Vec<ContractOpenRow> = sqlx::query_as(CONTRACT_OPEN_QUANTITIES)
         .bind(company_id)
         .bind(harvest_ids)
         .fetch_all(conn)
         .await?;
     let mut quantities: ByHarvest<ContractOpenQuantities> = HashMap::new();
-    for (harvest_id, product_id, to_deliver, to_receive) in rows {
-        quantities.entry(harvest_id).or_default().insert(
-            product_id,
+    for row in rows {
+        quantities.entry(row.harvest_id).or_default().insert(
+            row.product_id,
             ContractOpenQuantities {
-                to_deliver,
-                to_receive,
+                to_deliver: row.to_deliver,
+                to_receive: row.to_receive,
+                to_deliver_by_value: ValueLeft {
+                    contracts: row.sales_by_value,
+                    value: row.sales_left,
+                },
+                to_receive_by_value: ValueLeft {
+                    contracts: row.purchases_by_value,
+                    value: row.purchases_left,
+                },
             },
         );
     }

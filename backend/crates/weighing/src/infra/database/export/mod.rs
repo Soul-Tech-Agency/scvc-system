@@ -137,6 +137,13 @@ struct TicketRow {
     manual_reason_text: Option<String>,
     source_document: Option<String>,
     created_by_user_id: Option<Uuid>,
+    not_posted_at: Option<DateTime<Utc>>,
+    not_posted_by_user_id: Option<Uuid>,
+    not_posted_reason: Option<String>,
+    covered_by: Option<String>,
+    covered_by_id: Option<Uuid>,
+    covered_quantity_grams: Option<i64>,
+    posted_anyway_for: Option<String>,
 }
 
 const MANUAL_SCALE: &str = "Ticket manual";
@@ -157,7 +164,9 @@ async fn tickets(
                 ) AS corrected,
                 t.created_at, t.deleted_at, m.number AS manual_number,
                 m.reason AS manual_reason, m.reason_text AS manual_reason_text,
-                m.source_document, m.created_by_user_id
+                m.source_document, m.created_by_user_id, k.not_posted_at,
+                k.not_posted_by_user_id, k.not_posted_reason, k.covered_by, k.covered_by_id,
+                k.covered_quantity_grams, k.posted_anyway_for
          FROM weighing.tickets t
          JOIN weighing.ticket_stock k ON k.ticket_id = t.id
          LEFT JOIN weighing.ticket_products p ON p.ticket_id = t.id
@@ -201,6 +210,13 @@ async fn tickets(
         "Motivo do ticket manual",
         "Nº do documento de origem",
         "Lançado por",
+        "Marcado «Não lançar» em",
+        "Marcado «Não lançar» por",
+        "Motivo de não lançar",
+        "Coberto por",
+        "Id da saída que cobre",
+        "Quantidade coberta (kg)",
+        "Lançado mesmo assim para",
     ]);
     for row in rows {
         let direction: Direction = row.direction.parse().map_err(corrupt)?;
@@ -260,6 +276,26 @@ async fn tickets(
             row.source_document.map(CsvField::text).unwrap_or_default(),
             row.created_by_user_id
                 .map(CsvField::uuid)
+                .unwrap_or_default(),
+            row.not_posted_at
+                .map(CsvField::date_time)
+                .unwrap_or_default(),
+            row.not_posted_by_user_id
+                .map(CsvField::uuid)
+                .unwrap_or_default(),
+            row.not_posted_reason
+                .map(CsvField::text)
+                .unwrap_or_default(),
+            row.covered_by
+                .as_deref()
+                .map(|kind| CsvField::text(labels::covered_by(kind)))
+                .unwrap_or_default(),
+            row.covered_by_id.map(CsvField::uuid).unwrap_or_default(),
+            row.covered_quantity_grams
+                .map(|grams| CsvField::quantity(grams, GRAMS))
+                .unwrap_or_default(),
+            row.posted_anyway_for
+                .map(CsvField::text)
                 .unwrap_or_default(),
         ]);
     }
@@ -1559,36 +1595,39 @@ mod tests {
                  Id do código do produto;Produto;Pesagem avulsa;Situação no estoque;\
                  Id do movimento do estoque;Recusa do estoque;Id da safra;Último aviso em;\
                  Corrigido;Recebido em;Removido em;Origem;Número manual;\
-                 Motivo do ticket manual;Nº do documento de origem;Lançado por"
+                 Motivo do ticket manual;Nº do documento de origem;Lançado por;\
+                 Marcado «Não lançar» em;Marcado «Não lançar» por;Motivo de não lançar;\
+                 Coberto por;Id da saída que cobre;Quantidade coberta (kg);\
+                 Lançado mesmo assim para"
                     .to_string(),
                 format!(
                     "{};{m};1001;48213;Entrada;03/03/2026 08:41;03/03/2026 09:12;32500;14500;\
                      18000;540,5;17459,5;17459,5;ABC1D23;DEF2G34, HIJ3K45;{};SOJA;Não;No estoque;\
-                     {};;{};;Sim;03/03/2026 09:13;;Balança;;;;",
+                     {};;{};;Sim;03/03/2026 09:13;;Balança;;;;;;;;;;;",
                     s.posted, s.soy, s.movement, s.harvest
                 ),
                 format!(
                     "{};{m};1002;48214;Saída;04/03/2026 23:10;04/03/2026 23:30;22000;10000;\
                      12000;0;12000;;;;;;Sim;Fora do estoque;;;;;Sim;04/03/2026 23:31;;\
-                     Balança;;;;",
+                     Balança;;;;;;;;;;;",
                     s.third
                 ),
                 format!(
                     "{};{m};1003;48215;Saída;06/03/2026 09:00;06/03/2026 09:30;45000;15000;\
                      30000;0;30000;30000;GHI3H45;;{};SOJA;Não;Recusado pelo estoque;;\
-                     Saldo insuficiente;;;Não;06/03/2026 09:31;;Balança;;;;",
+                     Saldo insuficiente;;;Não;06/03/2026 09:31;;Balança;;;;;;;;;;;",
                     s.rejected, s.soy
                 ),
                 format!(
                     "{};{m};1004;48216;Entrada;07/03/2026 09:00;07/03/2026 09:20;30000;14000;\
                      16000;0;16000;;;;{};SOJA;Não;Lançamento desfeito;;;;;Não;07/03/2026 09:21;\
-                     08/03/2026 09:00;Balança;;;;",
+                     08/03/2026 09:00;Balança;;;;;;;;;;;",
                     s.reverted, s.soy
                 ),
                 format!(
                     "{};{m};1005;48217;Entrada;09/03/2026 09:00;09/03/2026 09:40;40000;12000;\
                      28000;0;28000;;;;{};;Não;Aguardando vínculo;;;;10/03/2026 10:00;Sim;\
-                     09/03/2026 09:41;;Balança;;;;",
+                     09/03/2026 09:41;;Balança;;;;;;;;;;;",
                     s.awaiting, s.nameless_product
                 ),
             ])
@@ -1957,7 +1996,7 @@ mod tests {
             format!(
                 "{ticket};{scale};'-1001;'+48213;Entrada;03/03/2026 08:41;03/03/2026 09:12;\
                  32500;14500;18000;540;17460;;'@ABC1D23;'=DEF2G34, HIJ3K45;{soy};'=SOJA;Não;\
-                 Aguardando vínculo;;;;;Sim;03/03/2026 09:13;;Balança;;;;"
+                 Aguardando vínculo;;;;;Sim;03/03/2026 09:13;;Balança;;;;;;;;;;;"
             )
         );
         assert_eq!(
@@ -2067,7 +2106,7 @@ mod tests {
             format!(
                 "{ticket};{scale};1;1;Entrada;03/03/2026 08:41;03/03/2026 09:12;2147483647;1;\
                  2147483646;2147483645,999;0,001;2147483646;;;;;Não;Fora do estoque;;;;;Não;\
-                 03/03/2026 09:13;;Balança;;;;"
+                 03/03/2026 09:13;;Balança;;;;;;;;;;;"
             )
         );
         assert_eq!(

@@ -21,13 +21,13 @@ use crate::adapters::{
     FarmingFieldDirectory, FarmingPlantingDirectory, FinanceCostDirectory,
     FinanceExpensePaymentDirectory, FinanceGrainDebtDirectory, FinanceHarvestClosingDirectory,
     FinancePayrollDirectory, FinancePlantingExpenses, FinanceSalaryDirectory, FiscalNoteDirectory,
-    InventoryFinanceClosedHarvests, InventoryHarvestCatalog, InventoryProductCatalog,
-    InventoryStockDirectory, PartyAssistantCompanyDirectory, PartyAuthActorDirectory,
-    PartyCompanyDirectory, PartyMemberDirectory, PartyMembershipDirectory, PartyOwnerCount,
-    PartyOwnerDirectory, PartyPartnerDirectory, PartyUserDirectory,
+    InventoryFinanceClosedHarvests, InventoryHarvestCatalog, InventoryManualExits,
+    InventoryProductCatalog, InventoryStockDirectory, PartyAssistantCompanyDirectory,
+    PartyAuthActorDirectory, PartyCompanyDirectory, PartyMemberDirectory, PartyMembershipDirectory,
+    PartyOwnerCount, PartyOwnerDirectory, PartyPartnerDirectory, PartyUserDirectory,
     ProcurementPurchaseRequestDirectory, StaffEmployeeDirectory, StaffPayrollEmployeeDirectory,
-    TasksTaskDirectory, WeighingTicketDirectory, fiscal_ports, partner_purge_guard,
-    printable_forms_ports,
+    TasksTaskDirectory, WeighingCoveredTickets, WeighingTicketDirectory, fiscal_ports,
+    partner_purge_guard, printable_forms_ports,
 };
 use crate::config::{Config, Environment, MediaConfig};
 use crate::gateways::Gateways;
@@ -371,6 +371,7 @@ fn api_routes(
                 memberships.clone(),
                 Arc::new(PartyCompanyDirectory::new(pool.clone())),
                 Arc::new(FinanceHarvestClosingDirectory::new(pool.clone())),
+                Arc::new(WeighingCoveredTickets),
                 config.inventory_batch,
                 inventory::GrainDebtDirectories {
                     shareholders: grain_debt_finance.clone(),
@@ -395,6 +396,7 @@ fn api_routes(
                 config.awaiting_alert_mode,
                 gateways.scale_program.clone(),
                 closed_harvests.clone(),
+                Arc::new(InventoryManualExits::new(pool.clone())),
             ),
             weighing::COMPANY_KINDS,
         ))

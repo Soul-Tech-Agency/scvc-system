@@ -8,6 +8,7 @@ use crate::enterprise::entities::contract::Contract;
 use crate::enterprise::value_objects::contract_kind::ContractKind;
 use crate::enterprise::value_objects::contract_number::ContractNumber;
 use crate::enterprise::value_objects::payment_modality::PaymentModality;
+use crate::enterprise::value_objects::value_left::ValueLeft;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ContractFilter {
@@ -25,7 +26,10 @@ pub struct ContractFilter {
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct ContractTotals {
+    /// Grams. In a contract by value, reversed loads count neither here nor in any other figure.
     pub delivered: i64,
+    /// Cents: the gross value of the priced loads, each rounded once.
+    pub delivered_value: i64,
     pub priced_quantity: i64,
     pub average_price: Option<i64>,
     pub fixed: i64,
@@ -57,6 +61,8 @@ pub struct ContractGroupTotals {
     pub open: bool,
     pub contracted: AggregateFigure,
     pub to_move: AggregateFigure,
+    /// The contracts by value, which add nothing to the figures above.
+    pub by_value: ValueLeft,
 }
 
 #[async_trait]

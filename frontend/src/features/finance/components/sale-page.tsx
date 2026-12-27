@@ -50,6 +50,7 @@ import {
   type FixationReceivable,
 } from "../lib/commercial";
 import { TO_BE_FIXED_LABEL, contractTitle } from "../lib/contracts";
+import { BY_VALUE_TEXTS, contractTermsText } from "../lib/contracts-by-value";
 import { DELIVERY_COMMISSION_LABEL, DeliveryCommissionValue } from "./contract-brokerage-section";
 import { isForbidden, isNotFound } from "../lib/page-errors";
 import {
@@ -94,6 +95,8 @@ export const SALE_TEXTS = {
   missing: "O que falta:",
   missingBuyer: "O comprador.",
   missingPrice: "O preço: digite o preço do comprador, ou escolha um contrato de venda.",
+  missingLousa:
+    "Sem preço: falta a lousa do dia da saída. O preço entra sozinho quando ela for cadastrada.",
   registerFixation: "Registrar fixação no contrato",
   postBoardPrice: "Lançar lousa",
   canceledText: "Esta venda foi cancelada e não gera conta a receber.",
@@ -166,7 +169,7 @@ export function saleContractText(sale: Sale): string | null {
       : sale.contract_price_per_sack === null
         ? null
         : `${formatMoney(sale.contract_price_per_sack)} / sc`;
-  const details = [quantity, price].filter(Boolean).join(", ");
+  const details = contractTermsText(sale) ?? [quantity, price].filter(Boolean).join(", ");
   const name = contractTitle({ kind: "sale", number: sale.contract_number, partner_name: sale.contract_partner_name });
   return details ? `${name} (${details})` : name;
 }
@@ -231,7 +234,8 @@ function SaleStatus({
     const missingPrice = saleMissingPrice(sale);
     const partly = missingPrice && pricedItems(sale).length > 0 && sale.unpriced_quantity > 0;
     const waitsFixation = missingPrice && sale.contract_id !== null && sale.contract_pricing === "to_be_fixed";
-    const noBoardPrice = missingPrice && !waitsFixation && sale.movement_kind === "transfer";
+    const waitsLousa = missingPrice && sale.contract_id !== null && sale.contract_pricing === "board_price";
+    const noBoardPrice = missingPrice && !waitsFixation && !waitsLousa && sale.movement_kind === "transfer";
     const product = sale.product_name ?? "Produto removido";
     const items: ReactNode[] = [];
     if (sale.buyer_id === null) items.push(<li key="buyer">{SALE_TEXTS.missingBuyer}</li>);
@@ -241,6 +245,8 @@ function SaleStatus({
           {fixationWaitText(sale.unpriced_quantity, sale.contract_partner_name ?? "Parceiro removido")}
         </li>,
       );
+    } else if (waitsLousa) {
+      items.push(<li key="price">{SALE_TEXTS.missingLousa}</li>);
     } else if (noBoardPrice) {
       items.push(
         <li key="price" className="flex flex-col gap-1 wrap-anywhere">
@@ -272,7 +278,7 @@ function SaleStatus({
               <Link href={contractPath(sale.contract_id)}>{SALE_TEXTS.registerFixation}</Link>
             </Button>
           ) : null}
-          {noBoardPrice && canPost ? (
+          {(noBoardPrice || waitsLousa) && canPost ? (
             <Button
               type="button"
               variant="outline"
@@ -337,6 +343,17 @@ function ItemOrigin({ sale, item }: { sale: Sale; item: SaleItem }) {
   return <>{text}</>;
 }
 
+function ItemPrice({ sale, item }: { sale: Sale; item: SaleItem }) {
+  const price = <Money value={item.price_per_sack} per="sc" />;
+  if (item.price_per_sack === null || sale.contract_pricing !== "board_price") return price;
+  return (
+    <span className="flex flex-col items-end">
+      {price}
+      <span className="text-sm text-muted-foreground">{BY_VALUE_TEXTS.boardPrice}</span>
+    </span>
+  );
+}
+
 function ValuesSection({ sale }: { sale: Sale }) {
   const isDesktop = useMediaQuery("(min-width: 768px)", true);
   const items = shownItems(sale);
@@ -370,7 +387,7 @@ function ValuesSection({ sale }: { sale: Sale }) {
                     <Quantity value={item.quantity} unit="sc" abbr={index === 0} />
                   </TableCell>
                   <TableCell className="px-3 text-right align-top">
-                    <Money value={item.price_per_sack} per="sc" />
+                    <ItemPrice sale={sale} item={item} />
                   </TableCell>
                   <TableCell className="px-3 align-top whitespace-normal wrap-anywhere">
                     <ItemOrigin sale={sale} item={item} />
@@ -399,7 +416,7 @@ function ValuesSection({ sale }: { sale: Sale }) {
             <li key={`${item.fixation_id ?? "item"}-${index}`} className="flex flex-col gap-2 surface p-3">
               <p className="flex flex-wrap justify-between gap-2 tabular-nums">
                 <Quantity value={item.quantity} unit="sc" abbr={index === 0} />
-                <Money value={item.price_per_sack} per="sc" />
+                <ItemPrice sale={sale} item={item} />
               </p>
               <p className="text-sm text-muted-foreground wrap-anywhere">
                 <ItemOrigin sale={sale} item={item} />

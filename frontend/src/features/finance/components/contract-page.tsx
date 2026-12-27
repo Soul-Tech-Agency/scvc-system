@@ -45,6 +45,16 @@ import {
   otherKind,
   toDeliverOf,
 } from "../lib/contracts";
+import { unpricedText } from "../lib/commercial";
+import {
+  BASIS_TEXTS,
+  BY_VALUE_TEXTS,
+  LOAD_PRICE_TEXTS,
+  deliveredValueText,
+  overValueText,
+  valueProgress,
+  type ValueProgress,
+} from "../lib/contracts-by-value";
 import { REMOVED_PARTNER_LABEL, REMOVED_PRODUCT_LABEL } from "../lib/labels";
 import { brasiliaParts } from "../lib/moment";
 import { isForbidden, isNotFound } from "../lib/page-errors";
@@ -72,7 +82,13 @@ import { QualityItemsList } from "./quality-items-list";
 import { ContractLinkDialog } from "./contract-link-dialog";
 import { ProgressBar, SackAbbr, invoiceText, partOfText, sacks } from "./contract-parts";
 import { DeliveriesSection, LinksSection, SaleFixationsSection, SectionHeading, linkPartner } from "./contract-sections";
-import { BarterProgressBadge, ContractKindBadge, ContractStatusBadge, ToBeFixedBadge } from "./finance-badges";
+import {
+  BarterProgressBadge,
+  ContractKindBadge,
+  ContractStatusBadge,
+  OverContractBadge,
+  ToBeFixedBadge,
+} from "./finance-badges";
 import { FixationDialog } from "./fixation-dialog";
 import { RowActions, type RowAction } from "./row-actions";
 import { TextLink } from "@/components/shared/text-link";
@@ -175,6 +191,15 @@ function ContractPriceValue({ contract }: { contract: Contract }) {
       ) : null}
     </span>
   );
+}
+
+function loadPriceLine(contract: Contract): string {
+  if (contract.pricing === "fixed") {
+    return `${LOAD_PRICE_TEXTS.fixed.label}: ${formatMoney(contract.price_per_sack)} por saca`;
+  }
+  return contract.premium
+    ? `${BY_VALUE_TEXTS.boardPrice} + ${formatMoney(contract.premium)} por saca`
+    : BY_VALUE_TEXTS.boardPrice;
 }
 
 function NumberValue({ contract, onChange }: { contract: Contract; onChange: () => void }) {
@@ -312,11 +337,24 @@ function AboutSection({
           label="Safra"
           value={<NamedLink name={contract.harvest_name} href={harvestPath(contract.harvest_id)} canOpen={canHarvest} />}
         />
-        <LabeledValue
-          label="Quantidade"
-          value={<Quantity value={contract.quantity} unit="sc" also="kg" layout="inline" />}
-        />
-        <LabeledValue label="Preço" value={<ContractPriceValue contract={contract} />} />
+        {contract.agreed_value != null ? (
+          <>
+            <LabeledValue label={BY_VALUE_TEXTS.basis} value={BASIS_TEXTS.value} />
+            <LabeledValue label={BY_VALUE_TEXTS.value} value={<Money value={contract.agreed_value} />} />
+            <LabeledValue
+              label={BY_VALUE_TEXTS.loadPrice}
+              value={<span className="tabular-nums">{loadPriceLine(contract)}</span>}
+            />
+          </>
+        ) : (
+          <>
+            <LabeledValue
+              label="Quantidade"
+              value={<Quantity value={contract.quantity} unit="sc" also="kg" layout="inline" />}
+            />
+            <LabeledValue label="Preço" value={<ContractPriceValue contract={contract} />} />
+          </>
+        )}
         <LabeledValue label="Pagamento" value={contractBarterSentence(contract)} />
         <LabeledValue
           label="Entrega"
@@ -447,9 +485,11 @@ function BarterSection({ contract, barter }: { contract: Contract; barter: Barte
   );
 }
 
+const PROGRESS_ROW = "flex flex-col gap-1 sm:grid sm:grid-cols-[10rem_minmax(0,1fr)_8rem] sm:items-center sm:gap-4";
+
 function ProgressLine({ label, value, of }: { label: string; value: number | null; of: number | null }) {
   return (
-    <div className="flex flex-col gap-1 sm:grid sm:grid-cols-[10rem_minmax(0,1fr)_8rem] sm:items-center sm:gap-4">
+    <div className={PROGRESS_ROW}>
       <dt className="text-sm text-muted-foreground">{label}</dt>
       <dd className="tabular-nums">{value === null ? <EmptyValue /> : partOfText(value, of)}</dd>
       {value === null || of === null ? null : (
@@ -458,6 +498,47 @@ function ProgressLine({ label, value, of }: { label: string; value: number | nul
         </dd>
       )}
     </div>
+  );
+}
+
+function ValueProgressSection({ progress, open }: { progress: ValueProgress; open: boolean }) {
+  return (
+    <section aria-labelledby="andamento" className="flex flex-col gap-3">
+      <SectionHeading id="andamento">{CONTRACT_PAGE_TEXTS.progress}</SectionHeading>
+      <dl className="flex flex-col gap-3">
+        <div className={PROGRESS_ROW}>
+          <dt className="text-sm text-muted-foreground">{BY_VALUE_TEXTS.delivered}</dt>
+          <dd className="tabular-nums">
+            <SackAbbr text={`${formatMoney(progress.delivered)} (${sacks(progress.pricedGrams)})`} />
+          </dd>
+          <dd>
+            <ProgressBar
+              value={progress.delivered}
+              max={progress.agreed}
+              label={`${BY_VALUE_TEXTS.delivered} ${deliveredValueText(progress)}`}
+            />
+          </dd>
+        </div>
+        {open && progress.over === 0 ? (
+          <div className={PROGRESS_ROW}>
+            <dt className="text-sm text-muted-foreground">{BY_VALUE_TEXTS.left}</dt>
+            <dd>
+              <Money value={progress.missing} />
+            </dd>
+          </div>
+        ) : null}
+      </dl>
+      {progress.over > 0 ? <OverContractBadge label={overValueText(progress.over)} /> : null}
+      {progress.unpricedGrams > 0 ? (
+        <p className="flex flex-col text-sm tabular-nums">
+          <span>{unpricedText(progress.unpricedGrams)}</span>
+          <span className="text-muted-foreground">{BY_VALUE_TEXTS.countsWhenPriced}</span>
+        </p>
+      ) : null}
+      {!open && progress.missing > 0 ? (
+        <p className="text-sm font-medium tabular-nums">{`Faltaram ${formatMoney(progress.missing)}`}</p>
+      ) : null}
+    </section>
   );
 }
 
@@ -515,7 +596,9 @@ function ContractView({ contract }: { contract: Contract }) {
   const kind = kindOfContract(contract.kind);
   const otherWord = CONTRACT_KIND_TEXTS[otherKind(kind)].word;
   const open = contract.status === "open";
-  const toBeFixed = contract.pricing === "to_be_fixed";
+  const progress = valueProgress(contract);
+  const byValue = progress !== null;
+  const toBeFixed = contract.pricing === "to_be_fixed" && !byValue;
   const saleToBeFixed = kind === "sale" && toBeFixed;
   const can = {
     fix: useCan("fixation:create"),
@@ -524,7 +607,7 @@ function ContractView({ contract }: { contract: Contract }) {
     buy: useCan("purchase:create"),
     readPurchases: useCan("purchase:read"),
     readSales: useCan("sale:read"),
-    link: useCan("contract_link:create") && !isFarm,
+    link: useCan("contract_link:create") && !isFarm && !byValue,
     updateLink: useCan("contract_link:update"),
     removeLink: useCan("contract_link:delete"),
     readLinks: useCan("contract_link:read"),
@@ -535,7 +618,7 @@ function ContractView({ contract }: { contract: Contract }) {
   };
   const queryClient = useQueryClient();
   const fixations = useContractFixations(contract.id, { enabled: saleToBeFixed && can.readFixations });
-  const links = useContractLinks(contract, { enabled: can.readLinks && !isFarm });
+  const links = useContractLinks(contract, { enabled: can.readLinks && !isFarm && !byValue });
   const purchases = usePurchases(
     { contract_id: contract.id, per_page: LATEST_DELIVERIES },
     { enabled: kind === "purchase" && can.readPurchases },
@@ -695,7 +778,15 @@ function ContractView({ contract }: { contract: Contract }) {
         }
         description={
           <span className="wrap-anywhere">
-            <SackAbbr text={[contract.product_name, contract.harvest_name, sacks(contract.quantity)].filter(Boolean).join(" · ")} />
+            <SackAbbr
+              text={[
+                contract.product_name,
+                contract.harvest_name,
+                progress ? formatMoney(progress.agreed) : sacks(contract.quantity),
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+            />
           </span>
         }
         actions={
@@ -716,7 +807,7 @@ function ContractView({ contract }: { contract: Contract }) {
       {contract.barter ? <BarterSection contract={contract} barter={contract.barter} /> : null}
       <SignedCopiesSection contract={contract} headingRef={copiesHeading} />
       {kind === "sale" ? <QualitySection contract={contract} /> : null}
-      <ProgressSection contract={contract} />
+      {progress ? <ValueProgressSection progress={progress} open={open} /> : <ProgressSection contract={contract} />}
       {contract.brokerage ? (
         <BrokerageSection
           contract={contract}
@@ -726,7 +817,7 @@ function ContractView({ contract }: { contract: Contract }) {
       ) : null}
       {fixationsSection}
       {deliveriesSection}
-      {isFarm ? null : (
+      {isFarm || byValue ? null : (
         <LinksSection
           contract={contract}
           state={{

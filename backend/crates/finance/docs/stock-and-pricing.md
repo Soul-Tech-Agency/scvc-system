@@ -47,7 +47,7 @@ A **purchase** gets its price per saca when it is registered or updated, from:
 
 A **sale** gets its price per saca from:
 - its typed `price_per_sack`, the buyer's; or
-- its sale contract: with `Fixed`, the contract's price; with `ToBeFixed`, the contract's fixations, whose prices are the buyer's, typed; or
+- its sale contract: with `Fixed`, the contract's price; with `ToBeFixed`, the contract's fixations, whose prices are the buyer's, typed; with `BoardPrice` (a contract by value, #149), the lousa in effect at the sale's `occurred_at` plus the contract's `premium`; without one, it waits; or
 - for a sale to a producer from a `Transfer` without a typed price or a contract: the lousa in effect at the movement's `occurred_at` (`BoardPrice`) plus `withdrawal_markup_per_sack` (`Settings`). Without a lousa in effect then, it waits for one.
 
 A price that came from the lousa keeps its entry (`board_price_id`) and a copy of the entry's price: a later entry never changes it.
@@ -65,7 +65,9 @@ A fixation's free quantity is its quantity minus what items of sales not cancele
 A `Pending` purchase or sale is priced again, in the same transaction as the change that helps it, when:
 - the user sets its spot price or contract (`purchase update`), or its buyer, price, or contract (`sale update`);
 - a fixation is registered on its sale contract: the new fixation's quantity goes to the unpriced items of that contract, oldest sale first, and the fixation's receivable is generated with their value;
-- a lousa entry in effect at its moment is registered, for a sale to a producer that waits for one.
+- a lousa entry in effect at its moment is registered, for a sale to a producer that waits for one, or for a sale of a contract at `BoardPrice`, also when the contract was closed meanwhile.
+
+A sale of a contract at `BoardPrice` is priced right after the lousa entry is saved, never in its transaction: each sale in its own, by the lousa of its own moment. One that fails or collides with another write of the contract keeps waiting and is logged; the entry stays saved and the other sales are priced. So one may still wait although a lousa is in effect at its moment, as when the two are saved at the same time: it is tried again after the next lousa entry of its product, after its own `sale update` (sending the same contract is enough), or by the daily pass of `PriceWaitingLoadsUseCase` as `System` (03:30, up to 100 loads priced, oldest first; see `app/docs/jobs.md`). A sale to a producer is priced in the entry's own transaction.
 
 ## Titles
 
@@ -78,6 +80,7 @@ The title a purchase generates (a payable to the producer, of the purchase's net
 | A contract `OnFixation` (por fixação) | one per purchase (each one is a fixation of the purchase contract); one per fixation of a sale contract | its date plus `payment_term_days` |
 | A sale's allocation to a `Fixed` contract (#121, not built; see Allocations of a sale in `docs/purchases-sales-withdrawals.md`) | one per allocation; the unallocated remainder priced by hand, one per sale | by the allocation's contract, as the rows below; the remainder, its date |
 | A contract `OnDelivery` (sobre rodas) | one per purchase or sale; one per fixation for a `ToBeFixed` sale contract | its date |
+| A contract at `BoardPrice` (by value) | one per sale | by the contract's modality, as the rows above |
 | The lousa plus the markup, a sale to a producer | one per sale | its date |
 | A withdrawal's fee | one per withdrawal with a value above 0 (on its `charged_quantity`) | the withdrawal's date |
 | A waiver shortfall charge approved (`docs/service-contracts.md`, WaiverShortfallCharge) | one per charge with a value above 0 | the approval's date |

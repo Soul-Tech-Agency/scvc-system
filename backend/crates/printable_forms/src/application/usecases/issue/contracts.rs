@@ -8,7 +8,7 @@ use crate::application::ports::print_sources::{ContractPick, ContractPicker};
 use crate::application::repositories::template_repository::TemplateRepository;
 use crate::application::usecases::template::list::check_search;
 use crate::application::usecases::template::{ISSUE, guard, load, not_found};
-use crate::enterprise::format::sacks;
+use crate::enterprise::format::{money, sacks};
 use crate::enterprise::value_objects::document_definition::DataSource;
 use crate::enterprise::value_objects::print_sources::ContractKind;
 
@@ -73,7 +73,11 @@ impl PickContractUseCase {
                 .items
                 .into_iter()
                 .map(|pick| PickedContract {
-                    quantity_text: sacks(pick.quantity_grams),
+                    quantity_text: pick
+                        .quantity_grams
+                        .map(sacks)
+                        .or_else(|| pick.agreed_value.map(money))
+                        .unwrap_or_default(),
                     pick,
                 })
                 .collect(),
@@ -86,6 +90,7 @@ impl PickContractUseCase {
 mod tests {
     use super::*;
     use crate::application::usecases::issue::testing::*;
+    use crate::application::usecases::template::testing::company;
     use crate::enterprise::services::fixtures::{ac_71, ac_72};
 
     fn request(template_id: Uuid) -> PickContractRequest {
@@ -107,6 +112,16 @@ mod tests {
             .unwrap();
         assert_eq!(picked.meta.total, 1);
         assert_eq!(picked.data[0].quantity_text, "1.000,00 sc");
+        world
+            .prints
+            .change_contract(company(), picked.data[0].pick.id, |contract| {
+                contract.quantity_grams = None;
+            });
+        let by_value = usecase
+            .handle(&issuing(&["contract:read", "partner:read"]), request(id))
+            .await
+            .unwrap();
+        assert_eq!(by_value.data[0].quantity_text, "R$ 120.000,00");
         let sale = world.template("Venda", ac_71(DataSource::SaleContract), false);
         let none = usecase
             .handle(&issuing(&["contract:read", "partner:read"]), request(sale))
