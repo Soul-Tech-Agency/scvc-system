@@ -363,7 +363,8 @@ describe("TicketPage", () => {
   });
 
   it("relaunches with the harvest left to the stock by default", async () => {
-    serveTicket(aTicket({ stock_status: "reverted" }));
+    let ticket: Ticket = aTicket({ stock_status: "reverted" });
+    serveTicket(() => ticket);
     server.use(
       http.get("/harvests", ({ response }) =>
         response(200).json({ data: [aHarvest({ id: "h1", name: "Milho 2026" })], meta: { page: 1, per_page: 100, total: 1 } }),
@@ -373,7 +374,8 @@ describe("TicketPage", () => {
     server.use(
       http.post("/tickets/{id}/repost", async ({ request, response }) => {
         bodies.push(await request.json());
-        return response(200).json({ data: aTicket({ stock_status: "requested" }) });
+        ticket = aTicket({ stock_status: "requested" });
+        return response(200).json({ data: ticket });
       }),
     );
     renderPage(<TicketPage id={TICKET_ID} />);

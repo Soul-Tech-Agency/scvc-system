@@ -547,6 +547,7 @@ export function aTicket(overrides: Partial<TicketData> = {}): TicketData {
     stock_negative_balance: null,
     scale_removal: null,
     scale_change: null,
+    do_not_post: null,
     id: TICKET_ID,
     alerted_at: null,
     corrected: false,
