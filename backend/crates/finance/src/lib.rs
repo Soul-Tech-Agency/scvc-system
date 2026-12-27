@@ -57,7 +57,9 @@ pub use application::usecases::bank_statement::retention::StatementsPurgeReport;
 pub use application::usecases::document::purge::PurgeReport as DocumentsPurgeReport;
 pub use enterprise::value_objects::ticket_direction::TicketDirection;
 pub use infra::database::contract_print::{find_contract_for_print, search_contracts_for_print};
-pub use infra::database::export::{export_company, export_company_page, export_statements_page};
+pub use infra::database::export::{
+    export_company, export_company_page, export_sharing, export_statements_page,
+};
 pub use infra::database::fiscal_note_titles::{
     find_matching_operations, find_title_by_fiscal_invoice,
 };

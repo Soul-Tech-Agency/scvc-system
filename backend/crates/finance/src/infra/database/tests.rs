@@ -8236,7 +8236,7 @@ mod barter {
         let settlements = file("financeiro/baixas.csv");
         let rows: Vec<&str> = settlements
             .lines()
-            .filter(|line| line.ends_with(&format!(";Compensação na troca;{};", offset.id())))
+            .filter(|line| line.ends_with(&format!(";Compensação na troca;{};;", offset.id())))
             .collect();
         assert_eq!(rows.len(), 2);
         assert!(rows.iter().all(|row| row.split(';').nth(3) == Some("")));

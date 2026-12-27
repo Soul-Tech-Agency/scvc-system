@@ -8,6 +8,7 @@ mod sale_allocations;
 mod service;
 mod service_attachments;
 mod shareholder;
+mod sharing;
 mod statements;
 mod waiver;
 
@@ -21,6 +22,7 @@ use sqlx::query::QueryAs;
 use sqlx::{FromRow, PgConnection, PgPool, Postgres};
 use uuid::Uuid;
 
+pub use sharing::export_sharing;
 pub use statements::export_statements_page;
 
 use super::corrupt;
@@ -431,8 +433,11 @@ struct TransactionRow {
     planting_id: Option<Uuid>,
     created_at: DateTime<Utc>,
     deleted_at: Option<DateTime<Utc>>,
+    paid_for: Option<String>,
 }
 
+/// The payment made for another company is labelled as in the statement (ADR 0025, AC-20), with the
+/// name it had at the payment.
 async fn transactions(
     conn: &mut PgConnection,
     company_id: Uuid,
@@ -450,14 +455,19 @@ async fn transactions(
         "Id do plantio",
         "Criado em",
         "Removido em",
+        "Pagamento para outra companhia",
     ]);
     each_row(
         conn,
-        "SELECT id, account_id, direction, amount, occurred_on, description, origin, origin_id,
-                category_id, planting_id, created_at, deleted_at
-         FROM finance.transactions
-         WHERE company_id = $1 AND id > $2
-         ORDER BY id
+        "SELECT t.id, t.account_id, t.direction, t.amount, t.occurred_on, t.description, t.origin,
+                t.origin_id, t.category_id, t.planting_id, t.created_at, t.deleted_at,
+                p.expense_company_name AS paid_for
+         FROM finance.transactions t
+         LEFT JOIN finance.intercompany_payments p
+           ON t.origin = 'intercompany' AND t.direction = 'out' AND p.id = t.origin_id
+          AND p.account_company_id = t.company_id
+         WHERE t.company_id = $1 AND t.id > $2
+         ORDER BY t.id
          LIMIT $3",
         company_id,
         Uuid::nil(),
@@ -466,6 +476,9 @@ async fn transactions(
             let direction: CashDirection = row.direction.parse().map_err(corrupt)?;
             let origin = TransactionOrigin::new(&row.origin, row.origin_id, row.category_id)
                 .map_err(corrupt)?;
+            let paid_for = row
+                .paid_for
+                .map(|company| format!("Pagamento da {company}: {}", row.description));
             csv.row([
                 CsvField::uuid(row.id),
                 CsvField::uuid(row.account_id),
@@ -479,6 +492,7 @@ async fn transactions(
                 row.planting_id.map(CsvField::uuid).unwrap_or_default(),
                 CsvField::date_time(row.created_at),
                 removal(row.deleted_at),
+                paid_for.map(CsvField::text).unwrap_or_default(),
             ]);
             Ok(())
         },
@@ -557,6 +571,7 @@ struct TitleRow {
     purchase_request_id: Option<Uuid>,
     created_at: DateTime<Utc>,
     deleted_at: Option<DateTime<Utc>>,
+    other_company: Option<String>,
 }
 
 async fn titles(conn: &mut PgConnection, company_id: Uuid) -> Result<ExportEntry, RepositoryError> {
@@ -572,14 +587,24 @@ async fn titles(conn: &mut PgConnection, company_id: Uuid) -> Result<ExportEntry
         "Id do pedido de compra",
         "Criado em",
         "Removido em",
+        "Companhia",
     ]);
     each_row(
         conn,
-        "SELECT id, kind, partner_id, description, category_id, origin, origin_id, planting_id,
-                purchase_request_id, created_at, deleted_at
-         FROM finance.titles
-         WHERE company_id = $1 AND id > $2
-         ORDER BY id
+        "SELECT t.id, t.kind, t.partner_id, t.description, t.category_id, t.origin, t.origin_id,
+                t.planting_id, t.purchase_request_id, t.created_at, t.deleted_at,
+                CASE WHEN p.expense_company_id = t.company_id THEN p.account_company_name
+                     WHEN p.account_company_id = t.company_id THEN p.expense_company_name
+                END AS other_company
+         FROM finance.titles t
+         LEFT JOIN finance.intercompany_refunds r
+           ON t.origin IN ('intercompany_refund_receivable', 'intercompany_refund_payable')
+          AND r.id = t.origin_id
+         LEFT JOIN finance.intercompany_payments p
+           ON p.id = CASE WHEN t.origin IN ('intercompany_receivable', 'intercompany_payable')
+                          THEN t.origin_id ELSE r.payment_id END
+         WHERE t.company_id = $1 AND t.id > $2
+         ORDER BY t.id
          LIMIT $3",
         company_id,
         Uuid::nil(),
@@ -601,6 +626,7 @@ async fn titles(conn: &mut PgConnection, company_id: Uuid) -> Result<ExportEntry
                     .unwrap_or_default(),
                 CsvField::date_time(row.created_at),
                 removal(row.deleted_at),
+                row.other_company.map(CsvField::text).unwrap_or_default(),
             ]);
             Ok(())
         },
@@ -756,6 +782,7 @@ struct SettlementRow {
     settled_on: NaiveDate,
     created_at: DateTime<Utc>,
     deleted_at: Option<DateTime<Utc>>,
+    other_account: Option<String>,
 }
 
 async fn settlements(
@@ -776,6 +803,7 @@ async fn settlements(
         "Tipo",
         "Id da compensação",
         "Id do cartão",
+        "Conta de outra companhia",
     ]);
     each_row(
         conn,
@@ -787,10 +815,13 @@ async fn settlements(
                    ON m.transaction_id = x.id AND m.account_id = x.account_id
                  LEFT JOIN finance.card_entries e ON e.transaction_id = x.id
                  WHERE x.company_id = s.company_id AND x.origin = 'settlement'
-                   AND x.origin_id = s.id) AS card_id
+                   AND x.origin_id = s.id) AS card_id,
+                p.account_name || ' (' || p.account_company_name || ')' AS other_account
          FROM finance.settlements s
          JOIN finance.titles t ON t.id = s.title_id AND t.company_id = s.company_id
          LEFT JOIN finance.offsets o ON o.id = s.offset_id AND o.company_id = s.company_id
+         LEFT JOIN finance.intercompany_payments p
+           ON p.id = s.intercompany_payment_id AND p.expense_company_id = s.company_id
          WHERE s.company_id = $1 AND s.id > $2
          ORDER BY s.id
          LIMIT $3",
@@ -816,6 +847,7 @@ async fn settlements(
                 )?),
                 row.offset_id.map(CsvField::uuid).unwrap_or_default(),
                 row.card_id.map(CsvField::uuid).unwrap_or_default(),
+                row.other_account.map(CsvField::text).unwrap_or_default(),
             ]);
             Ok(())
         },

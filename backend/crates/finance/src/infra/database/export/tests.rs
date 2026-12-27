@@ -1761,15 +1761,16 @@ const ACCOUNTS_HEADER: &str = "Id;Nome;Tipo;Código do banco;Agência;Número da
                                Data do saldo inicial;Criada em;Removida em;Restaurada em";
 const TRANSACTIONS_HEADER: &str = "Id;Id da conta;Sentido;Valor;Data;Descrição;Origem;\
                                    Id da origem;Id da categoria;Id do plantio;Criado em;\
-                                   Removido em";
+                                   Removido em;Pagamento para outra companhia";
 const CATEGORIES_HEADER: &str = "Id;Nome;Tipo;Categoria do sistema;Criada em;Removida em";
 const TITLES_HEADER: &str = "Id;Tipo;Id do parceiro;Descrição;Id da categoria;Origem;\
                              Id da origem;Id do plantio;Id do pedido de compra;\
-                             Criado em;Removido em";
+                             Criado em;Removido em;Companhia";
 const INSTALLMENTS_HEADER: &str = "Id do título;Número;Vencimento;Valor;Valor baixado";
 const SETTLEMENTS_HEADER: &str = "Id;Id do título;Número da parcela;Id da conta;Valor;\
                                   Juros e multa;Desconto;Data da baixa;Criada em;Estornada em;\
-                                  Tipo;Id da compensação;Id do cartão";
+                                  Tipo;Id da compensação;Id do cartão;\
+                                  Conta de outra companhia";
 const CARDS_HEADER: &str = "Id;Nome;Tipo;Bandeira;Últimos dígitos;Id da conta do banco;\
                             Criado em;Removido em;Id da conta do cartão;Controlado desde;Limite";
 const CARD_TERMS_HEADER: &str = "Id do cartão;A partir do mês;Dia do fechamento;Dia do vencimento";
@@ -2117,32 +2118,32 @@ fn expected(s: &Ids) -> Vec<(String, String)> {
         vec![
             format!(
                 "{};{};Saída;250,00;02/03/2026;\"Conta de luz; \"\"março\"\"\";Manual;;{};{};\
-                 02/03/2026 09:00;",
+                 02/03/2026 09:00;;",
                 s.light, s.bank, s.energy, s.planting
             ),
             format!(
                 "{};{};Saída;100,00;03/03/2026;Transferência entre contas;Transferência;{};;;\
-                 03/03/2026 09:00;",
+                 03/03/2026 09:00;;",
                 s.transfer_out, s.bank, s.transfer
             ),
             format!(
                 "{};{};Entrada;100,00;03/03/2026;Transferência entre contas;Transferência;{};;;\
-                 03/03/2026 09:00;",
+                 03/03/2026 09:00;;",
                 s.transfer_in, s.cash, s.transfer
             ),
             format!(
                 "{};{};Entrada;50,00;04/03/2026;Depósito;Manual;;{};;04/03/2026 09:00;\
-                 04/03/2026 09:30",
+                 04/03/2026 09:30;",
                 s.deposit, s.bank, s.old_income
             ),
             format!(
                 "{};{};Saída;40005,00;05/04/2026;Compra de grão em 05/03/2026;Baixa;{};;;\
-                 05/04/2026 10:00;",
+                 05/04/2026 10:00;;",
                 s.settled, s.bank, s.paid
             ),
             format!(
                 "{};{};Saída;1000,00;06/04/2026;Compra de grão em 05/03/2026;Baixa;{};;;\
-                 06/04/2026 10:00;07/04/2026 09:00",
+                 06/04/2026 10:00;07/04/2026 09:00;",
                 s.undone, s.bank, s.reversed
             ),
         ],
@@ -2169,16 +2170,16 @@ fn expected(s: &Ids) -> Vec<(String, String)> {
         ],
         vec![
             format!(
-                "{};A pagar;{};Compra de grão em 05/03/2026;{};Compra de grão;{};;;05/03/2026 09:00;",
+                "{};A pagar;{};Compra de grão em 05/03/2026;{};Compra de grão;{};;;05/03/2026 09:00;;",
                 s.payable, s.producer, s.grain_purchase, s.spot_purchase
             ),
             format!(
                 "{};A pagar;{};Energia de março;{};Manual;;{};{};06/03/2026 09:00;\
-                 06/03/2026 10:00",
+                 06/03/2026 10:00;",
                 s.manual, s.supplier, s.energy, s.planting, s.purchase_request
             ),
             format!(
-                "{};A receber;{};Taxa de secagem e limpeza;{};Retirada;{};;;14/03/2026 09:00;",
+                "{};A receber;{};Taxa de secagem e limpeza;{};Retirada;{};;;14/03/2026 09:00;;",
                 s.receivable, s.producer, s.fee, s.charged
             ),
         ],
@@ -2190,12 +2191,12 @@ fn expected(s: &Ids) -> Vec<(String, String)> {
         ],
         vec![
             format!(
-                "{};{};1;{};40000,00;10,00;5,00;05/04/2026;05/04/2026 10:00;;Pagamento;;{}",
+                "{};{};1;{};40000,00;10,00;5,00;05/04/2026;05/04/2026 10:00;;Pagamento;;{};",
                 s.paid, s.payable, s.bank, s.card
             ),
             format!(
                 "{};{};2;{};1000,00;0,00;0,00;06/04/2026;06/04/2026 10:00;07/04/2026 09:00;\
-                 Pagamento;;",
+                 Pagamento;;;",
                 s.reversed, s.payable, s.bank
             ),
         ],
