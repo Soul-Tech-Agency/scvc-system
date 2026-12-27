@@ -129,7 +129,8 @@ pub struct Contract {
     partner_id: Uuid,
     product_id: Uuid,
     harvest_id: Uuid,
-    quantity: i64,
+    /// Grams. `None` is a contract agreed without a quantity (#149): only read, nothing creates one.
+    quantity: Option<i64>,
     pricing: Pricing,
     premium: Option<i64>,
     payment: PaymentTerms,
@@ -168,7 +169,7 @@ pub struct ContractRecord {
     pub partner_id: Uuid,
     pub product_id: Uuid,
     pub harvest_id: Uuid,
-    pub quantity: i64,
+    pub quantity: Option<i64>,
     pub pricing: Pricing,
     pub premium: Option<i64>,
     pub payment_modality: PaymentModality,
@@ -324,7 +325,7 @@ impl Contract {
             partner_id: terms.partner_id,
             product_id: terms.product_id,
             harvest_id: terms.harvest_id,
-            quantity: terms.quantity,
+            quantity: Some(terms.quantity),
             pricing: terms.pricing,
             premium,
             payment,
@@ -341,7 +342,9 @@ impl Contract {
     }
 
     pub fn restore(record: ContractRecord) -> Result<Self, DomainError> {
-        check_quantity(record.quantity)?;
+        if let Some(quantity) = record.quantity {
+            check_quantity(quantity)?;
+        }
         let premium = check_premium(record.kind, record.pricing, record.premium)?;
         let payment = PaymentTerms::new(
             record.payment_modality,
@@ -418,8 +421,19 @@ impl Contract {
         self.harvest_id
     }
 
-    pub fn quantity(&self) -> i64 {
+    pub fn quantity(&self) -> Option<i64> {
         self.quantity
+    }
+
+    /// What is left to deliver, in grams.
+    pub fn missing(&self, delivered: i64) -> Option<i64> {
+        self.quantity.map(|quantity| (quantity - delivered).max(0))
+    }
+
+    #[cfg(test)]
+    pub fn without_quantity(mut self) -> Self {
+        self.quantity = None;
+        self
     }
 
     pub fn pricing(&self) -> Pricing {
@@ -514,7 +528,7 @@ impl Contract {
 
     pub fn set_quantity(&mut self, quantity: i64) -> Result<(), DomainError> {
         check_quantity(quantity)?;
-        self.quantity = quantity;
+        self.quantity = Some(quantity);
         Ok(())
     }
 
@@ -583,7 +597,8 @@ impl Contract {
     }
 
     pub fn check_barter_quantity(&self, value: i64) -> Result<(), DomainError> {
-        if self.barter_quantity(value)? > self.quantity {
+        let barter = self.barter_quantity(value)?;
+        if self.quantity.is_none_or(|quantity| barter > quantity) {
             return Err(invalid(
                 "barter",
                 "A troca passa da quantidade do contrato.",
@@ -821,7 +836,7 @@ mod tests {
             partner_id: Uuid::now_v7(),
             product_id: Uuid::now_v7(),
             harvest_id: Uuid::now_v7(),
-            quantity: 30_000_000,
+            quantity: Some(30_000_000),
             pricing: Pricing::Fixed(6_500),
             premium: None,
             payment_modality: PaymentModality::OnDelivery,
@@ -837,6 +852,46 @@ mod tests {
             created_at: moment.parse().unwrap(),
             deleted_at: None,
         })
+    }
+
+    #[test]
+    fn a_contract_without_a_quantity_is_read_and_says_nothing_of_what_is_missing() {
+        let record = |quantity: Option<i64>| {
+            let contract = registered_at("2026-03-10T12:00:00Z", None).unwrap();
+            Contract::restore(ContractRecord {
+                id: contract.id,
+                company_id: contract.company_id,
+                kind: contract.kind,
+                number: None,
+                partner_id: contract.partner_id,
+                product_id: contract.product_id,
+                harvest_id: contract.harvest_id,
+                quantity,
+                pricing: contract.pricing,
+                premium: None,
+                payment_modality: PaymentModality::OnDelivery,
+                payment_term_days: None,
+                payment_due_on: None,
+                delivery_from: contract.delivery_from,
+                delivery_until: contract.delivery_until,
+                notes: None,
+                closed_at: None,
+                barter_purchase_ids: Vec::new(),
+                additional_buyer_ids: Vec::new(),
+                version: 0,
+                created_at: contract.created_at,
+                deleted_at: None,
+            })
+        };
+
+        let without = record(None).unwrap();
+        let with = record(Some(30_000_000)).unwrap();
+
+        assert_eq!((without.quantity(), without.missing(1)), (None, None));
+        assert!(without.check_barter_quantity(1).is_err());
+        assert_eq!(with.missing(10_000_000), Some(20_000_000));
+        assert_eq!(with.missing(40_000_000), Some(0));
+        assert_eq!(field_of(record(Some(0))), "quantity");
     }
 
     #[test]

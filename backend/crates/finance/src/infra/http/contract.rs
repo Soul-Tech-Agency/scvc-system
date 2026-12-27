@@ -308,7 +308,8 @@ pub struct ContractData {
     harvest_id: Uuid,
     #[schema(required = true, example = "Soja 2025/26")]
     harvest_name: Option<String>,
-    quantity: i64,
+    #[schema(required = true, value_type = i64)]
+    quantity: Option<i64>,
     #[schema(example = "fixed")]
     pricing: String,
     #[schema(required = true)]
@@ -330,11 +331,14 @@ pub struct ContractData {
     #[schema(required = true)]
     closed_at: Option<DateTime<Utc>>,
     delivered: i64,
+    #[schema(required = true, value_type = i64)]
+    missing: Option<i64>,
     complete: bool,
     over_delivered: bool,
     fixed: i64,
     covered: i64,
-    uncovered: i64,
+    #[schema(required = true, value_type = i64)]
+    uncovered: Option<i64>,
     #[schema(required = true)]
     effective_price: Option<i64>,
     #[schema(required = true)]
@@ -410,6 +414,7 @@ impl ContractData {
             },
             closed_at: contract.closed_at(),
             delivered: figures.delivered,
+            missing: figures.missing,
             complete: figures.complete,
             over_delivered: figures.over_delivered,
             fixed: figures.fixed,
@@ -491,7 +496,7 @@ pub struct ContractNumberBody {
     data: ContractNumberData,
 }
 
-const FIGURES: &str = "With its `quality_items` (a sale contract's classification standard, in order; empty for none) and its figures: `delivered` (the purchases or sales not canceled allocated to it), `fixed`, `covered`, `uncovered`, `effective_price` (the fixed price, or the average price of a purchase contract's purchases or of a sale contract's fixations; null while nothing is priced), `unpriced_delivered` (a sale contract a fixar: delivered grams waiting for a fixation), `average_linked_price`, and the gross margin (`margin_per_sack`, `margin_total`, null with nothing priced on a side; `margin_partial` while a side isn't priced for all of the linked quantity); its current `brokerage` (`null` without a broker): the broker, his `rate` (`kind` `per_sack` or `fixed` with `value` in cents, or `percentage` with `value` a decimal string), and his `due_on` (`null` while none is agreed), read with `contract:read`, and what the company owes him, `commissions_total` (its earned and reverted commissions) and its payable (`title_id`, `title_status`, `title_amount`, `title_has_settlements`), all `null` for a caller without `commission:read`; `commission_per_sack` (`null` without a broker), and the margin after both sides' commissions (`margin_after_commission_per_sack`, `margin_after_commission_total`, `null` when the margin is); `additional_buyers_count` and, on a sale contract only, `buyers` (the principal first, `principal: true`, then the additional buyers by name, compared without case or accents, each with its `partner_id`, `name`, and `document`, digits only; `document` is `null` for a caller without `partner:read` and when the stored document is not valid; `name` and `document` are `null` for a partner removed since); a purchase contract has no `buyers`";
+const FIGURES: &str = "With its `quality_items` (a sale contract's classification standard, in order; empty for none) and its figures: `delivered` (the purchases or sales not canceled allocated to it), `missing` (`max(quantity - delivered, 0)`, what a close leaves undelivered), `fixed`, `covered`, `uncovered`, `effective_price` (the fixed price, or the average price of a purchase contract's purchases or of a sale contract's fixations; null while nothing is priced), `unpriced_delivered` (a sale contract a fixar: delivered grams waiting for a fixation), `average_linked_price`, and the gross margin (`margin_per_sack`, `margin_total`, null with nothing priced on a side; `margin_partial` while a side isn't priced for all of the linked quantity); its current `brokerage` (`null` without a broker): the broker, his `rate` (`kind` `per_sack` or `fixed` with `value` in cents, or `percentage` with `value` a decimal string), and his `due_on` (`null` while none is agreed), read with `contract:read`, and what the company owes him, `commissions_total` (its earned and reverted commissions) and its payable (`title_id`, `title_status`, `title_amount`, `title_has_settlements`), all `null` for a caller without `commission:read`; `commission_per_sack` (`null` without a broker), and the margin after both sides' commissions (`margin_after_commission_per_sack`, `margin_after_commission_total`, `null` when the margin is); `additional_buyers_count` and, on a sale contract only, `buyers` (the principal first, `principal: true`, then the additional buyers by name, compared without case or accents, each with its `partner_id`, `name`, and `document`, digits only; `document` is `null` for a caller without `partner:read` and when the stored document is not valid; `name` and `document` are `null` for a partner removed since); a purchase contract has no `buyers`";
 
 #[utoipa::path(
     post,

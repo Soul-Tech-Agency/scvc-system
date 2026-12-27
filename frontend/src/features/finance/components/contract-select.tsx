@@ -52,8 +52,8 @@ export function contractSummaryLine(
     .join(" · ");
 }
 
-export function toDeliverOf(contract: Pick<Contract, "quantity" | "delivered">): number {
-  return Math.max(0, contract.quantity - contract.delivered);
+export function toDeliverOf(contract: { quantity: number | null; delivered: number }): number | null {
+  return contract.quantity === null ? null : Math.max(0, contract.quantity - contract.delivered);
 }
 
 function optionOf(contract: Contract): ComboboxOption {

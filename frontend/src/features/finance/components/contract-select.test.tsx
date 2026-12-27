@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { restrictedTo } from "@/test/render";
 
-import { CONTRACT_ID, HARVEST_ID, SOY_ID, aContract, sacks } from "../test/factories";
+import { CONTRACT_ID, HARVEST_ID, SOY_ID, WITHOUT_QUANTITY, aContract, sacks } from "../test/factories";
 import { lastQuery, renderPage, serveContract, serveContracts } from "../test/helpers";
 import { ContractSelect } from "./contract-select";
 
@@ -78,6 +78,15 @@ describe("ContractSelect", () => {
     await waitFor(() => expect(screen.getAllByRole("option")).toHaveLength(1));
     await userEvent.click(screen.getByRole("option", { name: /004\/2026/ }));
     expect(screen.getByRole("combobox", { name: "Contrato" })).toHaveTextContent("Contrato de compra 004/2026 · Produtor A");
+  });
+
+  it("shows a dash for what a contract without a quantity still has to deliver", async () => {
+    serveContracts(() => [{ ...producerA, ...WITHOUT_QUANTITY }]);
+    renderPage(<Harness />);
+    await userEvent.click(screen.getByRole("combobox", { name: "Contrato" }));
+    const [option] = await screen.findAllByRole("option");
+    expect(plain(option?.textContent)).toContain("Soja 2025/26 · — · R$ 60,00 / sc");
+    expect(plain(option?.textContent)).toContain("Falta entregar —");
   });
 
   it("says when there is no open contract and offers to register one", async () => {

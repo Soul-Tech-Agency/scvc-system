@@ -1,18 +1,21 @@
 "use client";
 
+import { useQuery } from "@tanstack/react-query";
+
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { useCan } from "@/lib/account/active-company-context";
 import { formatMoney } from "@/lib/formatters";
 import { notify } from "@/lib/notify";
+import { GRAMS_PER_SACA } from "@/lib/units";
 
 import { useRemoveContractLink } from "../api/contract-links";
-import { useCloseContract, useRemoveContract, type Contract } from "../api/contracts";
+import { contractQueryOptions, useCloseContract, useRemoveContract, type Contract } from "../api/contracts";
 import { useRemoveFixation, type Fixation } from "../api/fixations";
 import { contractInSentence } from "../lib/contracts";
 import { REMOVED_PARTNER_LABEL } from "../lib/labels";
 import { isNotFound } from "../lib/page-errors";
 import { contractDeliveriesPath, titleHref } from "../lib/paths";
-import { sacks } from "./contract-parts";
+import { SackAbbr, sacks } from "./contract-parts";
 import { TextLink } from "@/components/shared/text-link";
 
 export const CONTRACT_DIALOG_TEXTS = {
@@ -38,7 +41,7 @@ export const CONTRACT_DIALOG_TEXTS = {
 };
 
 type ContractTarget = Pick<Contract, "id" | "kind" | "number" | "partner_name"> &
-  Partial<Pick<Contract, "brokerage">>;
+  Partial<Pick<Contract, "brokerage" | "missing">>;
 
 export function closeContractTitle(contract: ContractTarget): string {
   return `Encerrar ${contractInSentence(contract)}?`;
@@ -87,12 +90,28 @@ export function CloseContractDialog({
   onCloseAutoFocus,
 }: DialogBase & { target: ContractTarget | null }) {
   const close = useCloseContract();
+  const latest = useQuery({
+    ...contractQueryOptions(target?.id ?? ""),
+    enabled: open && target !== null,
+    staleTime: 0,
+    retry: false,
+  });
+  const missing = sacks((latest.data ?? target)?.missing ?? 0);
   return (
     <ConfirmDialog
       open={open && target !== null}
       onOpenChange={onOpenChange}
       title={target ? closeContractTitle(target) : ""}
-      description={CONTRACT_DIALOG_TEXTS.closeText}
+      description={
+        <>
+          {missing !== sacks(0) ? (
+            <span className="mb-2 block font-medium text-foreground tabular-nums">
+              <SackAbbr text={`${missing === sacks(GRAMS_PER_SACA) ? "Faltou" : "Faltaram"} ${missing}.`} />
+            </span>
+          ) : null}
+          {CONTRACT_DIALOG_TEXTS.closeText}
+        </>
+      }
       confirmLabel={CONTRACT_DIALOG_TEXTS.closeConfirm}
       pendingLabel={CONTRACT_DIALOG_TEXTS.closePending}
       variant="default"

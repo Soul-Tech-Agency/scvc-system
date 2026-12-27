@@ -49,7 +49,7 @@ import { usePoliteText } from "../lib/use-polite-text";
 import { QUANTITY_UNITS } from "../schemas/contract-schema";
 import { fixationFormSchema, type FixationFormInput, type FixationFormValues } from "../schemas/fixation-schema";
 import { RefreshAlert } from "./detail-parts";
-import { SackAbbr, sacks } from "./contract-parts";
+import { SackAbbr, leftOfText, sacks } from "./contract-parts";
 
 export const FIXATION_TEXTS = {
   title: "Registrar fixação",
@@ -374,7 +374,7 @@ export function FixationDialog({ open, onOpenChange, contract, onRegistered, onC
               <DialogTitle>{FIXATION_TEXTS.title}</DialogTitle>
               <DialogDescription className="wrap-anywhere">{fixationDialogDescription(contract)}</DialogDescription>
               <p className="text-sm tabular-nums">
-                <SackAbbr text={`Falta fixar ${sacks(remainingToFix(contract))} de ${sacks(contract.quantity)}.`} />
+                <SackAbbr text={`Falta fixar ${leftOfText(remainingToFix(contract), contract.quantity)}.`} />
               </p>
             </DialogHeader>
             <FixationForm

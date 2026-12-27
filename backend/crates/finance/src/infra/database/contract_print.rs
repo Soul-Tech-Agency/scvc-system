@@ -48,6 +48,9 @@ pub async fn find_contract_for_print(
     else {
         return Ok(None);
     };
+    let Some(quantity_grams) = contract.quantity() else {
+        return Ok(None);
+    };
     let brokerage = PgBrokerageRepository::new(pool.clone())
         .current_of(company_id, &[id])
         .await?
@@ -61,7 +64,7 @@ pub async fn find_contract_for_print(
         Pricing::Fixed(price_per_sack) => (
             ContractPrintPricing::Fixed { price_per_sack },
             Some(
-                value_of(contract.quantity(), price_per_sack)
+                value_of(quantity_grams, price_per_sack)
                     .map_err(|error| RepositoryError::Unexpected(Box::new(error)))?,
             ),
         ),
@@ -78,7 +81,7 @@ pub async fn find_contract_for_print(
         partner_id: contract.partner_id(),
         product_id: contract.product_id(),
         harvest_id: contract.harvest_id(),
-        quantity_grams: contract.quantity(),
+        quantity_grams,
         pricing,
         premium_per_sack: contract.premium(),
         total_value,
@@ -141,7 +144,7 @@ pub async fn search_contracts_for_print(
         "SELECT id, number, partner_id, product_id, harvest_id, quantity,
                 closed_at IS NOT NULL, created_at
          FROM finance.contracts
-         WHERE company_id = $1 AND kind = $2 AND deleted_at IS NULL
+         WHERE company_id = $1 AND kind = $2 AND deleted_at IS NULL AND quantity IS NOT NULL
            AND (NOT $3::boolean
                 OR ($4::text IS NOT NULL AND number ILIKE $4 ESCAPE '\\')
                 OR partner_id = ANY($5))
@@ -159,7 +162,7 @@ pub async fn search_contracts_for_print(
     .await?;
     let total: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM finance.contracts
-         WHERE company_id = $1 AND kind = $2 AND deleted_at IS NULL
+         WHERE company_id = $1 AND kind = $2 AND deleted_at IS NULL AND quantity IS NOT NULL
            AND (NOT $3::boolean
                 OR ($4::text IS NOT NULL AND number ILIKE $4 ESCAPE '\\')
                 OR partner_id = ANY($5))",

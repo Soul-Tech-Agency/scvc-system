@@ -9,7 +9,7 @@ import { useRef, useState, type ReactNode, type RefObject } from "react";
 import { DocumentTitle } from "@/components/shared/document-title";
 import { ErrorAlert } from "@/components/shared/error-state";
 import { ForbiddenState } from "@/components/shared/forbidden-state";
-import { Document, Money, Quantity } from "@/components/shared/formatted-values";
+import { Document, EmptyValue, Money, Quantity } from "@/components/shared/formatted-values";
 import { LabeledValue, LabeledValueList } from "@/components/shared/labeled-value";
 import { NotFoundState } from "@/components/shared/not-found-state";
 import { PageBreadcrumb } from "@/components/shared/page-breadcrumb";
@@ -70,6 +70,7 @@ import { ContractNumberDialog } from "./contract-number-dialog";
 import { QualityItemsList } from "./quality-items-list";
 import { ContractLinkDialog } from "./contract-link-dialog";
 import { ProgressBar, SackAbbr, invoiceText, partOfText, sacks } from "./contract-parts";
+import { toDeliverOf } from "./contract-select";
 import { DeliveriesSection, LinksSection, SaleFixationsSection, SectionHeading, linkPartner } from "./contract-sections";
 import { BarterProgressBadge, ContractKindBadge, ContractStatusBadge, ToBeFixedBadge } from "./finance-badges";
 import { FixationDialog } from "./fixation-dialog";
@@ -151,7 +152,8 @@ function Notices({ contract, today }: { contract: Contract; today: string }) {
       </Alert>,
     );
   }
-  const beyond = Math.max(contract.delivered, contract.fixed) - contract.quantity;
+  const beyond =
+    contract.quantity === null ? 0 : Math.max(contract.delivered, contract.fixed) - contract.quantity;
   if (beyond > 0) {
     notices.push(
       <Alert key="beyond" variant="warning" role="status">
@@ -445,12 +447,12 @@ function BarterSection({ contract, barter }: { contract: Contract; barter: Barte
   );
 }
 
-function ProgressLine({ label, value, of }: { label: string; value: number; of: number | null }) {
+function ProgressLine({ label, value, of }: { label: string; value: number | null; of: number | null }) {
   return (
     <div className="flex flex-col gap-1 sm:grid sm:grid-cols-[10rem_minmax(0,1fr)_8rem] sm:items-center sm:gap-4">
       <dt className="text-sm text-muted-foreground">{label}</dt>
-      <dd className="tabular-nums">{of === null ? sacks(value) : partOfText(value, of)}</dd>
-      {of === null ? null : (
+      <dd className="tabular-nums">{value === null ? <EmptyValue /> : partOfText(value, of)}</dd>
+      {value === null || of === null ? null : (
         <dd aria-hidden="true">
           <ProgressBar value={value} max={of} />
         </dd>
@@ -471,7 +473,7 @@ function ProgressSection({ contract }: { contract: Contract }) {
         <ProgressLine label="Entregue" value={contract.delivered} of={contract.quantity} />
         <ProgressLine
           label="Falta entregar"
-          value={Math.max(0, contract.quantity - contract.delivered)}
+          value={toDeliverOf(contract)}
           of={contract.quantity}
         />
         {toBeFixed ? (

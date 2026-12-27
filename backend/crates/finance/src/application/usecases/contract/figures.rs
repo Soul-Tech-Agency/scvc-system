@@ -21,11 +21,12 @@ use crate::enterprise::value_objects::title_origin::TitleOrigin;
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct ContractFigures {
     pub delivered: i64,
+    pub missing: Option<i64>,
     pub complete: bool,
     pub over_delivered: bool,
     pub fixed: i64,
     pub covered: i64,
-    pub uncovered: i64,
+    pub uncovered: Option<i64>,
     pub effective_price: Option<i64>,
     pub unpriced_delivered: Option<i64>,
     pub average_linked_price: Option<i64>,
@@ -181,11 +182,18 @@ pub fn compute(
     };
     ContractFigures {
         delivered: totals.delivered,
-        complete: totals.delivered >= contract.quantity(),
-        over_delivered: totals.delivered > contract.quantity(),
+        missing: contract.missing(totals.delivered),
+        complete: contract
+            .quantity()
+            .is_some_and(|quantity| totals.delivered >= quantity),
+        over_delivered: contract
+            .quantity()
+            .is_some_and(|quantity| totals.delivered > quantity),
         fixed: totals.fixed,
         covered: totals.covered,
-        uncovered: contract.quantity() - totals.covered,
+        uncovered: contract
+            .quantity()
+            .map(|quantity| quantity - totals.covered),
         effective_price: own.price,
         unpriced_delivered: (contract.kind() == ContractKind::Sale
             && contract.pricing().is_to_be_fixed())
@@ -209,9 +217,9 @@ pub fn with_commission(
     brokerages: &HashMap<Uuid, Brokerage>,
 ) -> ContractFigures {
     let own = Side::of(contract, totals);
+    let own_quantity = contract.quantity().unwrap_or(0);
     let own_rate = brokerages.get(&contract.id()).map(Brokerage::rate);
-    figures.commission_per_sack =
-        own_rate.and_then(|rate| rate.per_sack(own.price, contract.quantity()));
+    figures.commission_per_sack = own_rate.and_then(|rate| rate.per_sack(own.price, own_quantity));
     let (Some(margin_total), Some(own_price)) = (figures.margin_total, own.price) else {
         return figures;
     };
@@ -228,14 +236,16 @@ pub fn with_commission(
         }
         linked += i128::from(link.quantity());
         let own_share = own_rate.map_or(Some(0), |rate| {
-            rate.share(link.quantity(), Some(own_price), contract.quantity())
+            rate.share(link.quantity(), Some(own_price), own_quantity)
         });
         let other_share = brokerages
             .get(&other_contract.id())
             .map_or(Some(0), |brokerage| {
-                brokerage
-                    .rate()
-                    .share(link.quantity(), other.price, other_contract.quantity())
+                brokerage.rate().share(
+                    link.quantity(),
+                    other.price,
+                    other_contract.quantity().unwrap_or(0),
+                )
             });
         shares = shares.and_then(|total| total.checked_add(own_share?)?.checked_add(other_share?));
     }
@@ -421,6 +431,8 @@ pub async fn view(
 mod tests {
     use super::*;
     use crate::application::usecases::fixtures::{Kit, sacks};
+    use crate::enterprise::entities::brokerage::BrokerageTerms;
+    use crate::enterprise::value_objects::commission_rate::CommissionRate;
     use crate::enterprise::value_objects::payment_modality::PaymentModality;
 
     fn totals(covered: i64) -> ContractTotals {
@@ -464,12 +476,12 @@ mod tests {
         let purchase_figures = compute(&purchase, &totals(sacks(500)), &[link], &others);
 
         assert_eq!(sale_figures.covered, sacks(500));
-        assert_eq!(sale_figures.uncovered, sacks(9_500));
+        assert_eq!(sale_figures.uncovered, Some(sacks(9_500)));
         assert_eq!(sale_figures.average_linked_price, Some(6_000));
         assert_eq!(sale_figures.margin_per_sack, Some(500));
         assert_eq!(sale_figures.margin_total, Some(250_000));
         assert!(!sale_figures.margin_partial);
-        assert_eq!(purchase_figures.uncovered, 0);
+        assert_eq!(purchase_figures.uncovered, Some(0));
         assert_eq!(purchase_figures.margin_per_sack, Some(500));
         assert_eq!(purchase_figures.margin_total, Some(250_000));
     }
@@ -517,6 +529,44 @@ mod tests {
         assert!(nothing_fixed.margin_partial);
     }
 
+    #[test]
+    fn a_contract_without_a_quantity_has_no_figure_that_needs_one() {
+        let kit = Kit::new();
+        let contract = fixed_contract(&kit, ContractKind::Sale, 1_000, 6_500).without_quantity();
+        let delivered = ContractTotals {
+            delivered: sacks(300),
+            ..ContractTotals::default()
+        };
+        let commission = |rate: CommissionRate| {
+            let brokerage = Brokerage::new(
+                kit.company_id,
+                contract.id(),
+                BrokerageTerms {
+                    broker_id: kit.producer,
+                    rate,
+                    due_on: None,
+                },
+            );
+            with_commission(
+                compute(&contract, &delivered, &[], &HashMap::new()),
+                &contract,
+                &delivered,
+                &[],
+                &HashMap::new(),
+                &HashMap::from([(contract.id(), brokerage)]),
+            )
+            .commission_per_sack
+        };
+
+        let figures = compute(&contract, &delivered, &[], &HashMap::new());
+
+        assert_eq!(figures.delivered, sacks(300));
+        assert_eq!((figures.missing, figures.uncovered), (None, None));
+        assert!(!figures.complete && !figures.over_delivered);
+        assert_eq!(commission(CommissionRate::PerSack(10)), Some(10));
+        assert_eq!(commission(CommissionRate::Fixed(50_000)), None);
+    }
+
     fn fixed_contract(kit: &Kit, kind: ContractKind, count: i64, price: i64) -> Contract {
         kit.contract(
             kind,
@@ -552,7 +602,7 @@ mod tests {
         let figures = compute(&sale, &totals(sacks(300)), &links, &others);
 
         assert_eq!(figures.covered, sacks(300));
-        assert_eq!(figures.uncovered, sacks(9_700));
+        assert_eq!(figures.uncovered, Some(sacks(9_700)));
         assert_eq!(figures.average_linked_price, Some(6_000));
         assert_eq!(figures.margin_per_sack, Some(500));
         assert_eq!(figures.margin_total, Some(49_900 + 100_000));
@@ -634,7 +684,7 @@ mod tests {
             assert!(figures.margin_partial);
         }
         assert_eq!(from_the_purchase.effective_price, Some(6_100));
-        assert_eq!(from_the_purchase.uncovered, 0);
+        assert_eq!(from_the_purchase.uncovered, Some(0));
         assert_eq!(from_the_sale.average_linked_price, Some(6_100));
     }
 
@@ -831,7 +881,7 @@ mod tests {
 
         let figures = compute(&sale, &ContractTotals::default(), &[], &HashMap::new());
 
-        assert_eq!(figures.uncovered, sacks(100));
+        assert_eq!(figures.uncovered, Some(sacks(100)));
         assert_eq!(figures.margin_per_sack, None);
         assert!(!figures.margin_partial);
         assert_eq!(figures.unpriced_delivered, None);

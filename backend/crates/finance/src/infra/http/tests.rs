@@ -1116,6 +1116,7 @@ async fn a_purchase_fixation_takes_the_lousa_of_its_moment_and_keeps_it(pool: Pg
     assert_eq!(kept["data"]["title_amount"], 2_420_000);
     assert!(kept["data"]["stock_movement_id"].is_null());
     assert_eq!(delivered["data"]["delivered"], 200 * SACK);
+    assert_eq!(delivered["data"]["missing"], 300 * SACK);
     assert_eq!(delivered["data"]["effective_price"], 12_100);
     assert_eq!(
         payable["data"][0]["installments"][0]["due_on"],

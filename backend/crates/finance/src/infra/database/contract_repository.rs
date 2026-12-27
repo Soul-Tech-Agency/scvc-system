@@ -53,7 +53,7 @@ macro_rules! filter_contracts {
             AND ($10::boolean IS NULL OR EXISTS (
               SELECT 1 FROM finance.contract_attachments a
               WHERE a.contract_id = finance.contracts.id AND a.removed_at IS NULL) = $10)
-            AND ($11::boolean IS NULL OR $11 = (
+            AND ($11::boolean IS NULL OR $11 = COALESCE(
               CASE finance.contracts.kind
                 WHEN 'purchase' THEN (
                   SELECT COALESCE(SUM(i.quantity), 0) FROM finance.purchases p
@@ -66,7 +66,7 @@ macro_rules! filter_contracts {
                   WHERE a.company_id = finance.contracts.company_id
                     AND a.contract_id = finance.contracts.id
                     AND a.ended_at IS NULL AND s.status <> 'canceled')
-              END >= finance.contracts.quantity))"
+              END >= finance.contracts.quantity, false))"
     };
 }
 
@@ -117,7 +117,7 @@ macro_rules! aggregate_contracts {
              ), base AS (
                SELECT f.harvest_id, f.product_id, f.kind, (f.closed_at IS NULL) AS is_open,
                       f.pricing = 'fixed' AS is_fixed, f.price_per_sack::numeric AS price,
-                      f.quantity::numeric AS q,
+                      COALESCE(f.quantity, 0)::numeric AS q,
                       GREATEST(f.quantity::numeric - COALESCE(d.dl, 0), 0) AS r,
                       COALESCE(d.pq, 0) AS pq, COALESCE(d.pa, 0) AS pa,
                       COALESCE(x.fq, 0) AS fq, COALESCE(x.fa, 0) AS fa
@@ -223,7 +223,7 @@ struct ContractRow {
     partner_id: Uuid,
     product_id: Uuid,
     harvest_id: Uuid,
-    quantity: i64,
+    quantity: Option<i64>,
     pricing: String,
     price_per_sack: Option<i64>,
     premium: Option<i64>,

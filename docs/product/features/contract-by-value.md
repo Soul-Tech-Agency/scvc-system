@@ -1,6 +1,6 @@
 # Contracts by value, without a quantity of sacas (backlog #149)
 
-**Status:** specified; slice 1 can start, the rest waits for Q1 to Q3 · **Track:** Full (money, migration) · **Modules:** `finance`, `printable_forms`, `app` (adapters), `dashboard` (reads), `mcp`, frontend; `fiscal`, `inventory` and `weighing` don't change · **Company kinds:** both (a farm has sale contracts only) · **Rules:** [finance, Contract](../../../backend/crates/finance/docs/contracts.md#contract) · Related: [contract-short-close-charge](contract-short-close-charge.md) (#148)
+**Status:** slice 1 (the code reads an empty quantity) in code; the rest waits for Q1 to Q3 and for the approval to let `quantity` be empty · **Track:** Full (money, migration) · **Modules:** `finance`, `printable_forms`, `app` (adapters), `dashboard` (reads), `mcp`, frontend; `fiscal`, `inventory` and `weighing` don't change · **Company kinds:** both (a farm has sale contracts only) · **Rules:** [finance, Contract](../../../backend/crates/finance/docs/contracts.md#contract) · Related: [contract-short-close-charge](contract-short-close-charge.md) (#148)
 
 ## Problem
 
@@ -69,7 +69,7 @@ Example: purchase contract 005/2026, João, Soja 2025/26, R$ 100.000,00.
 
 - A new nullable `agreed_value BIGINT` (`> 0`) and `quantity` allowed to be empty, with a `CHECK` that exactly one is set. No row is written; every existing contract keeps its quantity. Never a fake quantity (0 or 1).
 - Making `quantity` nullable adds no column: it **loosens** a rule and loses nothing, so it isn't a drop or a narrowing; state it in the task anyway. A separate table is the strictly additive alternative, at the cost of joining it in every place above.
-- **Going back:** once one contract by value exists, the previous version fails to read the contracts. So slice 1 (reading) goes out and stays before any can be created.
+- **Going back:** once one contract by value exists, the previous version fails to read the contracts. So slice 1 (reading) goes out and stays before any can be created. An older `api` also refuses to start on a database with a migration it doesn't know: so the migration of slice 2 goes out in a release of its own, or with slice 1, before the release that switches creation on. Alone, slice 1 changes nothing a user sees and protects nothing yet.
 
 ## Compatibility
 
@@ -79,7 +79,7 @@ Old screen, new API: shows a contract by value with 0 or an empty quantity, so c
 
 | # | What | Needs | Can run beside |
 |---|---|---|---|
-| 1 | The code tolerates an empty quantity everywhere above, behaving the same for today's contracts: an enum "quantity or value" in the entity, SQL reads | the Architect; **no answer needed** (true for Q1 a and b) | the designer; #114 |
+| 1 | The code tolerates an empty quantity everywhere above, behaving the same for today's contracts: an optional quantity in the entity, SQL reads. The enum "quantity or value" comes with the value's column, in slice 2; until slice 3 such a contract isn't offered for printing | the Architect; **no answer needed** (true for Q1 a and b) | the designer; #114 |
 | 2 | Migration, register and update, `complete`, figures (AC-1 to AC-7, AC-10, AC-11), creation still switched off | 1, Q1 to Q3 | 3 |
 | 3 | Prints (AC-16): `printable_forms`, the two adapters | 1 | 2 |
 | 4 | Totals, dashboard, harvest position, capacity, commission (AC-8, AC-9, AC-12) | 2 | 5 |

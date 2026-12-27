@@ -620,8 +620,8 @@ mod tests {
                 .await
                 .unwrap()
                 .data;
-            assert_eq!(updated.contract.quantity(), exactly);
-            assert_eq!(updated.figures.uncovered, 0);
+            assert_eq!(updated.contract.quantity(), Some(exactly));
+            assert_eq!(updated.figures.uncovered, Some(0));
         }
         let fresh = kit.contract(
             ContractKind::Sale,
@@ -684,7 +684,7 @@ mod tests {
             .unwrap();
 
         assert!(matches!(missing, Err(UseCaseError::NotFound("contract"))));
-        assert_eq!(unchanged.data.contract.quantity(), sacks(500));
+        assert_eq!(unchanged.data.contract.quantity(), Some(sacks(500)));
         assert_eq!(kit.store.commits(), 0);
     }
 

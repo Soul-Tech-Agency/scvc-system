@@ -51,7 +51,7 @@ import {
   type ContractLinkFormValues,
 } from "../schemas/contract-link-schema";
 import { QUANTITY_UNITS } from "../schemas/contract-schema";
-import { SackAbbr, sacks } from "./contract-parts";
+import { SackAbbr, leftOfText, sacks } from "./contract-parts";
 import { CONTRACT_SELECT_TEXTS, ContractSelect, selectableContracts } from "./contract-select";
 import { RefreshAlert } from "./detail-parts";
 import { LINK_CLASS } from "@/components/shared/text-link";
@@ -480,7 +480,7 @@ export function ContractLinkDialog({
               <DialogDescription className="wrap-anywhere">{linkDescription(contract)}</DialogDescription>
               <p className="text-sm tabular-nums">
                 <SackAbbr
-                  text={`Livre neste contrato: ${sacks(contract.uncovered + (link?.quantity ?? 0))} de ${sacks(contract.quantity)}.`}
+                  text={`Livre neste contrato: ${leftOfText(contract.uncovered + (link?.quantity ?? 0), contract.quantity)}.`}
                 />
               </p>
             </DialogHeader>

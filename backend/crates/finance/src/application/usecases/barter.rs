@@ -945,7 +945,7 @@ mod tests {
         let barter = view.barter.unwrap();
         assert_eq!(barter.value, 12_000_000);
         assert_eq!(barter.quantity, sacks(1_000));
-        assert_eq!(view.contract.quantity() - barter.quantity, sacks(500));
+        assert_eq!(view.contract.missing(barter.quantity), Some(sacks(500)));
         assert_eq!(barter.offset_value, 0);
         assert_eq!(barter.remaining_value, 12_000_000);
         assert_eq!(barter.purchases[0].payable_open_amount, 12_000_000);
@@ -1236,7 +1236,7 @@ mod tests {
             .data;
 
         let of = |id: Uuid| views.iter().find(|view| view.contract.id() == id).unwrap();
-        assert_eq!(of(contract.id()).contract.quantity(), sacks(1_500));
+        assert_eq!(of(contract.id()).contract.quantity(), Some(sacks(1_500)));
         assert_eq!(
             of(contract.id())
                 .barter

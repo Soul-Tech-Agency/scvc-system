@@ -17,6 +17,7 @@ import {
   FIXATION_ID,
   SALE_CONTRACT_ID,
   TITLE_ID,
+  WITHOUT_QUANTITY,
   aBoardPrice,
   aContract,
   aContractLink,
@@ -44,6 +45,7 @@ configure({ asyncUtilTimeout: 5_000 });
 
 const saleContract = aSaleContract({
   delivered: sacks(1_000),
+  missing: sacks(9_000),
   fixed: sacks(1_000),
   unpriced_delivered: sacks(400),
   covered: sacks(500),
@@ -328,8 +330,23 @@ describe("ContractPage", () => {
     await userEvent.click(screen.getByRole("button", { name: "Mais ações" }));
     await userEvent.click(await screen.findByRole("menuitem", { name: "Encerrar contrato" }));
     const close = await screen.findByRole("alertdialog", { name: "Encerrar o contrato de venda com Empresa B?" });
+    expect(close).toHaveTextContent("Faltaram 9.000,00 sc.");
     await userEvent.click(within(close).getByRole("button", { name: "Encerrar contrato" }));
     await waitFor(() => expect(success).toHaveBeenCalledWith("Contrato encerrado."));
+  });
+
+  it("shows dashes, and no warning, for a contract without a quantity", async () => {
+    serveSaleContract({ ...saleContract, ...WITHOUT_QUANTITY });
+    renderPage(<ContractPage id={SALE_CONTRACT_ID} />);
+
+    expect(await screen.findByRole("heading", { level: 1, name: "Contrato de venda · Empresa B" })).toBeInTheDocument();
+    const progress = plain(section("Andamento"));
+    expect(progress).toContain("Entregue1.000,00 sc");
+    expect(progress).toContain("Falta entregar—");
+    expect(progress).toContain("Fixado1.000,00 sc");
+    expect(progress).toContain("Descoberto—");
+    expect(plain(section("O contrato"))).toContain("Quantidade—");
+    expect(screen.queryByText(/^As entregas passam do que o contrato prevê/)).not.toBeInTheDocument();
   });
 
   it("removes a contract with nothing done and goes back to the list", async () => {

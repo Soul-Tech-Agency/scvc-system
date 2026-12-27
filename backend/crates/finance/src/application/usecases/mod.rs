@@ -588,7 +588,11 @@ impl Labels {
     pub fn contract_over_delivered(&self, id: Uuid) -> Option<bool> {
         let contract = self.contracts.get(&id)?;
         let delivered = self.delivered.get(&id)?;
-        Some(*delivered > contract.quantity())
+        Some(
+            contract
+                .quantity()
+                .is_some_and(|quantity| *delivered > quantity),
+        )
     }
 
     pub fn fixation(&self, id: Uuid) -> Option<&Fixation> {

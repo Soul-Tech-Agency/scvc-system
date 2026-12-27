@@ -4469,7 +4469,7 @@ mod contract_numbers {
             partner_id: pg.kit.buyer,
             product_id: pg.kit.soybean.id,
             harvest_id: pg.kit.harvest.id,
-            quantity: sacks(100),
+            quantity: Some(sacks(100)),
             pricing: Pricing::Fixed(13_000),
             premium: None,
             payment_modality: PaymentModality::OnDelivery,
@@ -8880,7 +8880,7 @@ mod contracts_totals {
             .unwrap();
         let (mut old_sale, mut old_purchase) = (0, 0);
         for contract in &contracts {
-            let remaining = (contract.quantity() - totals[&contract.id()].delivered).max(0);
+            let remaining = contract.missing(totals[&contract.id()].delivered).unwrap();
             match contract.kind() {
                 ContractKind::Sale => old_sale += remaining,
                 ContractKind::Purchase => old_purchase += remaining,

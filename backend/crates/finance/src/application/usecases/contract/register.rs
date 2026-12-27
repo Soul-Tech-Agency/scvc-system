@@ -92,15 +92,17 @@ pub async fn check_harvest(
 /// The figures of a contract nothing was delivered, fixed or linked to.
 fn registered_figures(contract: &Contract, brokerage: Option<&Brokerage>) -> ContractFigures {
     ContractFigures {
+        missing: contract.quantity(),
         uncovered: contract.quantity(),
         effective_price: contract.pricing().price_per_sack(),
         unpriced_delivered: (contract.kind() == ContractKind::Sale
             && contract.pricing().is_to_be_fixed())
         .then_some(0),
         commission_per_sack: brokerage.and_then(|brokerage| {
-            brokerage
-                .rate()
-                .per_sack(contract.pricing().price_per_sack(), contract.quantity())
+            brokerage.rate().per_sack(
+                contract.pricing().price_per_sack(),
+                contract.quantity().unwrap_or(0),
+            )
         }),
         ..ContractFigures::default()
     }
@@ -444,7 +446,8 @@ mod tests {
 
         let contract = &response.data.contract;
         assert_eq!(contract.harvest_id(), kit.harvest.id);
-        assert_eq!(response.data.figures.uncovered, sacks(500));
+        assert_eq!(response.data.figures.missing, Some(sacks(500)));
+        assert_eq!(response.data.figures.uncovered, Some(sacks(500)));
         assert_eq!(response.data.figures.effective_price, Some(6_000));
         assert_eq!(
             response.labels.harvest(kit.harvest.id),

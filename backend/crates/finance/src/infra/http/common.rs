@@ -133,7 +133,7 @@ impl ContractSummaryData {
             contract_partner_name: contract
                 .and_then(|contract| labels.partner(contract.partner_id()))
                 .map(str::to_string),
-            contract_quantity: contract.map(|contract| contract.quantity()),
+            contract_quantity: contract.and_then(|contract| contract.quantity()),
             contract_pricing: contract.map(|contract| contract.pricing().as_str().to_string()),
             contract_price_per_sack: contract
                 .and_then(|contract| contract.pricing().price_per_sack()),

@@ -832,7 +832,7 @@ struct ContractRow {
     partner_id: Uuid,
     product_id: Uuid,
     harvest_id: Uuid,
-    quantity: i64,
+    quantity: Option<i64>,
     pricing: String,
     price_per_sack: Option<i64>,
     premium: Option<i64>,
@@ -895,7 +895,7 @@ async fn contracts(
                 CsvField::uuid(row.partner_id),
                 CsvField::uuid(row.product_id),
                 CsvField::uuid(row.harvest_id),
-                kilograms(row.quantity),
+                row.quantity.map(kilograms).unwrap_or_default(),
                 CsvField::text(labels::pricing(pricing)),
                 pricing
                     .price_per_sack()

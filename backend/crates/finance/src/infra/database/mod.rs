@@ -203,6 +203,8 @@ mod contract_attachment_tests;
 #[cfg(test)]
 mod contract_buyer_tests;
 #[cfg(test)]
+mod contract_without_quantity_tests;
+#[cfg(test)]
 mod correction_tests;
 #[cfg(test)]
 mod dashboard_chart_queries_tests;

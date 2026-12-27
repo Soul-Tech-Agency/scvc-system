@@ -1,6 +1,6 @@
 # Charging the difference of a contract closed short (backlog #148)
 
-**Status:** specified; slice 1 can start, the rest waits for Q1 and Q2 · **Track:** Full (money, migration) · **Modules:** `finance`, `mcp`, frontend · **Company kinds:** both (a farm has sale contracts only) · **Rules:** [finance, Contract](../../../backend/crates/finance/docs/contracts.md#contract), [Barter](../../../backend/crates/finance/docs/contracts.md#barter), [Titles](../../../backend/crates/finance/docs/titles-and-settlements.md) · Related: [harvest-position-delivered](harvest-position-delivered.md) (#114), [contract-by-value](contract-by-value.md) (#149)
+**Status:** the API part of slice 2 (`missing`) in code; the origin (slice 1) comes with slice 3, and the rest waits for Q1 and Q2 · **Track:** Full (money, migration) · **Modules:** `finance`, `mcp`, frontend · **Company kinds:** both (a farm has sale contracts only) · **Rules:** [finance, Contract](../../../backend/crates/finance/docs/contracts.md#contract), [Barter](../../../backend/crates/finance/docs/contracts.md#barter), [Titles](../../../backend/crates/finance/docs/titles-and-settlements.md) · Related: [harvest-position-delivered](harvest-position-delivered.md) (#114), [contract-by-value](contract-by-value.md) (#149)
 
 ## Problem
 
@@ -83,6 +83,7 @@ Assistant and keys:
 - A new title origin (e.g. `contract_shortfall`, `origin_id` = the contract). `titles_origin_check` is widened the way migration `20261226100600` did; `titles_origin_key` already guarantees one live charge per contract.
 - What was charged, kept on the closing: sacas missing, contract price, lousa, value, direction, who. Nullable; old contracts stay empty.
 - Two system categories, one income and one expense, created when first needed as `Comissão de corretagem` is.
+- Contract `remove` refuses a contract with a live charge: today it only looks at allocations and fixations, and the charge's title would be left without its contract.
 - If "reabrir contrato" is ever built, it must refuse while a charge is live.
 
 ## Compatibility
@@ -93,8 +94,8 @@ Old screen, new API: no body, closes as today. **New screen, old API: the charge
 
 | # | What | Files | Needs | Can run beside |
 |---|---|---|---|---|
-| 1 | Origin, categories, migration, title description (AC-4) | `finance`: `title_origin.rs`, `category.rs`, migration, export labels | the Architect; **no answer needed** | the designer; #114 |
-| 2 | The dialog says how much is missing (first part of AC-1); no charge | `contract-dialogs.tsx`, `contract-page.tsx`, `contracts-page.tsx` | the designer; **no answer needed** | 1 |
+| 1 | Origin, categories, migration, title description (AC-4), and `remove` refusing a contract with a live charge. Not before slice 3, in the same release: slice 3 has its own migration, so an older `api` doesn't start after it and an origin released earlier would protect nothing | `finance`: `title_origin.rs`, `category.rs`, `contract/remove.rs`, migration, export labels | the Architect; Q1 | the designer; #114 |
+| 2 | The dialog says how much is missing (first part of AC-1), from the contract's `missing`; no charge | `contract-dialogs.tsx`, `contract-page.tsx`, `contracts-page.tsx` | the designer; **no answer needed** | 1 |
 | 3 | Close with the charge, purchase contracts (AC-1 to AC-17) | `contract/close.rs`, `infra/http/contract.rs`, `unit_of_work.rs` | 1, Q1 | — |
 | 4 | Sale contracts (AC-13, AC-15, AC-18) | the same | 3, Q2 | — |
 | 5 | "Cancelar cobrança", export, preview (AC-12, AC-19), integration | `finance`, `mcp/src/enrichers.rs`, `openapi.json`, `schema.ts` | 3, 4 | — |

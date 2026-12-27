@@ -41,7 +41,7 @@ export function saleCountText(count: number): string {
   return plural(count, "venda", "vendas");
 }
 
-export function sacksText(grams: number): string {
+export function sacksText(grams: number | null): string {
   return formatQuantity(grams, "sc");
 }
 

@@ -104,10 +104,10 @@ mod tests {
             .data;
 
         assert_eq!(sale_view.figures.covered, sacks(500));
-        assert_eq!(sale_view.figures.uncovered, sacks(9_500));
+        assert_eq!(sale_view.figures.uncovered, Some(sacks(9_500)));
         assert_eq!(sale_view.figures.margin_per_sack, Some(500));
         assert_eq!(sale_view.figures.margin_total, Some(250_000));
-        assert_eq!(purchase_view.figures.uncovered, 0);
+        assert_eq!(purchase_view.figures.uncovered, Some(0));
     }
 
     #[tokio::test]
