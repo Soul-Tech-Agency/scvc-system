@@ -387,7 +387,7 @@ async fn a_reopened_month_reads_as_reopened() {
 async fn matches_one_line_to_several_transactions_recording_who_and_when() {
     let bench = with_sample().await;
     let first = bench.add_entry(entry("2026-07-20", -3_000));
-    let second = bench.add_entry(entry("2026-07-20", -2_200));
+    let second = bench.add_entry(entry("2026-07-20", -1_700));
     let actor = bench.reconciler(&[]);
     bench
         .members
@@ -425,7 +425,7 @@ async fn matches_several_lines_to_one_transaction() {
         .unwrap();
     let lines: Vec<Uuid> = bench.stored().lines().iter().map(|line| line.id).collect();
     assert_eq!(lines.len(), 2);
-    let total = bench.add_entry(entry("2026-07-28", -10_000));
+    let total = bench.add_entry(entry("2026-07-28", -9_500));
 
     let view = bench
         .create_match(&bench.owner(), lines, vec![total])

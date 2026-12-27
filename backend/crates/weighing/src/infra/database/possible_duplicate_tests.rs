@@ -410,7 +410,7 @@ async fn a_decision_on_a_deletion_answers_the_ticket_as_it_was_saved(pool: PgPoo
         .unwrap();
     let links = TicketLinks {
         product_id: Some(pg.world.soybean),
-        producer: ParticipantLink::Partner(pg.world.marco),
+        producer: ParticipantLink::Partner(pg.world.magno),
         ..TicketLinks::default()
     };
     assert!(ticket.repost(None, &links).unwrap().is_some());
