@@ -1327,7 +1327,7 @@ mod tests {
     fn the_scale_notices_clean_the_texts_from_the_scale() {
         let content = Content::TicketRemovedAtScale {
             scale_name: "Entrada\n\nFALSO".to_string(),
-            scale_code: "11\u{202e}48".to_string(),
+            scale_code: "21\u{202e}48".to_string(),
         };
 
         let body = whatsapp_text(&content);

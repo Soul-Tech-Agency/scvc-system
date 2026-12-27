@@ -521,7 +521,7 @@ async fn matches_by_hand_resends_and_undoes_over_http(pool: PgPool) {
         .transaction(CashDirection::Out, 3_000, "2026-07-27")
         .await;
     let second = api
-        .transaction(CashDirection::Out, 2_200, "2026-07-27")
+        .transaction(CashDirection::Out, 1_700, "2026-07-27")
         .await;
     api.upload(&api.owner(), &ofx()).await;
     let (_, read) = api.read(&api.owner()).await;
