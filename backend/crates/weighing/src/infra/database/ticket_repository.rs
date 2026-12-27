@@ -66,7 +66,8 @@ macro_rules! select_tickets {
                 t.deleted_at, k.stock_status, k.stock_movement_id, k.stock_rejection,
                 k.harvest_id, k.stock_weight_grams, k.alerted_at, k.negative_balance_grams,
                 k.negative_balance_harvest_id, k.repost_due, k.posted_harvest_id,
-                k.posted_harvest_known, k.not_posted_at IS NOT NULL AS do_not_post
+                k.posted_harvest_known, k.not_posted_at IS NOT NULL AS do_not_post,
+                k.covered_quantity_grams, k.posted_anyway_for
          FROM weighing.tickets t
          JOIN weighing.ticket_stock k ON k.ticket_id = t.id"
     };
@@ -193,6 +194,8 @@ struct TicketRow {
     posted_harvest_id: Option<Uuid>,
     posted_harvest_known: bool,
     do_not_post: bool,
+    covered_quantity_grams: Option<i64>,
+    posted_anyway_for: Option<String>,
 }
 
 #[derive(sqlx::FromRow)]
@@ -628,7 +631,8 @@ impl TicketRow {
             .map_err(corrupt)?
             .with_repost_due(self.repost_due)
             .with_posted_harvest(self.posted_harvest_known.then_some(self.posted_harvest_id))
-            .with_do_not_post(self.do_not_post),
+            .with_do_not_post(self.do_not_post)
+            .with_do_not_post_details(self.covered_quantity_grams, self.posted_anyway_for),
             scale_removals: children.scale_removals.remove(&self.id).unwrap_or_default(),
             scale_changes: children.scale_changes.remove(&self.id).unwrap_or_default(),
             last_presence_observed_at: self.last_presence_observed_at,

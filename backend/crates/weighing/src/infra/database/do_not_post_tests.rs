@@ -127,7 +127,8 @@ async fn the_columns_are_additive_mark_no_ticket_and_the_down_drops_them(pool: P
     let stock = || async {
         sqlx::query_scalar::<_, String>(
             "SELECT (to_jsonb(k) - 'not_posted_at' - 'not_posted_by_user_id'
-                     - 'not_posted_reason' - 'covered_by' - 'covered_by_id')::text
+                     - 'not_posted_reason' - 'covered_by' - 'covered_by_id'
+                     - 'covered_quantity_grams' - 'posted_anyway_for')::text
              FROM weighing.ticket_stock k ORDER BY ticket_id",
         )
         .fetch_all(&pool)
@@ -138,7 +139,8 @@ async fn the_columns_are_additive_mark_no_ticket_and_the_down_drops_them(pool: P
         sqlx::query_as::<_, (i64, i64)>(
             "SELECT (SELECT count(*) FROM information_schema.columns
                      WHERE table_schema = 'weighing' AND table_name = 'ticket_stock'
-                       AND (column_name LIKE 'not_posted%' OR column_name LIKE 'covered_by%')),
+                       AND (column_name LIKE 'not_posted%' OR column_name LIKE 'covered_%'
+                            OR column_name = 'posted_anyway_for')),
                     (SELECT count(*) FROM pg_indexes
                      WHERE schemaname = 'weighing' AND indexname = 'ticket_stock_covered_by_idx')",
         )
@@ -157,7 +159,7 @@ async fn the_columns_are_additive_mark_no_ticket_and_the_down_drops_them(pool: P
     assert_eq!(stock().await, before);
 
     crate::migrate(&pool).await.unwrap();
-    assert_eq!(objects().await, (5, 1));
+    assert_eq!(objects().await, (7, 1));
     assert_eq!(stock().await, before);
     let marked: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM weighing.ticket_stock WHERE not_posted_at IS NOT NULL",
@@ -200,6 +202,14 @@ async fn a_mark_is_whole_and_only_on_a_ticket_out_of_the_stock(pool: PgPool) {
             "UPDATE weighing.ticket_stock SET stock_status = 'requested'",
             "ticket_stock_not_posted_status_check",
         ),
+        (
+            "UPDATE weighing.ticket_stock SET covered_quantity_grams = 0",
+            "ticket_stock_covered_quantity_check",
+        ),
+        (
+            "UPDATE weighing.ticket_stock SET posted_anyway_for = ''",
+            "ticket_stock_posted_anyway_for_check",
+        ),
     ] {
         let error = sqlx::query(change).execute(&mut *conn).await.unwrap_err();
         assert_eq!(
@@ -207,6 +217,34 @@ async fn a_mark_is_whole_and_only_on_a_ticket_out_of_the_stock(pool: PgPool) {
             Some(constraint)
         );
     }
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_details_of_a_mark_are_read_and_no_save_changes_them(pool: PgPool) {
+    let pg = PgWorld::new(pool.clone()).await;
+    let ticket = waiting_with_links(&pg).await;
+    let mut conn = pool.acquire().await.unwrap();
+    assert!(mark(&mut conn, &ticket, "movement", Uuid::now_v7()).await);
+    sqlx::query(
+        "UPDATE weighing.ticket_stock
+         SET covered_quantity_grams = 29500000, posted_anyway_for = 'compared'",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let read = pg.stored(ticket.id()).await;
+    let expected = read
+        .stock()
+        .clone()
+        .with_do_not_post_details(Some(29_500_000), Some("compared".to_string()));
+    assert_eq!(read.stock(), &expected);
+    pg.tickets()
+        .save(&read, &action(read.id()), &[])
+        .await
+        .unwrap();
+
+    assert_eq!(pg.stored(ticket.id()).await.stock(), &expected);
 }
 
 #[sqlx::test(migrations = false)]

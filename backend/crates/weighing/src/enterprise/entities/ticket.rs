@@ -313,6 +313,8 @@ pub struct TicketStock {
     repost_due: bool,
     posted_harvest: Option<Option<Uuid>>,
     do_not_post: bool,
+    covered_quantity_grams: Option<i64>,
+    posted_anyway_for: Option<String>,
 }
 
 impl TicketStock {
@@ -328,6 +330,8 @@ impl TicketStock {
             repost_due: false,
             posted_harvest: None,
             do_not_post: false,
+            covered_quantity_grams: None,
+            posted_anyway_for: None,
         }
     }
 
@@ -340,6 +344,19 @@ impl TicketStock {
     /// hand, so this ticket never goes to the stock.
     pub fn with_do_not_post(mut self, do_not_post: bool) -> Self {
         self.do_not_post = do_not_post;
+        self
+    }
+
+    /// Restores what goes with the mark (#150): how much the exit still had when
+    /// it was chosen, and the comparison a person overrode to post a possible
+    /// duplicate.
+    pub fn with_do_not_post_details(
+        mut self,
+        covered_quantity_grams: Option<i64>,
+        posted_anyway_for: Option<String>,
+    ) -> Self {
+        self.covered_quantity_grams = covered_quantity_grams;
+        self.posted_anyway_for = posted_anyway_for;
         self
     }
 
@@ -383,6 +400,8 @@ impl TicketStock {
             repost_due: false,
             posted_harvest: None,
             do_not_post: false,
+            covered_quantity_grams: None,
+            posted_anyway_for: None,
         })
     }
 
