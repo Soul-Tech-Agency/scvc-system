@@ -10,7 +10,7 @@ import { renderInCompany } from "@/test/render";
 import type { LayoutCard, LayoutInput } from "../api/types";
 import { aChartValue, catalogWithCharts, FUEL, SAMPLE_CHARTS } from "../test/chart-factories";
 import { aCard, IDS } from "../test/dashboard-factories";
-import { fakeDashboard } from "../test/dashboard-server";
+import { fakeDashboard, HEAVY_TEXT } from "../test/dashboard-server";
 import { fakeView } from "../test/view";
 import { DashboardPage } from "./dashboard-page";
 
@@ -155,6 +155,64 @@ describe("the preview of a chart in the gallery", () => {
     await user.click(inGallery("Tentar de novo"));
     await waitFor(() => expect(gallery()).toHaveTextContent("em andamento"));
     expect(fake.callsTo("chart")).toHaveLength(2);
+  });
+
+  it("shows under the choice why the server refuses it, and draws another one", async () => {
+    const { fake, user } = await openGallery();
+    const refusal = "Produto inválido.";
+    fake.fail("chart", { status: 422, code: "invalid", message: refusal, field: "card/ready/options/product_id", times: 1 });
+    await user.click(inGallery(/^Estoque por mês/));
+    await choose(user, "Produto", "Milho");
+    const select = within(gallery()).getByRole("combobox", { name: "Produto" });
+    await waitFor(() => expect(select).toHaveAccessibleDescription(refusal));
+    expect(within(gallery()).queryByRole("button", { name: "Tentar de novo" })).not.toBeInTheDocument();
+    await user.click(inGallery("Adicionar"));
+    expect(select).toHaveFocus();
+    expect(screen.getByRole("button", { name: "Salvar" })).toBeDisabled();
+    await choose(user, "Produto", "Soja");
+    await waitFor(() => expect(gallery()).toHaveTextContent("em andamento"));
+    expect(screen.queryByText(refusal)).not.toBeInTheDocument();
+  });
+
+  it("says why a chart with no choice is refused, and adds nothing", async () => {
+    const { fake, user } = await openGallery();
+    fake.fail("chart", { status: 422, code: "invalid", message: HEAVY_TEXT, field: "cards" });
+    await user.click(inGallery(/^Sobra do mês/));
+    expect(await within(gallery()).findByRole("alert")).toHaveTextContent(HEAVY_TEXT);
+    expect(inGallery("Adicionar")).toHaveAccessibleDescription(HEAVY_TEXT);
+    await user.click(inGallery("Adicionar"));
+    expect(screen.getByRole("button", { name: "Salvar" })).toBeDisabled();
+    await user.click(inGallery("Voltar"));
+    await waitFor(() => expect(inGallery(/^Sobra do mês/)).toHaveFocus());
+  });
+
+  it("draws only the chart that is open when another was left before its answer", async () => {
+    const { fake, user } = await openGallery();
+    const release = fake.hold("chart");
+    await user.click(inGallery(/^Sobra do mês/));
+    await waitFor(() => expect(fake.callsTo("chart")).toHaveLength(1));
+    await user.click(inGallery("Voltar"));
+    await user.click(inGallery(/^Despesas por mês/));
+    await waitFor(() => expect(fake.callsTo("chart")).toHaveLength(2));
+    await act(async () => release());
+    const drawn = within(gallery()).getByRole("region", { name: "Despesas por mês" });
+    await waitFor(() => expect(drawn).toHaveTextContent("Sem os gastos com pessoal"));
+    expect(gallery()).not.toHaveTextContent("Não é o lucro.");
+    expect(screen.queryByRole("region", { name: LEFT })).not.toBeInTheDocument();
+  });
+
+  it("leaves an edit already started as it was", async () => {
+    const { user } = await openGallery();
+    const titles = () => within(grid()).getAllByRole("heading", { level: 3 }).map(({ textContent }) => textContent);
+    await user.click(inGallery(/^A receber em aberto/));
+    expect(titles()).toEqual(["Saldo", "A receber em aberto"]);
+    await user.click(inGallery(/^Sobra do mês/));
+    await user.click(inGallery("Voltar"));
+    expect(titles()).toEqual(["Saldo", "A receber em aberto"]);
+    expect(screen.getByRole("button", { name: "Salvar" })).toBeEnabled();
+    await user.click(screen.getByRole("button", { name: "Desfazer" }));
+    expect(titles()).toEqual(["Saldo"]);
+    expect(screen.getByRole("button", { name: "Salvar" })).toBeDisabled();
   });
 
   it("tries once more by itself when the dashboard is busy, and then says so", async () => {

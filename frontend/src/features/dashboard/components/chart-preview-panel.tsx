@@ -1,9 +1,10 @@
 "use client";
 
 import { ArrowLeft, Plus } from "lucide-react";
-import { useId, useState } from "react";
+import { useId, useState, type MouseEvent } from "react";
 
 import { Button } from "@/components/ui/button";
+import { errorMessage, isApiError } from "@/lib/api/api-error";
 
 import type { ChartId } from "../api/chart-types";
 import { isBusy, useChartPreview } from "../api/dashboard";
@@ -15,6 +16,7 @@ import { BuilderField, OptionSelect } from "./builder-field";
 import { ChartPreview } from "./card-preview";
 
 const PREVIEW_ID = "previa";
+const keepFocus = (event: MouseEvent) => event.preventDefault();
 
 function fieldOf(chart: ChartId, catalog: Catalog) {
   const { product, category } = choiceFields(chart);
@@ -62,15 +64,19 @@ export function ChartPreviewPanel({
   }));
   const [isChecked, setIsChecked] = useState(false);
   const ownId = useId();
-  const [fieldId, lineId, fullId] = [`${ownId}-field`, `${ownId}-line`, `${ownId}-full`];
+  const [fieldId, lineId, reasonId] = [`${ownId}-field`, `${ownId}-line`, `${ownId}-reason`];
   const field = fieldOf(chart, catalog);
   const ready = choiceToReady(choice);
   const preview = useChartPreview(ready);
   const error = preview.isFetching ? null : preview.error;
+  const refusal = isApiError(error) && error.status === 422 ? errorMessage(error) : null;
+  const unfixable = field ? null : refusal;
+  const reason = isFull ? FULL_PANEL : unfixable;
+  const failure = isBusy(error) ? "busy" : "failed";
 
   const add = () => {
-    if (isFull) return;
-    if (ready) {
+    if (reason) return;
+    if (ready && !refusal) {
       onAdd((cardId) => newChart(choice, catalog, cardId));
       return;
     }
@@ -91,7 +97,14 @@ export function ChartPreviewPanel({
         onBack();
       }}
     >
-      <Button type="button" variant="ghost" size="sm" className="-ml-2 self-start max-lg:h-11" onClick={onBack}>
+      <Button
+        type="button"
+        variant="ghost"
+        size="sm"
+        className="-ml-2 self-start max-lg:h-11"
+        onMouseDown={keepFocus}
+        onClick={onBack}
+      >
         <ArrowLeft aria-hidden="true" />
         {EDIT_GRID.back}
       </Button>
@@ -109,7 +122,7 @@ export function ChartPreviewPanel({
         </p>
       </div>
       {field ? (
-        <BuilderField id={fieldId} label={field.label} error={isChecked && !ready ? field.missing : undefined}>
+        <BuilderField id={fieldId} label={field.label} error={(isChecked && !ready ? field.missing : refusal) ?? undefined}>
           {(control) => (
             <OptionSelect
               {...control}
@@ -121,28 +134,31 @@ export function ChartPreviewPanel({
           )}
         </BuilderField>
       ) : null}
-      <ChartPreview
-        bare
-        card={ready && newChart(choice, catalog, PREVIEW_ID)}
-        value={preview.data?.data}
-        catalog={catalog}
-        updating={preview.isFetching}
-        problem={error ? (isBusy(error) ? "busy" : "failed") : null}
-        onRetry={() => void preview.refetch()}
-        className="min-w-0 lg:**:data-card-fill:min-h-60"
-      />
-      {isFull ? (
-        <p id={fullId} className="text-sm text-muted-foreground">
-          {FULL_PANEL}
+      {unfixable ? null : (
+        <ChartPreview
+          bare
+          card={ready && newChart(choice, catalog, PREVIEW_ID)}
+          value={preview.data?.data}
+          catalog={catalog}
+          updating={preview.isFetching}
+          problem={error && (refusal ? "refused" : failure)}
+          onRetry={() => void preview.refetch()}
+          className="min-w-0 lg:**:data-card-fill:min-h-60"
+        />
+      )}
+      {reason ? (
+        <p id={reasonId} role={isFull ? undefined : "alert"} className="text-sm text-muted-foreground">
+          {reason}
         </p>
       ) : null}
-      <div className="sticky bottom-0 z-10 -mx-4 -mb-4 border-t bg-card p-4">
+      <div className="sticky bottom-0 z-10 -mx-4 border-t bg-card p-4">
         <Button
           type="button"
           className="w-full aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
           disabled={disabled}
-          aria-disabled={isFull || undefined}
-          aria-describedby={isFull ? fullId : titleId}
+          aria-disabled={reason !== null || undefined}
+          aria-describedby={reason ? reasonId : titleId}
+          onMouseDown={keepFocus}
           onClick={add}
         >
           <Plus aria-hidden="true" />

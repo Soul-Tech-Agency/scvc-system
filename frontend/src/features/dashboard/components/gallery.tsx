@@ -41,6 +41,7 @@ export function Gallery({
   const focusNext = useNextFocus();
   const ownId = useId();
   const previewId = `${ownId}-preview`;
+  const fullId = `${ownId}-full`;
   const offered = catalog ? galleryGroups(catalog) : [];
   const groups = searchGallery(offered, query);
   const count = groups.reduce((total, { items }) => total + items.length, 0);
@@ -105,6 +106,7 @@ export function Gallery({
                 data-gallery-item={item.id}
                 disabled={disabled}
                 aria-disabled={isFull || undefined}
+                aria-describedby={isFull ? fullId : undefined}
                 onClick={() => {
                   if (isFull) return;
                   if (item.chart) openPreview(item.chart);
@@ -148,7 +150,7 @@ export function Gallery({
         placeholder={EDIT_GRID.search}
         className="md:w-full xl:w-full"
       />
-      {isFull ? <p className="text-sm text-muted-foreground">{FULL_PANEL}</p> : null}
+      {isFull ? <p id={fullId} className="text-sm text-muted-foreground">{FULL_PANEL}</p> : null}
       {isFull || !catalog?.metrics.length ? null : (
         <Button asChild variant="outline" className="shrink-0">
           <Link href={NEW_CARD_PATH}>{FORMULA_BAR.label}</Link>

@@ -6,6 +6,7 @@ import { aCard, aValue, cardId } from "@/features/dashboard/test/dashboard-facto
 
 import { wcagViolations } from "./support/axe";
 import { waitForHydration } from "./support/hydration";
+import { tabTo } from "./support/keyboard";
 import { horizontalOverflow, mockApi, owner, signedIn, storeActiveCompany } from "./support/mock-api";
 
 const MONEY = "Entradas e saídas por mês";
@@ -117,6 +118,100 @@ test.describe("a chart seen before it is added (G15)", () => {
       });
     }
   }
+
+  for (const name of ["Mover: Número 3", "Ações do card Número 3"]) {
+    test(`never covers the focus on the last column: ${name}`, async ({ page }) => {
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await openGallery(page);
+      const gallery = page.getByRole("complementary", { name: "Adicionar" });
+      await gallery.getByRole("button", { name: new RegExp(`^${MONEY}`) }).click();
+      const add = gallery.getByRole("button", { name: "Adicionar", exact: true });
+      const target = page.getByRole("button", { name, exact: true });
+      const gridBox = async () => (await page.locator("[data-grid]").boundingBox())!;
+      const before = await gridBox();
+      const isCovered = async () => (await gallery.boundingBox())!.x < before.x + before.width - 1;
+      await expect.poll(isCovered, "over the grid, as drawn").toBe(true);
+      await add.focus();
+      await tabTo(page, target);
+      await expect.poll(isCovered, "beside the grid").toBe(false);
+      const isOnTop = (element: Element) => {
+        const { left, top, width, height } = element.getBoundingClientRect();
+        return element.contains(document.elementFromPoint(left + width / 2, top + height / 2));
+      };
+      expect(await target.evaluate(isOnTop)).toBe(true);
+      expect((await gridBox()).width).toBe(before.width);
+      expect(await gallery.evaluate((panel) => panel.scrollWidth - panel.clientWidth)).toBeLessThanOrEqual(0);
+      await add.focus();
+      await expect.poll(isCovered, "over the grid again").toBe(true);
+    });
+  }
+
+  test("stays off the card whose menu was opened with the keyboard", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await openGallery(page);
+    const gallery = page.getByRole("complementary", { name: "Adicionar" });
+    await gallery.getByRole("button", { name: new RegExp(`^${MONEY}`) }).click();
+    await expect(gallery.getByRole("heading", { name: MONEY })).toBeFocused();
+    const grid = (await page.locator("[data-grid]").boundingBox())!;
+    const isCovered = async () => (await gallery.boundingBox())!.x < grid.x + grid.width - 1;
+    await expect.poll(isCovered).toBe(true);
+    const trigger = page.getByRole("button", { name: "Ações do card Número 3", exact: true });
+    await tabTo(page, trigger);
+    await page.keyboard.press("Enter");
+    const menu = page.getByRole("dialog", { name: "Ações do card Número 3" });
+    await expect(menu.locator(":focus")).toHaveCount(1);
+    await expect.poll(isCovered, "with the menu open").toBe(false);
+    await page.keyboard.press("Escape");
+    await expect(trigger).toBeFocused();
+    await expect.poll(isCovered, "back on the card").toBe(false);
+  });
+
+  for (const [chart, mark] of [[MONEY, "chart-column"], ["Despesas por categoria", "chart-bar"]] as const) {
+    for (const pressed of ["Voltar", "Adicionar"]) {
+      test(`acts once on a click on ${pressed} with the focus on a card, in ${chart}`, async ({ page }) => {
+        await page.setViewportSize({ width: 1440, height: 900 });
+        await openGallery(page);
+        const gallery = page.getByRole("complementary", { name: "Adicionar" });
+        const line = gallery.getByRole("button", { name: new RegExp(`^${chart}`) });
+        await line.click();
+        await expect(gallery.locator(`[data-slot="${mark}"]`).first()).toBeVisible();
+        const button = gallery.getByRole("button", { name: pressed, exact: true });
+        const wide = (await gallery.boundingBox())!.width;
+        await tabTo(page, page.getByRole("button", { name: "Mover: Número 3", exact: true }));
+        await expect.poll(async () => (await gallery.boundingBox())!.width).toBeLessThan(wide);
+        const { x, y, width, height } = (await button.boundingBox())!;
+        await page.mouse.move(x + width / 2, y + height / 2);
+        await page.mouse.down();
+        await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+        const held = (await button.boundingBox())!;
+        expect([held.x, held.width], "the button stays under the pointer").toEqual([x, width]);
+        expect(Math.abs(held.y - y)).toBeLessThanOrEqual(2);
+        await page.mouse.up();
+        await expect(line).toBeFocused();
+        await expect(page.locator("[data-grid]").getByRole("region", { name: chart, exact: true })).toHaveCount(
+          pressed === "Adicionar" ? 1 : 0,
+        );
+      });
+    }
+  }
+
+  test("leaves no gap under Adicionar while the panel scrolls at 360 px", async ({ page }, info) => {
+    await page.setViewportSize({ width: 360, height: 640 });
+    await openGallery(page);
+    const gallery = page.getByRole("complementary", { name: "Adicionar" });
+    await gallery.getByRole("button", { name: /^Despesas por categoria/ }).click();
+    await expect(gallery.locator('[data-slot="chart-bar"]').first()).toBeVisible();
+    const gapAt = (end: boolean) =>
+      gallery.evaluate((panel, isEnd) => {
+        panel.scrollTop = isEnd ? panel.scrollHeight : 0;
+        const footer = panel.querySelector("[data-chart-preview]")!.lastElementChild!;
+        return Math.abs(panel.getBoundingClientRect().bottom - footer.getBoundingClientRect().bottom);
+      }, end);
+    expect(await gallery.evaluate((panel) => panel.scrollHeight > panel.clientHeight)).toBe(true);
+    expect(await gapAt(false)).toBeLessThanOrEqual(2);
+    await page.screenshot({ path: info.outputPath("360-scroll.png") });
+    expect(await gapAt(true)).toBeLessThanOrEqual(2);
+  });
 
   test("shows how each model looks, and marks the chosen one", async ({ page }, info) => {
     await page.setViewportSize({ width: 1440, height: 900 });
