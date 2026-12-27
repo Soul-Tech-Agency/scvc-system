@@ -66,6 +66,7 @@ function ByValueNote({ contract, quantity }: { contract: Contract; quantity: num
     pricing: "contract",
     boardPrice: null,
     boardPricePrice,
+    boardPriceSince: null,
     premium: null,
     contract: contract.id,
     contractPricing,

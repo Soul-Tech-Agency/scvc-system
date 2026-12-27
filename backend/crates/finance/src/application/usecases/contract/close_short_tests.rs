@@ -61,6 +61,7 @@ async fn receive(kit: &Kit, contract_id: Uuid, count: i64) {
                 harvest_id: Some(kit.harvest.id),
                 quantity: sacks(count),
                 purchased_on: date("2026-03-10"),
+                purchased_at: None,
                 spot_price: None,
                 contract: Some(ContractInput {
                     contract_id,

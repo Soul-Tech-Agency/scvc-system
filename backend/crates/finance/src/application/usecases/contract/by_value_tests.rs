@@ -162,6 +162,7 @@ async fn buy(kit: &Kit, contract_id: Uuid, day: &str) -> Result<(), UseCaseError
                 harvest_id: Some(kit.harvest.id),
                 quantity: sacks(300),
                 purchased_on: date(day),
+                purchased_at: None,
                 spot_price: None,
                 contract: Some(ContractInput {
                     contract_id,

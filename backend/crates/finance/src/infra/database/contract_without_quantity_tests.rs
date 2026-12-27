@@ -339,6 +339,7 @@ async fn a_contract_by_value_is_written_and_its_delivered_value_is_summed(pool: 
         product_id: kit.soybean.id,
         quantity: 100_001,
         purchased_on: date("2026-03-10"),
+        purchased_at: None,
         harvest_id: Some(kit.harvest.id),
     })
     .unwrap();
@@ -450,6 +451,7 @@ async fn a_reversed_load_counts_in_grams_only_in_a_contract_by_quantity(pool: Pg
                     product_id: kit.soybean.id,
                     quantity: 100_004,
                     purchased_on: date("2026-03-10"),
+                    purchased_at: None,
                     harvest_id: Some(kit.harvest.id),
                 })
                 .unwrap();
