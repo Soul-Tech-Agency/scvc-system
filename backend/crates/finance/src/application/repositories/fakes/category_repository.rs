@@ -199,7 +199,7 @@ impl CategoryRepository for FakeFinance {
             let due: i64 = title
                 .installments()
                 .iter()
-                .filter(|installment| within(installment.due_on()))
+                .filter(|installment| !title.is_reversed() && within(installment.due_on()))
                 .map(|installment| installment.amount())
                 .sum();
             let settled = state.settlements.iter().filter(|settlement| {

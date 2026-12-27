@@ -289,7 +289,7 @@ pub async fn find_category_expenses(
            FROM finance.titles t
            JOIN finance.installments i ON i.title_id = t.id
            WHERE t.company_id = $1 AND t.category_id = ANY($2) AND t.deleted_at IS NULL
-             AND i.due_on BETWEEN $3 AND $4
+             AND t.reversed_by_offset_id IS NULL AND i.due_on BETWEEN $3 AND $4
            GROUP BY t.category_id
          ), manual AS MATERIALIZED (
            SELECT x.category_id, SUM(x.amount) AS amount

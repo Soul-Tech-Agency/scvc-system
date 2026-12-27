@@ -317,7 +317,8 @@ impl CategoryRepository for PgCategoryRepository {
                SELECT t.category_id, SUM(i.amount) AS amount
                FROM finance.titles t
                JOIN finance.installments i ON i.title_id = t.id
-               WHERE t.company_id = $1 AND t.deleted_at IS NULL AND i.due_on BETWEEN $2 AND $3
+               WHERE t.company_id = $1 AND t.deleted_at IS NULL
+                 AND t.reversed_by_offset_id IS NULL AND i.due_on BETWEEN $2 AND $3
                GROUP BY t.category_id
              ), settled AS MATERIALIZED (
                SELECT t.category_id, SUM(",

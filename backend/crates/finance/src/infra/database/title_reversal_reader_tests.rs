@@ -7,7 +7,7 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use super::dashboard_queries::{find_receiving_capacity_totals, find_title_totals};
-use super::queries::{find_sale_titles_by_movement, find_sales};
+use super::queries::{find_category_expenses, find_sale_titles_by_movement, find_sales};
 use super::repositories as pg_repositories;
 use super::testing::migrate;
 use super::ticket_links::ticket_commercial_links;
@@ -327,4 +327,29 @@ async fn a_reversal_is_neither_owed_nor_received(pool: PgPool) {
         .find(|line| line.category_id == sale.kit.income().id())
         .unwrap();
     assert_eq!((sales.done, sales.not_charged), (0, 0));
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_reversed_title_is_no_longer_expected(pool: PgPool) {
+    let sale = Repriced::new(&pool).await;
+    let category_id = sale.kit.income().id();
+    let until = today() + Duration::days(10);
+
+    let report = sale
+        .repositories
+        .categories
+        .report(sale.company(), today(), until)
+        .await
+        .unwrap();
+    let expected = find_category_expenses(&pool, sale.company(), &[category_id], today(), until)
+        .await
+        .unwrap();
+
+    let sales = report
+        .iter()
+        .find(|line| line.category_id == category_id)
+        .unwrap();
+    assert_eq!(sales.due, 1_200);
+    assert_eq!(expected.len(), 1);
+    assert_eq!(expected[0].amount, 1_200);
 }
