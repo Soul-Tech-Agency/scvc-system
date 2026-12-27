@@ -8,6 +8,7 @@ use uuid::Uuid;
 use super::{board_price_json, label_ids};
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::commercial::sale_title;
+use crate::application::usecases::sale::lousa::{loads_priced_by, price_left_behind, price_loads};
 use crate::application::usecases::sale::sale_json;
 use crate::application::usecases::{
     Labels, Ports, Repositories, conflict, find_product, load_labels, rule, system_category,
@@ -116,6 +117,11 @@ impl RegisterBoardPriceUseCase {
             }
         }
 
+        let loads = loads_priced_by(&self.repositories, &entry).await?;
+        priced.extend(
+            price_loads(&self.repositories, &self.ports, actor, loads, &mut changes).await?,
+        );
+
         changes.actions.insert(
             0,
             ActionPerformed::new(
@@ -131,6 +137,19 @@ impl RegisterBoardPriceUseCase {
         );
         changes.board_prices.push(entry.clone());
         self.repositories.unit_of_work.commit(changes).await?;
+        match self
+            .repositories
+            .sales
+            .awaiting_contract_lousa(actor.company_id(), product.id)
+            .await
+        {
+            Ok(waiting) => {
+                price_left_behind(&self.repositories, &self.ports, actor, waiting).await;
+            }
+            Err(error) => {
+                tracing::warn!(%error, "the loads waiting for the lousa could not be read");
+            }
+        }
 
         let labels = load_labels(
             &self.repositories,

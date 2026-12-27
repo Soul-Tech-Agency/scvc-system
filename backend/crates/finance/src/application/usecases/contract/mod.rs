@@ -95,7 +95,7 @@ pub const CONTRACTS_BY_VALUE_OPEN: bool = false;
 pub fn contract_by_value_unavailable() -> UseCaseError {
     rule(
         "contract_by_value_unavailable",
-        "Contrato por valor ainda não pode ser registrado, alterado nem receber esta venda.",
+        "Contrato por valor ainda não pode ser registrado nem alterado.",
     )
 }
 

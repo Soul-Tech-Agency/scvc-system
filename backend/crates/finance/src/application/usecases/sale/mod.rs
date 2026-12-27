@@ -1,6 +1,9 @@
 pub mod cancel;
 pub mod get;
 pub mod list;
+pub mod lousa;
+#[cfg(test)]
+mod lousa_tests;
 pub mod update;
 
 use serde_json::json;

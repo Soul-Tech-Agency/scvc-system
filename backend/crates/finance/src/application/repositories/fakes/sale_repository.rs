@@ -7,6 +7,7 @@ use super::{FakeFinance, paginate};
 use crate::application::repositories::traits::sale_repository::{SaleFilter, SaleRepository};
 use crate::enterprise::entities::sale::Sale;
 use crate::enterprise::value_objects::commercial_status::CommercialStatus;
+use crate::enterprise::value_objects::pricing::Pricing;
 
 #[async_trait]
 impl SaleRepository for FakeFinance {
@@ -120,6 +121,32 @@ impl SaleRepository for FakeFinance {
                     && sale.product_id() == product_id
                     && sale.is_waiting_for_board_price()
                     && sale.occurred_at() >= since
+            })
+            .cloned()
+            .collect();
+        sales.sort_by_key(|sale| (sale.occurred_at(), sale.id()));
+        Ok(sales)
+    }
+
+    async fn awaiting_contract_lousa(
+        &self,
+        company_id: Uuid,
+        product_id: Uuid,
+    ) -> Result<Vec<Sale>, RepositoryError> {
+        let state = self.state();
+        let mut sales: Vec<Sale> = state
+            .sales
+            .iter()
+            .filter(|sale| {
+                sale.company_id() == company_id
+                    && sale.product_id() == product_id
+                    && sale.status() == CommercialStatus::Pending
+                    && sale.unpriced_quantity() > 0
+                    && state.contracts.iter().any(|contract| {
+                        contract.company_id() == company_id
+                            && contract.pricing() == Pricing::BoardPrice
+                            && sale.is_allocated_to(contract.id())
+                    })
             })
             .cloned()
             .collect();

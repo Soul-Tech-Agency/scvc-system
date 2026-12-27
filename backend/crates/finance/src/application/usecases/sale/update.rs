@@ -4,6 +4,7 @@ use shared_kernel::value_objects::capped_money;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
+use super::lousa::{in_effect, price_left_behind, price_load};
 use super::{label_ids, sale_json};
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::barter::offset_sale;
@@ -13,13 +14,14 @@ use crate::application::usecases::brokerage::{
 use crate::application::usecases::commercial::{
     FixationPool, check_sale_contract, fixation_titles, release_fixation_items, sale_title,
 };
-use crate::application::usecases::contract::contract_by_value_unavailable;
 use crate::application::usecases::{
     Labels, Ports, Repositories, invalid, load_labels, product_name, require_partner,
     system_category,
 };
+use crate::enterprise::entities::contract::Contract;
 use crate::enterprise::entities::sale::Sale;
 use crate::enterprise::entities::title::title_has_settlements;
+use crate::enterprise::value_objects::commercial_status::CommercialStatus;
 use crate::enterprise::value_objects::commission_origin::CommissionOrigin;
 use crate::enterprise::value_objects::pricing::Pricing;
 use crate::enterprise::value_objects::system_category::SystemCategory;
@@ -163,7 +165,10 @@ impl UpdateSaleUseCase {
                         fixations.allocate(&mut sale)?;
                         pool = Some(fixations);
                     }
-                    Pricing::BoardPrice => return Err(contract_by_value_unavailable()),
+                    Pricing::BoardPrice => match in_effect(&self.repositories, &sale).await? {
+                        Some(lousa) => price_load(&mut sale, contract, &lousa, actor.user_id())?,
+                        None => sale.allocate_to_be_fixed(contract.id(), actor.user_id())?,
+                    },
                 }
                 changes
                     .touched_contracts
@@ -172,7 +177,7 @@ impl UpdateSaleUseCase {
             }
         }
         if sale == stored {
-            return self.respond(actor, sale).await;
+            return self.respond(actor, sale, contract.as_ref()).await;
         }
 
         if repricing && let Some(contract) = &contract {
@@ -218,10 +223,32 @@ impl UpdateSaleUseCase {
         write_books(&books, &mut changes);
         self.repositories.unit_of_work.commit(changes).await?;
 
-        self.respond(actor, sale).await
+        self.respond(actor, sale, contract.as_ref()).await
     }
 
-    async fn respond(&self, actor: &Actor, sale: Sale) -> Result<UpdateSaleResponse, UseCaseError> {
+    async fn respond(
+        &self,
+        actor: &Actor,
+        mut sale: Sale,
+        contract: Option<&Contract>,
+    ) -> Result<UpdateSaleResponse, UseCaseError> {
+        if sale.status() == CommercialStatus::Pending
+            && contract.is_some_and(|contract| contract.pricing() == Pricing::BoardPrice)
+        {
+            let sales = &self.repositories.sales;
+            let saved = sales.find(actor.company_id(), sale.id()).await?;
+            price_left_behind(
+                &self.repositories,
+                &self.ports,
+                actor,
+                saved.into_iter().collect(),
+            )
+            .await;
+            sale = sales
+                .find(actor.company_id(), sale.id())
+                .await?
+                .unwrap_or(sale);
+        }
         let labels = load_labels(
             &self.repositories,
             &self.ports,
@@ -307,42 +334,6 @@ mod tests {
             kit.store.titles()[0].installments()[0].due_on(),
             date("2026-04-09")
         );
-    }
-
-    #[tokio::test]
-    async fn a_contract_at_the_board_price_takes_no_sale_yet() {
-        let kit = Kit::new();
-        let sale = kit.sale(kit.buyer, 100, "2026-03-10T15:00:00Z");
-        let contract = kit
-            .contract(
-                ContractKind::Sale,
-                1_000,
-                Pricing::Fixed(6_500),
-                PaymentModality::OnDelivery,
-                None,
-                None,
-            )
-            .by_value(10_000_000)
-            .at_board_price(150);
-        kit.store
-            .seed(|state| state.contracts = vec![contract.clone()]);
-
-        assert!(matches!(
-            UpdateSaleUseCase::new(kit.repositories.clone(), kit.ports.clone())
-                .handle(
-                    &kit.owner(),
-                    UpdateSaleRequest {
-                        contract_id: Some(contract.id()),
-                        ..request(sale.id())
-                    },
-                )
-                .await,
-            Err(UseCaseError::Domain(DomainError::Rule {
-                code: "contract_by_value_unavailable",
-                ..
-            }))
-        ));
-        assert!(kit.store.titles().is_empty());
     }
 
     #[tokio::test]

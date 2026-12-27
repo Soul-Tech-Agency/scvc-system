@@ -16,6 +16,9 @@ use crate::application::repositories::traits::contract_repository::{
     AggregateFigure, ContractFilter,
 };
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
+use crate::application::usecases::board_price::register::{
+    RegisterBoardPriceRequest, RegisterBoardPriceUseCase,
+};
 use crate::application::usecases::contract::register::{
     RegisterContractRequest, RegisterContractUseCase,
 };
@@ -463,4 +466,91 @@ async fn a_reversed_load_counts_in_grams_only_in_a_contract_by_quantity(pool: Pg
         expected.sort();
         assert_eq!(listed, expected);
     }
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_lousa_prices_the_loads_waiting_in_a_contract_at_the_lousa(pool: PgPool) {
+    migrate(&pool).await;
+    let kit = Kit::new();
+    let real = repositories(&pool);
+    let contract = |pricing| {
+        kit.contract(
+            ContractKind::Sale,
+            1_000,
+            pricing,
+            PaymentModality::OnDelivery,
+            None,
+            None,
+        )
+    };
+    let mut at_the_lousa = contract(Pricing::Fixed(11_800))
+        .by_value(10_000_000)
+        .at_board_price(200);
+    at_the_lousa.close();
+    let to_be_fixed = contract(Pricing::ToBeFixed);
+    let load = |contract: &Contract| {
+        let mut sale = kit.sale(kit.buyer, 100, "2026-03-10T15:00:00Z");
+        sale.allocate_to_be_fixed(contract.id(), None).unwrap();
+        kit.store_sale(&sale);
+        sale
+    };
+    let waiting = load(&at_the_lousa);
+    let other = load(&to_be_fixed);
+    let mut changes = Changes::audited(ActionPerformed::new(
+        &Caller::system(None),
+        "finance.test",
+        "contract",
+        at_the_lousa.id(),
+    ));
+    changes.contracts.push(Stored::New(at_the_lousa.clone()));
+    changes.contracts.push(Stored::New(to_be_fixed.clone()));
+    changes.sales.push(Stored::New(waiting.clone()));
+    changes.sales.push(Stored::New(other.clone()));
+    assert!(real.unit_of_work.commit(changes).await.unwrap());
+    kit.store
+        .seed(|state| state.contracts = vec![at_the_lousa.clone(), to_be_fixed.clone()]);
+    for sales in [&real.sales, &kit.repositories.sales] {
+        let found = sales
+            .awaiting_contract_lousa(kit.company_id, kit.soybean.id)
+            .await
+            .unwrap();
+        let ids: Vec<Uuid> = found.iter().map(Sale::id).collect();
+        assert_eq!(ids, [waiting.id()]);
+        for (company_id, product_id) in [
+            (Uuid::now_v7(), kit.soybean.id),
+            (kit.company_id, Uuid::now_v7()),
+        ] {
+            let none = sales
+                .awaiting_contract_lousa(company_id, product_id)
+                .await
+                .unwrap();
+            assert!(none.is_empty());
+        }
+    }
+
+    RegisterBoardPriceUseCase::new(real.clone(), kit.ports.clone())
+        .handle(
+            &kit.owner(),
+            RegisterBoardPriceRequest {
+                product_id: kit.soybean.id,
+                effective_at: Some(moment("2026-03-09T11:00:00Z")),
+                price_per_sack: 12_000,
+            },
+        )
+        .await
+        .unwrap();
+
+    let find = |id| real.sales.find(kit.company_id, id);
+    let priced = find(waiting.id()).await.unwrap().unwrap();
+    assert_eq!(priced.items()[0].price_per_sack(), Some(12_200));
+    assert_eq!(priced.value(), Some(1_220_000));
+    assert_eq!(priced.contract_id(), Some(at_the_lousa.id()));
+    let untouched = find(other.id()).await.unwrap().unwrap();
+    assert_eq!(untouched.value(), None);
+    let totals = real
+        .contracts
+        .totals(kit.company_id, &[at_the_lousa.id()])
+        .await
+        .unwrap();
+    assert_eq!(totals[&at_the_lousa.id()].delivered_value, 1_220_000);
 }
