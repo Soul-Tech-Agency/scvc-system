@@ -42,7 +42,7 @@ app/
 | Variable | Use |
 |---|---|
 | `DATABASE_URL` | Postgres |
-| `DATABASE_MAX_CONNECTIONS` | optional, the most connections the API opens to Postgres; 20 when unset. At least 10, or the startup stops (see `app/docs/startup.md`) |
+| `DATABASE_MAX_CONNECTIONS` | optional, the most connections of the API's main pool; 20 when unset. At least 10, or the startup stops (see `app/docs/startup.md`) |
 | `BIND_ADDRESS` | where the API listens (e.g., `0.0.0.0:8080`) |
 | `APP_ENV` | `development` or `production`. In development, messages go to the log instead of being sent (`notification`), and `auth` also logs codes |
 | `APP_NAME` | the system's name in messages to users; required in every environment |

@@ -112,6 +112,20 @@ pub async fn partner_of(
     created["data"]["id"].as_str().unwrap().parse().unwrap()
 }
 
+pub async fn purge_partner(pool: &PgPool, owner: Uuid, company_id: Uuid, partner_id: Uuid) {
+    call(
+        pool,
+        as_owner(
+            post(&format!("/partners/{partner_id}/purge")),
+            owner,
+            company_id,
+        )
+        .body(Body::empty())
+        .unwrap(),
+    )
+    .await;
+}
+
 pub async fn partner_without_document_of(
     pool: &PgPool,
     owner: Uuid,

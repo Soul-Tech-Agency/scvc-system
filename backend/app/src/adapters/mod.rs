@@ -65,6 +65,7 @@ mod weighing_ticket_directory;
 use std::sync::Arc;
 
 use sqlx::PgPool;
+use sqlx::postgres::PgPoolOptions;
 
 pub use audit_company_data::AuditCompanyData;
 pub use audit_tax_rule_history::AuditTaxRuleHistory;
@@ -127,10 +128,18 @@ pub use tasks_task_directory::TasksTaskDirectory;
 pub use weighing_company_data::WeighingCompanyData;
 pub use weighing_ticket_directory::WeighingTicketDirectory;
 
+const PURGE_GUARD_CONNECTIONS: u32 = 2;
+
+/// The guard reads while the purge holds a connection of `pool`, so it has a pool of its own:
+/// taking a second one from `pool` would leave simultaneous purges waiting for each other.
 pub fn partner_purge_guard(pool: &PgPool) -> party::PartnerPurgeGuard {
+    let own = PgPoolOptions::new()
+        .max_connections(PURGE_GUARD_CONNECTIONS)
+        .acquire_timeout(pool.options().get_acquire_timeout())
+        .connect_lazy_with(pool.connect_options().as_ref().clone());
     party::PartnerPurgeGuard::new(
-        Arc::new(InventoryStockDirectory::new(pool.clone())),
-        Arc::new(FinancePartnerOpenItems::new(pool.clone())),
+        Arc::new(InventoryStockDirectory::new(own.clone())),
+        Arc::new(FinancePartnerOpenItems::new(own)),
     )
 }
 
