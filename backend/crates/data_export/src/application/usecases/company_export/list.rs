@@ -61,7 +61,9 @@ mod tests {
     use super::*;
     use crate::application::repositories::fakes::company_export_repository::FakeCompanyExportRepository;
     use crate::application::usecases::company_export::fixtures::user;
-    use crate::enterprise::entities::company_export::tests::{file_of, ready_at, ready_with_owners};
+    use crate::enterprise::entities::company_export::tests::{
+        file_of, ready_at, ready_with_owners,
+    };
     use crate::enterprise::entities::company_export::{CompanyExport, NewCompanyExport};
     use crate::enterprise::value_objects::company_export::export_status::ExportStatus;
 
@@ -113,7 +115,10 @@ mod tests {
         let (ana, bruno) = (Uuid::now_v7(), Uuid::now_v7());
         let his = ready_with_owners(&[ana, bruno], Utc::now());
         let not_his = ready_with_owners(&[ana, Uuid::now_v7()], Utc::now());
-        let repository = Arc::new(FakeCompanyExportRepository::with(vec![his.clone(), not_his]));
+        let repository = Arc::new(FakeCompanyExportRepository::with(vec![
+            his.clone(),
+            not_his,
+        ]));
 
         let response = ListCompanyExportsUseCase::new(repository)
             .handle(&user(bruno), request(None, None))

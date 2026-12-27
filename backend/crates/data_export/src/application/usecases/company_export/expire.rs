@@ -95,7 +95,9 @@ mod tests {
     use super::*;
     use crate::application::repositories::fakes::company_export_repository::FakeCompanyExportRepository;
     use crate::application::usecases::company_export::fixtures::not_system;
-    use crate::enterprise::entities::company_export::tests::{building, ready_at, ready_with_owners};
+    use crate::enterprise::entities::company_export::tests::{
+        building, ready_at, ready_with_owners,
+    };
     use crate::enterprise::value_objects::company_export::export_status::ExportStatus;
     use shared_kernel::storage::InMemoryFileStorage;
 
