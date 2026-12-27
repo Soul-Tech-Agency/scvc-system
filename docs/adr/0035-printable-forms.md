@@ -14,7 +14,7 @@
 
 **Spec:** `docs/product/features/printable-forms.md` v6 for Amendment 2 (PR #40, 52093dcf, AC-51..AC-77, M-1..M-24); v5 (backlog #87, `agent/fa-po` @ 3f66f111, 49 AC, D-1..D-32, U-a..U-c), cited as AC-n.
 **Source:** `inbox/specs/ficha-aplicacao/request.md`, the user's scope change and answers of 2026-11-26 (relayed by the Maestro); the reviews of revision 4 (Code Reviewer, QA [Security], Database Architect).
-**Reference files:** `docs/product/features/printable-forms/` (`ficha-aplicacao-talhao-a.pdf` filled, `ficha-aplicacao-tratorista.pdf` blank, `logo-scvc.png`); measured layout `docs/adr/0035-printable-forms-reference-layout.txt`.
+**Reference files:** `docs/product/features/printable-forms/logo-scvc.png` (the two example PDFs left the repository on 2026-12-27, at the user's request); measured layout `docs/adr/0035-printable-forms-reference-layout.txt`.
 **Related:** kernel File storage (`backend/crates/shared_kernel/docs/file-storage.md`, #33); kernel errors (`backend/crates/shared_kernel/docs/errors-and-http.md`); `party` companies (`backend/crates/party/docs/companies-and-members.md`, `company-purge.md`, `integration.md`); `backend/docs/production-data.md`, `authorization.md`, `gateways-and-audit.md`; `backend/app/docs/middleware.md`; `fiscal`'s DANFE (`krilla` 0.8); backlog #67 (contract print, the next consumer of the engine and of the company logo); ADR 0033 A14 (license gate).
 **Contract fragment:** `docs/adr/0035-printable-forms.openapi.yaml`.
 
