@@ -127,6 +127,29 @@ describe("Taxas de retirada a cobrar", () => {
     await waitFor(() => expect(screen.getByRole("heading", { name: "Taxas de retirada a cobrar" })).toHaveFocus());
   });
 
+  it("shows the due date's sentence only for a complete date, typed key by key or cleared", async () => {
+    const user = userEvent.setup();
+    setup();
+    renderPage(<ServiceContractPage id={CONTRACT_ID} />);
+    const [approve] = await screen.findAllByRole("button", { name: "Aprovar" });
+    await user.click(approve as HTMLElement);
+    const dialog = await screen.findByRole("dialog", { name: /^Aprovar a cobrança de 30,00\ssc$/ });
+    const due = within(dialog).getByRole("textbox", { name: "Vencimento" });
+    const proposed = formatCalendarDate(PROPOSED);
+    const digits = proposed.replaceAll("/", "");
+    await user.clear(due);
+    expect(due).toHaveValue("");
+    expect(within(dialog).queryByText(/vencendo em/)).not.toBeInTheDocument();
+    await user.type(due, digits.slice(0, -1));
+    expect(within(dialog).queryByText(/vencendo em/)).not.toBeInTheDocument();
+    await user.type(due, digits.slice(-1));
+    expect(due).toHaveValue(proposed);
+    expect(within(dialog).getByText(new RegExp(`vencendo em ${proposed}`))).toBeInTheDocument();
+    await user.clear(due);
+    expect(due).toHaveValue("");
+    expect(within(dialog).queryByText(/vencendo em/)).not.toBeInTheDocument();
+  });
+
   it("asks for the fee when the charge has none", async () => {
     const user = userEvent.setup();
     setup(aServiceContract(), [aShortfallCharge({ fee_per_sack: null, value: null })]);

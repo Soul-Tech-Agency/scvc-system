@@ -31,6 +31,7 @@ import { formatCalendarDate, formatCount, formatDate, formatMoney } from "@/lib/
 import { notify } from "@/lib/notify";
 import { todayInBrasilia } from "@/lib/period";
 import { useReturnFocus } from "@/lib/use-return-focus";
+import { isCalendarDate } from "@/lib/validators";
 import { valueOf } from "@/lib/grain-value";
 
 import { OverdueBadge, TitleStatusBadge } from "../../components/finance-badges";
@@ -648,7 +649,7 @@ function ApproveForm({
           />
         )}
       />
-      {value !== null ? (
+      {value !== null && (value === 0 || isCalendarDate(due)) ? (
         <p className="text-sm tabular-nums">
           {value === 0
             ? WAIVER_TEXTS.zeroValue

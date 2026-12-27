@@ -205,6 +205,17 @@ describe("HarvestRecordCreatePage", () => {
     expect(screen.getByText("Aqui é só o registro: a colheita não muda o estoque.")).toBeInTheDocument();
   });
 
+  it("stays open while the date is typed key by key and cleared", async () => {
+    renderPage(<HarvestRecordCreatePage />);
+    await screen.findByRole("heading", { name: "De onde e para onde" });
+    const date = screen.getByRole("textbox", { name: "Data da colheita" });
+    await userEvent.clear(date);
+    await userEvent.type(date, "02042026");
+    expect(screen.getByRole("textbox", { name: "Data da colheita" })).toHaveValue("02/04/2026");
+    await userEvent.clear(date);
+    expect(screen.getByRole("textbox", { name: "Data da colheita" })).toHaveValue("");
+  });
+
   it("is forbidden without field_harvest:create", () => {
     renderPage(<HarvestRecordCreatePage />, { membership: restrictedTo("field_harvest:read") });
     expect(screen.getByRole("heading", { name: /permissão/i })).toBeInTheDocument();
