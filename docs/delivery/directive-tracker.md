@@ -101,7 +101,7 @@ No item can be DONE while CI is red (user, 2026-11-27, DEV-8). Every failure tha
 | 4.14 Talhão name uniqueness (P-077) | "talhão (field) names are unique case-insensitively ("Talhão A" = "talhão a")" (user, 2026-11-27, row P-077 NO) | NOT STARTED | — | — | — | — | No | Existing duplicates in production need a read-only check before a unique index (GR-3). | 2026-11-27 |
 | 4.15 Form remount data loss (P-083) | "typed data lost on form remount is a bug. Fix it" (user, 2026-11-27, row P-083 NO) | NOT STARTED | — | — | — | — | No | Spec first (PO), then build. | 2026-11-27 |
 | 4.16 Load weight sanity limit (P-085) | "add a per-load weight sanity limit (above 60 t requires confirmation)" (user, 2026-11-27, row P-085 NO) | NOT STARTED | — | — | — | — | No | Spec first (PO), then build. | 2026-11-27 |
-| 4.17 Former member on tasks (P-100) | "tasks keep showing who did the work after the member leaves ("{nome} (não é mais membro)")" (user, 2026-11-27, row P-100 NO) | NOT STARTED | — | — | — | — | No | Spec first (PO), then build. | 2026-11-27 |
+| 4.17 Former member on tasks (P-100) | "tasks keep showing who did the work after the member leaves ("{nome} (não é mais membro)")" (user, 2026-11-27, row P-100 NO) | IN PROGRESS | — | — | `find_member_people_names_who_left_only_in_the_company_they_left`, `find_member_people_never_names_a_purged_or_removed_account`, `tasks_keeps_the_name_of_who_left_and_never_offers_them_again` | — | No | Spec and code written (#118); tests not run yet. | 2026-12-27 |
 | 4.18 HEIC photos (P-106) | "HEIC photos must be accepted (converted), not refused" (user, 2026-11-27, row P-106 NO) | NOT STARTED | — | — | — | — | No | Spec first (PO), then build. | 2026-11-27 |
 
 ## Phase 5 — Commercial readiness (spec only)

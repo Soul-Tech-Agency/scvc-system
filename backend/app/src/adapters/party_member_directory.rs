@@ -70,15 +70,20 @@ impl tasks::MemberDirectory for PartyMemberDirectory {
         company_id: Uuid,
         user_ids: &[Uuid],
     ) -> Result<HashMap<Uuid, Person>, UseCaseError> {
-        let mut names = self.names_of_members(company_id, user_ids).await?;
-        Ok(user_ids
+        let mut people: HashMap<Uuid, Person> = user_ids
             .iter()
-            .map(|user_id| {
-                let name = names.remove(user_id);
-                let member = name.is_some();
-                (*user_id, Person { name, member })
-            })
-            .collect())
+            .map(|user_id| (*user_id, Person::default()))
+            .collect();
+        for found in party::find_member_people(&self.pool, company_id, user_ids).await? {
+            people.insert(
+                found.user_id,
+                Person {
+                    name: Some(found.name),
+                    member: found.current,
+                },
+            );
+        }
+        Ok(people)
     }
 }
 
@@ -260,6 +265,46 @@ mod tests {
         for phone in ["5514999999999", "5514977777777"] {
             assert!(!printed.contains(phone), "{phone}");
         }
+    }
+
+    #[sqlx::test]
+    async fn tasks_keeps_the_name_of_who_left_and_never_offers_them_again(pool: PgPool) {
+        party::migrate(&pool).await.unwrap();
+        let ana = sign_up(&pool, "ana@example.com", "+5514999999999", "52998224725").await;
+        let bruno = sign_up(&pool, "bruno@example.com", "+5514988888888", "39053344705").await;
+        let carla = sign_up(&pool, "carla@example.com", "+5514977777777", "11144477735").await;
+        let company_id = company_of(&pool, ana, "11.222.333/0001-81").await;
+        let other_company = company_of(&pool, carla, "11.444.777/0001-61").await;
+        add_member(&pool, ana, company_id, "bruno@example.com", &[]).await;
+        sqlx::query(
+            "UPDATE party.members SET deleted_at = now() WHERE company_id = $1 AND user_id = $2",
+        )
+        .bind(company_id)
+        .bind(bruno)
+        .execute(&pool)
+        .await
+        .unwrap();
+        let directory = PartyMemberDirectory::new(pool);
+
+        let people = directory.people(company_id, &[ana, bruno]).await.unwrap();
+        assert!(people[&ana].member);
+        assert_eq!(
+            people[&bruno],
+            Person {
+                name: Some("Pessoa".to_string()),
+                member: false
+            }
+        );
+        let elsewhere = directory.people(other_company, &[bruno]).await.unwrap();
+        assert_eq!(elsewhere[&bruno], Person::default());
+        assert_eq!(
+            directory.members(company_id, &[ana, bruno]).await.unwrap(),
+            HashSet::from([ana])
+        );
+        assert_eq!(
+            directory.all(company_id).await.unwrap(),
+            [(ana, "Pessoa".to_string())]
+        );
     }
 
     #[sqlx::test]
