@@ -160,12 +160,22 @@ async function open(page: Page, path: string): Promise<void> {
   await waitForHydration(page);
 }
 
-async function addCharts(page: Page, names: readonly string[]): Promise<void> {
+async function addFromPreview(page: Page, name: string, product?: string): Promise<void> {
+  await page.getByRole("button", { name: new RegExp(`^${name}`) }).click();
+  const gallery = page.getByRole("complementary", { name: "Adicionar" });
+  if (product) {
+    await gallery.getByRole("combobox", { name: "Produto" }).click();
+    await page.getByRole("option", { name: product, exact: true }).click();
+  }
+  await gallery.getByRole("button", { name: "Adicionar", exact: true }).click();
+}
+
+async function addCharts(page: Page, names: readonly string[], product?: string): Promise<void> {
   await open(page, "/painel");
   await page.getByRole("button", { name: "Usar cards prontos" }).click();
   await page.getByRole("button", { name: "Editar", exact: true }).click();
   await page.getByRole("button", { name: "Adicionar", exact: true }).click();
-  for (const name of names) await page.getByRole("button", { name: new RegExp(`^${name}`) }).click();
+  for (const name of names) await addFromPreview(page, name, product);
   await page.getByRole("button", { name: "Salvar", exact: true }).click();
   await expect(page.getByRole("button", { name: "Editar", exact: true })).toBeFocused();
   await open(page, "/painel");
@@ -401,7 +411,7 @@ test.describe("#80 the custom dashboard against the real API", () => {
     await open(page, "/painel");
     await page.getByRole("button", { name: "Editar", exact: true }).click();
     await page.getByRole("button", { name: "Adicionar", exact: true }).click();
-    await page.getByRole("button", { name: /^Saldo das contas por mês/ }).click();
+    await addFromPreview(page, "Saldo das contas por mês");
     const chart = page.getByRole("region", { name: "Saldo das contas por mês" });
     await expect(chart.getByText("R$ 1.234,56").first()).toBeVisible();
     await page.getByRole("button", { name: "Mover: Saldo das contas por mês" }).focus();
@@ -624,7 +634,7 @@ test.describe("#80 the custom dashboard against the real API", () => {
       .poll(async () => (await list()).find(({ id }) => id === reversedId)?.status, { timeout: 20_000 })
       .not.toBe("pending");
 
-    await addCharts(page, ["Retiradas por mês"]);
+    await addCharts(page, ["Retiradas por mês"], "Soja QA");
     const drawn = thisMonth(await drawnChart(page, "Retiradas por mês · Soja QA"));
     await expect(drawn).toContainText("65,00 sc");
 

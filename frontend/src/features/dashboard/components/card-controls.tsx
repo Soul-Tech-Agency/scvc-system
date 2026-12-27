@@ -5,6 +5,7 @@ import {
   ArrowLeft,
   ArrowRight,
   ArrowUp,
+  Check,
   ChevronDown,
   ChevronUp,
   GripVertical,
@@ -25,6 +26,7 @@ import { isEditableCard, isKnownChartCard } from "../lib/known-chart";
 import { hasPastValues, numberModel, numberModelSizes, readsOnlyPastFigures } from "../lib/number-model";
 import { CARD_MENU, EDIT_GRID, MODELS, ORDER, SIZES } from "../lib/texts";
 import type { Run } from "../lib/use-stable-actions";
+import { ModelDrawing } from "./chart-drawing";
 
 const ARROWS = [
   { direction: "left", Icon: ArrowLeft },
@@ -114,12 +116,17 @@ function ModelField({
           size="sm"
           aria-pressed={model === models.shown}
           aria-disabled={!fits(least) || undefined}
-          className="h-auto min-h-8 flex-wrap justify-start whitespace-normal aria-disabled:cursor-not-allowed aria-disabled:border-dashed aria-disabled:text-muted-foreground aria-pressed:bg-secondary"
+          className="h-auto min-h-8 justify-start gap-3 py-1.5 text-left whitespace-normal aria-disabled:cursor-not-allowed aria-disabled:border-dashed aria-disabled:text-muted-foreground aria-pressed:border-primary aria-pressed:bg-secondary"
           onClick={() => {
             if (fits(least)) on("chooseModel", card, model === automatic ? undefined : model);
           }}
         >
-          {MODELS[model]} {fits(least) ? null : <span className="font-normal">{EDIT_GRID.needs(least.w, least.h)}</span>}
+          <ModelDrawing model={model} className={fits(least) ? undefined : "opacity-50"} />
+          <span className="min-w-0 flex-1">
+            {MODELS[model]}{" "}
+            {fits(least) ? null : <span className="block font-normal">{EDIT_GRID.needs(least.w, least.h)}</span>}
+          </span>
+          {model === models.shown ? <Check aria-hidden="true" className="text-primary" /> : null}
         </Button>
       ))}
     </fieldset>

@@ -463,8 +463,8 @@ export function EditGrid({
         isFull={isFull}
         disabled={saving}
         onRetry={() => void catalogQuery.refetch()}
-        onAdd={(item) => {
-          const card = item.card(crypto.randomUUID());
+        onAdd={(cardOfItem) => {
+          const card = cardOfItem(crypto.randomUUID());
           change({ type: "add", card });
           settleNew(card);
         }}
@@ -551,7 +551,7 @@ export function EditGrid({
             <aside
               id={ASIDE_ID}
               aria-label={openedCard ? detailsOf(openedCard) : EDIT_GRID.add}
-              className="flex max-h-[60dvh] flex-col gap-4 overflow-y-auto surface p-4 @min-[53rem]/edit:sticky @min-[53rem]/edit:top-20 @min-[53rem]/edit:max-h-[calc(100dvh-6rem)] @min-[53rem]/edit:w-64 @min-[53rem]/edit:shrink-0"
+              className="flex max-h-[60dvh] flex-col gap-4 overflow-y-auto surface p-4 @min-[53rem]/edit:sticky @min-[53rem]/edit:top-20 @min-[53rem]/edit:max-h-[calc(100dvh-6rem)] @min-[53rem]/edit:w-64 @min-[53rem]/edit:shrink-0 has-data-[chart-preview]:scroll-pb-24 @max-[53rem]/edit:has-data-[chart-preview]:max-h-[70dvh] @min-[53rem]/edit:has-data-[chart-preview]:z-10 @min-[53rem]/edit:has-data-[chart-preview]:-ml-48 @min-[53rem]/edit:has-data-[chart-preview]:w-112 @min-[53rem]/edit:has-data-[chart-preview]:shadow-lg"
               onKeyDown={(event) => {
                 if (event.key !== "Escape" || event.defaultPrevented) return;
                 if (!event.currentTarget.contains(event.target as Node)) return;

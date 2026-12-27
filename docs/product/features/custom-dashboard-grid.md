@@ -12,6 +12,10 @@ Continues [custom-dashboard](custom-dashboard.md), which keeps the catalog, perm
 
 Still valid (2026-12-24): as many charts as possible, with calculations in them; names of people and companies only for who already sees them elsewhere (C-6).
 
+About the charts (2026-12-26, after using the Dashboard in production), marking the card panel's "Modelo" options and the gallery's lines, where a chart shows only its name and the word "gráfico":
+
+> "eu quero que seja diferente sobre a questão dos gráficos, eu queria que ao invés de ser um 'susto' ao adicionar, o cliente consiga ver como é o gráfico"
+
 **Decided by these words:** "Resumo" and the empty start end; elements are dragged to a grid; the member chooses the size; the size offers models; formulas are written as in Sheets or Excel. **Everything else here is a proposal**, texts included.
 
 ## User stories
@@ -23,6 +27,7 @@ Still valid (2026-12-24): as many charts as possible, with calculations in them;
 - **US-18** As a member who can't use a mouse, I want to do the same with the keyboard or by touch.
 - **US-19** As a member who already built a panel, I want to find every card I made, so that the change costs me nothing.
 - **US-20** As a member on the phone, I want to read and adjust the dashboard in one column.
+- **US-21** As an owner, I want to see what a chart looks like before it goes to my dashboard, so that adding it is not a surprise. (user, 2026-12-26)
 
 ## Slices
 
@@ -45,6 +50,7 @@ Each is at most one day of work, plus its review. **No slice drops, rewrites or 
 | **G12** | functions in the bar | screen | none | as G11 |
 | **G13** | a formula that uses another card, on the server (AC-105 to AC-107) | server | none | adds the reference |
 | **G14** | the same, in the bar and in the removal of a card | screen | none | as G13 |
+| **G15** | a chart seen before it is added: drawings in the gallery and in "Modelo", and the preview (AC-108 to AC-113); needs G5 and G8, not G10 to G14 | screen; uses the chart preview route that exists | none | none |
 
 **Order (ADR 0030 D14.7).** "G3" below means G3a and G3b. The server and the screen advance in parallel, and a screen waits only for its own server slice:
 
@@ -141,13 +147,18 @@ Size is width × height in cells. Each size shows **the richest model that fits*
 ## The gallery
 
 - **AC-82** In "Editar", "Adicionar" opens the gallery beside the grid when the area has at least 53 rem, and above it otherwise, by groups (Dinheiro, Estoque, Contratos, and those the kind and the permissions allow), with a search and, at the top, "Conta" (a formula). Charts join their group with G8. Only what the member may read appears (AC-17).
-- **AC-83** Given Carla drags "A receber em aberto" to the grid, then it lands on the marked cells with its default size and already shows its value. Tapping it, or Enter, puts it in the first free place after the last element: the same result, with no dragging. An element that needs a choice ("Estoque" needs a product) opens the panel at that field, and can't be saved without it: "Falta escolher o produto em Estoque."
+- **AC-83** Given Carla drags "A receber em aberto" to the grid, then it lands on the marked cells with its default size and already shows its value. Tapping a number, or Enter, puts it in the first free place after the last element: the same result, with no dragging; a chart opens its preview first (AC-109) (user, 2026-12-26). An element that needs a choice ("Estoque" needs a product) opens the panel at that field, and can't be saved without it: "Falta escolher o produto em Estoque."
 - **AC-84** Selecting an element opens the same panel with its title, filters, model and format. The preview is the element itself on the grid. A choice that needs more room (a number that starts to show one line per harvest) grows the element to the new minimum, and the others make room. Until G7, "Conta" opens today's page of chips from outside "Editar", and the card saved there goes to the end of the grid.
+- **AC-108** **A drawing, not the word.** Given Carla opens the gallery, then each chart's line shows, in place of the word "gráfico", a small fixed drawing of its kind: columns, lines or bars. The drawing shows no data, and the line's accessible name says the kind.
+- **AC-109** **See before adding.** Given Carla taps or clicks "Entradas e saídas por mês" in the gallery, or presses Enter on it, then its preview opens with the real chart, with the company's own data and the chart's default filters, one line saying what it shows, "Adicionar" and "Voltar", and nothing is added yet. One request is made for the chart opened, none for the lines of the list. Loading, no data, failure and busy use the texts that exist today. Dragging the chart from the gallery still drops it straight on the grid (AC-83).
+- **AC-110** **Add or go back.** Given Carla is on a chart's preview, when she chooses "Adicionar", then, and only then, the chart goes to the first free place after the last element. When she chooses "Voltar", nothing is added, the search is kept and the focus returns to the line she came from. Given the dashboard is full, then nothing can be added, from the preview either, as today.
+- **AC-111** **A chart that needs a choice.** Given Carla opens the preview of a chart that needs a choice with no default (a product, or the category of "Uma categoria por mês"), then the preview asks for it there, and the chart can't be added without it: "Falta escolher o {campo} em {card}."
 
 ## The phone
 
 - **AC-85** Under 1024 px, "Editar" offers: add from the gallery, change, remove, and "Subir" and "Descer". The size isn't offered, and a line says "O tamanho se muda no computador."
 - **AC-86** **The phone's order is its own.** Given Carla moves "Vencidos a pagar" to the top on the phone, then her computer's grid doesn't change. What she adds on the phone goes to the end of the grid; what she adds on the computer goes to the end of the phone's order. Until she changes it on the phone, the phone follows the grid's reading order. Before G6, "Organizar cards" keeps working on the phone for a dashboard that never had positions, so nobody loses the reordering they have today.
+- **AC-113** **The preview on any device.** Given Carla is on the phone, then a chart's preview takes the panel's whole width and its targets are at least 44 px. The preview and the "Modelo" options work by keyboard, with a screen reader, in the dark theme and with "reduce motion" on.
 
 ## Formulas typed
 
@@ -232,10 +243,11 @@ Left out: SOMASE, PROCV and any function over a table, because a card has figure
 
 ## Charts and models
 
-- **AC-97** **On the grid.** Given the money charts, then each is dragged from the gallery with its defaults (AC-25's, without its page) at 6 × 4, and moved, resized and edited as any element. What each one counts, its values, permissions, texts, notes and loading are those of AC-30 to AC-36, AC-38, AC-40 to AC-42, AC-44, AC-46 to AC-48, AC-59 and AC-60.
+- **AC-97** **On the grid.** Given the money charts, then each is dragged from the gallery with its defaults (AC-25's, without its page) at 6 × 4, or added at that size from its preview (AC-109, AC-110) (user, 2026-12-26), and moved, resized and edited as any element. What each one counts, its values, permissions, texts, notes and loading are those of AC-30 to AC-36, AC-38, AC-40 to AC-42, AC-44, AC-46 to AC-48, AC-59 and AC-60.
 - **AC-98** Resizing a chart changes only what is drawn: no value changes, and nothing on the screen is summed by the browser. In "Maiores", "Mais {n}" has no amount, because the server sums "Outros" for the bars of the full chart.
 - **AC-99** Given a 6 × 4 number with "Número e gráfico", when Carla chooses "Só o número", then it keeps that model when enlarged. "Gráfico e tabela" appears in a 6 × 4 chart's menu as "precisa de 8 por 6".
 - **AC-100** Given the balance was R$ 60.000,00 at the end of October and is R$ 70.000,00 now, then "Número e comparação" shows "R$ 10.000,00 a mais que no fim de outubro", in words and sign, never by color only. With nothing to compare, it says "Sem valor no mês passado." and never treats it as zero.
+- **AC-112** **"Modelo" shows how it looks.** Given Carla opens "Modelo" on a chart or a number, then every option has a small drawing of how it looks and its name, and one that doesn't fit the current size says so ("precisa de 8 por 6") and can't be chosen. The chosen one is marked by more than color.
 
 **The ready-made dashboard and charts:** from G8 on, a ready-made dashboard created from then on may start with "Entradas e saídas por mês" after the money cards, for who may read it. No dashboard already saved gains it. This changes AC-29.
 
@@ -263,6 +275,7 @@ If S2a's server is already approved with width 2 or 3, it isn't published before
 | Navigation: "Resumo" visible to every member | replaced by AC-66 |
 | Design system 6.21: no drag-only way | holds (AC-74, AC-83) |
 | AC-43: every value on the chart with no tap | replaced in small sizes only |
+| AC-83: tapping a chart in the gallery adds it | replaced by its preview (user, 2026-12-26); numbers and dragging hold. No change in values, permissions or stored data |
 | Number fields refuse the dot (user, 2026-12-24) | holds, also for thousands in a formula |
 
 ## Out of scope
@@ -297,7 +310,7 @@ Answered in ADR 0030 D14 (Delta 6, proposed on 2026-12-25).
 
 ## Texts for the user's approval
 
-All proposed on 2026-12-25; the messages of AC-90, AC-101, AC-106 and AC-107 are part of the list.
+All proposed on 2026-12-25, except the two chart rows at the end (2026-12-26); the messages of AC-90, AC-101, AC-106 and AC-107 are part of the list. The chart preview reuses "Adicionar", "Voltar", "Falta escolher o {campo} em {card}." and today's texts of loading, no data, failure, busy and full dashboard.
 
 | Where | Text |
 |---|---|
@@ -319,3 +332,5 @@ All proposed on 2026-12-25; the messages of AC-90, AC-101, AC-106 and AC-107 are
 | A formula uses a card that can't be used in this version (proposed, D14.9) | Esta fórmula usa um card que não funciona nesta versão do sistema. Escolha outro card na fórmula ou tente mais tarde. |
 | A name the member can't see, inside a figure (proposed, D14.9); the same for an account, a product or a harvest, removed or not | In the figure: nome oculto. Explanation: Você não tem permissão para ver este nome. Peça a um dono da companhia para liberar o acesso. |
 | Too many levels (proposed, D14.9) | A fórmula tem parênteses ou funções demais, uns dentro dos outros. Simplifique a fórmula para salvar. |
+| A chart's kind, in the accessible name of its gallery line (AC-108) | gráfico de colunas · gráfico de linhas · gráfico de barras |
+| The preview's line saying what the chart shows (AC-109), one per chart, written with the screen spec | Example, "Entradas e saídas por mês": Quanto entrou e quanto saiu em cada mês. |
