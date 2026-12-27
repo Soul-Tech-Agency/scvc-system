@@ -1,4 +1,5 @@
 use chrono::Duration;
+use rust_decimal::Decimal;
 use shared_kernel::events::TicketStockRequested;
 use shared_kernel::value_objects::PartnerType;
 use shared_kernel::{Actor, DomainError, UseCaseError};
@@ -64,7 +65,7 @@ fn request(ticket: &Ticket, exit: Uuid) -> MarkDoNotPostRequest {
         id: ticket.id(),
         exit: Some((CoveringExitKind::Movement, exit)),
         reason: "Venda digitada antes".to_string(),
-        difference_confirmed: false,
+        confirmed_difference_kg: None,
         moved_from: None,
     }
 }
@@ -111,6 +112,7 @@ async fn exits(
 fn refusal<T>(result: Result<T, UseCaseError>) -> (&'static str, String) {
     match result {
         Err(UseCaseError::Domain(DomainError::Rule { code, message })) => (code, message),
+        Err(UseCaseError::Detailed(refusal)) => (refusal.code, refusal.message),
         Err(other) => panic!("expected a rule, got {other:?}"),
         Ok(_) => panic!("expected a rule, got Ok"),
     }
@@ -175,7 +177,7 @@ async fn the_mark_and_its_undoing_are_audited_with_the_reasons_as_personal_field
         &world,
         &actor,
         MarkDoNotPostRequest {
-            difference_confirmed: true,
+            confirmed_difference_kg: Some(Decimal::new(500, 0)),
             ..request(&ticket, exit)
         },
     )
@@ -263,7 +265,7 @@ async fn different_weights_need_the_confirmation() {
         &world,
         &actor,
         MarkDoNotPostRequest {
-            difference_confirmed: true,
+            confirmed_difference_kg: Some(Decimal::new(500, 0)),
             ..request(&ticket, lighter)
         },
     )
@@ -285,7 +287,7 @@ async fn one_exit_covers_tickets_until_nothing_is_left() {
         &world,
         &actor,
         MarkDoNotPostRequest {
-            difference_confirmed: true,
+            confirmed_difference_kg: Some(Decimal::new(-30_000, 0)),
             ..request(&first, exit)
         },
     )
@@ -349,7 +351,7 @@ async fn a_ticket_in_the_stock_or_already_marked_is_refused() {
     let not_marked = refusal(undo(&world, &actor, ticket.id(), "Era outra carga").await);
     assert_eq!(not_marked.0, "ticket_not_marked");
     let confirmed = || MarkDoNotPostRequest {
-        difference_confirmed: true,
+        confirmed_difference_kg: Some(Decimal::new(-30_000, 0)),
         ..request(&ticket, exit)
     };
     mark(&world, &actor, confirmed()).await.unwrap();
@@ -445,4 +447,133 @@ async fn undoing_the_mark_of_a_ticket_deleted_at_the_scale_posts_nothing() {
     assert_eq!(undone.stock().mark(), None);
     assert_eq!(undone.stock().status(), StockStatus::AwaitingLinks);
     assert!(world.store.published::<TicketStockRequested>().is_empty());
+}
+
+#[tokio::test]
+async fn a_mark_without_an_exit_says_when_every_exit_is_used() {
+    let world = own_stock();
+    let first = refused(&world, "9001", "1234").await;
+    let second = refused(&world, "9002", "1235").await;
+    let actor = owner(world.company_id);
+    let exit = exit(&world, 30_000, 0);
+    mark(&world, &actor, request(&first, exit)).await.unwrap();
+
+    let (code, message) = refusal(
+        mark(
+            &world,
+            &actor,
+            MarkDoNotPostRequest {
+                exit: None,
+                ..request(&second, exit)
+            },
+        )
+        .await,
+    );
+
+    assert_eq!(code, "covering_exit_required");
+    assert_eq!(
+        message,
+        "As saídas lançadas à mão mais próximas desta carga já cobrem outros tickets e não têm mais quantidade."
+    );
+}
+
+#[tokio::test]
+async fn weights_the_scale_sent_again_need_the_new_difference() {
+    let world = own_stock();
+    let ticket = refused(&world, "9001", "1234").await;
+    let actor = owner(world.company_id);
+    let exit = exit(&world, 29_500, 0);
+    let seeing = |kilograms: i64| MarkDoNotPostRequest {
+        confirmed_difference_kg: Some(Decimal::new(kilograms, 0)),
+        ..request(&ticket, exit)
+    };
+
+    let resent = world
+        .import_request(RegisterTicketRequest {
+            direction: "outbound".to_string(),
+            scale_code: "1234".to_string(),
+            gross_weight_kg: 45_640,
+            ..world.request()
+        })
+        .await;
+    world.store.forget_writes();
+    let (code, message) = refusal(mark(&world, &actor, seeing(500)).await);
+
+    assert_eq!(resent.id(), ticket.id());
+    assert_eq!(resent.final_weight_grams(), 30_100_000);
+    assert_eq!(code, "covering_exit_difference");
+    assert_eq!(
+        message,
+        "O ticket tem 600,00 kg a mais que a saída digitada. O estoque fica com o que foi digitado."
+    );
+    assert!(world.store.actions().is_empty());
+    let marked = mark(&world, &actor, seeing(600)).await.unwrap();
+    assert_eq!(marked.covered_difference_grams(), Some(600_000));
+}
+
+#[tokio::test]
+async fn an_exit_partly_taken_meanwhile_needs_the_new_difference() {
+    let world = own_stock();
+    let first = refused(&world, "9001", "1234").await;
+    let second = refused(&world, "9002", "1235").await;
+    let third = refused(&world, "9003", "1236").await;
+    let actor = owner(world.company_id);
+    let exit = exit(&world, 90_000, 0);
+    let seeing = |ticket: &Ticket, kilograms: i64| MarkDoNotPostRequest {
+        confirmed_difference_kg: Some(Decimal::new(kilograms, 0)),
+        ..request(ticket, exit)
+    };
+
+    mark(&world, &actor, seeing(&first, -60_000)).await.unwrap();
+    let (code, message) = refusal(mark(&world, &actor, seeing(&second, -60_000)).await);
+    assert_eq!(code, "covering_exit_difference");
+    assert_eq!(
+        message,
+        "O ticket tem 30.000,00 kg a menos que a saída digitada. O estoque fica com o que foi digitado."
+    );
+    mark(&world, &actor, seeing(&second, -30_000))
+        .await
+        .unwrap();
+    let (code, message) = refusal(mark(&world, &actor, seeing(&third, -30_000)).await);
+    assert_eq!(code, "covering_exit_difference");
+    assert_eq!(
+        message,
+        "O ticket e a saída digitada têm agora o mesmo peso. Confira e marque de novo."
+    );
+    assert_eq!(world.store.actions().len(), 2);
+    mark(&world, &actor, request(&third, exit)).await.unwrap();
+}
+
+#[tokio::test]
+async fn a_fraction_of_a_kilogram_is_confirmed_exactly_as_it_was_shown() {
+    let world = own_stock();
+    let ticket = refused(&world, "9001", "1234").await;
+    let actor = owner(world.company_id);
+    let id = Uuid::now_v7();
+    world.store.add_exit(CoveringExit {
+        kind: CoveringExitKind::Movement,
+        id,
+        product_id: world.soybean,
+        partner_id: Some(world.joao),
+        occurred_at: world.request().second_weighing_at,
+        quantity_grams: 29_999_500,
+        code: None,
+        covers: Vec::new(),
+    });
+    let seeing = |difference: Decimal| MarkDoNotPostRequest {
+        confirmed_difference_kg: Some(difference),
+        ..request(&ticket, id)
+    };
+
+    let result = mark(&world, &actor, seeing(Decimal::ONE)).await;
+
+    let Err(UseCaseError::Detailed(refusal)) = result else {
+        panic!("expected the difference, got {result:?}");
+    };
+    assert_eq!(refusal.details[0].path, "confirmed_difference_kg");
+    assert_eq!(refusal.details[0].message, "0.5");
+    let marked = mark(&world, &actor, seeing(Decimal::new(50, 2)))
+        .await
+        .unwrap();
+    assert_eq!(marked.covered_difference_grams(), Some(500));
 }

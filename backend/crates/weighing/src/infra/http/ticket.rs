@@ -291,7 +291,7 @@ pub struct RepostTicketBody {
     #[serde(default, deserialize_with = "present")]
     #[schema(value_type = Option<Uuid>)]
     harvest_id: Option<Option<Uuid>>,
-    /// "Lançar mesmo assim": the person saw the `possible_duplicate` warning and it is another load. Only a user may send `true`; not honoured for an assistant.
+    /// "Lançar mesmo assim": the person saw the `possible_duplicate` warning and it is another load. Only a user may send `true`; the assistant, only after the person says so and in a confirmed preview.
     #[serde(default)]
     post_anyway: bool,
 }
@@ -328,8 +328,10 @@ pub struct MarkDoNotPostBody {
     covered_by_id: Option<Uuid>,
     #[schema(example = "Venda digitada antes da balança voltar")]
     reason: Option<String>,
+    /// The `difference_kg` the person saw in `covering-exits`, with its sign; not sent when it is zero.
     #[serde(default)]
-    difference_confirmed: bool,
+    #[schema(value_type = Option<String>, example = "500")]
+    confirmed_difference_kg: Option<Decimal>,
     moved_from_ticket_id: Option<Uuid>,
 }
 
@@ -2075,11 +2077,12 @@ pub async fn covering_exits(
     path = "/tickets/{id}/do-not-post",
     operation_id = "weighing_ticket_do_not_post",
     tag = "weighing",
+    description = "The exit is the person's choice: an assistant shows the candidates and asks, even when there is only one, and never picks it.",
     security(("session" = [])),
     params(("id" = Uuid, Path, description = "The ticket's id")),
     request_body(
         content = MarkDoNotPostBody,
-        description = "`covered_by` and `covered_by_id`: the exit typed by hand this load left in, one of `covering-exits`. `reason`: required, 3 to 500 characters. `difference_confirmed`: `true` when the person saw that the weights differ. `moved_from_ticket_id`: the ticket of the same load deleted at the scale whose exit moves to this one"
+        description = "`covered_by` and `covered_by_id`: the exit typed by hand this load left in, one of `covering-exits`. `reason`: required, 3 to 500 characters. `confirmed_difference_kg`: the `difference_kg` of the exit in `covering-exits`, as the person saw it (a number or a string), not sent when it is zero. `moved_from_ticket_id`: the ticket of the same load deleted at the scale whose exit moves to this one"
     ),
     responses(
         (status = 200, description = "The ticket marked \"Não lançar\": `skipped`, with `do_not_post`. It never goes to the stock while marked, and the exit can't be reversed", body = TicketBody),
@@ -2088,7 +2091,7 @@ pub async fn covering_exits(
         (status = 403, description = "Missing `ticket:update`, or an integration key (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such ticket in the company, or it was removed, this one or `moved_from_ticket_id` (`not_found`)", body = ErrorBody),
         (status = 409, description = "The ticket was changed at the same time, or the one its exit comes from (`conflict`)", body = ErrorBody),
-        (status = 422, description = "Invalid `reason` (`invalid`, with `field`); the ticket is in the stock (`ticket_in_stock`) or can't be marked (`ticket_not_markable`); no exit chosen, or it can't cover this ticket (`covering_exit_required`); the exit has nothing left (`covering_exit_used`); the weights differ and `difference_confirmed` didn't come, with the difference in the message (`covering_exit_difference`); the exit of `moved_from_ticket_id` can't move, because that ticket still exists at the scale or isn't of the same load (`exit_not_movable`)", body = ErrorBody),
+        (status = 422, description = "Invalid `reason` (`invalid`, with `field`); the ticket is in the stock (`ticket_in_stock`) or can't be marked (`ticket_not_markable`); no exit chosen, or it can't cover this ticket (`covering_exit_required`); the exit has nothing left (`covering_exit_used`); the difference now isn't `confirmed_difference_kg`, with the one of now in the message and in `details`, path `confirmed_difference_kg`, as a plain number (`covering_exit_difference`); the exit of `moved_from_ticket_id` can't move, because that ticket still exists at the scale or isn't of the same load (`exit_not_movable`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -2109,7 +2112,7 @@ pub async fn mark_do_not_post(
                     .map(CoveringExitKind::from)
                     .zip(body.covered_by_id),
                 reason: body.reason.unwrap_or_default(),
-                difference_confirmed: body.difference_confirmed,
+                confirmed_difference_kg: body.confirmed_difference_kg,
                 moved_from: body.moved_from_ticket_id,
             },
         )

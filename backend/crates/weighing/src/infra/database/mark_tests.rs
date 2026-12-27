@@ -98,7 +98,7 @@ impl Marking {
             id: ticket.id(),
             exit: Some(exit),
             reason: "=Venda digitada".to_string(),
-            difference_confirmed: false,
+            confirmed_difference_kg: None,
             moved_from: None,
         }
     }
@@ -432,7 +432,7 @@ async fn the_list_and_the_ticket_show_the_exit_and_what_it_has_left_now(pool: Pg
     let exit = marking.exit_of(marking.pg.company_id(), 60_000_000);
     marking
         .mark(MarkDoNotPostRequest {
-            difference_confirmed: true,
+            confirmed_difference_kg: Some(rust_decimal::Decimal::new(-30_000, 0)),
             ..marking.request(&first, movement(exit))
         })
         .await
@@ -512,6 +512,6 @@ async fn a_mark_without_an_exit_says_when_the_nearest_ones_are_all_used(pool: Pg
     assert_eq!(code, "covering_exit_required");
     assert_eq!(
         message,
-        "As saídas mais próximas desta carga já cobrem outros tickets."
+        "As saídas lançadas à mão mais próximas desta carga já cobrem outros tickets e não têm mais quantidade."
     );
 }

@@ -68392,6 +68392,7 @@
         "tags": [
           "weighing"
         ],
+        "description": "The exit is the person's choice: an assistant shows the candidates and asks, even when there is only one, and never picks it.",
         "operationId": "weighing_ticket_do_not_post",
         "parameters": [
           {
@@ -68409,7 +68410,7 @@
           }
         ],
         "requestBody": {
-          "description": "`covered_by` and `covered_by_id`: the exit typed by hand this load left in, one of `covering-exits`. `reason`: required, 3 to 500 characters. `difference_confirmed`: `true` when the person saw that the weights differ. `moved_from_ticket_id`: the ticket of the same load deleted at the scale whose exit moves to this one",
+          "description": "`covered_by` and `covered_by_id`: the exit typed by hand this load left in, one of `covering-exits`. `reason`: required, 3 to 500 characters. `confirmed_difference_kg`: the `difference_kg` of the exit in `covering-exits`, as the person saw it (a number or a string), not sent when it is zero. `moved_from_ticket_id`: the ticket of the same load deleted at the scale whose exit moves to this one",
           "content": {
             "application/json": {
               "schema": {
@@ -68481,7 +68482,7 @@
             }
           },
           "422": {
-            "description": "Invalid `reason` (`invalid`, with `field`); the ticket is in the stock (`ticket_in_stock`) or can't be marked (`ticket_not_markable`); no exit chosen, or it can't cover this ticket (`covering_exit_required`); the exit has nothing left (`covering_exit_used`); the weights differ and `difference_confirmed` didn't come, with the difference in the message (`covering_exit_difference`); the exit of `moved_from_ticket_id` can't move, because that ticket still exists at the scale or isn't of the same load (`exit_not_movable`)",
+            "description": "Invalid `reason` (`invalid`, with `field`); the ticket is in the stock (`ticket_in_stock`) or can't be marked (`ticket_not_markable`); no exit chosen, or it can't cover this ticket (`covering_exit_required`); the exit has nothing left (`covering_exit_used`); the difference now isn't `confirmed_difference_kg`, with the one of now in the message and in `details`, path `confirmed_difference_kg`, as a plain number (`covering_exit_difference`); the exit of `moved_from_ticket_id` can't move, because that ticket still exists at the scale or isn't of the same load (`exit_not_movable`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -92610,6 +92611,14 @@
       "MarkDoNotPostBody": {
         "type": "object",
         "properties": {
+          "confirmed_difference_kg": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The `difference_kg` the person saw in `covering-exits`, with its sign; not sent when it is zero.",
+            "example": "500"
+          },
           "covered_by": {
             "oneOf": [
               {
@@ -92626,9 +92635,6 @@
               "null"
             ],
             "format": "uuid"
-          },
-          "difference_confirmed": {
-            "type": "boolean"
           },
           "moved_from_ticket_id": {
             "type": [
@@ -105133,7 +105139,7 @@
           },
           "post_anyway": {
             "type": "boolean",
-            "description": "\"Lançar mesmo assim\": the person saw the `possible_duplicate` warning and it is another load. Only a user may send `true`; not honoured for an assistant."
+            "description": "\"Lançar mesmo assim\": the person saw the `possible_duplicate` warning and it is another load. Only a user may send `true`; the assistant, only after the person says so and in a confirmed preview."
           }
         },
         "additionalProperties": false

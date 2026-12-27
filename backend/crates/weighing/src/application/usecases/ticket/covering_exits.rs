@@ -72,8 +72,11 @@ impl ListCoveringExitsUseCase {
             TicketAliasMap::load(&self.sources.aliases, actor.company_id(), &[&ticket]).await?;
         let links = aliases.links(&ticket);
         ticket.ensure_coverable(&links)?;
-        let (data, has_more) =
-            available(self.ticket_repository.as_ref(), &ticket, links.product_id).await?;
+        let Available {
+            options: data,
+            has_more,
+            ..
+        } = available(self.ticket_repository.as_ref(), &ticket, links.product_id).await?;
 
         let partner_ids = unique(data.iter().filter_map(|option| option.exit.partner_id));
         let partners = if partner_ids.is_empty() {
@@ -93,19 +96,28 @@ impl ListCoveringExitsUseCase {
 }
 
 /// The exits with something left for `ticket`, the ones it would take from a
-/// ticket deleted at the scale first, then the nearest in date; and whether there are more exits
-/// than the ones read.
+/// ticket deleted at the scale first, then the nearest in date.
+#[derive(Default)]
+pub struct Available {
+    pub options: Vec<ExitOption>,
+    /// There are more exits than the ones read.
+    pub has_more: bool,
+    /// Exits were read and none has anything left.
+    pub all_used: bool,
+}
+
 pub async fn available(
     tickets: &dyn TicketRepository,
     ticket: &Ticket,
     product_id: Option<Uuid>,
-) -> Result<(Vec<ExitOption>, bool), UseCaseError> {
+) -> Result<Available, UseCaseError> {
     let Some(product_id) = product_id else {
-        return Ok((Vec::new(), false));
+        return Ok(Available::default());
     };
     let nearest = tickets
         .covering_exits(ticket.company_id(), product_id, ticket.second_weighing_at())
         .await?;
+    let any_read = !nearest.exits.is_empty();
     let mut options: Vec<ExitOption> = nearest
         .exits
         .into_iter()
@@ -122,5 +134,9 @@ pub async fn available(
         .filter(|option| option.free_grams > 0)
         .collect();
     options.sort_by_key(|option| option.moved_from.is_none());
-    Ok((options, nearest.has_more))
+    Ok(Available {
+        all_used: any_read && options.is_empty(),
+        options,
+        has_more: nearest.has_more,
+    })
 }

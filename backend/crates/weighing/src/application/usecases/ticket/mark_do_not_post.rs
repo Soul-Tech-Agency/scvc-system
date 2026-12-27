@@ -1,9 +1,10 @@
 use std::sync::Arc;
 
 use chrono::Utc;
+use rust_decimal::Decimal;
 use serde_json::{Value, json};
 use shared_kernel::events::ActionPerformed;
-use shared_kernel::{Actor, UseCaseError};
+use shared_kernel::{Actor, Detailed, DetailedStatus, PathMessage, UseCaseError};
 use uuid::Uuid;
 
 use super::covering_exits::available;
@@ -18,7 +19,7 @@ use crate::enterprise::value_objects::weights::{kilograms, moment};
 
 const CHOOSE_EXIT: &str = "Escolha a saída já lançada desta carga.";
 const NO_EXIT: &str = "Não há saída lançada à mão para esta carga. Lance o ticket no estoque.";
-const NEAREST_USED: &str = "As saídas mais próximas desta carga já cobrem outros tickets.";
+const ALL_USED: &str = "As saídas lançadas à mão mais próximas desta carga já cobrem outros tickets e não têm mais quantidade.";
 const USED_EXIT: &str =
     "Esta saída já cobre outros tickets e não tem mais quantidade. Escolha outra saída.";
 
@@ -26,7 +27,8 @@ pub struct MarkDoNotPostRequest {
     pub id: Uuid,
     pub exit: Option<(CoveringExitKind, Uuid)>,
     pub reason: String,
-    pub difference_confirmed: bool,
+    /// The difference in kilograms the person saw; none when the weights are equal.
+    pub confirmed_difference_kg: Option<Decimal>,
     /// The ticket deleted at the scale that gives its exit to this one (AC-19).
     pub moved_from: Option<Uuid>,
 }
@@ -42,11 +44,29 @@ pub struct MarkDoNotPostUseCase {
 }
 
 fn difference_message(grams: i64) -> String {
+    if grams == 0 {
+        return "O ticket e a saída digitada têm agora o mesmo peso. Confira e marque de novo."
+            .to_string();
+    }
     let side = if grams > 0 { "a mais" } else { "a menos" };
     format!(
         "O ticket tem {} kg {side} que a saída digitada. O estoque fica com o que foi digitado.",
         kilograms_text(grams)
     )
+}
+
+/// The difference of now goes in `details` too: the person may not see the exit's quantity.
+fn other_difference(grams: i64) -> UseCaseError {
+    Detailed::new(
+        DetailedStatus::UnprocessableEntity,
+        "covering_exit_difference",
+        difference_message(grams),
+    )
+    .with_details(vec![PathMessage::new(
+        "confirmed_difference_kg",
+        kilograms(grams).to_string(),
+    )])
+    .into()
 }
 
 fn not_movable() -> UseCaseError {
@@ -106,12 +126,14 @@ impl MarkDoNotPostUseCase {
         ticket.ensure_markable(&links)?;
         let reason = Reason::of_mark(&request.reason)?;
         let Some((kind, id)) = request.exit else {
-            let (options, has_more) =
+            let found =
                 available(self.ticket_repository.as_ref(), &ticket, links.product_id).await?;
-            let message = match (options.is_empty(), has_more) {
-                (true, true) => NEAREST_USED,
-                (true, false) => NO_EXIT,
-                (false, _) => CHOOSE_EXIT,
+            let message = if found.all_used {
+                ALL_USED
+            } else if found.options.is_empty() {
+                NO_EXIT
+            } else {
+                CHOOSE_EXIT
             };
             return Err(rule("covering_exit_required", message));
         };
@@ -147,11 +169,8 @@ impl MarkDoNotPostUseCase {
                 return Err(rule("covering_exit_used", USED_EXIT));
             }
             let difference = ticket.final_weight_grams() - free;
-            if difference != 0 && !request.difference_confirmed {
-                return Err(rule(
-                    "covering_exit_difference",
-                    &difference_message(difference),
-                ));
+            if request.confirmed_difference_kg.unwrap_or_default() != kilograms(difference) {
+                return Err(other_difference(difference));
             }
             let mut marked = ticket.clone();
             marked.mark_do_not_post(DoNotPost {

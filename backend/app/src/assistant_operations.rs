@@ -319,7 +319,7 @@ mod tests {
     ];
     const COMPANY_PURGE_CONFIRMATION: &str = "auth_login_code_confirm_company_purge";
     const REMOVING_WORDS: [&str; 4] = ["remove", "cancel", "revert", "reverse"];
-    const SENSITIVE: [&str; 18] = [
+    const SENSITIVE: [&str; 20] = [
         "auth_assistant_connection_remove",
         "finance_account_transfer",
         "finance_document_link",
@@ -338,6 +338,8 @@ mod tests {
         "party_company_update",
         "party_company_update_assistant",
         "procurement_settings_update",
+        "weighing_ticket_do_not_post",
+        "weighing_ticket_do_not_post_undo",
     ];
     const WAITING_FOR_AN_ENRICHER: [&str; 25] = [
         "auth_integration_key_register",
@@ -551,6 +553,52 @@ mod tests {
             lines["weighing_scale_auto_reversal_set"].class,
             Class::Closed
         );
+    }
+
+    fn screen_of(folder: &std::path::Path, code: &mut String) {
+        for entry in std::fs::read_dir(folder).unwrap() {
+            let path = entry.unwrap().path();
+            let name = path.to_string_lossy().into_owned();
+            if path.is_dir() {
+                screen_of(&path, code);
+            } else if !name.contains(".test.") && (name.ends_with(".ts") || name.ends_with(".tsx"))
+            {
+                code.extend(std::fs::read_to_string(&path).unwrap().split_whitespace());
+            }
+        }
+    }
+
+    /// #150: the assistant would hold tickets nobody can release, so its lines are open only in a
+    /// tree whose ticket screen marks, undoes and posts anyway. It fails until the screen is there.
+    #[test]
+    fn the_assistant_marks_do_not_post_only_together_with_the_screen() {
+        let lines = lines();
+        let mut screen = String::new();
+        screen_of(
+            &std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../frontend/src/features/weighing"),
+            &mut screen,
+        );
+        let missing: Vec<_> = [
+            "GET(\"/tickets/{id}/covering-exits\"",
+            "POST(\"/tickets/{id}/do-not-post\"",
+            "POST(\"/tickets/{id}/do-not-post/undo\"",
+            "post_anyway",
+        ]
+        .into_iter()
+        .filter(|call| !screen.contains(call))
+        .collect();
+
+        for id in [
+            "weighing_ticket_covering_exit_list",
+            "weighing_ticket_do_not_post",
+            "weighing_ticket_do_not_post_undo",
+        ] {
+            assert!(
+                lines[id].class == Class::Closed || missing.is_empty(),
+                "{id} is open to the assistant and the ticket's screen has no {missing:?}"
+            );
+        }
     }
 
     /// Whoever opens one adds, to its preview, the refusal of an offered account that is a credit

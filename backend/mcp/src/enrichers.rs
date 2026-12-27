@@ -58,7 +58,7 @@ const PROFILE_EMPTY: &str = "vazio";
 const PROFILE_HOMOLOGATION: &str = "homologação";
 const PROFILE_PRODUCTION: &str = "produção";
 
-pub const ENRICHED: [&str; 18] = [
+pub const ENRICHED: [&str; 20] = [
     SETTLEMENT_REGISTER,
     SETTLEMENT_UPDATE,
     TRANSACTION_UPDATE,
@@ -77,6 +77,8 @@ pub const ENRICHED: [&str; 18] = [
     INVOICE_RETRY,
     INVOICE_CANCEL,
     crate::attach::DOCUMENT_LINK,
+    crate::do_not_post::MARK,
+    crate::do_not_post::UNDO,
 ];
 
 /// A `full_read` POST that is never a tool (read by an enricher, or by none).
@@ -1092,6 +1094,12 @@ impl Assistant {
                 ..Enriched::default()
             }),
             MOVEMENT_REVERSE => Ok(without_negative_flag(body)),
+            crate::do_not_post::MARK => {
+                self.mark_do_not_post(identity, employees, path_args, body, before)
+                    .await
+            }
+            crate::do_not_post::UNDO => self.undo_do_not_post(identity, employees, path_args).await,
+            crate::do_not_post::REPOST => Ok(crate::do_not_post::reposted(before, body)),
             SERVICE_STATEMENT_REGISTER => self.statement_register(identity, employees, body).await,
             SHORTFALL_CHARGE_APPROVE | SHORTFALL_CHARGE_DISMISS => {
                 Ok(shortfall_charge(&operation.id, before, body))

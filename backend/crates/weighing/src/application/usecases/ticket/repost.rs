@@ -87,8 +87,7 @@ impl RepostTicketUseCase {
         }
         let compared = self.compared(&ticket).await?;
         if !compared.is_empty() {
-            let by_assistant = actor.caller().assistant_connection_id().is_some();
-            if !request.post_anyway || by_assistant {
+            if !request.post_anyway {
                 return Err(rule(
                     "possible_duplicate",
                     &possible_duplicate_message(&compared),

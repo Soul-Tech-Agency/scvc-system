@@ -1296,7 +1296,7 @@ mod tests {
             .owner(Method::GET, &format!("{uri}/covering-exits"), None)
             .await;
         let (refused, difference) = api.owner(Method::POST, &mark, Some(request.clone())).await;
-        request["difference_confirmed"] = json!(true);
+        request["confirmed_difference_kg"] = exits["data"][0]["difference_kg"].clone();
         let (key, _) = api
             .call(
                 As::Key(&["ticket:update"]),
@@ -1327,6 +1327,10 @@ mod tests {
         assert_eq!(exits["data"][0]["difference_kg"], "-500");
         assert_eq!(refused, StatusCode::UNPROCESSABLE_ENTITY);
         assert_eq!(difference["error"]["code"], "covering_exit_difference");
+        assert_eq!(
+            difference["error"]["details"],
+            json!([{ "path": "confirmed_difference_kg", "message": "-500" }])
+        );
         assert_eq!(key, StatusCode::FORBIDDEN);
         assert_ne!(stranger, StatusCode::OK);
         assert_eq!(marked, StatusCode::OK);
@@ -1419,7 +1423,7 @@ mod tests {
                     "covered_by": "movement",
                     "covered_by_id": exit_id,
                     "reason": "Venda digitada antes",
-                    "difference_confirmed": true
+                    "confirmed_difference_kg": seen["data"][0]["difference_kg"]
                 })),
             )
             .await;

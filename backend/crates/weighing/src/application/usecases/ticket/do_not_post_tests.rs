@@ -298,3 +298,19 @@ async fn only_a_person_with_the_permission_posts_a_possible_duplicate_anyway() {
         ticket.load_key().as_deref()
     );
 }
+
+#[tokio::test]
+async fn the_assistant_of_a_person_with_the_permission_posts_a_possible_duplicate_anyway() {
+    let world = World::new().linked();
+    let ticket = waiting_beside_a_marked_ticket(&world).await;
+    let connection = Uuid::now_v7();
+    let actor = member(world.company_id, &["ticket:update"]).with_assistant_connection(connection);
+
+    let posted = post_anyway(&world, &actor, ticket.id()).await.unwrap();
+
+    assert_eq!(posted.stock().status(), StockStatus::Requested);
+    assert_eq!(
+        world.store.actions()[0].assistant_connection_id,
+        Some(connection)
+    );
+}
