@@ -26,7 +26,7 @@ pub use statements::export_statements_page;
 use super::corrupt;
 use crate::enterprise::entities::settings::Settings;
 use crate::enterprise::value_objects::account_kind::AccountKind;
-use crate::enterprise::value_objects::calendar::format_month;
+use crate::enterprise::value_objects::calendar::{format_month, format_time};
 use crate::enterprise::value_objects::card_kind::CardKind;
 use crate::enterprise::value_objects::cash_direction::CashDirection;
 use crate::enterprise::value_objects::category_kind::CategoryKind;
@@ -1018,6 +1018,7 @@ struct PurchaseRow {
     product_id: Uuid,
     quantity: i64,
     purchased_on: NaiveDate,
+    purchased_at: Option<DateTime<Utc>>,
     harvest_id: Option<Uuid>,
     board_price_id: Option<Uuid>,
     board_price: Option<i64>,
@@ -1054,11 +1055,12 @@ async fn purchases(
         "Competência",
         "Origem da competência",
         "Competência pendente",
+        "Hora da compra",
     ]);
     each_row(
         conn,
-        "SELECT p.id, p.producer_id, p.product_id, p.quantity, p.purchased_on, p.harvest_id,
-                s.board_price_id, s.board_price, s.premium, p.contract_id, p.status,
+        "SELECT p.id, p.producer_id, p.product_id, p.quantity, p.purchased_on, p.purchased_at,
+                p.harvest_id, s.board_price_id, s.board_price, s.premium, p.contract_id, p.status,
                 p.stock_movement_id, p.rejection_code, p.created_at,
                 COALESCE(p.competence, date_trunc('month', p.purchased_on::timestamp)::date)
                   AS competence,
@@ -1099,6 +1101,9 @@ async fn purchases(
                 CsvField::text(source.label()),
                 row.competence_pending
                     .map(|month| CsvField::text(format_month(month)))
+                    .unwrap_or_default(),
+                row.purchased_at
+                    .map(|moment| CsvField::text(format_time(moment)))
                     .unwrap_or_default(),
             ]);
             Ok(())

@@ -35,7 +35,7 @@ Backend:
 - **AC-2** Given a contract a fixar with adicional R$ 1,00, then the same moments give the same prices.
 - **AC-3** Given a moment before the day's first entry, then the entry still in effect from an earlier day is used; with none, 422 `board_price_missing` and nothing is saved.
 - **AC-4** Given a moment and a named lousa entry that isn't the one in effect at it, then 422 `board_price_not_in_effect` and nothing is saved.
-- **AC-5** Given a moment in the future, then 422 `invalid`, "A data e a hora da compra não podem estar no futuro."; given a time that isn't of `purchased_on` in Brasília (23:30 of 10/03 is still 10/03), "A hora informada não é do dia da compra.".
+- **AC-5** Given a moment more than 5 minutes ahead of the server (up to that, a device's clock, it is saved as the server's now; ADR 0057), then 422 `invalid`, "A data e a hora da compra não podem estar no futuro."; given a time that isn't of `purchased_on` in Brasília (23:30 of 10/03 is still 10/03), "A hora informada não é do dia da compra.".
 - **AC-6** Given a request **without** the moment (an old screen, a key), then it behaves exactly as today, and the time is saved as unknown.
 - **AC-7** Given a purchase registered without a price but with its moment, when its price is defined days later, then it takes the lousa of the purchase's moment. One without a moment (registered before) follows today's rule.
 - **AC-8** Given a purchase already priced, when an entry is posted later with an earlier start, then its price doesn't change.
@@ -45,7 +45,7 @@ Backend:
 
 Assistant and integration keys:
 
-- **AC-12** The moment is optional for both. The assistant's preview shows "Compra feita em 10/03/2026 às 11:00", or, without a time, "Sem hora: vale a lousa do fim do dia." No new permission.
+- **AC-12** The moment is optional for both. The assistant's preview shows "Compra feita em 10/03/2026 às 11:00", or, without a time, "Sem hora: vale a lousa do fim do dia." (not when a named lousa entry or a fixed-price contract gives the price). No new permission.
 
 Frontend:
 
@@ -61,6 +61,7 @@ Frontend:
 |---|---|
 | Field | "Hora da compra" · help: "Vale a lousa deste horário." |
 | Empty time | "Informe a hora da compra." |
+| A named lousa entry not in effect at the moment (AC-4) | "Essa lousa não estava em vigor nesse horário para este produto." |
 | Lousa line | "Lousa usada: R$ 120,00 · em vigor às 11:00 de 10/03/2026" |
 
 ## Data model (for the Architect)

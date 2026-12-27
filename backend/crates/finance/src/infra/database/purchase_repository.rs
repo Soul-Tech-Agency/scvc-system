@@ -20,7 +20,7 @@ use crate::enterprise::value_objects::withholding_status::WithholdingStatus;
 macro_rules! select_purchases {
     () => {
         "SELECT p.id, p.company_id, p.producer_id, p.product_id, p.quantity, p.purchased_on,
-                p.harvest_id, p.contract_id, p.status, p.stock_movement_id, p.rejection_code,
+                p.purchased_at, p.harvest_id, p.contract_id, p.status, p.stock_movement_id, p.rejection_code,
                 p.version, p.created_at,
                 COALESCE(p.competence, date_trunc('month', p.purchased_on::timestamp)::date)
                   AS competence,
@@ -57,6 +57,7 @@ struct PurchaseRow {
     product_id: Uuid,
     quantity: i64,
     purchased_on: NaiveDate,
+    purchased_at: Option<DateTime<Utc>>,
     harvest_id: Option<Uuid>,
     contract_id: Option<Uuid>,
     status: String,
@@ -144,6 +145,7 @@ impl PurchaseRow {
             product_id: self.product_id,
             quantity: self.quantity,
             purchased_on: self.purchased_on,
+            purchased_at: self.purchased_at,
             harvest_id: self.harvest_id,
             spot_price,
             contract_id: self.contract_id,

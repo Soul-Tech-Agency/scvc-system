@@ -538,18 +538,21 @@ impl FixationPool {
 
 pub async fn choose_board_price(
     repositories: &Repositories,
-    company_id: Uuid,
-    product_id: Uuid,
+    purchase: &Purchase,
     product_name: Option<&str>,
-    date: NaiveDate,
     requested: Option<Uuid>,
 ) -> Result<BoardPrice, UseCaseError> {
-    let day_start = start_of(date);
-    let day_end = end_of(date);
+    let (company_id, product_id) = (purchase.company_id(), purchase.product_id());
+    let day_start = start_of(purchase.purchased_on());
+    let day_end = end_of(purchase.purchased_on());
     match requested {
         None => repositories
             .board_prices
-            .in_effect_at(company_id, product_id, day_end)
+            .in_effect_at(
+                company_id,
+                product_id,
+                purchase.purchased_at().unwrap_or(day_end),
+            )
             .await?
             .ok_or_else(|| board_price_missing(product_name)),
         Some(id) => {
@@ -558,6 +561,19 @@ pub async fn choose_board_price(
                 .find(company_id, id)
                 .await?
                 .ok_or(UseCaseError::NotFound("board_price"))?;
+            if let Some(moment) = purchase.purchased_at() {
+                return repositories
+                    .board_prices
+                    .in_effect_at(company_id, product_id, moment)
+                    .await?
+                    .filter(|current| current.id() == entry.id())
+                    .ok_or_else(|| {
+                        rule(
+                            "board_price_not_in_effect",
+                            "Essa lousa não estava em vigor nesse horário para este produto.",
+                        )
+                    });
+            }
             let at_start = repositories
                 .board_prices
                 .in_effect_at(company_id, product_id, day_start)
@@ -612,15 +628,9 @@ pub async fn price_purchase(
         )),
         (None, None) => Ok(None),
         (Some(spot), None) => {
-            let entry = choose_board_price(
-                repositories,
-                company_id,
-                purchase.product_id(),
-                product_name,
-                purchase.purchased_on(),
-                spot.board_price_id,
-            )
-            .await?;
+            let entry =
+                choose_board_price(repositories, purchase, product_name, spot.board_price_id)
+                    .await?;
             purchase.price_at_spot(SpotPrice::new(
                 entry.id(),
                 entry.price_per_sack(),
@@ -657,10 +667,8 @@ pub async fn price_purchase(
                 Pricing::ToBeFixed => {
                     let entry = choose_board_price(
                         repositories,
-                        company_id,
-                        purchase.product_id(),
+                        purchase,
                         product_name,
-                        purchase.purchased_on(),
                         request.board_price_id,
                     )
                     .await?;

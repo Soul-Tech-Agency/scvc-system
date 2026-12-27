@@ -572,6 +572,7 @@ mod tests {
                 product_id: kit.soybean.id,
                 quantity: sacks(200),
                 purchased_on: date("2026-03-10"),
+                purchased_at: None,
                 harvest_id: Some(kit.harvest.id),
             },
         )

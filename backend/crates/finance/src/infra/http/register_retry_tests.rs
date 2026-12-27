@@ -1,4 +1,5 @@
 use axum::http::{Method, StatusCode};
+use chrono::{DateTime, Duration, Utc};
 use serde_json::{Value, json};
 use shared_kernel::events::{
     BalanceChange, EmployeeSalaryLaunchRequested, Event, EventEnvelope, MovementRegistered,
@@ -10,6 +11,7 @@ use sqlx::{AssertSqlSafe, PgPool};
 use uuid::Uuid;
 
 use super::title_retry_tests::{Http, owner_posts, permissions, read, user};
+use crate::enterprise::value_objects::calendar::date_of;
 use crate::infra::events::subscribers;
 
 const SACK: i64 = 60_000;
@@ -981,6 +983,41 @@ async fn a_replayed_purchase_moves_the_grain_and_withholds_once(pool: PgPool) {
         )
         .await,
         19_560
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_replayed_purchase_keeps_the_moment_saved_first(pool: PgPool) {
+    let http = Http::new(&pool).await;
+    let mut case = purchase(&http).await;
+    let now = shared_kernel::now();
+    case.body["purchased_on"] = json!(date_of(now));
+    case.body["purchased_at"] = json!(now + Duration::minutes(2));
+    let (clerk, key) = (case.clerk(&http), Uuid::now_v7());
+    let saved = case.saved(&http, &clerk, Some(key)).await;
+
+    let hidden = case.repeated(&http, &clerk, key).await;
+    let shown = case
+        .repeated(&http, &reader(&clerk, PURCHASE_READER), key)
+        .await;
+    let mut other = case.body.clone();
+    other["purchased_at"] = json!(now + Duration::minutes(1));
+    let refused = case.refused(&http, &clerk, key, &other).await;
+
+    let moment: DateTime<Utc> = saved["data"]["purchased_at"]
+        .as_str()
+        .unwrap()
+        .parse()
+        .unwrap();
+    assert!(moment >= now && moment < now + Duration::minutes(1));
+    for again in [&hidden, &shown] {
+        assert_eq!(again["data"]["purchased_at"], saved["data"]["purchased_at"]);
+        assert_eq!(again["data"]["gross_value"], saved["data"]["gross_value"]);
+    }
+    assert_eq!(refused, "idempotency_key_reused");
+    assert_eq!(
+        http.count("SELECT count(*) FROM finance.purchases").await,
+        1
     );
 }
 

@@ -52,6 +52,7 @@ export function aPurchase(overrides: Partial<PurchaseData> = {}): PurchaseData {
     product_id: "01960000-0000-7000-8000-0000000000e1",
     product_name: "Soja",
     purchased_on: "2026-10-14",
+    purchased_at: null,
     quantity: 12_000_000,
     rejection_code: null,
     spot_price: null,

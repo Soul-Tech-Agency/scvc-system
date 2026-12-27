@@ -103,6 +103,7 @@ mod tests {
             product_id: kit.soybean.id,
             quantity: sacks(10),
             purchased_on: date(purchased_on),
+            purchased_at: None,
             harvest_id: None,
         })
         .unwrap();
