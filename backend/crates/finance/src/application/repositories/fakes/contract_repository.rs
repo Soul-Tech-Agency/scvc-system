@@ -158,7 +158,7 @@ impl ContractRepository for FakeFinance {
                 && passes(&state, contract, filter)
         }) {
             let id = contract.id();
-            let quantity = i128::from(contract.quantity());
+            let quantity = i128::from(contract.quantity().unwrap_or(0));
             let is_sale = contract.kind() == ContractKind::Sale;
             let allocated: Vec<(i128, Option<i128>)> = if is_sale {
                 allocated_items(&state, id)
@@ -213,7 +213,7 @@ impl ContractRepository for FakeFinance {
                         let price = i128::from(price);
                         (quantity, quantity * price, remainder, remainder * price)
                     }
-                    Pricing::ToBeFixed if is_sale => {
+                    Pricing::ToBeFixed | Pricing::BoardPrice if is_sale => {
                         let priced = fixed_quantity.min(quantity);
                         let moving = (fixed_quantity - priced_quantity).max(0).min(remainder);
                         (
@@ -223,7 +223,7 @@ impl ContractRepository for FakeFinance {
                             share(fixed_amount, moving, fixed_quantity),
                         )
                     }
-                    Pricing::ToBeFixed => {
+                    Pricing::ToBeFixed | Pricing::BoardPrice => {
                         let priced = priced_quantity.min(quantity);
                         (priced, share(priced_amount, priced, priced_quantity), 0, 0)
                     }
@@ -364,9 +364,12 @@ fn passes(state: &State, contract: &Contract, filter: &ContractFilter) -> bool {
                 attachment.contract_id() == contract.id() && !attachment.is_removed()
             }) == signed
         })
-        && filter
-            .complete
-            .is_none_or(|complete| (delivered(state, contract) >= contract.quantity()) == complete)
+        && filter.complete.is_none_or(|complete| {
+            contract
+                .quantity()
+                .is_some_and(|quantity| delivered(state, contract) >= quantity)
+                == complete
+        })
 }
 
 fn delivered(state: &State, contract: &Contract) -> i64 {

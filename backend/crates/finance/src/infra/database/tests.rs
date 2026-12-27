@@ -4469,7 +4469,8 @@ mod contract_numbers {
             partner_id: pg.kit.buyer,
             product_id: pg.kit.soybean.id,
             harvest_id: pg.kit.harvest.id,
-            quantity: sacks(100),
+            quantity: Some(sacks(100)),
+            agreed_value: None,
             pricing: Pricing::Fixed(13_000),
             premium: None,
             payment_modality: PaymentModality::OnDelivery,
@@ -4479,6 +4480,7 @@ mod contract_numbers {
             delivery_until: date("2027-06-30"),
             notes: None,
             closed_at: None,
+            shortfall: None,
             barter_purchase_ids: Vec::new(),
             additional_buyer_ids: Vec::new(),
             version: 0,
@@ -4709,16 +4711,17 @@ mod contract_numbers {
         .execute(&pool)
         .await
         .unwrap();
-        let before: Vec<String> =
-            sqlx::query_scalar("SELECT to_jsonb(c)::text FROM finance.contracts c ORDER BY id")
-                .fetch_all(&pool)
-                .await
-                .unwrap();
+        let before: Vec<String> = sqlx::query_scalar(
+            "SELECT jsonb_strip_nulls(to_jsonb(c))::text FROM finance.contracts c ORDER BY id",
+        )
+        .fetch_all(&pool)
+        .await
+        .unwrap();
 
         crate::migrate(&pool).await.unwrap();
 
         let after: Vec<String> = sqlx::query_scalar(
-            "SELECT (to_jsonb(c) - 'number')::text FROM finance.contracts c ORDER BY id",
+            "SELECT jsonb_strip_nulls(to_jsonb(c))::text FROM finance.contracts c ORDER BY id",
         )
         .fetch_all(&pool)
         .await
@@ -8433,7 +8436,7 @@ mod contracts_totals {
                 )
                 .await
                 .unwrap();
-            let listed_quantity: i64 = listed.items.iter().map(Contract::quantity).sum();
+            let listed_quantity: i64 = listed.items.iter().filter_map(Contract::quantity).sum();
 
             let rows = aggregate(&pg.repositories, pg.company_id(), &filter).await;
 
@@ -8880,7 +8883,7 @@ mod contracts_totals {
             .unwrap();
         let (mut old_sale, mut old_purchase) = (0, 0);
         for contract in &contracts {
-            let remaining = (contract.quantity() - totals[&contract.id()].delivered).max(0);
+            let remaining = contract.missing(totals[&contract.id()].delivered).unwrap();
             match contract.kind() {
                 ContractKind::Sale => old_sale += remaining,
                 ContractKind::Purchase => old_purchase += remaining,

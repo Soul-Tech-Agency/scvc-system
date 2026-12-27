@@ -6,7 +6,9 @@ use uuid::Uuid;
 
 use super::figures::{ContractView, owe, view};
 use super::register::check_harvest;
-use super::{IN_USE, contract_json, detail_label_ids, ensure_number_free};
+use super::{
+    IN_USE, contract_by_value_unavailable, contract_json, detail_label_ids, ensure_number_free,
+};
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::barter::{barter_value, check_barter};
 use crate::application::usecases::brokerage::{
@@ -85,6 +87,9 @@ impl UpdateContractUseCase {
             .find(actor.company_id(), request.id)
             .await?
             .ok_or(UseCaseError::NotFound("contract"))?;
+        if stored.agreed_value().is_some() {
+            return Err(contract_by_value_unavailable());
+        }
         let current = view(&self.repositories, actor.company_id(), stored.clone()).await?;
         let mut contract = stored.clone();
 
@@ -398,6 +403,73 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_contract_by_value_is_not_updated() {
+        let kit = Kit::new();
+        let contract = kit
+            .contract(
+                ContractKind::Sale,
+                500,
+                Pricing::Fixed(6_500),
+                PaymentModality::OnDelivery,
+                None,
+                None,
+            )
+            .by_value(10_000_000);
+        kit.store
+            .seed(|state| state.contracts = vec![contract.clone()]);
+        let usecase = UpdateContractUseCase::new(kit.repositories.clone(), kit.ports.clone());
+
+        for request in [
+            UpdateContractRequest {
+                quantity: Some(sacks(500)),
+                ..request(contract.id())
+            },
+            UpdateContractRequest {
+                notes: Some(Some("Nº 123".to_string())),
+                ..request(contract.id())
+            },
+        ] {
+            assert!(matches!(
+                usecase.handle(&kit.owner(), request).await,
+                Err(UseCaseError::Domain(DomainError::Rule {
+                    code: "contract_by_value_unavailable",
+                    ..
+                }))
+            ));
+        }
+        assert!(kit.store.action_names().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_contract_never_changes_to_the_board_price() {
+        let kit = Kit::new();
+        let contract = kit.contract(
+            ContractKind::Sale,
+            500,
+            Pricing::ToBeFixed,
+            PaymentModality::OnDelivery,
+            None,
+            None,
+        );
+
+        assert!(matches!(
+            UpdateContractUseCase::new(kit.repositories.clone(), kit.ports.clone())
+                .handle(
+                    &kit.owner(),
+                    UpdateContractRequest {
+                        pricing: Some("board_price".to_string()),
+                        ..request(contract.id())
+                    },
+                )
+                .await,
+            Err(UseCaseError::Domain(DomainError::Invalid {
+                field: "pricing",
+                ..
+            }))
+        ));
+    }
+
+    #[tokio::test]
     async fn the_pricing_and_the_harvest_lock_after_a_fixation() {
         let kit = Kit::new();
         let contract = kit.contract(
@@ -620,8 +692,8 @@ mod tests {
                 .await
                 .unwrap()
                 .data;
-            assert_eq!(updated.contract.quantity(), exactly);
-            assert_eq!(updated.figures.uncovered, 0);
+            assert_eq!(updated.contract.quantity(), Some(exactly));
+            assert_eq!(updated.figures.uncovered, Some(0));
         }
         let fresh = kit.contract(
             ContractKind::Sale,
@@ -684,7 +756,7 @@ mod tests {
             .unwrap();
 
         assert!(matches!(missing, Err(UseCaseError::NotFound("contract"))));
-        assert_eq!(unchanged.data.contract.quantity(), sacks(500));
+        assert_eq!(unchanged.data.contract.quantity(), Some(sacks(500)));
         assert_eq!(kit.store.commits(), 0);
     }
 

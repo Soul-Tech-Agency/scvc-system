@@ -4,7 +4,12 @@ use shared_kernel::DomainError;
 pub enum Pricing {
     Fixed(i64),
     ToBeFixed,
+    /// The lousa in effect at each sale, plus the contract's `premium`: only a sale contract by
+    /// value (#149). Only read: `new`, which takes what a request says, refuses it.
+    BoardPrice,
 }
+
+const BOARD_PRICE: &str = "board_price";
 
 impl Pricing {
     pub fn new(kind: &str, price_per_sack: Option<i64>) -> Result<Self, DomainError> {
@@ -26,17 +31,26 @@ impl Pricing {
         }
     }
 
+    /// What is stored, `BoardPrice` included.
+    pub fn restore(kind: &str, price_per_sack: Option<i64>) -> Result<Self, DomainError> {
+        match (kind, price_per_sack) {
+            (BOARD_PRICE, None) => Ok(Pricing::BoardPrice),
+            _ => Self::new(kind, price_per_sack),
+        }
+    }
+
     pub fn as_str(&self) -> &'static str {
         match self {
             Pricing::Fixed(_) => "fixed",
             Pricing::ToBeFixed => "to_be_fixed",
+            Pricing::BoardPrice => BOARD_PRICE,
         }
     }
 
     pub fn price_per_sack(&self) -> Option<i64> {
         match self {
             Pricing::Fixed(price) => Some(*price),
-            Pricing::ToBeFixed => None,
+            Pricing::ToBeFixed | Pricing::BoardPrice => None,
         }
     }
 
@@ -80,6 +94,33 @@ mod tests {
                 ..
             })
         ));
+    }
+
+    #[test]
+    fn the_board_price_is_read_from_the_table_and_refused_from_a_request() {
+        assert_eq!(
+            Pricing::restore("board_price", None).unwrap(),
+            Pricing::BoardPrice
+        );
+        assert_eq!(Pricing::BoardPrice.as_str(), "board_price");
+        assert_eq!(Pricing::BoardPrice.price_per_sack(), None);
+        assert!(!Pricing::BoardPrice.is_to_be_fixed());
+        assert_eq!(
+            Pricing::restore("fixed", Some(6_000)).unwrap(),
+            Pricing::Fixed(6_000)
+        );
+        for refused in [
+            Pricing::restore("board_price", Some(6_000)),
+            Pricing::new("board_price", None),
+        ] {
+            assert!(matches!(
+                refused,
+                Err(DomainError::Invalid {
+                    field: "pricing",
+                    ..
+                })
+            ));
+        }
     }
 
     #[test]

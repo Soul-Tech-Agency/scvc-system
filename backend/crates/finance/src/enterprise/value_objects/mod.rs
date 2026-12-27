@@ -79,6 +79,7 @@ pub mod competence_plan;
 pub mod contract_attachment_kind;
 pub mod contract_kind;
 pub mod contract_number;
+pub mod contract_shortfall;
 pub mod doc_type;
 pub mod document_media;
 pub mod due_day_adjustment;

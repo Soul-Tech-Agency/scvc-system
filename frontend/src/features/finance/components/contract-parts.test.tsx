@@ -2,7 +2,7 @@ import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { aContract, sacks } from "../test/factories";
-import { MarginCell, PerSackMoney, ProgressBar, SackAbbr, marginCase } from "./contract-parts";
+import { MarginCell, PerSackMoney, ProgressBar, SackAbbr, leftOfText, marginCase, partOfText } from "./contract-parts";
 
 function plain(element: Element | null | undefined): string {
   return (element?.textContent ?? "").replace(/ /g, " ");
@@ -24,6 +24,12 @@ describe("contract parts", () => {
 
     render(<MarginCell contract={aContract({ covered: sacks(500), margin_per_sack: null })} />);
     expect(screen.getByText("Preço a fixar")).toBeInTheDocument();
+  });
+
+  it("leaves the total out of a contract without a quantity", () => {
+    expect(partOfText(sacks(300), null)).toBe("300,00\u00a0sc");
+    expect(leftOfText(0, null)).toBe("—");
+    expect(leftOfText(sacks(300), sacks(500))).toBe("300,00\u00a0sc de 500,00\u00a0sc");
   });
 
   it("marks the saca abbreviation and hides the progress bar", () => {

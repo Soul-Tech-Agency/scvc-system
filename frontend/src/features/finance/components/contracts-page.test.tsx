@@ -8,8 +8,8 @@ import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { restrictedTo } from "@/test/render";
 
-import { CONTRACT_ID, SALE_CONTRACT_ID, aContract, aSaleContract, sacks } from "../test/factories";
-import { lastQuery, renderPage, serveContracts } from "../test/helpers";
+import { CONTRACT_ID, SALE_CONTRACT_ID, WITHOUT_QUANTITY, aContract, aSaleContract, sacks } from "../test/factories";
+import { lastQuery, renderPage, serveContract, serveContracts } from "../test/helpers";
 import { ContractsPage } from "./contracts-page";
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
@@ -94,6 +94,17 @@ describe("ContractsPage", () => {
     expect(within(toFix).getAllByText("Preço a fixar").length).toBeGreaterThan(0);
   });
 
+  it("lists a contract without a quantity with what was delivered and no total", async () => {
+    serveContracts(() => [{ ...saleToBeFixed, ...WITHOUT_QUANTITY }, purchase]);
+    renderPage(<ContractsPage />);
+    await screen.findByRole("table", { name: "Lista de contratos de compra e venda" });
+
+    const row = rowOf("Ana");
+    expect(plain(row)).toContain("200,00 sc");
+    expect(plain(row)).not.toContain("de —");
+    expect(plain(rowOf("Produtor A"))).toContain("100,00 de 500,00 sc");
+  });
+
   it("filters by situation, kind and payment, and clears back to the open ones", async () => {
     const contracts = serveContracts(() => [saleFixed]);
     renderPage(<ContractsPage />, { searchParams: "?situacao=todos&tipo=sale&pagamento=term" });
@@ -174,9 +185,10 @@ describe("ContractsPage", () => {
     expect(screen.queryByRole("link", { name: "Novo contrato" })).not.toBeInTheDocument();
   });
 
-  it("closes a contract and focuses the heading", async () => {
+  it("closes a contract, with what is missing read again, and focuses the heading", async () => {
     const success = vi.spyOn(notify, "success");
     serveContracts(() => [saleFixed]);
+    serveContract(() => ({ ...saleFixed, delivered: sacks(2_000), missing: sacks(8_000) }));
     const closed: string[] = [];
     server.use(
       http.post("/contracts/{id}/close", ({ params, response }) => {
@@ -188,6 +200,7 @@ describe("ContractsPage", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Ações do contrato com Empresa B" }));
     await userEvent.click(await screen.findByRole("menuitem", { name: "Encerrar contrato" }));
     const dialog = await screen.findByRole("alertdialog", { name: "Encerrar o contrato de venda com Empresa B?" });
+    await waitFor(() => expect(dialog).toHaveTextContent("Faltaram 8.000,00 sc."));
     await userEvent.click(within(dialog).getByRole("button", { name: "Encerrar contrato" }));
     await waitFor(() => expect(success).toHaveBeenCalledWith("Contrato encerrado."));
     expect(closed).toEqual(["s1"]);

@@ -51,7 +51,7 @@ import {
   type ContractLinkFormValues,
 } from "../schemas/contract-link-schema";
 import { QUANTITY_UNITS } from "../schemas/contract-schema";
-import { MARGIN_TEXTS, SackAbbr, sacks } from "./contract-parts";
+import { MARGIN_TEXTS, SackAbbr, leftOfText, sacks } from "./contract-parts";
 import { CONTRACT_SELECT_TEXTS, ContractSelect, selectableContracts } from "./contract-select";
 import { RefreshAlert } from "./detail-parts";
 import { LINK_CLASS } from "@/components/shared/text-link";
@@ -89,7 +89,11 @@ export type LinkSource = Pick<
 >;
 
 type Priced = { pricing: string; price: number | null };
-type Side = Priced & { name: string | null; free: number };
+function freeOf(uncovered: number | null, ownQuantity: number): number | null {
+  return uncovered === null ? null : uncovered + ownQuantity;
+}
+
+type Side = Priced & { name: string | null; free: number | null };
 
 const API_ERRORS: ApiErrorOptions<ContractLinkFormInput> = {
   codes: {
@@ -213,7 +217,7 @@ function LinkForm({
   const noCandidate = creating && canReadContracts && !loadingCandidates && !candidates.isError && options.length === 0;
   const linkedOther = link ? (kind === "sale" ? link.purchase_contract : link.sale_contract) : null;
   const ownQuantity = link?.quantity ?? 0;
-  const freeHere = contract.uncovered + ownQuantity;
+  const freeHere = freeOf(contract.uncovered, ownQuantity);
 
   const schemaRef = useRef(contractLinkFormSchema({ freeHere, freeThere: null }));
   const resolver: Resolver<ContractLinkFormInput, unknown, ContractLinkFormValues> = (values, context, options) =>
@@ -229,7 +233,7 @@ function LinkForm({
   const there: Side | null = linkedOther
     ? {
         name: linkedOther.partner_name,
-        free: linkedOther.uncovered + ownQuantity,
+        free: freeOf(linkedOther.uncovered, ownQuantity),
         pricing: linkedOther.pricing,
         price: linkedOther.price_per_sack,
       }
@@ -237,7 +241,7 @@ function LinkForm({
       ? { name: chosen.partner_name, free: chosen.uncovered, pricing: chosen.pricing, price: chosen.price_per_sack }
       : null;
   const freeThere = there?.free ?? null;
-  const maximum = freeThere === null ? freeHere : smallerOf(freeHere, freeThere);
+  const maximum = freeHere === null || freeThere === null ? freeHere : smallerOf(freeHere, freeThere);
   const typed = useRef(link !== null);
   const preset = useRef(false);
   const [blocking, setBlocking] = useState<Blocking | null>(null);
@@ -258,7 +262,7 @@ function LinkForm({
   }, [onlyOne, form]);
 
   useEffect(() => {
-    if (typed.current || freeThere === null) return;
+    if (typed.current || freeHere === null || freeThere === null) return;
     form.setValue("quantity", smallerOf(freeHere, freeThere));
   }, [freeHere, freeThere, chosenId, form]);
 
@@ -378,18 +382,20 @@ function LinkForm({
         label={LINK_TEXTS.quantity}
         errorHint={(type) => (type === "link_exceeds_contract" ? `Livre: ${sacks(maximum)}.` : null)}
         note={
-          <Button
-            type="button"
-            variant="link"
-            className="h-auto p-0 max-md:min-h-11"
-            aria-label={`${LINK_TEXTS.useMax}: ${sacks(maximum)}`}
-            onClick={() => {
-              typed.current = true;
-              form.setValue("quantity", maximum, { shouldValidate: form.formState.isSubmitted });
-            }}
-          >
-            {LINK_TEXTS.useMax}
-          </Button>
+          maximum === null ? undefined : (
+            <Button
+              type="button"
+              variant="link"
+              className="h-auto p-0 max-md:min-h-11"
+              aria-label={`${LINK_TEXTS.useMax}: ${sacks(maximum)}`}
+              onClick={() => {
+                typed.current = true;
+                form.setValue("quantity", maximum, { shouldValidate: form.formState.isSubmitted });
+              }}
+            >
+              {LINK_TEXTS.useMax}
+            </Button>
+          )
         }
         render={({ field, controlProps }) => (
           <QuantityInput
@@ -481,7 +487,7 @@ export function ContractLinkDialog({
               <DialogDescription className="wrap-anywhere">{linkDescription(contract)}</DialogDescription>
               <p className="text-sm tabular-nums">
                 <SackAbbr
-                  text={`Livre neste contrato: ${sacks(contract.uncovered + (link?.quantity ?? 0))} de ${sacks(contract.quantity)}.`}
+                  text={`Livre neste contrato: ${leftOfText(contract.uncovered + (link?.quantity ?? 0), contract.quantity)}.`}
                 />
               </p>
             </DialogHeader>

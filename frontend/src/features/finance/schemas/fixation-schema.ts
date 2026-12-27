@@ -38,7 +38,7 @@ export function quantityIssue(value: NumberFieldValue): string | null {
   return null;
 }
 
-export function fixationFormSchema({ remaining, today }: { remaining: number; today: string }) {
+export function fixationFormSchema({ remaining, today }: { remaining: number | null; today: string }) {
   return z
     .object({
       quantity: z.custom<NumberFieldValue>(),
@@ -54,7 +54,7 @@ export function fixationFormSchema({ remaining, today }: { remaining: number; to
       };
       const quantity = quantityIssue(values.quantity);
       if (quantity) add("quantity", quantity);
-      else if (typeof values.quantity === "number" && values.quantity > remaining) {
+      else if (typeof values.quantity === "number" && remaining !== null && values.quantity > remaining) {
         add("quantity", exceedsRemainingMessage(remaining));
       }
       const price = priceIssue(values.price, FIXATION_MESSAGES.price, FIXATION_MESSAGES.positive);

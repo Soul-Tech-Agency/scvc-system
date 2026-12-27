@@ -19,6 +19,7 @@ pub enum TitleOriginKind {
     IntercompanyRefundPayable,
     ServiceStatement,
     WaiverShortfallCharge,
+    ContractShortfall,
 }
 
 text_enum!(TitleOriginKind, "origin", "Origem inválida.", {
@@ -38,6 +39,7 @@ text_enum!(TitleOriginKind, "origin", "Origem inválida.", {
     IntercompanyRefundPayable => "intercompany_refund_payable",
     ServiceStatement => "service_statement",
     WaiverShortfallCharge => "waiver_shortfall_charge",
+    ContractShortfall => "contract_shortfall",
 });
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -63,6 +65,9 @@ pub enum TitleOrigin {
     IntercompanyRefundPayable(Uuid),
     ServiceStatement(Uuid),
     WaiverShortfallCharge(Uuid),
+    /// What one side owes the other for a contract closed short (#148); the id is the contract's.
+    /// Only read: nothing creates one yet.
+    ContractShortfall(Uuid),
 }
 
 impl TitleOrigin {
@@ -102,6 +107,9 @@ impl TitleOrigin {
             (TitleOriginKind::WaiverShortfallCharge, Some(id)) => {
                 Ok(TitleOrigin::WaiverShortfallCharge(id))
             }
+            (TitleOriginKind::ContractShortfall, Some(id)) => {
+                Ok(TitleOrigin::ContractShortfall(id))
+            }
         }
     }
 
@@ -125,6 +133,7 @@ impl TitleOrigin {
             TitleOrigin::IntercompanyRefundPayable(_) => TitleOriginKind::IntercompanyRefundPayable,
             TitleOrigin::ServiceStatement(_) => TitleOriginKind::ServiceStatement,
             TitleOrigin::WaiverShortfallCharge(_) => TitleOriginKind::WaiverShortfallCharge,
+            TitleOrigin::ContractShortfall(_) => TitleOriginKind::ContractShortfall,
         }
     }
 
@@ -145,7 +154,8 @@ impl TitleOrigin {
             | TitleOrigin::IntercompanyRefundReceivable(id)
             | TitleOrigin::IntercompanyRefundPayable(id)
             | TitleOrigin::ServiceStatement(id)
-            | TitleOrigin::WaiverShortfallCharge(id) => Some(*id),
+            | TitleOrigin::WaiverShortfallCharge(id)
+            | TitleOrigin::ContractShortfall(id) => Some(*id),
         }
     }
 
@@ -203,6 +213,7 @@ mod tests {
             TitleOrigin::IntercompanyRefundPayable(id),
             TitleOrigin::ServiceStatement(id),
             TitleOrigin::WaiverShortfallCharge(id),
+            TitleOrigin::ContractShortfall(id),
         ] {
             assert_eq!(
                 TitleOrigin::new(origin.kind(), origin.id()).unwrap(),

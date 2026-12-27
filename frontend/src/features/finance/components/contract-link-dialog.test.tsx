@@ -16,6 +16,7 @@ import {
   LINK_ID,
   SALE_CONTRACT_ID,
   SOY_ID,
+  WITHOUT_QUANTITY,
   aContract,
   aContractLink,
   aSaleContract,
@@ -213,6 +214,18 @@ describe("ContractLinkDialog", () => {
     await userEvent.click(within(exists.closest<HTMLElement>("[role=alert]") ?? dialog).getByRole("button", { name: "Ver ligações" }));
     expect(showLinks).toHaveBeenCalled();
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  });
+
+  it("suggests no quantity for a contract without one", async () => {
+    serveContracts(() => [producerA]);
+    serveContractLinks(() => []);
+    renderPage(<Harness contract={{ ...sale, ...WITHOUT_QUANTITY }} />);
+    const dialog = await screen.findByRole("dialog", { name: "Ligar a contrato de compra" });
+    const picker = await within(dialog).findByRole("combobox", { name: "Contrato de compra" });
+    await waitFor(() => expect(picker).toHaveTextContent("Contrato de compra · Produtor A"));
+    expect(within(dialog).getByText("Livre neste contrato: —.")).toBeInTheDocument();
+    expect(within(dialog).getByRole("textbox", { name: "Quantidade ligada" })).toHaveValue("");
+    expect(within(dialog).queryByRole("button", { name: /^Usar o máximo/ })).not.toBeInTheDocument();
   });
 
   it("waits for both prices before previewing the margin", () => {

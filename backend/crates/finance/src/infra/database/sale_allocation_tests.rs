@@ -101,7 +101,7 @@ impl Pg {
                 premium: None,
                 payment_modality: match pricing {
                     Pricing::ToBeFixed => PaymentModality::OnFixation,
-                    Pricing::Fixed(_) => PaymentModality::OnDelivery,
+                    Pricing::Fixed(_) | Pricing::BoardPrice => PaymentModality::OnDelivery,
                 },
                 payment_term_days: matches!(pricing, Pricing::ToBeFixed).then_some(0),
                 payment_due_on: None,

@@ -19,7 +19,7 @@ export function producedGrams(report: FarmHarvestComparison): number {
 }
 
 export function soldGrams(contracts: readonly FarmSaleContract[]): number {
-  return contracts.reduce((sum, contract) => sum + contract.quantity, 0);
+  return contracts.reduce((sum, contract) => sum + (contract.quantity ?? 0), 0);
 }
 
 export function isClosed(contract: Pick<FarmSaleContract, "status">): boolean {
@@ -31,16 +31,16 @@ export function deliveredGrams(contracts: readonly FarmSaleContract[]): number {
 }
 
 export function toDeliverGrams(contracts: readonly FarmSaleContract[]): number {
-  return contracts.reduce((sum, contract) => sum + (isClosed(contract) ? 0 : toDeliverOf(contract)), 0);
+  return contracts.reduce((sum, contract) => sum + (isClosed(contract) ? 0 : (toDeliverOf(contract) ?? 0)), 0);
 }
 
 export function closedShortGrams(contracts: readonly FarmSaleContract[]): number {
-  return contracts.reduce((sum, contract) => sum + (isClosed(contract) ? toDeliverOf(contract) : 0), 0);
+  return contracts.reduce((sum, contract) => sum + (isClosed(contract) ? (toDeliverOf(contract) ?? 0) : 0), 0);
 }
 
 export function fixedGrams(contracts: readonly FarmSaleContract[]): number {
   return contracts.reduce(
-    (sum, contract) => sum + (contract.pricing === "fixed" ? contract.quantity : contract.fixed),
+    (sum, contract) => sum + (contract.pricing === "fixed" ? (contract.quantity ?? 0) : contract.fixed),
     0,
   );
 }

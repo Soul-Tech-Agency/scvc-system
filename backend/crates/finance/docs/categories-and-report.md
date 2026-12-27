@@ -20,6 +20,8 @@ The company's categories are created the first time they are read: the system on
 
 The two inter-company system categories, `Acerto entre companhias (a receber)` (`IntercompanyReceivable`, income) and `Acerto entre companhias (a pagar)` (`IntercompanyPayable`, expense), are never among the defaults: the first payment with another company's account creates each in the company that needs it (ADR 0025, `docs/intercompany-payments.md`). The report by category leaves them out, with every amount of their titles.
 
+The two of a contract closed short (#148), `Diferença de contrato (a receber)` (`ContractShortfallReceivable`, `contract_shortfall_receivable`, income) and `Diferença de contrato (a pagar)` (`ContractShortfallPayable`, `contract_shortfall_payable`, expense), aren't among the defaults either: the first charge that needs one creates it. Unlike the inter-company ones, they count in every figure. Only read: nothing charges yet.
+
 A company whose categories already exist gets a system category added later (such as `Comissão de corretagem` and `Impostos retidos`) the next time its categories are read, or when a title needs it, recorded as `finance.category.register_system`. If it already has a category of that name, not removed: when it has the same kind and no system key, it becomes the system category; otherwise the new one is named with ` (sistema)` after the name.
 
 ### Value objects

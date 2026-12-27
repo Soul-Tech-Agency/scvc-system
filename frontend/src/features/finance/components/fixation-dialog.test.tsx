@@ -9,7 +9,7 @@ import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 
 import type { Contract } from "../api/contracts";
-import { SALE_CONTRACT_ID, aFixation, aSaleContract, sacks } from "../test/factories";
+import { SALE_CONTRACT_ID, WITHOUT_QUANTITY, aFixation, aSaleContract, sacks } from "../test/factories";
 import { renderPage } from "../test/helpers";
 import { FixationDialog, fixationInfoLines } from "./fixation-dialog";
 
@@ -132,6 +132,14 @@ describe("FixationDialog", () => {
       ).toBeInTheDocument(),
     );
     expect(within(dialog).getByRole("button", { name: "Registrar fixação" })).toBeDisabled();
+  });
+
+  it("suggests no quantity for a contract without one", async () => {
+    renderPage(<Harness value={{ ...contract, ...WITHOUT_QUANTITY }} />);
+    const dialog = await screen.findByRole("dialog", { name: "Registrar fixação" });
+    expect(within(dialog).getByText("Falta fixar —.")).toBeInTheDocument();
+    expect(within(dialog).getByRole("textbox", { name: "Quantidade fixada" })).toHaveValue("");
+    expect(within(dialog).queryByRole("button", { name: /^Usar o que falta fixar/ })).not.toBeInTheDocument();
   });
 
   it("tells when nothing waits for a price, or when the figure is missing", () => {

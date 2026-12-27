@@ -119,7 +119,7 @@ impl RegisterFixationUseCase {
             .iter()
             .map(|fixation| i128::from(fixation.quantity()))
             .sum();
-        if fixed + i128::from(fixation.quantity()) > i128::from(contract.quantity()) {
+        if fixed + i128::from(fixation.quantity()) > i128::from(contract.quantity().unwrap_or(0)) {
             return Err(rule(
                 "fixation_exceeds_contract",
                 "As fixações passam da quantidade do contrato.",
@@ -360,6 +360,33 @@ mod tests {
                 }))
             ));
         }
+    }
+
+    #[tokio::test]
+    async fn a_contract_without_a_quantity_takes_no_fixation() {
+        let kit = Kit::new();
+        let contract = kit
+            .contract(
+                ContractKind::Sale,
+                1_000,
+                Pricing::ToBeFixed,
+                PaymentModality::OnFixation,
+                None,
+                None,
+            )
+            .by_value(10_000_000);
+        kit.store
+            .seed(|state| state.contracts = vec![contract.clone()]);
+
+        assert!(matches!(
+            RegisterFixationUseCase::new(kit.repositories.clone(), kit.ports.clone())
+                .handle(&kit.owner(), request(contract.id(), 1))
+                .await,
+            Err(UseCaseError::Domain(DomainError::Rule {
+                code: "fixation_exceeds_contract",
+                ..
+            }))
+        ));
     }
 
     #[tokio::test]

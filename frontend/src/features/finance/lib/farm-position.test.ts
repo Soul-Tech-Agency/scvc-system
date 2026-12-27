@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { aContract, sacks } from "../test/factories";
+import { WITHOUT_QUANTITY, aContract, sacks } from "../test/factories";
 import { closedShortGrams, deliveredGrams, farmFigures, toDeliverGrams } from "./farm-position";
 
 const OPEN = aContract({ quantity: sacks(5000), delivered: sacks(2000) });
@@ -20,6 +20,17 @@ describe("the farm's delivered figures (#114)", () => {
     expect(toDeliverGrams([OVER_DELIVERED])).toBe(0);
     expect(toDeliverGrams([OPEN, OVER_DELIVERED])).toBe(sacks(3000));
     expect(closedShortGrams([CLOSED_SHORT, { ...OVER_DELIVERED, status: "closed" }])).toBe(sacks(500));
+  });
+
+  it("counts a contract without a quantity only in what was delivered (#149 AC-8)", () => {
+    const byValue = aContract({ ...WITHOUT_QUANTITY, delivered: sacks(300) });
+    expect(farmFigures(undefined, [OPEN, byValue, { ...byValue, status: "closed" }])).toMatchObject({
+      sold: sacks(5000),
+      fixed: sacks(5000),
+      delivered: sacks(2600),
+      toDeliver: sacks(3000),
+      closedShort: 0,
+    });
   });
 
   it("has no delivery figures without the contracts, and zero with none", () => {

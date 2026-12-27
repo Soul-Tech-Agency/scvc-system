@@ -115,7 +115,7 @@ pub async fn check_room(
         let covered = totals
             .get(&contract.id())
             .map_or(0, |totals| totals.covered);
-        if i128::from(covered) + i128::from(added) > i128::from(contract.quantity()) {
+        if i128::from(covered) + i128::from(added) > i128::from(contract.quantity().unwrap_or(0)) {
             return Err(rule("link_exceeds_contract", EXCEEDS));
         }
     }

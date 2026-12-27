@@ -232,8 +232,8 @@ export function fixationDueText(due: FixationDue): string {
   return `que vence ${days} depois da fixação (${date})`;
 }
 
-export function toDeliverOf(contract: { quantity: number; delivered: number }): number {
-  return Math.max(0, contract.quantity - contract.delivered);
+export function toDeliverOf(contract: { quantity: number | null; delivered: number }): number | null {
+  return contract.quantity === null ? null : Math.max(0, contract.quantity - contract.delivered);
 }
 
 export function contractCountText(count: number): string {
@@ -287,10 +287,10 @@ export function barterSentence(barter: number, cash: number, sentence: string | 
 }
 
 export function contractBarterSentence(
-  contract: Parameters<typeof termsOf>[0] & { quantity: number; barter: { quantity: number } | null },
+  contract: Parameters<typeof termsOf>[0] & { quantity: number | null; barter: { quantity: number } | null },
 ): string | null {
   const sentence = contractPaymentSentence(contract);
-  if (!contract.barter) return sentence;
+  if (!contract.barter || contract.quantity === null) return sentence;
   return barterSentence(contract.barter.quantity, contract.quantity - contract.barter.quantity, sentence);
 }
 

@@ -164,10 +164,10 @@ mod tests {
             .data;
 
         assert_eq!(view.sale.figures.covered, sacks(500));
-        assert_eq!(view.sale.figures.uncovered, sacks(9_500));
+        assert_eq!(view.sale.figures.uncovered, Some(sacks(9_500)));
         assert_eq!(view.sale.figures.margin_per_sack, Some(500));
         assert_eq!(view.sale.figures.margin_total, Some(250_000));
-        assert_eq!(view.purchase.figures.uncovered, 0);
+        assert_eq!(view.purchase.figures.uncovered, Some(0));
         let state = kit.store.state();
         assert!(state.titles.is_empty());
         assert!(state.purchases.is_empty());
@@ -193,6 +193,25 @@ mod tests {
         let mut partners = vec![kit.buyer, kit.producer];
         partners.sort();
         assert_eq!(action.subject_ids, partners);
+    }
+
+    #[tokio::test]
+    async fn a_contract_without_a_quantity_takes_no_link() {
+        let kit = Kit::new();
+        let (sale, purchase) = contracts(&kit);
+        let sale = sale.by_value(10_000_000);
+        kit.store
+            .seed(|state| state.contracts = vec![sale.clone(), purchase.clone()]);
+
+        assert!(matches!(
+            RegisterContractLinkUseCase::new(kit.repositories.clone(), kit.ports.clone())
+                .handle(&kit.owner(), request(&sale, &purchase, 1))
+                .await,
+            Err(UseCaseError::Domain(DomainError::Rule {
+                code: "link_exceeds_contract",
+                ..
+            }))
+        ));
     }
 
     #[tokio::test]

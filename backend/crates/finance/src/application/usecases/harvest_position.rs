@@ -653,7 +653,7 @@ mod tests {
             .unwrap();
         let (mut to_deliver, mut to_receive) = (0, 0);
         for contract in &contracts {
-            let remaining = (contract.quantity() - totals[&contract.id()].delivered).max(0);
+            let remaining = contract.missing(totals[&contract.id()].delivered).unwrap();
             match contract.kind() {
                 ContractKind::Sale => to_deliver += remaining,
                 ContractKind::Purchase => to_receive += remaining,

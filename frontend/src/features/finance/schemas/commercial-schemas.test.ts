@@ -174,6 +174,11 @@ describe("fixation schema", () => {
       fixed_on: "2026-03-10",
     });
   });
+
+  it("sets no limit when what is left to fix is unknown", () => {
+    const unknown = fixationFormSchema({ remaining: null, today: "2026-03-10" });
+    expect(unknown.safeParse({ quantity: sacks(1), unit: "sc", price: 13_000, date: "2026-03-10" }).success).toBe(true);
+  });
 });
 
 describe("contract link schema", () => {
@@ -190,5 +195,7 @@ describe("contract link schema", () => {
     expect(messages(here.safeParse({ contract: "c", quantity: sacks(101), unit: "sc" }))).toEqual({
       quantity: "Passa do que este contrato ainda tem livre: 100,00 sc.",
     });
+    const unknown = contractLinkFormSchema({ freeHere: null, freeThere: null });
+    expect(unknown.safeParse({ contract: "c", quantity: sacks(101), unit: "sc" }).success).toBe(true);
   });
 });

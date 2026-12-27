@@ -662,6 +662,7 @@ export function aContract(overrides: Partial<ContractData> = {}): ContractData {
     created_at: "2026-03-01T12:00:00Z",
     deleted_at: null,
     delivered: 0,
+    missing: sacks(500),
     fixed: 0,
     covered: 0,
     uncovered: sacks(500),
@@ -687,6 +688,11 @@ export function aContract(overrides: Partial<ContractData> = {}): ContractData {
   };
 }
 
+export const WITHOUT_QUANTITY = { quantity: null, missing: null, uncovered: null } as unknown as Pick<
+  ContractData,
+  "quantity" | "missing" | "uncovered"
+>;
+
 export function aSaleContract(overrides: Partial<ContractData> = {}): ContractData {
   return aContract({
     id: SALE_CONTRACT_ID,
@@ -698,6 +704,7 @@ export function aSaleContract(overrides: Partial<ContractData> = {}): ContractDa
     price_per_sack: null,
     payment_modality: "on_fixation",
     payment_term_days: 10,
+    missing: sacks(10_000),
     uncovered: sacks(10_000),
     effective_price: null,
     unpriced_delivered: 0,

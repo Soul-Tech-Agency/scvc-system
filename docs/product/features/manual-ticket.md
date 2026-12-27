@@ -67,7 +67,7 @@ Who has it: the office clerk who types the paper ticket; the owner, who wants th
 ### Later slices
 
 - **AC-25. Attachment (slice 3).** Given a manual ticket, then the user may attach the photo or PDF of the paper ticket, optional, readable by who reads the ticket; the file rules are the file storage's (#33).
-- **AC-27. Possible duplicate mark (slice 4).** Given a scale ticket that arrives matching a manual ticket as in AC-26 (same tractor plate, same direction, same day), then both get the mark "Possível duplicado" and a filter lists them; nothing is reversed automatically. No "Substituir pelo ticket da balança" button for now.
+- **AC-27. Possible duplicate mark (slice 4).** Given a scale ticket that arrives matching a manual ticket as in AC-26 (same tractor plate, same direction, same day), then both get the mark "Possível duplicado" and a filter lists them; nothing is reversed automatically. No "Substituir pelo ticket da balança" button for now. The way out of the mark is "Não lançar" on the scale ticket (user, 2026-12-27): [ticket-do-not-post](ticket-do-not-post.md), AC-13.
 
 ## Slices
 

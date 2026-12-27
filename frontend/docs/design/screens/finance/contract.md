@@ -191,6 +191,15 @@ Each line is a label, "{x} de {quantidade} sc", and a `Progress` bar (decoration
 | Coberto (sale) or Com destino (purchase) | always | `covered` |
 | Descoberto (sale) or Sem destino (purchase) | always | `uncovered` |
 
+### A contract without a quantity
+
+`quantity`, `missing`, and `uncovered` may come `null` (#149; nothing creates such a contract yet). No screen turns that into 0 or into a warning:
+
+- "Quantidade", "Falta entregar", and "Descoberto" (or "Sem destino") show "—"; the header, the selects, and the phone rows show "—" in the place of the quantity.
+- "Entregue", "Fixado", and "Coberto" show only their own number ("300,00 sc", without "de …") and no `Progress` bar; the list's "Cobertura" shows "—".
+- The notice "As entregas passam do que o contrato prevê" and the purchase form's "Esta compra passa do que falta no contrato" are not drawn.
+- The fixação and link dialogs say "Falta fixar —." and "Livre neste contrato: —."; the API refuses both.
+
 ### Corretor e comissão
 
 Shown only when the contract has a broker (`brokerage` is not `null`), after "Andamento". A `dl`:

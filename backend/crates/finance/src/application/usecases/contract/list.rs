@@ -496,14 +496,18 @@ mod tests {
                 .iter()
                 .find(|view| view.contract.id() == id)
                 .unwrap();
-            (view.figures.complete, view.figures.over_delivered)
+            (
+                view.figures.complete,
+                view.figures.over_delivered,
+                view.figures.missing,
+            )
         };
-        assert_eq!(flags(full.id()), (true, false));
-        assert_eq!(flags(over.id()), (true, true));
-        assert_eq!(flags(short.id()), (false, false));
-        assert_eq!(flags(canceled.id()), (false, false));
-        assert_eq!(flags(bought.id()), (true, false));
-        assert_eq!(flags(open_purchase.id()), (false, false));
+        assert_eq!(flags(full.id()), (true, false, Some(0)));
+        assert_eq!(flags(over.id()), (true, true, Some(0)));
+        assert_eq!(flags(short.id()), (false, false, Some(sacks(1))));
+        assert_eq!(flags(canceled.id()), (false, false, Some(sacks(100))));
+        assert_eq!(flags(bought.id()), (true, false, Some(0)));
+        assert_eq!(flags(open_purchase.id()), (false, false, Some(sacks(60))));
         let ids = |response: &ListContractsResponse| {
             sorted(
                 response

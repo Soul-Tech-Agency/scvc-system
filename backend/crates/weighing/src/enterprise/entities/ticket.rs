@@ -312,6 +312,9 @@ pub struct TicketStock {
     negative_balance: Option<NegativeBalance>,
     repost_due: bool,
     posted_harvest: Option<Option<Uuid>>,
+    do_not_post: bool,
+    covered_quantity_grams: Option<i64>,
+    posted_anyway_for: Option<String>,
 }
 
 impl TicketStock {
@@ -326,11 +329,34 @@ impl TicketStock {
             negative_balance: None,
             repost_due: false,
             posted_harvest: None,
+            do_not_post: false,
+            covered_quantity_grams: None,
+            posted_anyway_for: None,
         }
     }
 
     pub fn with_posted_harvest(mut self, posted_harvest: Option<Option<Uuid>>) -> Self {
         self.posted_harvest = posted_harvest;
+        self
+    }
+
+    /// Restores the mark "Não lançar" (#150): the load left in an exit typed by
+    /// hand, so this ticket never goes to the stock.
+    pub fn with_do_not_post(mut self, do_not_post: bool) -> Self {
+        self.do_not_post = do_not_post;
+        self
+    }
+
+    /// Restores what goes with the mark (#150): how much the exit still had when
+    /// it was chosen, and the comparison a person overrode to post a possible
+    /// duplicate.
+    pub fn with_do_not_post_details(
+        mut self,
+        covered_quantity_grams: Option<i64>,
+        posted_anyway_for: Option<String>,
+    ) -> Self {
+        self.covered_quantity_grams = covered_quantity_grams;
+        self.posted_anyway_for = posted_anyway_for;
         self
     }
 
@@ -373,6 +399,9 @@ impl TicketStock {
             negative_balance: None,
             repost_due: false,
             posted_harvest: None,
+            do_not_post: false,
+            covered_quantity_grams: None,
+            posted_anyway_for: None,
         })
     }
 
@@ -1591,7 +1620,12 @@ impl Ticket {
         self.stock.rejection = None;
         self.stock.negative_balance = None;
         let quantity_grams = self.final_weight_grams();
-        if self.third_party || links.no_stock || self.product.is_none() || quantity_grams <= 0 {
+        if self.stock.do_not_post
+            || self.third_party
+            || links.no_stock
+            || self.product.is_none()
+            || quantity_grams <= 0
+        {
             self.stock.status = StockStatus::Skipped;
             return None;
         }
@@ -1683,6 +1717,13 @@ impl Ticket {
         self.stock.harvest_id = harvest_id;
         self.stock.repost_due = false;
         Ok(self.send_to_stock(links))
+    }
+
+    #[cfg(test)]
+    pub fn mark_do_not_post(&mut self) {
+        self.stock.status = StockStatus::Skipped;
+        self.stock.rejection = None;
+        self.stock.do_not_post = true;
     }
 
     #[cfg(test)]
@@ -2291,6 +2332,42 @@ mod tests {
         )
         .unwrap();
         ticket
+    }
+
+    #[test]
+    fn a_ticket_marked_do_not_post_is_never_sent_to_the_stock() {
+        let marked = || {
+            let mut ticket = ticket_in(StockStatus::Rejected);
+            ticket.mark_do_not_post();
+            ticket
+        };
+        let mut unmarked = ticket_in(StockStatus::Skipped);
+        assert!(unmarked.restock(&linked()).is_some());
+
+        for send in [
+            |ticket: &mut Ticket| ticket.restock(&linked()),
+            |ticket: &mut Ticket| ticket.admit(&linked()),
+            |ticket: &mut Ticket| ticket.request_stock(&linked()),
+            |ticket: &mut Ticket| ticket.repost_scale_change(&linked()).unwrap(),
+        ] {
+            let mut ticket = marked();
+            assert_eq!(send(&mut ticket), None);
+            assert_eq!(ticket, marked_as(&ticket));
+        }
+        assert!(matches!(
+            marked().repost(None, &linked()),
+            Err(DomainError::Rule {
+                code: "ticket_not_repostable",
+                ..
+            })
+        ));
+        assert!(!marked().awaits_rollout_repost());
+    }
+
+    fn marked_as(ticket: &Ticket) -> Ticket {
+        let mut expected = ticket.clone();
+        expected.mark_do_not_post();
+        expected
     }
 
     #[test]

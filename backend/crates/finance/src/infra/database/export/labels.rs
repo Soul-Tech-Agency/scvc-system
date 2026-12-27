@@ -99,6 +99,7 @@ pub fn title_origin(origin: TitleOriginKind) -> &'static str {
         TitleOriginKind::IntercompanyRefundPayable => "Reembolso entre companhias (a pagar)",
         TitleOriginKind::ServiceStatement => "Medição de contrato de serviço",
         TitleOriginKind::WaiverShortfallCharge => "Cobrança de isenção excedida",
+        TitleOriginKind::ContractShortfall => "Diferença de contrato",
     }
 }
 
@@ -161,6 +162,7 @@ pub fn pricing(pricing: Pricing) -> &'static str {
     match pricing {
         Pricing::Fixed(_) => "Preço fixo",
         Pricing::ToBeFixed => "A fixar",
+        Pricing::BoardPrice => "Lousa do dia",
     }
 }
 
@@ -357,6 +359,7 @@ mod tests {
                 "Reembolso entre companhias (a pagar)",
                 "Medição de contrato de serviço",
                 "Cobrança de isenção excedida",
+                "Diferença de contrato",
             ]
         );
     }
@@ -389,8 +392,13 @@ mod tests {
     fn names_the_terms_of_a_contract_as_its_form_does() {
         assert_eq!(words(ContractKind::ALL, contract_kind), ["Compra", "Venda"]);
         assert_eq!(
-            [Pricing::Fixed(6_000), Pricing::ToBeFixed].map(pricing),
-            ["Preço fixo", "A fixar"]
+            [
+                Pricing::Fixed(6_000),
+                Pricing::ToBeFixed,
+                Pricing::BoardPrice
+            ]
+            .map(pricing),
+            ["Preço fixo", "A fixar", "Lousa do dia"]
         );
         assert_eq!(
             words(PaymentModality::ALL, payment_modality),

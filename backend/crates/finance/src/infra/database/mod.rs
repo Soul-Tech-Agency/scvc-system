@@ -203,6 +203,12 @@ mod contract_attachment_tests;
 #[cfg(test)]
 mod contract_buyer_tests;
 #[cfg(test)]
+mod contract_by_value_migration_tests;
+#[cfg(test)]
+mod contract_shortfall_migration_tests;
+#[cfg(test)]
+mod contract_without_quantity_tests;
+#[cfg(test)]
 mod correction_tests;
 #[cfg(test)]
 mod dashboard_chart_queries_tests;
@@ -281,7 +287,7 @@ pub(crate) mod testing {
         crate::migrate(pool).await.unwrap();
     }
 
-    const LATEST: [(&str, &str, &str); 21] = [
+    const LATEST: [(&str, &str, &str); 25] = [
         (
             "20261202100000",
             include_str!(
@@ -433,6 +439,34 @@ pub(crate) mod testing {
             ),
             include_str!(
                 "../../../migrations/20261226100800_restrict_bills_with_intercompany_payroll.down.sql"
+            ),
+        ),
+        (
+            "20270105120000",
+            include_str!("../../../migrations/20270105120000_add_contracts_by_value.up.sql"),
+            include_str!("../../../migrations/20270105120000_add_contracts_by_value.down.sql"),
+        ),
+        (
+            "20270105120100",
+            include_str!("../../../migrations/20270105120100_validate_contracts_by_value.up.sql"),
+            include_str!("../../../migrations/20270105120100_validate_contracts_by_value.down.sql"),
+        ),
+        (
+            "20270107120000",
+            include_str!(
+                "../../../migrations/20270107120000_add_contract_shortfall_charges.up.sql"
+            ),
+            include_str!(
+                "../../../migrations/20270107120000_add_contract_shortfall_charges.down.sql"
+            ),
+        ),
+        (
+            "20270107120100",
+            include_str!(
+                "../../../migrations/20270107120100_validate_contract_shortfall_charges.up.sql"
+            ),
+            include_str!(
+                "../../../migrations/20270107120100_validate_contract_shortfall_charges.down.sql"
             ),
         ),
     ];

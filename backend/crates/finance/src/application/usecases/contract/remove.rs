@@ -16,6 +16,7 @@ use crate::application::usecases::contract_attachment::{delete_objects, removal_
 use crate::application::usecases::{Labels, Ports, Repositories, load_labels, rule};
 use crate::enterprise::entities::contract_attachment::ContractAttachment;
 use crate::enterprise::entities::contract_link::ContractLink;
+use crate::enterprise::value_objects::title_origin::TitleOrigin;
 
 pub struct RemoveContractRequest {
     pub id: Uuid,
@@ -67,6 +68,21 @@ impl RemoveContractUseCase {
             return Err(rule(
                 "contract_in_use",
                 "O contrato já tem compras, vendas ou fixações e não pode ser removido.",
+            ));
+        }
+        if !self
+            .repositories
+            .titles
+            .by_origins(
+                actor.company_id(),
+                &[TitleOrigin::ContractShortfall(stored.id())],
+            )
+            .await?
+            .is_empty()
+        {
+            return Err(rule(
+                "contract_in_use",
+                "O contrato tem uma cobrança da diferença e não pode ser removido.",
             ));
         }
         let current = view(&self.repositories, actor.company_id(), stored.clone()).await?;
@@ -161,9 +177,11 @@ mod tests {
         Kit, assert_typed_text_is_personal, date, personal_values, sacks,
     };
     use crate::enterprise::entities::fixation::Fixation;
+    use crate::enterprise::entities::title::{InstallmentDraft, Title, TitleDraft};
     use crate::enterprise::value_objects::contract_kind::ContractKind;
     use crate::enterprise::value_objects::payment_modality::PaymentModality;
     use crate::enterprise::value_objects::pricing::Pricing;
+    use crate::enterprise::value_objects::title_kind::TitleKind;
 
     #[tokio::test]
     async fn removes_a_contract_and_its_links() {
@@ -239,6 +257,85 @@ mod tests {
                 ..
             }))
         ));
+    }
+
+    fn shortfall_charge(kit: &Kit, company_id: Uuid, contract_id: Uuid) -> Title {
+        Title::new(TitleDraft {
+            company_id,
+            kind: TitleKind::Receivable,
+            partner_id: Some(kit.producer),
+            description: "Diferença do contrato de compra 004/2026: 300,00 sc não entregues",
+            category_id: kit.income().id(),
+            origin: TitleOrigin::ContractShortfall(contract_id),
+            installments: vec![InstallmentDraft {
+                due_on: date("2026-12-28"),
+                amount: 450_000,
+            }],
+        })
+        .unwrap()
+    }
+
+    #[tokio::test]
+    async fn keeps_a_contract_while_its_shortfall_charge_is_live() {
+        let kit = Kit::new();
+        let purchase = kit.contract(
+            ContractKind::Purchase,
+            1_000,
+            Pricing::Fixed(11_000),
+            PaymentModality::OnDelivery,
+            None,
+            None,
+        );
+        let mut charge = shortfall_charge(&kit, kit.company_id, purchase.id());
+        kit.store_title(&charge);
+        let remove = || async {
+            RemoveContractUseCase::new(
+                kit.repositories.clone(),
+                kit.ports.clone(),
+                kit.storage.clone(),
+            )
+            .handle(&kit.owner(), RemoveContractRequest { id: purchase.id() })
+            .await
+        };
+
+        assert!(matches!(
+            remove().await,
+            Err(UseCaseError::Domain(DomainError::Rule {
+                code: "contract_in_use",
+                ..
+            }))
+        ));
+        assert_eq!(kit.store.commits(), 0);
+
+        charge.remove();
+        kit.store_title(&charge);
+
+        assert!(remove().await.unwrap().data.contract.is_removed());
+    }
+
+    #[tokio::test]
+    async fn a_charge_of_another_company_keeps_no_contract() {
+        let kit = Kit::new();
+        let purchase = kit.contract(
+            ContractKind::Purchase,
+            1_000,
+            Pricing::Fixed(11_000),
+            PaymentModality::OnDelivery,
+            None,
+            None,
+        );
+        kit.store_title(&shortfall_charge(&kit, Uuid::now_v7(), purchase.id()));
+
+        let removed = RemoveContractUseCase::new(
+            kit.repositories.clone(),
+            kit.ports.clone(),
+            kit.storage.clone(),
+        )
+        .handle(&kit.owner(), RemoveContractRequest { id: purchase.id() })
+        .await
+        .unwrap();
+
+        assert!(removed.data.contract.is_removed());
     }
 
     #[tokio::test]

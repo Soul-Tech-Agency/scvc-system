@@ -9,6 +9,8 @@ macro_rules! normalized_code {
 mod auto_reversal_tests;
 pub mod company_data_repository;
 pub mod discount_alias_repository;
+#[cfg(test)]
+mod do_not_post_tests;
 pub mod export;
 pub mod field_changes;
 #[cfg(test)]
@@ -336,6 +338,14 @@ pub(crate) mod testing {
             self.inner
                 .duplicates(company_id, direction, plate, day)
                 .await
+        }
+
+        async fn covered_ticket(
+            &self,
+            company_id: Uuid,
+            id: Uuid,
+        ) -> Result<Option<String>, RepositoryError> {
+            self.inner.covered_ticket(company_id, id).await
         }
 
         async fn begin_alert_dispatch(

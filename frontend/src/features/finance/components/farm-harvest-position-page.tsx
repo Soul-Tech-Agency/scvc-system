@@ -45,6 +45,7 @@ export const FARM_POSITION_TEXTS = {
   contractsError: "Não foi possível carregar os contratos.",
   deliveredNote:
     "Cargas que saíram direto da cerealista só entram em «Entregue» quando a venda é lançada nesta fazenda.",
+  byValueNote: "A vender não desconta contratos por valor.",
   closedContract: "contrato encerrado",
   tableTitle: "Contratos de venda desta safra",
   noContracts: "Nenhum contrato de venda nesta safra.",
@@ -117,7 +118,7 @@ function ContractsTable({ contracts, canOpen }: { contracts: readonly FarmSaleCo
     <Quantity
       value={isClosed(contract) ? null : toDeliverOf(contract)}
       unit="sc"
-      emptyText={FARM_POSITION_TEXTS.closedContract}
+      emptyText={isClosed(contract) ? FARM_POSITION_TEXTS.closedContract : undefined}
       className="tabular-nums"
     />
   );
@@ -228,7 +229,9 @@ function FarmPosition() {
 
   const productionNote = !canReadProduction ? FARM_POSITION_TEXTS.noProductionPermission : undefined;
   const contractsNote = !canReadContracts ? FARM_POSITION_TEXTS.noContractsPermission : undefined;
-  const count = contracts.data?.length ?? 0;
+  const count = contracts.data?.filter((contract) => contract.quantity !== null).length ?? 0;
+  const hasByValue = (contracts.data?.length ?? 0) > count;
+  const toSellShown = canReadProduction && canReadContracts && production.data !== undefined;
   const contractsNoteCount = contracts.data === undefined ? null : count === 1 ? "1 contrato" : `${count} contratos`;
 
   let content: ReactNode;
@@ -275,7 +278,7 @@ function FarmPosition() {
                   value={figures.sold}
                   unavailable={contractsNote}
                 />
-                {canReadProduction && canReadContracts && production.data ? (
+                {toSellShown ? (
                   <Figure label="A vender" note="produzido menos vendido" value={figures.toSell} />
                 ) : null}
                 <Figure label="Fixado" note="preço fechado" value={figures.fixed} unavailable={contractsNote} />
@@ -292,6 +295,7 @@ function FarmPosition() {
                   unavailable={contractsNote}
                 />
               </div>
+              {toSellShown && hasByValue ? <p className="text-sm">{FARM_POSITION_TEXTS.byValueNote}</p> : null}
               {gramsToSacaHundredths(figures.closedShort) > 0 ? (
                 <p className="text-sm">{closedShortText(figures.closedShort)}</p>
               ) : null}

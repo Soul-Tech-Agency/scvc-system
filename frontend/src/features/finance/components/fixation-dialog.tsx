@@ -49,7 +49,7 @@ import { usePoliteText } from "../lib/use-polite-text";
 import { QUANTITY_UNITS } from "../schemas/contract-schema";
 import { fixationFormSchema, type FixationFormInput, type FixationFormValues } from "../schemas/fixation-schema";
 import { RefreshAlert } from "./detail-parts";
-import { SackAbbr, sacks } from "./contract-parts";
+import { SackAbbr, leftOfText, sacks } from "./contract-parts";
 
 export const FIXATION_TEXTS = {
   title: "Registrar fixação",
@@ -104,8 +104,8 @@ function stopOuterSubmit(event: FormEvent) {
   event.stopPropagation();
 }
 
-export function remainingToFix(contract: Pick<Contract, "quantity" | "fixed">): number {
-  return Math.max(0, contract.quantity - contract.fixed);
+export function remainingToFix(contract: { quantity: number | null; fixed: number }): number | null {
+  return contract.quantity === null ? null : Math.max(0, contract.quantity - contract.fixed);
 }
 
 export function fixationDialogDescription(
@@ -262,15 +262,17 @@ function FixationForm({
         label={FIXATION_TEXTS.quantity}
         errorHint={(type) => (type === "fixation_exceeds_contract" ? `Falta fixar ${sacks(remaining)}.` : null)}
         note={
-          <Button
-            type="button"
-            variant="link"
-            className="h-auto p-0 max-md:min-h-11"
-            aria-label={`Usar o que falta fixar: ${sacks(remaining)}`}
-            onClick={() => form.setValue("quantity", remaining, { shouldValidate: form.formState.isSubmitted })}
-          >
-            {FIXATION_TEXTS.useRemaining}
-          </Button>
+          remaining === null ? undefined : (
+            <Button
+              type="button"
+              variant="link"
+              className="h-auto p-0 max-md:min-h-11"
+              aria-label={`Usar o que falta fixar: ${sacks(remaining)}`}
+              onClick={() => form.setValue("quantity", remaining, { shouldValidate: form.formState.isSubmitted })}
+            >
+              {FIXATION_TEXTS.useRemaining}
+            </Button>
+          )
         }
         render={({ field, controlProps }) => (
           <QuantityInput
@@ -375,7 +377,7 @@ export function FixationDialog({ open, onOpenChange, contract, onRegistered, onC
               <DialogTitle>{FIXATION_TEXTS.title}</DialogTitle>
               <DialogDescription className="wrap-anywhere">{fixationDialogDescription(contract)}</DialogDescription>
               <p className="text-sm tabular-nums">
-                <SackAbbr text={`Falta fixar ${sacks(remainingToFix(contract))} de ${sacks(contract.quantity)}.`} />
+                <SackAbbr text={`Falta fixar ${leftOfText(remainingToFix(contract), contract.quantity)}.`} />
               </p>
             </DialogHeader>
             <FixationForm

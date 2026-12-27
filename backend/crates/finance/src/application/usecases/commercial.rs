@@ -654,7 +654,7 @@ pub async fn price_purchase(
                     }
                     purchase.price_by_contract(contract.id(), price, None)?;
                 }
-                Pricing::ToBeFixed => {
+                Pricing::ToBeFixed | Pricing::BoardPrice => {
                     let entry = choose_board_price(
                         repositories,
                         company_id,

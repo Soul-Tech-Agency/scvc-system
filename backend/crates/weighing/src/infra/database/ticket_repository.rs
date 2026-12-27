@@ -66,7 +66,8 @@ macro_rules! select_tickets {
                 t.deleted_at, k.stock_status, k.stock_movement_id, k.stock_rejection,
                 k.harvest_id, k.stock_weight_grams, k.alerted_at, k.negative_balance_grams,
                 k.negative_balance_harvest_id, k.repost_due, k.posted_harvest_id,
-                k.posted_harvest_known
+                k.posted_harvest_known, k.not_posted_at IS NOT NULL AS do_not_post,
+                k.covered_quantity_grams, k.posted_anyway_for
          FROM weighing.tickets t
          JOIN weighing.ticket_stock k ON k.ticket_id = t.id"
     };
@@ -192,6 +193,9 @@ struct TicketRow {
     repost_due: bool,
     posted_harvest_id: Option<Uuid>,
     posted_harvest_known: bool,
+    do_not_post: bool,
+    covered_quantity_grams: Option<i64>,
+    posted_anyway_for: Option<String>,
 }
 
 #[derive(sqlx::FromRow)]
@@ -626,7 +630,9 @@ impl TicketRow {
             })
             .map_err(corrupt)?
             .with_repost_due(self.repost_due)
-            .with_posted_harvest(self.posted_harvest_known.then_some(self.posted_harvest_id)),
+            .with_posted_harvest(self.posted_harvest_known.then_some(self.posted_harvest_id))
+            .with_do_not_post(self.do_not_post)
+            .with_do_not_post_details(self.covered_quantity_grams, self.posted_anyway_for),
             scale_removals: children.scale_removals.remove(&self.id).unwrap_or_default(),
             scale_changes: children.scale_changes.remove(&self.id).unwrap_or_default(),
             last_presence_observed_at: self.last_presence_observed_at,
@@ -1389,6 +1395,29 @@ async fn insert_ticket(conn: &mut PgConnection, ticket: &Ticket) -> Result<(), R
     write_children(conn, ticket).await
 }
 
+async fn covered_ticket(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+    id: Uuid,
+) -> Result<Option<String>, RepositoryError> {
+    Ok(sqlx::query_scalar(
+        "SELECT t.scale_code
+         FROM weighing.ticket_stock k
+         JOIN weighing.tickets t ON t.id = k.ticket_id
+         WHERE k.covered_by_id = $2 AND k.covered_by = 'manual_ticket'
+           AND t.company_id = $1 AND t.deleted_at IS NULL
+         ORDER BY t.created_at, t.id
+         LIMIT 1",
+    )
+    .bind(company_id)
+    .bind(id)
+    .fetch_optional(conn)
+    .await?)
+}
+
+/// The mark is never written here, only kept: `not_posted_*` and `covered_by*`
+/// stay as they are in the row. A manual ticket that covers a marked one is
+/// refused, read under the lock of its row, which marking takes too.
 async fn update_ticket(conn: &mut PgConnection, ticket: &Ticket) -> Result<(), RepositoryError> {
     let updated = sqlx::query(
         "UPDATE weighing.tickets
@@ -1417,6 +1446,15 @@ async fn update_ticket(conn: &mut PgConnection, ticket: &Ticket) -> Result<(), R
     .await?;
     if updated.rows_affected() != 1 {
         return Err(RepositoryError::Conflict("weighing.tickets".to_string()));
+    }
+    if ticket.manual().is_some()
+        && covered_ticket(conn, ticket.company_id(), ticket.id())
+            .await?
+            .is_some()
+    {
+        return Err(RepositoryError::Conflict(
+            "weighing.ticket_stock".to_string(),
+        ));
     }
     let stock = ticket.stock();
     sqlx::query(
@@ -2004,6 +2042,15 @@ impl TicketRepository for PgTicketRepository {
     ) -> Result<Duplicates, RepositoryError> {
         let mut conn = self.pool.acquire().await?;
         manual_tickets::duplicates(&mut conn, company_id, direction, plate, day).await
+    }
+
+    async fn covered_ticket(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+    ) -> Result<Option<String>, RepositoryError> {
+        let mut conn = self.pool.acquire().await?;
+        covered_ticket(&mut conn, company_id, id).await
     }
 
     async fn find_event(

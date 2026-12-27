@@ -13,6 +13,7 @@ use crate::application::usecases::brokerage::{
 use crate::application::usecases::commercial::{
     FixationPool, check_sale_contract, fixation_titles, release_fixation_items, sale_title,
 };
+use crate::application::usecases::contract::contract_by_value_unavailable;
 use crate::application::usecases::{
     Labels, Ports, Repositories, invalid, load_labels, product_name, require_partner,
     system_category,
@@ -162,6 +163,7 @@ impl UpdateSaleUseCase {
                         fixations.allocate(&mut sale)?;
                         pool = Some(fixations);
                     }
+                    Pricing::BoardPrice => return Err(contract_by_value_unavailable()),
                 }
                 changes
                     .touched_contracts
@@ -305,6 +307,42 @@ mod tests {
             kit.store.titles()[0].installments()[0].due_on(),
             date("2026-04-09")
         );
+    }
+
+    #[tokio::test]
+    async fn a_contract_at_the_board_price_takes_no_sale_yet() {
+        let kit = Kit::new();
+        let sale = kit.sale(kit.buyer, 100, "2026-03-10T15:00:00Z");
+        let contract = kit
+            .contract(
+                ContractKind::Sale,
+                1_000,
+                Pricing::Fixed(6_500),
+                PaymentModality::OnDelivery,
+                None,
+                None,
+            )
+            .by_value(10_000_000)
+            .at_board_price(150);
+        kit.store
+            .seed(|state| state.contracts = vec![contract.clone()]);
+
+        assert!(matches!(
+            UpdateSaleUseCase::new(kit.repositories.clone(), kit.ports.clone())
+                .handle(
+                    &kit.owner(),
+                    UpdateSaleRequest {
+                        contract_id: Some(contract.id()),
+                        ..request(sale.id())
+                    },
+                )
+                .await,
+            Err(UseCaseError::Domain(DomainError::Rule {
+                code: "contract_by_value_unavailable",
+                ..
+            }))
+        ));
+        assert!(kit.store.titles().is_empty());
     }
 
     #[tokio::test]

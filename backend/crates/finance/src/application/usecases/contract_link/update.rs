@@ -151,7 +151,7 @@ mod tests {
             .await
             .unwrap()
             .data;
-        assert_eq!(view.purchase.figures.uncovered, 0);
+        assert_eq!(view.purchase.figures.uncovered, Some(0));
         assert!(matches!(
             usecase
                 .handle(

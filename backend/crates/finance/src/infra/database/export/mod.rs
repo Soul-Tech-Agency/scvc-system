@@ -832,7 +832,7 @@ struct ContractRow {
     partner_id: Uuid,
     product_id: Uuid,
     harvest_id: Uuid,
-    quantity: i64,
+    quantity: Option<i64>,
     pricing: String,
     price_per_sack: Option<i64>,
     premium: Option<i64>,
@@ -886,7 +886,7 @@ async fn contracts(
         |row: &ContractRow| row.id,
         |row: ContractRow| {
             let kind: ContractKind = row.kind.parse().map_err(corrupt)?;
-            let pricing = Pricing::new(&row.pricing, row.price_per_sack).map_err(corrupt)?;
+            let pricing = Pricing::restore(&row.pricing, row.price_per_sack).map_err(corrupt)?;
             let modality: PaymentModality = row.payment_modality.parse().map_err(corrupt)?;
             csv.row([
                 CsvField::uuid(row.id),
@@ -895,7 +895,7 @@ async fn contracts(
                 CsvField::uuid(row.partner_id),
                 CsvField::uuid(row.product_id),
                 CsvField::uuid(row.harvest_id),
-                kilograms(row.quantity),
+                row.quantity.map(kilograms).unwrap_or_default(),
                 CsvField::text(labels::pricing(pricing)),
                 pricing
                     .price_per_sack()

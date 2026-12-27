@@ -17,6 +17,7 @@ import {
   PRODUCER_ID,
   PURCHASE_ID,
   SOY_ID,
+  WITHOUT_QUANTITY,
   aBoardPrice,
   aContract,
   aPurchase,
@@ -192,6 +193,18 @@ describe("PurchaseFormPage", () => {
     await act(() => queryClient.invalidateQueries());
     expect(await screen.findByText("Ana Maria")).toBeInTheDocument();
     expect(date).toHaveFocus();
+  });
+
+  it("does not warn about a contract without a quantity", async () => {
+    const bodies = setup({ contracts: [{ ...fixation, ...WITHOUT_QUANTITY }] });
+    renderPage(<PurchaseFormPage />, { searchParams: `?contrato=${CONTRACT_ID}` });
+    await waitFor(() => expect(screen.getByRole("textbox", { name: "Quantidade" })).toHaveFocus());
+    expect(plain(await screen.findByText(/^Falta entregar/))).toBe("Falta entregar —. Adicional do contrato: R$ 1,00 / sc.");
+    await userEvent.type(screen.getByRole("textbox", { name: "Quantidade" }), "600");
+    await screen.findByText(/^Lousa usada: R\$/);
+    expect(screen.queryByText(/^Esta compra passa/)).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Registrar fixação" }));
+    await waitFor(() => expect(bodies).toHaveLength(1));
   });
 
   it("registers a fixation of a purchase contract a fixar opened from the contract", async () => {

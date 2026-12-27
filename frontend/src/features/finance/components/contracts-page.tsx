@@ -333,7 +333,9 @@ function DeliveredCell({ contract, first }: { contract: Contract; first: boolean
   return (
     <span className="flex flex-col items-end gap-1">
       <DeliveredText contract={contract} abbr={first} />
-      <ProgressBar value={contract.delivered} max={contract.quantity} className="w-28" />
+      {contract.quantity === null ? null : (
+        <ProgressBar value={contract.delivered} max={contract.quantity} className="w-28" />
+      )}
       {contract.pricing === "to_be_fixed" ? (
         <span className="text-sm text-muted-foreground tabular-nums">{`Fixado ${sacks(contract.fixed)}`}</span>
       ) : null}

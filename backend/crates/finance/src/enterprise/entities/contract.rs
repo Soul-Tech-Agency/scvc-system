@@ -6,6 +6,7 @@ use crate::enterprise::entities::offset::barter_quantity;
 use crate::enterprise::value_objects::calendar::date_of;
 use crate::enterprise::value_objects::contract_kind::ContractKind;
 use crate::enterprise::value_objects::contract_number::ContractNumber;
+use crate::enterprise::value_objects::contract_shortfall::{ContractShortfall, ShortfallDebtor};
 use crate::enterprise::value_objects::payment_modality::PaymentModality;
 use crate::enterprise::value_objects::pricing::Pricing;
 use crate::enterprise::value_objects::text::NOTES;
@@ -129,7 +130,10 @@ pub struct Contract {
     partner_id: Uuid,
     product_id: Uuid,
     harvest_id: Uuid,
-    quantity: i64,
+    /// Grams. `None` is a contract by value (#149): only read, nothing creates one.
+    quantity: Option<i64>,
+    /// Cents, only without a quantity.
+    agreed_value: Option<i64>,
     pricing: Pricing,
     premium: Option<i64>,
     payment: PaymentTerms,
@@ -137,6 +141,7 @@ pub struct Contract {
     delivery_until: NaiveDate,
     notes: Option<String>,
     closed_at: Option<DateTime<Utc>>,
+    shortfall: Option<ContractShortfall>,
     barter_purchase_ids: Vec<Uuid>,
     additional_buyer_ids: Vec<Uuid>,
     version: i64,
@@ -168,7 +173,8 @@ pub struct ContractRecord {
     pub partner_id: Uuid,
     pub product_id: Uuid,
     pub harvest_id: Uuid,
-    pub quantity: i64,
+    pub quantity: Option<i64>,
+    pub agreed_value: Option<i64>,
     pub pricing: Pricing,
     pub premium: Option<i64>,
     pub payment_modality: PaymentModality,
@@ -178,6 +184,7 @@ pub struct ContractRecord {
     pub delivery_until: NaiveDate,
     pub notes: Option<String>,
     pub closed_at: Option<DateTime<Utc>>,
+    pub shortfall: Option<ContractShortfall>,
     pub barter_purchase_ids: Vec<Uuid>,
     pub additional_buyer_ids: Vec<Uuid>,
     pub version: i64,
@@ -192,12 +199,55 @@ fn check_quantity(quantity: i64) -> Result<(), DomainError> {
     Ok(())
 }
 
+/// Exactly one of the two, above 0.
+fn check_agreed(quantity: Option<i64>, agreed_value: Option<i64>) -> Result<(), DomainError> {
+    match (quantity, agreed_value) {
+        (Some(quantity), None) => check_quantity(quantity),
+        (None, Some(value)) if value > 0 => Ok(()),
+        _ => Err(invalid(
+            "agreed_value",
+            "O contrato tem uma quantidade ou um valor, maior que zero.",
+        )),
+    }
+}
+
+fn check_shortfall(
+    kind: ContractKind,
+    closed_at: Option<DateTime<Utc>>,
+    shortfall: Option<ContractShortfall>,
+) -> Result<(), DomainError> {
+    let Some(shortfall) = shortfall else {
+        return Ok(());
+    };
+    let company_owes_a_purchase =
+        kind == ContractKind::Purchase && shortfall.owed_by == ShortfallDebtor::Company;
+    if closed_at.is_none() || company_owes_a_purchase || !shortfall.is_consistent() {
+        return Err(invalid("shortfall", "A diferença do contrato é inválida."));
+    }
+    Ok(())
+}
+
+fn check_board_price(
+    kind: ContractKind,
+    pricing: Pricing,
+    agreed_value: Option<i64>,
+) -> Result<(), DomainError> {
+    if pricing == Pricing::BoardPrice && (kind != ContractKind::Sale || agreed_value.is_none()) {
+        return Err(invalid("pricing", "Forma de preço inválida."));
+    }
+    Ok(())
+}
+
 fn check_premium(
     kind: ContractKind,
     pricing: Pricing,
     premium: Option<i64>,
 ) -> Result<Option<i64>, DomainError> {
-    if kind == ContractKind::Purchase && pricing.is_to_be_fixed() {
+    let takes_premium = match kind {
+        ContractKind::Purchase => pricing.is_to_be_fixed(),
+        ContractKind::Sale => pricing == Pricing::BoardPrice,
+    };
+    if takes_premium {
         let premium = premium.unwrap_or(0);
         if premium < 0 {
             return Err(invalid("premium", "O adicional não pode ser negativo."));
@@ -232,7 +282,7 @@ fn check_barter(
     if kind != ContractKind::Sale {
         return Err(invalid("barter", "A troca só vale para contrato de venda."));
     }
-    if pricing.is_to_be_fixed() {
+    if pricing.price_per_sack().is_none() {
         return Err(invalid(
             "pricing",
             "A troca precisa de preço fixo no contrato.",
@@ -268,7 +318,7 @@ fn check_buyers(
             "Só o contrato de venda aceita mais de um comprador.",
         ));
     }
-    if pricing.is_to_be_fixed() {
+    if pricing.price_per_sack().is_none() {
         return Err(invalid(BUYERS_FIELD, BUYERS_TO_BE_FIXED));
     }
     if ids.len() > MAX_ADDITIONAL_BUYERS {
@@ -308,6 +358,7 @@ fn check_delivery(from: NaiveDate, until: NaiveDate) -> Result<(), DomainError> 
 impl Contract {
     pub fn new(company_id: Uuid, terms: ContractTerms<'_>) -> Result<Self, DomainError> {
         check_quantity(terms.quantity)?;
+        check_board_price(terms.kind, terms.pricing, None)?;
         let premium = check_premium(terms.kind, terms.pricing, terms.premium)?;
         let payment = PaymentTerms::new(
             terms.payment_modality,
@@ -324,7 +375,8 @@ impl Contract {
             partner_id: terms.partner_id,
             product_id: terms.product_id,
             harvest_id: terms.harvest_id,
-            quantity: terms.quantity,
+            quantity: Some(terms.quantity),
+            agreed_value: None,
             pricing: terms.pricing,
             premium,
             payment,
@@ -332,6 +384,7 @@ impl Contract {
             delivery_until: terms.delivery_until,
             notes: NOTES.optional(terms.notes)?,
             closed_at: None,
+            shortfall: None,
             barter_purchase_ids: Vec::new(),
             additional_buyer_ids: Vec::new(),
             version: 0,
@@ -341,7 +394,9 @@ impl Contract {
     }
 
     pub fn restore(record: ContractRecord) -> Result<Self, DomainError> {
-        check_quantity(record.quantity)?;
+        check_agreed(record.quantity, record.agreed_value)?;
+        check_board_price(record.kind, record.pricing, record.agreed_value)?;
+        check_shortfall(record.kind, record.closed_at, record.shortfall)?;
         let premium = check_premium(record.kind, record.pricing, record.premium)?;
         let payment = PaymentTerms::new(
             record.payment_modality,
@@ -375,6 +430,7 @@ impl Contract {
             product_id: record.product_id,
             harvest_id: record.harvest_id,
             quantity: record.quantity,
+            agreed_value: record.agreed_value,
             pricing: record.pricing,
             premium,
             payment,
@@ -382,6 +438,7 @@ impl Contract {
             delivery_until: record.delivery_until,
             notes: NOTES.optional(record.notes.as_deref())?,
             closed_at: record.closed_at,
+            shortfall: record.shortfall,
             barter_purchase_ids: record.barter_purchase_ids,
             additional_buyer_ids,
             version: record.version,
@@ -418,8 +475,32 @@ impl Contract {
         self.harvest_id
     }
 
-    pub fn quantity(&self) -> i64 {
+    pub fn quantity(&self) -> Option<i64> {
         self.quantity
+    }
+
+    /// What was agreed, in cents, on a contract by value.
+    pub fn agreed_value(&self) -> Option<i64> {
+        self.agreed_value
+    }
+
+    /// What is left to deliver, in grams.
+    pub fn missing(&self, delivered: i64) -> Option<i64> {
+        self.quantity.map(|quantity| (quantity - delivered).max(0))
+    }
+
+    #[cfg(test)]
+    pub fn by_value(mut self, agreed_value: i64) -> Self {
+        self.quantity = None;
+        self.agreed_value = Some(agreed_value);
+        self
+    }
+
+    #[cfg(test)]
+    pub fn at_board_price(mut self, premium: i64) -> Self {
+        self.pricing = Pricing::BoardPrice;
+        self.premium = Some(premium);
+        self
     }
 
     pub fn pricing(&self) -> Pricing {
@@ -448,6 +529,11 @@ impl Contract {
 
     pub fn closed_at(&self) -> Option<DateTime<Utc>> {
         self.closed_at
+    }
+
+    /// What was charged when it was closed short.
+    pub fn shortfall(&self) -> Option<ContractShortfall> {
+        self.shortfall
     }
 
     pub fn version(&self) -> i64 {
@@ -514,7 +600,7 @@ impl Contract {
 
     pub fn set_quantity(&mut self, quantity: i64) -> Result<(), DomainError> {
         check_quantity(quantity)?;
-        self.quantity = quantity;
+        self.quantity = Some(quantity);
         Ok(())
     }
 
@@ -526,6 +612,7 @@ impl Contract {
         term_days: Option<i32>,
         due_on: Option<NaiveDate>,
     ) -> Result<(), DomainError> {
+        check_board_price(self.kind, pricing, self.agreed_value)?;
         let premium = check_premium(self.kind, pricing, premium)?;
         let payment = PaymentTerms::new(modality, term_days, due_on, pricing)?;
         check_barter(self.kind, pricing, &self.barter_purchase_ids)?;
@@ -583,7 +670,8 @@ impl Contract {
     }
 
     pub fn check_barter_quantity(&self, value: i64) -> Result<(), DomainError> {
-        if self.barter_quantity(value)? > self.quantity {
+        let barter = self.barter_quantity(value)?;
+        if self.quantity.is_none_or(|quantity| barter > quantity) {
             return Err(invalid(
                 "barter",
                 "A troca passa da quantidade do contrato.",
@@ -821,7 +909,8 @@ mod tests {
             partner_id: Uuid::now_v7(),
             product_id: Uuid::now_v7(),
             harvest_id: Uuid::now_v7(),
-            quantity: 30_000_000,
+            quantity: Some(30_000_000),
+            agreed_value: None,
             pricing: Pricing::Fixed(6_500),
             premium: None,
             payment_modality: PaymentModality::OnDelivery,
@@ -831,12 +920,193 @@ mod tests {
             delivery_until: date("2026-04-30"),
             notes: None,
             closed_at: None,
+            shortfall: None,
             barter_purchase_ids: Vec::new(),
             additional_buyer_ids: Vec::new(),
             version: 0,
             created_at: moment.parse().unwrap(),
             deleted_at: None,
         })
+    }
+
+    fn record(
+        kind: ContractKind,
+        quantity: Option<i64>,
+        agreed_value: Option<i64>,
+        pricing: Pricing,
+        premium: Option<i64>,
+    ) -> ContractRecord {
+        ContractRecord {
+            id: Uuid::now_v7(),
+            company_id: Uuid::now_v7(),
+            kind,
+            number: None,
+            partner_id: Uuid::now_v7(),
+            product_id: Uuid::now_v7(),
+            harvest_id: Uuid::now_v7(),
+            quantity,
+            agreed_value,
+            pricing,
+            premium,
+            payment_modality: PaymentModality::OnDelivery,
+            payment_term_days: None,
+            payment_due_on: None,
+            delivery_from: date("2026-02-01"),
+            delivery_until: date("2026-04-30"),
+            notes: None,
+            closed_at: None,
+            shortfall: None,
+            barter_purchase_ids: Vec::new(),
+            additional_buyer_ids: Vec::new(),
+            version: 0,
+            created_at: "2026-03-10T12:00:00Z".parse().unwrap(),
+            deleted_at: None,
+        }
+    }
+
+    #[test]
+    fn a_contract_by_value_is_read_and_says_nothing_of_what_is_missing() {
+        let read = |quantity, agreed_value| {
+            Contract::restore(record(
+                ContractKind::Sale,
+                quantity,
+                agreed_value,
+                Pricing::Fixed(6_500),
+                None,
+            ))
+        };
+
+        let by_value = read(None, Some(10_000_000)).unwrap();
+        let by_quantity = read(Some(30_000_000), None).unwrap();
+
+        assert_eq!((by_value.quantity(), by_value.missing(1)), (None, None));
+        assert_eq!(by_value.agreed_value(), Some(10_000_000));
+        assert!(by_value.check_barter_quantity(1).is_err());
+        assert_eq!(by_quantity.agreed_value(), None);
+        assert_eq!(by_quantity.missing(10_000_000), Some(20_000_000));
+        assert_eq!(by_quantity.missing(40_000_000), Some(0));
+        assert_eq!(field_of(read(Some(0), None)), "quantity");
+        for (quantity, agreed_value) in [
+            (None, None),
+            (None, Some(0)),
+            (Some(30_000_000), Some(10_000_000)),
+        ] {
+            assert_eq!(field_of(read(quantity, agreed_value)), "agreed_value");
+        }
+    }
+
+    #[test]
+    fn the_charge_of_a_closed_contract_is_read_and_a_purchase_is_never_owed_by_the_company() {
+        let read = |kind, closed: bool, shortfall| {
+            let mut stored = record(kind, Some(60_000_000), None, Pricing::Fixed(11_000), None);
+            stored.closed_at = closed.then(Utc::now);
+            stored.shortfall = Some(shortfall);
+            Contract::restore(stored)
+        };
+        let charge = ContractShortfall {
+            owed_by: ShortfallDebtor::Partner,
+            quantity: 18_000_000,
+            contract_price: Some(11_000),
+            board_price: Some(12_500),
+            suggested_amount: Some(450_000),
+            amount: 400_000,
+        };
+        let typed = ContractShortfall {
+            owed_by: ShortfallDebtor::Company,
+            board_price: None,
+            suggested_amount: None,
+            ..charge
+        };
+
+        let purchase = read(ContractKind::Purchase, true, charge).unwrap();
+        let sale = read(ContractKind::Sale, true, typed).unwrap();
+
+        assert_eq!(purchase.shortfall(), Some(charge));
+        assert_eq!(sale.shortfall(), Some(typed));
+        for (kind, closed, shortfall) in [
+            (ContractKind::Purchase, false, charge),
+            (ContractKind::Purchase, true, typed),
+            (
+                ContractKind::Sale,
+                true,
+                ContractShortfall {
+                    amount: 0,
+                    ..charge
+                },
+            ),
+            (
+                ContractKind::Sale,
+                true,
+                ContractShortfall {
+                    board_price: None,
+                    ..charge
+                },
+            ),
+        ] {
+            assert_eq!(field_of(read(kind, closed, shortfall)), "shortfall");
+        }
+    }
+
+    #[test]
+    fn only_a_sale_contract_by_value_is_read_at_the_board_price_with_its_premium() {
+        let read = |kind, quantity, agreed_value, premium| {
+            Contract::restore(record(
+                kind,
+                quantity,
+                agreed_value,
+                Pricing::BoardPrice,
+                premium,
+            ))
+        };
+        let value = Some(10_000_000);
+
+        let sale = read(ContractKind::Sale, None, value, Some(150)).unwrap();
+
+        assert_eq!(sale.pricing(), Pricing::BoardPrice);
+        assert_eq!(sale.premium(), Some(150));
+        assert_eq!(
+            field_of(read(ContractKind::Sale, None, value, Some(-1))),
+            "premium"
+        );
+        assert_eq!(
+            field_of(read(ContractKind::Purchase, None, value, None)),
+            "pricing"
+        );
+        assert_eq!(
+            field_of(read(ContractKind::Sale, Some(30_000_000), None, Some(0))),
+            "pricing"
+        );
+    }
+
+    #[test]
+    fn no_contract_is_created_or_changed_to_the_board_price() {
+        let at = |pricing| {
+            Contract::new(
+                Uuid::now_v7(),
+                terms(
+                    ContractKind::Sale,
+                    pricing,
+                    PaymentModality::OnDelivery,
+                    None,
+                    None,
+                ),
+            )
+        };
+        let mut fixed = at(Pricing::Fixed(6_500)).unwrap();
+
+        assert_eq!(field_of(at(Pricing::BoardPrice)), "pricing");
+        assert!(
+            fixed
+                .set_terms(
+                    Pricing::BoardPrice,
+                    None,
+                    PaymentModality::OnDelivery,
+                    None,
+                    None
+                )
+                .is_err()
+        );
+        assert_eq!(fixed.pricing(), Pricing::Fixed(6_500));
     }
 
     #[test]

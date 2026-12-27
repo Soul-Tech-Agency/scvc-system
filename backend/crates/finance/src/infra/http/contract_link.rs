@@ -51,7 +51,8 @@ pub struct LinkedContractData {
     partner_id: Uuid,
     #[schema(required = true)]
     partner_name: Option<String>,
-    quantity: i64,
+    #[schema(required = true, value_type = i64)]
+    quantity: Option<i64>,
     #[schema(example = "fixed")]
     pricing: String,
     #[schema(required = true)]
@@ -59,7 +60,8 @@ pub struct LinkedContractData {
     #[schema(required = true)]
     effective_price: Option<i64>,
     covered: i64,
-    uncovered: i64,
+    #[schema(required = true, value_type = i64)]
+    uncovered: Option<i64>,
     #[schema(example = "open")]
     status: String,
 }

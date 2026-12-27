@@ -24,7 +24,7 @@ export function sacksNumber(grams: number): string {
   return formatQuantity(grams, "sc").replace(SACK_SUFFIX, "");
 }
 
-export function sacks(grams: number): string {
+export function sacks(grams: number | null): string {
   return formatQuantity(grams, "sc");
 }
 
@@ -32,8 +32,13 @@ export function kilos(grams: number): string {
   return formatQuantity(grams, "kg");
 }
 
-export function partOfText(part: number, whole: number): string {
+export function partOfText(part: number, whole: number | null): string {
+  if (whole === null) return sacks(part);
   return `${sacksNumber(part)} de ${sacks(whole)}`;
+}
+
+export function leftOfText(left: number | null, whole: number | null): string {
+  return whole === null ? sacks(null) : `${sacks(left)} de ${sacks(whole)}`;
 }
 
 export function premiumLine(premium: number | null): string {
@@ -123,8 +128,12 @@ export function MarginCell({ contract, align = "end" }: { contract: Contract; al
 
 export function DeliveredText({ contract, abbr = false }: { contract: Contract; abbr?: boolean }) {
   const text = partOfText(contract.delivered, contract.quantity);
+  const delivered = kilos(contract.delivered);
   return (
-    <span className="tabular-nums" title={`${kilos(contract.delivered)} de ${kilos(contract.quantity)}`}>
+    <span
+      className="tabular-nums"
+      title={contract.quantity === null ? delivered : `${delivered} de ${kilos(contract.quantity)}`}
+    >
       {abbr ? <SackAbbr text={text} /> : text}
     </span>
   );

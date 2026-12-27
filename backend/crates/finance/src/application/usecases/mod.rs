@@ -224,16 +224,20 @@ pub fn invalid(field: &'static str, message: &str) -> UseCaseError {
 
 pub fn brl(cents: i64) -> String {
     let sign = if cents < 0 { "-" } else { "" };
-    let cents = cents.unsigned_abs();
-    let digits = (cents / 100).to_string();
-    let mut reais = String::with_capacity(digits.len() + digits.len() / 3);
+    format!("{sign}R$ {}", hundredths(cents.unsigned_abs()))
+}
+
+/// `130000` as `1.300,00`.
+pub fn hundredths(value: u64) -> String {
+    let digits = (value / 100).to_string();
+    let mut whole = String::with_capacity(digits.len() + digits.len() / 3);
     for (index, digit) in digits.chars().enumerate() {
         if index > 0 && (digits.len() - index).is_multiple_of(3) {
-            reais.push('.');
+            whole.push('.');
         }
-        reais.push(digit);
+        whole.push(digit);
     }
-    format!("{sign}R$ {reais},{:02}", cents % 100)
+    format!("{whole},{:02}", value % 100)
 }
 
 pub fn require_system(actor: &Actor) -> Result<(), UseCaseError> {
@@ -588,7 +592,11 @@ impl Labels {
     pub fn contract_over_delivered(&self, id: Uuid) -> Option<bool> {
         let contract = self.contracts.get(&id)?;
         let delivered = self.delivered.get(&id)?;
-        Some(*delivered > contract.quantity())
+        Some(
+            contract
+                .quantity()
+                .is_some_and(|quantity| *delivered > quantity),
+        )
     }
 
     pub fn fixation(&self, id: Uuid) -> Option<&Fixation> {

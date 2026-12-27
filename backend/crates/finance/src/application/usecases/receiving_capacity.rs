@@ -451,7 +451,9 @@ impl ReceivingCapacityUseCase {
                     let delivered = totals
                         .get(&contract.id())
                         .map_or(0, |totals| totals.delivered);
-                    values.push(value_of((contract.quantity() - delivered).max(0), price)?);
+                    if let Some(missing) = contract.missing(delivered) {
+                        values.push(value_of(missing, price)?);
+                    }
                 }
                 Pricing::ToBeFixed => fixations.extend(
                     self.repositories
@@ -459,6 +461,7 @@ impl ReceivingCapacityUseCase {
                         .of_contract(company_id, contract.id())
                         .await?,
                 ),
+                Pricing::BoardPrice => {}
             }
         }
         if !fixations.is_empty() {
