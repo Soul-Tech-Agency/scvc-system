@@ -9,8 +9,8 @@ use shared_kernel::{Actor, DomainError, UseCaseError};
 use uuid::Uuid;
 
 use super::{
-    TicketAliasMap, TicketLabels, TicketSources, ensure_harvest_open, personal_fields,
-    stock_requested, ticket_json,
+    TicketAliasMap, TicketLabels, TicketSources, ensure_covers_no_ticket, ensure_harvest_open,
+    personal_fields, stock_requested, ticket_json,
 };
 use crate::application::repositories::traits::ticket_repository::{
     ManualChoices, TicketAliases, TicketRepository,
