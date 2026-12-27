@@ -67,6 +67,13 @@ pub fn check_level_one(
     check_free_fields(definition, limits, covers, &mut details);
     check_body(definition, limits, covers, &mut details);
     check_signatures(definition, limits, covers, &mut details);
+    details.extend(
+        definition
+            .chips()
+            .into_iter()
+            .filter(|(_, chip)| matches!(chip, Chip::Variable(key) if !key.is_open()))
+            .map(|(path, _)| PathMessage::new(path, VARIABLE_NOT_OFFERED)),
+    );
     if definition.chips().len() > limits.chips {
         details.push(PathMessage::new(
             "body",
@@ -899,6 +906,19 @@ mod tests {
                 ("body.0.content.0", VARIABLE_NOT_OFFERED),
                 ("signatures.lines.0.caption.0", VARIABLE_NOT_OFFERED),
             ]
+        );
+    }
+
+    #[test]
+    fn a_variable_not_open_yet_is_refused_by_level_one() {
+        let mut definition = document(vec![paragraph(vec![variable(
+            VariableKey::ContractQuantityOrValue,
+        )])]);
+        definition.data_source = DataSource::SaleContract;
+        definition.partner_role = Some(PartnerRole::Buyer);
+        assert_eq!(
+            messages(&level_one(&definition)),
+            [("body.0.content.0", VARIABLE_NOT_OFFERED)]
         );
     }
 

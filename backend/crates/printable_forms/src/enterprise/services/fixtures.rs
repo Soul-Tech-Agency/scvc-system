@@ -74,7 +74,7 @@ pub fn contract_004() -> ContractPrint {
         partner_id: Uuid::from_u128(1),
         product_name: Some("Soja".to_string()),
         harvest_name: Some("2026/27".to_string()),
-        quantity_grams: 60_000_000,
+        quantity_grams: Some(60_000_000),
         pricing: Pricing::Fixed {
             price_per_sack: 12_000,
         },
@@ -98,7 +98,7 @@ pub fn contract_005() -> ContractPrint {
         id: Uuid::from_u128(5),
         number: Some("005/2026".to_string()),
         partner_id: Uuid::from_u128(2),
-        quantity_grams: 30_000_000,
+        quantity_grams: Some(30_000_000),
         pricing: Pricing::ToBeFixed,
         total_value: None,
         ..contract_004()

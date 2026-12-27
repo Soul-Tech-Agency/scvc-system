@@ -8,9 +8,14 @@
 
 ## Validation (A2.3)
 
-- Level 1 (hard 422 on draft save, builder preview and publish): shape and closed enums with positional paths, `TemplateLimits::CURRENT.document`, characters (`Cc`, `Cf`, `Zl`, `Zp` and font coverage through `FontCoverage`), unknown variable keys, `partner_role`, `purchase_contract` on a `Farm` (404). The free-field removal guard runs on draft save only.
+- Level 1 (hard 422 on draft save, builder preview and publish): shape and closed enums with positional paths, `TemplateLimits::CURRENT.document`, characters (`Cc`, `Cf`, `Zl`, `Zp` and font coverage through `FontCoverage`), unknown variable keys and the ones not open yet (below), `partner_role`, `purchase_contract` on a `Farm` (404). The free-field removal guard runs on draft save only.
 - Incompleteness (saved; warned by the builder preview; refused at publish): empty body, variables the source doesn't offer, chips of missing free fields, empty or repeated free-field labels, signature lines without label.
 - Publish also checks free-field ids against earlier published versions and the 10-page rule: past the 9th page break or over the render budget without compiling, else by one compile; every item at once under "O modelo tem itens incompletos.".
+
+## Contracts by value (#149, AC-16)
+
+- `contract.quantity_or_value` ("Quantidade ou valor") prints the sacas, or the value in reais of a contract by value. It is **not open yet** (`QUANTITY_OR_VALUE_OPEN`, `variable_key.rs`): this release reads and prints it, but the catalog leaves it out and level 1 refuses it, because the release before can't read a definition that has it. A later release turns it on, with a case of it in the pinned render tests.
+- `uses_quantity`, in the list and in a template, says whether the **published** version prints "Quantidade (sacas)" or "Quantidade (kg)", in the body or in a signature; the screen warns before issuing it for a contract by value.
 
 ## Usecases and routes
 

@@ -11,7 +11,7 @@ use super::dashboard_queries::{
 use super::export::export_company;
 use super::repositories;
 use super::testing::migrate;
-use crate::application::queries::contract_print::ContractPrintKind;
+use crate::application::queries::contract_print::{ContractPrintKind, ContractPrintPricing};
 use crate::application::repositories::traits::contract_repository::{
     AggregateFigure, ContractFilter,
 };
@@ -213,8 +213,17 @@ async fn a_contract_by_value_breaks_no_read(pool: PgPool) {
 
     let found = |contract: &Contract| find_contract_for_print(&pool, kit.company_id, contract.id());
     assert!(found(&with).await.unwrap().is_some());
-    for contract in &by_value {
-        assert!(found(contract).await.unwrap().is_none());
+    for (contract, pricing) in by_value.iter().zip([
+        ContractPrintPricing::Fixed {
+            price_per_sack: 12_000,
+        },
+        ContractPrintPricing::BoardPrice,
+        ContractPrintPricing::BoardPrice,
+    ]) {
+        let print = found(contract).await.unwrap().unwrap();
+        assert_eq!(print.quantity_grams, None);
+        assert_eq!(print.pricing, pricing);
+        assert_eq!(print.total_value, contract.agreed_value());
     }
     let picks = search_contracts_for_print(
         &pool,
@@ -226,8 +235,19 @@ async fn a_contract_by_value_breaks_no_read(pool: PgPool) {
     )
     .await
     .unwrap();
-    let ids: Vec<Uuid> = picks.items.iter().map(|pick| pick.id).collect();
-    assert_eq!((ids, picks.total), (vec![with.id()], 1));
+    let mut offered: Vec<(Uuid, Option<i64>, Option<i64>)> = picks
+        .items
+        .iter()
+        .map(|pick| (pick.id, pick.quantity_grams, pick.agreed_value))
+        .collect();
+    offered.sort();
+    let mut sales = vec![
+        (with.id(), Some(sacks(1_000)), None),
+        (by_value[0].id(), None, Some(10_000_000)),
+        (by_value[2].id(), None, Some(30_000_000)),
+    ];
+    sales.sort();
+    assert_eq!((offered, picks.total), (sales, 3));
 
     let files = export_company(&pool, kit.company_id).await.unwrap();
     let csv = files

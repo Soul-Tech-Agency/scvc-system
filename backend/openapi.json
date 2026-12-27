@@ -81824,8 +81824,12 @@
             ]
           },
           "quantity_grams": {
-            "type": "integer",
-            "format": "int64"
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Null in a contract by value, whose `quantity_text` is its value in reais"
           },
           "quantity_text": {
             "type": "string",
@@ -111187,6 +111191,7 @@
           "kind",
           "data_source",
           "required_permissions",
+          "uses_quantity",
           "status",
           "published_version",
           "has_draft",
@@ -111272,6 +111277,10 @@
           },
           "status": {
             "$ref": "#/components/schemas/StatusData"
+          },
+          "uses_quantity": {
+            "type": "boolean",
+            "description": "Whether the published version prints a quantity, which a contract by value doesn't have"
           }
         }
       },
@@ -111301,6 +111310,7 @@
           "kind",
           "data_source",
           "required_permissions",
+          "uses_quantity",
           "status",
           "published_version",
           "has_draft",
@@ -111360,6 +111370,10 @@
           },
           "status": {
             "$ref": "#/components/schemas/StatusData"
+          },
+          "uses_quantity": {
+            "type": "boolean",
+            "description": "Whether the published version prints a quantity, which a contract by value doesn't have"
           }
         }
       },

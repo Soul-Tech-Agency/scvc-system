@@ -30,7 +30,9 @@ pub struct ContractPick {
     pub partner_name: Option<String>,
     pub product_name: Option<String>,
     pub harvest_name: Option<String>,
-    pub quantity_grams: i64,
+    pub quantity_grams: Option<i64>,
+    /// In cents; only in a contract by value.
+    pub agreed_value: Option<i64>,
     pub closed: bool,
     pub created_at: DateTime<Utc>,
 }

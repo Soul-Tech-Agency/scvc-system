@@ -77,6 +77,7 @@ variable_keys! {
     ContractHarvest => Contract, "contract.harvest",
     ContractQuantitySacks => Contract, "contract.quantity_sacks",
     ContractQuantityKg => Contract, "contract.quantity_kg",
+    ContractQuantityOrValue => Contract, "contract.quantity_or_value",
     ContractPricing => Contract, "contract.pricing",
     ContractPricePerSack => Contract, "contract.price_per_sack",
     ContractPricePerSackWords => Contract, "contract.price_per_sack_words",
@@ -98,7 +99,16 @@ variable_keys! {
     DocumentNumber => Document, "document.number",
 }
 
+/// Turned on one release after the first that reads the key, so that going back a release
+/// always finds templates it can read.
+const QUANTITY_OR_VALUE_OPEN: bool = false;
+
 impl VariableKey {
+    /// A key that isn't open is read and printed, but in no catalog and refused in a template.
+    pub fn is_open(self) -> bool {
+        self != VariableKey::ContractQuantityOrValue || QUANTITY_OR_VALUE_OPEN
+    }
+
     pub fn offered_by(self, source: DataSource) -> bool {
         match (self.group(), source) {
             (VariableGroup::Company | VariableGroup::Date | VariableGroup::Document, _) => true,
@@ -139,8 +149,14 @@ mod tests {
     }
 
     #[test]
-    fn knows_the_forty_two_keys_of_slice_one() {
-        assert_eq!(VariableKey::ALL.len(), 42);
+    fn knows_the_forty_two_keys_of_slice_one_and_one_not_open_yet() {
+        let closed: Vec<&str> = VariableKey::ALL
+            .iter()
+            .filter(|key| !key.is_open())
+            .map(|key| key.as_str())
+            .collect();
+        assert_eq!(VariableKey::ALL.len(), 43);
+        assert_eq!(closed, ["contract.quantity_or_value"]);
     }
 
     #[test]
@@ -237,6 +253,7 @@ mod tests {
             "contract.harvest",
             "contract.quantity_sacks",
             "contract.quantity_kg",
+            "contract.quantity_or_value",
             "contract.pricing",
             "contract.price_per_sack",
             "contract.price_per_sack_words",

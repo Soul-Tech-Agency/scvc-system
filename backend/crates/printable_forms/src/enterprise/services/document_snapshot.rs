@@ -21,6 +21,8 @@ use crate::enterprise::value_objects::variable_key::{VariableGroup, VariableKey}
 pub const UNPRINTABLE_REGISTER: &str =
     "O nome cadastrado tem caracteres que não podem ser impressos. Corrija o cadastro.";
 const TO_BE_FIXED: &str = "a fixar";
+const BOARD_PRICE: &str = "Lousa do dia";
+const NO_QUANTITY: &str = "—";
 
 #[derive(Debug, Clone, Copy)]
 pub struct PrintContext<'a> {
@@ -141,6 +143,7 @@ fn commission(commission: Commission) -> String {
 fn price(contract: &ContractPrint, words: bool) -> Printed {
     match contract.pricing {
         Pricing::ToBeFixed => Printed::Text(TO_BE_FIXED.to_string()),
+        Pricing::BoardPrice => Printed::Text(BOARD_PRICE.to_string()),
         Pricing::Fixed { price_per_sack } if words => {
             Printed::Text(format::money_words(price_per_sack.unsigned_abs()))
         }
@@ -151,12 +154,18 @@ fn price(contract: &ContractPrint, words: bool) -> Printed {
 fn total(contract: &ContractPrint, words: bool) -> Printed {
     match (contract.pricing, contract.total_value) {
         (Pricing::ToBeFixed, _) => Printed::Text(TO_BE_FIXED.to_string()),
-        (Pricing::Fixed { .. }, Some(cents)) if words => {
-            Printed::Text(format::money_words(cents.unsigned_abs()))
-        }
-        (Pricing::Fixed { .. }, Some(cents)) => Printed::Text(format::money(cents)),
-        (Pricing::Fixed { .. }, None) => Printed::Blank,
+        (_, Some(cents)) if words => Printed::Text(format::money_words(cents.unsigned_abs())),
+        (_, Some(cents)) => Printed::Text(format::money(cents)),
+        (_, None) => Printed::Blank,
     }
+}
+
+fn quantity(contract: &ContractPrint, text: fn(i64) -> String) -> Printed {
+    Printed::Text(
+        contract
+            .quantity_grams
+            .map_or_else(|| NO_QUANTITY.to_string(), text),
+    )
 }
 
 fn contract_text(key: VariableKey, record: &RecordPrint) -> Printed {
@@ -170,14 +179,17 @@ fn contract_text(key: VariableKey, record: &RecordPrint) -> Printed {
         }
         VariableKey::ContractProduct => optional(contract.product_name.clone()),
         VariableKey::ContractHarvest => optional(contract.harvest_name.clone()),
-        VariableKey::ContractQuantitySacks => Printed::Text(format::sacks(contract.quantity_grams)),
-        VariableKey::ContractQuantityKg => {
-            Printed::Text(format::kilograms(contract.quantity_grams))
-        }
+        VariableKey::ContractQuantitySacks => quantity(contract, format::sacks),
+        VariableKey::ContractQuantityKg => quantity(contract, format::kilograms),
+        VariableKey::ContractQuantityOrValue => match contract.quantity_grams {
+            Some(grams) => Printed::Text(format::sacks(grams)),
+            None => total(contract, false),
+        },
         VariableKey::ContractPricing => Printed::Text(
             match contract.pricing {
                 Pricing::Fixed { .. } => "Preço fixo",
                 Pricing::ToBeFixed => "A fixar",
+                Pricing::BoardPrice => BOARD_PRICE,
             }
             .to_string(),
         ),
@@ -187,7 +199,7 @@ fn contract_text(key: VariableKey, record: &RecordPrint) -> Printed {
         VariableKey::ContractTotalWords => total(contract, true),
         VariableKey::ContractPremiumPerSack => {
             match (contract.kind, contract.pricing, contract.premium_per_sack) {
-                (ContractKind::Purchase, Pricing::ToBeFixed, Some(cents)) => {
+                (ContractKind::Purchase, Pricing::ToBeFixed | Pricing::BoardPrice, Some(cents)) => {
                     Printed::Text(format!("{} por saca", format::money(cents)))
                 }
                 _ => Printed::Nothing,
@@ -700,6 +712,59 @@ mod tests {
                 key.as_str()
             );
         }
+    }
+
+    #[test]
+    fn a_contract_by_value_prints_its_value_and_no_quantity() {
+        let at_the_lousa = ContractPrint {
+            quantity_grams: None,
+            pricing: Pricing::BoardPrice,
+            premium_per_sack: Some(200),
+            total_value: Some(10_000_000),
+            ..contract_004()
+        };
+        let fixed = ContractPrint {
+            pricing: contract_004().pricing,
+            ..at_the_lousa.clone()
+        };
+        for (print, pricing, price, words, premium) in [
+            (
+                at_the_lousa,
+                "Lousa do dia",
+                "Lousa do dia",
+                "Lousa do dia",
+                "R$ 2,00 por saca",
+            ),
+            (fixed, "Preço fixo", "R$ 120,00", "cento e vinte reais", ""),
+        ] {
+            let record = contract(print, joao());
+            for (key, text) in [
+                (ContractQuantitySacks, "—"),
+                (ContractQuantityKg, "—"),
+                (ContractQuantityOrValue, "R$ 100.000,00"),
+                (ContractTotal, "R$ 100.000,00"),
+                (ContractTotalWords, "cem mil reais"),
+                (ContractPricing, pricing),
+                (ContractPricePerSack, price),
+                (ContractPricePerSackWords, words),
+                (ContractPremiumPerSack, premium),
+            ] {
+                assert_eq!(
+                    text_of(key, &company(true), &record),
+                    some(text),
+                    "{}",
+                    key.as_str()
+                );
+            }
+        }
+        assert_eq!(
+            text_of(
+                ContractQuantityOrValue,
+                &company(true),
+                &contract(contract_005(), joao())
+            ),
+            some("500,00 sc")
+        );
     }
 
     #[test]
