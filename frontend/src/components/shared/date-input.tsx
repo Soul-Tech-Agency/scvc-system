@@ -144,7 +144,7 @@ export function DateInput({
               defaultMonth={selected ?? today ?? undefined}
               today={today ?? undefined}
               onSelect={(date) => {
-                if (!date) return;
+                if (!date || !open) return;
                 onChange(format(date, "yyyy-MM-dd"));
                 setOpen(false);
               }}

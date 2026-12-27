@@ -60,12 +60,19 @@ export function CompanySwitcher({
   const [announcement, setAnnouncement] = useState("");
 
   const choose = (company: Company) => {
+    if (!open) return;
     setOpen(false);
     if (company.id === active.id) return;
     leavePage(() => {
       setAnnouncement(`Companhia ativa: ${company.name}`);
       onChoose(company);
     });
+  };
+
+  const leaveTo = (path: string) => {
+    if (!open) return;
+    setOpen(false);
+    leavePage(() => router.push(path));
   };
 
   return (
@@ -135,10 +142,7 @@ export function CompanySwitcher({
             type="button"
             variant="ghost"
             className="w-full justify-start px-2 font-normal max-md:min-h-11"
-            onClick={() => {
-              setOpen(false);
-              leavePage(() => router.push(CREATE_COMPANY_PATH));
-            }}
+            onClick={() => leaveTo(CREATE_COMPANY_PATH)}
           >
             <Plus aria-hidden="true" />
             {CREATE_COMPANY_LABEL}
@@ -148,10 +152,7 @@ export function CompanySwitcher({
               type="button"
               variant="ghost"
               className="w-full justify-start px-2 font-normal max-md:min-h-11"
-              onClick={() => {
-                setOpen(false);
-                leavePage(() => router.push(REMOVED_COMPANIES_PATH));
-              }}
+              onClick={() => leaveTo(REMOVED_COMPANIES_PATH)}
             >
               <Archive aria-hidden="true" />
               {REMOVED_COMPANIES_LABEL}

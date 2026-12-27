@@ -3,6 +3,7 @@
 import * as React from "react"
 import { cn } from "cn"
 import { Select as SelectPrimitive } from "radix-ui"
+import { spendsLatePresses } from "@/lib/spend-late-presses"
 import { ChevronDownIcon, CheckIcon, ChevronUpIcon } from "lucide-react"
 
 function Select({
@@ -77,6 +78,7 @@ function SelectContent({
         position={position}
         align={align}
         {...props}
+        {...spendsLatePresses(props)}
       >
         <SelectScrollUpButton />
         <SelectPrimitive.Viewport

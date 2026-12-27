@@ -98,6 +98,7 @@ export function MonthRangeFilter({
   };
 
   const choose = (preset: MonthPeriodPreset) => {
+    if (!open) return;
     if (preset === "personalizado") {
       setCustom(true);
       setFocusFrom(true);
@@ -108,6 +109,7 @@ export function MonthRangeFilter({
   };
 
   const apply = () => {
+    if (!open) return;
     const next: RangeErrors = { from: monthError(from), to: monthError(to) };
     if (!next.from && !next.to && !isMonthRangeValid(from, to)) next.to = MONTH_RANGE_ERROR;
     setErrors(next);
@@ -117,7 +119,7 @@ export function MonthRangeFilter({
   };
 
   const applyOnEnter = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.key !== "Enter") return;
+    if (event.key !== "Enter" || !(event.target instanceof HTMLInputElement)) return;
     event.preventDefault();
     apply();
   };

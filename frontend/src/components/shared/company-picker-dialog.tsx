@@ -47,7 +47,12 @@ export function CompanyPickerDialog({
         </DialogHeader>
         {companies ? (
           companies.length > 0 ? (
-            <CompanyList companies={companies} onChoose={onChoose} />
+            <CompanyList
+              companies={companies}
+              onChoose={(company) => {
+                if (open) onChoose(company);
+              }}
+            />
           ) : (
             <EmptyState
               icon={Building2}

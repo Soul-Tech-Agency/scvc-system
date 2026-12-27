@@ -198,6 +198,7 @@ export function PeriodFilter({
   };
 
   const choose = (preset: PeriodPreset) => {
+    if (!open) return;
     if (preset === "personalizado") {
       setCustom(true);
       setFocusFrom(true);
@@ -208,6 +209,7 @@ export function PeriodFilter({
   };
 
   const apply = () => {
+    if (!open) return;
     const next: RangeErrors = { from: dateError(from), to: dateError(to) };
     if (!next.from && !next.to && !isPeriodRangeValid(from, to)) {
       next.to = PERIOD_RANGE_ERROR;
@@ -219,7 +221,7 @@ export function PeriodFilter({
   };
 
   const applyOnEnter = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.key !== "Enter") return;
+    if (event.key !== "Enter" || !(event.target instanceof HTMLInputElement)) return;
     event.preventDefault();
     apply();
   };
