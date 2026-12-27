@@ -286,7 +286,10 @@ describe("dragging on the grid", () => {
       expect(button("Salvar")).toBeDisabled();
     });
 
-    it("drops a chart straight on the grid, without its preview", async () => {
+    it.each([
+      ["Sobra do mês", "1 / span 4", "em andamento"],
+      ["Despesas por categoria", "1 / span 5", "Seguros"],
+    ])("drops %s straight on the grid, without its preview", async (name, rows, drawn) => {
       fakeView();
       const fake = fakeDashboard(CARDS());
       fake.catalog = catalogWithCharts();
@@ -294,14 +297,14 @@ describe("dragging on the grid", () => {
       const user = userEvent.setup();
       await user.click(await screen.findByRole("button", { name: "Editar" }));
       await user.click(await screen.findByRole("button", { name: "Adicionar" }));
-      const item = await screen.findByRole("button", { name: /^Sobra do mês/ });
+      const item = await screen.findByRole("button", { name: new RegExp(`^${name}`) });
       fireEvent.pointerDown(item, at(OUTSIDE, 20));
       fireEvent.pointerMove(grid(), at(430, 30));
       fireEvent.pointerUp(grid(), at(430, 30, { buttons: 0 }));
       fireEvent.click(item);
-      expect(cells(card("Sobra do mês"))).toEqual(["5 / span 6", "1 / span 4"]);
+      expect(cells(card(name))).toEqual(["5 / span 6", rows]);
       expect(screen.queryByRole("button", { name: "Voltar" })).not.toBeInTheDocument();
-      await waitFor(() => expect(card("Sobra do mês")).toHaveTextContent("em andamento"));
+      await waitFor(() => expect(card(name)).toHaveTextContent(drawn));
       expect(fake.callsTo("chart")).toHaveLength(1);
     });
 

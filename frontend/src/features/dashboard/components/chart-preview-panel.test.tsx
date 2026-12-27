@@ -104,6 +104,24 @@ describe("the preview of a chart in the gallery", () => {
     expect(saved(fake)[1]).toMatchObject({ title: LEFT, ready: { chart: "money_left_by_month", options: { months: 6 } } });
   });
 
+  it.each([1024, 390])("adds a bar chart with every bar of its preview, at %s px", async (width) => {
+    setViewportWidth(width);
+    const { fake, user } = await openGallery();
+    const name = "Despesas por categoria";
+    const bars = (place: HTMLElement) =>
+      within(within(place).getByRole("region", { name })).getAllByRole("listitem").map(({ textContent }) => textContent);
+    await user.click(inGallery(/^Despesas por categoria/));
+    await waitFor(() => expect(gallery()).toHaveTextContent("Seguros"));
+    const seen = bars(gallery());
+    expect(seen).toHaveLength(8);
+    await user.click(inGallery("Adicionar"));
+    await waitFor(() => expect(within(grid()).getByRole("region", { name })).toHaveTextContent("Seguros"));
+    expect(bars(grid())).toEqual(seen);
+    await user.click(screen.getByRole("button", { name: "Salvar" }));
+    await waitFor(() => expect(fake.callsTo("save")).toHaveLength(1));
+    expect(saved(fake)[1].grid).toMatchObject({ w: 6, h: 5 });
+  });
+
   it.each([
     ["Estoque por mês", "Produto", "Milho", "Falta escolher o produto em Estoque por mês.", { product_id: IDS.corn }],
     ["Uma categoria por mês", "Categoria", "Óleo diesel", "Falta escolher a categoria em Uma categoria por mês.", { category_id: FUEL }],

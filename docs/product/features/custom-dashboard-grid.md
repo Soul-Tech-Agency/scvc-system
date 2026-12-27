@@ -99,7 +99,7 @@ Today's list, order and rules of the suggestions (AC-2, items 1 to 9) are the re
 ### Cards of release 1
 
 - **AC-70** **Every card stays.** Given a dashboard saved in release 1, then each card appears with the same title, value and format. Width 1, 2 or 3 becomes 4, 8 or 12 cells; height is 2 rows, or 3 for a card with one line per harvest. They are placed in their order, left to right; one that doesn't fit in the row goes to the next, and no earlier gap is filled, as the page does today; each new row starts under the tallest card of the one before. The ready-made dashboard is placed the same way. Example: widths 1, 1, 2, 3, 1 give row one with the first two, row two with the third, row three with the fourth, row four with the fifth.
-- **AC-71** This placement is computed when the page opens. **Nothing is written until the member saves an edit**, and then every card gets its position at once. The next save by the same member never loses a title, filter, format or formula.
+- **AC-71** This placement is computed when the page opens. **Nothing is written until the member saves an edit**, and then every card gets its position at once; adding a chart on the page "Novo card" does the same, so the chart lands at the size of AC-97 and no other card moves. The next save by the same member never loses a title, filter, format or formula.
 
 ### "Editar" mode
 
@@ -243,7 +243,7 @@ Left out: SOMASE, PROCV and any function over a table, because a card has figure
 
 ## Charts and models
 
-- **AC-97** **On the grid.** Given the money charts, then each is dragged from the gallery with its defaults (AC-25's, without its page) at 6 × 4, or added at that size from its preview (AC-109, AC-110) (user, 2026-12-26), and moved, resized and edited as any element. What each one counts, its values, permissions, texts, notes and loading are those of AC-30 to AC-36, AC-38, AC-40 to AC-42, AC-44, AC-46 to AC-48, AC-59 and AC-60.
+- **AC-97** **On the grid.** Given the money charts, then each is dragged from the gallery with its defaults (AC-25's, without its page) at 6 × 4, or 6 × 5 when it is in bars, or added at that size from its preview (AC-109, AC-110) (user, 2026-12-26), and moved, resized and edited as any element. **Why 6 × 5 (2026-12-27):** at 6 × 4 a chart in bars is drawn as "Maiores", with 3 bars, after a preview that showed every bar, and the user asked that adding a chart not be a "susto". Only a chart added from then on starts at 6 × 5: one already saved keeps its size. A chart created on the page "Novo card" starts at the same sizes (AC-71). What each one counts, its values, permissions, texts, notes and loading are those of AC-30 to AC-36, AC-38, AC-40 to AC-42, AC-44, AC-46 to AC-48, AC-59 and AC-60.
 - **AC-98** Resizing a chart changes only what is drawn: no value changes, and nothing on the screen is summed by the browser. In "Maiores", "Mais {n}" has no amount, because the server sums "Outros" for the bars of the full chart.
 - **AC-99** Given a 6 × 4 number with "Número e gráfico", when Carla chooses "Só o número", then it keeps that model when enlarged. "Gráfico e tabela" appears in a 6 × 4 chart's menu as "precisa de 8 por 6".
 - **AC-100** Given the balance was R$ 60.000,00 at the end of October and is R$ 70.000,00 now, then "Número e comparação" shows "R$ 10.000,00 a mais que no fim de outubro", in words and sign, never by color only. With nothing to compare, it says "Sem valor no mês passado." and never treats it as zero.

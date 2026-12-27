@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 
 import type { LayoutCard } from "@/features/dashboard/api/types";
 import { aSampleValue, catalogWithCharts } from "@/features/dashboard/test/chart-factories";
@@ -175,6 +175,7 @@ test.describe("a chart seen before it is added (G15)", () => {
         const line = gallery.getByRole("button", { name: new RegExp(`^${chart}`) });
         await line.click();
         await expect(gallery.locator(`[data-slot="${mark}"]`).first()).toBeVisible();
+        const marks = await gallery.locator(`[data-slot="${mark}"]`).count();
         const button = gallery.getByRole("button", { name: pressed, exact: true });
         const wide = (await gallery.boundingBox())!.width;
         await tabTo(page, page.getByRole("button", { name: "Mover: Número 3", exact: true }));
@@ -188,11 +189,46 @@ test.describe("a chart seen before it is added (G15)", () => {
         expect(Math.abs(held.y - y)).toBeLessThanOrEqual(2);
         await page.mouse.up();
         await expect(line).toBeFocused();
-        await expect(page.locator("[data-grid]").getByRole("region", { name: chart, exact: true })).toHaveCount(
-          pressed === "Adicionar" ? 1 : 0,
-        );
+        const added = page.locator("[data-grid]").getByRole("region", { name: chart, exact: true });
+        await expect(added).toHaveCount(pressed === "Adicionar" ? 1 : 0);
+        if (pressed === "Voltar") return;
+        const drawn = added.locator(`[data-slot="${mark}"]`);
+        await expect(drawn, "the card draws what the preview showed").toHaveCount(marks);
+        const isWhole = (elements: Element[]) =>
+          elements.every((element) => {
+            const card = element.closest("[data-card-content]")!.getBoundingClientRect();
+            const box = element.getBoundingClientRect();
+            return box.bottom <= card.bottom + 1 && box.right <= card.right + 1;
+          });
+        await expect.poll(() => drawn.evaluateAll(isWhole)).toBe(true);
       });
     }
+  }
+
+  for (const width of [360, 768, 1023]) {
+    test(`has targets of at least 44 px at ${width} px, and no Modelo`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await openGallery(page);
+      await page.route("**/dashboard/charts/preview", (route) => route.abort());
+      const gallery = page.getByRole("complementary", { name: "Adicionar" });
+      const expectTall = async (target: Locator) => {
+        await expect(target).toBeVisible();
+        await expect.poll(async () => Math.round((await target.boundingBox())!.height)).toBeGreaterThanOrEqual(44);
+      };
+      await gallery.getByRole("button", { name: /^Estoque por mês/ }).click();
+      const product = gallery.getByRole("combobox", { name: "Produto" });
+      await expectTall(gallery.getByRole("button", { name: "Voltar", exact: true }));
+      await expectTall(gallery.getByRole("button", { name: "Adicionar", exact: true }));
+      await expectTall(product);
+      await product.click();
+      const option = page.getByRole("option", { name: "Milho", exact: true });
+      await expectTall(option);
+      await option.click();
+      await expectTall(gallery.getByRole("button", { name: "Tentar de novo", exact: true }));
+      await page.getByRole("button", { name: "Ações do card Número 1", exact: true }).click();
+      await expect(page.getByRole("button", { name: "Remover", exact: true })).toBeVisible();
+      await expect(page.getByRole("group", { name: "Modelo" })).toHaveCount(0);
+    });
   }
 
   test("leaves no gap under Adicionar while the panel scrolls at 360 px", async ({ page }, info) => {

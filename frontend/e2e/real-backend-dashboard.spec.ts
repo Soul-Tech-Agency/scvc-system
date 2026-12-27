@@ -775,6 +775,10 @@ test.describe("#80 the custom dashboard against the real API", () => {
     await expect(page).toHaveURL(/\/painel$/);
     const region = page.getByRole("region", { name: "Saldo das contas por mês" });
     await expect(region.getByText("R$ 1.234,56").first()).toBeVisible();
+    expect((await stored(session)).cards).toMatchObject([
+      { title: "Primeiro", grid: { x: 0, y: 0, w: 4, h: 2 } },
+      { kind: "chart", grid: { x: 4, y: 0, w: 6, h: 4 } },
+    ]);
 
     await region.getByRole("button", { name: /^Ações do card/ }).click();
     await page.getByRole("menuitem", { name: "Editar" }).click();

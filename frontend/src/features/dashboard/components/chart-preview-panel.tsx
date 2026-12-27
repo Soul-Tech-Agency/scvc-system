@@ -89,7 +89,7 @@ export function ChartPreviewPanel({
       role="group"
       aria-labelledby={titleId}
       data-chart-preview=""
-      className="relative flex min-w-0 flex-col gap-4"
+      className="relative flex min-w-0 flex-col gap-4 max-lg:**:data-[slot=button]:min-h-11 max-lg:**:data-[slot=select-trigger]:min-h-11"
       onKeyDown={(event) => {
         if (event.key !== "Escape" || event.defaultPrevented) return;
         if (!event.currentTarget.contains(event.target as Node)) return;
