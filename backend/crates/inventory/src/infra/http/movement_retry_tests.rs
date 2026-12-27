@@ -535,6 +535,68 @@ async fn the_key_of_a_movement_reversed_since_is_refused(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = false)]
+async fn a_replayed_transfer_hides_the_ids_of_the_other_company(pool: PgPool) {
+    let mut http = Http::new(&pool).await;
+    let (farm, sender, maria) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+    http.router = router_of(
+        &pool,
+        FakePartnerDirectory::default().with(farm, maria, "Maria Souza"),
+        FakeMembershipDirectory::default().allowing(farm, sender, "movement:create"),
+        FakeCompanyDirectory::default()
+            .with(http.company_id, "11222333000181")
+            .with(farm, "11222333000262")
+            .named(farm, "Fazenda Santa Rita"),
+    );
+    let entry = http.cases().await.remove(0);
+    http.saved(&entry, &http.clerk(&entry), None).await;
+    let here = entry.body["lines"][0]["product_id"].clone();
+    let there = http.soybean(farm).await;
+    let harvest = json!({
+        "name": "Soja 2025/26", "crop": "soybean", "starts_on": "2025-09-01", "ends_on": "2026-04-30"
+    });
+    let (status, answer) = http
+        .send(&owner(farm), Method::POST, "/harvests", None, &harvest)
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{answer}");
+    let harvest = answer["data"]["id"].clone();
+    let body = json!({
+        "kind": "transfer",
+        "lines": [
+            { "product_id": here, "quantity": 400 },
+            {
+                "company_id": farm,
+                "product_id": there,
+                "owner_id": maria,
+                "harvest_id": harvest,
+                "quantity": 400
+            }
+        ]
+    });
+    let case = Case {
+        other: body.clone(),
+        body,
+        ..entry
+    };
+    let (actor, key) = (
+        user(sender, http.company_id, &["movement:create"]),
+        Uuid::now_v7(),
+    );
+    http.saved(&case, &actor, Some(key)).await;
+
+    let again = http.repeated(&case, &actor, key).await;
+
+    let text = again.to_string();
+    for id in [there, json!(maria), harvest] {
+        assert!(!text.contains(id.as_str().unwrap()), "{again}");
+    }
+    assert_eq!(again["data"]["lines"][0]["product_id"], here);
+    assert_eq!(
+        again["data"]["lines"][1]["company_name"],
+        "Fazenda Santa Rita"
+    );
+}
+
+#[sqlx::test(migrations = false)]
 async fn a_transfer_between_companies_is_replayed_only_with_the_permission_in_both(pool: PgPool) {
     let mut http = Http::new(&pool).await;
     let (farm, sender) = (Uuid::now_v7(), Uuid::now_v7());

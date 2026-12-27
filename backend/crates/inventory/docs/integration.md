@@ -10,7 +10,7 @@ Reads this module needs from other modules (see Queries between modules in `back
 |---|---|---|
 | `PartnerDirectory` | `exists(company_id, partner_id)`, `names(company_id, ids)` | `party::find_partners` |
 | `MembershipDirectory` | `allows(company_id, user_id, permission)`: whether the user is the owner of that company, or a member with that permission | `party::find_membership` |
-| `CompanyDirectory` | `documents(ids)`: the document of each company that exists and isn't removed | `party::find_companies` |
+| `CompanyDirectory` | `documents(ids)`: the document of each company that exists and isn't removed; `names(ids)`: their names, for the other company's line of a transfer | `party::find_companies` |
 | `HarvestClosingDirectory` | `in_force(company_id, harvest_ids)`: the harvests among them with a closing in force (not reopened, partial included), for a manual reversal (ADR 0032 D3.4) | `finance::find_harvests_with_closing_in_force` |
 | `ShareholderDirectory` | `shareholder_ids(company_id)`: the partners that are sócios of the company, for `owner_is_shareholder` and `actions.charge` on `GET /grain-debts` (ADR 0046 D3.10) | `finance::find_shareholder_ids` (ADR 0046 G3; not built yet) |
 | `BoardPriceDirectory` | `in_effect(company_id, product_ids, at)`: per product, the lousa in effect at `at` (`board_price_id`, `price_per_sack`), for the reference price of a charge or a waiver (ADR 0046 D3.10, R2.1); defined in G1, used from G2 | `finance::find_board_prices_in_effect` (G3; not built yet) |

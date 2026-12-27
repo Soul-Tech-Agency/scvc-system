@@ -59,7 +59,7 @@ A change in a filter goes back to page 1. "Limpar filtros" clears every filter a
 
 | Column | Content | Alignment | API field |
 |---|---|---|---|
-| Produto | `product_name` as a link to `/estoque/movimentos/{id}`. The row reads **the first line that belongs to the active company** (its `company_id` is the active one): in a transfer between companies the origin line comes first, and for the destination company it is the other company's line, which carries ids only (no names, no unit) | left | the line's `product_id`, `product_name` |
+| Produto | `product_name` as a link to `/estoque/movimentos/{id}`. The row reads **the first line that belongs to the active company** (its `company_id` is the active one): in a transfer between companies the origin line comes first, and for the destination company it is the other company's line, which has no product, owner, or harvest (ids and names `null`) and no unit | left | the line's `product_id`, `product_name` |
 | Tipo | the kind `Badge` (6.9); for a movement already reversed (`reversed_by_id` is not `null`), the extra badge "Estornado" | left | `kind`, `reversed_by_id` (Q21, decided) |
 | Dono | see below | left | the lines' `owner_id`, `owner_name`, `counterparty_name` |
 | Safra | see below | left | the lines' `harvest_id`, `harvest_name`, `used_in_harvest_name` |
@@ -73,7 +73,7 @@ A change in a filter goes back to page 1. "Limpar filtros" clears every filter a
 |---|---|---|
 | Entrada, saída, ajuste, perda | `owner_name`; "Estoque da companhia" when `owner_id` is `null`; "Parceiro removido" when `owner_id` is set and `owner_name` is `null` | grain: `harvest_name` or "Sem safra" (`harvest_id` `null`); another product: "Usado em {used_in_harvest_name}" for an exit or loss that says it, otherwise "—" |
 | Transferência in the company | "{de} → {para}" (the names as above) | the name when both lines share a harvest, "{a} → {b}" when they differ, "—" for a product that is not grain |
-| Transferência to another company | the active company's side by its names, the other side "Outra companhia" (its line carries ids only): "{dono} → Outra companhia" from the origin company, "Outra companhia → {dono}" from the destination | as above, the other side "Outra companhia" |
+| Transferência to another company | the active company's side by its names, the other side by its company's name (`company_name`), or "Outra companhia" when it is `null` (that company was removed): "{dono} → {companhia}" from the origin company, "{companhia} → {dono}" from the destination | the active company's side as above, the other side "—" (hidden text "não informado"), since "Dono" already names the company: "{safra} → —" or "— → {safra}"; "—" alone for a product that is not grain |
 | Estorno | the owners of its lines, like the movement it reverses | as above |
 
 The list has no actions column: the first column is the link, and the detail has the actions (`movement.md`). The order is the API's.
@@ -116,6 +116,6 @@ None (no feature spec). Derived: `list` returns the movements with a line in the
 ## Open points
 
 - Names and units with each line (Q15), the filters for the company's own stock and "sem safra" (Q17), the optional period (Q22), and the reversed mark (`reversed_by_id`, Q21) were answered by the API (`design-system.md`, 14.1). The period parameters are `from` and `to`, confirmed.
-- A line of another company (a transfer between companies) has `null` names and unit; the list reads the line of the active company and shows "Outra companhia" for the other side.
+- A line of another company (a transfer between companies) has `null` product, owner, and harvest (ids and names) and unit, and its company's name in `company_name`; the list reads the line of the active company and shows that name for the other side in "Dono" ("Outra companhia" when it is `null`) and "—" in "Safra".
 - The ticket in "Origem: Ticket" links to the ticket page (`screens/weighing/ticket.md`); without `ticket:read`, or for a company that is not a grain merchant, it stays plain text. "Compra" and "Compra de insumo" link to the finance pages (`screens/finance/purchase.md`, `input-purchase.md`) in the same way, and the page of a purchase of supplies links back to this list with the chip "Origem" (`origem=input_purchase&origem_id={id}`).
 - An application's exits (origin "Aplicação no talhão", one Saída per item) and a harvest closing's sobra (origin "Fechamento de safra", an Ajuste that increases the company's own stock) are written by the system and cannot be reversed; `movement.md` says how each is undone. Their links go to `screens/farming/application.md` and `screens/finance/harvest-closing.md`; without the permission to read the target each stays plain text.

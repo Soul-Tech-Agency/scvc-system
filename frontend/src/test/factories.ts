@@ -172,6 +172,7 @@ export function aMovementLine(overrides: Partial<MovementLineData> = {}): Moveme
   return {
     line: 1,
     company_id: "01960000-0000-7000-8000-0000000000c1",
+    company_name: null,
     product_id: "01960000-0000-7000-8000-0000000000d1",
     product_name: "Soja",
     category: "grain",

@@ -7,6 +7,7 @@ use shared_kernel::Actor;
 use crate::enterprise::entities::change_record::ChangeRecord;
 
 const ASSISTANT_HIDDEN_PREFIXES: &[&str] = &["partner_contract:"];
+const MOVEMENT_ACTIONS: &str = "inventory.movement.";
 
 fn hidden_from_assistant(actor: &Actor, permission: &str) -> bool {
     actor.caller().assistant_connection_id().is_some()
@@ -20,6 +21,9 @@ fn readable_by(actor: &Actor, mut record: ChangeRecord) -> ChangeRecord {
         !actor.has(permission) || hidden_from_assistant(actor, permission)
     }) {
         record.restrict();
+    }
+    if record.action().starts_with(MOVEMENT_ACTIONS) {
+        record.restrict_other_companies_lines();
     }
     record
 }

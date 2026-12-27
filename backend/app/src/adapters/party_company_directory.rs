@@ -29,6 +29,14 @@ impl inventory::CompanyDirectory for PartyCompanyDirectory {
     async fn documents(&self, ids: &[Uuid]) -> Result<HashMap<Uuid, Document>, UseCaseError> {
         self.documents_of(ids).await
     }
+
+    async fn names(&self, ids: &[Uuid]) -> Result<HashMap<Uuid, String>, UseCaseError> {
+        Ok(party::find_companies(&self.pool, ids)
+            .await?
+            .into_iter()
+            .map(|company| (company.id, company.name))
+            .collect())
+    }
 }
 
 #[async_trait]
@@ -112,6 +120,24 @@ mod tests {
 
         assert_eq!(documents.len(), 2);
         assert_eq!(documents[&matriz].root(), documents[&filial].root());
+    }
+
+    #[sqlx::test]
+    async fn inventory_gets_the_names_of_the_companies_not_removed(pool: PgPool) {
+        party::migrate(&pool).await.unwrap();
+        let ana = sign_up(&pool, "ana@example.com", "+5514999999999", "52998224725").await;
+        let matriz = company_of(&pool, ana, "11.222.333/0001-81").await;
+        let removed = company_of(&pool, ana, "11.222.333/0002-62").await;
+        sqlx::query("UPDATE party.companies SET deleted_at = now() WHERE id = $1")
+            .bind(removed)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let directory = PartyCompanyDirectory::new(pool);
+
+        let names = directory.names(&[matriz, removed]).await.unwrap();
+
+        assert_eq!(names, HashMap::from([(matriz, "Cerealista".to_string())]));
     }
 
     #[sqlx::test]

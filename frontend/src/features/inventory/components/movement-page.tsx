@@ -23,7 +23,6 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { useActiveCompany, useCan } from "@/lib/account/active-company-context";
-import { useCompanies } from "@/lib/account/queries";
 import { errorMessage } from "@/lib/api/api-error";
 import { focusPageHeading } from "@/lib/focus-page-heading";
 import { usePageError } from "@/lib/page-hold";
@@ -66,15 +65,6 @@ type LineView = {
   company: string;
 };
 
-function useCompanyName(companyId: string): (id: string) => string {
-  const active = useActiveCompany();
-  const companies = useCompanies();
-  return (id) => {
-    if (id === companyId) return active?.company.name ?? OTHER_COMPANY_LABEL;
-    return companies.data?.find((company) => company.id === id)?.name ?? OTHER_COMPANY_LABEL;
-  };
-}
-
 function LineQuantity({ line, unit, grain }: { line: MovementLine; unit: QuantityUnit | null; grain: boolean }) {
   if (!unit) return <span className="tabular-nums">{line.quantity}</span>;
   return (
@@ -110,7 +100,7 @@ function LineHarvest({ view, grain }: { view: LineView; grain: boolean }) {
 
 function MovementLines({ movement, companyId }: { movement: Movement; companyId: string }) {
   const isDesktop = useMediaQuery("(min-width: 768px)", true);
-  const companyName = useCompanyName(companyId);
+  const activeName = useActiveCompany()?.company.name;
   const main = primaryLine(movement, companyId);
   const grain = isGrain(main?.category);
   const unit = productUnitSymbol(main?.unit);
@@ -118,7 +108,7 @@ function MovementLines({ movement, companyId }: { movement: Movement; companyId:
   const views: LineView[] = movement.lines.map((line) => ({
     line,
     own: line.company_id === companyId,
-    company: companyName(line.company_id),
+    company: (line.company_id === companyId ? activeName : line.company_name) ?? OTHER_COMPANY_LABEL,
   }));
 
   if (!isDesktop) {

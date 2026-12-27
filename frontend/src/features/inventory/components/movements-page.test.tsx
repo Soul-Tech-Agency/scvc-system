@@ -204,17 +204,24 @@ describe("MovementsPage", () => {
       origin_id: null,
       transfer_purpose: null,
       lines: [
-        aMovementLine({ line: 1, company_id: "c9", product_name: null, category: null, unit: null, harvest_name: null, quantity: -5_000_000 }),
+        aMovementLine({ line: 1, company_id: "c9", company_name: "Cerealista Filial", product_id: null, product_name: null, category: null, subcategory: null, unit: null, harvest_id: null, harvest_name: null, quantity: -5_000_000 }),
         aMovementLine({ line: 2, quantity: 5_000_000 }),
       ],
     });
     serveMovements(() => [between]);
-    renderPage(<MovementsPage />);
+    const { unmount } = renderPage(<MovementsPage />);
 
     const row = within(await screen.findByRole("table", { name: "Movimentos de estoque" })).getAllByRole("row")[1];
-    expect(row).toHaveTextContent("Outra companhia → Estoque da companhia");
-    expect(row).toHaveTextContent("Outra companhia → Soja 2025/26");
+    expect(row).toHaveTextContent("Cerealista Filial → Estoque da companhia");
+    expect(within(row).getByRole("cell", { name: "não informado → Soja 2025/26" })).toHaveTextContent("—não informado → Soja 2025/26");
     expect(within(row).getByRole("link", { name: "Soja" })).toBeInTheDocument();
+    unmount();
+
+    setViewportWidth(360);
+    renderPage(<MovementsPage />);
+    expect(await screen.findByRole("list", { name: "Movimentos de estoque" })).toHaveTextContent(
+      "Cerealista Filial → Estoque da companhia · —não informado → Soja 2025/26",
+    );
   });
 
   it("keeps origins as text without permission, and tickets plain for a farm", async () => {

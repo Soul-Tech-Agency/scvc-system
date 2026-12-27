@@ -13404,6 +13404,12 @@ export interface components {
             /** Format: uuid */
             company_id: string;
             /**
+             * @description The other company's name, on the line of another company; `null` on the active company's
+             *     lines and when that company was removed.
+             * @example Cerealista Filial
+             */
+            company_name: string | null;
+            /**
              * Format: int64
              * @example -732000
              */
@@ -13419,8 +13425,11 @@ export interface components {
             /** Format: uuid */
             owner_id: string | null;
             owner_name: string | null;
-            /** Format: uuid */
-            product_id: string;
+            /**
+             * Format: uuid
+             * @description `null` on the line of another company, like `owner_id` and `harvest_id`.
+             */
+            product_id: string | null;
             /** @example Diesel S10 */
             product_name: string | null;
             /**
@@ -28860,7 +28869,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The company's change records, newest first (`occurred_at`, then `id`). `from` and `to` are ISO 8601 times with an offset (`+` encoded as `%2B`), both included and both optional; the text filters match the whole value. A record that needs a permission the caller lacks to show its personal values (a partner's payment account without `partner_payment_account:read`) has each of them, in `before` and `after`, as `"[restricted]"` */
+            /** @description The company's change records, newest first (`occurred_at`, then `id`). `from` and `to` are ISO 8601 times with an offset (`+` encoded as `%2B`), both included and both optional; the text filters match the whole value. A record that needs a permission the caller lacks to show its personal values (a partner's payment account without `partner_payment_account:read`) has each of them, in `before` and `after`, as `"[restricted]"`. A movement's line of another company (a transfer between companies) has its product, owner and harvest ids as `"[restricted]"` for every reader */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -28932,7 +28941,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The change record. When it needs a permission the caller lacks to show its personal values (a partner's payment account without `partner_payment_account:read`), each of them, in `before` and `after`, is `"[restricted]"` */
+            /** @description The change record. When it needs a permission the caller lacks to show its personal values (a partner's payment account without `partner_payment_account:read`), each of them, in `before` and `after`, is `"[restricted]"`. A movement's line of another company (a transfer between companies) has its product, owner and harvest ids as `"[restricted]"` for every reader */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -46323,7 +46332,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The movements with a line in the active company (a transfer between companies shows in both), newest registered first (`created_at`, then `id`), with their lines. `product_id`, `owner_id` or `company_stock=true` (the company's own stock), and `harvest_id` or `without_harvest=true` match one same line of the active company. `from` and `to` are ISO 8601 times with an offset (`+` encoded as `%2B`) on `occurred_at`, both included. `origin_id` needs `origin`. Names and units come only for lines of the active company */
+            /** @description The movements with a line in the active company (a transfer between companies shows in both), newest registered first (`created_at`, then `id`), with their lines. `product_id`, `owner_id` or `company_stock=true` (the company's own stock), and `harvest_id` or `without_harvest=true` match one same line of the active company. `from` and `to` are ISO 8601 times with an offset (`+` encoded as `%2B`) on `occurred_at`, both included. `origin_id` needs `origin`. Names and units come only for lines of the active company. On the line of another company (a transfer between companies), `product_id`, `owner_id`, `harvest_id` and the names are `null` and `company_name` is that company's name */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -46682,7 +46691,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The movement with its lines; `reversed_by_id` is the reversal that undid it, and a reversal's `origin_id` is the movement it undid */
+            /** @description The movement with its lines; `reversed_by_id` is the reversal that undid it, and a reversal's `origin_id` is the movement it undid. On the line of another company (a transfer between companies), `product_id`, `owner_id`, `harvest_id` and the names are `null` and `company_name` is that company's name */
             200: {
                 headers: {
                     [name: string]: unknown;
