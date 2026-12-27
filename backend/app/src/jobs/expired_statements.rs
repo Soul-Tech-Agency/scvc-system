@@ -1,9 +1,16 @@
+use std::sync::Arc;
+
 use chrono::Utc;
 use chrono_tz::America::Sao_Paulo;
 use shared_kernel::Actor;
 use uuid::Uuid;
 
 use super::{DAY, Job, certificate_expiry};
+use crate::adapters::{
+    FarmingPlantingDirectory, InventoryHarvestCatalog, InventoryProductCatalog,
+    InventoryStockDirectory, PartyMemberDirectory, PartyPartnerDirectory,
+    ProcurementPurchaseRequestDirectory, WeighingTicketDirectory,
+};
 
 /// The hour and minute in Brasília the job runs, away from the day's peak and after the
 /// expired documents.
@@ -11,7 +18,8 @@ const RUNS_AT_HOUR: u32 = 3;
 const RUNS_AT_MINUTE: u32 = 30;
 
 /// The daily "Expired statements" job (ADR 0045 D5, R2.4, R2.9 F6): purges the bank statements
-/// whose retention ended, as `System`, under the job's advisory lock.
+/// whose retention ended, as `System`, under the job's advisory lock. Then it prices the loads left
+/// waiting for the lousa (#149), whose failure never fails the purge.
 pub fn job() -> Job {
     Job::new(
         "expired_statements",
@@ -21,11 +29,32 @@ pub fn job() -> Job {
             Box::pin(async move {
                 let actor = Actor::system(request_id, Uuid::nil());
                 let today = Utc::now().with_timezone(&Sao_Paulo).date_naive();
-                let report = finance::purge_expired_statements(&pool, &actor, today).await?;
-                Ok(report.purged)
+                let report = finance::purge_expired_statements(&pool, &actor, today).await;
+                let priced = price_waiting_loads(&pool, &actor).await;
+                Ok(report?.purged + priced)
             })
         },
     )
+}
+
+async fn price_waiting_loads(pool: &sqlx::PgPool, actor: &Actor) -> usize {
+    finance::price_waiting_loads(
+        pool,
+        actor,
+        Arc::new(PartyPartnerDirectory::new(pool.clone())),
+        Arc::new(InventoryProductCatalog::new(pool.clone())),
+        Arc::new(InventoryHarvestCatalog::new(pool.clone())),
+        Arc::new(WeighingTicketDirectory::new(pool.clone())),
+        Arc::new(InventoryStockDirectory::new(pool.clone())),
+        Arc::new(PartyMemberDirectory::new(pool.clone())),
+        Arc::new(FarmingPlantingDirectory::new(pool.clone())),
+        Arc::new(ProcurementPurchaseRequestDirectory::new(pool.clone())),
+    )
+    .await
+    .unwrap_or_else(|error| {
+        tracing::warn!(%error, "the loads waiting for the lousa could not be read");
+        0
+    })
 }
 
 #[cfg(test)]

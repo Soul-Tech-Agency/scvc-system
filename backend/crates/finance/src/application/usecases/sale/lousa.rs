@@ -125,11 +125,24 @@ pub async fn price_left_behind(
     waiting: Vec<Sale>,
 ) {
     for sale in waiting {
-        let id = sale.id();
-        if let Err(error) = price_one(repositories, ports, actor, sale).await {
-            tracing::warn!(%error, sale_id = %id, "a load waiting for the lousa was not priced");
-        }
+        try_price(repositories, ports, actor, sale).await;
     }
+}
+
+/// Whether the load was priced, in its own transaction; a failure is only logged.
+pub(super) async fn try_price(
+    repositories: &Repositories,
+    ports: &Ports,
+    actor: &Actor,
+    sale: Sale,
+) -> bool {
+    let id = sale.id();
+    price_one(repositories, ports, actor, sale)
+        .await
+        .unwrap_or_else(|error| {
+            tracing::warn!(%error, sale_id = %id, "a load waiting for the lousa was not priced");
+            false
+        })
 }
 
 async fn price_one(
@@ -137,12 +150,12 @@ async fn price_one(
     ports: &Ports,
     actor: &Actor,
     sale: Sale,
-) -> Result<(), UseCaseError> {
+) -> Result<bool, UseCaseError> {
     if sale.status() != CommercialStatus::Pending || sale.unpriced_quantity() == 0 {
-        return Ok(());
+        return Ok(false);
     }
     let Some(lousa) = in_effect(repositories, &sale).await? else {
-        return Ok(());
+        return Ok(false);
     };
     let mut changes = Changes::default();
     price_loads(
@@ -153,6 +166,5 @@ async fn price_one(
         &mut changes,
     )
     .await?;
-    repositories.unit_of_work.commit(changes).await?;
-    Ok(())
+    Ok(repositories.unit_of_work.commit(changes).await?)
 }

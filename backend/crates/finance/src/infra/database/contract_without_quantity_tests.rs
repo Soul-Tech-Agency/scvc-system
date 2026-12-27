@@ -1,6 +1,6 @@
 use shared_kernel::events::ActionPerformed;
 use shared_kernel::value_objects::MovementKind;
-use shared_kernel::{Caller, PageRequest};
+use shared_kernel::{Actor, Caller, PageRequest};
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -28,6 +28,9 @@ use crate::application::usecases::harvest_position::{
 };
 use crate::application::usecases::receiving_capacity::{
     ReceivingCapacityRequest, ReceivingCapacityUseCase,
+};
+use crate::application::usecases::sale::price_waiting::{
+    PriceWaitingLoadsRequest, PriceWaitingLoadsUseCase,
 };
 use crate::enterprise::entities::contract::Contract;
 use crate::enterprise::entities::purchase::{Purchase, PurchaseDraft};
@@ -610,4 +613,36 @@ async fn a_lousa_prices_the_loads_waiting_in_a_contract_at_the_lousa(pool: PgPoo
         .await
         .unwrap();
     assert_eq!(totals[&at_the_lousa.id()].delivered_value, 1_220_000);
+
+    let mut too_early = kit.sale(kit.buyer, 100, "2026-03-08T15:00:00Z");
+    let mut late = kit.sale(kit.buyer, 100, "2026-03-11T15:00:00Z");
+    let mut changes = Changes::audited(ActionPerformed::new(
+        &Caller::system(None),
+        "finance.test",
+        "sale",
+        late.id(),
+    ));
+    for sale in [&mut too_early, &mut late] {
+        sale.allocate_to_be_fixed(at_the_lousa.id(), None).unwrap();
+        changes.sales.push(Stored::New(sale.clone()));
+    }
+    assert!(real.unit_of_work.commit(changes).await.unwrap());
+    let ids = |sales: Vec<Sale>| sales.iter().map(Sale::id).collect::<Vec<_>>();
+    let found = real.sales.late_for_contract_lousa(None, 100).await.unwrap();
+    assert_eq!(ids(found), [late.id()]);
+    let after = Some((late.occurred_at(), late.id()));
+    let none = real
+        .sales
+        .late_for_contract_lousa(after, 100)
+        .await
+        .unwrap();
+    assert!(none.is_empty());
+
+    let pass = PriceWaitingLoadsUseCase::new(real.clone(), kit.ports.clone())
+        .handle(&Actor::system(None, Uuid::nil()), PriceWaitingLoadsRequest)
+        .await
+        .unwrap();
+    assert_eq!(pass.data, 1);
+    let priced = find(late.id()).await.unwrap().unwrap();
+    assert_eq!(priced.value(), Some(1_220_000));
 }

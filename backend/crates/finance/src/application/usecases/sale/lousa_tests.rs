@@ -1,9 +1,10 @@
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
-use shared_kernel::{DomainError, RepositoryError, UseCaseError};
+use shared_kernel::{Actor, DomainError, RepositoryError, UseCaseError};
 use uuid::Uuid;
 
+use super::price_waiting::{AT_MOST, PriceWaitingLoadsRequest, PriceWaitingLoadsUseCase};
 use super::update::{UpdateSaleRequest, UpdateSaleUseCase};
 use crate::application::repositories::fakes::{FakeFinance, State};
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored, UnitOfWork};
@@ -336,4 +337,56 @@ async fn a_lousa_used_by_a_load_is_not_removed_and_a_new_one_never_changes_the_l
             ..
         }))
     ));
+}
+
+#[tokio::test]
+async fn the_daily_pass_prices_the_late_loads_and_one_that_fails_takes_no_place() {
+    let kit = Kit::new();
+    let contract = at_the_lousa(&kit);
+    let too_early = left_waiting(&kit, &contract, "2026-03-09T15:00:00Z");
+    kit.board_price(kit.soybean.id, "2026-03-10T11:00:00Z", 12_000);
+    let fails = left_waiting(&kit, &contract, "2026-03-10T12:00:00Z");
+    let last = left_waiting(&kit, &contract, "2026-03-12T15:00:00Z");
+    for _ in 0..AT_MOST {
+        left_waiting(&kit, &contract, "2026-03-11T15:00:00Z");
+    }
+    let repositories = Repositories {
+        unit_of_work: Arc::new(RefusingUnitOfWork {
+            store: kit.store.clone(),
+            refused: Mutex::new(Some(fails.id())),
+        }),
+        ..kit.repositories.clone()
+    };
+    let pass = PriceWaitingLoadsUseCase::new(repositories, kit.ports.clone());
+    let system = Actor::system(None, Uuid::nil());
+
+    let first = pass
+        .handle(&system, PriceWaitingLoadsRequest)
+        .await
+        .unwrap();
+
+    assert_eq!(first.data, AT_MOST);
+    assert_eq!(price_of(&kit, fails.id()), None);
+    assert_eq!(price_of(&kit, last.id()), None);
+
+    let second = pass
+        .handle(&system, PriceWaitingLoadsRequest)
+        .await
+        .unwrap();
+
+    assert_eq!(second.data, 2);
+    assert_eq!(price_of(&kit, fails.id()), Some(12_200));
+    assert_eq!(price_of(&kit, last.id()), Some(12_200));
+    assert_eq!(price_of(&kit, too_early.id()), None);
+}
+
+#[tokio::test]
+async fn only_the_system_runs_the_daily_pass() {
+    let kit = Kit::new();
+
+    let refused = PriceWaitingLoadsUseCase::new(kit.repositories.clone(), kit.ports.clone())
+        .handle(&kit.owner(), PriceWaitingLoadsRequest)
+        .await;
+
+    assert!(matches!(refused, Err(UseCaseError::Forbidden("system"))));
 }

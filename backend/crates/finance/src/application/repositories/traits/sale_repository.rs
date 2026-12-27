@@ -61,4 +61,12 @@ pub trait SaleRepository: Send + Sync {
         company_id: Uuid,
         product_id: Uuid,
     ) -> Result<Vec<Sale>, RepositoryError>;
+
+    /// Those of every company that have a lousa in effect at their moment, oldest first, after
+    /// the given one.
+    async fn late_for_contract_lousa(
+        &self,
+        after: Option<(DateTime<Utc>, Uuid)>,
+        limit: i64,
+    ) -> Result<Vec<Sale>, RepositoryError>;
 }
