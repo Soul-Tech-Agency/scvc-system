@@ -54,6 +54,7 @@ import { formatQuantity } from "@/lib/units";
 import { useFormRouter } from "@/lib/use-form-router";
 import { useRegisterOutcome } from "@/lib/use-register-outcome";
 import { useThrottledValue } from "@/lib/use-throttled-value";
+import { isCalendarDate } from "@/lib/validators";
 
 import {
   REGISTER_HARVEST_RECORD_PATH,
@@ -386,7 +387,7 @@ function CreateBody() {
   const planting = plantingId === null ? null : (chosen.data ?? null);
   const contextLine = [
     planting ? plantingName(planting) : null,
-    values.harvestedOn ? formatCalendarDate(values.harvestedOn) : null,
+    values.harvestedOn && isCalendarDate(values.harvestedOn) ? formatCalendarDate(values.harvestedOn) : null,
     destinationName,
   ]
     .filter(Boolean)
