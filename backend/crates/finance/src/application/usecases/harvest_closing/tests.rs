@@ -303,7 +303,8 @@ async fn the_preview_proposes_the_refused_loads_with_their_buyer_and_the_lousa()
     let soybean = &view.products[0];
     assert_eq!(soybean.product.surplus.quantity, 21_399_000);
     assert_eq!(soybean.product.surplus.price_per_sack, Some(12_000));
-    assert_eq!(soybean.product.surplus.value, 4_279_800);
+    assert_eq!(soybean.product.surplus.known_value(), Some(4_279_800));
+    assert_eq!(view.closing.total_result(), Some(6_179_800));
     assert_eq!(
         soybean
             .board_price
@@ -772,10 +773,20 @@ async fn a_sobra_needs_its_price_and_left_out_ids_must_be_proposed() {
     let example = example();
     let kit = &example.kit;
 
-    assert_eq!(
-        invalid_field(close(kit, &example.owner, priced(kit, 0)).await),
-        "products.0.surplus_price_per_sack"
-    );
+    for price in [None, Some(0), Some(-1)] {
+        let mut products = priced(kit, 0);
+        products[0].surplus_price_per_sack = price;
+        match close(kit, &example.owner, products).await {
+            Err(UseCaseError::Domain(DomainError::Invalid { field, message })) => {
+                assert_eq!(field, "products.0.surplus_price_per_sack");
+                assert_eq!(
+                    message,
+                    "Informe o preço por saca da sobra, maior que zero."
+                );
+            }
+            other => panic!("expected invalid, got {:?}", other.map(|view| view.closing)),
+        }
+    }
     assert_eq!(
         invalid_field(close(kit, &example.owner, Vec::new()).await),
         "products"
@@ -803,6 +814,7 @@ async fn a_sobra_needs_its_price_and_left_out_ids_must_be_proposed() {
         "products.1.excluded_ticket_ids"
     );
     assert!(kit.store.state().harvest_closings.is_empty());
+    assert!(kit.store.events().is_empty());
 }
 
 #[tokio::test]
@@ -1186,9 +1198,81 @@ async fn without_a_lousa_the_preview_proposes_the_sobra_with_no_price_and_no_val
     assert_eq!(product.board_price, None);
     assert_eq!(product.product.surplus.quantity, 6_000_000);
     assert_eq!(product.product.surplus.price_per_sack, None);
-    assert_eq!(product.product.surplus.value, 0);
+    assert_eq!(product.product.surplus.known_value(), None);
     assert_eq!(product.product.surplus.status, None);
+    assert_eq!(view.closing.total_result(), None);
     assert!(kit.store.events().is_empty());
+}
+
+#[tokio::test]
+async fn without_a_sobra_the_preview_has_its_total_with_or_without_a_lousa() {
+    let example = example();
+    let kit = &example.kit;
+    kit.tickets.clear_refused();
+
+    let with_lousa = preview(kit, &example.owner).await.unwrap();
+    kit.store.seed(|state| state.board_prices.clear());
+    let without_lousa = preview(kit, &example.owner).await.unwrap();
+
+    for view in [with_lousa, without_lousa] {
+        assert_eq!(view.products[0].product.surplus.known_value(), Some(0));
+        assert_eq!(view.closing.total_result(), Some(1_900_000));
+    }
+}
+
+#[tokio::test]
+async fn only_the_product_without_a_lousa_has_its_sobra_unvalued_and_the_total_waits() {
+    let example = example();
+    let kit = &example.kit;
+    kit.stock.set(
+        kit.company_id,
+        kit.corn.id,
+        Some(kit.producer),
+        Some(kit.harvest.id),
+        sacks(10),
+    );
+    kit.tickets.refuse(
+        kit.company_id,
+        Some(kit.harvest.id),
+        RefusedExit {
+            id: Uuid::now_v7(),
+            scale_code: "1401".to_string(),
+            product_id: kit.corn.id,
+            quantity_grams: 6_000_000,
+            customer_id: Some(kit.buyer),
+            second_weighing_at: moment("2026-04-22T10:00:00Z"),
+        },
+    );
+
+    let view = preview(kit, &example.owner).await.unwrap();
+
+    let value_of = |product_id: Uuid| {
+        view.products
+            .iter()
+            .find(|line| line.product.product_id == product_id)
+            .unwrap()
+            .product
+            .surplus
+            .known_value()
+    };
+    assert_eq!(value_of(kit.soybean.id), Some(4_279_800));
+    assert_eq!(value_of(kit.corn.id), None);
+    assert_eq!(view.closing.total_result(), None);
+}
+
+#[tokio::test]
+async fn without_a_lousa_a_typed_price_closes_and_values_the_sobra() {
+    let example = example();
+    let kit = &example.kit;
+    kit.store.seed(|state| state.board_prices.clear());
+
+    let view = close(kit, &example.owner, priced(kit, 11_800))
+        .await
+        .unwrap();
+
+    let surplus = &view.closing.products()[0].surplus;
+    assert_eq!(surplus.known_value(), Some(4_208_470));
+    assert_eq!(view.closing.total_result(), Some(6_108_470));
 }
 
 #[tokio::test]
