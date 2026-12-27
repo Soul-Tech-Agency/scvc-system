@@ -1,10 +1,12 @@
+import { DASHBOARD_SCOPE } from "@/lib/records/dashboard-keys";
+
 import type { ReadyChart } from "./chart-types";
 import type { Card, CardFormat, Formula } from "./types";
 
 export type CompanyId = string | undefined;
 
 export const dashboardKeys = {
-  all: ["dashboard"] as const,
+  all: [DASHBOARD_SCOPE] as const,
   company: (companyId: CompanyId) => [...dashboardKeys.all, companyId ?? null] as const,
   layout: (companyId: CompanyId) => [...dashboardKeys.company(companyId), "layout"] as const,
   values: (companyId: CompanyId) => [...dashboardKeys.company(companyId), "values"] as const,

@@ -100,6 +100,7 @@ export const REMEMBERED_SCREENS: Readonly<Record<string, RememberedParams>> = {
     safra: "id",
     zerados: "option",
     negativo: "option",
+    fechadas: "option",
     categoria: "option",
     tipo: "option",
   },

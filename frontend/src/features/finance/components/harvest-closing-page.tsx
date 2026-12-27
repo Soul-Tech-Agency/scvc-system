@@ -546,7 +546,13 @@ function ClosingView({ id }: { id: string }) {
         <TotalResult totals={totals} total={data.total_result} />
         {data.products.map((product) => (
           <div key={product.product_id} className="flex flex-col gap-6">
-            <HarvestProductFigures product={product} harvestId={data.harvest_id} harvestName={data.harvest_name ?? ""} mode="kept" />
+            <HarvestProductFigures
+              product={product}
+              harvestId={data.harvest_id}
+              harvestName={data.harvest_name ?? ""}
+              mode="kept"
+              isClosed={!reopened || inForce !== undefined}
+            />
             {isMerchant ? (
               <SurplusBlock
                 product={product}

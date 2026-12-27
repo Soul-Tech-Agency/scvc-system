@@ -154,6 +154,8 @@ The status line is the only place where `uncovered` is read, and it shows a badg
 | below 0 | `info`, `Info` | "{x} sc sem destino" ({x} without the sign) | the same sum, which gives "−{x} sc" with the minus sign |
 | 0 | `success`, `CheckCircle2` | "Coberto" | the same sum |
 
+With a closing in force the harvest raises no warning (user, 2026-12-27): "Faltam {x} sc para cobrir as vendas" keeps its words and number, with the badge `secondary` and the icon `Info`.
+
 The sum is written so the owner can check it against his own sheet; it uses the API's three figures and the API's `uncovered`, never recomputed (the screen shows the sum as text of the figures it received). In `live` and `preview` the labels "A entregar em contratos de venda" and "A receber em contratos de compra" are links to the open contracts (`/comercial/contratos?tipo=sale&situacao=open&safra={id}&produto={product_id}` and `tipo=purchase`; owner or `contract:read`), and "Estoque da companhia na safra" to the balance (`/estoque/saldos?produto={product_id}&dono=companhia&safra={id}`; owner or `stock_balance:read`).
 
 ## The owners (third group, slice 2)

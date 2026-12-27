@@ -112,6 +112,9 @@ export const NEGATIVE_BALANCE_TEXTS = {
   noticeAction: "Ver saldos negativos",
   emptyTitle: "Nenhum saldo negativo",
   emptyText: "Nenhum parceiro está com saldo negativo agora.",
+  showClosed: "Mostrar safras fechadas",
+  closedChip: "Safras fechadas",
+  closedHidden: "Saldos de safras fechadas não aparecem; ligue \"Mostrar safras fechadas\" para vê-los.",
 } as const;
 
 export function negativeBalanceCountText(count: number): string {

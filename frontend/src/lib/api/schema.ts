@@ -68173,6 +68173,8 @@ export interface operations {
                 subcategory?: string;
                 include_zero?: boolean;
                 negative?: boolean;
+                /** @description `true` leaves out the balances of the harvests with a closing in force ("Fechar safra", partial included), which no longer raise warnings; the ones without harvest stay, and a harvest reopened comes back. With `negative=true`, the balances the notice counts. `false`, as without it, answers every harvest. */
+                exclude_closed_harvests?: boolean;
             };
             header?: {
                 /** @description The active company of a user. Ignored for integration keys, which carry their own company. */

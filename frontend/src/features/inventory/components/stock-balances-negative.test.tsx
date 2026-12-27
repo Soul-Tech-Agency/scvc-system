@@ -99,6 +99,7 @@ describe("StockBalancesPage: negative balances (AC-18 to AC-21)", () => {
     const count = served.countQueries.at(-1);
     expect(count?.get("negative")).toBe("true");
     expect(count?.get("per_page")).toBe("1");
+    expect(count?.get("exclude_closed_harvests")).toBe("true");
     expect(count?.has("category")).toBe(false);
     expect(count?.has("harvest_id")).toBe(false);
   });
@@ -191,7 +192,11 @@ describe("StockBalancesPage: negative balances (AC-18 to AC-21)", () => {
     renderPage(<StockBalancesPage />, { searchParams: "?negativo=sim", onUrlUpdate });
 
     expect(await screen.findByText("Nenhum saldo negativo")).toBeInTheDocument();
-    expect(screen.getByText("Nenhum parceiro está com saldo negativo agora.")).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'Nenhum parceiro está com saldo negativo agora. Saldos de safras fechadas não aparecem; ligue "Mostrar safras fechadas" para vê-los.',
+      ),
+    ).toBeInTheDocument();
     expect(screen.queryByText(NOTICE)).toBeNull();
 
     const clear = screen.getAllByRole("button", { name: "Limpar filtros" }).at(-1);

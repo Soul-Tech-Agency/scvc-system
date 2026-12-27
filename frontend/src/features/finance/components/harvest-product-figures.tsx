@@ -208,11 +208,15 @@ function MaybeLink({ href, children }: { href: string | null; children: ReactNod
   return href ? <TextLink href={href}>{children}</TextLink> : <>{children}</>;
 }
 
-function CoverageStatus({ product }: { product: FiguresProduct }) {
+function CoverageStatus({ product, isClosed }: { product: FiguresProduct; isClosed: boolean }) {
   const { uncovered } = product;
   const badge =
     uncovered > 0 ? (
-      <StatusBadge variant="warning" icon={TriangleAlert} label={`Faltam ${sacks(uncovered)} para cobrir as vendas`} />
+      <StatusBadge
+        variant={isClosed ? "secondary" : "warning"}
+        icon={isClosed ? Info : TriangleAlert}
+        label={`Faltam ${sacks(uncovered)} para cobrir as vendas`}
+      />
     ) : uncovered < 0 ? (
       <StatusBadge variant="info" icon={Info} label={`${sacks(-uncovered)} sem destino`} />
     ) : (
@@ -231,11 +235,13 @@ export function HarvestProductFigures({
   harvestId,
   harvestName,
   mode,
+  isClosed = false,
 }: {
   product: FiguresProduct;
   harvestId: string;
   harvestName: string;
   mode: FiguresMode;
+  isClosed?: boolean;
 }) {
   const links = mode !== "kept";
   const isFarm = useActiveCompany()?.company.kind === "farm";
@@ -400,7 +406,7 @@ export function HarvestProductFigures({
               </TableRow>
             </TableBody>
           </Table>
-          <CoverageStatus product={product} />
+          <CoverageStatus product={product} isClosed={isClosed} />
         </div>
       </div>
       <div className="flex flex-col gap-2">

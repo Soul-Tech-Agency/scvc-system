@@ -100,7 +100,7 @@ A baixa of kind `offset` (barter) carries **Compensado na troca** (`secondary`, 
 
 | Where | Badge | Variant | Icon | Meaning |
 |---|---|---|---|---|
-| The coverage of a product | **Faltam {x} sc para cobrir as vendas** | `warning` | `TriangleAlert` | more to deliver than the company has and will receive |
+| The coverage of a product | **Faltam {x} sc para cobrir as vendas** | `warning` | `TriangleAlert` | more to deliver than the company has and will receive; `secondary` and `Info` with a closing in force |
 | | **{x} sc sem destino** | `info` | `Info` | more grain than sales |
 | | **Coberto** | `success` | `CheckCircle2` | exactly enough |
 | The result | **Prejuízo** | `destructive` | `TrendingDown` | the gross result is below zero (the minus sign is written too) |
