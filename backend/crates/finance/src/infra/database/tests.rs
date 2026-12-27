@@ -8433,7 +8433,7 @@ mod contracts_totals {
                 )
                 .await
                 .unwrap();
-            let listed_quantity: i64 = listed.items.iter().map(Contract::quantity).sum();
+            let listed_quantity: i64 = listed.items.iter().filter_map(Contract::quantity).sum();
 
             let rows = aggregate(&pg.repositories, pg.company_id(), &filter).await;
 
