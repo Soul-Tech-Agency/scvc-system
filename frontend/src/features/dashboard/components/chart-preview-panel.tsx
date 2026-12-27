@@ -16,7 +16,10 @@ import { BuilderField, OptionSelect } from "./builder-field";
 import { ChartPreview } from "./card-preview";
 
 const PREVIEW_ID = "previa";
-const keepFocus = (event: MouseEvent) => event.preventDefault();
+
+function keepFocus(event: MouseEvent) {
+  if (event.target instanceof Element && event.target.closest('[data-slot="button"]')) event.preventDefault();
+}
 
 function fieldOf(chart: ChartId, catalog: Catalog) {
   const { product, category } = choiceFields(chart);
@@ -90,6 +93,7 @@ export function ChartPreviewPanel({
       aria-labelledby={titleId}
       data-chart-preview=""
       className="relative flex min-w-0 flex-col gap-4 max-lg:**:data-[slot=button]:min-h-11 max-lg:**:data-[slot=select-trigger]:min-h-11"
+      onMouseDown={keepFocus}
       onKeyDown={(event) => {
         if (event.key !== "Escape" || event.defaultPrevented) return;
         if (!event.currentTarget.contains(event.target as Node)) return;
@@ -102,7 +106,6 @@ export function ChartPreviewPanel({
         variant="ghost"
         size="sm"
         className="-ml-2 self-start max-lg:h-11"
-        onMouseDown={keepFocus}
         onClick={onBack}
       >
         <ArrowLeft aria-hidden="true" />
@@ -151,14 +154,13 @@ export function ChartPreviewPanel({
           {reason}
         </p>
       ) : null}
-      <div className="sticky bottom-0 z-10 -mx-4 border-t bg-card p-4">
+      <div data-bottom-actions className="sticky bottom-0 z-10 -mx-4 border-t bg-card p-4">
         <Button
           type="button"
           className="w-full aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
           disabled={disabled}
           aria-disabled={reason !== null || undefined}
           aria-describedby={reason ? reasonId : titleId}
-          onMouseDown={keepFocus}
           onClick={add}
         >
           <Plus aria-hidden="true" />
