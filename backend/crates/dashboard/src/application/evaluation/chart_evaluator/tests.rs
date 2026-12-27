@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use chrono::{DateTime, Utc};
@@ -8,7 +9,7 @@ use crate::application::evaluation::card_value::Failure;
 use crate::application::ports::evaluation_sources::EvaluationSources;
 use crate::application::ports::field_figures::{PlantingCost, PlantingYield};
 use crate::application::ports::finance_figures::{
-    AccountBalance, AccountMonths, CategoryAmount, CategoryOpen, MonthAmount, OpenByDue,
+    AccountBalance, AccountMonths, CategoryAmount, CategoryOpen, MonthAmount, OpenByDue, Position,
     TradesOfMonth, WithdrawnMonth,
 };
 use crate::application::ports::stock_figures::GrainStock;

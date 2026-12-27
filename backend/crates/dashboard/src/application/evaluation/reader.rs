@@ -56,6 +56,10 @@ pub struct SourceReader {
     stock_months: Memo<StockMonthsKey, Vec<i128>>,
     board_months: Memo<(Uuid, MonthWindow), Vec<Option<i64>>>,
     negative_balances: Memo<(), i64>,
+    account_months: Memo<(Option<Uuid>, MonthWindow), Result<AccountMonths, AccountProblem>>,
+    categories_by_month: Memo<(CategoryKind, MonthWindow), Vec<CategoryMonths>>,
+    category_by_month: Memo<(Uuid, MonthWindow), Option<CategoryMonths>>,
+    trades_by_month: Memo<(Uuid, Option<Uuid>, MonthWindow), Vec<TradesOfMonth>>,
 }
 
 macro_rules! read {
@@ -116,6 +120,10 @@ impl SourceReader {
             stock_months: HashMap::new(),
             board_months: HashMap::new(),
             negative_balances: HashMap::new(),
+            account_months: HashMap::new(),
+            categories_by_month: HashMap::new(),
+            category_by_month: HashMap::new(),
+            trades_by_month: HashMap::new(),
         }
     }
 
@@ -349,7 +357,10 @@ impl SourceReader {
         account_id: Option<Uuid>,
         window: MonthWindow,
     ) -> Result<Result<AccountMonths, AccountProblem>, Failure> {
-        read!(self, "account months", account_months(account_id, window))
+        remembered!(
+            self.account_months[(account_id, window)],
+            read!(self, "account months", account_months(account_id, window))
+        )
     }
 
     pub async fn account_balances(&mut self) -> Result<Vec<AccountBalance>, Failure> {
@@ -365,10 +376,13 @@ impl SourceReader {
         kind: CategoryKind,
         window: MonthWindow,
     ) -> Result<Vec<CategoryMonths>, Failure> {
-        read!(
-            self,
-            "categories by month",
-            categories_by_month(kind, window)
+        remembered!(
+            self.categories_by_month[(kind, window)],
+            read!(
+                self,
+                "categories by month",
+                categories_by_month(kind, window)
+            )
         )
     }
 
@@ -377,10 +391,13 @@ impl SourceReader {
         category_id: Uuid,
         window: MonthWindow,
     ) -> Result<Option<CategoryMonths>, Failure> {
-        read!(
-            self,
-            "category by month",
-            category_by_month(category_id, window)
+        remembered!(
+            self.category_by_month[(category_id, window)],
+            read!(
+                self,
+                "category by month",
+                category_by_month(category_id, window)
+            )
         )
     }
 
@@ -409,10 +426,13 @@ impl SourceReader {
         harvest_id: Option<Uuid>,
         window: MonthWindow,
     ) -> Result<Vec<TradesOfMonth>, Failure> {
-        read!(
-            self,
-            "trades by month",
-            trades_by_month(product_id, harvest_id, window)
+        remembered!(
+            self.trades_by_month[(product_id, harvest_id, window)],
+            read!(
+                self,
+                "trades by month",
+                trades_by_month(product_id, harvest_id, window)
+            )
         )
     }
 
@@ -612,3 +632,6 @@ fn failed(source: &'static str, error: &UseCaseError) -> Failure {
     tracing::warn!(source, error = %error, "a dashboard source failed");
     Failure::Source
 }
+
+#[cfg(test)]
+mod tests;

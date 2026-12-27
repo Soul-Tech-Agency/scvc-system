@@ -1,6 +1,6 @@
 # Ready-made charts
 
-ADR 0030 D13, slices S2a, S2b and S2d: 16 charts of money, 15 of grain and 3 of the fields. The definitions are in `enterprise/value_objects/ready_chart.rs`, the permissions in `application/catalog.rs` and the drawing data in `application/evaluation/chart_evaluator.rs`.
+ADR 0030 D13, slices S2a, S2b and S2d: 16 charts of money, 15 of grain and 3 of the fields. The definitions are in `enterprise/value_objects/ready_chart.rs`, the permissions in `application/catalog.rs`, the drawing data in `application/evaluation/chart_evaluator.rs` and the figures by month, shared with the history, in `application/evaluation/month_figures.rs`.
 
 ## Stored card
 

@@ -92,9 +92,15 @@ pub struct Figures {
     pub limits: Vec<Duration>,
     pub opened: usize,
     pub opened_at: Option<DateTime<Utc>>,
+    /// The figures by month and by partner of one product in one harvest, or in all of them.
+    pub grains: HashMap<(Uuid, Option<Uuid>), Figures>,
 }
 
 impl Figures {
+    fn of(&self, product_id: Uuid, harvest_id: Option<Uuid>) -> &Self {
+        self.grains.get(&(product_id, harvest_id)).unwrap_or(self)
+    }
+
     fn account(&self, id: Uuid) -> Result<i128, AccountProblem> {
         if self.cards_with_bills.contains(&id) {
             return Err(AccountProblem::CardHasBills);
@@ -405,7 +411,7 @@ impl FinanceFigures for FakeSources {
             figures.grain_asked.push((product_id, harvest_id));
         });
         self.answer("withdrawn_by_month", call, |figures| {
-            figures.withdrawn.clone()
+            figures.of(product_id, harvest_id).withdrawn.clone()
         })
         .await
     }
@@ -437,7 +443,7 @@ impl FinanceFigures for FakeSources {
             figures.grain_asked.push((product_id, None));
         });
         self.answer("bought_by_producer", call, |figures| {
-            figures.bought_by_producer.clone()
+            figures.of(product_id, None).bought_by_producer.clone()
         })
         .await
     }
@@ -453,7 +459,7 @@ impl FinanceFigures for FakeSources {
             figures.grain_asked.push((product_id, None));
         });
         self.answer("sold_by_buyer", call, |figures| {
-            figures.sold_by_buyer.clone()
+            figures.of(product_id, None).sold_by_buyer.clone()
         })
         .await
     }
@@ -483,8 +489,10 @@ impl FinanceFigures for FakeSources {
             figures.windows.push(window);
             figures.grain_asked.push((product_id, harvest_id));
         });
-        self.answer("trades_by_month", call, |figures| figures.trades.clone())
-            .await
+        self.answer("trades_by_month", call, |figures| {
+            figures.of(product_id, harvest_id).trades.clone()
+        })
+        .await
     }
 
     async fn board_prices_by_month(
@@ -498,7 +506,7 @@ impl FinanceFigures for FakeSources {
             figures.grain_asked.push((product_id, None));
         });
         self.answer("board_prices_by_month", call, |figures| {
-            figures.board_months.clone()
+            figures.of(product_id, None).board_months.clone()
         })
         .await
     }
@@ -579,8 +587,10 @@ impl WeighingFigures for FakeSources {
             figures.windows.push(window);
             figures.grain_asked.push((product_id, None));
         });
-        self.answer("weighed_by_month", call, |figures| figures.weighed.clone())
-            .await
+        self.answer("weighed_by_month", call, |figures| {
+            figures.of(product_id, None).weighed.clone()
+        })
+        .await
     }
 }
 
@@ -635,7 +645,7 @@ impl StockFigures for FakeSources {
             figures.grain_asked.push((product_id, harvest_id));
         });
         self.answer("own_stock_by_month", call, |figures| {
-            figures.stock_months.clone()
+            figures.of(product_id, harvest_id).stock_months.clone()
         })
         .await
     }
@@ -654,7 +664,7 @@ impl StockFigures for FakeSources {
             figures.owners_left_out = left_out.to_vec();
         });
         self.answer("third_party_stock_by_month", call, |figures| {
-            figures.stock_months.clone()
+            figures.of(product_id, harvest_id).stock_months.clone()
         })
         .await
     }
@@ -682,8 +692,10 @@ impl StockFigures for FakeSources {
             figures.windows.push(window);
             figures.grain_asked.push((product_id, harvest_id));
         });
-        self.answer("losses_by_month", call, |figures| figures.losses.clone())
-            .await
+        self.answer("losses_by_month", call, |figures| {
+            figures.of(product_id, harvest_id).losses.clone()
+        })
+        .await
     }
 
     async fn grain_stock(&mut self, call: SourceCall) -> Result<Vec<GrainStock>, UseCaseError> {

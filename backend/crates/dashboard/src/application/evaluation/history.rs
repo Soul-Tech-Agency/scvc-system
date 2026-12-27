@@ -12,8 +12,9 @@ use uuid::Uuid;
 
 use super::card_value::{CardState, CardValue, Failure, Shown, Unavailable};
 use super::chart::{Chart, Chosen, Drawing, Missing, Note, Series, SeriesKey};
-use super::chart_evaluator::{account_months, past_months};
+use super::chart_evaluator::past_months;
 use super::evaluator::{Selection, evaluate, figure, money, select_harvest, stock_divisor};
+use super::month_figures::{self, balance};
 use super::reader::SourceReader;
 use crate::enterprise::entities::references::{Board, References};
 use crate::enterprise::value_objects::amount::{Amount, ArithmeticError};
@@ -171,23 +172,18 @@ async fn past(
         .ok_or(CardState::Failed(Failure::Source))?;
     let product_id = product.map(|product| product.id).unwrap_or_default();
     let months: Vec<Result<Amount, Missing>> = match leaf.metric() {
-        Metric::Stock => reader
-            .stock_by_month(StockOwner::Company, product_id, harvest_id, window)
+        Metric::Stock => {
+            month_figures::stock(reader, StockOwner::Company, product_id, harvest_id, window)
+                .await?
+                .into_iter()
+                .map(|quantity| Ok(Amount::fraction(quantity, stock_divisor(&leaf, product))?))
+                .collect()
+        }
+        Metric::BoardPrice => month_figures::board_prices(reader, product_id, window).await?,
+        _ => month_figures::account_months(reader, leaf.params().account_id, window, notes)
             .await?
-            .into_iter()
-            .map(|quantity| Ok(Amount::fraction(quantity, stock_divisor(&leaf, product))?))
-            .collect(),
-        Metric::BoardPrice => reader
-            .board_prices_by_month(product_id, window)
-            .await?
-            .into_iter()
-            .map(|price| Ok(money(price.ok_or(Missing::NoBoardPrice)?.into())?))
-            .collect(),
-        _ => account_months(reader, Months::Six, leaf.params().account_id, notes)
-            .await?
-            .1
-            .into_iter()
-            .map(|month| Ok(money(month.balance.ok_or(Missing::NoAccount)?)?))
+            .iter()
+            .map(|month| Ok(money(balance(month)?)?))
             .collect(),
     };
     Ok(Past {

@@ -109,7 +109,7 @@ pub struct OpenByDue {
     pub payable: OpenSchedule,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum CategoryKind {
     Income,
     Expense,
