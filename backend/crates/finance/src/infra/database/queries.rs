@@ -53,7 +53,7 @@ pub async fn find_sales(
            FROM finance.titles t
            JOIN finance.installments i ON i.title_id = t.id
            WHERE t.company_id = $1 AND t.origin = 'sale' AND t.origin_id = ANY($2)
-             AND t.deleted_at IS NULL
+             AND t.deleted_at IS NULL AND t.reversed_by_offset_id IS NULL
            UNION ALL
            SELECT a.sale_id, a.position, t.origin_id, i.number, i.due_on, i.amount
            FROM finance.sale_allocations a
@@ -61,7 +61,7 @@ pub async fn find_sales(
              ON t.origin = 'sale_allocation' AND t.origin_id = a.id AND t.company_id = a.company_id
            JOIN finance.installments i ON i.title_id = t.id
            WHERE a.company_id = $1 AND a.sale_id = ANY($2) AND a.ended_at IS NULL
-             AND t.deleted_at IS NULL
+             AND t.deleted_at IS NULL AND t.reversed_by_offset_id IS NULL
          ) parts
          ORDER BY sale_id, position, title_origin, number",
     )
@@ -289,7 +289,7 @@ pub async fn find_category_expenses(
            FROM finance.titles t
            JOIN finance.installments i ON i.title_id = t.id
            WHERE t.company_id = $1 AND t.category_id = ANY($2) AND t.deleted_at IS NULL
-             AND i.due_on BETWEEN $3 AND $4
+             AND t.reversed_by_offset_id IS NULL AND i.due_on BETWEEN $3 AND $4
            GROUP BY t.category_id
          ), manual AS MATERIALIZED (
            SELECT x.category_id, SUM(x.amount) AS amount
@@ -919,7 +919,7 @@ pub async fn find_board_prices_in_effect(
 
 /// The live receivable of the sale each movement created (`sales.movement_id`), for
 /// `inventory`'s `SaleDirectory` (ADR 0046 D3.10, R2.7); a movement without a sale or without a
-/// live receivable is absent.
+/// live receivable (removed or reversed) is absent.
 pub async fn find_sale_titles_by_movement(
     pool: &PgPool,
     company_id: Uuid,
@@ -931,9 +931,16 @@ pub async fn find_sale_titles_by_movement(
     let rows: Vec<(Uuid, Uuid)> = sqlx::query_as(
         "SELECT DISTINCT ON (s.movement_id) s.movement_id, t.id
          FROM finance.sales s
+         CROSS JOIN LATERAL (
+           SELECT 'sale' AS origin, s.id AS origin_id
+           UNION ALL
+           SELECT 'sale_allocation', a.id FROM finance.sale_allocations a
+           WHERE a.company_id = s.company_id AND a.sale_id = s.id AND a.ended_at IS NULL
+         ) o
          JOIN finance.titles t
-           ON t.company_id = s.company_id AND t.origin = 'sale' AND t.origin_id = s.id
+           ON t.company_id = s.company_id AND t.origin = o.origin AND t.origin_id = o.origin_id
          WHERE s.company_id = $1 AND s.movement_id = ANY($2) AND t.deleted_at IS NULL
+           AND t.reversed_by_offset_id IS NULL
          ORDER BY s.movement_id, t.created_at DESC, t.id DESC",
     )
     .bind(company_id)

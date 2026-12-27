@@ -185,6 +185,18 @@ pub fn purchase_title(
     })?))
 }
 
+/// Every origin a live receivable of the sale may be under.
+pub fn sale_title_origins(sale: &Sale) -> Vec<TitleOrigin> {
+    std::iter::once(TitleOrigin::Sale(sale.id()))
+        .chain(
+            sale.allocations()
+                .active()
+                .iter()
+                .map(|allocation| TitleOrigin::SaleAllocation(allocation.id())),
+        )
+        .collect()
+}
+
 pub fn sale_title(
     sale: &Sale,
     contract: Option<&Contract>,
@@ -374,7 +386,12 @@ pub async fn undo_sale(
             Err(_) => sale.undo(true),
         }
     } else {
-        let mut title = title_of(repositories, company_id, TitleOrigin::Sale(sale.id())).await?;
+        let mut title = repositories
+            .titles
+            .by_origins(company_id, &sale_title_origins(&sale))
+            .await?
+            .into_iter()
+            .next();
         let mut offset = false;
         if let Some(title) = title.as_mut() {
             offset = barter::undo_offsets(repositories, actor, &sale, title, changes).await?;

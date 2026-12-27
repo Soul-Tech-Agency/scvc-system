@@ -208,7 +208,7 @@ const RECEIVING_CAPACITY_TOTALS: &str = concat!(
                                 ELSE i.settled - i.amount END), 0) AS amount
        FROM finance.titles t JOIN finance.installments i ON i.title_id = t.id
        WHERE t.company_id = $1 AND t.deleted_at IS NULL
-         AND (t.kind = 'receivable' AND t.origin IN ('sale', 'fixation')
+         AND (t.kind = 'receivable' AND t.origin IN ('sale', 'sale_allocation', 'fixation')
               OR t.kind = 'payable' AND t.origin = 'purchase')
      ), sale_contracts AS (
        SELECT id, pricing, quantity, price_per_sack FROM finance.contracts

@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use shared_kernel::{Page, PageRequest, RepositoryError};
@@ -54,4 +56,11 @@ pub trait SaleRepository: Send + Sync {
         product_id: Uuid,
         since: DateTime<Utc>,
     ) -> Result<Vec<Sale>, RepositoryError>;
+
+    /// The sale of each allocation of the company, ended ones included.
+    async fn sales_of_allocations(
+        &self,
+        company_id: Uuid,
+        allocation_ids: &[Uuid],
+    ) -> Result<HashMap<Uuid, Uuid>, RepositoryError>;
 }

@@ -112,6 +112,14 @@ describe("CommissionsPage", () => {
     expect(screen.queryByRole("menuitem", { name: "Definir a data de pagamento" })).not.toBeInTheDocument();
   });
 
+  it("leads the commission of a share of a sale to its sale", async () => {
+    const share = aCommission({ origin: "sale_allocation", origin_id: "a1", origin_sale_id: "s1" });
+    serveCommissions(() => [share], totals);
+    renderPage(<CommissionsPage />);
+    const table = await screen.findByRole("table", { name: "Lista de comissões dos corretores" });
+    expect(within(table).getByRole("link", { name: "Venda" })).toHaveAttribute("href", "/comercial/vendas/s1");
+  });
+
   it("sets the date of a brokerage without one from its row", async () => {
     const success = vi.spyOn(notify, "success");
     const served = serveCommissions(() => [waiting], totals);

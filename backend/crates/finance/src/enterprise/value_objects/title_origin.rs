@@ -20,6 +20,7 @@ pub enum TitleOriginKind {
     ServiceStatement,
     WaiverShortfallCharge,
     ContractShortfall,
+    SaleAllocation,
 }
 
 text_enum!(TitleOriginKind, "origin", "Origem inválida.", {
@@ -40,6 +41,7 @@ text_enum!(TitleOriginKind, "origin", "Origem inválida.", {
     ServiceStatement => "service_statement",
     WaiverShortfallCharge => "waiver_shortfall_charge",
     ContractShortfall => "contract_shortfall",
+    SaleAllocation => "sale_allocation",
 });
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -68,6 +70,8 @@ pub enum TitleOrigin {
     /// What one side owes the other for a contract closed short (#148); the id is the contract's.
     /// Only read: nothing creates one yet.
     ContractShortfall(Uuid),
+    /// The receivable of one share of a sale (ADR 0037 D7); the id is the allocation's.
+    SaleAllocation(Uuid),
 }
 
 impl TitleOrigin {
@@ -110,6 +114,7 @@ impl TitleOrigin {
             (TitleOriginKind::ContractShortfall, Some(id)) => {
                 Ok(TitleOrigin::ContractShortfall(id))
             }
+            (TitleOriginKind::SaleAllocation, Some(id)) => Ok(TitleOrigin::SaleAllocation(id)),
         }
     }
 
@@ -134,6 +139,7 @@ impl TitleOrigin {
             TitleOrigin::ServiceStatement(_) => TitleOriginKind::ServiceStatement,
             TitleOrigin::WaiverShortfallCharge(_) => TitleOriginKind::WaiverShortfallCharge,
             TitleOrigin::ContractShortfall(_) => TitleOriginKind::ContractShortfall,
+            TitleOrigin::SaleAllocation(_) => TitleOriginKind::SaleAllocation,
         }
     }
 
@@ -155,7 +161,8 @@ impl TitleOrigin {
             | TitleOrigin::IntercompanyRefundPayable(id)
             | TitleOrigin::ServiceStatement(id)
             | TitleOrigin::WaiverShortfallCharge(id)
-            | TitleOrigin::ContractShortfall(id) => Some(*id),
+            | TitleOrigin::ContractShortfall(id)
+            | TitleOrigin::SaleAllocation(id) => Some(*id),
         }
     }
 
@@ -214,6 +221,7 @@ mod tests {
             TitleOrigin::ServiceStatement(id),
             TitleOrigin::WaiverShortfallCharge(id),
             TitleOrigin::ContractShortfall(id),
+            TitleOrigin::SaleAllocation(id),
         ] {
             assert_eq!(
                 TitleOrigin::new(origin.kind(), origin.id()).unwrap(),

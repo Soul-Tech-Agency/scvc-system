@@ -15,7 +15,7 @@ use crate::application::usecases::title::check_version;
 use crate::application::usecases::transaction::transaction_json;
 use crate::application::usecases::{Labels, Ports, Repositories, load_labels, rule};
 use crate::enterprise::entities::account::Account;
-use crate::enterprise::entities::offset::Offset;
+use crate::enterprise::entities::offset::{Offset, reversal_is_final};
 use crate::enterprise::entities::settlement::{Settlement, SettlementCorrection};
 use crate::enterprise::value_objects::card_kind::CardKind;
 use crate::enterprise::value_objects::offset_purpose::OffsetPurpose;
@@ -75,6 +75,9 @@ impl UpdateSettlementUseCase {
                 .settlements
                 .offsets(actor.company_id(), &[offset_id])
                 .await?;
+            if offsets.iter().any(Offset::is_reversal) {
+                return Err(reversal_is_final().into());
+            }
             if offsets.iter().any(Offset::is_not_charged) {
                 return Err(rule("settlement_is_offset", NOT_CHARGED_NOT_EDITABLE));
             }

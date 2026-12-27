@@ -28,7 +28,7 @@ What the broker earns: one per delivery (a purchase or sale allocated to the con
 | id | `Uuid` | generated in `new` |
 | company_id | `Uuid` | |
 | brokerage_id | `Uuid` | |
-| origin | `CommissionOrigin` | `Purchase(id)`, `Sale(id)`, or `Fixed` (the brokerage's fixed amount) |
+| origin | `CommissionOrigin` | `Purchase(id)`, `Sale(id)`, `SaleAllocation(id)` (one share of a sale, #121), or `Fixed` (the brokerage's fixed amount) |
 | earned_on | `NaiveDate` | the purchase's `purchased_on` or the sale's `sold_on`; for `Fixed`, the date the brokerage started |
 | rate | `CommissionRate` | the rate it was valued with |
 | value | `Option<i64>` | cents; `None` while a `Percentage` commission waits for its delivery's price |
@@ -38,7 +38,7 @@ What the broker earns: one per delivery (a purchase or sale allocated to the con
 ### Value objects
 
 - `CommissionRate`: `PerSack`, `Percentage`, or `Fixed`, with its value. Stored as two columns: `rate_kind` (`per_sack` / `percentage` / `fixed`) and `rate_value`.
-- `CommissionOrigin`: `Purchase(id)`, `Sale(id)`, or `Fixed`. Stored as `origin` (`purchase` / `sale` / `fixed`) and `origin_id` (`NULL` for `fixed`).
+- `CommissionOrigin`: `Purchase(id)`, `Sale(id)`, `SaleAllocation(id)`, or `Fixed`. Stored as `origin` (`purchase` / `sale` / `sale_allocation` / `fixed`) and `origin_id` (`NULL` for `fixed`). A commission answers `origin_sale_id`, the sale of a `sale_allocation` one, `null` otherwise. The commission of a sale given whole to a contract may be under either origin, for good (ADR 0037 R2 moves no row): `Delivery.alternate` names the other one, and pricing, a new rate, a new brokerage, and undoing the sale look at both.
 - `CommissionStatus`: stored as `pending` / `earned` / `canceled` / `reverted`.
 
 ## Commissions

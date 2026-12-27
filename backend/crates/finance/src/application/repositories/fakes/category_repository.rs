@@ -199,13 +199,16 @@ impl CategoryRepository for FakeFinance {
             let due: i64 = title
                 .installments()
                 .iter()
-                .filter(|installment| within(installment.due_on()))
+                .filter(|installment| !title.is_reversed() && within(installment.due_on()))
                 .map(|installment| installment.amount())
                 .sum();
             let settled = state.settlements.iter().filter(|settlement| {
                 settlement.title_id() == title.id()
                     && !settlement.is_removed()
                     && within(settlement.settled_on())
+                    && !state.offsets.iter().any(|offset| {
+                        settlement.offset_id() == Some(offset.id()) && offset.is_reversal()
+                    })
             });
             let (waived, done): (Vec<_>, Vec<_>) =
                 settled.partition(|settlement| not_charged(settlement));

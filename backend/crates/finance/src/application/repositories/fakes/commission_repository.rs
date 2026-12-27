@@ -10,6 +10,7 @@ use crate::application::repositories::traits::commission_repository::{
 };
 use crate::enterprise::entities::brokerage::Brokerage;
 use crate::enterprise::entities::commission::Commission;
+use crate::enterprise::value_objects::commission_origin::CommissionOrigin;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
 
 fn settled_shares(state: &State, company_id: Uuid) -> HashMap<Uuid, i64> {
@@ -104,18 +105,14 @@ impl CommissionRepository for FakeFinance {
     async fn of_deliveries(
         &self,
         company_id: Uuid,
-        delivery_ids: &[Uuid],
+        origins: &[CommissionOrigin],
     ) -> Result<Vec<Commission>, RepositoryError> {
         Ok(self
             .state()
             .commissions
             .iter()
             .filter(|commission| {
-                commission.company_id() == company_id
-                    && commission
-                        .origin()
-                        .id()
-                        .is_some_and(|id| delivery_ids.contains(&id))
+                commission.company_id() == company_id && origins.contains(&commission.origin())
             })
             .cloned()
             .collect())
