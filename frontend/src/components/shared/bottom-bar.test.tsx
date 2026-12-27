@@ -164,6 +164,23 @@ describe("BottomBar", () => {
     expect(await more()).toHaveAccessibleName("Mais, 3 para revisar");
   });
 
+  it("counts the person's tasks on Minhas tarefas, or on Mais when the bar has no place for it", async () => {
+    server.use(
+      http.get("*/tasks/mine/notice", () =>
+        HttpResponse.json({ data: { new: 2, due_today: 1, overdue: 0, total: 3 } }),
+      ),
+    );
+    const { unmount } = renderWithProviders(shell("farm", { role: "restricted", permissions: [] }));
+
+    const link = await within(await bar()).findByRole("link", { name: "Minhas tarefas, 3 precisam de você" });
+    expect(within(link).getByText("3")).toHaveAttribute("aria-hidden", "true");
+    unmount();
+
+    renderWithProviders(shell());
+    await waitFor(async () => expect(await more()).toHaveAccessibleName("Mais, 3 precisam de você em Minhas tarefas"));
+    expect(screen.getByTestId("bottom-bar-review-dot")).toBeInTheDocument();
+  });
+
   it("keeps its place, empty, until it knows whether the person is an employee", async () => {
     server.use(http.get("*/employees/me", () => new Promise<never>(() => undefined)));
     renderWithProviders(shell());

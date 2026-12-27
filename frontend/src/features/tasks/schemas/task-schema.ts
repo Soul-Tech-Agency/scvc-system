@@ -24,13 +24,13 @@ const personRef = z.object({ kind: z.enum(["member", "employee"]), id: z.string(
 const length = (value: string) => [...value].length;
 const longText = z.string().refine((value) => length(value.trim()) <= LONG_TEXT_MAX, LONG_TOO_LONG);
 
-export function taskSchema(formerKeys: readonly string[] = []) {
+export function taskSchema(formerKeys: readonly string[] = [], { areaRequired = true } = {}) {
   return z.object({
     title: z
       .string()
       .refine((value) => value.trim().length > 0, TASK_MESSAGES.title)
       .refine((value) => length(value.trim()) <= TEXT_MAX, TOO_LONG),
-    area_id: z.string().nullable().refine((value) => value !== null && value !== "", TASK_MESSAGES.area),
+    area_id: z.string().nullable().refine((value) => !areaRequired || (value !== null && value !== ""), TASK_MESSAGES.area),
     sector_id: z.string().nullable(),
     description: longText,
     responsibles: z
@@ -64,7 +64,7 @@ export function emptyTask(requesterId: string | null, areaId: string | null = nu
 export function taskInputOf(task: Task): TaskInput {
   return {
     title: task.title,
-    area_id: task.area.id,
+    area_id: task.area?.id ?? null,
     sector_id: task.sector?.id ?? null,
     description: task.description ?? "",
     responsibles: task.responsibles.map(refOf),

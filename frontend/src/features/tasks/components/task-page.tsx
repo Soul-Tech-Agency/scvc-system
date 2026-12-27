@@ -2,7 +2,7 @@
 
 import { Camera, MoreHorizontal } from "lucide-react";
 import Link from "next/link";
-import { Fragment, useId, useRef, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useId, useRef, useState, type ReactNode } from "react";
 
 import { DocumentTitle } from "@/components/shared/document-title";
 import { LinkedText } from "@/components/shared/external-link";
@@ -29,10 +29,11 @@ import { ACCEPT_PHOTOS } from "@/lib/media";
 import { usePageError } from "@/lib/page-hold";
 
 import { useTaskFiles } from "../api/files";
-import { useTask, type Task } from "../api/tasks";
+import { useMarkTaskSeen, useTask, type Task } from "../api/tasks";
 import {
   MY_TASKS_PATH,
   NEW_OBSERVATION_PATH,
+  NO_AREA_LABEL,
   TASKS_PATH,
   auditHref,
   editTaskHref,
@@ -139,7 +140,7 @@ function TaskDetails({ task }: { task: Task }) {
         {TASK_PAGE_TEXTS.details}
       </h2>
       <LabeledValueList>
-        <LabeledValue label="Área" value={task.area.name} />
+        <LabeledValue label="Área" value={task.area?.name ?? NO_AREA_LABEL} />
         <LabeledValue label="Setor" value={task.sector?.name ?? null} />
         <LabeledValue label="Quem pediu" value={task.requester.name === null ? null : personName(task.requester)} />
         <LabeledValue label="Criada em" value={formatDateTimeText(task.created_at)} />
@@ -177,6 +178,19 @@ function TaskView({
   const canCreateObservation = useCan("observation:create");
   const canSeeHistory = useCan("change_record:read");
   const me = useMe();
+  const { mutate: markSeen } = useMarkTaskSeen();
+  const marked = useRef<string | null>(null);
+  useEffect(() => {
+    if (!task.is_new) return;
+    const markWhenVisible = () => {
+      if (document.visibilityState !== "visible" || marked.current === task.id) return;
+      marked.current = task.id;
+      markSeen(task.id);
+    };
+    markWhenVisible();
+    document.addEventListener("visibilitychange", markWhenVisible);
+    return () => document.removeEventListener("visibilitychange", markWhenVisible);
+  }, [markSeen, task.id, task.is_new]);
   const [dialog, setDialog] = useState<StatusAction | null>(null);
   const [changed, setChanged] = useState(false);
   const [status, setStatus] = useState("");

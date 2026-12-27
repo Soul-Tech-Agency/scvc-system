@@ -45,4 +45,7 @@ export const handlers = [
   http.get("/scale-reviews/summary", ({ response }) =>
     response(200).json({ data: { removals: 0, changes: 0, reasons_pending: 0, can_decide: true } }),
   ),
+  http.get("/tasks/mine/notice", ({ response }) =>
+    response(200).json({ data: { new: 0, due_today: 0, overdue: 0, total: 0 } }),
+  ),
 ];
