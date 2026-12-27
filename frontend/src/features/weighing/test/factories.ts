@@ -9,6 +9,8 @@ type ParticipantAliasData = components["schemas"]["ParticipantAliasData"];
 type ProductAliasData = components["schemas"]["ProductAliasData"];
 type DiscountAliasData = components["schemas"]["DiscountAliasData"];
 type ScaleRemovalData = components["schemas"]["ScaleRemovalData"];
+type DoNotPostData = components["schemas"]["TicketDoNotPostData"];
+type CoveringExitData = components["schemas"]["CoveringExitData"];
 type TicketCorrectionData = components["schemas"]["TicketCorrectionData"];
 
 export type CorrectionFixture = Omit<TicketCorrectionData, "source" | "changes" | "scale_change_id"> &
@@ -39,6 +41,7 @@ export type ScaleRemovalFixture = Omit<ScaleRemovalData, "reasons" | "links"> & 
 
 export const SCALE_ID = "01960000-0000-7000-8000-000000000b01";
 export const TICKET_ID = "01960000-0000-7000-8000-000000000e01";
+export const EXIT_ID = "01960000-0000-7000-8000-000000000f09";
 export const ME_ID = "01960000-0000-7000-8000-000000000001";
 
 export function aScale(overrides: Partial<ScaleData> = {}): ScaleData {
@@ -140,8 +143,51 @@ export function aTicket({ corrections = [], ...overrides }: TicketFixture = {}):
     deleted_at: null,
     origin: "scale",
     manual: null,
+    do_not_post: null,
     ...overrides,
   };
+}
+
+export function aDoNotPost(overrides: Partial<DoNotPostData> = {}): DoNotPostData {
+  return {
+    covered_by: "movement",
+    covered_by_id: EXIT_ID,
+    marked_at: "2026-12-27T13:40:00Z",
+    user_id: "01960000-0000-7000-8000-000000000002",
+    user_name: "Ana Souza",
+    reason: "Venda digitada antes da balança voltar",
+    covered_quantity_kg: "17460",
+    difference_kg: null,
+    exit_free_kg: null,
+    ...overrides,
+  };
+}
+
+export function aCoveringExit(overrides: Partial<CoveringExitData> = {}): CoveringExitData {
+  return {
+    covered_by: "movement",
+    covered_by_id: EXIT_ID,
+    code: null,
+    occurred_at: "2026-10-14T13:00:00Z",
+    partner_id: "p9",
+    partner_name: "Cooperativa Sul",
+    quantity_kg: "17460",
+    free_kg: "17460",
+    difference_kg: "0",
+    covers: [],
+    moved_from_ticket_id: null,
+    ...overrides,
+  };
+}
+
+export function anOwnExitTicket(overrides: TicketFixture = {}): TicketData {
+  return aTicket({
+    direction: "outbound",
+    stock_status: "reverted",
+    stock_movement_id: null,
+    participants: [aTicketParticipant({ own_stock: true, partner_id: null, partner_name: null })],
+    ...overrides,
+  });
 }
 
 export function aParticipantAlias(overrides: Partial<ParticipantAliasData> = {}): ParticipantAliasData {

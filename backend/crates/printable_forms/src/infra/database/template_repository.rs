@@ -19,6 +19,8 @@ use crate::enterprise::value_objects::document_definition::{DataSource, Document
 use crate::enterprise::value_objects::template_kind::TemplateKind;
 
 const PARTNER_BEYOND_NAME: &str = r#"$.**.key ? (@ starts with "partner." && @ != "partner.name")"#;
+const QUANTITY: &str =
+    r#"$.**.key ? (@ == "contract.quantity_sacks" || @ == "contract.quantity_kg")"#;
 
 fn unexpected(message: &str) -> RepositoryError {
     RepositoryError::Unexpected(Box::new(std::io::Error::other(message.to_string())))
@@ -122,6 +124,7 @@ struct SummaryRow {
     published_data_source: Option<String>,
     draft_data_source: Option<String>,
     beyond_name: Option<bool>,
+    uses_quantity: Option<bool>,
     has_draft: bool,
     archived: bool,
     issued_count: i64,
@@ -301,6 +304,7 @@ impl TemplateRepository for PgTemplateRepository {
             "SELECT t.id, t.name, t.kind, p.number AS published_version,
                     p.data_source AS published_data_source, d.data_source AS draft_data_source,
                     jsonb_path_exists(p.definition, '{PARTNER_BEYOND_NAME}') AS beyond_name,
+                    jsonb_path_exists(p.definition, '{QUANTITY}') AS uses_quantity,
                     d.number IS NOT NULL AS has_draft, t.archived_at IS NOT NULL AS archived,
                     (SELECT count(*) FROM printable_forms.issued_forms i
                      WHERE i.company_id = t.company_id AND i.template_id = t.id) AS issued_count
@@ -334,6 +338,7 @@ impl TemplateRepository for PgTemplateRepository {
                         .or_else(|| row.draft_data_source.as_deref().and_then(DataSource::parse)),
                     published_data_source,
                     prints_partner_beyond_name: row.beyond_name.unwrap_or(false),
+                    uses_quantity: row.uses_quantity.unwrap_or(false),
                     published_version: row.published_version,
                     has_draft: row.has_draft,
                     archived: row.archived,

@@ -31,6 +31,7 @@ fn pricing(pricing: ContractPrintPricing) -> Pricing {
     match pricing {
         ContractPrintPricing::Fixed { price_per_sack } => Pricing::Fixed { price_per_sack },
         ContractPrintPricing::ToBeFixed => Pricing::ToBeFixed,
+        ContractPrintPricing::BoardPrice => Pricing::BoardPrice,
     }
 }
 
@@ -141,6 +142,10 @@ mod tests {
             }
         );
         assert_eq!(pricing(ContractPrintPricing::ToBeFixed), Pricing::ToBeFixed);
+        assert_eq!(
+            pricing(ContractPrintPricing::BoardPrice),
+            Pricing::BoardPrice
+        );
         assert_eq!(
             payment_modality(ContractPrintModality::Term),
             PaymentModality::Term

@@ -67,6 +67,13 @@ pub fn check_level_one(
     check_free_fields(definition, limits, covers, &mut details);
     check_body(definition, limits, covers, &mut details);
     check_signatures(definition, limits, covers, &mut details);
+    details.extend(
+        definition
+            .chips()
+            .into_iter()
+            .filter(|(_, chip)| matches!(chip, Chip::Variable(key) if !key.is_open()))
+            .map(|(path, _)| PathMessage::new(path, VARIABLE_NOT_OFFERED)),
+    );
     if definition.chips().len() > limits.chips {
         details.push(PathMessage::new(
             "body",
@@ -903,19 +910,37 @@ mod tests {
     }
 
     #[test]
-    fn the_premium_is_incomplete_on_a_sale_contract() {
+    fn a_variable_not_open_yet_is_refused_by_level_one() {
         let mut definition = document(vec![paragraph(vec![variable(
-            VariableKey::ContractPremiumPerSack,
+            VariableKey::ContractQuantityOrValue,
         )])]);
         definition.data_source = DataSource::SaleContract;
         definition.partner_role = Some(PartnerRole::Buyer);
         assert_eq!(
+            messages(&level_one(&definition)),
+            [("body.0.content.0", VARIABLE_NOT_OFFERED)]
+        );
+    }
+
+    #[test]
+    fn the_premium_is_incomplete_only_without_a_contract() {
+        let mut definition = document(vec![paragraph(vec![variable(
+            VariableKey::ContractPremiumPerSack,
+        )])]);
+        definition.data_source = DataSource::Partner;
+        definition.partner_role = Some(PartnerRole::Partner);
+        assert_eq!(
             messages(&incomplete_items(&definition)),
             [("body.0.content.0", VARIABLE_NOT_OFFERED)]
         );
-        definition.data_source = DataSource::PurchaseContract;
-        definition.partner_role = Some(PartnerRole::Seller);
-        assert!(incomplete_items(&definition).is_empty());
+        for (source, role) in [
+            (DataSource::PurchaseContract, PartnerRole::Seller),
+            (DataSource::SaleContract, PartnerRole::Buyer),
+        ] {
+            definition.data_source = source;
+            definition.partner_role = Some(role);
+            assert!(incomplete_items(&definition).is_empty());
+        }
     }
 
     #[test]

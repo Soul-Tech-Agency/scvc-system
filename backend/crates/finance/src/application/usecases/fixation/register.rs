@@ -97,7 +97,7 @@ impl RegisterFixationUseCase {
                 "Num contrato de compra, cada fixação é uma compra: registre a compra pelo contrato.",
             ));
         }
-        if !contract.pricing().is_to_be_fixed() {
+        if !contract.pricing().is_to_be_fixed() || contract.agreed_value().is_some() {
             return Err(rule(
                 "fixation_not_allowed",
                 "Só contratos de venda a fixar recebem fixações.",
@@ -383,7 +383,7 @@ mod tests {
                 .handle(&kit.owner(), request(contract.id(), 1))
                 .await,
             Err(UseCaseError::Domain(DomainError::Rule {
-                code: "fixation_exceeds_contract",
+                code: "fixation_not_allowed",
                 ..
             }))
         ));

@@ -915,6 +915,13 @@ impl Assistant {
         if repeats_a_request(&prepared) {
             return Err(ToolFailure::new(SAME_REQUEST));
         }
+        if prepared.len() > 1
+            && prepared.iter().any(|item| {
+                item.operation.id == crate::do_not_post::REPOST && item.body["post_anyway"] == true
+            })
+        {
+            return Err(ToolFailure::new(ALONE));
+        }
         let sensitive = |item: &Prepared| item.operation.class == Class::WriteS;
         if prepared.iter().any(sensitive)
             && prepared.len() > 1

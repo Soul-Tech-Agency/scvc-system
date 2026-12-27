@@ -519,6 +519,27 @@ impl Sale {
         self.allocate_whole(Some(contract_id), by)
     }
 
+    pub fn price_by_lousa_contract(
+        &mut self,
+        contract_id: Uuid,
+        board_price_id: Uuid,
+        price_per_sack: i64,
+        by: Option<Uuid>,
+    ) -> Result<(), DomainError> {
+        self.check_pending()?;
+        self.clear_pricing();
+        self.items = vec![SaleItem::priced(
+            self.quantity,
+            price_per_sack,
+            None,
+            Some(board_price_id),
+        )?];
+        self.contract_id = Some(contract_id);
+        self.allocate_whole(Some(contract_id), by)?;
+        self.refresh_status();
+        Ok(())
+    }
+
     pub fn price_at_board(
         &mut self,
         board_price_id: Uuid,

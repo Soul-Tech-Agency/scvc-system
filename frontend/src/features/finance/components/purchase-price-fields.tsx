@@ -13,10 +13,17 @@ import { formatMoney } from "@/lib/formatters";
 import { useBoardPricesOfDay } from "../api/board-prices";
 import { contractQueryOptions, type Contract } from "../api/contracts";
 import { isPricing, toDeliverOf } from "../lib/contracts";
+import { deliveredAgainstText, loadPriceText, loadText, valueProgress } from "../lib/contracts-by-value";
 import { sacksText } from "../lib/commercial";
 import { productBoardPricesPath } from "../lib/paths";
 import type { BoardPriceMoment } from "../lib/purchase-moment";
-import { needsBoardPrice, type PurchasePriceInput, type PurchasePricing } from "../schemas/purchase-schema";
+import {
+  needsBoardPrice,
+  pricePerSackOf,
+  purchaseValueOf,
+  type PurchasePriceInput,
+  type PurchasePricing,
+} from "../schemas/purchase-schema";
 import { BoardPriceDialog } from "./board-price-dialog";
 import { BOARD_PRICE_SELECT_TEXTS, BoardPriceSelect } from "./board-price-select";
 import { ContractSelect } from "./contract-select";
@@ -48,6 +55,32 @@ export function contractPriceLine(contract: Pick<Contract, "pricing" | "price_pe
 
 export function exceedsContractLine(remaining: number): string {
   return `Esta compra passa do que falta no contrato: ${sacksText(remaining)}.`;
+}
+
+function ByValueNote({ contract, quantity }: { contract: Contract; quantity: number | null }) {
+  const form = useFormContext<PurchasePriceInput>();
+  const [boardPricePrice, contractPricing] = useWatch({ control: form.control, name: ["boardPricePrice", "contractPricing"] });
+  const progress = valueProgress(contract);
+  if (!progress) return null;
+  const price = pricePerSackOf({
+    pricing: "contract",
+    boardPrice: null,
+    boardPricePrice,
+    boardPriceSince: null,
+    premium: null,
+    contract: contract.id,
+    contractPricing,
+    contractPrice: contract.price_per_sack,
+    contractPremium: contract.premium,
+  });
+  const load = purchaseValueOf(quantity, price);
+  return (
+    <span className="flex flex-col gap-1 tabular-nums">
+      <span>{deliveredAgainstText(progress)}</span>
+      <span>{`Preço do contrato: ${loadPriceText(contract)}.`}</span>
+      {load !== null ? <span>{loadText(progress, load)}</span> : null}
+    </span>
+  );
 }
 
 export function useChosenContract(id: string | null) {
@@ -176,7 +209,9 @@ export function PurchasePriceFields({
           name="contract"
           label={PURCHASE_PRICE_TEXTS.contractField}
           note={
-            chosen ? (
+            chosen && chosen.agreed_value != null ? (
+              <ByValueNote contract={chosen} quantity={quantity} />
+            ) : chosen ? (
               <span className="flex flex-col gap-1">
                 <span className="tabular-nums">{contractPriceLine(chosen)}</span>
                 {exceeds && remaining !== null ? (

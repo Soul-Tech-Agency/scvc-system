@@ -89,7 +89,7 @@ impl RequestTicketStockUseCase {
             .save(&ticket, &action, &[event])
             .await
         {
-            Ok(()) => Ok(Some(ticket)),
+            Ok(held) => Ok(Some(held.unwrap_or(ticket))),
             Err(RepositoryError::Conflict(_)) => {
                 tracing::warn!(ticket_id = %ticket.id(), "ticket changed while being sent to the stock");
                 Ok(None)

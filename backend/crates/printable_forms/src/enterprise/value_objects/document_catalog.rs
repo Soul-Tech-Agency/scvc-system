@@ -103,6 +103,11 @@ const CONTRACT: &[CatalogVariable] = &[
         Some("60.000 kg"),
     ),
     variable(
+        VariableKey::ContractQuantityOrValue,
+        "Quantidade ou valor",
+        Some("1.000,00 sc"),
+    ),
+    variable(
         VariableKey::ContractPricing,
         "Forma de preço",
         Some("Preço fixo"),
@@ -346,11 +351,14 @@ mod tests {
     }
 
     #[test]
-    fn the_premium_is_listed_for_purchase_contracts_only() {
+    fn the_premium_is_listed_for_both_kinds_of_contract() {
         let premium = DocumentCatalog::CURRENT
             .variable(VariableKey::ContractPremiumPerSack)
             .map(|variable| variable.key.sources());
-        assert_eq!(premium, Some(vec![DataSource::PurchaseContract]));
+        assert_eq!(
+            premium,
+            Some(vec![DataSource::PurchaseContract, DataSource::SaleContract])
+        );
     }
 
     #[test]
@@ -380,6 +388,7 @@ mod tests {
             ("contract.harvest", "Safra"),
             ("contract.quantity_sacks", "Quantidade (sacas)"),
             ("contract.quantity_kg", "Quantidade (kg)"),
+            ("contract.quantity_or_value", "Quantidade ou valor"),
             ("contract.pricing", "Forma de preço"),
             ("contract.price_per_sack", "Preço por saca"),
             (
@@ -424,6 +433,7 @@ mod tests {
             ("contract.date", "05/12/2026"),
             ("contract.quantity_sacks", "1.000,00 sc"),
             ("contract.quantity_kg", "60.000 kg"),
+            ("contract.quantity_or_value", "1.000,00 sc"),
             ("contract.price_per_sack", "R$ 120,00"),
             ("contract.price_per_sack_words", "cento e vinte reais"),
             ("contract.total", "R$ 120.000,00"),

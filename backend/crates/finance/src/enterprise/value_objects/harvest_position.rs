@@ -1,6 +1,7 @@
 use shared_kernel::DomainError;
 
 use crate::enterprise::value_objects::money::{GRAMS_PER_SACK, round_div};
+use crate::enterprise::value_objects::value_left::ValueLeft;
 
 pub fn checked_sum(values: impl IntoIterator<Item = i64>) -> Result<i64, DomainError> {
     values
@@ -67,6 +68,9 @@ pub struct HarvestPosition {
     pub sold: Traded,
     pub to_deliver: i64,
     pub to_receive: i64,
+    /// The contracts by value, in no saca figure.
+    pub to_deliver_by_value: ValueLeft,
+    pub to_receive_by_value: ValueLeft,
     pub company_stock: i64,
 }
 
@@ -135,6 +139,7 @@ mod tests {
             to_deliver: 2_000 * SACK,
             to_receive: 500 * SACK,
             company_stock: 1_000 * SACK,
+            ..HarvestPosition::default()
         }
     }
 

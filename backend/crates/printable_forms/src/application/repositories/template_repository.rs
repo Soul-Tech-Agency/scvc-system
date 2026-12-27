@@ -37,6 +37,8 @@ pub struct TemplateSummary {
     pub data_source: Option<DataSource>,
     pub published_data_source: Option<DataSource>,
     pub prints_partner_beyond_name: bool,
+    /// Of the published version.
+    pub uses_quantity: bool,
     pub published_version: Option<i32>,
     pub has_draft: bool,
     pub archived: bool,

@@ -52,8 +52,11 @@ function contractInput(overrides: Partial<ContractFormInput> = {}): ContractForm
     partner: "partner",
     product: "product",
     harvest: "harvest",
+    basis: "quantity",
     quantity: sacks(500),
     unit: "sc",
+    agreedValue: null,
+    loadPrice: null,
     pricing: "fixed",
     price: 6_000,
     premium: 0,
@@ -145,6 +148,59 @@ describe("contract schema", () => {
     expect(messages(schema.safeParse(contractInput({ pricing: "to_be_fixed", premium: null })))).toEqual({
       premium: "Informe o adicional. Use R$ 0,00 se não houver.",
     });
+  });
+
+  it("asks for the value and the price of each load by value, and not for the quantity (#149)", () => {
+    const byValue = { basis: "value", quantity: null, agreedValue: null } as const;
+    expect(messages(schema.safeParse(contractInput(byValue)))).toEqual({
+      agreedValue: "Informe o valor do contrato.",
+      loadPrice: "Escolha o preço de cada carga.",
+    });
+    expect(messages(schema.safeParse(contractInput({ ...byValue, agreedValue: 0, loadPrice: "fixed", price: null })))).toEqual({
+      agreedValue: "Informe um valor maior que zero.",
+      price: "Informe o preço por saca.",
+    });
+    expect(
+      messages(schema.safeParse(contractInput({ ...byValue, agreedValue: 100, loadPrice: "board_price", premium: null }))),
+    ).toEqual({ premium: "Informe o adicional. Use R$ 0,00 se não houver." });
+    expect(
+      messages(schema.safeParse(contractInput({ ...byValue, agreedValue: 100, loadPrice: "board_price", modality: "on_fixation" }))),
+    ).toEqual({ modality: "Escolha como será o pagamento." });
+  });
+
+  it("sends only what the chosen basis shows, with the price mode of each kind (#149)", () => {
+    const typed = { basis: "value", agreedValue: 10_000_000, loadPrice: "board_price", premium: 200 } as const;
+    expect(schema.parse(contractInput(typed))).toMatchObject({
+      quantity: null,
+      agreed_value: 10_000_000,
+      pricing: "to_be_fixed",
+      price_per_sack: null,
+      premium: 200,
+    });
+    expect(schema.parse(contractInput({ ...typed, kind: "sale", barter: ["ip"] }))).toMatchObject({
+      pricing: "board_price",
+      premium: 200,
+      barter_ids: [],
+    });
+    expect(schema.parse(contractInput({ ...typed, loadPrice: "fixed" }))).toMatchObject({
+      pricing: "fixed",
+      price_per_sack: 6_000,
+      premium: null,
+    });
+    expect(schema.parse(contractInput({ ...typed, basis: "quantity" }))).toMatchObject({
+      quantity: sacks(500),
+      agreed_value: null,
+      pricing: "fixed",
+    });
+  });
+
+  it("refuses a value below what was delivered on edit (#149)", () => {
+    const editing = contractFormSchema({ minValue: 3_600_000 });
+    const input = contractInput({ basis: "value", loadPrice: "fixed", agreedValue: 3_599_999 });
+    expect(messages(editing.safeParse(input))).toEqual({
+      agreedValue: "O valor não pode ficar abaixo do que já foi entregue.",
+    });
+    expect(editing.safeParse({ ...input, agreedValue: 3_600_000 }).success).toBe(true);
   });
 
   it("refuses a quantity below what was used on edit", () => {

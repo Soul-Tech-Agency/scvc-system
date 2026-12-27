@@ -1,8 +1,10 @@
 "use client";
 
+import { TriangleAlert } from "lucide-react";
 import Link from "next/link";
 import { createContext, useContext, type ReactNode, type RefObject } from "react";
 
+import { LabeledValue, LabeledValueList } from "@/components/shared/labeled-value";
 import { StillWaitingNotice } from "@/components/shared/still-waiting-notice";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -11,8 +13,16 @@ import { formatDateTime } from "@/lib/formatters";
 import { cn } from "@/lib/utils";
 
 import { isManualTicket } from "../lib/manual-ticket";
-import type { StockStatus, Ticket } from "../api/tickets";
-import { STOCK_STATUS_LABELS, correctionHref } from "../lib/labels";
+import type { Ticket } from "../api/tickets";
+import { canBeCovered, duplicateLines, exitKindAndQuantity, exitWhenAndWho } from "../lib/do-not-post";
+import {
+  EX_MEMBER,
+  SITUATION_LABELS,
+  correctionHref,
+  situationOf,
+  ticketHref,
+  type Situation,
+} from "../lib/labels";
 import {
   SENT_BEFORE_RULE,
   discountsTotal,
@@ -24,16 +34,20 @@ import {
   sentBeforeRule,
   stockWeightOf,
 } from "../lib/ticket-view";
+import { DO_NOT_POST_LABEL } from "./do-not-post-dialog";
+import { useExitHref } from "./do-not-post-parts";
 import type { LinkCode } from "./link-alias-dialog";
+import { POST_ANYWAY_LABEL } from "./repost-ticket-dialog";
 import { kilos, movementWord } from "./stock-dialogs";
-import { STATUS_LOOK } from "./ticket-badges";
+import { SITUATION_LOOK } from "./ticket-badges";
+import { UNDO_MARK_LABEL, seeExitLabel } from "./undo-do-not-post-dialog";
 import { TextLink } from "@/components/shared/text-link";
 
 export const STATUS_HEADING_ID = "situacao-no-estoque";
 export const STOCK_WHO = "O estoque";
 export const ASK_FOR_LINKS = "Peça a quem cuida dos códigos da balança para vincular.";
 
-const ALERT_VARIANT: Readonly<Record<StockStatus, "default" | "success" | "warning" | "destructive" | "info">> = {
+const ALERT_VARIANT: Readonly<Record<Situation, "default" | "success" | "warning" | "destructive" | "info">> = {
   skipped: "default",
   awaiting_links: "warning",
   requested: "info",
@@ -41,6 +55,8 @@ const ALERT_VARIANT: Readonly<Record<StockStatus, "default" | "success" | "warni
   rejected: "destructive",
   reversal_requested: "info",
   reverted: "default",
+  conferir_duplicado: "warning",
+  nao_lancado: "default",
 };
 
 export function productCode(ticket: Ticket): LinkCode | null {
@@ -83,6 +99,8 @@ export type StatusActions = {
   onLink: (code: LinkCode) => void;
   onRepost: () => void;
   onRevert: () => void;
+  onDoNotPost: () => void;
+  onUndoMark: () => void;
   onRefresh: () => void;
 };
 
@@ -92,6 +110,29 @@ function Buttons({ children }: { children: ReactNode }) {
 
 const BUTTON = "max-sm:w-full";
 const OUTLINE = cn(BUTTON, "text-foreground");
+
+function DoNotPostButton({
+  ticket,
+  actions,
+  primary = false,
+}: {
+  ticket: Ticket;
+  actions: StatusActions;
+  primary?: boolean;
+}) {
+  const canTouch = useCanTouchStock();
+  if (!canTouch || !canBeCovered(ticket)) return null;
+  return (
+    <Button
+      type="button"
+      variant={primary ? "default" : "outline"}
+      className={primary ? BUTTON : OUTLINE}
+      onClick={actions.onDoNotPost}
+    >
+      {DO_NOT_POST_LABEL}
+    </Button>
+  );
+}
 
 function namedOrCode(name: string | null, code: string | null): string {
   return name === null ? `código ${code ?? ""}`.trim() : name;
@@ -118,6 +159,7 @@ function AwaitingContent({ ticket, actions }: { ticket: Ticket; actions: StatusA
   const canLinkProduct = useCan("product_alias:update");
   const canLinkParticipant = useCan("participant_alias:update");
   const canCorrect = useCan("ticket:update");
+  const canMark = useCanTouchStock() && canBeCovered(ticket);
   const missing = missingLinks(ticket);
   const producer = participantOf(ticket, "producer");
   const product = ticket.product;
@@ -196,6 +238,10 @@ function AwaitingContent({ ticket, actions }: { ticket: Ticket; actions: StatusA
         ),
       });
     }
+  }
+
+  if (canMark) {
+    buttons.push({ key: "do-not-post", node: () => <DoNotPostButton ticket={ticket} actions={actions} /> });
   }
 
   const responsible = ticket.scale_responsible_name;
@@ -302,6 +348,7 @@ function PostedContent({ ticket, actions }: { ticket: Ticket; actions: StatusAct
           <Button type="button" variant="outline" className={OUTLINE} onClick={actions.onRevert}>
             Desfazer lançamento
           </Button>
+          <DoNotPostButton ticket={ticket} actions={actions} />
         </Buttons>
       ) : null}
     </>
@@ -364,9 +411,95 @@ function RejectedContent({ ticket, actions }: { ticket: Ticket; actions: StatusA
         <Buttons>
           {fixIsLink ? fix : repost}
           {fixIsLink ? repost : fix}
+          <DoNotPostButton ticket={ticket} actions={actions} />
         </Buttons>
       ) : null}
     </>
+  );
+}
+
+function DuplicateSentences({ ticket }: { ticket: Ticket }) {
+  return duplicateLines(ticket).map((line) => (
+    <div key={line.ticketId} className="flex flex-col items-start gap-1">
+      <p>{line.text}</p>
+      <TextLink href={ticketHref(line.ticketId)} className="max-md:py-2">
+        {`Ver ticket ${line.code}`}
+      </TextLink>
+    </div>
+  ));
+}
+
+function DuplicateContent({ ticket, actions }: { ticket: Ticket; actions: StatusActions }) {
+  const canTouch = useCanTouchStock();
+  const known = duplicateLines(ticket).length > 0;
+  return (
+    <>
+      {known ? <DuplicateSentences ticket={ticket} /> : <p>{rejectionCause(ticket.stock_rejection ?? "").text}</p>}
+      {canTouch ? (
+        <Buttons>
+          <DoNotPostButton ticket={ticket} actions={actions} primary />
+          <Button type="button" variant="outline" className={OUTLINE} onClick={actions.onRepost}>
+            {POST_ANYWAY_LABEL}
+          </Button>
+        </Buttons>
+      ) : null}
+    </>
+  );
+}
+
+function DoNotPostContent({
+  mark,
+  actions,
+}: {
+  mark: NonNullable<Ticket["do_not_post"]>;
+  actions: StatusActions;
+}) {
+  const canUndo = useCan("ticket:update");
+  const href = useExitHref()(mark);
+  return (
+    <>
+      <p>Carga já lançada à mão.</p>
+      <LabeledValueList className="text-foreground">
+        {mark.exit ? (
+          <LabeledValue
+            label="Saída"
+            value={`${exitWhenAndWho(mark.exit)} · ${exitKindAndQuantity(mark.covered_by, mark.exit)}`}
+          />
+        ) : null}
+        <LabeledValue label="Marcado por" value={`${mark.user_name ?? EX_MEMBER}, ${formatDateTime(mark.marked_at)}`} />
+        <LabeledValue label="Motivo" value={mark.reason} />
+        {mark.difference_kg !== null ? (
+          <LabeledValue label="Diferença" value={`${kilos(mark.difference_kg)} a mais que o digitado`} />
+        ) : null}
+        {mark.exit_free_kg !== null ? (
+          <LabeledValue label="Ainda sobra na saída" value={kilos(mark.exit_free_kg)} />
+        ) : null}
+      </LabeledValueList>
+      {href ? (
+        <TextLink href={href} className="self-start max-md:py-2">
+          {seeExitLabel(mark.covered_by)}
+        </TextLink>
+      ) : null}
+      {canUndo ? (
+        <Buttons>
+          <Button type="button" variant="outline" className={OUTLINE} onClick={actions.onUndoMark}>
+            {UNDO_MARK_LABEL}
+          </Button>
+        </Buttons>
+      ) : null}
+    </>
+  );
+}
+
+function DuplicateWarning({ ticket }: { ticket: Ticket }) {
+  if (situationOf(ticket) === "conferir_duplicado" || duplicateLines(ticket).length === 0) return null;
+  return (
+    <Alert variant="warning" role={undefined} className="mt-2">
+      <TriangleAlert aria-hidden="true" />
+      <AlertDescription className="flex flex-col gap-2">
+        <DuplicateSentences ticket={ticket} />
+      </AlertDescription>
+    </Alert>
   );
 }
 
@@ -393,8 +526,10 @@ export function TicketStatusBlock({
 }) {
   const canRepost = useCan("ticket:update") && !held;
   const status = ticket.stock_status;
-  const Icon = STATUS_LOOK[status].icon;
-  const label = STOCK_STATUS_LABELS[status];
+  const situation = situationOf(ticket);
+  const mark = ticket.do_not_post;
+  const Icon = SITUATION_LOOK[situation].icon;
+  const label = SITUATION_LABELS[situation];
   const refusalShown = status === "rejected" || (status === "posted" && ticket.stock_rejection !== null);
   const waitingJob = status === "awaiting_links" && linksComplete(ticket);
   const stillWaiting =
@@ -408,7 +543,13 @@ export function TicketStatusBlock({
     ) : null;
 
   let content: ReactNode;
-  switch (status) {
+  switch (situation) {
+    case "nao_lancado":
+      content = mark ? <DoNotPostContent mark={mark} actions={actions} /> : null;
+      break;
+    case "conferir_duplicado":
+      content = <DuplicateContent ticket={ticket} actions={actions} />;
+      break;
     case "skipped":
       content = <SkippedText ticket={ticket} />;
       break;
@@ -438,6 +579,7 @@ export function TicketStatusBlock({
               <Button type="button" className={BUTTON} onClick={actions.onRepost}>
                 Relançar no estoque
               </Button>
+              <DoNotPostButton ticket={ticket} actions={actions} />
             </Buttons>
           ) : null}
         </>
@@ -447,7 +589,7 @@ export function TicketStatusBlock({
 
   return (
     <Alert
-      variant={ALERT_VARIANT[status]}
+      variant={ALERT_VARIANT[situation]}
       role={refusalShown && urgent ? "alert" : "status"}
       className="max-sm:text-base"
     >
@@ -459,7 +601,8 @@ export function TicketStatusBlock({
       </AlertTitle>
       <AlertDescription className="flex flex-col gap-2 max-sm:text-base [&_p:not(:last-child)]:mb-0">
         <HeldContext.Provider value={held}>{content}</HeldContext.Provider>
-        {held ? heldNote : null}
+        <DuplicateWarning ticket={ticket} />
+        {held && !mark ? heldNote : null}
         {extra}
         {stillWaiting}
       </AlertDescription>

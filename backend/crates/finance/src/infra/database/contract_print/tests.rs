@@ -52,7 +52,8 @@ impl Pg {
                 partner_id,
                 product_id: self.kit.soybean.id,
                 harvest_id: self.kit.harvest.id,
-                quantity: sacks(1_000),
+                quantity: Some(sacks(1_000)),
+                agreed_value: None,
                 pricing,
                 premium: None,
                 payment_modality: PaymentModality::Term,
@@ -123,7 +124,7 @@ async fn a_contract_for_print_carries_its_terms_and_its_value_by_finance_s_rule(
     assert_eq!(found.partner_id, pg.kit.producer);
     assert_eq!(found.product_id, pg.kit.soybean.id);
     assert_eq!(found.harvest_id, pg.kit.harvest.id);
-    assert_eq!(found.quantity_grams, sacks(1_000));
+    assert_eq!(found.quantity_grams, Some(sacks(1_000)));
     assert_eq!(
         found.pricing,
         ContractPrintPricing::Fixed {
@@ -260,7 +261,8 @@ async fn the_search_lists_the_kind_s_live_contracts_newest_first(pool: PgPool) {
     assert_eq!(ids, [second.id(), first.id()]);
     assert_eq!(page.total, 2);
     assert_eq!(page.items[0].number.as_deref(), Some("A-2"));
-    assert_eq!(page.items[0].quantity_grams, sacks(1_000));
+    assert_eq!(page.items[0].quantity_grams, Some(sacks(1_000)));
+    assert_eq!(page.items[0].agreed_value, None);
     let other = search_contracts_for_print(
         &pool,
         Uuid::now_v7(),
@@ -422,7 +424,8 @@ async fn the_total_is_finance_s_value_rule_half_up_at_the_cent(pool: PgPool) {
                 partner_id: pg.kit.producer,
                 product_id: pg.kit.soybean.id,
                 harvest_id: pg.kit.harvest.id,
-                quantity: grams,
+                quantity: Some(grams),
+                agreed_value: None,
                 pricing: Pricing::Fixed(price),
                 premium: None,
                 payment_modality: PaymentModality::OnDelivery,
@@ -446,7 +449,7 @@ async fn the_total_is_finance_s_value_rule_half_up_at_the_cent(pool: PgPool) {
             Some(i64::try_from(expected).unwrap()),
             "{grams} g at {price}"
         );
-        assert_eq!(found.quantity_grams, grams);
+        assert_eq!(found.quantity_grams, Some(grams));
     }
 }
 
@@ -458,7 +461,8 @@ async fn the_premium_the_payment_variants_and_the_dates_are_carried(pool: PgPool
         partner_id: pg.kit.producer,
         product_id: pg.kit.soybean.id,
         harvest_id: pg.kit.harvest.id,
-        quantity: sacks(10),
+        quantity: Some(sacks(10)),
+        agreed_value: None,
         pricing: Pricing::ToBeFixed,
         premium: Some(200),
         payment_modality: modality,

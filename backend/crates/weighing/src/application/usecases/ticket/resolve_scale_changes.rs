@@ -312,7 +312,7 @@ impl ResolveScaleChangesUseCase {
             .save_scale_change_resolution(&ticket, &records, cap_notice, reversal_cap)
             .await
         {
-            Ok(()) => Ok(Some(ticket)),
+            Ok(held) => Ok(Some(held.unwrap_or(ticket))),
             Err(RepositoryError::Conflict(_)) => {
                 tracing::warn!(
                     ticket_id = %ticket.id(),

@@ -40,8 +40,12 @@ export const CONTRACT_DIALOG_TEXTS = {
   linkRemoved: "Ligação removida.",
 };
 
+export function missingValueText(cents: number): string {
+  return `Faltam ${formatMoney(cents)}. O contrato fecha sem cobrar essa diferença.`;
+}
+
 type ContractTarget = Pick<Contract, "id" | "kind" | "number" | "partner_name"> &
-  Partial<Pick<Contract, "brokerage" | "missing">>;
+  Partial<Pick<Contract, "brokerage" | "missing" | "missing_value">>;
 
 export function closeContractTitle(contract: ContractTarget): string {
   return `Encerrar ${contractInSentence(contract)}?`;
@@ -97,6 +101,7 @@ export function CloseContractDialog({
     retry: false,
   });
   const missing = sacks((latest.data ?? target)?.missing ?? 0);
+  const missingValue = (latest.data ?? target)?.missing_value ?? 0;
   return (
     <ConfirmDialog
       open={open && target !== null}
@@ -108,6 +113,9 @@ export function CloseContractDialog({
             <span className="mb-2 block font-medium text-foreground tabular-nums">
               <SackAbbr text={`${missing === sacks(GRAMS_PER_SACA) ? "Faltou" : "Faltaram"} ${missing}.`} />
             </span>
+          ) : null}
+          {missingValue > 0 ? (
+            <span className="mb-2 block font-medium text-foreground tabular-nums">{missingValueText(missingValue)}</span>
           ) : null}
           {CONTRACT_DIALOG_TEXTS.closeText}
         </>

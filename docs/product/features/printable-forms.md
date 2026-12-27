@@ -357,7 +357,7 @@ In these criteria Ana (`printable_form_template:manage`) and Bruno (`printable_f
   | Contrato | Produto; Safra | names in `inventory` | "Soja"; "2026/27" (current names) |
   | Contrato | Quantidade (sacas); Quantidade (kg) | quantity | grams ÷ 60.000 with 2 decimals, "1.000,00 sc"; grams ÷ 1.000, up to 3 decimals without trailing zeros, "60.000 kg" |
   | Contrato | Forma de preço; Preço por saca; Preço por saca por extenso; Valor total; Valor total por extenso | pricing | "Preço fixo" or "A fixar"; "R$ 120,00"; "cento e vinte reais"; quantity × price by `finance`'s rule (`quantity_grams × price_per_sack / 60.000`, half up to the cent), "R$ 120.000,00"; "cento e vinte mil reais". On a contract a fixar, the four price variables print "a fixar" |
-  | Contrato | Adicional por saca | premium of a purchase a fixar | "R$ 2,00 por saca"; nothing on other contracts |
+  | Contrato | Adicional por saca | premium of a purchase a fixar or, by value (#149), of a purchase or sale at the lousa | "R$ 2,00 por saca"; nothing on other contracts |
   | Contrato | Modalidade de pagamento; Condição de pagamento; Prazo (dias); Data de vencimento | payment modality and terms | "A prazo", "Por fixação", "Sobre rodas"; "A prazo, 30 dias após cada entrega" / "A prazo, com vencimento em 15/03/2027" / "Por fixação, 5 dias após cada fixação" / "Sobre rodas" ("1 dia" in the singular); "30"; "15/03/2027" (nothing when not set) |
   | Contrato | Início da entrega; Fim da entrega; Período de entrega | delivery period | "01/02/2027"; "31/03/2027"; "de 01/02/2027 a 31/03/2027" |
   | Contrato | Observações | notes | as typed, line breaks kept |

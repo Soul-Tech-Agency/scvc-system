@@ -189,6 +189,8 @@ pub struct TemplateSummaryData {
     data_source: Option<DataSourceData>,
     #[schema(example = json!(["contract:read", "partner:read"]))]
     required_permissions: Vec<&'static str>,
+    /// Whether the published version prints a quantity, which a contract by value doesn't have
+    uses_quantity: bool,
     status: StatusData,
     #[schema(required = true)]
     published_version: Option<i32>,
@@ -207,6 +209,7 @@ impl TemplateSummaryData {
             kind: summary.kind.into(),
             data_source: summary.data_source.map(Into::into),
             required_permissions: item.required_permissions.clone(),
+            uses_quantity: summary.uses_quantity,
             status: if summary.published_version.is_some() {
                 StatusData::Published
             } else {
@@ -228,6 +231,8 @@ pub struct TemplateData {
     #[schema(required = true)]
     data_source: Option<DataSourceData>,
     required_permissions: Vec<&'static str>,
+    /// Whether the published version prints a quantity, which a contract by value doesn't have
+    uses_quantity: bool,
     status: StatusData,
     #[schema(required = true)]
     published_version: Option<i32>,
@@ -253,6 +258,7 @@ impl TemplateData {
             kind: template.kind().into(),
             data_source: details.data_source().map(Into::into),
             required_permissions: details.required_permissions(),
+            uses_quantity: details.uses_quantity(),
             status: if state.published.is_some() {
                 StatusData::Published
             } else {
@@ -501,6 +507,7 @@ impl CatalogData {
                     variables: group
                         .variables
                         .iter()
+                        .filter(|variable| variable.key.is_open())
                         .map(|variable| CatalogVariableData {
                             key: variable.key.as_str(),
                             label: variable.label,

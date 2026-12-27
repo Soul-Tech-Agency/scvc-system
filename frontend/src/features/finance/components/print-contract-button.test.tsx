@@ -25,6 +25,7 @@ function template(id: string, name: string, version: number) {
     archived: false,
     issued_count: 0,
     required_permissions: ["contract:read"],
+    uses_quantity: true,
   };
 }
 

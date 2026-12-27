@@ -892,6 +892,17 @@ fn check(state: &State, changes: &Changes) -> Result<(), RepositoryError> {
         }
     }
     check_versions!(state.contracts, &changes.contracts, "contracts");
+    for change in &changes.contracts {
+        let contract = change.entity();
+        if contract.closed_at().is_none()
+            && state
+                .contracts
+                .iter()
+                .any(|stored| stored.id() == contract.id() && stored.closed_at().is_some())
+        {
+            return Err(conflict("contracts"));
+        }
+    }
     check_versions!(
         state.partner_contracts,
         &changes.partner_contracts,
