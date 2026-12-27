@@ -199,7 +199,8 @@ fn contract_text(key: VariableKey, record: &RecordPrint) -> Printed {
         VariableKey::ContractTotalWords => total(contract, true),
         VariableKey::ContractPremiumPerSack => {
             match (contract.kind, contract.pricing, contract.premium_per_sack) {
-                (ContractKind::Purchase, Pricing::ToBeFixed | Pricing::BoardPrice, Some(cents)) => {
+                (ContractKind::Purchase, Pricing::ToBeFixed, Some(cents))
+                | (_, Pricing::BoardPrice, Some(cents)) => {
                     Printed::Text(format!("{} por saca", format::money(cents)))
                 }
                 _ => Printed::Nothing,
@@ -727,7 +728,18 @@ mod tests {
             pricing: contract_004().pricing,
             ..at_the_lousa.clone()
         };
+        let sale = ContractPrint {
+            kind: ContractKind::Sale,
+            ..at_the_lousa.clone()
+        };
         for (print, pricing, price, words, premium) in [
+            (
+                sale,
+                "Lousa do dia",
+                "Lousa do dia",
+                "Lousa do dia",
+                "R$ 2,00 por saca",
+            ),
             (
                 at_the_lousa,
                 "Lousa do dia",

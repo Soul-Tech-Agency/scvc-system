@@ -15,6 +15,7 @@
 ## Contracts by value (#149, AC-16)
 
 - `contract.quantity_or_value` ("Quantidade ou valor") prints the sacas, or the value in reais of a contract by value. It is **not open yet** (`QUANTITY_OR_VALUE_OPEN`, `variable_key.rs`): this release reads and prints it, but the catalog leaves it out and level 1 refuses it, because the release before can't read a definition that has it. A later release turns it on, with a case of it in the pinned render tests.
+- `contract.premium_per_sack` ("Adicional por saca") is offered to sale contracts too (2026-12-27; ADR 0035, note in A2.5): it prints for a sale contract at the lousa, and nothing for any other sale contract. It is open at once: the release before reads a sale template that has it (known key, only refused at publish), and doesn't print contracts by value.
 - `uses_quantity`, in the list and in a template, says whether the **published** version prints "Quantidade (sacas)" or "Quantidade (kg)", in the body or in a signature; the screen warns before issuing it for a contract by value.
 
 ## Usecases and routes

@@ -923,19 +923,24 @@ mod tests {
     }
 
     #[test]
-    fn the_premium_is_incomplete_on_a_sale_contract() {
+    fn the_premium_is_incomplete_only_without_a_contract() {
         let mut definition = document(vec![paragraph(vec![variable(
             VariableKey::ContractPremiumPerSack,
         )])]);
-        definition.data_source = DataSource::SaleContract;
-        definition.partner_role = Some(PartnerRole::Buyer);
+        definition.data_source = DataSource::Partner;
+        definition.partner_role = Some(PartnerRole::Partner);
         assert_eq!(
             messages(&incomplete_items(&definition)),
             [("body.0.content.0", VARIABLE_NOT_OFFERED)]
         );
-        definition.data_source = DataSource::PurchaseContract;
-        definition.partner_role = Some(PartnerRole::Seller);
-        assert!(incomplete_items(&definition).is_empty());
+        for (source, role) in [
+            (DataSource::PurchaseContract, PartnerRole::Seller),
+            (DataSource::SaleContract, PartnerRole::Buyer),
+        ] {
+            definition.data_source = source;
+            definition.partner_role = Some(role);
+            assert!(incomplete_items(&definition).is_empty());
+        }
     }
 
     #[test]

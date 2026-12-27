@@ -114,9 +114,8 @@ impl VariableKey {
             (VariableGroup::Company | VariableGroup::Date | VariableGroup::Document, _) => true,
             (VariableGroup::Partner, DataSource::None) => false,
             (VariableGroup::Partner, _) => true,
-            (_, DataSource::PurchaseContract) => true,
-            (VariableGroup::Contract, DataSource::SaleContract) => {
-                self != VariableKey::ContractPremiumPerSack
+            (VariableGroup::Contract, DataSource::PurchaseContract | DataSource::SaleContract) => {
+                true
             }
             (VariableGroup::Contract, _) => false,
         }
@@ -197,10 +196,10 @@ mod tests {
     }
 
     #[test]
-    fn the_premium_is_offered_only_with_a_purchase_contract() {
+    fn the_premium_is_offered_with_both_kinds_of_contract() {
         assert_eq!(
             VariableKey::ContractPremiumPerSack.sources(),
-            [DataSource::PurchaseContract]
+            [DataSource::PurchaseContract, DataSource::SaleContract]
         );
     }
 
@@ -212,7 +211,6 @@ mod tests {
         let contracts = [PurchaseContract, SaleContract];
         for key in VariableKey::ALL {
             let expected: &[DataSource] = match key.as_str() {
-                "contract.premium_per_sack" => &[PurchaseContract],
                 name if name.starts_with("company.")
                     || name.starts_with("date.")
                     || name.starts_with("document.") =>

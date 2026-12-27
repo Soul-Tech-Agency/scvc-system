@@ -351,11 +351,14 @@ mod tests {
     }
 
     #[test]
-    fn the_premium_is_listed_for_purchase_contracts_only() {
+    fn the_premium_is_listed_for_both_kinds_of_contract() {
         let premium = DocumentCatalog::CURRENT
             .variable(VariableKey::ContractPremiumPerSack)
             .map(|variable| variable.key.sources());
-        assert_eq!(premium, Some(vec![DataSource::PurchaseContract]));
+        assert_eq!(
+            premium,
+            Some(vec![DataSource::PurchaseContract, DataSource::SaleContract])
+        );
     }
 
     #[test]
