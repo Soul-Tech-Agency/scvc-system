@@ -430,28 +430,29 @@ impl ReceivingCapacityUseCase {
                 break;
             }
         }
-        let fixed_ids: Vec<Uuid> = contracts
+        let measured_ids: Vec<Uuid> = contracts
             .iter()
-            .filter(|contract| matches!(contract.pricing(), Pricing::Fixed(_)))
+            .filter(|contract| {
+                matches!(contract.pricing(), Pricing::Fixed(_)) || contract.agreed_value().is_some()
+            })
             .map(Contract::id)
             .collect();
-        let totals = if fixed_ids.is_empty() {
+        let totals = if measured_ids.is_empty() {
             HashMap::new()
         } else {
             self.repositories
                 .contracts
-                .totals(company_id, &fixed_ids)
+                .totals(company_id, &measured_ids)
                 .await?
         };
         let mut values = Vec::new();
         let mut fixations = Vec::new();
         for contract in &contracts {
+            let own = totals.get(&contract.id()).copied().unwrap_or_default();
+            values.extend(contract.missing_value(own.delivered_value));
             match contract.pricing() {
                 Pricing::Fixed(price) => {
-                    let delivered = totals
-                        .get(&contract.id())
-                        .map_or(0, |totals| totals.delivered);
-                    if let Some(missing) = contract.missing(delivered) {
+                    if let Some(missing) = contract.missing(own.delivered) {
                         values.push(value_of(missing, price)?);
                     }
                 }
@@ -538,6 +539,7 @@ impl ReceivingCapacityUseCase {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::application::usecases::contracts_totals::testing::{by_value, delivered_sale_at};
     use crate::application::usecases::fixtures::{Kit, date, sacks};
     use crate::application::usecases::service_contract::fixtures::{
         registered, registered_with, request,
@@ -838,6 +840,38 @@ mod tests {
         assert_eq!(figures.contracts_to_deliver, 6_250_000);
         assert_eq!(figures.receivable_titles, 300_000);
         assert_eq!(figures.receivable, 6_550_000);
+    }
+
+    #[tokio::test]
+    async fn a_sale_contract_by_value_adds_what_its_priced_loads_leave_of_the_value() {
+        let kit = Kit::new();
+        let fixed = by_value(&kit, ContractKind::Sale, 10_000_000);
+        delivered_sale_at(&kit, &fixed, 100, 12_000);
+        let over = by_value(&kit, ContractKind::Sale, 1_000_000);
+        delivered_sale_at(&kit, &over, 100, 12_000);
+        by_value(&kit, ContractKind::Purchase, 20_000_000);
+        let at_the_lousa = by_value(&kit, ContractKind::Sale, 5_000_000).at_board_price(0);
+        kit.store.seed(|state| {
+            state
+                .contracts
+                .retain(|stored| stored.id() != at_the_lousa.id());
+            state.contracts.push(at_the_lousa.clone());
+        });
+        let mut waiting = kit.sale(kit.buyer, 100, "2026-03-10T15:00:00Z");
+        waiting
+            .allocate_to_be_fixed(at_the_lousa.id(), None)
+            .unwrap();
+        kit.store_sale(&waiting);
+
+        assert_eq!(capacity(&kit).await.contracts_to_deliver, 13_800_000);
+
+        let lousa = kit.board_price(kit.soybean.id, "2026-03-10T11:00:00Z", 12_000);
+        waiting
+            .price_by_lousa_contract(at_the_lousa.id(), lousa.id(), 12_000, None)
+            .unwrap();
+        kit.store_sale(&waiting);
+
+        assert_eq!(capacity(&kit).await.contracts_to_deliver, 12_600_000);
     }
 
     #[tokio::test]

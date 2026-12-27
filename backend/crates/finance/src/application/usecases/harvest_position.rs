@@ -291,10 +291,12 @@ pub async fn compute(
         let position = positions.entry(group.product_id).or_default();
         match group.kind {
             ContractKind::Sale => {
-                position.to_deliver = checked_sum([position.to_deliver, group.to_move.quantity])?
+                position.to_deliver = checked_sum([position.to_deliver, group.to_move.quantity])?;
+                position.to_deliver_by_value = group.by_value;
             }
             ContractKind::Purchase => {
-                position.to_receive = checked_sum([position.to_receive, group.to_move.quantity])?
+                position.to_receive = checked_sum([position.to_receive, group.to_move.quantity])?;
+                position.to_receive_by_value = group.by_value;
             }
         }
     }
@@ -506,10 +508,12 @@ mod tests {
     use shared_kernel::DomainError;
 
     use super::*;
+    use crate::application::usecases::contracts_totals::testing::{by_value, delivered_sale_at};
     use crate::application::usecases::fixtures::{Kit, date, sacks};
     use crate::enterprise::entities::purchase::{PurchaseDraft, SpotPrice};
     use crate::enterprise::value_objects::payment_modality::PaymentModality;
     use crate::enterprise::value_objects::pricing::Pricing;
+    use crate::enterprise::value_objects::value_left::ValueLeft;
 
     fn purchase(kit: &Kit, product_id: Uuid, harvest_id: Option<Uuid>, count: i64) -> Purchase {
         Purchase::new(PurchaseDraft {
@@ -624,6 +628,36 @@ mod tests {
         assert_eq!(
             (response.bought, response.sold),
             (sacks(4_000), sacks(3_000))
+        );
+    }
+
+    #[tokio::test]
+    async fn contracts_by_value_count_what_they_delivered_and_leave_the_rest_apart() {
+        let kit = Kit::new();
+        example(&kit);
+        let sale = by_value(&kit, ContractKind::Sale, 10_000_000);
+        by_value(&kit, ContractKind::Purchase, 6_400_000);
+        delivered_sale_at(&kit, &sale, 100, 12_000);
+
+        let response = position(&kit).await;
+
+        let figures = soybean(&response);
+        assert_eq!(figures.sold.quantity(), sacks(3_100));
+        assert_eq!(figures.to_deliver, sacks(2_000));
+        assert_eq!(figures.to_receive, sacks(500));
+        assert_eq!(figures.uncovered().unwrap(), sacks(500));
+        assert_eq!(
+            (figures.to_deliver_by_value, figures.to_receive_by_value),
+            (
+                ValueLeft {
+                    contracts: 1,
+                    value: 8_800_000
+                },
+                ValueLeft {
+                    contracts: 1,
+                    value: 6_400_000
+                }
+            )
         );
     }
 

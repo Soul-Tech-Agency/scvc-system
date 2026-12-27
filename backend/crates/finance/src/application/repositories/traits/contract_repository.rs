@@ -8,6 +8,7 @@ use crate::enterprise::entities::contract::Contract;
 use crate::enterprise::value_objects::contract_kind::ContractKind;
 use crate::enterprise::value_objects::contract_number::ContractNumber;
 use crate::enterprise::value_objects::payment_modality::PaymentModality;
+use crate::enterprise::value_objects::value_left::ValueLeft;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ContractFilter {
@@ -60,6 +61,8 @@ pub struct ContractGroupTotals {
     pub open: bool,
     pub contracted: AggregateFigure,
     pub to_move: AggregateFigure,
+    /// The contracts by value, which add nothing to the figures above.
+    pub by_value: ValueLeft,
 }
 
 #[async_trait]

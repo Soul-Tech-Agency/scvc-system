@@ -35,6 +35,7 @@ use crate::enterprise::entities::sale::{Sale, SaleDraft};
 use crate::enterprise::value_objects::contract_kind::ContractKind;
 use crate::enterprise::value_objects::payment_modality::PaymentModality;
 use crate::enterprise::value_objects::pricing::Pricing;
+use crate::enterprise::value_objects::value_left::ValueLeft;
 
 /// Puts a contract by value (#149) in the table by hand.
 async fn store_by_value(pool: &PgPool, contract: &Contract) {
@@ -111,6 +112,14 @@ async fn a_contract_by_value_breaks_no_read(pool: PgPool) {
         assert_eq!(read.premium(), contract.premium());
     }
 
+    let sales_left = ValueLeft {
+        contracts: 2,
+        value: 40_000_000,
+    };
+    let purchases_left = ValueLeft {
+        contracts: 1,
+        value: 20_000_000,
+    };
     for contracts in [&real.contracts, &kit.repositories.contracts] {
         for (complete, expected) in [(None, 4), (Some(false), 4), (Some(true), 0)] {
             let filter = ContractFilter {
@@ -139,11 +148,12 @@ async fn a_contract_by_value_breaks_no_read(pool: PgPool) {
         };
         assert_eq!(groups.len(), 2);
         for group in groups {
-            let expected = match group.kind {
-                ContractKind::Sale => whole,
-                ContractKind::Purchase => nothing,
+            let (expected, left) = match group.kind {
+                ContractKind::Sale => (whole, sales_left),
+                ContractKind::Purchase => (nothing, purchases_left),
             };
             assert_eq!((group.contracted, group.to_move), (expected, expected));
+            assert_eq!(group.by_value, left);
         }
     }
 
@@ -160,12 +170,20 @@ async fn a_contract_by_value_breaks_no_read(pool: PgPool) {
         assert_eq!(position.products.len(), 1);
         assert_eq!(position.products[0].position.to_deliver, sacks(1_000));
         assert_eq!(position.products[0].position.to_receive, 0);
+        assert_eq!(
+            position.products[0].position.to_deliver_by_value,
+            sales_left
+        );
+        assert_eq!(
+            position.products[0].position.to_receive_by_value,
+            purchases_left
+        );
 
         let capacity = ReceivingCapacityUseCase::new(repositories.clone(), kit.ports.clone())
             .handle(&kit.owner(), ReceivingCapacityRequest)
             .await
             .unwrap();
-        assert_eq!(capacity.data.contracts_to_deliver, 12_000_000);
+        assert_eq!(capacity.data.contracts_to_deliver, 52_000_000);
     }
 
     let mut conn = pool.acquire().await.unwrap();
@@ -175,13 +193,19 @@ async fn a_contract_by_value_breaks_no_read(pool: PgPool) {
     let ContractOpenQuantities {
         to_deliver,
         to_receive,
+        to_deliver_by_value,
+        to_receive_by_value,
     } = open[&kit.harvest.id][&kit.soybean.id];
     assert_eq!((to_deliver, to_receive), (sacks(1_000), 0));
+    assert_eq!(
+        (to_deliver_by_value, to_receive_by_value),
+        (sales_left, purchases_left)
+    );
     let capacity =
         find_receiving_capacity_totals(&mut conn, kit.company_id, None, &[], chrono::Utc::now())
             .await
             .unwrap();
-    assert_eq!(capacity.total, Some(12_000_000));
+    assert_eq!(capacity.total, Some(52_000_000));
     drop(conn);
 
     let found = |contract: &Contract| find_contract_for_print(&pool, kit.company_id, contract.id());
@@ -466,6 +490,39 @@ async fn a_reversed_load_counts_in_grams_only_in_a_contract_by_quantity(pool: Pg
         expected.sort();
         assert_eq!(listed, expected);
     }
+
+    let a_cent = ValueLeft {
+        contracts: 1,
+        value: 1,
+    };
+    for repositories in [&real, &kit.repositories] {
+        let groups = repositories
+            .contracts
+            .aggregate(kit.company_id, &ContractFilter::default())
+            .await
+            .unwrap();
+        assert_eq!(groups.len(), 2);
+        for group in groups {
+            assert_eq!(group.by_value, a_cent);
+            assert_eq!(group.to_move.quantity, sacks(1_000) - 300_012);
+        }
+        let capacity = ReceivingCapacityUseCase::new(repositories.clone(), kit.ports.clone())
+            .handle(&kit.owner(), ReceivingCapacityRequest)
+            .await
+            .unwrap();
+        assert_eq!(capacity.data.contracts_to_deliver, 11_740_999);
+    }
+    let mut conn = pool.acquire().await.unwrap();
+    let open = find_contract_open_quantities(&mut conn, kit.company_id, &[kit.harvest.id])
+        .await
+        .unwrap()[&kit.harvest.id][&kit.soybean.id];
+    assert_eq!(open.to_deliver_by_value, a_cent);
+    assert_eq!(open.to_receive_by_value, a_cent);
+    let capacity =
+        find_receiving_capacity_totals(&mut conn, kit.company_id, None, &[], chrono::Utc::now())
+            .await
+            .unwrap();
+    assert_eq!(capacity.total, Some(11_740_999));
 }
 
 #[sqlx::test(migrations = false)]

@@ -7,6 +7,7 @@ use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
 use super::corrupt;
+use super::figure_rules::left_value;
 use crate::application::repositories::traits::contract_repository::{
     AggregateFigure, ContractFilter, ContractGroupTotals, ContractRepository, ContractTotals,
 };
@@ -16,6 +17,7 @@ use crate::enterprise::value_objects::contract_number::ContractNumber;
 use crate::enterprise::value_objects::contract_shortfall::{ContractShortfall, ShortfallDebtor};
 use crate::enterprise::value_objects::payment_modality::PaymentModality;
 use crate::enterprise::value_objects::pricing::Pricing;
+use crate::enterprise::value_objects::value_left::ValueLeft;
 
 macro_rules! select_contracts {
     () => {
@@ -94,7 +96,8 @@ macro_rules! aggregate_contracts {
     () => {
         concat!(
             "WITH f AS (
-               SELECT id, harvest_id, product_id, kind, closed_at, quantity, pricing, price_per_sack
+               SELECT id, harvest_id, product_id, kind, closed_at, quantity, pricing, price_per_sack,
+                      agreed_value
                FROM finance.contracts",
             filter_contracts!(),
             "), alloc AS (
@@ -140,12 +143,15 @@ macro_rules! aggregate_contracts {
                       COALESCE(f.quantity, 0)::numeric AS q,
                       GREATEST(f.quantity::numeric - COALESCE(d.dl, 0), 0) AS r,
                       COALESCE(d.pq, 0) AS pq, COALESCE(d.pa, 0) AS pa,
-                      COALESCE(x.fq, 0) AS fq, COALESCE(x.fa, 0) AS fa
+                      COALESCE(x.fq, 0) AS fq, COALESCE(x.fa, 0) AS fa,
+                      ",
+            left_value!("f"),
+            " AS left_value
                FROM f
                LEFT JOIN delivered d ON d.contract_id = f.id
                LEFT JOIN fixed x ON x.contract_id = f.id
              ), priced AS (
-               SELECT harvest_id, product_id, kind, is_open, q, r,
+               SELECT harvest_id, product_id, kind, is_open, q, r, left_value,
                  CASE WHEN is_fixed THEN q
                       WHEN kind = 'sale' THEN LEAST(fq, q)
                       ELSE LEAST(pq, q) END AS c_pq,
@@ -165,14 +171,17 @@ macro_rules! aggregate_contracts {
                       SUM(q) AS c_qty, SUM(q - c_pq) AS c_unpriced,
                       ROUND(SUM(c_pa) / 60000) AS c_value,
                       SUM(r) AS m_qty, SUM(r - m_pq) AS m_unpriced,
-                      ROUND(SUM(m_pa) / 60000) AS m_value
+                      ROUND(SUM(m_pa) / 60000) AS m_value,
+                      COUNT(*) FILTER (WHERE left_value > 0) AS v_contracts,
+                      SUM(left_value) AS v_left
                FROM priced GROUP BY harvest_id, product_id, kind, is_open
              )
              SELECT harvest_id, product_id, kind, is_open,
                     c_qty::bigint AS c_qty, c_unpriced::bigint AS c_unpriced,
                     CASE WHEN abs(c_value) <= 9223372036854775807 THEN c_value::bigint END AS c_value,
                     m_qty::bigint AS m_qty, m_unpriced::bigint AS m_unpriced,
-                    CASE WHEN abs(m_value) <= 9223372036854775807 THEN m_value::bigint END AS m_value
+                    CASE WHEN abs(m_value) <= 9223372036854775807 THEN m_value::bigint END AS m_value,
+                    v_contracts, v_left::bigint AS v_left
              FROM grouped"
         )
     };
@@ -190,6 +199,8 @@ struct GroupRow {
     m_qty: i64,
     m_unpriced: i64,
     m_value: Option<i64>,
+    v_contracts: i64,
+    v_left: i64,
 }
 
 impl GroupRow {
@@ -208,6 +219,10 @@ impl GroupRow {
                 quantity: self.m_qty,
                 unpriced_quantity: self.m_unpriced,
                 value: self.m_value,
+            },
+            by_value: ValueLeft {
+                contracts: self.v_contracts,
+                value: self.v_left,
             },
         })
     }

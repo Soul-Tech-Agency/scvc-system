@@ -11,6 +11,7 @@ use crate::application::repositories::traits::contract_repository::{
 use crate::application::usecases::contract::list::ContractFilterInput;
 use crate::application::usecases::{Ports, Repositories};
 use crate::enterprise::value_objects::contract_kind::ContractKind;
+use crate::enterprise::value_objects::value_left::ValueLeft;
 
 pub struct ContractsTotalsRequest {
     pub company_kind: CompanyKind,
@@ -38,6 +39,8 @@ impl From<AggregateFigure> for Figure {
 pub struct Side {
     pub contracted: Figure,
     pub to_move: Figure,
+    /// Not in the figures above, nor in the API's answer until slice 6 of #149.
+    pub by_value: ValueLeft,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -150,8 +153,8 @@ struct Visible {
 
 #[derive(Default)]
 struct Cell {
-    sale_open: Option<(AggregateFigure, AggregateFigure)>,
-    purchase_open: Option<(AggregateFigure, AggregateFigure)>,
+    sale_open: Option<Side>,
+    purchase_open: Option<Side>,
     sale_closed: Option<AggregateFigure>,
     purchase_closed: Option<AggregateFigure>,
     has_closed: bool,
@@ -304,9 +307,14 @@ fn apply(cell: &mut Cell, row: &ContractGroupTotals, visible: &Visible) {
     if !row.open {
         cell.has_closed = true;
     }
+    let side = Side {
+        contracted: row.contracted.into(),
+        to_move: row.to_move.into(),
+        by_value: row.by_value,
+    };
     match (sale, row.open) {
-        (true, true) if visible.open => cell.sale_open = Some((row.contracted, row.to_move)),
-        (false, true) if visible.open => cell.purchase_open = Some((row.contracted, row.to_move)),
+        (true, true) if visible.open => cell.sale_open = Some(side),
+        (false, true) if visible.open => cell.purchase_open = Some(side),
         (true, false) if visible.closed => cell.sale_closed = Some(row.contracted),
         (false, false) if visible.closed => cell.purchase_closed = Some(row.contracted),
         _ => {}
@@ -320,16 +328,13 @@ fn product_totals(
     visible: &Visible,
     unavailable: Option<SituationUnavailable>,
 ) -> ProductTotals {
-    let zero = (AggregateFigure::ZERO, AggregateFigure::ZERO);
-    let open_side = |shown: bool, found: Option<(AggregateFigure, AggregateFigure)>| {
-        (visible.open && shown).then(|| {
-            let (contracted, to_move) = found.unwrap_or(zero);
-            Side {
-                contracted: contracted.into(),
-                to_move: to_move.into(),
-            }
-        })
+    let zero = Side {
+        contracted: AggregateFigure::ZERO.into(),
+        to_move: AggregateFigure::ZERO.into(),
+        by_value: ValueLeft::default(),
     };
+    let open_side =
+        |shown: bool, found: Option<Side>| (visible.open && shown).then(|| found.unwrap_or(zero));
     let closed_side = |shown: bool, found: Option<AggregateFigure>| {
         (visible.closed && shown).then(|| found.unwrap_or(AggregateFigure::ZERO).into())
     };
@@ -456,6 +461,27 @@ pub(crate) mod testing {
         .unwrap();
         kit.store
             .seed(|state| state.contracts.push(contract.clone()));
+        contract
+    }
+
+    /// An open contract of the product soybean by value, at R$ 120,00.
+    pub fn by_value(kit: &Kit, kind: ContractKind, agreed_value: i64) -> Contract {
+        let contract = kit
+            .contract(
+                kind,
+                1,
+                Pricing::Fixed(12_000),
+                PaymentModality::OnDelivery,
+                None,
+                None,
+            )
+            .by_value(agreed_value);
+        kit.store.seed(|state| {
+            state
+                .contracts
+                .retain(|stored| stored.id() != contract.id());
+            state.contracts.push(contract.clone());
+        });
         contract
     }
 
@@ -598,6 +624,45 @@ mod tests {
         assert_eq!(situation.to_move.difference, sacks(500));
         assert!(product.has_closed);
         assert_eq!(product.situation_unavailable, None);
+    }
+
+    #[tokio::test]
+    async fn contracts_by_value_show_only_what_is_left_and_apart_from_the_sacas() {
+        let kit = Kit::new();
+        example(&kit);
+        let before = totals(&kit, input()).await;
+        let sale = by_value(&kit, ContractKind::Sale, 10_000_000);
+        delivered_sale_at(&kit, &sale, 100, 12_000);
+        by_value(&kit, ContractKind::Sale, 5_000_000);
+        let complete = by_value(&kit, ContractKind::Sale, 1_000_000);
+        delivered_sale_at(&kit, &complete, 100, 12_000);
+        let closed = by_value(&kit, ContractKind::Sale, 9_000_000);
+        close(&kit, &closed);
+        by_value(&kit, ContractKind::Purchase, 6_400_000);
+
+        let response = totals(&kit, input()).await;
+
+        let (product, before) = (soybean(&response), soybean(&before));
+        let (sale, sale_before) = (product.open.sale.unwrap(), before.open.sale.unwrap());
+        assert_eq!(sale.contracted, sale_before.contracted);
+        assert_eq!(sale.to_move, sale_before.to_move);
+        assert_eq!(sale_before.by_value, ValueLeft::default());
+        assert_eq!(
+            sale.by_value,
+            ValueLeft {
+                contracts: 2,
+                value: 13_800_000
+            }
+        );
+        assert_eq!(
+            product.open.purchase.unwrap().by_value,
+            ValueLeft {
+                contracts: 1,
+                value: 6_400_000
+            }
+        );
+        assert_eq!(product.closed, before.closed);
+        assert_eq!(product.situation, before.situation);
     }
 
     #[tokio::test]

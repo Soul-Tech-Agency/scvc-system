@@ -14,6 +14,7 @@ use crate::enterprise::value_objects::commercial_status::CommercialStatus;
 use crate::enterprise::value_objects::contract_kind::ContractKind;
 use crate::enterprise::value_objects::contract_number::ContractNumber;
 use crate::enterprise::value_objects::pricing::Pricing;
+use crate::enterprise::value_objects::value_left::ValueLeft;
 
 #[async_trait]
 impl ContractRepository for FakeFinance {
@@ -153,7 +154,7 @@ impl ContractRepository for FakeFinance {
             ..filter.clone()
         };
         let state = self.state();
-        let mut sums: BTreeMap<(Uuid, Uuid, bool, bool), [i128; 6]> = BTreeMap::new();
+        let mut sums: BTreeMap<(Uuid, Uuid, bool, bool), [i128; 8]> = BTreeMap::new();
         for contract in state.contracts.iter().filter(|contract| {
             contract.company_id() == company_id
                 && !contract.is_removed()
@@ -243,6 +244,11 @@ impl ContractRepository for FakeFinance {
             sum[3] += remainder;
             sum[4] += remainder - moving_priced;
             sum[5] += moving_amount;
+            let left = contract
+                .missing_value(delivered_value(&state, contract))
+                .unwrap_or(0);
+            sum[6] += i128::from(left > 0);
+            sum[7] += i128::from(left);
         }
         let money = |amount: i128| i64::try_from((amount + 30_000) / 60_000).ok();
         Ok(sums
@@ -264,6 +270,10 @@ impl ContractRepository for FakeFinance {
                     open,
                     contracted: figure(sum[0], sum[1], sum[2]),
                     to_move: figure(sum[3], sum[4], sum[5]),
+                    by_value: ValueLeft {
+                        contracts: i64::try_from(sum[6]).unwrap_or(i64::MAX),
+                        value: i64::try_from(sum[7]).unwrap_or(i64::MAX),
+                    },
                 }
             })
             .collect())
