@@ -412,7 +412,10 @@ mod tests {
     #[test]
     fn only_the_quotes_of_a_text_are_written_as_they_are() {
         for (engine, canonical) in [
-            ("<a>Sant&apos;Ana &quot;1&quot;</a>", "<a>Sant'Ana \"1\"</a>"),
+            (
+                "<a>Sant&apos;Ana &quot;1&quot;</a>",
+                "<a>Sant'Ana \"1\"</a>",
+            ),
             (
                 "<a b=\"&quot;x&apos;\">d&apos;Arc</a>",
                 "<a b=\"&quot;x&apos;\">d'Arc</a>",
