@@ -5,7 +5,7 @@ use shared_kernel::events::InboxEntry;
 use shared_kernel::{Caller, UseCaseError};
 use uuid::Uuid;
 
-use super::{Outgoing, deliver, require_system};
+use super::{A_USER, Outgoing, deliver, require_system};
 use crate::application::gateways::message_gateway::MessageGateway;
 use crate::application::ports::recipient_directory::RecipientDirectory;
 use crate::application::repositories::traits::delivery_repository::DeliveryRepository;
@@ -88,8 +88,7 @@ impl SendCompanyExportReadyUseCase {
             let content = Content::CompanyPurgedNotice {
                 company_name: request.company_name,
                 requester_name: requester
-                    .map(|requester| requester.name.clone())
-                    .ok_or(UseCaseError::NotFound("user"))?,
+                    .map_or_else(|| A_USER.to_string(), |requester| requester.name.clone()),
             };
             outgoing.extend(
                 other_owners
@@ -222,20 +221,25 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_requester_who_no_longer_exists_with_other_owners_is_not_found() {
+    async fn a_requester_who_no_longer_exists_is_named_as_a_user_to_the_other_owners() {
         let (ana, bruno) = (ana(), bruno());
         let setup = setup(vec![bruno.clone()]);
+        let request = request(ana.user_id, vec![ana.user_id, bruno.user_id]);
+        let entry = request.inbox;
 
-        let result = setup
+        setup
             .usecase
-            .handle(
-                &Caller::system(None),
-                request(ana.user_id, vec![ana.user_id, bruno.user_id]),
-            )
-            .await;
+            .handle(&Caller::system(None), request)
+            .await
+            .unwrap();
 
-        assert!(matches!(result, Err(UseCaseError::NotFound("user"))));
-        assert!(setup.gateway.sent().is_empty());
+        let sent = setup.gateway.sent();
+        assert_eq!(sent.len(), 2);
+        assert_eq!(
+            sent[0].body,
+            "A companhia Fazenda Santa Rita foi apagada do Safra a pedido de um usuário da empresa. O arquivo com os dados dela ficou com quem pediu."
+        );
+        assert!(setup.repository.inbox_has(&entry));
     }
 
     #[tokio::test]

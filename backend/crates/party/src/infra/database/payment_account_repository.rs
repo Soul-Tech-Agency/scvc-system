@@ -377,7 +377,7 @@ mod tests {
     use crate::application::repositories::traits::partner_repository::PartnerRepository;
     use crate::application::repositories::traits::user_repository::UserRepository;
     use crate::application::usecases::fixtures::{
-        anonymous, bank, bruno, company_owned_by, partner, payment_account, pix,
+        anonymous, bank, bruno, company_owned_by, nothing_open, partner, payment_account, pix,
     };
     use crate::enterprise::entities::company::Company;
     use crate::enterprise::entities::partner::Partner;
@@ -816,6 +816,7 @@ mod tests {
                         company_id: company.id(),
                     },
                 )],
+                &nothing_open(),
             )
             .await
             .unwrap();

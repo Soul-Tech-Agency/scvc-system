@@ -69,10 +69,13 @@ export function RecordFileSending({
       setStopped(next);
       onStopped(error);
     };
-    const prepared = await prepareRecordFile(file);
+    const prepared = await prepareRecordFile(file, signal);
     if (signal.aborted) return;
     if (prepared.problem !== null) {
-      refuse(null, plainView("refused", file.size, prepared.problem));
+      refuse(
+        null,
+        prepared.canRetry ? failedView(file.size, prepared.problem, true) : plainView("refused", file.size, prepared.problem),
+      );
       return;
     }
     try {

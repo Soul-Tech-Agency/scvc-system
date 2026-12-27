@@ -8,7 +8,9 @@ import {
   HARVEST_ID,
   PLANTING_ID,
   aComparison,
+  holdField,
   lastQuery,
+  leaveWindowAndComeBack,
   renderPage,
   serveComparison,
   serveFarmFilters,
@@ -106,5 +108,32 @@ describe("HarvestComparisonPage", () => {
   it("is forbidden without field_cost:read", () => {
     renderPage(<HarvestComparisonPage />, { membership: restrictedTo("field:read") });
     expect(screen.getByRole("heading", { name: /permissão/i })).toBeInTheDocument();
+  });
+
+  it("keeps the plantio's dialog and what was typed when the talhão's area is read again (AC-6)", async () => {
+    serveComparison(() => aComparison());
+    const field = holdField();
+    const { queryClient } = renderPage(<HarvestComparisonPage />);
+    await screen.findByRole("table", { name: /Talhões da safra/ });
+    await userEvent.click(screen.getByRole("button", { name: "Ações do plantio Talhão A" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Editar plantio" }));
+    await field.answer("failed");
+    const dialog = await screen.findByRole("dialog", { name: "Editar plantio" });
+    const cultivar = await within(dialog).findByRole("textbox", { name: "Cultivar (opcional)" });
+    await userEvent.clear(cultivar);
+    await userEvent.type(cultivar, "TMG 7063");
+
+    leaveWindowAndComeBack();
+    await field.waiting();
+    expect(cultivar).toBeInTheDocument();
+    await field.answer("failed");
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+    expect(cultivar).toBeInTheDocument();
+
+    leaveWindowAndComeBack();
+    await field.answer("found");
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+    expect(cultivar).toBeInTheDocument();
+    expect(cultivar).toHaveValue("TMG 7063");
   });
 });

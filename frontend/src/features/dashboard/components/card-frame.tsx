@@ -38,6 +38,7 @@ function PlacedSection({ style, ...props }: ComponentProps<"section">) {
 export function CardFrame({
   id,
   title,
+  isTitleHidden = false,
   menu,
   busy = false,
   dimmed = false,
@@ -48,6 +49,7 @@ export function CardFrame({
 }: {
   id: string;
   title: string;
+  isTitleHidden?: boolean;
   menu?: ReactNode;
   busy?: boolean;
   dimmed?: boolean;
@@ -75,7 +77,7 @@ export function CardFrame({
       )}
     >
       <CardBox size="sm" className="h-full gap-2 has-data-[card-taken=true]:ring-2 has-data-[card-taken=true]:ring-ring">
-        <CardHeader>
+        <CardHeader hidden={isTitleHidden}>
           <h3
             id={titleId}
             tabIndex={-1}

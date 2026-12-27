@@ -82,6 +82,8 @@ Approved by the user with the design. What is not here already exists in the sys
 | Envie PDF, foto (JPG, PNG ou WEBP), Word (DOCX) ou Excel (XLSX). | Adicionar arquivo | Arquivo recusado |
 | Esta tarefa já tem 20 arquivos. / Esta cotação já tem 5 arquivos. | Adicionar arquivo | Limite |
 | O arquivo passa de 20 MB. | Adicionar arquivo | Arquivo grande demais |
+| Não foi possível ler esta foto. Envie em JPG, PNG ou WEBP. | Adicionar arquivo | Foto danificada. Uma foto HEIC (iPhone) é aceita e vira JPG no aparelho |
+| A internet está fraca e a foto não foi preparada. Tente de novo. Se não der, recarregue a página. | Adicionar arquivo | O conversor da foto HEIC não foi baixado; com “Tentar de novo” |
 | Sair sem terminar o envio? · O envio para. Para continuar, abra esta tarefa de novo e escolha o mesmo arquivo. · Voltar · Sair desta tela | Tarefa | Sair ou trocar de companhia durante um envio, ou com um arquivo parado em “Tentar de novo” |
 | Nenhum arquivo. | Cotação | Sem arquivos, para quem não pode enviar |
 | Este arquivo já estava na tarefa. | Adicionar arquivo | A tarefa já tinha o mesmo arquivo; nada foi repetido |

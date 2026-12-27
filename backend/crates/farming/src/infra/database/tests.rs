@@ -176,6 +176,68 @@ async fn the_schema_refuses_what_the_entities_refuse(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = false)]
+async fn a_field_name_is_taken_without_regard_to_case_and_an_existing_pair_still_saves(
+    pool: PgPool,
+) {
+    migrate(&pool).await;
+    let s = seed(&pool).await;
+    let fields = PgFieldRepository::new(pool.clone());
+    let property = Some(s.property.id());
+
+    for (company_id, property_id, name, except, taken) in [
+        (s.company_id, property, "talhão a", None, true),
+        (s.company_id, property, "TALHÃO A", None, true),
+        (s.company_id, None, "TALHÃO A", None, true),
+        (
+            s.company_id,
+            property,
+            "TALHÃO A",
+            Some(s.field.id()),
+            false,
+        ),
+        (s.company_id, property, "Talhao A", None, false),
+        (s.company_id, property, "Talhão  A", None, false),
+        (s.company_id, Some(Uuid::now_v7()), "talhão a", None, false),
+        (Uuid::now_v7(), property, "talhão a", None, false),
+    ] {
+        assert_eq!(
+            fields
+                .name_taken(company_id, property_id, name, except)
+                .await
+                .unwrap(),
+            taken,
+            "{name}"
+        );
+    }
+
+    let mut pair = Field::new(s.company_id, property, "talhão a", 10_000).unwrap();
+    fields
+        .register(&pair, &action(s.company_id, pair.id()))
+        .await
+        .unwrap();
+    pair.change_area(20_000).unwrap();
+    fields
+        .save(&pair, &action(s.company_id, pair.id()))
+        .await
+        .unwrap();
+    let stored = fields.find(s.company_id, pair.id()).await.unwrap().unwrap();
+    assert_eq!((stored.name(), stored.area_m2()), ("talhão a", 20_000));
+
+    let removed = Field::new(s.company_id, None, "Talhão C", 10_000).unwrap();
+    fields
+        .register(&removed, &action(s.company_id, removed.id()))
+        .await
+        .unwrap();
+    remove_field(&pool, &removed).await;
+    assert!(
+        !fields
+            .name_taken(s.company_id, None, "talhão c", None)
+            .await
+            .unwrap()
+    );
+}
+
+#[sqlx::test(migrations = false)]
 async fn a_planting_on_a_field_removed_meanwhile_is_a_conflict_and_stale_versions_too(
     pool: PgPool,
 ) {

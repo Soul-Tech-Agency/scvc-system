@@ -55,6 +55,7 @@ import {
   closingDefaults,
   harvestClosingSchema,
   includedQuantity,
+  priceIssue,
   surplusOf,
   type HarvestClosingFormInput,
 } from "../schemas/harvest-closing-schema";
@@ -142,22 +143,29 @@ export function resultParts({ gross, carried, surplus }: Totals): string {
   return parts.join("  +  ");
 }
 
-export function TotalResult({ totals, total }: { totals: Totals; total: number | null }) {
+export function missingPriceText(names: readonly string[]): string {
+  return `Falta o preço da sobra de ${new Intl.ListFormat("pt-BR", { type: "conjunction" }).format(names)}.`;
+}
+
+function NotComputed() {
+  return (
+    <>
+      <span aria-hidden="true">{EMPTY_VALUE}</span>
+      <span className="sr-only">{HARVEST_CLOSING_FORM_TEXTS.notComputed}</span>
+    </>
+  );
+}
+
+export function TotalResult({ totals, total, missing }: { totals: Totals; total: number | null; missing?: string | null }) {
   return (
     <section aria-labelledby="resultado-total" className="flex flex-col gap-1">
       <h2 id="resultado-total" className="text-lg font-semibold">
         {HARVEST_CLOSING_FORM_TEXTS.totalResult}
       </h2>
       <p className="text-3xl font-semibold tabular-nums">
-        {total === null ? (
-          <>
-            <span aria-hidden="true">{EMPTY_VALUE}</span>
-            <span className="sr-only">{HARVEST_CLOSING_FORM_TEXTS.notComputed}</span>
-          </>
-        ) : (
-          <Money value={total} />
-        )}
+        {total === null ? <NotComputed /> : <Money value={total} />}
       </p>
+      {missing ? <p className="text-sm text-muted-foreground">{missing}</p> : null}
       {total !== null ? <p className="text-sm text-muted-foreground tabular-nums">{resultParts(totals)}</p> : null}
     </section>
   );
@@ -350,7 +358,7 @@ function SurplusSection({
               ) : null}
               <div className="flex items-baseline justify-between gap-3">
                 <span>{HARVEST_CLOSING_FORM_TEXTS.surplusValue}</span>
-                <span className="font-semibold tabular-nums">{value === null ? EMPTY_VALUE : formatMoney(value)}</span>
+                <span className="font-semibold tabular-nums">{value === null ? <NotComputed /> : formatMoney(value)}</span>
               </div>
             </div>
           ) : null}
@@ -370,12 +378,18 @@ function FormTotal({ preview, control }: { preview: HarvestClosingPreview; contr
     if (!input || typeof input.price !== "number") return sum;
     return sum + valueOf(surplusOf(product, input.included), input.price);
   }, 0);
+  const unpriced = preview.products.filter((product) => {
+    const input = products[product.product_id];
+    return input && surplusOf(product, input.included) > 0 && priceIssue(input.price) !== null;
+  });
+  const missing = unpriced.length > 0 ? missingPriceText(unpriced.map((product) => product.product_name ?? "Produto")) : null;
   const hasPart = gross !== null || carried > 0 || surplus > 0;
-  const total = hasPart ? (gross ?? 0) + carried + surplus : null;
-  const polite = usePoliteText(total === null ? "" : `Resultado total: ${formatMoney(total)}.`);
+  const total = hasPart && missing === null ? (gross ?? 0) + carried + surplus : null;
+  const waiting = missing === null ? "" : `Resultado total: ${HARVEST_CLOSING_FORM_TEXTS.notComputed}. ${missing}`;
+  const polite = usePoliteText(total === null ? waiting : `Resultado total: ${formatMoney(total)}.`);
   return (
     <>
-      <TotalResult totals={{ gross, carried, surplus }} total={total} />
+      <TotalResult totals={{ gross, carried, surplus }} total={total} missing={missing} />
       <p role="status" className="sr-only">
         {polite}
       </p>

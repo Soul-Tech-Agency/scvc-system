@@ -1,8 +1,11 @@
 import { describe, expect, it } from "vitest";
 
+import type { ChartId } from "../../api/chart-types";
 import type { Card, Formula, LayoutCard } from "../../api/types";
+import { aChartCard } from "../../test/chart-factories";
 import { aCard, anUnsupportedCard, IDS } from "../../test/dashboard-factories";
-import { cardsInPlace } from "./placed-cards";
+import { CHART_DEFINITIONS, chartModel } from "../chart-model";
+import { cardsInPlace, firstSize } from "./placed-cards";
 
 const HARVESTS: Formula = { metric: "inventory.stock", params: { product_id: IDS.corn, harvest: "current" } };
 const ONE_SEASON: Formula = {
@@ -73,5 +76,20 @@ describe("cardsInPlace", () => {
       ["Vendas por mês", 10, 0, 2, 11],
       ["A", 0, 11, 4, 2],
     ]);
+  });
+});
+
+describe("firstSize", () => {
+  it.each(Object.keys(CHART_DEFINITIONS) as ChartId[])("draws a new %s with the model of its preview", (chart) => {
+    const card = aChartCard(chart);
+    const size = firstSize(card);
+    const isBars = CHART_DEFINITIONS[chart].shape === "bars";
+    expect(size).toEqual({ w: 6, h: isBars ? 5 : 4 });
+    expect(chartModel(size, card.ready)).toBe(isBars ? "bars" : "chart");
+  });
+
+  it("leaves a saved bar chart with the size it has", () => {
+    const grid = { x: 0, y: 0, w: 6, h: 4 };
+    expect(cardsInPlace([aChartCard("expenses_by_category", { grid })])[0]).toMatchObject(grid);
   });
 });

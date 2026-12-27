@@ -1561,7 +1561,7 @@ impl TicketRepository for FakeStore {
     async fn begin_alert_dispatch(
         &self,
         now: DateTime<Utc>,
-        skip_scales: &[Uuid],
+        tried_scales: &mut Vec<Uuid>,
     ) -> Result<Option<Box<dyn AlertBatch>>, RepositoryError> {
         let rows: Vec<FakeAlert> = self
             .alerts
@@ -1571,7 +1571,7 @@ impl TicketRepository for FakeStore {
             .filter(|row| {
                 row.status == AlertStatus::Held
                     && row.due_at <= Some(now)
-                    && !skip_scales.contains(&row.scale_id)
+                    && !tried_scales.contains(&row.scale_id)
             })
             .cloned()
             .collect();
@@ -1582,6 +1582,7 @@ impl TicketRepository for FakeStore {
         else {
             return Ok(None);
         };
+        tried_scales.push(scale_id);
         let Some(scale) = self.scale(scale_id) else {
             return Ok(None);
         };

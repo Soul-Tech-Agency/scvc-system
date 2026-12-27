@@ -4,10 +4,11 @@ use async_trait::async_trait;
 use shared_kernel::events::{ActionPerformed, EventEnvelope};
 use shared_kernel::idempotency::{Attempt, CLAIMED, Stored};
 use shared_kernel::value_objects::Document;
-use shared_kernel::{Page, PageRequest, RepositoryError};
+use shared_kernel::{Page, PageRequest, RepositoryError, UseCaseError};
 use uuid::Uuid;
 
 use super::paginate;
+use crate::application::ports::partner_purge_guard::PartnerPurgeGuard;
 use crate::application::repositories::traits::partner_repository::{
     PartnerFilter, PartnerRepository,
 };
@@ -223,14 +224,16 @@ impl PartnerRepository for FakePartnerRepository {
         partner: &Partner,
         action: &ActionPerformed,
         events: &[EventEnvelope],
-    ) -> Result<(), RepositoryError> {
+        guard: &PartnerPurgeGuard,
+    ) -> Result<(), UseCaseError> {
+        guard.check(partner.company_id(), partner.id()).await?;
         let mut partners = self.partners.lock().unwrap();
         let before = partners.len();
         partners.retain(|stored| {
             stored.id() != partner.id() || stored.company_id() != partner.company_id()
         });
         if partners.len() == before {
-            return Err(RepositoryError::Conflict("party.partners".to_string()));
+            return Err(RepositoryError::Conflict("party.partners".to_string()).into());
         }
         drop(partners);
         self.record(action, events);
@@ -241,7 +244,7 @@ impl PartnerRepository for FakePartnerRepository {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::application::usecases::fixtures::{anonymous, partner};
+    use crate::application::usecases::fixtures::{anonymous, nothing_open, partner};
 
     fn action(partner: &Partner) -> ActionPerformed {
         ActionPerformed::new(&anonymous(), "party.partner.test", "partner", partner.id())
@@ -303,8 +306,10 @@ mod tests {
             Err(RepositoryError::Conflict(_))
         ));
         assert!(matches!(
-            repository.purge(&foreign, &action(&foreign), &[]).await,
-            Err(RepositoryError::Conflict(_))
+            repository
+                .purge(&foreign, &action(&foreign), &[], &nothing_open())
+                .await,
+            Err(UseCaseError::Repository(RepositoryError::Conflict(_)))
         ));
         assert!(repository.stored(existing.id()).is_some());
         assert!(repository.save(&moved, &action(&moved)).await.is_ok());

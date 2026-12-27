@@ -15,6 +15,7 @@ use sqlx::PgPool;
 use utoipa::openapi::{Ref, RefOr};
 use utoipa::{Modify, OpenApi};
 
+use crate::application::ports::partner_purge_guard::PartnerPurgeGuard;
 use crate::application::repositories::traits::company_link_repository::CompanyLinkRepository;
 use crate::application::repositories::traits::company_repository::CompanyRepository;
 use crate::application::repositories::traits::contact_change_repository::ContactChangeRepository;
@@ -116,7 +117,11 @@ struct UseCases {
 
 type PartyState = axum::extract::State<Arc<UseCases>>;
 
-pub fn router(pool: PgPool, permission_catalog: Arc<[&'static str]>) -> Router {
+pub fn router(
+    pool: PgPool,
+    permission_catalog: Arc<[&'static str]>,
+    purge_guard: PartnerPurgeGuard,
+) -> Router {
     let users: Arc<dyn UserRepository> = Arc::new(PgUserRepository::new(pool.clone()));
     let companies: Arc<dyn CompanyRepository> = Arc::new(PgCompanyRepository::new(pool.clone()));
     let contact_changes: Arc<dyn ContactChangeRepository> =
@@ -168,7 +173,7 @@ pub fn router(pool: PgPool, permission_catalog: Arc<[&'static str]>) -> Router {
         get_partner: GetPartnerUseCase::new(partners.clone(), documents.clone()),
         update_partner: UpdatePartnerUseCase::new(partners.clone(), documents.clone()),
         remove_partner: RemovePartnerUseCase::new(partners.clone()),
-        purge_partner: PurgePartnerUseCase::new(partners.clone()),
+        purge_partner: PurgePartnerUseCase::new(partners.clone(), purge_guard),
         list_partner_documents: ListPartnerDocumentsUseCase::new(
             partners.clone(),
             documents.clone(),
@@ -461,7 +466,7 @@ mod tests {
 
     use super::*;
     use crate::application::usecases::fixtures::{
-        CATALOG, ana, anonymous, bruno, company_owned_by, jose,
+        CATALOG, ana, anonymous, bruno, company_owned_by, jose, nothing_open,
     };
     use crate::enterprise::entities::company::Company;
     use crate::enterprise::entities::user::User;
@@ -528,7 +533,7 @@ mod tests {
             }
         }
 
-        let response = router(pool.clone(), CATALOG.into())
+        let response = router(pool.clone(), CATALOG.into(), nothing_open())
             .oneshot(request)
             .await
             .unwrap();
@@ -2759,7 +2764,7 @@ mod tests {
             .extensions_mut()
             .insert(Caller::new(None, CallerKind::Anonymous));
 
-        router(pool, CATALOG.into())
+        router(pool, CATALOG.into(), nothing_open())
             .oneshot(request)
             .await
             .unwrap()

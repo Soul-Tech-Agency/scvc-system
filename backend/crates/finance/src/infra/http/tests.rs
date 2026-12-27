@@ -5946,6 +5946,13 @@ async fn a_harvest_closes_records_its_sobra_and_reopens_through_the_routes(pool:
     let product = &preview["data"]["products"][0];
     assert_eq!(product["surplus_quantity"], 15_000_000);
     assert_eq!(product["price_per_sack"], Value::Null);
+    assert_eq!(product["surplus_price_per_sack"], Value::Null);
+    assert_eq!(product.get("surplus_value"), Some(&Value::Null));
+    assert_eq!(preview["data"].get("total_result"), Some(&Value::Null));
+    assert_eq!(
+        preview["data"]["totals"].get("total_result"),
+        Some(&Value::Null)
+    );
     assert_eq!(product["tickets"][0]["ticket_scale_code"], "1201");
     assert_eq!(
         product["tickets"][0]["customer_name"],

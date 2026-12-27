@@ -436,7 +436,7 @@ function ClosingView({ id }: { id: string }) {
   const totals = {
     gross: grossKnown.length > 0 ? grossKnown.reduce((sum, product) => sum + (product.gross_result ?? 0), 0) : null,
     carried: data.products.reduce((sum, product) => sum + product.carried_surplus_value, 0),
-    surplus: data.products.reduce((sum, product) => sum + product.surplus_value, 0),
+    surplus: data.products.reduce((sum, product) => sum + (product.surplus_value ?? 0), 0),
   };
 
   let action: ReactNode = null;

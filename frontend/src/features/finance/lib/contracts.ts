@@ -232,6 +232,10 @@ export function fixationDueText(due: FixationDue): string {
   return `que vence ${days} depois da fixação (${date})`;
 }
 
+export function toDeliverOf(contract: { quantity: number; delivered: number }): number {
+  return Math.max(0, contract.quantity - contract.delivered);
+}
+
 export function contractCountText(count: number): string {
   return count === 1 ? "1 contrato" : `${formatCount(count)} contratos`;
 }

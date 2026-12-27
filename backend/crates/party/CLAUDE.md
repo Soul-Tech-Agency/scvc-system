@@ -19,7 +19,7 @@ This file is the module's index: the rules every task here needs are below, and 
 | `docs/partners.md` | `Partner`, `PartnerType`, the partners' personal data, the partner usecases and the `search` filter, their error and tables | registering, listing, changing, or purging partners |
 | `docs/payment-accounts.md` | `PartnerPaymentAccount`: a partner's ways to be paid (PIX, bank account, boleto, cheque, cash), the primary one, their personal data, the owners' notice, usecases, routes, errors, and table | a partner's payment accounts, or purging a partner |
 | `docs/company-links.md` | links between companies: a farm ↔ its partner record in a cerealista, who sets and who reads them | anything a company reads from another company through a link (#61, #50) |
-| `docs/integration.md` | Concurrency (the `Company` aggregate), the public queries other modules and `app` use (including `export_company`), the events published and consumed, the inbox | changing what other modules read or receive from `party`, or the company and member writes |
+| `docs/integration.md` | Concurrency (the `Company` aggregate), the ports to `inventory` and `finance`, the public queries other modules and `app` use (including `export_company`), the events published and consumed, the inbox | changing what other modules read or receive from `party`, or the company and member writes |
 
 ## Glossary
 

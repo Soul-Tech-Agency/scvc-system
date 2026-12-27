@@ -3,7 +3,7 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronRight, CircleAlert, Info, Plus } from "lucide-react";
-import { parseAsInteger, parseAsString, useQueryState } from "nuqs";
+import { parseAsInteger, useQueryState } from "nuqs";
 import { useEffect, useId, useMemo, useRef, useState, type RefObject } from "react";
 import {
   useFieldArray,
@@ -63,7 +63,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { useActiveCompany, useCan } from "@/lib/account/active-company-context";
 import { getActiveCompanyId } from "@/lib/active-company";
-import { ApiError, errorMessage, isApiError } from "@/lib/api/api-error";
+import { ApiError, isApiError } from "@/lib/api/api-error";
 import {
   ALREADY_SAVED_MESSAGE,
   REGISTER_KEY_ERRORS,
@@ -111,6 +111,7 @@ import { useRegisterOutcome } from "@/lib/use-register-outcome";
 import { REGISTER_APPLICATION_PATH, useRegisterApplication } from "../api/applications";
 import { OPERATIONS, OPERATION_LABELS, REMOVED_FIELD_LABEL, REMOVED_HARVEST_LABEL } from "../lib/labels";
 import { FARMING_PATHS, applicationPath } from "../lib/paths";
+import { useFillFromPlanting, usePresetPlanting } from "../lib/use-preset-planting";
 import {
   EMPTY_ITEM,
   MAX_ITEMS,
@@ -787,16 +788,29 @@ function PickerStates() {
   );
 }
 
-function ApplicationFormBody({ preset, presetLoading = false }: { preset: Planting | null; presetLoading?: boolean }) {
+function ApplicationFormBody() {
   const router = useFormRouter();
   const queryClient = useQueryClient();
   const [today] = useState(() => todayInBrasilia());
   const schema = useMemo(() => applicationFormSchema(today), [today]);
+  const preset = usePresetPlanting();
   const form = useForm<ApplicationFormInput, unknown, ApplicationFormValues>({
     resolver: zodResolver(schema),
     mode: "onTouched",
-    defaultValues: defaultsOf(today, preset),
+    defaultValues: defaultsOf(today, preset.planting),
   });
+  const stepsKey = useFillFromPlanting(
+    form,
+    preset,
+    (arrived) => defaultsOf(today, arrived),
+    (typed, filled) => ({
+      ...typed,
+      harvest: filled.harvest,
+      planting: filled.planting,
+      plantedArea: filled.plantedArea,
+      appliedArea: typed.areaTyped ? typed.appliedArea : filled.appliedArea,
+    }),
+  );
   const register = useRegisterApplication();
   const { companyId, renew: renewKey } = useRegisterKey(REGISTER_APPLICATION_PATH);
   const outcome = useRegisterOutcome();
@@ -954,7 +968,7 @@ function ApplicationFormBody({ preset, presetLoading = false }: { preset: Planti
               <HarvestSelect
                 {...controlProps}
                 ref={field.ref}
-                required
+                required={preset.absent || field.value !== null}
                 value={field.value}
                 pickDefault={(harvests) =>
                   pickHarvestInProgress(harvests, today)
@@ -980,7 +994,7 @@ function ApplicationFormBody({ preset, presetLoading = false }: { preset: Planti
             control={form.control}
             name="planting"
             label="Talhão"
-            render={({ field, controlProps }) => presetLoading ? (
+            render={({ field, controlProps }) => preset.firstLoad ? (
               <Skeleton data-testid="planting-preset-skeleton" className="h-11 w-full md:h-10" />
             ) : (
               <PlantingCombobox
@@ -1189,7 +1203,9 @@ function ApplicationFormBody({ preset, presetLoading = false }: { preset: Planti
           <AlertDescription>{blockers.join(" ")}</AlertDescription>
         </Alert>
       ) : null}
+      {preset.failure ? <ErrorAlert message={preset.failure} onRetry={preset.retry} className="mb-4" /> : null}
       <StepForm
+        key={stepsKey}
         form={form}
         steps={steps}
         mode="steps"
@@ -1205,8 +1221,8 @@ function ApplicationFormBody({ preset, presetLoading = false }: { preset: Planti
           pendingLabel: APPLICATION_FORM_TEXTS.pending,
           announcement: () => cleared.current,
         }}
-        hasPreset={preset !== null || presetLoading}
-        submitDisabled={blockers.length > 0 || presetLoading}
+        hasPreset={!preset.absent}
+        submitDisabled={blockers.length > 0 || (preset.loading && plantingId === null)}
       />
       <PlantingDialog
         mode={addingTo ? { kind: "from-harvest", harvest: addingTo } : null}
@@ -1226,28 +1242,6 @@ function ApplicationFormBody({ preset, presetLoading = false }: { preset: Planti
 
 function ApplicationFormLoader() {
   const canReadApplications = useCan("field_application:read");
-  const [plantio] = useQueryState("plantio", parseAsString);
-  const preset = useQuery({
-    ...plantingQueryOptions(plantio ?? ""),
-    enabled: plantio !== null,
-  });
-  let body;
-  if (plantio !== null && preset.isPending) {
-    body = <ApplicationFormBody key="loading" preset={null} presetLoading />;
-  } else if (
-    plantio !== null &&
-    preset.isLoadingError &&
-    !(isApiError(preset.error) && preset.error.status === 404)
-  ) {
-    body = (
-      <ErrorAlert
-        message={errorMessage(preset.error)}
-        onRetry={() => void preset.refetch()}
-      />
-    );
-  } else {
-    body = <ApplicationFormBody key="ready" preset={preset.data ?? null} />;
-  }
   return (
     <div className="mx-auto w-full max-w-2xl">
       <PageHeader
@@ -1264,7 +1258,7 @@ function ApplicationFormLoader() {
           />
         }
       />
-      {body}
+      <ApplicationFormBody />
     </div>
   );
 }

@@ -100,6 +100,7 @@ Same table as `screens/tasks/attachments.md` (Preparando, Pronta, Aguardando, En
 | Above 20 MB (PDF) | "O arquivo passa de 20 MB." | same |
 | A photo above 10 MB after the reduction | "A foto passa de 10 MB." | same |
 | A photo that cannot be read | "Não foi possível ler esta foto. Envie em JPG, PNG ou WEBP." | same |
+| The HEIC converter could not be downloaded | "A internet está fraca e a foto não foi preparada. Tente de novo. Se não der, recarregue a página." | "Reenviar" (prepares the photo again) and "Remover da lista" |
 | 11th file / `attachment_limit` | "Este contrato já tem 10 arquivos." | "Remover da lista" |
 | Connection dropped | "Não enviada. Sem conexão com o servidor. Confira a internet e tente de novo." (nothing was stored) | **"Reenviar"** and "Remover da lista" |
 | 503 `busy` after retries | the API's message ("Muitos arquivos sendo enviados agora. Tente novamente em instantes.") | "Reenviar" |

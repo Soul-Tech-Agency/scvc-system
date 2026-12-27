@@ -263,6 +263,21 @@ pub async fn find_negative_partner_balances(
         .collect())
 }
 
+pub async fn has_partner_balance(
+    pool: &PgPool,
+    company_id: Uuid,
+    partner_id: Uuid,
+) -> Result<bool, RepositoryError> {
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM inventory.stock_balances
+                        WHERE company_id = $1 AND owner_id = $2 AND quantity <> 0)",
+    )
+    .bind(company_id)
+    .bind(partner_id)
+    .fetch_one(pool)
+    .await?)
+}
+
 pub async fn find_negative_grain_balances(
     pool: &PgPool,
     company_id: Uuid,
@@ -330,6 +345,48 @@ mod tests {
                 .register(product, &action(product.id()))
                 .await
                 .unwrap();
+        }
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_partner_has_a_balance_when_any_of_his_is_not_zero_in_that_company(pool: PgPool) {
+        migrate(&pool).await;
+        let (company_id, other_company) = (Uuid::now_v7(), Uuid::now_v7());
+        let [credit, debt, settled, elsewhere, unknown] = std::array::from_fn(|_| Uuid::now_v7());
+        for (company, owner, quantity) in [
+            (company_id, Some(credit), 1),
+            (company_id, Some(debt), -1),
+            (company_id, Some(settled), 0),
+            (company_id, None, 500),
+            (other_company, Some(elsewhere), 1),
+        ] {
+            sqlx::query(
+                "INSERT INTO inventory.stock_balances
+                   (company_id, product_id, owner_id, harvest_id, quantity, value)
+                 VALUES ($1, $2, $3, NULL, $4, 0)",
+            )
+            .bind(company)
+            .bind(Uuid::now_v7())
+            .bind(owner)
+            .bind(quantity)
+            .execute(&pool)
+            .await
+            .unwrap();
+        }
+
+        for (partner, expected) in [
+            (credit, true),
+            (debt, true),
+            (settled, false),
+            (elsewhere, false),
+            (unknown, false),
+        ] {
+            assert_eq!(
+                has_partner_balance(&pool, company_id, partner)
+                    .await
+                    .unwrap(),
+                expected
+            );
         }
     }
 

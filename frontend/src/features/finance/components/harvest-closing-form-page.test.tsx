@@ -18,6 +18,7 @@ import {
   CLOSING_ID,
   TICKET_1202,
   aClosing,
+  aClosingTicket,
   aPreview,
   aPreviewProduct,
   serveClose,
@@ -124,6 +125,84 @@ describe("HarvestClosingFormPage", () => {
     await user.click(screen.getByRole("button", { name: "Fechar safra" }));
     const dialog = await screen.findByRole("alertdialog", { name: "A safra termina em 30/04/2099. Fechar mesmo assim?" });
     expect(within(dialog).getByText("Você está fechando antes do fim da safra.")).toBeInTheDocument();
+  });
+
+  it.each([
+    { api: "that answers null", surplus_value: null, total_result: null },
+    { api: "from before #113, that answers 0", surplus_value: 0, total_result: 1_900_000 },
+  ])("shows no total while the sobra has no price, with an API $api (#113 AC-8)", async ({ surplus_value, total_result }) => {
+    const user = userEvent.setup();
+    servePreview(() =>
+      aPreview({ total_result, products: [aPreviewProduct({ price_per_sack: null, board_price_id: null, surplus_value })] }),
+    );
+    serveClosings(() => []);
+    renderPage(<HarvestClosingFormPage />, { searchParams: SEARCH });
+
+    const price = await screen.findByLabelText("Preço da sobra");
+    const total = screen.getByRole("heading", { name: "Resultado total" }).parentElement;
+    const expectMissing = () => {
+      expect(text(screen.getByText("Valor da sobra").parentElement)).toBe("Valor da sobra—não calculado");
+      expect(text(total)).toBe("Resultado total—não calculadoFalta o preço da sobra de Soja.");
+    };
+    expectMissing();
+    expect(await seriousAxeViolations(document.body)).toEqual([]);
+
+    await user.type(price, "11800");
+    expect(text(screen.getByText("Valor da sobra").parentElement)).toBe("Valor da sobraR$ 42.084,70");
+    expect(text(total)).toBe("Resultado totalR$ 61.084,70Resultado bruto R$ 19.000,00  +  Sobra técnica R$ 42.084,70");
+
+    await user.clear(price);
+    expectMissing();
+    await user.type(price, "0");
+    expectMissing();
+    await user.clear(price);
+    await user.type(price, "99999999999999");
+    expectMissing();
+  });
+
+  it("names every product whose sobra has no price, and asks none for a product without loads (#113 AC-8, AC-9)", async () => {
+    const user = userEvent.setup();
+    const unpriced = { price_per_sack: null, board_price_id: null, surplus_value: null };
+    servePreview(() =>
+      aPreview({
+        total_result: null,
+        products: [
+          aPreviewProduct({ ...unpriced, product_id: "p-soy", product_name: "Soja", tickets: [aClosingTicket({ product_id: "p-soy" })] }),
+          aPreviewProduct({
+            ...unpriced,
+            product_id: "p-corn",
+            product_name: "Milho",
+            tickets: [aClosingTicket({ product_id: "p-corn", ticket_id: TICKET_1202, ticket_scale_code: "1202" })],
+          }),
+        ],
+      }),
+    );
+    serveClosings(() => []);
+    renderPage(<HarvestClosingFormPage />, { searchParams: SEARCH });
+
+    expect(await screen.findByText("Falta o preço da sobra de Soja e Milho.")).toBeInTheDocument();
+    await user.click(screen.getByRole("checkbox", { name: "Incluir todas as cargas de Soja" }));
+    expect(screen.getByText("Falta o preço da sobra de Milho.")).toBeInTheDocument();
+    await user.click(screen.getByRole("checkbox", { name: "Incluir todas as cargas de Milho" }));
+    expect(screen.queryByLabelText("Preço da sobra")).not.toBeInTheDocument();
+    expect(text(screen.getByRole("heading", { name: "Resultado total" }).parentElement)).toBe(
+      "Resultado totalR$ 38.000,00Resultado bruto R$ 38.000,00",
+    );
+  });
+
+  it("refuses a price of 0 on its field, without confirming or sending (#113 AC-10)", async () => {
+    const user = userEvent.setup();
+    servePreview(() => aPreview({ products: [aPreviewProduct({ price_per_sack: null, board_price_id: null, surplus_value: null })] }));
+    serveClosings(() => []);
+    const close = serveClose(() => aClosing());
+    renderPage(<HarvestClosingFormPage />, { searchParams: SEARCH });
+
+    await user.type(await screen.findByLabelText("Preço da sobra"), "0");
+    await user.click(screen.getByRole("button", { name: "Fechar safra" }));
+    expect(await screen.findByText("Informe um valor maior que zero.")).toBeInTheDocument();
+    expect(screen.getByLabelText("Preço da sobra")).toHaveFocus();
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(close.bodies).toEqual([]);
   });
 
   it("puts a price refused by the API under its field (AC-16)", async () => {

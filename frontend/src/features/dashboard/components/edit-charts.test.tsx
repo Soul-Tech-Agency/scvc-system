@@ -47,8 +47,19 @@ async function choose(user: ReturnType<typeof userEvent.setup>, field: string, o
   await user.click(await screen.findByRole("option", { name: option }));
 }
 
+async function addChart(user: ReturnType<typeof userEvent.setup>, name: RegExp, product?: string) {
+  await user.click(await screen.findByRole("button", { name }));
+  if (product) await choose(user, "Produto", product);
+  await user.click(within(screen.getByRole("complementary", { name: "Adicionar" })).getByRole("button", { name: "Adicionar" }));
+}
+
+const PREVIEWED = "00000000-0000-4000-8000-000000000000";
 const askedCharts = (fake: ReturnType<typeof fakeDashboard>) =>
-  fake.callsTo("chart").map(({ body }) => (body as { card: ChartCard }).card.ready.chart);
+  fake
+    .callsTo("chart")
+    .map(({ body }) => (body as { card: ChartCard }).card)
+    .filter(({ id }) => id !== PREVIEWED)
+    .map(({ ready }) => ready.chart);
 const saved = (fake: ReturnType<typeof fakeDashboard>) => (fake.callsTo("save")[0].body as LayoutInput).cards;
 
 beforeEach(() => {
@@ -64,7 +75,7 @@ afterEach(() => {
 describe("the charts in the gallery", () => {
   it("lists every chart of the catalog once, in its group", () => {
     const groups = galleryGroups(catalogWithCharts());
-    const charts = groups.flatMap(({ items }) => items).filter(({ detail }) => detail === "gráfico");
+    const charts = groups.flatMap(({ items }) => items).filter(({ chart }) => chart !== undefined);
     expect(charts.map(({ id }) => id).sort()).toEqual(Object.keys(CHART_DEFINITIONS).sort());
     expect(groups.map(({ label }) => label)).toEqual(["Dinheiro", "Estoque", "Contratos", "Compras e vendas", "Recebimento e lousa", "Lavoura"]);
   });
@@ -82,11 +93,12 @@ describe("the charts in the gallery", () => {
     await user.click(button("Editar"));
     await user.click(await screen.findByRole("button", { name: "Adicionar" }));
     await user.type(await screen.findByRole("textbox", { name: "Buscar número ou gráfico" }), "estoque por mes{Enter}");
-    await user.click(await screen.findByRole("button", { name: /^Estoque por mês/ }));
+    await addChart(user, /^Estoque por mês/, "Milho");
     const title = "Estoque por mês · Milho";
     await waitFor(() => expect(region(title)).toHaveTextContent("1.450,50 sc"));
     expect(screen.getByText(`${title}, coluna 5, linha 1, 6 por 4`)).toHaveAttribute("role", "status");
-    expect(fake.callsTo("chart")).toHaveLength(1);
+    expect(askedCharts(fake)).toEqual(["own_stock_by_month"]);
+    expect(fake.callsTo("chart")).toHaveLength(2);
     expect(await seriousAxeViolations()).toEqual([]);
 
     await user.click(button("Salvar"));
@@ -268,7 +280,7 @@ describe("the charts while editing", () => {
     await user.click(await screen.findByRole("button", { name: "Adicionar" }));
     const release = fake.hold("chart");
     for (const name of [/^Sobra do mês/, /^Despesas por mês/, /^Caixa previsto por mês/, /^Saldo por conta/]) {
-      await user.click(await screen.findByRole("button", { name }));
+      await addChart(user, name);
     }
     await settle();
     expect(askedCharts(fake)).toEqual(["money_left_by_month", "expenses_by_month"]);
@@ -288,13 +300,16 @@ describe("the charts while editing", () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     await user.click(await screen.findByRole("button", { name: "Editar" }));
     await user.click(await screen.findByRole("button", { name: "Adicionar" }));
-    fake.fail("chart", { status: 503, code: "busy", message: "Ocupado." });
     await user.click(await screen.findByRole("button", { name: /^Sobra do mês/ }));
-    await waitFor(() => expect(fake.callsTo("chart")).toHaveLength(1));
+    const gallery = screen.getByRole("complementary", { name: "Adicionar" });
+    await waitFor(() => expect(gallery).toHaveTextContent("em andamento"));
+    fake.fail("chart", { status: 503, code: "busy", message: "Ocupado." });
+    await user.click(within(gallery).getByRole("button", { name: "Adicionar" }));
+    await waitFor(() => expect(askedCharts(fake)).toHaveLength(1));
     expect(screen.queryByRole("button", { name: "Tentar de novo: Sobra do mês" })).not.toBeInTheDocument();
     await act(() => vi.advanceTimersByTimeAsync(2_100));
     const retry = await screen.findByRole("button", { name: "Tentar de novo: Sobra do mês" });
-    expect(fake.callsTo("chart")).toHaveLength(2);
+    expect(askedCharts(fake)).toHaveLength(2);
     fake.recover("chart");
     await user.click(retry);
     await waitFor(() => expect(region("Sobra do mês")).toHaveTextContent("em andamento"));
@@ -310,7 +325,7 @@ describe("the charts while editing", () => {
     fake.dashboard = { version: 4, cards: [{ ...first, ready: { chart: "expenses_by_month", options: { months: 6 } } }] };
     fake.chartMeta = { version: 4 };
     await user.click(await screen.findByRole("button", { name: "Adicionar" }));
-    await user.click(await screen.findByRole("button", { name: /^Sobra do mês/ }));
+    await addChart(user, /^Sobra do mês/);
     await waitFor(() => expect(region("Sobra do mês")).toHaveTextContent("em andamento"));
     expect(region("Dinheiro do mês")).toHaveTextContent("Entradas");
     await user.click(button("Salvar"));
@@ -401,7 +416,7 @@ describe("the charts while editing", () => {
     const { fake, user } = await open([aCard(1, { title: "Saldo" })]);
     await user.click(button("Editar"));
     await user.click(await screen.findByRole("button", { name: "Adicionar" }));
-    await user.click(await screen.findByRole("button", { name: /^Sobra do mês/ }));
+    await addChart(user, /^Sobra do mês/);
     button("Mover: Sobra do mês").focus();
     await user.keyboard("{Enter}{ArrowRight}{Shift>}{ArrowDown}{/Shift}{Enter}");
     await openPanel(user, "Sobra do mês");

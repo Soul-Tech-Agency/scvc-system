@@ -24,9 +24,13 @@ import { renderPage, serveTask } from "../test/render-page";
 import { TaskPage } from "./task-page";
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
+const reducing = vi.hoisted(() => ({ hook: null as ((file: File) => Promise<void>) | null }));
 vi.mock("@/lib/media", async (original) => ({
   ...(await original<typeof import("@/lib/media")>()),
-  reducePhoto: async () => new File(["jpeg"], "foto.jpg", { type: "image/jpeg" }),
+  reducePhoto: async (file: File) => {
+    await reducing.hook?.(file);
+    return new File(["jpeg"], "foto.jpg", { type: "image/jpeg" });
+  },
 }));
 vi.setConfig({ testTimeout: 30_000 });
 configure({ asyncUtilTimeout: 5_000 });
@@ -111,6 +115,7 @@ const chooser = () => screen.findByLabelText<HTMLInputElement>("Adicionar arquiv
 describe("TaskFiles", () => {
   afterEach(() => openSessionGate());
   beforeEach(() => {
+    reducing.hook = null;
     shortenPartRetries();
     setActiveCompanyId(COMPANY);
     vi.spyOn(notify, "info");
@@ -150,6 +155,44 @@ describe("TaskFiles", () => {
     ]);
     expect(notify.success).toHaveBeenCalledWith("Arquivo adicionado.");
     expect(notify.success).toHaveBeenCalledWith("Foto adicionada.");
+  });
+
+  it("takes iPhone photos, and a damaged one among them doesn't stop the others (#119)", async () => {
+    const { section, state } = await open([]);
+    reducing.hook = async (file) => {
+      if (file.name === "IMG_2.HEIC") throw new Error("damaged");
+    };
+    await userEvent.upload(await chooser(), [
+      fileOf(300, "IMG_1.HEIC", "image/heic"),
+      fileOf(300, "IMG_2.HEIC", "image/heic"),
+      fileOf(300, "IMG_3.HEIC", "image/heic"),
+    ]);
+
+    expect(await section.findByRole("button", { name: "Ver IMG_3.jpg" })).toBeInTheDocument();
+    expect(state.sent).toEqual([
+      { upload_id: expect.any(String), file_name: "IMG_1.jpg" },
+      { upload_id: expect.any(String), file_name: "IMG_3.jpg" },
+    ]);
+    expect(section.getAllByText("Não foi possível ler esta foto. Envie em JPG, PNG ou WEBP.")).not.toHaveLength(0);
+    expect(section.getByRole("button", { name: "Remover da lista: IMG_2.HEIC" })).toBeInTheDocument();
+  });
+
+  it("sends nothing of a photo canceled while it is converted, and goes on with the next (#119)", async () => {
+    const { section, state } = await open([]);
+    const converting = gate();
+    reducing.hook = async (file) => {
+      if (file.name === "IMG_1.HEIC") await converting.wait;
+    };
+    await userEvent.upload(await chooser(), [
+      fileOf(300, "IMG_1.HEIC", "image/heic"),
+      fileOf(300, "IMG_2.HEIC", "image/heic"),
+    ]);
+    await userEvent.click(await section.findByRole("button", { name: "Cancelar envio de IMG_1.HEIC" }));
+    converting.open();
+
+    expect(await section.findByRole("button", { name: "Ver IMG_2.jpg" })).toBeInTheDocument();
+    expect(state.sent).toEqual([{ upload_id: expect.any(String), file_name: "IMG_2.jpg" }]);
+    expect(section.queryByText("IMG_1.HEIC")).not.toBeInTheDocument();
   });
 
   it("refuses another type and a file too large before sending", async () => {

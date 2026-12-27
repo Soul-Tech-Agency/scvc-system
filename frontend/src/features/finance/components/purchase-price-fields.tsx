@@ -11,13 +11,13 @@ import { useCan } from "@/lib/account/active-company-context";
 import { formatMoney } from "@/lib/formatters";
 
 import { contractQueryOptions, type Contract } from "../api/contracts";
-import { isPricing } from "../lib/contracts";
+import { isPricing, toDeliverOf } from "../lib/contracts";
 import { sacksText } from "../lib/commercial";
 import { productBoardPricesPath } from "../lib/paths";
 import { needsBoardPrice, type PurchasePriceInput, type PurchasePricing } from "../schemas/purchase-schema";
 import { BoardPriceDialog } from "./board-price-dialog";
 import { BOARD_PRICE_SELECT_TEXTS, BoardPriceSelect } from "./board-price-select";
-import { ContractSelect, toDeliverOf } from "./contract-select";
+import { ContractSelect } from "./contract-select";
 import { RadioField } from "@/components/shared/radio-field";
 import { TextLink } from "@/components/shared/text-link";
 

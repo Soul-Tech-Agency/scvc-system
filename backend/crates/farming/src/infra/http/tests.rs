@@ -189,7 +189,7 @@ async fn an_area_of_zero_or_a_bad_name_answers_422_and_a_repeated_name_409(pool:
         .owner(
             Method::POST,
             "/fields",
-            Some(json!({ "property_id": parauna["id"], "name": "Talhão A", "area_m2": 10 })),
+            Some(json!({ "property_id": parauna["id"], "name": "TALHÃO A", "area_m2": 10 })),
         )
         .await;
     let (elsewhere, _) = api
@@ -229,6 +229,10 @@ async fn an_area_of_zero_or_a_bad_name_answers_422_and_a_repeated_name_409(pool:
     assert_eq!(bad_body["error"]["field"], "name");
     assert_eq!(taken, StatusCode::CONFLICT);
     assert_eq!(taken_body["error"]["code"], "field_name_in_use");
+    assert_eq!(
+        taken_body["error"]["message"],
+        "Já existe um talhão com este nome nesta propriedade."
+    );
     assert_eq!(elsewhere, StatusCode::CREATED);
     assert_eq!(without, StatusCode::CREATED);
 }

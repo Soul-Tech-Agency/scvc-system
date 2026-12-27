@@ -262,6 +262,7 @@ describe("the gallery of Editar", () => {
     const { user } = await openGallery(Array.from({ length: 24 }, (_, index) => aCard(index + 1)));
     const item = await screen.findByRole("button", { name: /^A receber em aberto/ });
     expect(item).toHaveAttribute("aria-disabled", "true");
+    expect(item).toHaveAccessibleDescription("O dashboard tem o máximo de 24 cards. Remova um para adicionar outro.");
     await user.click(item);
     expect(button("Salvar")).toBeDisabled();
     expect(screen.getByText("O dashboard tem o máximo de 24 cards. Remova um para adicionar outro.")).toBeInTheDocument();

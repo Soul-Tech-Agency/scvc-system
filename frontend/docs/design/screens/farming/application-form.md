@@ -205,7 +205,9 @@ Phone (360 px), step 2: the context line (talhão and safra, and the area with "
 
 | State | What the user sees |
 |---|---|
-| Opening | step 1, or step 2 with a plantio in the URL; a `Skeleton` in the talhão's field while the preset loads |
+| Opening | step 1, or step 2 with a plantio in the URL |
+| The plantio of `?plantio=` loading | step 1, with a `Skeleton` in the talhão's field, "Safra" with no default yet, and `Continuar` disabled. When it arrives: nothing typed, the form opens on step 2; something typed, it stays on step 1 with the focus and everything typed, and only the safra, the talhão, and an "Área aplicada" not typed are filled. A safra or a talhão chosen by hand is never replaced |
+| The plantio of `?plantio=` could not be read | an `Alert` destructive with the API's message and "Tentar de novo" above the form, which stays with what was typed; a later load, by the button or by coming back to the window, erases nothing. A 404 shows no alert: the safra goes back to the default and the talhão is chosen by hand |
 | Loading the balance | "Disponível:" with a short `Skeleton`; the form is usable meanwhile |
 | No safra registered | the safra field says "Nenhuma safra encontrada." with the link "Cadastrar safra" (owner or `harvest:create`), and `Continuar` stays disabled with an `Alert` info |
 | No talhão in the safra | the talhão field says "Nenhum talhão nesta safra." with the button "Adicionar plantio" (owner or `field:create`), which opens `PlantingDialog` with the safra chosen and selects the plantio on success |

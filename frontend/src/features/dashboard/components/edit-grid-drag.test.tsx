@@ -6,8 +6,10 @@ import { resetNavigation } from "@/test/navigation";
 import { renderInCompany } from "@/test/render";
 
 import type { LayoutCard, LayoutInput } from "../api/types";
+import { catalogWithCharts } from "../test/chart-factories";
 import { aCard } from "../test/dashboard-factories";
 import { fakeDashboard } from "../test/dashboard-server";
+import { fakeView } from "../test/view";
 import { DashboardPage } from "./dashboard-page";
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
@@ -282,6 +284,28 @@ describe("dragging on the grid", () => {
       expect(screen.queryByRole("region", { name: "A pagar em aberto" })).not.toBeInTheDocument();
       expect(cells(card("A receber"))).toEqual(["5 / span 4", "1 / span 2"]);
       expect(button("Salvar")).toBeDisabled();
+    });
+
+    it.each([
+      ["Sobra do mês", "1 / span 4", "em andamento"],
+      ["Despesas por categoria", "1 / span 5", "Seguros"],
+    ])("drops %s straight on the grid, without its preview", async (name, rows, drawn) => {
+      fakeView();
+      const fake = fakeDashboard(CARDS());
+      fake.catalog = catalogWithCharts();
+      renderInCompany(<DashboardPage />);
+      const user = userEvent.setup();
+      await user.click(await screen.findByRole("button", { name: "Editar" }));
+      await user.click(await screen.findByRole("button", { name: "Adicionar" }));
+      const item = await screen.findByRole("button", { name: new RegExp(`^${name}`) });
+      fireEvent.pointerDown(item, at(OUTSIDE, 20));
+      fireEvent.pointerMove(grid(), at(430, 30));
+      fireEvent.pointerUp(grid(), at(430, 30, { buttons: 0 }));
+      fireEvent.click(item);
+      expect(cells(card(name))).toEqual(["5 / span 6", rows]);
+      expect(screen.queryByRole("button", { name: "Voltar" })).not.toBeInTheDocument();
+      await waitFor(() => expect(card(name)).toHaveTextContent(drawn));
+      expect(fake.callsTo("chart")).toHaveLength(1);
     });
 
     it.each<[string, () => void]>([

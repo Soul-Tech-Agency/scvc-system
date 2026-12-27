@@ -748,7 +748,7 @@ mod tests {
         use crate::application::repositories::traits::partner_repository::{
             PartnerFilter, PartnerRepository, PartnerSearch,
         };
-        use crate::application::usecases::fixtures::{anonymous, partner};
+        use crate::application::usecases::fixtures::{anonymous, nothing_open, partner};
         use crate::enterprise::entities::partner_document::DocumentFields;
         use crate::enterprise::entities::partner_documents::PartnerDocuments;
         use crate::infra::database::partner_repository::PgPartnerRepository;
@@ -1454,7 +1454,7 @@ mod tests {
             partners.save(&removed, &action(gone.id())).await.unwrap();
 
             partners
-                .purge(&removed, &action(gone.id()), &[])
+                .purge(&removed, &action(gone.id()), &[], &nothing_open())
                 .await
                 .unwrap();
 

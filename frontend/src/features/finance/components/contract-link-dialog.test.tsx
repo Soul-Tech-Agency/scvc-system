@@ -74,12 +74,13 @@ describe("ContractLinkDialog", () => {
     const quantity = within(dialog).getByRole("textbox", { name: "Quantidade ligada" });
     await waitFor(() => expect(quantity).toHaveValue("500,00"));
     await waitFor(() => expect(quantity).toHaveFocus());
-    expect(plain(within(dialog).getAllByText(/^Margem prevista/)[0]?.textContent)).toBe(
-      "Margem prevista: R$ 5,00 por saca, R$ 2.500,00 no total.",
+    expect(plain(within(dialog).getAllByText(/^Margem bruta prevista/)[0]?.textContent)).toBe(
+      "Margem bruta prevista: R$ 5,00 por saca, R$ 2.500,00 no total.",
     );
     expect(
       within(dialog).getByText("A ligação é só de planejamento: não muda estoque, compras, vendas nem contas."),
     ).toBeInTheDocument();
+    expect(within(dialog).getByText("Diferença entre o preço de venda e o preço médio de compra. Não desconta frete, secagem, impostos, comissões nem o custo do prazo de pagamento.")).toBeInTheDocument();
     const query = lastQuery(candidates);
     expect(query.get("kind")).toBe("purchase");
     expect(query.get("product_id")).toBe(SOY_ID);
@@ -219,7 +220,7 @@ describe("ContractLinkDialog", () => {
       "A margem aparece quando os dois lados tiverem preço.",
     );
     const negative = marginPreview("purchase", { pricing: "fixed", price: 7_000 }, { pricing: "fixed", price: 6_500 }, sacks(100));
-    expect(plain(negative.text)).toBe("Margem prevista: −R$ 5,00 por saca, −R$ 500,00 no total.");
+    expect(plain(negative.text)).toBe("Margem bruta prevista: −R$ 5,00 por saca, −R$ 500,00 no total.");
     expect(negative.negative).toBe(true);
   });
 });

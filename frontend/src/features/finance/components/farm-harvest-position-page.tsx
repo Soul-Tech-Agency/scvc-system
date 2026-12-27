@@ -25,13 +25,16 @@ import { formatHundredths, gramsToSacaHundredths } from "@/lib/units";
 import { useQuery } from "@tanstack/react-query";
 
 import { useFarmProduction, useFarmSaleContracts, type FarmSaleContract } from "../api/farm-position";
-import { farmFigures } from "../lib/farm-position";
+import { toDeliverOf } from "../lib/contracts";
+import { farmFigures, isClosed } from "../lib/farm-position";
 import { isForbidden } from "../lib/page-errors";
 import { COMMERCIAL_PATHS, contractPath } from "../lib/paths";
+import { ContractStatusBadge } from "./finance-badges";
 
 export const FARM_POSITION_TEXTS = {
   title: "Posição da safra",
-  description: "Quanto você colheu, quanto já vendeu em contrato e quanto falta vender.",
+  description:
+    "Quanto você colheu, quanto já vendeu em contrato, quanto já entregou e quanto falta entregar e vender.",
   refresh: "Atualizar",
   refreshing: "Atualizando…",
   summary: "Resumo da safra",
@@ -40,6 +43,9 @@ export const FARM_POSITION_TEXTS = {
   noContractsPermission: "Você não tem permissão para ver os contratos.",
   productionError: "Não foi possível carregar a produção.",
   contractsError: "Não foi possível carregar os contratos.",
+  deliveredNote:
+    "Cargas que saíram direto da cerealista só entram em «Entregue» quando a venda é lançada nesta fazenda.",
+  closedContract: "contrato encerrado",
   tableTitle: "Contratos de venda desta safra",
   noContracts: "Nenhum contrato de venda nesta safra.",
   noHarvestTitle: "Nenhuma safra cadastrada.",
@@ -50,6 +56,12 @@ export const FARM_POSITION_TEXTS = {
 export function excessText(excessGrams: number): string {
   return `Vendido acima do produzido: ${formatHundredths(gramsToSacaHundredths(excessGrams))} sacas`;
 }
+
+export function closedShortText(closedShortGrams: number): string {
+  return `Encerrado sem entregar: ${formatHundredths(gramsToSacaHundredths(closedShortGrams))} sacas`;
+}
+
+const FIGURES_GRID = "grid gap-4 sm:grid-cols-2 lg:grid-cols-3";
 
 function Figure({
   label,
@@ -95,8 +107,20 @@ function ContractsTable({ contracts, canOpen }: { contracts: readonly FarmSaleCo
     ) : (
       contract.partner_name
     );
-  const number = (contract: FarmSaleContract) =>
-    contract.number ?? <span className="text-muted-foreground">sem número</span>;
+  const number = (contract: FarmSaleContract) => (
+    <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+      {contract.number ?? <span className="text-muted-foreground">sem número</span>}
+      {isClosed(contract) ? <ContractStatusBadge status="closed" /> : null}
+    </span>
+  );
+  const toDeliver = (contract: FarmSaleContract) => (
+    <Quantity
+      value={isClosed(contract) ? null : toDeliverOf(contract)}
+      unit="sc"
+      emptyText={FARM_POSITION_TEXTS.closedContract}
+      className="tabular-nums"
+    />
+  );
   const fixedBadge = (contract: FarmSaleContract) => (
     <StatusBadge
       variant={contract.pricing === "fixed" ? "success" : "outline"}
@@ -107,13 +131,15 @@ function ContractsTable({ contracts, canOpen }: { contracts: readonly FarmSaleCo
   const fixedQuantity = (contract: FarmSaleContract) => (contract.pricing === "fixed" ? contract.quantity : contract.fixed);
   return (
     <>
-      <table className="w-full text-sm max-sm:hidden">
+      <table className="w-full text-sm max-lg:hidden">
         <caption className="sr-only">{FARM_POSITION_TEXTS.tableTitle}</caption>
         <thead>
           <tr className="border-b text-left text-muted-foreground">
             <th scope="col" className="py-2 pr-3 font-medium">Comprador</th>
             <th scope="col" className="py-2 pr-3 font-medium">Contrato</th>
             <th scope="col" className="py-2 pr-3 text-right font-medium">Quantidade</th>
+            <th scope="col" className="py-2 pr-3 text-right font-medium">Entregue</th>
+            <th scope="col" className="py-2 pr-3 text-right font-medium">A entregar</th>
             <th scope="col" className="py-2 text-right font-medium">Fixado</th>
           </tr>
         </thead>
@@ -125,8 +151,12 @@ function ContractsTable({ contracts, canOpen }: { contracts: readonly FarmSaleCo
               <td className="py-2 pr-3 text-right tabular-nums">
                 <Quantity value={contract.quantity} unit="sc" />
               </td>
+              <td className="py-2 pr-3 text-right tabular-nums">
+                <Quantity value={contract.delivered} unit="sc" />
+              </td>
+              <td className="py-2 pr-3 text-right tabular-nums">{toDeliver(contract)}</td>
               <td className="py-2">
-                <span className="flex items-center justify-end gap-2 tabular-nums">
+                <span className="flex flex-wrap items-center justify-end gap-x-2 gap-y-1 tabular-nums">
                   <Quantity value={fixedQuantity(contract)} unit="sc" />
                   {fixedBadge(contract)}
                 </span>
@@ -135,7 +165,7 @@ function ContractsTable({ contracts, canOpen }: { contracts: readonly FarmSaleCo
           ))}
         </tbody>
       </table>
-      <ul className="flex flex-col divide-y sm:hidden" aria-label={FARM_POSITION_TEXTS.tableTitle}>
+      <ul className="flex flex-col divide-y lg:hidden" aria-label={FARM_POSITION_TEXTS.tableTitle}>
         {rows.map((contract) => (
           <li key={contract.id} className="flex flex-col gap-1 py-3">
             <span className="flex flex-wrap items-center gap-x-2 font-medium">
@@ -146,6 +176,14 @@ function ContractsTable({ contracts, canOpen }: { contracts: readonly FarmSaleCo
             <span className="flex justify-between gap-3 text-sm">
               <span className="text-muted-foreground">Quantidade</span>
               <Quantity value={contract.quantity} unit="sc" className="tabular-nums" />
+            </span>
+            <span className="flex justify-between gap-3 text-sm">
+              <span className="text-muted-foreground">Entregue</span>
+              <Quantity value={contract.delivered} unit="sc" className="tabular-nums" />
+            </span>
+            <span className="flex justify-between gap-3 text-sm">
+              <span className="text-muted-foreground">A entregar</span>
+              {toDeliver(contract)}
             </span>
             <span className="flex items-center justify-between gap-3 text-sm">
               <span className="text-muted-foreground">Fixado</span>
@@ -228,17 +266,37 @@ function FarmPosition() {
           <FiguresSkeleton />
         ) : (
           <>
-            <div role="group" aria-label={FARM_POSITION_TEXTS.summary} className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-              <Figure label="Produzido" note="das colheitas" value={figures.produced} unavailable={productionNote} />
-              <Figure
-                label="Vendido em contrato"
-                note={contractsNoteCount ?? ""}
-                value={figures.sold}
-                unavailable={contractsNote}
-              />
-              <Figure label="Fixado" note="preço fechado" value={figures.fixed} unavailable={contractsNote} />
-              {canReadProduction && canReadContracts && production.data ? (
-                <Figure label="A vender" note="produzido menos vendido" value={figures.toSell} />
+            <div className="flex flex-col gap-3">
+              <div role="group" aria-label={FARM_POSITION_TEXTS.summary} className={FIGURES_GRID}>
+                <Figure label="Produzido" note="das colheitas" value={figures.produced} unavailable={productionNote} />
+                <Figure
+                  label="Vendido em contrato"
+                  note={contractsNoteCount ?? ""}
+                  value={figures.sold}
+                  unavailable={contractsNote}
+                />
+                {canReadProduction && canReadContracts && production.data ? (
+                  <Figure label="A vender" note="produzido menos vendido" value={figures.toSell} />
+                ) : null}
+                <Figure label="Fixado" note="preço fechado" value={figures.fixed} unavailable={contractsNote} />
+                <Figure
+                  label="Entregue"
+                  note="vendas lançadas nos contratos"
+                  value={figures.delivered}
+                  unavailable={contractsNote}
+                />
+                <Figure
+                  label="A entregar"
+                  note="contratos abertos"
+                  value={figures.toDeliver}
+                  unavailable={contractsNote}
+                />
+              </div>
+              {gramsToSacaHundredths(figures.closedShort) > 0 ? (
+                <p className="text-sm">{closedShortText(figures.closedShort)}</p>
+              ) : null}
+              {contracts.data ? (
+                <p className="text-sm text-muted-foreground">{FARM_POSITION_TEXTS.deliveredNote}</p>
               ) : null}
             </div>
             {canReadProduction && production.error && !production.data ? (
@@ -327,8 +385,8 @@ function FarmPosition() {
 function FiguresSkeleton() {
   return (
     <div className="flex flex-col gap-8" aria-hidden="true">
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        {[0, 1, 2, 3].map((index) => (
+      <div className={FIGURES_GRID}>
+        {[0, 1, 2, 3, 4, 5].map((index) => (
           <Skeleton key={index} className="h-24 rounded-lg" />
         ))}
       </div>

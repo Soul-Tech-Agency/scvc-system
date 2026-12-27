@@ -1,4 +1,5 @@
 import { fileExtension } from "@/lib/files";
+import { HeicLoadError, decodeHeic, isHeic } from "@/lib/heic";
 
 export type MediaKind = "photo" | "video";
 
@@ -21,7 +22,8 @@ export const MEDIA_MESSAGES = {
 const PHOTO_TYPES = new Set(["image/jpeg", "image/png", "image/webp", "image/heic", "image/heif"]);
 const VIDEO_TYPES = new Set(["video/mp4", "video/quicktime", "video/webm"]);
 
-const PHOTO_EXTENSIONS = new Set([".jpg", ".jpeg", ".png", ".webp", ".heic", ".heif"]);
+const HEIC_EXTENSIONS = new Set([".heic", ".heif"]);
+const PHOTO_EXTENSIONS = new Set([".jpg", ".jpeg", ".png", ".webp"]);
 const VIDEO_EXTENSIONS = new Set([".mp4", ".mov", ".webm"]);
 
 const ANY_SUBTYPE = "*";
@@ -29,17 +31,19 @@ const ANY_SUBTYPE = "*";
 export const ACCEPT_PHOTOS = `image/${ANY_SUBTYPE}`;
 export const ACCEPT_VIDEOS = `video/${ANY_SUBTYPE}`;
 export const ACCEPT_GALLERY = `${ACCEPT_PHOTOS},${ACCEPT_VIDEOS}`;
+export const ACCEPT_HEIC = "image/heic,image/heif,.heic,.heif";
 export const ACCEPT_MEDIA_FILES =
-  "image/jpeg,image/png,image/webp,video/mp4,video/quicktime,video/webm";
+  `image/jpeg,image/png,image/webp,${ACCEPT_HEIC},video/mp4,video/quicktime,video/webm`;
 
 export function mediaKind(file: Pick<File, "type" | "name">): MediaKind | null {
+  const extension = fileExtension(file.name);
+  if (HEIC_EXTENSIONS.has(extension)) return "photo";
   const type = file.type.toLowerCase();
   if (type !== "") {
     if (PHOTO_TYPES.has(type)) return "photo";
     if (VIDEO_TYPES.has(type)) return "video";
     return null;
   }
-  const extension = fileExtension(file.name);
   if (PHOTO_EXTENSIONS.has(extension)) return "photo";
   if (VIDEO_EXTENSIONS.has(extension)) return "video";
   return null;
@@ -97,22 +101,33 @@ function canvasBlob(canvas: HTMLCanvasElement): Promise<Blob | null> {
   return new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", PHOTO_QUALITY));
 }
 
-async function decode(file: Blob): Promise<ImageBitmap> {
+async function decodeOnlyHeic(file: Blob, signal?: AbortSignal): Promise<ImageBitmap> {
+  try {
+    if (await isHeic(file)) return await decodeHeic(file, { signal });
+  } catch (error) {
+    if (error instanceof HeicLoadError) throw error;
+  }
+  throw new PhotoReadError();
+}
+
+async function decode(file: Blob, signal?: AbortSignal): Promise<ImageBitmap> {
   try {
     return await createImageBitmap(file, { imageOrientation: "from-image" });
   } catch {
     try {
       return await createImageBitmap(file);
     } catch {
-      throw new PhotoReadError();
+      return decodeOnlyHeic(file, signal);
     }
   }
 }
 
-async function reduce(file: Blob): Promise<File> {
-  const bitmap = await decode(file);
+async function reduce(file: Blob, signal?: AbortSignal): Promise<File> {
+  if (signal?.aborted) throw new PhotoReadError();
+  const bitmap = await decode(file, signal);
   let canvas: HTMLCanvasElement | null = null;
   try {
+    if (signal?.aborted) throw new PhotoReadError();
     const { width, height } = reducedSize(bitmap.width, bitmap.height);
     canvas = document.createElement("canvas");
     canvas.width = width;
@@ -136,10 +151,10 @@ async function reduce(file: Blob): Promise<File> {
 
 let queue: Promise<unknown> = Promise.resolve();
 
-export function reducePhoto(file: Blob): Promise<File> {
+export function reducePhoto(file: Blob, signal?: AbortSignal): Promise<File> {
   const run = queue.then(
-    () => reduce(file),
-    () => reduce(file),
+    () => reduce(file, signal),
+    () => reduce(file, signal),
   );
   queue = run.catch(() => undefined);
   return run;

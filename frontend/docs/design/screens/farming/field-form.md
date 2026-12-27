@@ -80,7 +80,7 @@ Phone (360 px): one column; the fields full width at 44 px; the area value and i
 | Nome | `Input`, text, autofocus (new), max 200 characters, `autocomplete="off"`; helper "Como o talhão aparece nas listas. Exemplo: Talhão A." | yes | empty; the current name (edit) | "Informe o nome do talhão." · "O nome deve ter no máximo 200 caracteres." · from the API: `field_name_in_use` | `name` |
 | Área | `AreaInput`: a decimal value and a unit `Select` (see below) | yes | empty, unit "alq. paulista" (new); the stored area in "alq. paulista" when it is a whole number of hundredths of an alqueire, else in "ha", no trailing zeros (edit; see the area field) | "Informe a área do talhão." · "A área deve ser maior que zero." · "Use até 4 casas decimais em hectares." · "Use até 2 casas decimais em alqueires." · "Área grande demais. Confira o número." | `area_m2` (integer, square meters) |
 
-- The name is unique among the talhões not removed **of the same propriedade** (or, with none, among those without one). "Talhão A" can exist in Paraúna and in Santa Rita. The check is the API's (409 `field_name_in_use`, no `field`); its message goes under "Nome", with the focus on it.
+- The name is unique among the talhões not removed **of the same propriedade** (or, with none, among those without one), without regard to case: "talhão a" is the same name as "Talhão A". "Talhão A" can exist in Paraúna and in Santa Rita. The check is the API's (409 `field_name_in_use`, no `field`); its message goes under "Nome", with the focus on it.
 - The label of the area field's unit control is "Unidade da área" (hidden label; the visible text is the unit).
 
 ### The area field (`AreaInput` and `Area`)

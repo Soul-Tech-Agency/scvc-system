@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 
 use crate::error::DomainError;
 
-const ACTIONS: [&str; 10] = [
+const ACTIONS: [&str; 11] = [
     "create",
     "read",
     "update",
@@ -13,6 +13,7 @@ const ACTIONS: [&str; 10] = [
     "reconcile",
     "manage",
     "issue",
+    "negotiate",
 ];
 
 /// Permissions only an owner may grant to a member (ADR 0025 D1.2, ADR 0042 D8.1, ADR 0049 D5,
@@ -285,6 +286,20 @@ mod tests {
         }
         assert_invalid("printable_form:issue", "Permissão desconhecida.");
         assert_invalid("printable_form:Issue", "Permissão inválida.");
+    }
+
+    #[test]
+    fn accepts_the_negotiate_action_only_from_the_catalog() {
+        let catalog = ["price:negotiate"];
+
+        assert_eq!(
+            Permission::new("price:negotiate", &catalog)
+                .unwrap()
+                .as_str(),
+            "price:negotiate"
+        );
+        assert_invalid("price:negotiate", "Permissão desconhecida.");
+        assert_invalid("price:Negotiate", "Permissão inválida.");
     }
 
     #[test]

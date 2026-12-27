@@ -645,7 +645,8 @@ function PlantingView({ planting, onChanged }: { planting: Planting; onChanged: 
   const canDelete = useCan("field:delete");
   const canSeeHistory = useCan("change_record:read");
   const [editing, setEditing] = useState(false);
-  const field = useQuery({ ...fieldQueryOptions(planting.field_id), enabled: canUpdate && editing });
+  const field = useQuery({ ...fieldQueryOptions(editing ? planting.field_id : ""), enabled: canUpdate && editing });
+  const fieldArea = field.data?.area_m2 ?? (field.isFetchedAfterMount ? null : undefined);
   const [removing, setRemoving] = useState(false);
   const title = plantingName(planting);
   const menu: MenuEntry[] = [
@@ -685,7 +686,7 @@ function PlantingView({ planting, onChanged }: { planting: Planting; onChanged: 
       />
       <CostsArea planting={planting} />
       <PlantingDialog
-        mode={editing ? { kind: "edit", planting, fieldArea: field.isPending ? undefined : (field.data?.area_m2 ?? null) } : null}
+        mode={editing ? { kind: "edit", planting, fieldArea } : null}
         onClose={() => setEditing(false)}
         onSaved={onChanged}
       />

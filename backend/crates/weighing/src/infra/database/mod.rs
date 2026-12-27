@@ -341,9 +341,9 @@ pub(crate) mod testing {
         async fn begin_alert_dispatch(
             &self,
             now: DateTime<Utc>,
-            skip_scales: &[Uuid],
+            tried_scales: &mut Vec<Uuid>,
         ) -> Result<Option<Box<dyn AlertBatch>>, RepositoryError> {
-            self.inner.begin_alert_dispatch(now, skip_scales).await
+            self.inner.begin_alert_dispatch(now, tried_scales).await
         }
 
         async fn find_event(

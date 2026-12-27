@@ -1,10 +1,14 @@
 import type { FarmHarvestComparison, FarmSaleContract } from "../api/farm-position";
+import { toDeliverOf } from "./contracts";
 
 const GRAMS_PER_SACA_HUNDREDTH = 600;
 
 export type FarmFigures = {
   produced: number | null;
   sold: number | null;
+  delivered: number | null;
+  toDeliver: number | null;
+  closedShort: number;
   fixed: number | null;
   toSell: number | null;
   excess: number;
@@ -16,6 +20,22 @@ export function producedGrams(report: FarmHarvestComparison): number {
 
 export function soldGrams(contracts: readonly FarmSaleContract[]): number {
   return contracts.reduce((sum, contract) => sum + contract.quantity, 0);
+}
+
+export function isClosed(contract: Pick<FarmSaleContract, "status">): boolean {
+  return contract.status === "closed";
+}
+
+export function deliveredGrams(contracts: readonly FarmSaleContract[]): number {
+  return contracts.reduce((sum, contract) => sum + contract.delivered, 0);
+}
+
+export function toDeliverGrams(contracts: readonly FarmSaleContract[]): number {
+  return contracts.reduce((sum, contract) => sum + (isClosed(contract) ? 0 : toDeliverOf(contract)), 0);
+}
+
+export function closedShortGrams(contracts: readonly FarmSaleContract[]): number {
+  return contracts.reduce((sum, contract) => sum + (isClosed(contract) ? toDeliverOf(contract) : 0), 0);
 }
 
 export function fixedGrams(contracts: readonly FarmSaleContract[]): number {
@@ -36,6 +56,9 @@ export function farmFigures(
   return {
     produced,
     sold,
+    delivered: contracts ? deliveredGrams(contracts) : null,
+    toDeliver: contracts ? toDeliverGrams(contracts) : null,
+    closedShort: contracts ? closedShortGrams(contracts) : 0,
     fixed,
     toSell: left === null ? null : Math.max(left, 0),
     excess: left !== null && left < 0 ? -left : 0,
