@@ -154,7 +154,7 @@ export function ChartPreviewPanel({
           {reason}
         </p>
       ) : null}
-      <div data-bottom-actions className="sticky bottom-0 z-10 -mx-4 border-t bg-card p-4">
+      <div className="sticky bottom-0 z-10 -mx-4 border-t bg-card p-4">
         <Button
           type="button"
           className="w-full aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
