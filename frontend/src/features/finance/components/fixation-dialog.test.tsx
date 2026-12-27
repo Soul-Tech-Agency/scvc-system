@@ -143,4 +143,9 @@ describe("FixationDialog", () => {
     );
     expect(fixationInfoLines(contract, null, 13_000, "2026-03-10")).toEqual([]);
   });
+
+  it("leaves the due date out when it passes the year 9999", () => {
+    const line = fixationInfoLines({ ...contract, payment_modality: "term", payment_term_days: 30, payment_due_on: null }, sacks(100), 13_000, "9999-12-31")[1];
+    expect(line).toMatch(/viram uma conta a receber\.$/);
+  });
 });

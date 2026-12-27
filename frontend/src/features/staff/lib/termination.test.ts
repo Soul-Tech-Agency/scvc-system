@@ -20,6 +20,7 @@ describe("accessLine", () => {
     ["the end of a month", "2026-11-30", endsOn("01/12/2026")],
     ["the end of a year", "2026-12-31", endsOn("01/01/2027")],
     ["yesterday", "2026-11-25", ENDS_NOW],
+    ["the last day of the year 9999", "9999-12-31", ""],
     ["an empty field", "", ""],
     ["an incomplete date", "30/11", ""],
     ["a date that does not exist", "2026-02-30", ""],

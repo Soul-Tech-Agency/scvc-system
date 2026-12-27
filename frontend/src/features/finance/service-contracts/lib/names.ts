@@ -209,7 +209,8 @@ export const WAIVER_LABEL = "Taxa de retirada";
 
 export function waiverSentence(product: string | null, deliveryUntil: string | null): string {
   const of = product ? `de ${product}` : "do produto";
-  const end = deliveryUntil && isCalendarDate(deliveryUntil) ? ` (${formatCalendarDate(addDays(deliveryUntil, 30))})` : "";
+  const last = deliveryUntil && isCalendarDate(deliveryUntil) ? addDays(deliveryUntil, 30) : "";
+  const end = isCalendarDate(last) ? ` (${formatCalendarDate(last)})` : "";
   return `as retiradas ${of} deste cliente não pagam a taxa de secagem e limpeza até as sacas medidas nos tickets vinculados ao contrato, até 30 dias depois do fim do período${end}. O que passar paga a taxa.`;
 }
 
