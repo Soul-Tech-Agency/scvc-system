@@ -461,6 +461,7 @@ impl ReceivingCapacityUseCase {
                         .of_contract(company_id, contract.id())
                         .await?,
                 ),
+                Pricing::BoardPrice => {}
             }
         }
         if !fixations.is_empty() {

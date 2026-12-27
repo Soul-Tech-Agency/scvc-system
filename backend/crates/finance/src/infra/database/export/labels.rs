@@ -161,6 +161,7 @@ pub fn pricing(pricing: Pricing) -> &'static str {
     match pricing {
         Pricing::Fixed(_) => "Preço fixo",
         Pricing::ToBeFixed => "A fixar",
+        Pricing::BoardPrice => "Lousa do dia",
     }
 }
 
@@ -389,8 +390,13 @@ mod tests {
     fn names_the_terms_of_a_contract_as_its_form_does() {
         assert_eq!(words(ContractKind::ALL, contract_kind), ["Compra", "Venda"]);
         assert_eq!(
-            [Pricing::Fixed(6_000), Pricing::ToBeFixed].map(pricing),
-            ["Preço fixo", "A fixar"]
+            [
+                Pricing::Fixed(6_000),
+                Pricing::ToBeFixed,
+                Pricing::BoardPrice
+            ]
+            .map(pricing),
+            ["Preço fixo", "A fixar", "Lousa do dia"]
         );
         assert_eq!(
             words(PaymentModality::ALL, payment_modality),

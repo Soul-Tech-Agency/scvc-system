@@ -19,7 +19,7 @@ use crate::enterprise::value_objects::pricing::Pricing;
 macro_rules! select_contracts {
     () => {
         "SELECT id, company_id, kind, number, partner_id, product_id, harvest_id, quantity,
-                pricing, price_per_sack, premium, payment_modality, payment_term_days,
+                agreed_value, pricing, price_per_sack, premium, payment_modality, payment_term_days,
                 payment_due_on, delivery_from, delivery_until, notes, closed_at, version,
                 created_at, deleted_at,
                 ARRAY(SELECT b.input_purchase_id FROM finance.barter_purchases b
@@ -224,6 +224,7 @@ struct ContractRow {
     product_id: Uuid,
     harvest_id: Uuid,
     quantity: Option<i64>,
+    agreed_value: Option<i64>,
     pricing: String,
     price_per_sack: Option<i64>,
     premium: Option<i64>,
@@ -252,7 +253,8 @@ impl ContractRow {
             product_id: self.product_id,
             harvest_id: self.harvest_id,
             quantity: self.quantity,
-            pricing: Pricing::new(&self.pricing, self.price_per_sack).map_err(corrupt)?,
+            agreed_value: self.agreed_value,
+            pricing: Pricing::restore(&self.pricing, self.price_per_sack).map_err(corrupt)?,
             premium: self.premium,
             payment_modality: self
                 .payment_modality

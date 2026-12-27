@@ -98,7 +98,7 @@ impl Side {
                 priced: covered,
                 covered,
             },
-            (Pricing::ToBeFixed, ContractKind::Purchase) => Self {
+            (Pricing::ToBeFixed, ContractKind::Purchase) | (Pricing::BoardPrice, _) => Self {
                 price: totals.average_price,
                 priced: i128::from(totals.priced_quantity),
                 covered,
@@ -532,7 +532,7 @@ mod tests {
     #[test]
     fn a_contract_without_a_quantity_has_no_figure_that_needs_one() {
         let kit = Kit::new();
-        let contract = fixed_contract(&kit, ContractKind::Sale, 1_000, 6_500).without_quantity();
+        let contract = fixed_contract(&kit, ContractKind::Sale, 1_000, 6_500).by_value(10_000_000);
         let delivered = ContractTotals {
             delivered: sacks(300),
             ..ContractTotals::default()

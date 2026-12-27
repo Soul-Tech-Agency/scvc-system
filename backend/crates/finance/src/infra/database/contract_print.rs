@@ -69,6 +69,7 @@ pub async fn find_contract_for_print(
             ),
         ),
         Pricing::ToBeFixed => (ContractPrintPricing::ToBeFixed, None),
+        Pricing::BoardPrice => return Ok(None),
     };
     let payment = contract.payment();
     Ok(Some(ContractForPrint {

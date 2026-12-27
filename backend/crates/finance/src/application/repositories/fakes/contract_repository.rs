@@ -213,7 +213,7 @@ impl ContractRepository for FakeFinance {
                         let price = i128::from(price);
                         (quantity, quantity * price, remainder, remainder * price)
                     }
-                    Pricing::ToBeFixed if is_sale => {
+                    Pricing::ToBeFixed | Pricing::BoardPrice if is_sale => {
                         let priced = fixed_quantity.min(quantity);
                         let moving = (fixed_quantity - priced_quantity).max(0).min(remainder);
                         (
@@ -223,7 +223,7 @@ impl ContractRepository for FakeFinance {
                             share(fixed_amount, moving, fixed_quantity),
                         )
                     }
-                    Pricing::ToBeFixed => {
+                    Pricing::ToBeFixed | Pricing::BoardPrice => {
                         let priced = priced_quantity.min(quantity);
                         (priced, share(priced_amount, priced, priced_quantity), 0, 0)
                     }

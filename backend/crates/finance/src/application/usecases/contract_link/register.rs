@@ -199,7 +199,7 @@ mod tests {
     async fn a_contract_without_a_quantity_takes_no_link() {
         let kit = Kit::new();
         let (sale, purchase) = contracts(&kit);
-        let sale = sale.without_quantity();
+        let sale = sale.by_value(10_000_000);
         kit.store
             .seed(|state| state.contracts = vec![sale.clone(), purchase.clone()]);
 

@@ -4470,6 +4470,7 @@ mod contract_numbers {
             product_id: pg.kit.soybean.id,
             harvest_id: pg.kit.harvest.id,
             quantity: Some(sacks(100)),
+            agreed_value: None,
             pricing: Pricing::Fixed(13_000),
             premium: None,
             payment_modality: PaymentModality::OnDelivery,

@@ -457,6 +457,31 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn no_contract_is_registered_at_the_board_price() {
+        let kit = Kit::new();
+
+        assert!(matches!(
+            RegisterContractUseCase::new(kit.repositories.clone(), kit.ports.clone())
+                .handle(
+                    &kit.owner(),
+                    RegisterContractRequest {
+                        kind: "sale".to_string(),
+                        partner_id: kit.buyer,
+                        pricing: "board_price".to_string(),
+                        price_per_sack: None,
+                        ..request(&kit)
+                    }
+                )
+                .await,
+            Err(UseCaseError::Domain(DomainError::Invalid {
+                field: "pricing",
+                ..
+            }))
+        ));
+        assert!(kit.store.action_names().is_empty());
+    }
+
+    #[tokio::test]
     async fn a_contract_without_a_harvest_or_of_another_crop_is_refused() {
         let kit = Kit::new();
         let usecase = RegisterContractUseCase::new(kit.repositories.clone(), kit.ports.clone());

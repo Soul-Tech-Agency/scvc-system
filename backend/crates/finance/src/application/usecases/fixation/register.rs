@@ -374,7 +374,7 @@ mod tests {
                 None,
                 None,
             )
-            .without_quantity();
+            .by_value(10_000_000);
         kit.store
             .seed(|state| state.contracts = vec![contract.clone()]);
 

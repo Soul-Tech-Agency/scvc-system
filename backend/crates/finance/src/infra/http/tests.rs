@@ -9278,3 +9278,70 @@ async fn a_patch_never_moves_the_payable_of_a_purchase_request_to_a_payroll_cate
     let kept = api.ok(Method::GET, &path, None).await;
     assert_eq!(kept["data"]["category_id"], json!(energy));
 }
+
+#[sqlx::test(migrations = false)]
+async fn a_contract_by_value_is_answered_and_never_registered_or_updated(pool: PgPool) {
+    let api = api(&pool).await;
+    let contract = api
+        .contract(
+            "sale",
+            100,
+            json!({ "pricing": "fixed", "price_per_sack": 6_500, "payment_modality": "on_delivery" }),
+        )
+        .await;
+    let path = format!("/contracts/{}", id(&contract));
+    sqlx::query(
+        "UPDATE finance.contracts
+         SET quantity = NULL, agreed_value = 10000000, pricing = 'board_price',
+             price_per_sack = NULL, premium = 150",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let found = api.ok(Method::GET, &path, None).await;
+    let listed = api.ok(Method::GET, "/contracts", None).await;
+    for data in [&found["data"], &listed["data"][0]] {
+        assert_eq!(data["quantity"], Value::Null);
+        assert_eq!(data["missing"], Value::Null);
+        assert_eq!(data["pricing"], "board_price");
+        assert_eq!(data["price_per_sack"], Value::Null);
+        assert_eq!(data["premium"], 150);
+    }
+
+    let refused = api
+        .error(Method::PATCH, &path, Some(json!({ "quantity": SACK })))
+        .await;
+    assert_eq!(
+        refused,
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "contract_by_value_unavailable".to_string()
+        )
+    );
+    for terms in [
+        json!({ "agreed_value": 10_000_000, "pricing": "fixed", "price_per_sack": 6_500 }),
+        json!({ "quantity": SACK, "agreed_value": 10_000_000, "pricing": "fixed", "price_per_sack": 6_500 }),
+        json!({ "quantity": SACK, "pricing": "board_price", "premium": 150 }),
+    ] {
+        let mut body = json!({
+            "kind": "sale", "partner_id": api.buyer, "product_id": api.soybean,
+            "harvest_id": api.harvest, "payment_modality": "on_delivery",
+            "delivery_from": "2026-01-01", "delivery_until": "2026-06-30"
+        });
+        for (key, value) in terms.as_object().unwrap() {
+            body[key] = value.clone();
+        }
+        let (status, answer) = api.owner(Method::POST, "/contracts", Some(body)).await;
+        assert!(status.is_client_error(), "{terms}: {status} {answer}");
+    }
+    assert_eq!(
+        api.ok(Method::GET, &path, None).await["data"],
+        found["data"]
+    );
+    let stored: i64 = sqlx::query_scalar("SELECT count(*) FROM finance.contracts")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(stored, 1);
+}

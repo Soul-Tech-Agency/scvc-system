@@ -1,6 +1,6 @@
 # Contracts by value, without a quantity of sacas (backlog #149)
 
-**Status:** slice 1 (the code reads an empty quantity) in code; decided by the user (2026-12-27), empty `quantity` in the database approved: ready to build from slice 2a; slice 10 (the charge) waits for #148 · **Track:** Full (money, migration) · **Modules:** `finance`, `printable_forms`, `app` (adapters), `dashboard` (reads), `mcp`, frontend; `fiscal`, `inventory` and `weighing` don't change · **Company kinds:** both (a farm has sale contracts only) · **Rules:** [finance, Contract](../../../backend/crates/finance/docs/contracts.md#contract), [By value](../../../backend/crates/finance/docs/contracts.md#by-value), [Pricing](../../../backend/crates/finance/docs/stock-and-pricing.md#pricing) · Related: [contract-short-close-charge](contract-short-close-charge.md) (#148)
+**Status:** slices 1 and 2a (release R1: the migration, and the code that reads contracts by value) in code; decided by the user (2026-12-27), empty `quantity` in the database approved: ready to build from slice 2b; slice 10 (the charge) waits for #148 · **Track:** Full (money, migration) · **Modules:** `finance`, `printable_forms`, `app` (adapters), `dashboard` (reads), `mcp`, frontend; `fiscal`, `inventory` and `weighing` don't change · **Company kinds:** both (a farm has sale contracts only) · **Rules:** [finance, Contract](../../../backend/crates/finance/docs/contracts.md#contract), [By value](../../../backend/crates/finance/docs/contracts.md#by-value), [Pricing](../../../backend/crates/finance/docs/stock-and-pricing.md#pricing) · Related: [contract-short-close-charge](contract-short-close-charge.md) (#148)
 
 ## Problem
 
@@ -132,7 +132,7 @@ In the order they can be released. Four releases: **R1** reads, **R2** does ever
 **R1: read before writing**
 
 - **1. Empty quantity (in code).** Backend: reads a contract without a quantity everywhere above. Screen: nothing. Live before: nothing.
-- **2a. Migration and reading.** Backend: the whole migration (Data model) and the code that reads the value, the new mode and the adicional of a sale; nothing writes them. Screen: nothing. Live before: nothing; it goes out with 1. The new mode is a new value in a closed list, so this release only reads it.
+- **2a. Migration and reading (in code).** Backend: the whole migration (Data model) and the code that reads the value, the new mode and the adicional of a sale; nothing writes them. Screen: nothing. Live before: nothing; it goes out with 1. The new mode is a new value in a closed list, so this release only reads it.
 
 **R2: everything, creation switched off** (needs R1 live)
 

@@ -14,7 +14,7 @@ use serde_json::json;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
-use crate::application::usecases::{LabelIds, Repositories, conflict};
+use crate::application::usecases::{LabelIds, Repositories, conflict, rule};
 use crate::enterprise::entities::contract::Contract;
 use crate::enterprise::value_objects::contract_kind::ContractKind;
 use crate::enterprise::value_objects::contract_number::ContractNumber;
@@ -53,6 +53,14 @@ pub async fn ensure_number_free(
     Ok(())
 }
 
+/// Until contracts by value are switched on (#149), one that exists is only read.
+pub fn contract_by_value_unavailable() -> UseCaseError {
+    rule(
+        "contract_by_value_unavailable",
+        "Contrato por valor ainda não pode ser alterado nem receber esta venda.",
+    )
+}
+
 pub fn contract_json(contract: &Contract) -> serde_json::Value {
     json!({
         "id": contract.id(),
@@ -63,6 +71,7 @@ pub fn contract_json(contract: &Contract) -> serde_json::Value {
         "product_id": contract.product_id(),
         "harvest_id": contract.harvest_id(),
         "quantity": contract.quantity(),
+        "agreed_value": contract.agreed_value(),
         "pricing": contract.pricing().as_str(),
         "price_per_sack": contract.pricing().price_per_sack(),
         "premium": contract.premium(),

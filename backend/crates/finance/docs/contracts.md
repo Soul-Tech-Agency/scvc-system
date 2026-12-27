@@ -16,8 +16,9 @@ A grain merchant's feature on the screens (purchase contracts and links only; sa
 | product_id | `Uuid` | a `Grain` product of the company |
 | harvest_id | `Uuid` | required: every contract is for one harvest (e.g., 500 sacas of Soja 2025/26); an `inventory` harvest of the company (`HarvestCatalog`, `NotFound` otherwise) of the product's crop (`DomainError::Rule` with code `harvest_crop_mismatch`) |
 | quantity | `Option<i64>` | grams; greater than 0; always set: `None` is only read, see By value below |
-| pricing | `Pricing` | `Fixed(price_per_sack)`: the contract's price; or `ToBeFixed`: a purchase contract's purchases take the lousa in effect when each one is registered, plus `premium`; a sale contract's sales take the prices of its fixations (the buyer's, typed) |
-| premium | `Option<i64>` | only for a `ToBeFixed` purchase contract, where it is required: the adicional over the lousa, in cents per saca; greater than or equal to 0; default 0 |
+| agreed_value | `Option<i64>` | cents; greater than 0; set exactly when `quantity` is not: a contract by value (#149), only read |
+| pricing | `Pricing` | `Fixed(price_per_sack)`: the contract's price; or `ToBeFixed`: a purchase contract's purchases take the lousa in effect when each one is registered, plus `premium`; a sale contract's sales take the prices of its fixations (the buyer's, typed); or `BoardPrice` (`board_price`): only a sale contract by value, only read |
+| premium | `Option<i64>` | only for a `ToBeFixed` purchase contract, where it is required: the adicional over the lousa, in cents per saca; greater than or equal to 0; default 0. A `BoardPrice` sale contract has one too, by the same rule |
 | payment_modality | `PaymentModality` | `Term` (a prazo), `OnFixation` (por fixação), or `OnDelivery` (sobre rodas); independent of the pricing, except that `OnFixation` needs `ToBeFixed` (`DomainError::Invalid` with field `payment_modality`). The due dates are in Titles in `docs/stock-and-pricing.md` |
 | payment_term_days | `Option<i32>` | greater than or equal to 0; for `Term`, the days after each purchase or sale (after each fixation, for a `ToBeFixed` sale contract), unless `payment_due_on` is set; for `OnFixation`, the days after each fixation (default 0); absent for `OnDelivery` |
 | payment_due_on | `Option<NaiveDate>` | only for `Term`: one due date for every purchase or sale (never before the purchase, sale, or fixation it pays); a `Term` contract has exactly one of `payment_term_days` and `payment_due_on` |
@@ -37,16 +38,17 @@ Only purchases and sales of the contract's harvest are allocated to it: one of a
 
 **Decided by the user, 2026-12-27, not built** (open points: the module's Pending 4):
 - **Closed short (#148):** when a contract is closed with less delivered than contracted, the difference may be charged: an option at the closing, never automatic. Spec: `docs/product/features/contract-short-close-charge.md` (at the repository root). Built so far: `missing` in the contract's answers, `close` included. `close` creates no title: the charge and its title origin come with slice 3.
-- **By value (#149):** a contract may have no quantity, only a defined value, with the price mode chosen per contract; the rules are in By value below. Existing contracts keep their quantity. Spec: `docs/product/features/contract-by-value.md` (at the repository root). Built so far (slice 1): the code reads an empty quantity; nothing can create one (`ContractTerms.quantity` is required and the column is still `NOT NULL`), so no figure changes. Until the later slices, a contract read without a quantity:
+- **By value (#149):** a contract may have no quantity, only a defined value, with the price mode chosen per contract; the rules are in By value below. Existing contracts keep their quantity. Spec: `docs/product/features/contract-by-value.md` (at the repository root). Built so far (slices 1 and 2a, release R1): the table takes a contract by value and the code reads it (`quantity` empty, `agreed_value`, `BoardPrice`, the `premium` of a sale); nothing writes one (`ContractTerms.quantity` is required, `Pricing::new` refuses `board_price`, the repository's writes leave `agreed_value` out), so no figure changes. Until the later slices, a contract by value:
   - has `missing` and `uncovered` `null`, and is neither `complete` nor `over_delivered`; the `complete` filter counts it as not complete;
   - adds 0 to the totals by safra, the harvest position, the dashboard, and the receiving capacity;
-  - takes no fixation, link, or barter (`fixation_exceeds_contract`, `link_exceeds_contract`, `invalid`); a commission of a fixed amount has no `commission_per_sack`;
-  - exports an empty "Quantidade (kg)", and isn't offered or found for printing;
-  - is answered with `quantity: null`. The OpenAPI spec still says these fields are integers, which holds while no such contract exists: slice 6 makes them nullable, with the screens.
+  - is not updated, and takes no sale while at `BoardPrice` (`contract_by_value_unavailable`, 422);
+  - takes no fixation, link, or barter (`fixation_exceeds_contract`, or `fixation_not_allowed` when not `ToBeFixed`; `link_exceeds_contract`; `contract_by_value_unavailable`); a commission of a fixed amount has no `commission_per_sack`;
+  - exports an empty "Quantidade (kg)", with "Lousa do dia" as the "Tipo de preço" of `BoardPrice` (the value has no column until slice 6), and isn't offered or found for printing;
+  - has its `agreed_value` in the audit record, not yet in the API's answers, and is answered with `quantity: null`. The OpenAPI spec still says these fields are integers, which holds while no such contract exists: slice 6 makes them nullable, with the screens.
 
 ### By value
 
-Decided by the user, 2026-12-27 ("Pode ser escolhido ou lousa do dia ou um preço fixo"); **not built** (#149). `quantity` may be empty in the table: explicitly approved by the user the same day. The contract has a value in reais instead of a quantity, completed by its loads (purchases or sales), each at a price per saca. Whoever registers it chooses the mode:
+Decided by the user, 2026-12-27 ("Pode ser escolhido ou lousa do dia ou um preço fixo"); **only read so far** (#149; see Contract above). `quantity` may be empty in the table: explicitly approved by the user the same day. The contract has a value in reais instead of a quantity, completed by its loads (purchases or sales), each at a price per saca. Whoever registers it chooses the mode:
 
 | Mode (pt-BR) | Purchase contract | Sale contract |
 |---|---|---|
@@ -236,7 +238,7 @@ A sale contract paid, in whole or in part, in inputs (the troca): the buyer deli
 
 | Table | Description |
 |---|---|
-| `finance.contracts` | contracts; with `version`; `number` nullable (no backfill), unique `(company_id, kind, lower(number))` among those not removed where it is set; `CHECK` constraints tying `price_per_sack` and `premium` to `pricing`, `on_fixation` to `to_be_fixed`, and `payment_term_days` and `payment_due_on` to `payment_modality` |
+| `finance.contracts` | contracts; with `version`; `number` nullable (no backfill), unique `(company_id, kind, lower(number))` among those not removed where it is set; `agreed_value` nullable (#149): `CHECK` exactly one of `quantity` and `agreed_value`, and `board_price` only in a sale contract with a value; the down migration refuses while a contract without a quantity exists; `CHECK` constraints tying `price_per_sack` and `premium` to `pricing`, `on_fixation` to `to_be_fixed`, and `payment_term_days` and `payment_due_on` to `payment_modality` |
 | `finance.fixations` | fixations |
 | `finance.contract_links` | links between a sale contract and a purchase contract; unique `(sale_contract_id, purchase_contract_id)`; index on `purchase_contract_id` |
 | `finance.contract_buyers` | a sale contract's additional buyers (ADR 0012); primary key `(contract_id, partner_id)`, foreign key to `finance.contracts`; `company_id` from the aggregate; index `(company_id, partner_id)`; the down migration refuses while it has rows |
