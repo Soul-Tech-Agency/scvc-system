@@ -34,6 +34,7 @@ pub fn reply(result: IssueStatus, code: &str, reference: Option<&str>) -> SefazR
             IssueStatus::Denied => "Uso Denegado: Irregularidade fiscal do destinatário",
             IssueStatus::Processing => "Lote recebido com sucesso",
             IssueStatus::Canceled => "Cancelamento homologado",
+            IssueStatus::Voided => "Inutilização de número homologado",
         }
         .to_string(),
         reference: reference.map(str::to_string),
