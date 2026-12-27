@@ -1168,9 +1168,7 @@ async fn a_purchase_takes_its_moment_and_its_price_never_follows_a_later_entry(p
         Some(api.harvest),
         800 * SACK,
     );
-    let lousa = |effective_at: &str, price: i64| {
-        json!({ "product_id": api.soybean, "effective_at": effective_at, "price_per_sack": price })
-    };
+    let lousa = |effective_at: &str, price: i64| json!({ "product_id": api.soybean, "effective_at": effective_at, "price_per_sack": price });
     let morning = api
         .created("/board-prices", lousa("2026-03-10T08:00:00-03:00", 12_000))
         .await;
@@ -1223,7 +1221,11 @@ async fn a_purchase_takes_its_moment_and_its_price_never_follows_a_later_entry(p
     }
     let uri = format!("/purchases/{}", id(&waiting));
     for (method, uri, sent) in [
-        (Method::POST, "/purchases", body(json!("2026-03-10T11:00:00"))),
+        (
+            Method::POST,
+            "/purchases",
+            body(json!("2026-03-10T11:00:00")),
+        ),
         (
             Method::PATCH,
             uri.as_str(),
