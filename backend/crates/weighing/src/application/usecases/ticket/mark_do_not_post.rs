@@ -105,9 +105,9 @@ impl MarkDoNotPostUseCase {
         ticket.ensure_markable(&links)?;
         let reason = Reason::of_mark(&request.reason)?;
         let Some((kind, id)) = request.exit else {
-            let options =
+            let (options, has_more) =
                 available(self.ticket_repository.as_ref(), &ticket, links.product_id).await?;
-            let message = if options.is_empty() {
+            let message = if options.is_empty() && !has_more {
                 NO_EXIT
             } else {
                 CHOOSE_EXIT

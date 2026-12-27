@@ -55,6 +55,14 @@ impl GetTicketUseCase {
         labels
             .load_redo_users(&self.sources, actor.company_id(), &redos)
             .await?;
+        labels
+            .load_exits(
+                &self.sources,
+                self.ticket_repository.as_ref(),
+                actor.company_id(),
+                &[&ticket],
+            )
+            .await?;
         let paired = redos
             .iter()
             .any(|view| view.redo.is_open() && view.redo.old_ticket_id() == ticket.id());

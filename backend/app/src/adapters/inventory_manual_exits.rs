@@ -44,6 +44,20 @@ impl weighing::ManualExits for InventoryManualExits {
         )
     }
 
+    async fn find_by_ids(
+        &self,
+        company_id: Uuid,
+        ids: &[Uuid],
+    ) -> Result<Vec<weighing::ManualExit>, RepositoryError> {
+        Ok(
+            inventory::find_manual_exits_by_ids(&self.pool, company_id, ids)
+                .await?
+                .into_iter()
+                .map(manual_exit)
+                .collect(),
+        )
+    }
+
     async fn hold(
         &self,
         conn: &mut PgConnection,
@@ -82,6 +96,8 @@ mod tests {
 
         assert_eq!((held.id, held.quantity_grams), (exit_id, 30_000_000));
         assert_eq!(elsewhere, None);
+        let by_id = exits.find_by_ids(company_id, &[exit_id]).await.unwrap();
+        assert_eq!(by_id, found);
         assert_eq!(found, [held]);
     }
 }

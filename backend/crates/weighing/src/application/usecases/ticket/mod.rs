@@ -42,7 +42,7 @@ use chrono::{DateTime, Utc};
 use serde_json::{Value, json};
 use shared_kernel::events::{ActionPerformed, EventEnvelope, TicketStockRequested};
 use shared_kernel::value_objects::PartnerType;
-use shared_kernel::{Actor, UseCaseError};
+use shared_kernel::{Actor, Detailed, DetailedStatus, PathMessage, UseCaseError};
 use uuid::Uuid;
 
 use super::{rule, unique};
@@ -56,7 +56,7 @@ use crate::application::repositories::traits::participant_alias_repository::Part
 use crate::application::repositories::traits::product_alias_repository::ProductAliasRepository;
 use crate::application::repositories::traits::scale_repository::ScaleRepository;
 use crate::application::repositories::traits::ticket_repository::{
-    PossibleDuplicate, Recorded, RedoView, TicketAliases, TicketRepository,
+    CoveringExit, PossibleDuplicate, Recorded, RedoView, TicketAliases, TicketRepository,
 };
 use crate::enterprise::entities::discount_alias::DiscountAlias;
 use crate::enterprise::entities::participant_alias::ParticipantAlias;
@@ -67,6 +67,7 @@ use crate::enterprise::entities::scale_removal::ScaleRemoval;
 use crate::enterprise::entities::ticket::{RemovalChange, StockRequest, Ticket, TicketLinks};
 use crate::enterprise::entities::ticket_change::FieldValue;
 use crate::enterprise::value_objects::deletion_reason::DeletionReason;
+use crate::enterprise::value_objects::do_not_post::CoveringExitKind;
 use crate::enterprise::value_objects::manual_ticket::{ManualTicketData, SourceDocument};
 use crate::enterprise::value_objects::participant_link::ParticipantLink;
 use crate::enterprise::value_objects::plate::Plate;
@@ -261,6 +262,7 @@ pub struct TicketLabels {
     partners: HashMap<Uuid, String>,
     harvests: HashMap<Uuid, String>,
     users: HashMap<Uuid, String>,
+    exits: HashMap<Uuid, CoveringExit>,
 }
 
 impl TicketLabels {
@@ -396,6 +398,43 @@ impl TicketLabels {
                 .extend(sources.memberships.names(company_id, &ids).await?);
         }
         Ok(())
+    }
+
+    /// The exits that cover the marked ones of `tickets`, with their buyers' names,
+    /// in one read for all.
+    pub async fn load_exits(
+        &mut self,
+        sources: &TicketSources,
+        repository: &dyn TicketRepository,
+        company_id: Uuid,
+        tickets: &[&Ticket],
+    ) -> Result<(), UseCaseError> {
+        let ids = unique(
+            tickets
+                .iter()
+                .filter_map(|ticket| ticket.stock().mark())
+                .map(|mark| mark.covered_by_id),
+        );
+        if ids.is_empty() {
+            return Ok(());
+        }
+        let exits = repository.exits_by_ids(company_id, &ids).await?;
+        let partner_ids: Vec<Uuid> = unique(
+            exits
+                .iter()
+                .filter_map(|exit| exit.partner_id)
+                .filter(|id| !self.partners.contains_key(id)),
+        );
+        if !partner_ids.is_empty() {
+            self.partners
+                .extend(sources.partners.names(company_id, &partner_ids).await?);
+        }
+        self.exits = exits.into_iter().map(|exit| (exit.id, exit)).collect();
+        Ok(())
+    }
+
+    pub fn exit(&self, id: Uuid) -> Option<&CoveringExit> {
+        self.exits.get(&id)
     }
 
     pub fn aliases(&self) -> &TicketAliasMap {
@@ -736,6 +775,15 @@ pub fn sees_balance_quantity(actor: &Actor) -> bool {
     actor.has("stock_balance:read")
 }
 
+/// Who sees the buyer and the quantities of an exit that covers a ticket: who can
+/// read that exit where it lives.
+pub fn sees_exit(actor: &Actor, kind: CoveringExitKind) -> bool {
+    actor.has(match kind {
+        CoveringExitKind::Movement => "movement:read",
+        CoveringExitKind::ManualTicket => "ticket:read",
+    })
+}
+
 /// A manual ticket that covers a ticket marked "Não lançar" keeps its exit in the
 /// stock until the mark is undone. The repository checks it again as it saves.
 pub async fn ensure_covers_no_ticket(
@@ -749,12 +797,22 @@ pub async fn ensure_covers_no_ticket(
         .covered_ticket(ticket.company_id(), ticket.id())
         .await?
     {
-        Some(code) => Err(rule(
-            "exit_covers_ticket",
-            &format!("Esta saída cobre o ticket {code}. Desfaça o «Não lançar» do ticket antes."),
-        )),
+        Some((id, code)) => Err(covers_ticket(id, &code)),
         None => Ok(()),
     }
+}
+
+fn covers_ticket(id: Uuid, code: &str) -> UseCaseError {
+    Detailed::new(
+        DetailedStatus::UnprocessableEntity,
+        "exit_covers_ticket",
+        format!("Esta saída cobre o ticket {code}. Desfaça o «Não lançar» do ticket antes."),
+    )
+    .with_details(vec![
+        PathMessage::new("ticket_id", id.to_string()),
+        PathMessage::new("scale_code", code),
+    ])
+    .into()
 }
 
 fn possible_duplicate_message(others: &[PossibleDuplicate]) -> String {

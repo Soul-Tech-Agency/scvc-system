@@ -280,6 +280,13 @@ impl CoveringExit {
     }
 }
 
+/// The nearest exits, and whether the company has more of them.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct NearestExits {
+    pub exits: Vec<CoveringExit>,
+    pub has_more: bool,
+}
+
 pub struct ExitChoice {
     pub company_id: Uuid,
     pub kind: CoveringExitKind,
@@ -489,22 +496,30 @@ pub trait TicketRepository: Send + Sync {
         ticket_ids: &[Uuid],
     ) -> Result<Vec<PossibleDuplicate>, RepositoryError>;
 
-    /// The code of a ticket not removed that is marked "Não lançar" against the
+    /// The id and the code of a ticket not removed that is marked "Não lançar" against the
     /// manual ticket `id`, if any.
     async fn covered_ticket(
         &self,
         company_id: Uuid,
         id: Uuid,
-    ) -> Result<Option<String>, RepositoryError>;
+    ) -> Result<Option<(Uuid, String)>, RepositoryError>;
 
     /// The exits typed by hand of `product_id`, manual `Exit`s and `Posted`
-    /// manual tickets of the company's own stock, nearest to `near` first, each
-    /// with the tickets it covers.
+    /// manual tickets of the company's own stock, the 50 of each nearest to
+    /// `near`, nearest first, each with the tickets it covers.
     async fn covering_exits(
         &self,
         company_id: Uuid,
         product_id: Uuid,
         near: DateTime<Utc>,
+    ) -> Result<NearestExits, RepositoryError>;
+
+    /// The exits that cover marked tickets (`DoNotPost::covered_by_id`), in one
+    /// read for all of them; one no longer in the stock is left out.
+    async fn exits_by_ids(
+        &self,
+        company_id: Uuid,
+        ids: &[Uuid],
     ) -> Result<Vec<CoveringExit>, RepositoryError>;
 
     /// Marks a ticket "Não lançar" in one transaction. The exit is locked first,
@@ -551,12 +566,14 @@ pub trait TicketRepository: Send + Sync {
         decide: &Decide<'_>,
     ) -> Result<Option<PresenceVerdict>, UseCaseError>;
 
+    /// Answers the ticket as it was saved when the comparison of loads kept it
+    /// out of the stock; the two saves below do too.
     async fn save_scale_removal(
         &self,
         ticket: &Ticket,
         removal: &ScaleRemoval,
         records: &[Recorded],
-    ) -> Result<(), RepositoryError>;
+    ) -> Result<Option<Ticket>, RepositoryError>;
 
     async fn save_scale_resolution(
         &self,
@@ -565,7 +582,7 @@ pub trait TicketRepository: Send + Sync {
         records: &[Recorded],
         cap_notice: Option<CapNotice>,
         reversal_cap: Option<ReversalCap>,
-    ) -> Result<(), RepositoryError>;
+    ) -> Result<Option<Ticket>, RepositoryError>;
 
     /// Answers as `save`.
     async fn save_scale_change_resolution(
@@ -637,7 +654,7 @@ pub trait TicketRepository: Send + Sync {
         ticket: Option<(&Ticket, &ScaleRemoval)>,
         redos: &[RedoWrite],
         records: &[Recorded],
-    ) -> Result<(), RepositoryError>;
+    ) -> Result<Option<Ticket>, RepositoryError>;
 
     /// Tickets of every company, not removed, whose deletion episode waits
     /// for the resolver: `open` with the stock not in flight, or reversed by

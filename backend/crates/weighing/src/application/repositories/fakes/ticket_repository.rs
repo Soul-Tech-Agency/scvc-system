@@ -16,9 +16,9 @@ use crate::application::repositories::traits::ticket_repository::{
     Admission, Admit, AdmitManual, AlertBatch, AlertRequest, AlertSettlement, AutoReversalDigest,
     AwaitingScale, CapNotice, CoveredTicket, CoveringExit, Decide, DecideMark, DueAlert,
     DueRemoval, DueScale, DuplicateMatch, Duplicates, ExitChoice, ManualChoices, ManualSlot,
-    OriginFilter, PossibleDuplicate, PresenceVerdict, Recorded, RedoView, RedoWrite, ReversalCap,
-    ScaleEvent, ScaleReviewSummary, StockAnswer, TicketAliases, TicketFilter, TicketKey,
-    TicketRepository,
+    NearestExits, OriginFilter, PossibleDuplicate, PresenceVerdict, Recorded, RedoView, RedoWrite,
+    ReversalCap, ScaleEvent, ScaleReviewSummary, StockAnswer, TicketAliases, TicketFilter,
+    TicketKey, TicketRepository,
 };
 use crate::enterprise::entities::participant_alias::{ParticipantAlias, ParticipantAliasRecord};
 use crate::enterprise::entities::product_alias::{ProductAlias, ProductAliasRecord};
@@ -873,7 +873,7 @@ impl TicketRepository for FakeStore {
         &self,
         _company_id: Uuid,
         id: Uuid,
-    ) -> Result<Option<String>, RepositoryError> {
+    ) -> Result<Option<(Uuid, String)>, RepositoryError> {
         Ok(self.covered.lock().unwrap().get(&id).cloned())
     }
 
@@ -882,10 +882,23 @@ impl TicketRepository for FakeStore {
         _company_id: Uuid,
         product_id: Uuid,
         near: DateTime<Utc>,
-    ) -> Result<Vec<CoveringExit>, RepositoryError> {
+    ) -> Result<NearestExits, RepositoryError> {
         let mut exits = self.exits_with_covers();
         exits.retain(|exit| exit.product_id == product_id);
         exits.sort_by_key(|exit| ((exit.occurred_at - near).abs(), exit.id));
+        Ok(NearestExits {
+            exits,
+            has_more: false,
+        })
+    }
+
+    async fn exits_by_ids(
+        &self,
+        _company_id: Uuid,
+        ids: &[Uuid],
+    ) -> Result<Vec<CoveringExit>, RepositoryError> {
+        let mut exits = self.exits_with_covers();
+        exits.retain(|exit| ids.contains(&exit.id));
         Ok(exits)
     }
 
@@ -1003,7 +1016,7 @@ impl TicketRepository for FakeStore {
         ticket: &Ticket,
         removal: &ScaleRemoval,
         records: &[Recorded],
-    ) -> Result<(), RepositoryError> {
+    ) -> Result<Option<Ticket>, RepositoryError> {
         let pending = self
             .ticket(ticket.id())
             .and_then(|stored| stored.pending_scale_removal().map(ScaleRemoval::id));
@@ -1016,7 +1029,7 @@ impl TicketRepository for FakeStore {
         for recorded in records {
             self.record(&recorded.action, &recorded.events);
         }
-        Ok(())
+        Ok(None)
     }
 
     async fn save_scale_resolution(
@@ -1026,7 +1039,7 @@ impl TicketRepository for FakeStore {
         records: &[Recorded],
         cap_notice: Option<CapNotice>,
         reversal_cap: Option<ReversalCap>,
-    ) -> Result<(), RepositoryError> {
+    ) -> Result<Option<Ticket>, RepositoryError> {
         if let Some(cap) = reversal_cap {
             let used = ScaleRepository::auto_reversal_volumes(
                 self,
@@ -1055,7 +1068,7 @@ impl TicketRepository for FakeStore {
                 scale.notice_cap_for_test(notice.at)
             });
         }
-        Ok(())
+        Ok(None)
     }
 
     async fn scale_removals_due(
@@ -1455,7 +1468,7 @@ impl TicketRepository for FakeStore {
         ticket: Option<(&Ticket, &ScaleRemoval)>,
         redos: &[RedoWrite],
         records: &[Recorded],
-    ) -> Result<(), RepositoryError> {
+    ) -> Result<Option<Ticket>, RepositoryError> {
         let conflict = || RepositoryError::Conflict("weighing.ticket_scale_redos".to_string());
         let mut stored = self.redos();
         for write in redos {
@@ -1502,7 +1515,7 @@ impl TicketRepository for FakeStore {
         for recorded in records {
             self.record(&recorded.action, &recorded.events);
         }
-        Ok(())
+        Ok(None)
     }
 
     async fn answer(

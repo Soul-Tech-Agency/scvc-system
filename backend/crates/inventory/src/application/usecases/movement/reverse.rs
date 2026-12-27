@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use chrono::Utc;
 use shared_kernel::value_objects::{MovementKind, TransferPurpose};
-use shared_kernel::{Actor, CallerKind, DomainError, UseCaseError};
+use shared_kernel::{Actor, CallerKind, Detailed, DetailedStatus, PathMessage, UseCaseError};
 use uuid::Uuid;
 
 use super::register::refusal;
@@ -58,13 +58,16 @@ fn not_reversible(why: NotReversible) -> UseCaseError {
     }
 }
 
-fn covers_ticket(code: &str) -> UseCaseError {
-    DomainError::Rule {
-        code: EXIT_COVERS_TICKET,
-        message: format!(
-            "Esta saída cobre o ticket {code}. Desfaça o «Não lançar» do ticket antes."
-        ),
-    }
+fn covers_ticket(id: Uuid, code: &str) -> UseCaseError {
+    Detailed::new(
+        DetailedStatus::UnprocessableEntity,
+        EXIT_COVERS_TICKET,
+        format!("Esta saída cobre o ticket {code}. Desfaça o «Não lançar» do ticket antes."),
+    )
+    .with_details(vec![
+        PathMessage::new("ticket_id", id.to_string()),
+        PathMessage::new("scale_code", code),
+    ])
     .into()
 }
 
@@ -171,7 +174,7 @@ impl ReverseMovementUseCase {
                 .await?
             {
                 ExitReversal::Answered(registration) => registration,
-                ExitReversal::CoversTicket(code) => return Err(covers_ticket(&code)),
+                ExitReversal::CoversTicket { id, code } => return Err(covers_ticket(id, &code)),
             }
         } else {
             self.movement_repository
@@ -268,6 +271,7 @@ impl ReverseMovementUseCase {
 
 #[cfg(test)]
 mod tests {
+    use shared_kernel::DomainError;
     use shared_kernel::events::MovementRegistered;
     use shared_kernel::value_objects::TransferPurpose;
 
@@ -1256,10 +1260,11 @@ mod tests {
         let company_id = Uuid::now_v7();
         let product = soybean(company_id);
         let exit = manual(&product, MovementKind::Exit, None, None, -600, 0, None);
+        let ticket_id = Uuid::now_v7();
         let movements = Arc::new(
             FakeMovementRepository::default()
                 .with_movement(exit.clone())
-                .covering(company_id, exit.id(), "1234"),
+                .covering(company_id, exit.id(), ticket_id, "1234"),
         );
 
         let refused = usecase(movements.clone(), vec![product])
@@ -1270,11 +1275,19 @@ mod tests {
             .await;
 
         match refused {
-            Err(UseCaseError::Domain(DomainError::Rule { code, message })) => {
-                assert_eq!(code, "exit_covers_ticket");
+            Err(UseCaseError::Detailed(refusal)) => {
+                assert_eq!(refusal.status, DetailedStatus::UnprocessableEntity);
+                assert_eq!(refusal.code, "exit_covers_ticket");
                 assert_eq!(
-                    message,
+                    refusal.message,
                     "Esta saída cobre o ticket 1234. Desfaça o «Não lançar» do ticket antes."
+                );
+                assert_eq!(
+                    refusal.details,
+                    [
+                        PathMessage::new("ticket_id", ticket_id.to_string()),
+                        PathMessage::new("scale_code", "1234"),
+                    ]
                 );
             }
             other => panic!("expected the covered ticket, got {:?}", other.err()),

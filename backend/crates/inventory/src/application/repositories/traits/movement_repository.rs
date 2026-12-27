@@ -74,12 +74,12 @@ pub enum Registration {
     AlreadyProcessed,
 }
 
-/// #150 AC-10: the reversal of a manual exit, or the code of the ticket the exit
-/// covers, with nothing written.
+/// #150 AC-10: the reversal of a manual exit, or the ticket the exit covers,
+/// with nothing written.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ExitReversal {
     Answered(Registration),
-    CoversTicket(String),
+    CoversTicket { id: Uuid, code: String },
 }
 
 /// ADR 0031 D4: each lock wait of the batch routes and the work before their

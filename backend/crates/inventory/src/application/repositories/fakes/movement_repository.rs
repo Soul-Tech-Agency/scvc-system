@@ -40,7 +40,7 @@ pub struct FakeMovementRepository {
     actions: Mutex<Vec<ActionPerformed>>,
     events: Mutex<Vec<EventEnvelope>>,
     attempts: Mutex<Vec<(Attempt, Uuid)>>,
-    covering: Mutex<HashMap<(Uuid, Uuid), String>>,
+    covering: Mutex<HashMap<(Uuid, Uuid), (Uuid, String)>>,
 }
 
 fn average_cost(value: i64, moved: i64, quantity: i64) -> i64 {
@@ -85,11 +85,11 @@ impl FakeMovementRepository {
     }
 
     /// The company's exit covers the ticket with this code.
-    pub fn covering(self, company_id: Uuid, exit_id: Uuid, code: &str) -> Self {
+    pub fn covering(self, company_id: Uuid, exit_id: Uuid, id: Uuid, code: &str) -> Self {
         self.covering
             .lock()
             .unwrap()
-            .insert((company_id, exit_id), code.to_string());
+            .insert((company_id, exit_id), (id, code.to_string()));
         self
     }
 
@@ -520,7 +520,7 @@ impl MovementRepository for FakeMovementRepository {
             .get(&(company_id, exit_id))
             .cloned();
         match covered {
-            Some(code) => Ok(ExitReversal::CoversTicket(code)),
+            Some((id, code)) => Ok(ExitReversal::CoversTicket { id, code }),
             None => Ok(ExitReversal::Answered(
                 self.register(reversals, None, records).await?,
             )),

@@ -891,11 +891,11 @@ impl MovementRepository for PgMovementRepository {
         })?;
         let mut tx = self.pool.begin().await?;
         lock_manual_exit(&mut tx, exit_id).await?;
-        if let Some(code) = covered_tickets
+        if let Some((id, code)) = covered_tickets
             .covered_by(&mut tx, company_id, exit_id)
             .await?
         {
-            return Ok(ExitReversal::CoversTicket(code));
+            return Ok(ExitReversal::CoversTicket { id, code });
         }
         let (settled, negatives, _) =
             match stage(&mut tx, reversals, records, Confirmation::AsSent).await? {
@@ -2124,9 +2124,10 @@ mod tests {
             settled(&seeding, &exit_of(&diesel, 10)).await,
             settled(&seeding, &exit_of(&diesel, 20)).await,
         );
+        let ticket_id = Uuid::now_v7();
         let repository = PgMovementRepository::new(pool.clone()).with_covered_tickets(Arc::new(
             FakeCoveredTickets {
-                covered: Some((covering.id(), "1234".to_string())),
+                covered: Some((covering.id(), (ticket_id, "1234".to_string()))),
             },
         ));
         let reverse = async |exit: &Movement| {
@@ -2139,7 +2140,10 @@ mod tests {
 
         assert_eq!(
             reverse(&covering).await,
-            ExitReversal::CoversTicket("1234".to_string())
+            ExitReversal::CoversTicket {
+                id: ticket_id,
+                code: "1234".to_string()
+            }
         );
         assert_eq!(count(&pool, "inventory.movements").await, 3);
         assert!(matches!(
@@ -2203,6 +2207,19 @@ mod tests {
             [(second.id(), 20), (first.id(), 10)]
         );
         assert!(found(Uuid::now_v7()).await.is_empty());
+
+        let ids = [first.id(), reversed.id(), of_joao.id(), of_a_ticket.id()];
+        let by_id = crate::find_manual_exits_by_ids(&pool, diesel.company_id(), &ids)
+            .await
+            .unwrap();
+        assert_eq!(by_id.len(), 1);
+        assert_eq!((by_id[0].id, by_id[0].quantity), (first.id(), 10));
+        assert!(
+            crate::find_manual_exits_by_ids(&pool, Uuid::now_v7(), &ids)
+                .await
+                .unwrap()
+                .is_empty()
+        );
     }
 
     async fn hold_purge(

@@ -361,6 +361,8 @@ async fn a_ticket_in_the_stock_or_already_marked_is_refused() {
         .await
         .unwrap();
     assert_eq!(sent.stock().status(), StockStatus::Requested);
+    let listed = exits(&world, &actor, ticket.id()).await.unwrap();
+    assert_eq!(listed.data[0].exit.id, exit);
     let (code, message) = refusal(mark(&world, &actor, confirmed()).await);
     assert_eq!(code, "ticket_in_stock");
     assert_eq!(

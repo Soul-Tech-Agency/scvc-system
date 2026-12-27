@@ -1754,16 +1754,22 @@ impl Ticket {
             && self.stock.rejection.as_deref() == Some(POSSIBLE_DUPLICATE)
     }
 
-    /// Which tickets can be marked "Não lançar" (#150 AC-2).
+    /// Which tickets can be marked "Não lançar" (#150 AC-2): one that an exit can
+    /// cover, out of the stock.
     pub fn ensure_markable(&self, links: &TicketLinks) -> Result<(), DomainError> {
+        if self.stock.status.in_stock() {
+            return Err(rule("ticket_in_stock", IN_STOCK_MARK));
+        }
+        self.ensure_coverable(links)
+    }
+
+    /// Which tickets an exit typed by hand can cover, in the stock or not.
+    pub fn ensure_coverable(&self, links: &TicketLinks) -> Result<(), DomainError> {
         if self.stock.do_not_post.is_some() {
             return Err(rule(
                 "ticket_not_markable",
                 "Este ticket já está marcado «Não lançar».",
             ));
-        }
-        if self.stock.status.in_stock() {
-            return Err(rule("ticket_in_stock", IN_STOCK_MARK));
         }
         if self.manual().is_some()
             || self.direction != Direction::Outbound
@@ -2505,6 +2511,7 @@ mod tests {
                     ..
                 })
             ));
+            assert!(exit_in(status).ensure_coverable(&own_stock()).is_ok());
         }
         let mut third_party = exit_in(StockStatus::Rejected);
         third_party.third_party = true;
