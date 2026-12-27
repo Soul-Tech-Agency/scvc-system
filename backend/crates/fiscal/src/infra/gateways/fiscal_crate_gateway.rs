@@ -3,7 +3,6 @@ use std::time::Duration;
 use async_trait::async_trait;
 use chrono::Utc;
 use fiscal_core::state_codes::get_state_by_code;
-use fiscal_core::xml_utils::escape_xml;
 use fiscal_crypto::certificate::{sign_event_xml, sign_xml};
 use fiscal_sefaz::request_builders::{
     build_autorizacao_request, build_cancela_request, build_consulta_request,
@@ -110,6 +109,47 @@ fn url(
     get_sefaz_url(state, sefaz_environment(environment), service.url_key()).map_err(gateway_error)
 }
 
+/// The signature is made over the text as written, and it is checked over its canonical
+/// form, where only these three are escaped.
+fn signed_text(text: &str) -> String {
+    text.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+}
+
+/// The note's texts leave the engine with their quotes as entities, and the signature is
+/// checked over the canonical form, where a text has them as they are. Attributes keep theirs.
+fn canonical_quotes(xml: &str) -> String {
+    xml.split_inclusive('>')
+        .map(|piece| {
+            let (text, tag) = piece.split_at(piece.find('<').unwrap_or(piece.len()));
+            text.replace("&quot;", "\"").replace("&apos;", "'") + tag
+        })
+        .collect()
+}
+
+fn signed_event(
+    certificate: &CertificateSecret,
+    unsigned: String,
+) -> impl FnOnce() -> Result<String, UseCaseError> + Send + use<> {
+    let identity = certificate.clone();
+    move || {
+        let data = open(&identity)?;
+        sign_event_xml(&unsigned, &data.private_key, &data.certificate).map_err(gateway_error)
+    }
+}
+
+fn cancellation_event(environment: NfeEnvironment, request: &CancelRequest<'_>) -> String {
+    build_cancela_request(
+        request.access_key.as_str(),
+        request.protocol,
+        &signed_text(request.reason),
+        1,
+        sefaz_environment(environment),
+        request.issuer_document.as_str(),
+    )
+}
+
 impl FiscalCrateGateway {
     pub fn new() -> Result<Self, String> {
         let roots = icp_brasil::bundled()?;
@@ -168,7 +208,10 @@ impl NfeGateway for FiscalCrateGateway {
             let built = build(&document, pending).map_err(not_buildable)?;
             let identity = open(&certificate)?;
             let signed = built
-                .sign_with(|xml| sign_xml(xml, &identity.private_key, &identity.certificate))
+                .sign_with(|xml| {
+                    let xml = canonical_quotes(xml);
+                    sign_xml(&xml, &identity.private_key, &identity.certificate)
+                })
                 .map_err(gateway_error)?;
             Ok(SignedNfe {
                 xml: signed.signed_xml().to_string(),
@@ -229,19 +272,10 @@ impl NfeGateway for FiscalCrateGateway {
         request: CancelRequest<'_>,
     ) -> Result<CancelReply, UseCaseError> {
         let state = state_of(request.access_key.as_str())?;
-        let unsigned = build_cancela_request(
-            request.access_key.as_str(),
-            request.protocol,
-            &escape_xml(request.reason),
-            1,
-            sefaz_environment(environment),
-            request.issuer_document.as_str(),
-        );
-        let identity = certificate.clone();
-        let signed = opening(move || {
-            let data = open(&identity)?;
-            sign_event_xml(&unsigned, &data.private_key, &data.certificate).map_err(gateway_error)
-        })
+        let signed = opening(signed_event(
+            certificate,
+            cancellation_event(environment, &request),
+        ))
         .await?;
         let raw = self
             .post(
@@ -291,6 +325,151 @@ mod tests {
             client: SefazClient::new(vec![reqwest::Certificate::from_der(&[0x30, 0x00]).unwrap()])
                 .unwrap(),
             pending,
+        }
+    }
+
+    fn canonical(node: roxmltree::Node<'_, '_>, namespace: Option<&str>) -> String {
+        if let Some(text) = node.text().filter(|_| node.is_text()) {
+            return signed_text(text);
+        }
+        let name = node.tag_name();
+        let declared = if name.namespace() == namespace {
+            String::new()
+        } else {
+            format!(" xmlns=\"{}\"", name.namespace().unwrap_or_default())
+        };
+        let mut attributes: Vec<String> = node
+            .attributes()
+            .map(|attribute| format!(" {}=\"{}\"", attribute.name(), attribute.value()))
+            .collect();
+        attributes.sort();
+        let children: String = node
+            .children()
+            .map(|child| canonical(child, name.namespace()))
+            .collect();
+        format!(
+            "<{0}{declared}{1}>{children}</{0}>",
+            name.name(),
+            attributes.concat()
+        )
+    }
+
+    pub(crate) fn assert_signed_as_read(signed: &str, element: &str) {
+        use sha1::{Digest, Sha1};
+        use x509_cert::der::pem::{LineEnding, encode_string};
+
+        let document = roxmltree::Document::parse(signed).unwrap();
+        let find = |name: &str| {
+            document
+                .descendants()
+                .find(|node| node.tag_name().name() == name)
+                .unwrap()
+        };
+        let digest = Sha1::digest(canonical(find(element), None).as_bytes());
+        let armored = encode_string("SHA", LineEnding::LF, &digest).unwrap();
+
+        assert_eq!(
+            find("DigestValue").text(),
+            armored.lines().nth(1),
+            "{signed}"
+        );
+    }
+
+    #[test]
+    fn the_signature_of_a_cancellation_matches_the_reason_the_reader_finds() {
+        let certificate = CertificateSecret::new(
+            pfx::tests::real_file_bytes().remove(0),
+            pfx::tests::PASSWORD.to_string(),
+        );
+        let issuer = shared_kernel::value_objects::Document::new("11222333000181").unwrap();
+        let key = crate::application::usecases::fixtures::access_key(1);
+        for reason in [
+            "Nota emitida com dados incorretos",
+            "Pedido da Sant'Ana \"Matriz\" & Filhos <PR> &quot;",
+        ] {
+            let event = cancellation_event(
+                NfeEnvironment::Homologation,
+                &CancelRequest {
+                    issuer_document: &issuer,
+                    access_key: &key,
+                    protocol: "141260000000001",
+                    reason,
+                },
+            );
+
+            let signed = signed_event(&certificate, event)().unwrap();
+
+            assert_signed_as_read(&signed, "infEvento");
+            let read = roxmltree::Document::parse(&signed).unwrap();
+            let written = read
+                .descendants()
+                .find(|node| node.tag_name().name() == "xJust")
+                .and_then(|node| node.text());
+            assert_eq!(written, Some(reason));
+        }
+    }
+
+    #[test]
+    fn only_the_quotes_of_a_text_are_written_as_they_are() {
+        for (engine, canonical) in [
+            ("<a>Sant&apos;Ana &quot;1&quot;</a>", "<a>Sant'Ana \"1\"</a>"),
+            (
+                "<a b=\"&quot;x&apos;\">d&apos;Arc</a>",
+                "<a b=\"&quot;x&apos;\">d'Arc</a>",
+            ),
+            (
+                "<a>&amp;quot; &amp;apos; &amp; &lt; &gt;</a>",
+                "<a>&amp;quot; &amp;apos; &amp; &lt; &gt;</a>",
+            ),
+        ] {
+            assert_eq!(canonical_quotes(engine), canonical);
+        }
+        let without_quotes = build(&document(), sample_data()).unwrap();
+        assert_eq!(canonical_quotes(without_quotes.xml()), without_quotes.xml());
+    }
+
+    #[tokio::test]
+    async fn the_signature_of_a_note_matches_the_texts_the_reader_finds() {
+        const NAME: &str = "Sant'Ana \"Matriz\" & Filhos <PR>";
+        const TYPED_ENTITY: &str = "Lote d'água \"A\" &quot; & < 5 > 3";
+        let gateway = gateway(sample_data());
+        let certificate = CertificateSecret::new(
+            pfx::tests::real_file_bytes().remove(0),
+            pfx::tests::PASSWORD.to_string(),
+        );
+        let mut quoted = document();
+        quoted.emitter.legal_name = NAME.to_string();
+        quoted.recipient.party.name = NAME.to_string();
+        quoted.items[0].description = NAME.to_string();
+        quoted.transport.carrier.as_mut().unwrap().name = NAME.to_string();
+        quoted.additional_info = Some(TYPED_ENTITY.to_string());
+
+        for mut note in [document(), quoted] {
+            note.environment = NfeEnvironment::Production;
+            let signed = gateway
+                .sign(&certificate, NfeEnvironment::Production, &note)
+                .await
+                .unwrap()
+                .xml;
+
+            assert_signed_as_read(&signed, "infNFe");
+            let read = roxmltree::Document::parse(&signed).unwrap();
+            let texts = |name: &str| -> Vec<&str> {
+                read.descendants()
+                    .filter(|node| node.tag_name().name() == name)
+                    .filter_map(|node| node.text())
+                    .collect()
+            };
+            assert_eq!(texts("xProd"), [note.items[0].description.as_str()]);
+            assert_eq!(texts("infCpl"), [note.additional_info.as_deref().unwrap()]);
+            assert_eq!(
+                texts("xNome"),
+                [
+                    note.emitter.legal_name.as_str(),
+                    note.recipient.party.name.as_str(),
+                    note.transport.carrier.as_ref().unwrap().name.as_str(),
+                ]
+            );
         }
     }
 
