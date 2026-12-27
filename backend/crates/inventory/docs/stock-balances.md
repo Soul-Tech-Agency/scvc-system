@@ -91,12 +91,19 @@ Confirmed by the Architect (ADR 0046 R14, items 3a to 3d): every `actions` flag 
 
 ## Balance at a linked cerealista
 
-Backlog #61 slice 2, accepted in `docs/adr/0002-company-links.md` (at the repository root), not built: a farm reads its partner record's grain balance in each cerealista linked to it (see `crates/party/docs/company-links.md`).
+Backlog #61 slice 2, accepted in `docs/adr/0002-company-links.md` (at the repository root): a farm reads its partner record's grain balance in each cerealista linked to it (see `crates/party/docs/company-links.md`).
 
-- `GET /stock-balances/at-grain-merchants?harvest_id=` (a harvest of the active company, the farm; `NotFound` otherwise), owner or `stock_balance:read` in the farm (user, 2026-10-27). Read only: nothing is written and no `ActionPerformed` is recorded.
-- The links come from the `CompanyLinkDirectory` port. Per link, the line's `status` is the first that applies: `forbidden` (the caller isn't a user, or `MembershipDirectory.allows(cerealista, user, "stock_balance:read")` is false; nothing else read), `partner_removed`, `no_matching_harvest` (no harvest of the cerealista, not removed, of the farm harvest's crop, with overlapping dates, and the same season when both have one), or `ok`.
+- `GET /stock-balances/at-grain-merchants?harvest_id=` (a harvest of the active company, the farm; `NotFound` otherwise), owner or `stock_balance:read` in the farm (user, 2026-10-27), and a user: an integration key or `System` gets 403 `forbidden`, as in the list of links (user, 2026-11-27, `crates/party/docs/company-links.md`). Read only: nothing is written and no `ActionPerformed` is recorded.
+- The links come from the `CompanyLinkDirectory` port. Per link, the line's `status` is the first that applies: `forbidden` (`MembershipDirectory.allows(cerealista, user, "stock_balance:read")` is false; nothing else read), `partner_removed`, `document_mismatch` (proposal, below), `no_matching_harvest` (no harvest of the cerealista, not removed, of the farm harvest's crop, with overlapping dates, and the same season when both have one), or `ok`.
 - For `ok`, after the membership check, from this module's own tables with the cerealista's `company_id` and the link's `partner_id` as `owner_id` (never one from the request): per matching harvest, the sum of the partner's balances of the cerealista's `Grain` products of that crop.
-- A line carries only `link_id`, the cerealista's `id` and `name` (from the link), its matching harvests' `id`, `name`, and `quantity`, and its `quantity` (grams; `null` unless `ok`); the answer's `quantity` sums the `ok` lines. No product, movement, ticket, value, or other partner of the cerealista.
+- A line carries only `link_id`, the cerealista's `id` and `name` (from the link), its matching harvests' `name` (unique in the cerealista; never the id), `starts_on`, `ends_on` (proposal, below), and `quantity`, and its `quantity` (grams; `null` for `forbidden`, `partner_removed`, and `document_mismatch`, 0 for `no_matching_harvest`); the answer's `quantity` sums the `ok` lines. No product, movement, ticket, value, or other partner of the cerealista.
+
+Proposals, built this way until the user answers:
+
+- The partner's document is compared with the farm's on every read (`CompanyLinkDirectory.partner_is_the_farm`), after the two checks above and before any harvest or balance of the cerealista is read. When they differ, or the partner has no document, the line has only the status `document_mismatch`.
+- A balance below zero (what the farm owes the cerealista) is shown and summed as negative.
+- A matching harvest counts whole, even when the dates overlap in part; `starts_on` and `ends_on` let the reader see it.
+- The operation is `closed` to the assistant (`backend/assistant-operations.txt`), because a connection may cover the farm and not the cerealista.
 
 ## Tables
 

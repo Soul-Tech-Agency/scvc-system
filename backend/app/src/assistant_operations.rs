@@ -543,6 +543,17 @@ mod tests {
         }
     }
 
+    /// A connection may cover the farm and not the cerealista.
+    #[test]
+    fn the_balance_at_a_linked_cerealista_stays_closed_to_the_assistant() {
+        let lines = lines();
+
+        assert_eq!(
+            lines["inventory_stock_balance_at_grain_merchants"].class,
+            Class::Closed
+        );
+    }
+
     #[test]
     fn the_scale_auto_reversal_switch_stays_closed_to_the_assistant() {
         let lines = lines();

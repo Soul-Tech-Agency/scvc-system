@@ -6215,6 +6215,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/stock-balances/at-grain-merchants": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["inventory_stock_balance_at_grain_merchants"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/tasks": {
         parameters: {
             query?: never;
@@ -11968,6 +11984,50 @@ export interface components {
              */
             total_value: number;
             truncated: boolean;
+        };
+        GrainMerchantBalanceData: {
+            grain_merchant: components["schemas"]["GrainMerchantSideData"];
+            harvests: components["schemas"]["GrainMerchantHarvestData"][];
+            /** Format: uuid */
+            link_id: string;
+            /**
+             * Format: int64
+             * @example 900000000
+             */
+            quantity: number | null;
+            status: components["schemas"]["GrainMerchantBalanceStatusData"];
+        };
+        /** @enum {string} */
+        GrainMerchantBalanceStatusData: "ok" | "forbidden" | "partner_removed" | "document_mismatch" | "no_matching_harvest";
+        GrainMerchantBalancesBody: {
+            data: components["schemas"]["GrainMerchantBalancesData"];
+        };
+        GrainMerchantBalancesData: {
+            lines: components["schemas"]["GrainMerchantBalanceData"][];
+            /**
+             * Format: int64
+             * @example 900000000
+             */
+            quantity: number;
+        };
+        GrainMerchantHarvestData: {
+            /** Format: date */
+            ends_on: string;
+            /** @example Soja 25/26 */
+            name: string;
+            /**
+             * Format: int64
+             * @example 900000000
+             */
+            quantity: number;
+            /** Format: date */
+            starts_on: string;
+        };
+        GrainMerchantSideData: {
+            /** Format: uuid */
+            id: string;
+            /** @example Cerealista Central */
+            name: string;
         };
         GrainReferencePriceData: {
             /**
@@ -68242,6 +68302,77 @@ export interface operations {
             };
             /** @description Invalid page, category, sub-item, or filters that exclude each other (`invalid`, with `field`) */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    inventory_stock_balance_at_grain_merchants: {
+        parameters: {
+            query: {
+                harvest_id: string;
+            };
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The farm's own grain at each grain merchant linked to it, one line per link, for a harvest of the farm (the active company). `status` is the first that applies: `forbidden` (the reader lacks `stock_balance:read` there), `partner_removed`, `document_mismatch` (the linked partner no longer has the farm's document), `no_matching_harvest`, or `ok`. `harvests` has the grain merchant's harvests of the same crop whose dates overlap (and of the same season when both have one), each counted whole, only when `ok`. Quantities are in grams and may be below zero; a line's `quantity` is `null` for `forbidden`, `partner_removed`, and `document_mismatch`, and 0 for `no_matching_harvest`; the top `quantity` sums the others */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GrainMerchantBalancesBody"];
+                };
+            };
+            /** @description Malformed query, `harvest_id` missing included (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `stock_balance:read`, or not a user, such as an integration key (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such harvest in the company, or it was removed (`not_found`) */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

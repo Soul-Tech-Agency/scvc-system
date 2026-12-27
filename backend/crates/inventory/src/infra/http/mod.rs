@@ -1,3 +1,4 @@
+mod at_grain_merchants;
 mod grain_debt;
 #[cfg(test)]
 mod grain_debt_retry_tests;
@@ -19,6 +20,7 @@ use utoipa::{Modify, OpenApi};
 
 use crate::application::ports::board_price_directory::BoardPriceDirectory;
 use crate::application::ports::company_directory::CompanyDirectory;
+use crate::application::ports::company_link_directory::CompanyLinkDirectory;
 use crate::application::ports::harvest_closing_directory::HarvestClosingDirectory;
 use crate::application::ports::membership_directory::MembershipDirectory;
 use crate::application::ports::partner_directory::PartnerDirectory;
@@ -54,6 +56,7 @@ use crate::application::usecases::product::remove::RemoveProductUseCase;
 use crate::application::usecases::product::update::UpdateProductUseCase;
 use crate::application::usecases::residue_setting::get::GetResidueSettingsUseCase;
 use crate::application::usecases::residue_setting::update::UpdateResidueSettingsUseCase;
+use crate::application::usecases::stock_balance::at_grain_merchants::BalancesAtGrainMerchantsUseCase;
 use crate::application::usecases::stock_balance::list::ListStockBalancesUseCase;
 use crate::infra::database::grain_debt_repository::PgGrainDebtRepository;
 use crate::infra::database::harvest_repository::PgHarvestRepository;
@@ -243,6 +246,25 @@ pub fn residue_settings_router(pool: PgPool) -> Router {
         }))
 }
 
+/// Apart from `router` because it is the only route that reads another company through a link.
+pub fn grain_merchant_balances_router(
+    pool: PgPool,
+    memberships: Arc<dyn MembershipDirectory>,
+    company_links: Arc<dyn CompanyLinkDirectory>,
+) -> Router {
+    Router::new()
+        .route(
+            "/stock-balances/at-grain-merchants",
+            get(at_grain_merchants::list),
+        )
+        .with_state(Arc::new(BalancesAtGrainMerchantsUseCase::new(
+            Arc::new(PgHarvestRepository::new(pool.clone())),
+            Arc::new(PgStockBalanceRepository::new(pool)),
+            memberships,
+            company_links,
+        )))
+}
+
 #[derive(OpenApi)]
 #[openapi(
     paths(
@@ -266,6 +288,7 @@ pub fn residue_settings_router(pool: PgPool) -> Router {
         movement::get,
         movement::reverse,
         stock_balance::list,
+        at_grain_merchants::list,
         grain_debt::list,
         grain_debt::summary,
         grain_debt::history,
@@ -309,6 +332,12 @@ pub fn residue_settings_router(pool: PgPool) -> Router {
         movement::MovementListBody,
         stock_balance::StockBalanceData,
         stock_balance::StockBalanceListBody,
+        at_grain_merchants::GrainMerchantBalanceStatusData,
+        at_grain_merchants::GrainMerchantSideData,
+        at_grain_merchants::GrainMerchantHarvestData,
+        at_grain_merchants::GrainMerchantBalanceData,
+        at_grain_merchants::GrainMerchantBalancesData,
+        at_grain_merchants::GrainMerchantBalancesBody,
         grain_debt::GrainDebtStatusData,
         grain_debt::GrainDebtActionsData,
         grain_debt::GrainDebtData,

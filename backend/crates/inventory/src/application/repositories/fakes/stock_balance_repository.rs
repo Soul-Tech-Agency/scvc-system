@@ -10,6 +10,7 @@ use crate::application::repositories::traits::stock_balance_repository::{
     StockBalanceFilter, StockBalanceRepository,
 };
 use crate::enterprise::entities::stock_balance::{StockBalance, StockBalanceRecord};
+use crate::enterprise::value_objects::crop::Crop;
 
 #[async_trait]
 impl StockBalanceRepository for FakeMovementRepository {
@@ -85,5 +86,29 @@ impl StockBalanceRepository for FakeMovementRepository {
             })
             .map(|((_, _, _, harvest_id), (quantity, _))| (*harvest_id, *quantity))
             .collect())
+    }
+    async fn partner_grain_by_harvest(
+        &self,
+        company_id: Uuid,
+        owner_id: Uuid,
+        crop: Crop,
+        harvest_ids: &[Uuid],
+    ) -> Result<HashMap<Uuid, i64>, RepositoryError> {
+        let products = self.products.lock().unwrap();
+        let mut quantities = HashMap::new();
+        for ((company, product_id, owner, harvest_id), (quantity, _)) in
+            self.balances.lock().unwrap().iter()
+        {
+            if let Some(harvest_id) = harvest_id.filter(|id| harvest_ids.contains(id))
+                && *company == company_id
+                && *owner == Some(owner_id)
+                && products
+                    .get(product_id)
+                    .is_some_and(|product| product.category().grain_crop() == Some(crop))
+            {
+                *quantities.entry(harvest_id).or_insert(0) += quantity;
+            }
+        }
+        Ok(quantities)
     }
 }

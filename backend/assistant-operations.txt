@@ -403,6 +403,7 @@ inventory_product_remove                   write      soft     Remover produto
 inventory_product_update                   write      -        Atualizar produto
 inventory_residue_settings_get             read       -        Consultar configuração de resíduos
 inventory_residue_settings_put             closed     -        Atualizar configuração de resíduos
+inventory_stock_balance_at_grain_merchants closed    -        -
 inventory_stock_balance_list               read       -        Listar saldos de estoque
 monitoring_camera_get                      read       -        Consultar câmera
 monitoring_camera_issue_viewer_token       closed     -        -
