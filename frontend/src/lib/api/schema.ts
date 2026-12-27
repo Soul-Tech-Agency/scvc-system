@@ -6247,6 +6247,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/tasks/mine/notice": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["tasks_task_notice"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/tasks/people": {
         parameters: {
             query?: never;
@@ -6369,6 +6385,22 @@ export interface paths {
         get: operations["tasks_task_file_preview"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tasks/{id}/seen": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["tasks_task_seen"];
         delete?: never;
         options?: never;
         head?: never;
@@ -7561,10 +7593,13 @@ export interface components {
         };
         AreaFiguresData: {
             figures: components["schemas"]["FiguresData"];
-            /** Format: uuid */
-            id: string;
+            /**
+             * Format: uuid
+             * @description `null`, as the name, on the line of the tasks without an area.
+             */
+            id: string | null;
             /** @example Silos e Armazenagem */
-            name: string;
+            name: string | null;
         };
         AreaListBody: {
             data: components["schemas"]["AreaData"][];
@@ -19368,7 +19403,7 @@ export interface components {
             text: string;
         };
         TaskData: {
-            area: components["schemas"]["RefData"];
+            area: components["schemas"]["RefData"] | null;
             caller_is_responsible: boolean;
             cancel_reason: string | null;
             /** Format: date */
@@ -19382,6 +19417,8 @@ export interface components {
             description: string | null;
             /** Format: uuid */
             id: string;
+            /** @description Someone else gave the caller this open task and he hasn't opened it (`POST /tasks/{id}/seen`). */
+            is_new: boolean;
             notes: string | null;
             /** Format: int64 */
             number: number;
@@ -19422,6 +19459,22 @@ export interface components {
         TaskListBody: {
             data: components["schemas"]["TaskData"][];
             meta: components["schemas"]["PageMeta"];
+        };
+        TaskNoticeBody: {
+            data: components["schemas"]["TaskNoticeData"];
+        };
+        TaskNoticeData: {
+            /** Format: int64 */
+            due_today: number;
+            /** Format: int64 */
+            new: number;
+            /** Format: int64 */
+            overdue: number;
+            /**
+             * Format: int64
+             * @description Each task once, even when it is new and late.
+             */
+            total: number;
         };
         TaskOriginData: {
             /** @example manual */
@@ -68262,6 +68315,7 @@ export interface operations {
                 status?: components["schemas"]["TaskStatusData"][];
                 situation?: components["schemas"]["TaskSituationData"];
                 area_id?: string;
+                without_area?: boolean;
                 sector_id?: string;
                 responsible_kind?: components["schemas"]["PersonKindData"];
                 responsible_id?: string;
@@ -68282,7 +68336,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The company's tasks by `number` descending; `status` repeats; `situation` is computed with today in Brasília time; `former_responsible=true` keeps the tasks with a responsible no longer a member; `from` and `to` are on the created date; `search` is the number or a part of the title */
+            /** @description The company's tasks by `number` descending; `status` repeats; `situation` is computed with today in Brasília time; `former_responsible=true` keeps the tasks with a responsible no longer a member; `without_area=true` keeps the tasks without an area; `from` and `to` are on the created date; `search` is the number or a part of the title */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -68506,6 +68560,66 @@ export interface operations {
             503: components["responses"]["Timeout"];
         };
     };
+    tasks_task_notice: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description How many of the calling user's open tasks are new (someone else gave him the task and he hasn't opened it), due today, and overdue, with today in Brasília time; `total` counts each task once */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskNoticeBody"];
+                };
+            };
+            /** @description No active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description An integration key has no tasks of its own (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
     tasks_task_people: {
         parameters: {
             query?: {
@@ -68593,7 +68707,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The month's summary (the current month in Brasília by default) for the whole company, per responsible (by name), and per area (by name), removed areas and members who left included while they have tasks in the figures; `open`, `overdue`, and `due_today` are as of now; `on_time_percent` is `null` without tasks concluded in the month with a deadline */
+            /** @description The month's summary (the current month in Brasília by default) for the whole company, per responsible (by name), and per area (by name, the tasks without an area last, with `id` and `name` `null`), removed areas and members who left included while they have tasks in the figures; `open`, `overdue`, and `due_today` are as of now; `on_time_percent` is `null` without tasks concluded in the month with a deadline */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -68735,7 +68849,7 @@ export interface operations {
             };
             cookie?: never;
         };
-        /** @description Only the fields that change; `null` clears `description`, `notes`, `sector_id`, and `deadline`; any other field answers 400; the status changes only through `POST /tasks/{id}/status` */
+        /** @description Only the fields that change; `null` clears `description`, `notes`, `sector_id`, and `deadline`, and is refused on `area_id`; any other field answers 400; the status changes only through `POST /tasks/{id}/status` */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["UpdateTaskBody"];
@@ -68796,7 +68910,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Invalid data (`invalid`, with `field`): a new requester or responsible who isn't a member, a removed area, or a sector not active in the area */
+            /** @description Invalid data (`invalid`, with `field`): a new requester or responsible who isn't a member, a removed or `null` area, or a sector not active in the area */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -69508,6 +69622,76 @@ export interface operations {
             };
             /** @description The file storage failed (`gateway`) */
             502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    tasks_task_seen: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The task's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The task is no longer new to the calling user; nothing changes when it wasn't, or when he isn't responsible for it */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Malformed id (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Without `task:read`, a task he isn't responsible for, or one that doesn't exist (`forbidden`); an integration key */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description With `task:read`, no such task in the company (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -843,6 +843,7 @@ mod tests {
                     "tasks_task_change_status",
                     "tasks_task_comment_register",
                     "tasks_task_comment_update",
+                    "tasks_task_seen",
                     "tasks_task_step_register",
                     "tasks_task_step_remove",
                     "tasks_task_step_update",
