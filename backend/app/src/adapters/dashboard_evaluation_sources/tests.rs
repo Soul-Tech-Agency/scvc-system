@@ -251,7 +251,10 @@ async fn a_source_that_fails_or_is_too_slow_leaves_the_next_call_working(pool: P
         assert_eq!(snapshot.unsigned_contracts(call(LIMIT)).await.unwrap(), 0);
     }
     assert!(too_large(&mut snapshot, call(LIMIT)).await.is_err());
-    assert_eq!(snapshot.negative_balances(call(LIMIT)).await.unwrap(), 0);
+    assert_eq!(
+        snapshot.negative_balances(call(LIMIT), &[]).await.unwrap(),
+        0
+    );
 
     drop(snapshot);
     let returned: String = sqlx::query_scalar("SHOW statement_timeout")
