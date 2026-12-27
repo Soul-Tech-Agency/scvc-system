@@ -78,6 +78,8 @@ fn moved_title(title: &Title, origin: TitleOrigin) -> Title {
         version: title.version(),
         created_at: title.created_at(),
         deleted_at: title.deleted_at(),
+        origin_seq: 1,
+        reversed_by_offset_id: None,
     })
     .unwrap()
 }

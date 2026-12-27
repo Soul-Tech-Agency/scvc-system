@@ -7,6 +7,7 @@ use crate::enterprise::entities::title::{Title, title_has_reimbursement};
 use crate::enterprise::value_objects::money::{GRAMS_PER_SACK, cents, round_div};
 use crate::enterprise::value_objects::not_charged_reason::NotChargedReason;
 use crate::enterprise::value_objects::offset_purpose::OffsetPurpose;
+use crate::enterprise::value_objects::reversal_reason::ReversalReason;
 use crate::enterprise::value_objects::title_kind::TitleKind;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -24,6 +25,7 @@ pub struct Offset {
     created_by: Option<Uuid>,
     reversed_by: Option<Uuid>,
     reversal_reason: Option<String>,
+    reason_code: Option<ReversalReason>,
 }
 
 pub struct OffsetRecord {
@@ -40,6 +42,7 @@ pub struct OffsetRecord {
     pub created_by: Option<Uuid>,
     pub reversed_by: Option<Uuid>,
     pub reversal_reason: Option<String>,
+    pub reason_code: Option<ReversalReason>,
 }
 
 pub struct OffsetDraft {
@@ -67,6 +70,26 @@ const PAID_BY_OTHER: &str = "Pago com cartão de outra pessoa.";
 const PAID_BY_OTHER_UNDONE: &str = "Pagamento com cartão de outra pessoa desfeito.";
 const REFUNDED: &str = "Reembolso entre companhias.";
 const REFUND_UNDONE: &str = "Reembolso entre companhias estornado.";
+
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "R2 1-0c2 writes the first reversal")
+)]
+pub struct ReversalDraft {
+    pub settled_on: NaiveDate,
+    pub reason: ReversalReason,
+    pub month_closed: bool,
+    pub created_by: Option<Uuid>,
+    pub sale_id: Option<Uuid>,
+    pub amount: Option<i64>,
+}
+
+pub fn reversal_is_final() -> DomainError {
+    DomainError::Rule {
+        code: "reversal_is_final",
+        message: "Este estorno é definitivo e não pode ser desfeito.".to_string(),
+    }
+}
 
 pub fn not_charged_purpose(kind: TitleKind) -> OffsetPurpose {
     match kind {
@@ -170,6 +193,7 @@ impl Offset {
             created_by: None,
             reversed_by: None,
             reversal_reason: None,
+            reason_code: None,
         };
         let side = |title: &Title, number: i16, part: i64| {
             Settlement::offset(
@@ -207,6 +231,12 @@ impl Offset {
                 message: "Só a compensação na troca tem contrato e venda.".to_string(),
             });
         }
+        if record.reason_code.is_some() != (record.purpose == OffsetPurpose::Reversal) {
+            return Err(DomainError::Invalid {
+                field: "reason_code",
+                message: "Só o estorno tem código de motivo.".to_string(),
+            });
+        }
         Ok(Self {
             id: record.id,
             company_id: record.company_id,
@@ -221,7 +251,61 @@ impl Offset {
             created_by: record.created_by,
             reversed_by: record.reversed_by,
             reversal_reason: record.reversal_reason,
+            reason_code: record.reason_code,
         })
+    }
+
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "R2 1-0c2 writes the first reversal")
+    )]
+    pub(crate) fn reversal(
+        draft: ReversalDraft,
+        title: &mut Title,
+        amount: i64,
+    ) -> Result<PlannedOffset, DomainError> {
+        let offset = Offset {
+            id: Uuid::now_v7(),
+            company_id: title.company_id(),
+            purpose: OffsetPurpose::Reversal,
+            contract_id: None,
+            sale_id: draft.sale_id,
+            amount,
+            settled_on: draft.settled_on,
+            created_at: Utc::now(),
+            deleted_at: None,
+            reason: Some(
+                draft
+                    .reason
+                    .reason(draft.month_closed.then_some(draft.settled_on)),
+            ),
+            created_by: draft.created_by,
+            reversed_by: None,
+            reversal_reason: None,
+            reason_code: Some(draft.reason),
+        };
+        let settlements = settle_in_order(&mut [title], amount, |title, number, part| {
+            Settlement::offset(
+                offset.company_id,
+                offset.id,
+                title.id(),
+                number,
+                part,
+                offset.settled_on,
+            )
+        })?;
+        Ok(PlannedOffset {
+            offset,
+            settlements,
+        })
+    }
+
+    pub fn reason_code(&self) -> Option<ReversalReason> {
+        self.reason_code
+    }
+
+    pub fn is_reversal(&self) -> bool {
+        self.purpose == OffsetPurpose::Reversal
     }
 
     pub fn not_charge(
@@ -254,6 +338,7 @@ impl Offset {
             created_by: Some(draft.created_by),
             reversed_by: None,
             reversal_reason: None,
+            reason_code: None,
         };
         let settlements = settle_in_order(&mut [title], offset.amount, |title, number, part| {
             Settlement::offset(
@@ -293,6 +378,7 @@ impl Offset {
             created_by: Some(draft.created_by),
             reversed_by: None,
             reversal_reason: None,
+            reason_code: None,
         };
         let settlement = Settlement::offset(
             offset.company_id,
@@ -333,6 +419,7 @@ impl Offset {
             created_by: Some(created_by),
             reversed_by: None,
             reversal_reason: None,
+            reason_code: None,
         };
         let settlements = settle_in_order(&mut [title], amount, |title, number, part| {
             Settlement::offset(
@@ -571,6 +658,8 @@ mod tests {
             created_by: None,
             reversed_by: None,
             reversal_reason: None,
+            reason_code: (purpose == OffsetPurpose::Reversal)
+                .then_some(ReversalReason::SaleCanceled),
         }
     }
 

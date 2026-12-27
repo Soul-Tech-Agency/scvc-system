@@ -104,7 +104,8 @@ async fn checks(pool: &PgPool) -> Vec<(String, String, bool)> {
 async fn rows(pool: &PgPool) -> Vec<String> {
     sqlx::query_scalar(
         "SELECT jsonb_strip_nulls(to_jsonb(c))::text || c.xmin::text FROM finance.contracts c
-         UNION ALL SELECT to_jsonb(t)::text || t.xmin::text FROM finance.titles t
+         UNION ALL SELECT (to_jsonb(t) - 'origin_seq' - 'reversed_by_offset_id')::text || t.xmin::text
+         FROM finance.titles t
          UNION ALL SELECT to_jsonb(k)::text || k.xmin::text FROM finance.categories k
          ORDER BY 1",
     )
@@ -175,7 +176,7 @@ async fn a_charge_its_contract_and_its_category_are_read(pool: PgPool) {
     let second = title(&pool, company, category_id, &origin)
         .await
         .unwrap_err();
-    assert_eq!(constraint_of(&second), Some("titles_origin_key"));
+    assert_eq!(constraint_of(&second), Some("titles_origin_active_key"));
 }
 
 #[sqlx::test(migrations = false)]

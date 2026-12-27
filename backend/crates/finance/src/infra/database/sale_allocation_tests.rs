@@ -1056,6 +1056,7 @@ async fn a_new_offset_points_at_the_active_allocation_of_its_contract_only(pool:
             created_by: None,
             reversed_by: None,
             reversal_reason: None,
+            reason_code: None,
         })
         .unwrap()
     };
