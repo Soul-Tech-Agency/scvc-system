@@ -171,6 +171,7 @@ impl<'a> Books<'a> {
             created_by: Some(author),
             reversed_by: reversed.then_some(author),
             reversal_reason: reversed.then(|| "Lançado por engano.".to_string()),
+            intercompany_settlement_id: None,
         })
         .unwrap();
         let mut settlement = Settlement::offset(

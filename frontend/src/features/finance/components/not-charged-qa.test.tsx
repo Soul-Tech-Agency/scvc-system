@@ -544,9 +544,13 @@ describe("the Não cobrado section: more", () => {
     expect(within(section).queryByRole("button", { name: /Editar/ })).not.toBeInTheDocument();
   });
 
-  it("does not offer Estornar on an inter-company line", async () => {
+  it("offers Estornar on an inter-company line only to the owner", async () => {
     serveTitle(() => waived([anEntry({ purpose: "intercompany_not_charged", intercompany_settlement_id: "x" })]));
-    renderPage(<TitlePage id={TITLE_ID} kind="receivable" />);
+    const { unmount } = renderPage(<TitlePage id={TITLE_ID} kind="receivable" />);
+    expect(await screen.findByText(/^Não cobrado entre companhias: R\$ 1\.405,00/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Estornar o Não cobrado entre companhias/ })).toBeInTheDocument();
+    unmount();
+    renderPage(<TitlePage id={TITLE_ID} kind="receivable" />, { membership: restrictedTo("title:read") });
     expect(await screen.findByText(/^Não cobrado entre companhias: R\$ 1\.405,00/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Estornar o Não cobrado/ })).not.toBeInTheDocument();
   });

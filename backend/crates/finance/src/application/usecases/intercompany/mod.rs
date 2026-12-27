@@ -3,6 +3,7 @@
 //! account A offered to it; one commit writes B's settlement and payable, and A's `Out` and
 //! receivable. Only names cross the companies.
 pub mod list;
+pub mod not_charged;
 pub mod refund;
 pub mod register;
 pub mod remove;
@@ -16,8 +17,8 @@ use uuid::Uuid;
 use crate::application::repositories::traits::credit_card_repository::REFUND_OVER_PURCHASE;
 use crate::application::repositories::traits::sharing_repository::{OfferState, PaymentView};
 use crate::application::repositories::traits::unit_of_work::{
-    Changes, INTERCOMPANY_REFUND_GONE, OFFER_GONE, OfferUse, PAYMENT_GONE, PAYMENT_REFUNDED,
-    PAYMENT_SETTLED, closed_period_of,
+    Changes, INTERCOMPANY_REFUND_GONE, INTERCOMPANY_SETTLEMENT_GONE, OFFER_GONE, OfferUse,
+    PAYMENT_GONE, PAYMENT_REFUNDED, PAYMENT_SETTLED, closed_period_of,
 };
 use crate::application::usecases::card::{check_bills, over_purchase, purchase_has_refund};
 use crate::application::usecases::period_lock::{
@@ -300,6 +301,8 @@ fn commit_error(error: RepositoryError) -> UseCaseError {
         over_purchase()
     } else if is_conflict(&error, INTERCOMPANY_REFUND_GONE) {
         UseCaseError::NotFound("intercompany_refund")
+    } else if is_conflict(&error, INTERCOMPANY_SETTLEMENT_GONE) {
+        UseCaseError::NotFound("intercompany_settlement")
     } else {
         error.into()
     }

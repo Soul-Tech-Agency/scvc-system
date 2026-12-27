@@ -8,7 +8,7 @@ import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } fr
 import { DocumentTitle } from "@/components/shared/document-title";
 import { ErrorAlert } from "@/components/shared/error-state";
 import { ForbiddenState } from "@/components/shared/forbidden-state";
-import { DateTime, EmptyValue, Money, Quantity } from "@/components/shared/formatted-values";
+import { EmptyValue, Money, Quantity } from "@/components/shared/formatted-values";
 import { LabeledValue, LabeledValueList } from "@/components/shared/labeled-value";
 import { NotFoundState } from "@/components/shared/not-found-state";
 import { OperationInvoices } from "@/components/shared/operation-invoices";
@@ -21,7 +21,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { useCan } from "@/lib/account/active-company-context";
 import { errorMessage } from "@/lib/api/api-error";
 import { focusPageHeading } from "@/lib/focus-page-heading";
-import { formatCalendarDate, formatMoney } from "@/lib/formatters";
+import { formatMoney } from "@/lib/formatters";
 import { usePageError } from "@/lib/page-hold";
 import { formatPercent } from "@/lib/percent";
 import { useMediaQuery } from "@/lib/use-media-query";
@@ -33,6 +33,7 @@ import { takeArrivalFocus } from "../lib/arrival-focus";
 import {
   operationTitle,
   producerName,
+  purchaseMomentText,
   purchasePrice,
   purchasePriceOrigin,
   purchaseUsedBoardPrice,
@@ -599,7 +600,7 @@ function PurchaseView({
   const [pricing, setPricing] = useState(false);
   const [reversing, setReversing] = useState<ReverseTarget | null>(null);
   const title = operationTitle("Compra", purchase.product_name);
-  const description = `${purchase.producer_name ?? REMOVED_PRODUCER_LABEL} · ${formatCalendarDate(purchase.purchased_on)}`;
+  const description = `${purchase.producer_name ?? REMOVED_PRODUCER_LABEL} · ${purchaseMomentText(purchase)}`;
   const pending = purchase.status === "pending";
   const reversible = canReverseMovements && canReverse(purchase);
 
@@ -674,7 +675,11 @@ function PurchaseView({
           <LabeledValue label="Produto" value={<ProductValue id={purchase.product_id} name={purchase.product_name} />} />
           <LabeledValue label="Safra" value={<HarvestValue id={purchase.harvest_id} name={purchase.harvest_name} />} />
           <LabeledValue label="Quantidade" value={<SackQuantity value={purchase.quantity} abbr />} />
-          <LabeledValue label="Data" value={<DateTime value={purchase.purchased_on} format="date" />} />
+          <LabeledValue label="Data" value={
+              <time dateTime={purchase.purchased_at || purchase.purchased_on} className="tabular-nums">
+                {purchaseMomentText(purchase)}
+              </time>
+            } />
           {purchase.contract_id ? <LabeledValue label="Contrato" value={<ContractValue purchase={purchase} />} /> : null}
           {purchase.commission ? (
             <LabeledValue

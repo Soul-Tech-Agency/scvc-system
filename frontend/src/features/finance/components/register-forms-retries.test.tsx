@@ -6,7 +6,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { setActiveCompanyId } from "@/lib/active-company";
 import { notify } from "@/lib/notify";
-import { todayInBrasilia } from "@/lib/period";
 import { stockBalanceKeys } from "@/lib/records/stock-balances";
 import { aHarvest, aPartner, aProduct, aStockBalance } from "@/test/factories";
 import { http } from "@/test/msw/http";
@@ -120,7 +119,7 @@ const purchase: RegisterCase = {
     servePartners([aPartner({ id: PRODUCER_ID, name: "João da Silva", types: ["producer"] })]);
     serveProducts([aProduct({ id: SOY_ID })]);
     serveHarvests([aHarvest({ id: HARVEST_ID }), aHarvest({ id: OTHER_HARVEST, name: "Soja 2024/25" })]);
-    serveBoardPrices(() => [aBoardPrice({ effective_at: `${todayInBrasilia()}T11:00:00Z`, price_per_sack: 12_000 })]);
+    serveBoardPrices(() => [aBoardPrice({ effective_at: "2026-03-09T11:00:00Z", price_per_sack: 12_000 })]);
     serveContracts(() => []);
     server.use(
       http.get("/stock-balances", ({ response }) =>
@@ -138,6 +137,8 @@ const purchase: RegisterCase = {
     if (!screen.getByRole("combobox", { name: "Produto" }).textContent?.includes("Soja")) await choose("Produto", "Soja");
     await waitFor(() => expect(screen.getByRole("combobox", { name: "Safra" })).toHaveTextContent("Soja 2025/26"));
     await type("Quantidade", "200");
+    await type("Data da compra", "10/03/2026");
+    await type("Hora da compra", "11:00");
     await screen.findByText(/^Lousa usada: R\$/);
   },
   edit: () => type("Quantidade", "201"),

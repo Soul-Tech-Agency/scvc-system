@@ -4,8 +4,8 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { parseAsString, useQueryStates } from "nuqs";
-import { useEffect, useId, useMemo, useRef, useState, type MouseEvent } from "react";
-import { useForm, useWatch, type UseFormReturn } from "react-hook-form";
+import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent } from "react";
+import { useForm, useFormState, useWatch, type UseFormReturn } from "react-hook-form";
 
 import { DateInput } from "@/components/shared/date-input";
 import { EarlierRecordActions } from "@/components/shared/earlier-record-actions";
@@ -26,6 +26,7 @@ import { PageHeader } from "@/components/shared/page-header";
 import { PARTNERS_NO_PERMISSION, PartnerCombobox } from "@/components/shared/partner-combobox";
 import { PRODUCTS_NO_PERMISSION, ProductCombobox } from "@/components/shared/product-combobox";
 import { QuantityInput } from "@/components/shared/quantity-input";
+import { TimeInput } from "@/components/shared/time-input";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -52,11 +53,13 @@ import { stockBalanceListQueryOptions, type StockBalance } from "@/lib/records/s
 import { formatQuantity } from "@/lib/units";
 import { useInitialFocus } from "@/lib/use-initial-focus";
 import { useRegisterOutcome } from "@/lib/use-register-outcome";
+import { cn } from "@/lib/utils";
 import { isCalendarDate } from "@/lib/validators";
 
 import { contractQueryOptions, type Contract } from "../api/contracts";
 import { boardPriceKeys, contractKeys, producerWithholdingKeys } from "../api/keys";
 import { REGISTER_PURCHASE_PATH, useRegisterPurchase } from "../api/purchases";
+import { useClockOffset } from "../api/server-clock";
 import {
   useProducerWithholdings,
   type ProducerWithholdingTax,
@@ -71,6 +74,8 @@ import {
 } from "../lib/commercial";
 import { isPricing, termsOf } from "../lib/contracts";
 import { COMMERCIAL_PATHS, WITHOUT_HARVEST_PARAM, contractPath, purchasePath } from "../lib/paths";
+import { brasiliaParts } from "../lib/moment";
+import { purchaseMomentOf, type PurchaseMoment } from "../lib/purchase-moment";
 import { useMissingHarvest, useMissingPartner, useMissingProduct } from "../lib/missing-records";
 import { usePoliteText } from "../lib/use-polite-text";
 import {
@@ -91,6 +96,7 @@ import {
   type PurchaseFormInput,
   type PurchaseFormValues,
   type PurchasePriceInput,
+  type SentMoment,
 } from "../schemas/purchase-schema";
 import { BOARD_PRICE_SELECT_TEXTS } from "./board-price-select";
 import { CONTRACT_SELECT_TEXTS } from "./contract-select";
@@ -111,6 +117,9 @@ export const PURCHASE_FORM_TEXTS = {
   product: "Produto",
   harvest: "Safra",
   date: "Data da compra",
+  time: "Hora da compra",
+  timeHelp: "Vale a lousa deste horário.",
+  checkClock: "Confira o relógio deste aparelho ou digite a hora da compra.",
   quantity: "Quantidade",
   available: "Disponível:",
   useAll: "Usar tudo",
@@ -173,6 +182,7 @@ const API_ERRORS: ApiErrorOptions<PurchaseFormInput> = {
     harvest_id: "harvest",
     quantity: "quantity",
     purchased_on: "date",
+    purchased_at: "time",
     spot_price: "boardPrice",
     "spot_price.board_price_id": "boardPrice",
     "spot_price.premium": "premium",
@@ -218,7 +228,8 @@ function defaultsOf(today: string, prefill: Prefill, locked: Contract | null): P
     harvest: locked ? harvestValue(locked.harvest_id) : prefill.product ? prefill.harvest : null,
     quantity: null,
     unit: "sc",
-    date: today,
+    date: null,
+    time: null,
     payment: "single",
     installments: [{ due_on: today, amount: null }],
     withholdings: null,
@@ -354,6 +365,90 @@ function QuantityNote({
   );
 }
 
+function clockWith(offset: number): () => number {
+  return () => Date.now() + offset;
+}
+
+const MINUTE_MS = 60_000;
+
+function everySecond(listener: () => void): () => void {
+  const timer = window.setInterval(listener, 1_000);
+  return () => window.clearInterval(timer);
+}
+
+function useMinute(offset: number): number {
+  return useSyncExternalStore(
+    everySecond,
+    () => Math.floor((Date.now() + offset) / MINUTE_MS) * MINUTE_MS,
+    () => 0,
+  );
+}
+
+function MomentFields({
+  form,
+  moment,
+  onEdit,
+  className,
+}: {
+  form: PurchaseFormApi;
+  moment: PurchaseMoment;
+  onEdit: (field: "date" | "time") => void;
+  className?: string;
+}) {
+  const automatic = moment.at === "latest";
+  const [inFocus, setInFocus] = useState<PurchaseMoment | null>(null);
+  const { isSubmitting } = useFormState({ control: form.control });
+  if (isSubmitting && inFocus !== null) setInFocus(null);
+  return (
+    <div className={cn("grid grid-cols-2 items-start gap-4 *:min-w-0", className)}>
+      <FormField
+        control={form.control}
+        name="date"
+        label={PURCHASE_FORM_TEXTS.date}
+        render={({ field, controlProps }) => (
+          <DateInput
+            {...controlProps}
+            ref={field.ref}
+            name={field.name}
+            value={moment.date}
+            onChange={(next) => {
+              onEdit("date");
+              field.onChange(next);
+              if (form.getFieldState("time").error) void form.trigger("time");
+            }}
+            onBlur={field.onBlur}
+          />
+        )}
+      />
+      <FormField
+        control={form.control}
+        name="time"
+        label={PURCHASE_FORM_TEXTS.time}
+        description={PURCHASE_FORM_TEXTS.timeHelp}
+        errorHint={(type) => (type === "invalid" && automatic ? PURCHASE_FORM_TEXTS.checkClock : null)}
+        render={({ field, controlProps }) => (
+          <TimeInput
+            {...controlProps}
+            ref={field.ref}
+            name={field.name}
+            value={automatic && inFocus?.date === moment.date ? inFocus.time : moment.time}
+            onChange={(next) => {
+              onEdit("time");
+              field.onChange(next);
+            }}
+            onFocus={() => setInFocus(moment)}
+            onBlur={() => {
+              setInFocus(null);
+              field.onBlur();
+            }}
+            className="max-md:h-11"
+          />
+        )}
+      />
+    </div>
+  );
+}
+
 function PurchaseForm({
   prefill,
   locked,
@@ -367,7 +462,10 @@ function PurchaseForm({
   const queryClient = useQueryClient();
   const formId = useId();
   const [today] = useState(() => todayInBrasilia());
-  const schema = useMemo(() => purchaseFormSchema(today), [today]);
+  const clockOffset = useClockOffset();
+  const now = useMinute(clockOffset);
+  const [held, setHeld] = useState<SentMoment | null>(null);
+  const schema = useMemo(() => purchaseFormSchema(clockWith(clockOffset), held), [clockOffset, held]);
   const form = useForm<PurchaseFormInput, unknown, PurchaseFormValues>({
     resolver: zodResolver(schema),
     mode: "onTouched",
@@ -403,7 +501,10 @@ function PurchaseForm({
   const harvest = values.harvest ?? null;
   const quantity = typeof values.quantity === "number" ? values.quantity : null;
   const unit = values.unit ?? "sc";
-  const date = values.date && isCalendarDate(values.date) ? values.date : null;
+  const moment: PurchaseMoment = held
+    ? { ...brasiliaParts(held.purchased_at), at: Date.parse(held.purchased_at) }
+    : purchaseMomentOf({ date: values.date ?? null, time: values.time ?? null }, now);
+  const date = isCalendarDate(moment.date) ? moment.date : null;
   const pricing = values.pricing ?? null;
   const payment = values.payment ?? "single";
   const withoutHarvest = harvest === WITHOUT_HARVEST;
@@ -431,6 +532,7 @@ function PurchaseForm({
     pricing,
     boardPrice: values.boardPrice ?? null,
     boardPricePrice: values.boardPricePrice ?? null,
+    boardPriceSince: values.boardPriceSince ?? null,
     premium: typeof values.premium === "number" || values.premium === null ? values.premium : null,
     contract: values.contract ?? null,
     contractPricing: values.contractPricing ?? null,
@@ -568,6 +670,13 @@ function PurchaseForm({
     form.setValue("contractPremium", null);
   };
 
+  const editMoment = (field: "date" | "time") => {
+    form.clearErrors("boardPrice");
+    if (!held) return;
+    setHeld(null);
+    if (field === "time" && form.getValues("date") === null) form.setValue("date", moment.date);
+  };
+
   const refreshPickers = () =>
     Promise.all([
       queryClient.invalidateQueries({ queryKey: partnerKeys.all }),
@@ -625,6 +734,11 @@ function PurchaseForm({
     } catch (error) {
       if (isFirstAnswerLost(error)) answerLost.current = true;
       if (!isLostAnswer(error)) confirmed.current = null;
+      setHeld(
+        isLostAnswer(error) && valid.purchased_at
+          ? { purchased_on: valid.purchased_on, purchased_at: valid.purchased_at }
+          : null,
+      );
       if (mayHaveBeenSaved(error)) setHarvestManual(true);
       placeError(error);
       if (outcome.refusedAfterLeaving(error)) return;
@@ -632,6 +746,7 @@ function PurchaseForm({
     }
     answerLost.current = false;
     confirmed.current = null;
+    setHeld(null);
     const done = fixation ? PURCHASE_FORM_TEXTS.doneFixation : PURCHASE_FORM_TEXTS.done;
     outcome.saved(alreadySaved, done);
     if (outcome.hasLeft()) return;
@@ -649,12 +764,13 @@ function PurchaseForm({
       ...current,
       producer: locked ? current.producer : null,
       quantity: null,
+      time: null,
       contract: locked ? current.contract : null,
       contractPricing: locked ? current.contractPricing : null,
       contractPrice: locked ? current.contractPrice : null,
       contractPremium: locked ? current.contractPremium : null,
       premium: 0,
-      installments: [{ due_on: current.date, amount: null }],
+      installments: [{ due_on: valid.purchased_on, amount: null }],
       withholdings: locked ? current.withholdings : null,
     });
     if (!locked) setTaxesTouched(false);
@@ -813,40 +929,11 @@ function PurchaseForm({
                   />
                 )}
               />
-              <FormField
-                control={form.control}
-                name="date"
-                label={PURCHASE_FORM_TEXTS.date}
-                render={({ field, controlProps }) => (
-                  <DateInput
-                    {...controlProps}
-                    ref={field.ref}
-                    name={field.name}
-                    value={field.value}
-                    onChange={field.onChange}
-                    onBlur={field.onBlur}
-                  />
-                )}
-              />
+              <MomentFields form={form} moment={moment} onEdit={editMoment} />
             </div>
           )}
           {locked ? (
-            <FormField
-              control={form.control}
-              name="date"
-              label={PURCHASE_FORM_TEXTS.date}
-              render={({ field, controlProps }) => (
-                <DateInput
-                  {...controlProps}
-                  ref={field.ref}
-                  name={field.name}
-                  value={field.value}
-                  onChange={field.onChange}
-                  onBlur={field.onBlur}
-                  className="sm:max-w-60"
-                />
-              )}
-            />
+            <MomentFields form={form} moment={moment} onEdit={editMoment} className="sm:max-w-sm" />
           ) : null}
           <FormField
             control={form.control}
@@ -893,6 +980,8 @@ function PurchaseForm({
             harvestId={harvest === WITHOUT_HARVEST ? null : harvest}
             withoutHarvest={withoutHarvest}
             date={date}
+            at={moment.at}
+            time={moment.time}
             quantity={quantity}
             allowLater
             insideDialog={false}

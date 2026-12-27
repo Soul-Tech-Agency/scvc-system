@@ -111,7 +111,7 @@ Every event, its payload, and who publishes and consumes it. Ids are `Uuid`, tim
 | `CompanyPurgeScheduled` | `company_id`, `company_name`, `requested_by`, `purge_at` | `party` | `notification` |
 | `CompanyPurgeCanceled` | `company_id`, `company_name`, `canceled_by: Option<Uuid>` | `party` | `notification` |
 | `CompanyExportRequested` | `purge_request_id`, `company_id`, `company_name`, `requested_by`, `owner_ids: Vec<Uuid>` | `party` | `data_export` |
-| `CompanyExportReady` | `export_id`, `company_id`, `company_name`, `requested_by`, `owner_ids: Vec<Uuid>`, `expires_at` | `data_export` | `party`, `notification` |
+| `CompanyExportReady` | `export_id`, `company_id`, `company_name`, `requested_by`, `owner_ids: Vec<Uuid>`, `expires_at`, `owners_can_download: bool` (`false` when missing) | `data_export` | `party`, `notification` |
 | `CompanyPurged` | `company_id` | `party` | `weighing`, `inventory`, `finance`, `fiscal`, `auth`, `audit`, `staff`, `procurement`, `tasks`, `farming`, `drying`, `monitoring` |
 | `CompanyAssistantDisabled` | `company_id` | `party` | `auth` |
 | `PartnerPurged` | `partner_id`, `company_id` | `party` | `weighing`, `audit`, `staff` |

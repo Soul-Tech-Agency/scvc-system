@@ -10543,7 +10543,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The exports the user asked for, newest first: `building` while the .zip is being built, `ready` while it can be downloaded (`size_bytes`, `ready_at`, and `expires_at`, 30 days later), and `expired` from `expires_at` on, even before its file is deleted, with `ready_at` and `expires_at` but no `size_bytes`",
+            "description": "The exports of the purged companies the user owned when the purge was requested, newest first: `building` while the .zip is being built, `ready` while it can be downloaded (`size_bytes`, `ready_at`, and `expires_at`, 30 days later), and `expired` from `expires_at` on, even before its file is deleted, with `ready_at` and `expires_at` but no `size_bytes`",
             "content": {
               "application/json": {
                 "schema": {
@@ -10692,7 +10692,7 @@
             }
           },
           "404": {
-            "description": "No such export asked for by the user, or it is not ready, or its 30 days have passed (`not_found`)",
+            "description": "No such export the user can download, or it is not ready, or its 30 days have passed (`not_found`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -28662,6 +28662,378 @@
           },
           "422": {
             "description": "The other company was purged (`intercompany_payment_side_purged`); side expense: the companies no longer share an owner (`account_not_offered`); what the refund left to pay has a settlement (`intercompany_title_has_settlements`); the month of the refund closed in the expense's company (`period_closed`); side expense: what the card refuses, whatever the reason (`card_unavailable_in_other_company`); side account: a bill with a payment (`card_bill_has_payment`), the card closed for the date (`period_closed`) or removed (`card_removed`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/intercompany-settlements": {
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_intercompany_settlement_register",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Optional: a UUID per register, sent again with every retry of the same request. For 7 days, the same key and body answer what the first request saved, and save nothing",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegisterIntercompanySettlementBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The same `Idempotency-Key` and body again: the pair the first request saved; nothing is saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntercompanySettlementBody"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Both companies in one commit: the pair, one `intercompany_not_charged` offset in each and its settlements over the open installments, oldest due date first; no account and no transaction",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntercompanySettlementBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request or `Idempotency-Key`, another `kind` or an unknown field (`bad_request`), or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "As the preview (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such title in the company, it was removed, or its payment was reversed meanwhile (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Either title changed since `version` or at the same time (`conflict`), or since the preview, or the body differs from it, or the token expired (`preview_stale`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "As the preview; the `Idempotency-Key` already saved a register with another body (`idempotency_key_reused`), or that one was reversed since (`idempotency_record_removed`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/intercompany-settlements/preview": {
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_intercompany_settlement_preview",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IntercompanySettlementPreviewBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Writes nothing. The active company's side (its title's description, amount, open amount and what stays open), the other company's name and its title's kind, the reason as it will be stored, and the `preview_token` to send on the register",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntercompanySettlementPreviewResponseBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request, another `kind` or an unknown field (`bad_request`), or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an owner of the active company, an integration key, or an assistant connection (`forbidden`), checked before the body is validated; not an owner of the other company, or that company was deleted (`forbidden`, the same answer)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such title in the company, or it was removed (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The title changed since `version` (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`invalid` on `reason`, `settled_on` (after today, or before either title's issue date) or `amount`; `intercompany_settlement_titles` (not a balance between two companies); `intercompany_payment_side_purged` (the other company's data was erased); `settlement_exceeds_installment` (above what is open in this company, or in the other, never saying how much); `period_closed` (the month of its date is closed in either company, named)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/intercompany-settlements/{id}/reverse": {
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_intercompany_settlement_reverse",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The pair's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReverseIntercompanySettlementBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Reversed whole, from either company: both companies' rows are kept, marked reversed with who and why, and both titles open again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntercompanySettlementBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "As the preview (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such pair in the company, or it was already reversed (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The active company's title changed since `version`, or either title at the same time (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`invalid` on `reason` (10 to 200 characters, no control or invisible character); `intercompany_settlement_side_purged` (the other company's data was erased); `period_closed` (the month of its date is closed in either company, named)",
             "content": {
               "application/json": {
                 "schema": {
@@ -54629,7 +55001,7 @@
           }
         ],
         "requestBody": {
-          "description": "A purchase of a producer's grain he has in the warehouse, priced by `spot_price` (the lousa entry in effect at the end of `purchased_on`, or another entry in effect at some moment of that date, plus the typed premium), by `contract` (an open purchase contract of the producer for the product and the purchase's harvest: its price, or the lousa plus the contract's premium for one a fixar), or neither, to be priced later. `withholding_tax_ids` names the taxes withheld (possibly none); without it, the producer's: each active tax his setting withholds or, without a setting, withheld by default. `installments` only with a price, adding up to its net value (the value minus the taxes withheld)",
+          "description": "A purchase of a producer's grain he has in the warehouse, priced by `spot_price` (the lousa entry in effect at `purchased_at`, its exact start included, or, without `purchased_at`, the one in effect at the end of `purchased_on` or another entry in effect at some moment of that date, plus the typed premium), by `contract` (an open purchase contract of the producer for the product and the purchase's harvest: its price, or the lousa plus the contract's premium for one a fixar), or neither, to be priced later. `withholding_tax_ids` names the taxes withheld (possibly none); without it, the producer's: each active tax his setting withholds or, without a setting, withheld by default. `installments` only with a price, adding up to its net value (the value minus the taxes withheld)",
           "content": {
             "application/json": {
               "schema": {
@@ -54711,7 +55083,7 @@
             }
           },
           "422": {
-            "description": "The purchase would leave the producer's balance of that harvest below zero and the body lacks `confirm_negative_balance: true` (`negative_balance_unconfirmed`), a product outside `Grain` (`product_not_grain`), a harvest of another crop (`harvest_crop_mismatch`), no lousa in effect (`board_price_missing`), an entry not in effect that day (`board_price_not_in_effect`), a contract of another partner, product, or kind (`contract_mismatch`), of another harvest (`contract_harvest_mismatch`), or closed (`contract_closed`), an inactive or removed tax (`withholding_tax_inactive`), installments that don't add up to the net value (`installments_total_mismatch`), or invalid data (`invalid`, with `field`: a tax named twice or rates adding up to 100% or more on `withholding_tax_ids`); the `Idempotency-Key` already saved a purchase with another body, or one whose price or taxes withheld changed since for a caller without `purchase:read` (`idempotency_key_reused`), or that purchase was canceled or reversed since (`idempotency_record_removed`)",
+            "description": "The purchase would leave the producer's balance of that harvest below zero and the body lacks `confirm_negative_balance: true` (`negative_balance_unconfirmed`), a product outside `Grain` (`product_not_grain`), a harvest of another crop (`harvest_crop_mismatch`), no lousa in effect (`board_price_missing`), an entry not in effect at `purchased_at` or, without it, that day (`board_price_not_in_effect`), a contract of another partner, product, or kind (`contract_mismatch`), of another harvest (`contract_harvest_mismatch`), or closed (`contract_closed`), an inactive or removed tax (`withholding_tax_inactive`), installments that don't add up to the net value (`installments_total_mismatch`), or invalid data (`invalid`, with `field`: a tax named twice or rates adding up to 100% or more on `withholding_tax_ids`); the `Idempotency-Key` already saved a purchase with another body, or one whose price or taxes withheld changed since for a caller without `purchase:read` (`idempotency_key_reused`), or that purchase was canceled or reversed since (`idempotency_record_removed`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -54860,7 +55232,7 @@
           }
         ],
         "requestBody": {
-          "description": "Prices a pending purchase: `spot_price` or `contract`, chosen as in `finance_purchase_register`. `withholding_tax_ids` sets the purchase's whole new set of taxes withheld (a tax already on it keeps its copied name and rate, even if deactivated since; a tax newly added must be active and copies its current name and rate), while the purchase is pending or, once priced, while its payable has no settlement: the payable takes the new net value, keeping its due date when it has one installment; with several, `installments` must come in the same request, adding up to the new net value. `installments` only with `withholding_tax_ids`. Any other field answers 400",
+          "description": "Prices a pending purchase: `spot_price` or `contract`, chosen as in `finance_purchase_register`, by the purchase's own `purchased_at`, which never changes. `withholding_tax_ids` sets the purchase's whole new set of taxes withheld (a tax already on it keeps its copied name and rate, even if deactivated since; a tax newly added must be active and copies its current name and rate), while the purchase is pending or, once priced, while its payable has no settlement: the payable takes the new net value, keeping its due date when it has one installment; with several, `installments` must come in the same request, adding up to the new net value. `installments` only with `withholding_tax_ids`. Any other field answers 400",
           "content": {
             "application/json": {
               "schema": {
@@ -90271,6 +90643,253 @@
           }
         }
       },
+      "IntercompanySettlementBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/IntercompanySettlementData"
+          }
+        }
+      },
+      "IntercompanySettlementData": {
+        "type": "object",
+        "description": "The pair as the active company sees it: its own offset and the other company's name",
+        "required": [
+          "id",
+          "kind",
+          "offset_id",
+          "other_company_name",
+          "amount",
+          "settled_on",
+          "reason",
+          "created_at",
+          "reversed"
+        ],
+        "properties": {
+          "amount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string",
+            "example": "not_charged"
+          },
+          "offset_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "other_company_name": {
+            "type": "string",
+            "example": "Fazenda Exemplo"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "reversed": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/IntercompanySettlementReversalData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "settled_on": {
+            "type": "string",
+            "format": "date"
+          }
+        }
+      },
+      "IntercompanySettlementKind": {
+        "type": "string",
+        "enum": [
+          "not_charged"
+        ]
+      },
+      "IntercompanySettlementOtherCompanyData": {
+        "type": "object",
+        "description": "No figure, no description and no id of the other company",
+        "required": [
+          "company_name",
+          "title_kind",
+          "fits"
+        ],
+        "properties": {
+          "company_name": {
+            "type": "string",
+            "example": "Fazenda Exemplo"
+          },
+          "fits": {
+            "type": "boolean",
+            "description": "The amount fits what is open there: always `true`, a preview that doesn't fit is refused"
+          },
+          "title_kind": {
+            "type": "string",
+            "example": "payable"
+          }
+        }
+      },
+      "IntercompanySettlementPreviewBody": {
+        "type": "object",
+        "description": "One title of the active company; the other company's is found by the server",
+        "required": [
+          "kind",
+          "title_id",
+          "amount",
+          "settled_on",
+          "reason",
+          "version"
+        ],
+        "properties": {
+          "amount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Cents, above 0 and at most what is open in both companies",
+            "example": 800000,
+            "minimum": 1
+          },
+          "kind": {
+            "$ref": "#/components/schemas/IntercompanySettlementKind"
+          },
+          "reason": {
+            "type": "string",
+            "description": "Trimmed (Unicode spaces too); 10 to 200 characters; no control character",
+            "example": "Despesa da outra companhia que não será cobrada.",
+            "maxLength": 200,
+            "minLength": 10
+          },
+          "settled_on": {
+            "type": "string",
+            "format": "date",
+            "description": "Today (Brasília) or earlier, not before the issue date of either title",
+            "example": "2026-12-14"
+          },
+          "title_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "An inter-company title of the active company, receivable or payable"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The version of `title_id` the screen read",
+            "example": 3
+          }
+        },
+        "additionalProperties": false
+      },
+      "IntercompanySettlementPreviewData": {
+        "type": "object",
+        "required": [
+          "this_company",
+          "other_company",
+          "amount",
+          "settled_on",
+          "reason",
+          "preview_token"
+        ],
+        "properties": {
+          "amount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "other_company": {
+            "$ref": "#/components/schemas/IntercompanySettlementOtherCompanyData"
+          },
+          "preview_token": {
+            "type": "string",
+            "description": "15 minutes"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "settled_on": {
+            "type": "string",
+            "format": "date"
+          },
+          "this_company": {
+            "$ref": "#/components/schemas/IntercompanySettlementThisCompanyData"
+          }
+        }
+      },
+      "IntercompanySettlementPreviewResponseBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/IntercompanySettlementPreviewData"
+          }
+        }
+      },
+      "IntercompanySettlementReversalData": {
+        "type": "object",
+        "required": [
+          "at",
+          "reason"
+        ],
+        "properties": {
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "reason": {
+            "type": "string"
+          }
+        }
+      },
+      "IntercompanySettlementThisCompanyData": {
+        "type": "object",
+        "required": [
+          "company_name",
+          "title_kind",
+          "description",
+          "amount",
+          "open_amount",
+          "open_after"
+        ],
+        "properties": {
+          "amount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "company_name": {
+            "type": "string",
+            "example": "Cerealista Exemplo"
+          },
+          "description": {
+            "type": "string"
+          },
+          "open_after": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "open_amount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "title_kind": {
+            "type": "string",
+            "example": "receivable"
+          }
+        }
+      },
       "IntrospectForm": {
         "type": "object",
         "properties": {
@@ -93216,7 +93835,7 @@
               "null"
             ],
             "format": "uuid",
-            "description": "The pair, for `intercompany_not_charged` (not built yet: always `null`)"
+            "description": "The pair between the two companies, for `intercompany_not_charged`"
           },
           "offset_id": {
             "type": "string",
@@ -98361,6 +98980,7 @@
               "harvest_name",
               "quantity",
               "purchased_on",
+              "purchased_at",
               "status",
               "stock_movement_id",
               "rejection_code",
@@ -98485,6 +99105,15 @@
                   "null"
                 ],
                 "example": "Soja"
+              },
+              "purchased_at": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time",
+                "description": "The moment it was agreed; `null` when the time is unknown.",
+                "example": "2026-03-10T14:00:00Z"
               },
               "purchased_on": {
                 "type": "string",
@@ -101775,6 +102404,54 @@
         },
         "additionalProperties": false
       },
+      "RegisterIntercompanySettlementBody": {
+        "type": "object",
+        "required": [
+          "kind",
+          "title_id",
+          "amount",
+          "settled_on",
+          "reason",
+          "version",
+          "preview_token"
+        ],
+        "properties": {
+          "amount": {
+            "type": "integer",
+            "format": "int64",
+            "example": 800000,
+            "minimum": 1
+          },
+          "kind": {
+            "$ref": "#/components/schemas/IntercompanySettlementKind"
+          },
+          "preview_token": {
+            "type": "string",
+            "description": "The token of the preview just shown"
+          },
+          "reason": {
+            "type": "string",
+            "example": "Despesa da outra companhia que não será cobrada.",
+            "maxLength": 200,
+            "minLength": 10
+          },
+          "settled_on": {
+            "type": "string",
+            "format": "date",
+            "example": "2026-12-14"
+          },
+          "title_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64",
+            "example": 3
+          }
+        },
+        "additionalProperties": false
+      },
       "RegisterLoginCodeBody": {
         "type": "object",
         "required": [
@@ -102470,6 +103147,15 @@
           "product_id": {
             "type": "string",
             "format": "uuid"
+          },
+          "purchased_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "The moment it was agreed, with an offset: of `purchased_on` in Brasília and not in the future; up to 5 minutes ahead of the server it is saved as the server's now, whose day `purchased_on` must be. Without it, the time is unknown.",
+            "example": "2026-03-10T11:00:00-03:00"
           },
           "purchased_on": {
             "type": "string",
@@ -104911,6 +105597,29 @@
             }
           }
         }
+      },
+      "ReverseIntercompanySettlementBody": {
+        "type": "object",
+        "required": [
+          "reason",
+          "version"
+        ],
+        "properties": {
+          "reason": {
+            "type": "string",
+            "description": "The reason of the reversal, 10 to 200 characters",
+            "example": "Lançado na conta errada.",
+            "maxLength": 200,
+            "minLength": 10
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The version of the active company's title",
+            "example": 4
+          }
+        },
+        "additionalProperties": false
       },
       "ReverseMovementBody": {
         "type": "object",
@@ -112987,6 +113696,13 @@
                 ],
                 "description": "Only in `GET /titles/{id}`: whether the caller may \"Não cobrar\" this title now (an owner, an\nopen title of an allowed origin, no broker's commission); the screen hides the action\notherwise, the server still checks"
               },
+              "can_not_charge_pair": {
+                "type": [
+                  "boolean",
+                  "null"
+                ],
+                "description": "Only in `GET /titles/{id}`: whether the caller may \"Não cobrar\" this inter-company title now\nin both companies at once (an owner of both, an open title, the other company not deleted);\nthe server still checks"
+              },
               "not_charged": {
                 "type": "array",
                 "items": {
@@ -118561,7 +119277,7 @@
     },
     {
       "name": "data_export",
-      "description": "The .zip with a purged company's data, for the owner who asked for the purge"
+      "description": "The .zip with a purged company's data, for each one who owned it when the purge was requested"
     },
     {
       "name": "monitoring",

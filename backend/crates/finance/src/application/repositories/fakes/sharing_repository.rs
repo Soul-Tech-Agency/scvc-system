@@ -13,6 +13,7 @@ use crate::application::repositories::traits::sharing_repository::{
 use crate::enterprise::entities::account_offer::AccountOffer;
 use crate::enterprise::entities::intercompany_payment::{IntercompanyPayment, PaymentSide};
 use crate::enterprise::entities::intercompany_refund::IntercompanyRefund;
+use crate::enterprise::entities::intercompany_settlement::IntercompanySettlement;
 use crate::enterprise::entities::sharing_link::{SharingLink, pair};
 
 impl FakeFinance {
@@ -320,6 +321,19 @@ impl SharingRepository for FakeFinance {
             .intercompany_refunds
             .iter()
             .find(|refund| refund.id == id && refund.side_of(company_id).is_some())
+            .cloned())
+    }
+
+    async fn intercompany_settlement(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+    ) -> Result<Option<IntercompanySettlement>, RepositoryError> {
+        Ok(self
+            .state()
+            .intercompany_settlements
+            .iter()
+            .find(|pair| pair.id == id && pair.offset_of(company_id).is_some())
             .cloned())
     }
 

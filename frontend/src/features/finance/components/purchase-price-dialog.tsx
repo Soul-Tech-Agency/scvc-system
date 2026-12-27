@@ -18,19 +18,21 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { isApiError } from "@/lib/api/api-error";
-import { formatCalendarDate, formatMoney } from "@/lib/formatters";
+import { formatMoney } from "@/lib/formatters";
 import type { ApiErrorOptions } from "@/lib/form-errors";
 import { notify } from "@/lib/notify";
 import { useReturnFocus } from "@/lib/use-return-focus";
 
 import { boardPriceKeys, contractKeys, purchaseKeys } from "../api/keys";
 import { useUpdatePurchase, type Purchase } from "../api/purchases";
-import { contractDueSentence, producerName, sacksText, spotDueSentence } from "../lib/commercial";
+import { contractDueSentence, producerName, purchaseMomentText, sacksText, spotDueSentence } from "../lib/commercial";
 import { termsOf } from "../lib/contracts";
+import { brasiliaParts } from "../lib/moment";
 import { usePoliteText } from "../lib/use-polite-text";
 import {
   EMPTY_PRICE,
   pricePerSackOf,
+  purchasePriceAtMomentSchema,
   purchasePriceSchema,
   purchaseValueOf,
   type PurchasePriceInput,
@@ -75,9 +77,9 @@ export function purchasePriceTitle(purchase: Pick<Purchase, "product_name">): st
 }
 
 export function purchasePriceDescription(
-  purchase: Pick<Purchase, "producer_name" | "quantity" | "purchased_on">,
+  purchase: Pick<Purchase, "producer_name" | "quantity" | "purchased_on" | "purchased_at">,
 ): string {
-  return `${producerName(purchase)} · ${sacksText(purchase.quantity)} · ${formatCalendarDate(purchase.purchased_on)}`;
+  return `${producerName(purchase)} · ${sacksText(purchase.quantity)} · ${purchaseMomentText(purchase)}`;
 }
 
 function stopOuterSubmit(event: FormEvent) {
@@ -99,7 +101,7 @@ function PriceForm({
 }) {
   const queryClient = useQueryClient();
   const form = useForm<PurchasePriceInput, unknown, PurchasePriceValues>({
-    resolver: zodResolver(purchasePriceSchema),
+    resolver: zodResolver(purchase.purchased_at ? purchasePriceAtMomentSchema : purchasePriceSchema),
     mode: "onTouched",
     defaultValues: { ...EMPTY_PRICE, pricing: "spot" },
   });
@@ -124,6 +126,7 @@ function PriceForm({
     pricing,
     boardPrice,
     boardPricePrice,
+    boardPriceSince: null,
     premium,
     contract,
     contractPricing,
@@ -184,6 +187,8 @@ function PriceForm({
         harvestId={purchase.harvest_id}
         withoutHarvest={purchase.harvest_id === null}
         date={purchase.purchased_on}
+        at={purchase.purchased_at ? Date.parse(purchase.purchased_at) : undefined}
+        time={purchase.purchased_at ? brasiliaParts(purchase.purchased_at).time : undefined}
         quantity={purchase.quantity}
         allowLater={false}
         insideDialog

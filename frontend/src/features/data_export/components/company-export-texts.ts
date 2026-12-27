@@ -18,7 +18,7 @@ export const COMPANY_EXPORTS_TEXTS = {
     "Ainda estamos montando o arquivo. Avisamos por e-mail e WhatsApp quando estiver pronto.",
   emptyTitle: "Nenhum arquivo de dados",
   emptyText:
-    "Quando você pedir para apagar uma companhia, o arquivo com os dados dela aparece aqui.",
+    "Quando uma companhia sua for apagada, o arquivo com os dados dela aparece aqui.",
   emptyAction: "Voltar às companhias",
 } as const;
 

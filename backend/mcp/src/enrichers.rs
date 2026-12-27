@@ -1,3 +1,5 @@
+use chrono::{DateTime, Utc};
+use chrono_tz::America::Sao_Paulo;
 use reqwest::StatusCode;
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
@@ -1066,9 +1068,15 @@ impl Assistant {
             }
             INVOICE_CANCEL => Ok(Self::invoice_cancel(before, body)),
             crate::attach::DOCUMENT_LINK => self.document_link(identity, path_args, body).await,
-            PURCHASE_REGISTER => Ok(self
-                .purchase_balance(identity, employees, body, batch)
-                .await),
+            PURCHASE_REGISTER => {
+                let mut enriched = self
+                    .purchase_balance(identity, employees, body, batch)
+                    .await;
+                enriched
+                    .lines
+                    .extend(self.purchase_moment_line(identity, employees, body).await);
+                Ok(enriched)
+            }
             REQUEST_REGISTER => {
                 self.request_task(identity, employees, &body["task_id"], batch)
                     .await
@@ -1234,6 +1242,42 @@ impl Assistant {
             body: Some(Value::Object(sent)),
             ..Enriched::default()
         }
+    }
+
+    /// Without a time, the end of the day's lousa is promised only when it gives the price: not
+    /// with an entry named, nor with a contract that is fixed or can't be read.
+    async fn purchase_moment_line(
+        &self,
+        identity: &Identity,
+        employees: &Employees,
+        body: &Value,
+    ) -> Option<String> {
+        if !body["purchased_at"].is_null() {
+            let moment: DateTime<Utc> = body["purchased_at"].as_str()?.parse().ok()?;
+            return Some(
+                moment
+                    .with_timezone(&Sao_Paulo)
+                    .format("Compra feita em %d/%m/%Y às %H:%M")
+                    .to_string(),
+            );
+        }
+        if ["spot_price", "contract"]
+            .iter()
+            .any(|price| !body[price]["board_price_id"].is_null())
+        {
+            return None;
+        }
+        if !body["contract"].is_null() {
+            let contract = uuid(&body["contract"]["contract_id"])?;
+            let contract = self
+                .record(identity, employees, &format!("/contracts/{contract}"))
+                .await
+                .ok()?;
+            if contract["pricing"] != "to_be_fixed" {
+                return None;
+            }
+        }
+        Some("Sem hora: vale a lousa do fim do dia.".to_owned())
     }
 
     /// AC-3b's fallback line, naming the producer when the partner's name

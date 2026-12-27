@@ -274,3 +274,146 @@ async fn s0_an_integration_key_is_refused_the_shareholder_account_with_its_own_m
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
     assert_eq!(body["error"]["message"], own, "{body}");
 }
+
+const PAIRS: &str = "/intercompany-settlements";
+
+async fn post(
+    api: &Running,
+    credential: &str,
+    company: Option<&str>,
+    path: &str,
+    body: &Value,
+) -> (StatusCode, Value) {
+    let (status, _, body) = api
+        .call("POST", path, Some(credential), company, Some(body.clone()))
+        .await;
+    (status, body)
+}
+
+/// #140 N2 through the whole app: Dora owns `a` and `b`; Ana, in `a` only, is refused as a member
+/// with every permission of a title and as an owner, and so is `a`'s integration key.
+#[sqlx::test]
+async fn n2_only_an_owner_of_both_companies_does_not_charge_between_them(pool: PgPool) {
+    let w = World::start(pool).await;
+    let api = &w.api;
+    let (status, body) = link(api, &w.dora, &w.a, &w.b).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let link_id = body["data"]["id"].as_str().unwrap().to_string();
+    let card = account(api, &w.dora, &w.a, "Cartão SCVC").await;
+    let (status, body) = offer(api, &w.dora, &w.a, &link_id, &card).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let expense = payable(api, &w.dora, &w.b, 100_000).await;
+    let (status, body) = pay(api, &w.dora, &w.b, &expense, &card, 100_000).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let payment = body["data"]["id"].as_str().unwrap().to_string();
+    let (status, body) = send(
+        api,
+        "GET",
+        &format!("/intercompany-payments/{payment}"),
+        &w.dora.token,
+        &w.a,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let owed = body["data"]["account"]["receivable_title_id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let title = async |credential: &str| {
+        let (status, body) = send(api, "GET", &format!("/titles/{owed}"), credential, &w.a).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        body["data"].clone()
+    };
+    let shown = title(&w.dora.token).await;
+    assert_eq!(shown["can_not_charge_pair"], true, "{shown}");
+    let mut register = json!({
+        "kind": "not_charged", "title_id": owed, "amount": 40_000,
+        "settled_on": chrono::Utc::now()
+            .with_timezone(&chrono_tz::America::Sao_Paulo)
+            .date_naive()
+            .to_string(),
+        "reason": "Despesa que não será cobrada.", "version": shown["version"]
+    });
+    let preview = register.clone();
+    let path = format!("{PAIRS}/preview");
+    let (status, body) = post(api, &w.dora.token, Some(&w.a), &path, &preview).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    register["preview_token"] = body["data"]["preview_token"].clone();
+    let (status, body) = post(api, &w.dora.token, Some(&w.a), PAIRS, &register).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let undo_path = format!("{PAIRS}/{}/reverse", body["data"]["id"].as_str().unwrap());
+    let undo = json!({
+        "reason": "Lançado na conta errada.",
+        "version": title(&w.dora.token).await["version"]
+    });
+
+    let refused = async |credential: &str, company: Option<&str>, who: &str| {
+        for (path, body) in [
+            (path.as_str(), &preview),
+            (PAIRS, &register),
+            (undo_path.as_str(), &undo),
+        ] {
+            let (status, answer) = post(api, credential, company, path, body).await;
+            assert_eq!(status, StatusCode::FORBIDDEN, "{who} {path}: {answer}");
+            assert_eq!(error_of(&answer).0, "forbidden", "{who} {path}");
+        }
+    };
+    let granted = [
+        "title:read",
+        "title:update",
+        "settlement:create",
+        "settlement:delete",
+    ];
+    let ana_in_a = member_id(api, &w.dora, &w.a, w.ana.id).await;
+    for (role, permissions) in [("restricted", &granted[..]), ("owner", &[][..])] {
+        let (status, _, body) = api
+            .call(
+                "PATCH",
+                &format!("/members/{ana_in_a}"),
+                Some(&w.dora.token),
+                Some(&w.a),
+                Some(json!({ "role": role, "permissions": permissions })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(title(&w.ana.token).await["can_not_charge_pair"], false);
+        refused(&w.ana.token, Some(&w.a), role).await;
+    }
+    let (status, _, key) = api
+        .call(
+            "POST",
+            "/integration-keys",
+            Some(&w.dora.token),
+            Some(&w.a),
+            Some(json!({ "name": "ERP", "permissions": granted })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{key}");
+    let bearer = format!("Bearer {}", key["key"].as_str().unwrap());
+    refused(&bearer, None, "integration key").await;
+    let live = "SELECT count(*) FROM finance.intercompany_settlements WHERE deleted_at IS NULL";
+    assert_eq!(count(api, live).await, 1);
+
+    let (status, body) = post(api, &w.dora.token, Some(&w.a), &undo_path, &undo).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(count(api, live).await, 0);
+}
+
+#[sqlx::test]
+async fn n2_the_assistant_of_an_owner_is_refused_every_route_of_the_pair(pool: PgPool) {
+    let Connected { api, access, .. } = connect_assistant_with(pool, "full").await;
+    let body = json!({
+        "kind": "not_charged", "title_id": Uuid::now_v7(), "amount": 100,
+        "settled_on": "2026-12-14", "reason": "Despesa que não será cobrada.", "version": 1
+    });
+
+    for path in [
+        format!("{PAIRS}/preview"),
+        PAIRS.to_string(),
+        format!("{PAIRS}/{}/reverse", Uuid::now_v7()),
+    ] {
+        let (status, answer) = mcp_send(&api.router, "POST", &path, &access, None, &body).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{path}: {answer}");
+        assert_eq!(error_of(&answer).0, "forbidden", "{path}");
+    }
+}

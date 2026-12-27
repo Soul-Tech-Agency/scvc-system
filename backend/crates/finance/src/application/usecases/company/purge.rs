@@ -130,6 +130,10 @@ impl PurgeCompanyFinanceUseCase {
                 "intercompany_refunds".to_string(),
                 json!(counts.intercompany_refunds),
             );
+            fields.insert(
+                "intercompany_settlements".to_string(),
+                json!(counts.intercompany_settlements),
+            );
             fields.insert("card_labels".to_string(), json!(counts.card_labels));
             fields.insert(
                 "title_reimbursements".to_string(),

@@ -44,14 +44,14 @@ pub trait CompanyDirectory: Send + Sync {
 
 | Event | When | Payload | Consumed by |
 |---|---|---|---|
-| `CompanyExportReady` | after `build` | `export_id`, `company_id`, `company_name`, `requested_by`, `owner_ids`, `expires_at` | `party` (purges the company) and `notification` (tells the owners) |
+| `CompanyExportReady` | after `build` | `export_id`, `company_id`, `company_name`, `requested_by`, `owner_ids`, `expires_at`, `owners_can_download` (`false` when only the one who asked can download it, as in every event stored before the field) | `party` (purges the company) and `notification` (tells the owners) |
 
 **Consumes**
 
 | Event | Source module | What it does |
 |---|---|---|
 | `CompanyExportRequested` | `party` | registers the export |
-| `UserPurged` | `party` | expires the user's exports (see `purge_user` in `docs/downloads.md`) |
+| `UserPurged` | `party` | ends the user's access to the exports, and expires those nobody else can download (see `purge_user` in `docs/downloads.md`) |
 
 ## Tables
 

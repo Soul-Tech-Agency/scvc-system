@@ -2,7 +2,7 @@
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQueryClient } from "@tanstack/react-query";
-import { CircleAlert, Info, TriangleAlert } from "lucide-react";
+import { Building2, CircleAlert, Info, TriangleAlert } from "lucide-react";
 import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from "react";
 import { useForm, useFormState, useWatch, type UseFormReturn } from "react-hook-form";
 
@@ -23,6 +23,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useCompanyWhileOpen } from "@/lib/active-company";
 import { errorMessage, isApiError, isHandledByTheShell, NETWORK_ERROR_CODE } from "@/lib/api/api-error";
 import {
   LOST_ANSWER_MESSAGE,
@@ -30,7 +31,7 @@ import {
   isEarlierRecordError,
   isFirstAnswerLost,
   isLostAnswer,
-  useRegisterKey,
+  useRegisterKeys,
 } from "@/lib/api/register-key";
 import { formatCalendarDate, formatMoney } from "@/lib/formatters";
 import { notify } from "@/lib/notify";
@@ -40,23 +41,33 @@ import { useReturnFocus } from "@/lib/use-return-focus";
 
 import {
   REGISTER_NOT_CHARGED_PATH,
+  REGISTER_PAIR_PATH,
+  isPairTitle,
   refreshAfterNotCharged,
+  refreshAfterPair,
   usePreviewNotCharged,
   useRegisterNotCharged,
   type NotChargedBody,
   type NotChargedPreview,
   type NotChargedTitle,
+  type PairPreview,
   type RegisterNotChargedBody,
 } from "../api/not-charged";
 import { useTitle, type TitleDetail } from "../api/titles";
 import { isTitleKind, type TitleKind } from "../lib/labels";
-import { NOT_CHARGED_KIND_TEXTS, NOT_CHARGED_TEXTS } from "../lib/not-charged-texts";
+import {
+  NOT_CHARGED_KIND_TEXTS,
+  NOT_CHARGED_PAIR_TEXTS,
+  NOT_CHARGED_TEXTS,
+  PAIR_TEXTS,
+} from "../lib/not-charged-texts";
 import {
   NOT_CHARGED_MESSAGES,
   notChargedSchema,
   type NotChargedFormInput,
   type NotChargedFormValues,
 } from "../schemas/not-charged-schema";
+import { TitleKindBadge } from "./finance-badges";
 import { NotChargedReasonField } from "./not-charged-reason-field";
 
 type Problem = {
@@ -70,6 +81,8 @@ const CLOSING_CODES = [
   "not_charged_receivable_only",
   "not_charged_commission_pending",
   "title_reversed",
+  "intercompany_payment_side_purged",
+  "intercompany_settlement_side_purged",
 ];
 
 const FIELD_OF: Readonly<Record<string, keyof NotChargedFormInput>> = {
@@ -147,15 +160,67 @@ function ProblemAlert({
   );
 }
 
-function PreviewView({ preview, kind, id }: { preview: NotChargedPreview; kind: TitleKind; id: string }) {
-  const { title } = preview;
-  const openAfter = formatMoney(preview.open_after);
-  const row = (label: string, value: ReactNode) => (
+function row(label: string, value: ReactNode) {
+  return (
     <div className="flex flex-col gap-0.5 sm:grid sm:grid-cols-[10rem_1fr] sm:gap-x-4">
       <dt className="text-muted-foreground">{label}</dt>
       <dd className="wrap-anywhere">{value}</dd>
     </div>
   );
+}
+
+function PairSide({ place, name, kind, children }: { place: string; name: string; kind: string; children: ReactNode }) {
+  const headingId = useId();
+  return (
+    <section aria-labelledby={headingId} className="flex min-w-0 flex-col items-start gap-2 rounded-lg border p-3 text-sm">
+      <h3 id={headingId} className="wrap-anywhere">
+        <span className="text-muted-foreground">{place}</span>
+        <span className="sr-only">, </span>
+        <span className="block font-medium">{name}</span>
+      </h3>
+      {isTitleKind(kind) ? <TitleKindBadge kind={kind} /> : null}
+      {children}
+    </section>
+  );
+}
+
+function PairPreviewView({ preview, id }: { preview: PairPreview; id: string }) {
+  const { this_company: here, other_company: there } = preview;
+  return (
+    <div id={id} data-pair-review className="flex flex-col gap-4">
+      <p className="text-sm">{PAIR_TEXTS.both}</p>
+      <div className="flex flex-col">
+        <span className="text-sm text-muted-foreground">{NOT_CHARGED_PAIR_TEXTS.state}</span>
+        <span className="text-2xl font-semibold whitespace-nowrap tabular-nums">{formatMoney(preview.amount)}</span>
+      </div>
+      <div className="grid gap-4 md:grid-cols-2">
+        <PairSide place={PAIR_TEXTS.here} name={here.company_name} kind={here.title_kind}>
+          <p className="wrap-anywhere">{here.description}</p>
+          <dl className="grid w-full grid-cols-[1fr_auto] gap-x-4 gap-y-1 tabular-nums">
+            <dt className="text-muted-foreground">{NOT_CHARGED_TEXTS.rowTitleAmount}</dt>
+            <dd className="text-right">{formatMoney(here.amount)}</dd>
+            <dt className="text-muted-foreground">{NOT_CHARGED_TEXTS.rowOpenNow}</dt>
+            <dd className="text-right">{formatMoney(here.open_amount)}</dd>
+            <dt className="text-muted-foreground">{NOT_CHARGED_TEXTS.rowOpenAfter}</dt>
+            <dd className="text-right">{formatMoney(here.open_after)}</dd>
+          </dl>
+        </PairSide>
+        <PairSide place={PAIR_TEXTS.there} name={there.company_name} kind={there.title_kind}>
+          <p>{there.fits ? PAIR_TEXTS.thereEffect(preview.amount) : PAIR_TEXTS.thereExceeds}</p>
+        </PairSide>
+      </div>
+      <dl className="flex flex-col gap-2 text-sm">
+        {row(NOT_CHARGED_TEXTS.rowDate, formatCalendarDate(preview.settled_on))}
+        {row(NOT_CHARGED_TEXTS.rowReason, preview.reason)}
+      </dl>
+      <p className="text-sm text-muted-foreground">{PAIR_TEXTS.consequence}</p>
+    </div>
+  );
+}
+
+function PreviewView({ preview, kind, id }: { preview: NotChargedPreview; kind: TitleKind; id: string }) {
+  const { title } = preview;
+  const openAfter = formatMoney(preview.open_after);
   return (
     <div id={id} className="flex flex-col gap-4">
       <div className="flex flex-col">
@@ -197,13 +262,15 @@ function PreviewView({ preview, kind, id }: { preview: NotChargedPreview; kind: 
 
 function FillFields({
   form,
-  kind,
+  amountLabel,
+  openHelper,
   openAmount,
   formId,
   onSubmit,
 }: {
   form: UseFormReturn<NotChargedFormInput, unknown, NotChargedFormValues>;
-  kind: TitleKind;
+  amountLabel: string;
+  openHelper: string;
   openAmount: number;
   formId: string;
   onSubmit: (values: NotChargedFormValues) => void;
@@ -226,8 +293,8 @@ function FillFields({
         <FormField
           control={form.control}
           name="amount"
-          label={NOT_CHARGED_KIND_TEXTS[kind].amountLabel}
-          description={NOT_CHARGED_TEXTS.openHelper(openAmount)}
+          label={amountLabel}
+          description={openHelper}
           className="flex-1"
           render={({ field, controlProps }) => (
             <MoneyInput
@@ -296,6 +363,7 @@ function FillFields({
 function NotChargedFlow({
   title,
   kind,
+  companyId,
   preview,
   register,
   onSend,
@@ -304,6 +372,7 @@ function NotChargedFlow({
 }: {
   title: TitleDetail;
   kind: TitleKind;
+  companyId: string | undefined;
   preview: ReturnType<typeof usePreviewNotCharged>;
   register: ReturnType<typeof useRegisterNotCharged>;
   onSend: () => void;
@@ -311,16 +380,22 @@ function NotChargedFlow({
   onDone?: () => void;
 }) {
   const queryClient = useQueryClient();
+  const pair = isPairTitle(title);
+  const texts = pair ? NOT_CHARGED_PAIR_TEXTS : NOT_CHARGED_KIND_TEXTS[kind];
+  const refreshTitles = pair ? refreshAfterPair : refreshAfterNotCharged;
   const formId = useId();
   const previewId = useId();
   const [version] = useState(title.version);
   const [openAmount] = useState(title.open_amount);
   const [today] = useState(() => todayInBrasilia());
   const [step, setStep] = useState<1 | 2>(1);
-  const [shown, setShown] = useState<NotChargedPreview | null>(null);
+  const [shown, setShown] = useState<NotChargedPreview | PairPreview | null>(null);
   const [sent, setSent] = useState<NotChargedBody | null>(null);
   const [problem, setProblem] = useState<Problem | null>(null);
-  const { renew: renewKey } = useRegisterKey(REGISTER_NOT_CHARGED_PATH, title.id);
+  const { renew: renewKey } = useRegisterKeys(pair ? REGISTER_PAIR_PATH : REGISTER_NOT_CHARGED_PATH)(
+    title.id,
+    companyId,
+  );
   const outcome = useRegisterOutcome();
   const answerLost = useRef(false);
   const unanswered = useRef<RegisterNotChargedBody | null>(null);
@@ -370,7 +445,7 @@ function NotChargedFlow({
     }
     if (error.status === 404) {
       notify.error(NOT_CHARGED_TEXTS.gone);
-      void refreshAfterNotCharged(queryClient);
+      void refreshTitles(queryClient);
       onClose();
       return;
     }
@@ -379,11 +454,15 @@ function NotChargedFlow({
       return;
     }
     if (error.code === "settlement_exceeds_installment") {
-      toField("amount", NOT_CHARGED_MESSAGES.exceeds);
+      toField("amount", pair ? error.message : NOT_CHARGED_MESSAGES.exceeds);
       return;
     }
     if (error.code === "period_closed") {
       toField("date", error.message);
+      return;
+    }
+    if (error.code === "intercompany_settlement_titles") {
+      setProblem({ tone: "destructive", message: error.message, action: "refresh" });
       return;
     }
     if (error.code === "offset_title_intercompany") {
@@ -403,7 +482,12 @@ function NotChargedFlow({
       return;
     }
     if (error.status === 403) {
-      setProblem({ tone: "destructive", message: NOT_CHARGED_KIND_TEXTS[kind].forbidden, action: "close" });
+      if (pair) void refreshTitles(queryClient);
+      setProblem({
+        tone: "destructive",
+        message: texts.forbidden,
+        action: "close",
+      });
       return;
     }
     if (error.code === NETWORK_ERROR_CODE) {
@@ -418,7 +502,7 @@ function NotChargedFlow({
     onSend();
     try {
       const { alreadySaved } = await register.mutateAsync({ ...body, answerLost: answerLost.current });
-      outcome.saved(alreadySaved, NOT_CHARGED_KIND_TEXTS[kind].registered);
+      outcome.saved(alreadySaved, texts.registered);
     } catch (error) {
       if (outcome.refusedAfterLeaving(error)) return;
       if (isFirstAnswerLost(error)) answerLost.current = true;
@@ -465,23 +549,39 @@ function NotChargedFlow({
   };
 
   const refresh = () => {
-    void refreshAfterNotCharged(queryClient);
+    void refreshTitles(queryClient);
     onClose();
   };
 
   const closing = problem?.action === "close";
-  const kindTexts = NOT_CHARGED_KIND_TEXTS[kind];
+  const exceedsThere = shown !== null && "other_company" in shown && !shown.other_company.fits;
 
   return (
     <>
       <DialogHeader>
-        <DialogTitle className="wrap-anywhere">{step === 1 ? kindTexts.fillTitle : NOT_CHARGED_TEXTS.reviewTitle}</DialogTitle>
+        <DialogTitle className="wrap-anywhere">{step === 1 ? texts.fillTitle : NOT_CHARGED_TEXTS.reviewTitle}</DialogTitle>
         <DialogDescription asChild>
           <div className="flex flex-col gap-4 wrap-anywhere">
-            <span>{notChargedDescription({ ...title, open_amount: openAmount })}</span>
+            <span>
+              {notChargedDescription({
+                ...title,
+                partner_name: title.partner_name ?? (pair ? title.counterpart_company_name : null),
+                open_amount: openAmount,
+              })}
+            </span>
+            {step === 1 && pair ? (
+              <Alert variant="info" role="status">
+                <Building2 aria-hidden="true" />
+                <AlertDescription>{PAIR_TEXTS.notice}</AlertDescription>
+              </Alert>
+            ) : null}
             {step === 2 && shown ? (
               <div className="text-foreground">
-                <PreviewView preview={shown} kind={kind} id={previewId} />
+                {"this_company" in shown ? (
+                  <PairPreviewView preview={shown} id={previewId} />
+                ) : (
+                  <PreviewView preview={shown} kind={kind} id={previewId} />
+                )}
               </div>
             ) : null}
           </div>
@@ -517,7 +617,7 @@ function NotChargedFlow({
         </Alert>
       ) : null}
       <fieldset disabled={pending} className="flex min-w-0 flex-col gap-4">
-        {step === 1 && kind === "payable" ? (
+        {step === 1 && kind === "payable" && !pair ? (
           <Alert variant="info" role="status">
             <Info aria-hidden="true" />
             <AlertDescription>{NOT_CHARGED_TEXTS.payableNotice}</AlertDescription>
@@ -526,7 +626,8 @@ function NotChargedFlow({
         <div hidden={step !== 1}>
           <FillFields
             form={form}
-            kind={kind}
+            amountLabel={texts.amountLabel}
+            openHelper={pair ? PAIR_TEXTS.openHelper(openAmount) : NOT_CHARGED_TEXTS.openHelper(openAmount)}
             openAmount={openAmount}
             formId={formId}
             onSubmit={checkFilled}
@@ -577,7 +678,7 @@ function NotChargedFlow({
               type="button"
               variant="destructive"
               pending={register.isPending}
-              disabled={preview.isPending || !shown?.preview_token || problem?.action === "another"}
+              disabled={preview.isPending || !shown?.preview_token || exceedsThere || problem?.action === "another"}
               pendingLabel={NOT_CHARGED_TEXTS.confirming}
               className="max-sm:w-full"
               onClick={() => void confirm()}
@@ -593,19 +694,25 @@ function NotChargedFlow({
 
 export function NotChargedDialog({
   titleId,
+  companyId: pageCompanyId,
   onOpenChange,
   onDone,
   onCloseAutoFocus,
 }: {
   titleId: string | null;
+  companyId?: string;
   onOpenChange: (open: boolean) => void;
   onDone?: () => void;
   onCloseAutoFocus?: (event: Event) => void;
 }) {
   const open = titleId !== null;
-  const title = useTitle(titleId ?? "", { enabled: open });
-  const preview = usePreviewNotCharged(titleId ?? "");
-  const register = useRegisterNotCharged(titleId ?? "");
+  const openCompanyId = useCompanyWhileOpen(open);
+  const companyId = pageCompanyId ?? openCompanyId ?? undefined;
+  const title = useTitle(titleId ?? "", { enabled: open, companyId });
+  const data = title.data && title.data.id === titleId ? title.data : null;
+  const pair = data !== null && isPairTitle(data);
+  const preview = usePreviewNotCharged(titleId ?? "", pair, companyId);
+  const register = useRegisterNotCharged(titleId ?? "", pair, companyId);
   const busy = preview.isPending || register.isPending;
   const returnFocus = useReturnFocus(onCloseAutoFocus);
   const [session, setSession] = useState(0);
@@ -615,10 +722,9 @@ export function NotChargedDialog({
     setWasOpen(open);
     if (open) setSession((count) => count + 1);
   }
-  const data = title.data && title.data.id === titleId ? title.data : null;
   const kind = data && isTitleKind(data.kind) ? data.kind : null;
   const checked: NotChargedTitle | null = data;
-  const refused = checked?.can_not_charge === false && sentIn !== session;
+  const refused = !pair && checked?.can_not_charge === false && sentIn !== session;
 
   return (
     <Dialog
@@ -629,7 +735,7 @@ export function NotChargedDialog({
       }}
     >
       <DialogContent
-        className="sm:max-w-md"
+        className="sm:max-w-md sm:has-[[data-pair-review]]:max-w-2xl"
         onOpenAutoFocus={(event) => {
           returnFocus.onOpenAutoFocus();
           const amount = (event.currentTarget as HTMLElement | null)?.querySelector<HTMLInputElement>(
@@ -668,6 +774,7 @@ export function NotChargedDialog({
             key={session}
             title={data}
             kind={kind}
+            companyId={companyId}
             preview={preview}
             register={register}
             onSend={() => setSentIn(session)}

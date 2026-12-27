@@ -570,6 +570,19 @@ mod tests {
     }
 
     #[test]
+    fn not_charging_between_two_companies_stays_closed_to_the_assistant() {
+        let lines = lines();
+
+        for id in [
+            "finance_intercompany_settlement_preview",
+            "finance_intercompany_settlement_register",
+            "finance_intercompany_settlement_reverse",
+        ] {
+            assert_eq!(lines[id].class, Class::Closed, "{id}");
+        }
+    }
+
+    #[test]
     fn a_class_fits_the_method_of_its_operation() {
         let lines = lines();
 

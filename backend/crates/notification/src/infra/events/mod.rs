@@ -697,6 +697,7 @@ mod persistence_tests {
                 requested_by: ana.user_id,
                 owner_ids: vec![ana.user_id, bruno.user_id],
                 expires_at: Utc::now() + TimeDelta::days(30),
+                owners_can_download: true,
             },
         );
 

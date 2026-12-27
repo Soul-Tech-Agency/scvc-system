@@ -20,6 +20,15 @@ const REFUND_EXPENSE_SIDE: &str = "UPDATE finance.intercompany_refunds
      SET expense_company_id = NULL, expense_refund_id = NULL, expense_reduction_id = NULL,
          expense_receivable_id = NULL
      WHERE expense_company_id = $1";
+const PAIR_ROWS_GONE: &str = "DELETE FROM finance.intercompany_settlements
+     WHERE (initiator_company_id = $1 AND counterpart_company_id IS NULL)
+        OR (counterpart_company_id = $1 AND initiator_company_id IS NULL)";
+const PAIR_INITIATOR_SIDE: &str = "UPDATE finance.intercompany_settlements
+     SET initiator_company_id = NULL, initiator_record_id = NULL, link_id = NULL
+     WHERE initiator_company_id = $1";
+const PAIR_COUNTERPART_SIDE: &str = "UPDATE finance.intercompany_settlements
+     SET counterpart_company_id = NULL, counterpart_record_id = NULL, link_id = NULL
+     WHERE counterpart_company_id = $1";
 const PAYMENT_ROWS_GONE: &str = "DELETE FROM finance.intercompany_payments
      WHERE (account_company_id = $1 AND expense_company_id IS NULL)
         OR (expense_company_id = $1 AND account_company_id IS NULL)";
@@ -37,11 +46,14 @@ const PAYMENT_PAYROLL_KEPT: &str = "UPDATE finance.intercompany_payments pay SET
      WHERE pay.expense_company_id = $1 AND s.company_id = $1 AND s.id = pay.settlement_id
        AND pay.payroll IS FALSE";
 
-const PURGE_ORDER: [&str; 98] = [
+const PURGE_ORDER: [&str; 105] = [
     // ADR 0025 S1-B (Delta 4 D4.3): the company's payment rows locked first, in id order, so the
     // purges of both sides and a reversal take them in one order.
     "SELECT id FROM finance.intercompany_payments
      WHERE expense_company_id = $1 OR account_company_id = $1 ORDER BY id FOR UPDATE",
+    // ADR 0042 D5.8: then the pairs where the company is a side, as a pair's reversal takes them.
+    "SELECT id FROM finance.intercompany_settlements
+     WHERE initiator_company_id = $1 OR counterpart_company_id = $1 ORDER BY id FOR UPDATE",
     PAYMENT_PAYROLL_KEPT,
     // ADR 0025 (DBA Addendum 2): the links where the company is a side first; their offers, of
     // either company, follow by the link's cascade; never offers, then links; before the accounts.
@@ -102,6 +114,9 @@ const PURGE_ORDER: [&str; 98] = [
     "DELETE FROM finance.titles WHERE company_id = $1",
     // D4.3 step 3, after the settlements that reference the rows: a row whose other side is
     // already gone is deleted; the others lose this company's side and the link.
+    PAIR_ROWS_GONE,
+    PAIR_INITIATOR_SIDE,
+    PAIR_COUNTERPART_SIDE,
     REFUND_ROWS_GONE,
     REFUND_ACCOUNT_SIDE,
     REFUND_EXPENSE_SIDE,
@@ -146,6 +161,9 @@ const PURGE_ORDER: [&str; 98] = [
     "DELETE FROM finance.settings_shareholders WHERE company_id = $1",
     "DELETE FROM finance.settings WHERE company_id = $1",
     // D4.3 step 6: the sweep, for a payment committed during the purge.
+    PAIR_ROWS_GONE,
+    PAIR_INITIATOR_SIDE,
+    PAIR_COUNTERPART_SIDE,
     REFUND_ROWS_GONE,
     REFUND_ACCOUNT_SIDE,
     REFUND_EXPENSE_SIDE,
@@ -283,7 +301,7 @@ impl CompanyDataRepository for PgCompanyDataRepository {
         .bind(company_id)
         .fetch_one(&self.pool)
         .await?;
-        let shared: (i64, i64, i64, i64) = sqlx::query_as(
+        let shared: (i64, i64, i64, i64, i64) = sqlx::query_as(
             "SELECT
                (SELECT count(*) FROM finance.sharing_links
                 WHERE low_company_id = $1 OR high_company_id = $1),
@@ -293,7 +311,9 @@ impl CompanyDataRepository for PgCompanyDataRepository {
                (SELECT count(*) FROM finance.intercompany_payments
                 WHERE expense_company_id = $1 OR account_company_id = $1),
                (SELECT count(*) FROM finance.intercompany_refunds
-                WHERE expense_company_id = $1 OR account_company_id = $1)",
+                WHERE expense_company_id = $1 OR account_company_id = $1),
+               (SELECT count(*) FROM finance.intercompany_settlements
+                WHERE initiator_company_id = $1 OR counterpart_company_id = $1)",
         )
         .bind(company_id)
         .fetch_one(&self.pool)
@@ -346,6 +366,7 @@ impl CompanyDataRepository for PgCompanyDataRepository {
             account_offers: shared.1,
             intercompany_payments: shared.2,
             intercompany_refunds: shared.3,
+            intercompany_settlements: shared.4,
             withholding_taxes: withholdings.0,
             producer_withholdings: withholdings.1,
             monthly_withholdings: withholdings.2,

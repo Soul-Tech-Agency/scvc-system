@@ -29,7 +29,7 @@ The law requires keeping the XML of every note for 5 years, but the duty is the 
 | Storage | S3-compatible object storage, private |
 | How long | the company waits blocked until the .zip is downloaded (reminders at 7, 30, 60 days; platform owner's notice at 90 days); the file stays 30 days after the first download |
 | Format | CSV in pt-BR, plus the notes' files and the contracts' and partner contracts' attachments as stored |
-| Other owners | only a notice |
+| Other owners | a notice, and the download of the .zip for the same 30 days (user, 2026-11-27, B20; [ADR 0059](../../adr/0059-company-export-for-every-owner.md)) |
 | Members' contacts | included in the .zip |
 | Audit records | the company's change records go into the .zip, and then their `before` and `after` are cleared |
 
@@ -57,7 +57,7 @@ The law requires keeping the XML of every note for 5 years, but the duty is the 
 - **AC-13** Opening `balanca/tickets.csv` in Excel shows pt-BR headers, accents, and decimal commas correctly ([data_export, Format](../../../backend/crates/data_export/docs/contents-and-format.md#format)).
 - **AC-14** `companhia/membros.csv` has each member's e-mail and phone.
 - **AC-15** After the purge, the company's change records in the audit keep who did what and when, but no `before` or `after` ([audit](../../../backend/crates/audit/CLAUDE.md#anonymization)).
-- **AC-16** Only the owner who asked lists and downloads the export, logged in; anyone else gets 404. After 30 days **from the first download**, the download gets 404 and the file is gone from storage (amended, AC-19).
+- **AC-16** (amended 2026-11-27, B20 and N-102) Only the company's owners when the purge was requested (the event's `owner_ids`) list and download the export, logged in, each until his own account is purged; anyone else gets 404. After 30 days **from the first download**, the download gets 404 and the file is gone from storage (amended, AC-19).
 
 ## Out of scope
 

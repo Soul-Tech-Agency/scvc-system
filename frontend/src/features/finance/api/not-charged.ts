@@ -2,11 +2,12 @@ import { useMutation, useQueryClient, type QueryClient } from "@tanstack/react-q
 
 import { refreshPermissionsOnForbidden } from "@/lib/account/refresh-permissions";
 import { api, companyHeaders, dataOf } from "@/lib/api/client";
-import { mayHaveBeenSaved, refuseUnexpectedRepeat, useRegisterKeys } from "@/lib/api/register-key";
+import { isLostAnswer, mayHaveBeenSaved, refuseUnexpectedRepeat, useRegisterKeys } from "@/lib/api/register-key";
 import type { components } from "@/lib/api/schema";
 
 import { hasReimbursement } from "../lib/paid-by-other";
-import { commissionKeys, contractKeys, settlementKeys } from "./keys";
+import { isPairOrigin } from "../lib/not-charged-texts";
+import { commissionKeys, contractKeys, financeKeys, settlementKeys } from "./keys";
 import type { Settlement } from "./settlements";
 import { refreshTitleQueries, type Installment, type Title, type TitleDetail } from "./titles";
 
@@ -16,11 +17,31 @@ export type NotChargedBody = Schemas["NotChargedBody"];
 export type RegisterNotChargedBody = Schemas["RegisterNotChargedBody"];
 export type ReverseOffsetBody = Schemas["ReverseOffsetBody"];
 export type NotChargedPreview = Schemas["NotChargedPreviewData"];
+export type PairPreview = Schemas["IntercompanySettlementPreviewData"];
 export type NotChargedEntry = Schemas["NotChargedData"];
 export type NotChargedTitle = TitleDetail;
 
-export async function previewNotCharged(titleId: string, body: NotChargedBody): Promise<NotChargedPreview> {
-  return dataOf(await api.POST("/titles/{id}/not-charged/preview", { params: { path: { id: titleId } }, body })).data;
+export async function previewNotCharged(
+  titleId: string,
+  body: NotChargedBody,
+  companyId?: string,
+): Promise<NotChargedPreview> {
+  return dataOf(
+    await api.POST("/titles/{id}/not-charged/preview", {
+      params: { path: { id: titleId } },
+      body,
+      headers: companyHeaders(companyId),
+    }),
+  ).data;
+}
+
+async function previewPair(titleId: string, body: NotChargedBody, companyId?: string): Promise<PairPreview> {
+  return dataOf(
+    await api.POST("/intercompany-settlements/preview", {
+      body: { ...body, kind: "not_charged", title_id: titleId },
+      headers: companyHeaders(companyId),
+    }),
+  ).data;
 }
 
 export const REGISTER_NOT_CHARGED_PATH = "/titles/{id}/not-charged";
@@ -39,11 +60,56 @@ export async function registerNotCharged(
   return { title: dataOf(result).data, alreadySaved: result.response.status === 200 };
 }
 
-export async function reverseNotCharged(offsetId: string, body: ReverseOffsetBody): Promise<TitleDetail> {
-  return dataOf(await api.POST("/offsets/{id}/reverse", { params: { path: { id: offsetId } }, body })).data;
+export const REGISTER_PAIR_PATH = "/intercompany-settlements";
+
+async function registerPair(
+  titleId: string,
+  body: RegisterNotChargedBody,
+  key: string,
+  companyId?: string,
+): Promise<{ alreadySaved: boolean }> {
+  const result = await api.POST(REGISTER_PAIR_PATH, {
+    params: { header: { "Idempotency-Key": key } },
+    body: { ...body, kind: "not_charged", title_id: titleId },
+    headers: companyHeaders(companyId),
+  });
+  dataOf(result);
+  return { alreadySaved: result.response.status === 200 };
+}
+
+async function reversePair(pairId: string, body: ReverseOffsetBody, companyId?: string): Promise<void> {
+  dataOf(
+    await api.POST("/intercompany-settlements/{id}/reverse", {
+      params: { path: { id: pairId } },
+      body,
+      headers: companyHeaders(companyId),
+    }),
+  );
+}
+
+export async function reverseNotCharged(
+  offsetId: string,
+  body: ReverseOffsetBody,
+  companyId?: string,
+): Promise<TitleDetail> {
+  return dataOf(
+    await api.POST("/offsets/{id}/reverse", {
+      params: { path: { id: offsetId } },
+      body,
+      headers: companyHeaders(companyId),
+    }),
+  ).data;
 }
 
 export const CHANGE_RECORDS_KEY = ["change-records"] as const;
+
+const DASHBOARD_KEY = ["dashboard"] as const;
+
+export function refreshAfterPair(queryClient: QueryClient) {
+  return Promise.all(
+    [financeKeys.all, CHANGE_RECORDS_KEY, DASHBOARD_KEY].map((queryKey) => queryClient.invalidateQueries({ queryKey })),
+  );
+}
 
 export function refreshAfterNotCharged(queryClient: QueryClient) {
   return Promise.all([
@@ -55,38 +121,51 @@ export function refreshAfterNotCharged(queryClient: QueryClient) {
   ]);
 }
 
-export function usePreviewNotCharged(titleId: string) {
+export function usePreviewNotCharged(titleId: string, pair = false, companyId?: string) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (body: NotChargedBody) => previewNotCharged(titleId, body),
+    mutationFn: (body: NotChargedBody): Promise<NotChargedPreview | PairPreview> =>
+      pair ? previewPair(titleId, body, companyId) : previewNotCharged(titleId, body, companyId),
     onError: (error) => refreshPermissionsOnForbidden(queryClient, error),
   });
 }
 
-export function useRegisterNotCharged(titleId: string) {
+export function useRegisterNotCharged(titleId: string, pair = false, openCompanyId?: string) {
   const queryClient = useQueryClient();
-  const keyOf = useRegisterKeys(REGISTER_NOT_CHARGED_PATH);
+  const keyOf = useRegisterKeys(pair ? REGISTER_PAIR_PATH : REGISTER_NOT_CHARGED_PATH);
+  const register = pair ? registerPair : registerNotCharged;
+  const refresh = pair ? refreshAfterPair : refreshAfterNotCharged;
   return useMutation({
     mutationFn: ({ answerLost, ...body }: RegisterNotChargedBody & { answerLost?: boolean }) => {
-      const { companyId, send } = keyOf(titleId);
+      const { companyId, send } = keyOf(titleId, openCompanyId);
       return send(async (key) =>
-        refuseUnexpectedRepeat(await registerNotCharged(titleId, body, key, companyId), answerLost),
+        refuseUnexpectedRepeat(await register(titleId, body, key, companyId), answerLost),
       );
     },
-    onSuccess: () => refreshAfterNotCharged(queryClient),
+    onSuccess: () => refresh(queryClient),
     onError: (error) => {
-      if (mayHaveBeenSaved(error)) void refreshAfterNotCharged(queryClient);
+      if (mayHaveBeenSaved(error)) void refresh(queryClient);
       return refreshPermissionsOnForbidden(queryClient, error);
     },
   });
 }
 
-export function useReverseNotCharged() {
+export function useReverseNotCharged(companyId?: string) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: ({ offsetId, ...body }: ReverseOffsetBody & { offsetId: string }) => reverseNotCharged(offsetId, body),
-    onSuccess: () => refreshAfterNotCharged(queryClient),
-    onError: (error) => refreshPermissionsOnForbidden(queryClient, error),
+    mutationFn: async ({
+      offsetId,
+      pairId,
+      ...body
+    }: ReverseOffsetBody & { offsetId: string; pairId?: string | null }): Promise<void> => {
+      if (pairId) await reversePair(pairId, body, companyId);
+      else await reverseNotCharged(offsetId, body, companyId);
+    },
+    onSuccess: (_, { pairId }) => (pairId ? refreshAfterPair(queryClient) : refreshAfterNotCharged(queryClient)),
+    onError: (error, { pairId }) => {
+      if (pairId && isLostAnswer(error)) void refreshAfterPair(queryClient);
+      return refreshPermissionsOnForbidden(queryClient, error);
+    },
   });
 }
 
@@ -117,6 +196,10 @@ export function canOfferNotCharged(
     !EXCLUDED_ORIGINS.includes(title.origin) &&
     title.origin_status !== "reverted"
   );
+}
+
+export function isPairTitle(title: Pick<TitleDetail, "origin">): boolean {
+  return isPairOrigin(title.origin);
 }
 
 export function notChargedEntriesOf(title: NotChargedTitle): NotChargedEntry[] {

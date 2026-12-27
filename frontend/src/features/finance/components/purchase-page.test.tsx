@@ -171,6 +171,69 @@ describe("PurchasePage", () => {
     expect(await screen.findByRole("heading", { level: 2, name: "Situação: Precificada" })).toHaveFocus();
   });
 
+  const dayPrices = [
+    aBoardPrice({ id: "bp3", effective_at: "2026-03-08T17:00:00Z", price_per_sack: 12_150 }),
+    aBoardPrice({ id: "bp2", effective_at: "2026-03-08T11:00:00Z", price_per_sack: 12_000 }),
+  ];
+
+  async function openPriceDialog() {
+    const status = (await screen.findByRole("heading", { level: 2, name: "Situação: Sem preço" })).closest("[role='status']");
+    await userEvent.click(within(status as HTMLElement).getByRole("button", { name: "Definir preço" }));
+    return screen.findByRole("dialog");
+  }
+
+  it("shows the moment of the purchase and defines its price by the lousa of that hour (AC-16, AC-17)", async () => {
+    serveNoInvoices();
+    servePurchase(() => aPurchase({ ...pending, purchased_at: "2026-03-08T14:00:00Z" }));
+    serveBoardPrices(() => dayPrices);
+    const bodies: unknown[] = [];
+    server.use(
+      http.patch("/purchases/{id}", async ({ request, response }) => {
+        bodies.push(await request.json());
+        return response(200).json({ data: aPurchase({ ...pending, status: "priced" }) });
+      }),
+    );
+    renderPage(<PurchasePage id={PURCHASE_ID} />);
+    expect(await screen.findByText("Marco · 08/03/2026 às 11:00")).toBeInTheDocument();
+    expect(screen.getByText("08/03/2026 às 11:00")).toBeInTheDocument();
+
+    const dialog = await openPriceDialog();
+    expect(dialog).toHaveAccessibleDescription(expect.stringMatching(/Marco · 100,00\ssc · 08\/03\/2026 às 11:00/));
+    expect(plain(await within(dialog).findByText(/^Lousa usada: R\$/))).toBe(
+      "Lousa usada: R$ 120,00 · em vigor às 11:00 de 08/03/2026",
+    );
+    expect(within(dialog).queryByRole("combobox", { name: "Lousa usada" })).not.toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Definir preço" }));
+    await waitFor(() => expect(bodies).toEqual([{ spot_price: { board_price_id: "bp2", premium: 0 } }]));
+  });
+
+  it("asks only to post a lousa when none was in effect at the purchase's moment (AC-17)", async () => {
+    serveNoInvoices();
+    servePurchase(() => aPurchase({ ...pending, purchased_at: "2026-03-08T10:00:00Z" }));
+    serveBoardPrices(() => dayPrices);
+    renderPage(<PurchasePage id={PURCHASE_ID} />);
+    const dialog = await openPriceDialog();
+    expect(await within(dialog).findByText("Não há lousa de Soja em vigor nesse momento.")).toBeInTheDocument();
+    expect(within(dialog).getByRole("link", { name: "Lançar lousa" })).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Definir preço" }));
+    expect(await within(dialog).findByText("Lance a lousa.")).toBeInTheDocument();
+    expect(within(dialog).queryByText("Lance a lousa ou mude a data ou a hora.")).not.toBeInTheDocument();
+  });
+
+  it("keeps the choice among the entries of the day for a purchase without a time (AC-16, AC-17)", async () => {
+    serveNoInvoices();
+    servePurchase(() => pending);
+    serveBoardPrices(() => dayPrices);
+    renderPage(<PurchasePage id={PURCHASE_ID} />);
+    expect(await screen.findByText("Marco · 08/03/2026")).toBeInTheDocument();
+    expect(screen.queryByText(/08\/03\/2026 às/)).not.toBeInTheDocument();
+    const dialog = await openPriceDialog();
+    expect(await within(dialog).findByRole("combobox", { name: "Lousa usada" })).toHaveTextContent(/R\$\s121,50/);
+    expect(
+      within(dialog).getByText("Se o preço foi combinado em outro horário do dia, escolha a lousa daquele horário."),
+    ).toBeInTheDocument();
+  });
+
   it("keeps the dialog open with the reason when the purchase was priced meanwhile", async () => {
     serveNoInvoices();
     servePurchase(() => pending);

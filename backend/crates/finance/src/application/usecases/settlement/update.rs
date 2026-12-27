@@ -8,6 +8,7 @@ use uuid::Uuid;
 use super::{card_race, check_card, label_ids, settlement_json};
 use crate::application::repositories::traits::unit_of_work::{CardMark, Changes, Stored};
 use crate::application::usecases::intercompany::settlement_of_refund;
+use crate::application::usecases::not_charged::reverse::offset_is_intercompany;
 use crate::application::usecases::paid_by_other::{check_reversal, settlement_paid_by_other};
 use crate::application::usecases::period_lock;
 use crate::application::usecases::title::check_version;
@@ -88,6 +89,12 @@ impl UpdateSettlementUseCase {
                 .any(|offset| offset.purpose() == OffsetPurpose::IntercompanyRefund)
             {
                 return Err(settlement_of_refund());
+            }
+            if offsets
+                .iter()
+                .any(|offset| offset.purpose() == OffsetPurpose::IntercompanyNotCharged)
+            {
+                return Err(offset_is_intercompany());
             }
         }
         first.check_correctable()?;

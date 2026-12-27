@@ -85,6 +85,7 @@ struct PurgeRequestRow {
     status: String,
     purge_at: Option<DateTime<Utc>>,
     canceled_by: Option<Uuid>,
+    owner_ids: Vec<Uuid>,
     created_at: DateTime<Utc>,
 }
 
@@ -99,6 +100,7 @@ impl PurgeRequestRow {
             status: self.status.parse().map_err(corrupt)?,
             purge_at: self.purge_at,
             canceled_by: self.canceled_by,
+            owner_ids: self.owner_ids,
             created_at: self.created_at,
         })
         .map_err(corrupt)
@@ -119,7 +121,7 @@ impl PgCompanyRepository {
         let mut purge_requests: HashMap<Uuid, CompanyPurgeRequest> = HashMap::new();
         let purge_rows = sqlx::query_as::<_, PurgeRequestRow>(
             "SELECT r.id, r.company_id, r.requested_by, u.name AS requested_by_name, r.channel,
-                    r.status, r.purge_at, r.canceled_by, r.created_at
+                    r.status, r.purge_at, r.canceled_by, r.owner_ids, r.created_at
              FROM party.company_purge_requests r
              LEFT JOIN party.users u ON u.id = r.requested_by AND u.deleted_at IS NULL
              WHERE r.company_id = ANY($1)
@@ -267,16 +269,34 @@ async fn write_purge_requests(
         .iter()
         .map(|request| request.created_at())
         .collect();
+    let (owner_request_ids, owner_ids): (Vec<Uuid>, Vec<Uuid>) = requests
+        .iter()
+        .flat_map(|request| {
+            request
+                .owner_ids()
+                .iter()
+                .map(move |owner_id| (request.id(), *owner_id))
+        })
+        .unzip();
 
     sqlx::query(
         "INSERT INTO party.company_purge_requests
-           (id, company_id, requested_by, channel, status, purge_at, canceled_by, created_at)
-         SELECT * FROM UNNEST($1::uuid[], $2::uuid[], $3::uuid[], $4::text[], $5::text[],
-                              $6::timestamptz[], $7::uuid[], $8::timestamptz[])
+           (id, company_id, requested_by, channel, status, purge_at, canceled_by, created_at,
+            owner_ids)
+         SELECT v.*,
+                ARRAY(SELECT o.owner_id
+                      FROM UNNEST($9::uuid[], $10::uuid[])
+                           WITH ORDINALITY AS o(request_id, owner_id, place)
+                      WHERE o.request_id = v.id
+                      ORDER BY o.place)
+         FROM UNNEST($1::uuid[], $2::uuid[], $3::uuid[], $4::text[], $5::text[],
+                     $6::timestamptz[], $7::uuid[], $8::timestamptz[])
+              AS v(id, company_id, requested_by, channel, status, purge_at, canceled_by, created_at)
          ON CONFLICT (id) DO UPDATE SET
            status = EXCLUDED.status,
            purge_at = EXCLUDED.purge_at,
-           canceled_by = EXCLUDED.canceled_by",
+           canceled_by = EXCLUDED.canceled_by,
+           owner_ids = EXCLUDED.owner_ids",
     )
     .bind(&ids)
     .bind(&request_company_ids)
@@ -286,6 +306,8 @@ async fn write_purge_requests(
     .bind(&purge_at)
     .bind(&canceled_by)
     .bind(&created_at)
+    .bind(&owner_request_ids)
+    .bind(&owner_ids)
     .execute(&mut *conn)
     .await?;
 
@@ -947,6 +969,89 @@ mod tests {
                 .unwrap()
                 .is_none()
         );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn each_purge_request_keeps_its_own_owners(pool: PgPool) {
+        migrate(&pool).await;
+        let (owner, ana) = (bruno(), ana());
+        users(&pool, &[&owner, &ana]).await;
+        let repository = PgCompanyRepository::new(pool.clone());
+        let mut shared = company_owned_by(owner.id());
+        shared
+            .add_member(ana.id(), Role::Owner, BTreeSet::new())
+            .unwrap();
+        let mut alone = Company::new(
+            "Fazenda",
+            Document::new("11444777000161").unwrap(),
+            CompanyKind::Farm,
+            ana.id(),
+        )
+        .unwrap();
+        for company in [&shared, &alone] {
+            repository
+                .register(company, &action(company.id()))
+                .await
+                .unwrap();
+        }
+        shared = repository.find_any(shared.id()).await.unwrap().unwrap();
+        alone = repository.find_any(alone.id()).await.unwrap().unwrap();
+        shared.request_purge(owner.id(), Channel::Email).unwrap();
+        alone.request_purge(ana.id(), Channel::Email).unwrap();
+        let mut conn = pool.acquire().await.unwrap();
+        write_companies(&mut conn, &[shared.clone(), alone.clone()])
+            .await
+            .unwrap();
+
+        let owners_of = |company: Option<Company>| {
+            company
+                .unwrap()
+                .purge_request()
+                .unwrap()
+                .owner_ids()
+                .to_vec()
+        };
+        let mut stored = repository.find_any(shared.id()).await.unwrap();
+        assert_eq!(owners_of(stored.clone()), [owner.id(), ana.id()]);
+        assert_eq!(
+            owners_of(repository.find_any(alone.id()).await.unwrap()),
+            [ana.id()]
+        );
+
+        let company = stored.as_mut().unwrap();
+        company.purge_members_of(ana.id()).unwrap();
+        repository
+            .save(company, &action(company.id()), &[])
+            .await
+            .unwrap();
+        assert_eq!(
+            owners_of(repository.find_any(shared.id()).await.unwrap()),
+            [owner.id()]
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_request_written_before_the_rule_has_no_owners(pool: PgPool) {
+        migrate(&pool).await;
+        let (owner, company) = registered_company(&pool).await;
+        sqlx::query(
+            "INSERT INTO party.company_purge_requests
+               (id, company_id, requested_by, channel, status, purge_at, created_at)
+             VALUES (gen_random_uuid(), $1, $2, 'email', 'scheduled', now(), now())",
+        )
+        .bind(company.id())
+        .bind(owner.id())
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        let stored = PgCompanyRepository::new(pool)
+            .find_any(company.id())
+            .await
+            .unwrap()
+            .unwrap();
+
+        assert!(stored.purge_request().unwrap().owner_ids().is_empty());
     }
 
     #[sqlx::test(migrations = false)]

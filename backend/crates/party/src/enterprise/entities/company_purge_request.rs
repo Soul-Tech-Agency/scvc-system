@@ -15,6 +15,7 @@ pub struct CompanyPurgeRequest {
     status: CompanyPurgeStatus,
     purge_at: Option<DateTime<Utc>>,
     canceled_by: Option<Uuid>,
+    owner_ids: Vec<Uuid>,
     created_at: DateTime<Utc>,
 }
 
@@ -27,6 +28,7 @@ pub struct CompanyPurgeRequestRecord {
     pub status: CompanyPurgeStatus,
     pub purge_at: Option<DateTime<Utc>>,
     pub canceled_by: Option<Uuid>,
+    pub owner_ids: Vec<Uuid>,
     pub created_at: DateTime<Utc>,
 }
 
@@ -35,6 +37,7 @@ impl CompanyPurgeRequest {
         company_id: Uuid,
         requested_by: Uuid,
         channel: Channel,
+        owner_ids: Vec<Uuid>,
     ) -> Result<Self, DomainError> {
         Ok(Self {
             id: Uuid::now_v7(),
@@ -45,6 +48,7 @@ impl CompanyPurgeRequest {
             status: CompanyPurgeStatus::AwaitingCode,
             purge_at: None,
             canceled_by: None,
+            owner_ids,
             created_at: shared_kernel::now(),
         })
     }
@@ -60,6 +64,7 @@ impl CompanyPurgeRequest {
             status: record.status,
             purge_at: record.purge_at,
             canceled_by: record.canceled_by,
+            owner_ids: record.owner_ids,
             created_at: record.created_at,
         })
     }
@@ -96,6 +101,10 @@ impl CompanyPurgeRequest {
         self.canceled_by
     }
 
+    pub fn owner_ids(&self) -> &[Uuid] {
+        &self.owner_ids
+    }
+
     pub fn created_at(&self) -> DateTime<Utc> {
         self.created_at
     }
@@ -110,6 +119,10 @@ impl CompanyPurgeRequest {
     pub fn is_due(&self, now: DateTime<Utc>) -> bool {
         self.status == CompanyPurgeStatus::Scheduled
             && self.purge_at.is_some_and(|purge_at| purge_at <= now)
+    }
+
+    pub(super) fn forget_owner(&mut self, user_id: Uuid) {
+        self.owner_ids.retain(|owner_id| *owner_id != user_id);
     }
 
     pub(super) fn schedule(&mut self, purge_at: DateTime<Utc>) -> bool {
@@ -173,7 +186,8 @@ mod tests {
     use super::*;
 
     fn awaiting() -> CompanyPurgeRequest {
-        CompanyPurgeRequest::new(Uuid::now_v7(), Uuid::now_v7(), Channel::Email).unwrap()
+        let owner_id = Uuid::now_v7();
+        CompanyPurgeRequest::new(Uuid::now_v7(), owner_id, Channel::Email, vec![owner_id]).unwrap()
     }
 
     fn record(
@@ -190,6 +204,7 @@ mod tests {
             status,
             purge_at,
             canceled_by,
+            owner_ids: Vec::new(),
             created_at: Utc::now(),
         }
     }
@@ -284,6 +299,7 @@ mod tests {
             status: request.status(),
             purge_at: request.purge_at(),
             canceled_by: request.canceled_by(),
+            owner_ids: request.owner_ids().to_vec(),
             created_at: request.created_at(),
         })
         .unwrap();

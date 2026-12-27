@@ -13,6 +13,7 @@ import { formatDate } from "@/lib/formatters";
 
 import {
   canOfferNotCharged,
+  isPairTitle,
   isNotChargedSettlement,
   liveNotChargedAmount,
   notChargedEntriesOf,
@@ -21,11 +22,15 @@ import {
 } from "../api/not-charged";
 import type { TitleKind } from "../lib/labels";
 import {
+  INTERCOMPANY_NOT_CHARGED,
   NOT_CHARGED_KIND_TEXTS,
   NOT_CHARGED_REVERSE_TEXTS,
   NOT_CHARGED_TEXTS,
+  OTHER_COMPANY,
+  PAIR_TEXTS,
   notChargedLineText,
   notChargedSeal,
+  notChargedWordsOf,
   reverseKindOf,
 } from "../lib/not-charged-texts";
 import { NotChargedDialog } from "./not-charged-dialog";
@@ -39,17 +44,19 @@ export function NotChargedSealBadge({ kind, amount }: { kind: TitleKind; amount:
 }
 
 function linePrefix(entry: NotChargedEntry, kind: TitleKind): string {
-  if (entry.purpose === "intercompany_not_charged") return NOT_CHARGED_TEXTS.intercompanyPrefix;
+  if (entry.purpose === INTERCOMPANY_NOT_CHARGED) return NOT_CHARGED_TEXTS.intercompanyPrefix;
   return NOT_CHARGED_KIND_TEXTS[kind].state;
 }
 
 export function NotChargedLine({
   entry,
   kind,
+  company = null,
   action,
 }: {
   entry: NotChargedEntry;
   kind: TitleKind;
+  company?: string | null;
   action?: ReactNode;
 }) {
   return (
@@ -58,6 +65,9 @@ export function NotChargedLine({
         <p className="tabular-nums">
           {notChargedLineText(linePrefix(entry, kind), entry.amount, entry.reason, entry.created_by_name, entry.settled_on)}
         </p>
+        {entry.purpose === INTERCOMPANY_NOT_CHARGED ? (
+          <p className="text-muted-foreground">{PAIR_TEXTS.together(company ?? OTHER_COMPANY)}</p>
+        ) : null}
         {entry.reversed ? (
           <p className="text-muted-foreground">
             {NOT_CHARGED_TEXTS.reversedLine(entry.reversed.by_name, formatDate(entry.reversed.at), entry.reversed.reason)}
@@ -109,8 +119,9 @@ function NotChargedSection({
             key={entry.offset_id}
             entry={entry}
             kind={kind}
+            company={title.counterpart_company_name}
             action={
-              canReverse && entry.purpose !== "intercompany_not_charged" ? (
+              canReverse && (entry.purpose !== INTERCOMPANY_NOT_CHARGED || entry.intercompany_settlement_id) ? (
                 <Button
                   type="button"
                   variant="outline"
@@ -130,16 +141,19 @@ function NotChargedSection({
   );
 }
 
-export function useTitleNotCharged(title: NotChargedTitle, kind: TitleKind) {
+export function useTitleNotCharged(title: NotChargedTitle, kind: TitleKind, companyId?: string) {
   const isOwner = useIsOwner();
   const headingRef = useRef<HTMLHeadingElement>(null);
   const done = useRef(false);
   const [charging, setCharging] = useState(false);
   const [reversing, setReversing] = useState<ReverseNotChargedTarget | null>(null);
   const live = liveNotChargedAmount(title);
-  const texts = NOT_CHARGED_KIND_TEXTS[kind];
+  const pair = isPairTitle(title);
+  const words = notChargedWordsOf(kind, title.origin);
+  const texts = NOT_CHARGED_KIND_TEXTS[words];
+  const offered = pair ? isOwner && title.can_not_charge_pair === true : canOfferNotCharged(title, isOwner);
 
-  const action: RowAction | null = canOfferNotCharged(title, isOwner)
+  const action: RowAction | null = offered
     ? { kind: "select", label: texts.action, onSelect: () => setCharging(true) }
     : null;
 
@@ -159,7 +173,7 @@ export function useTitleNotCharged(title: NotChargedTitle, kind: TitleKind) {
     action,
     live,
     removeHint: live > 0 && !moneySettlements ? NOT_CHARGED_TEXTS.hasNotCharged : null,
-    seal: live > 0 && title.status !== "not_charged" ? <NotChargedSealBadge kind={kind} amount={live} /> : null,
+    seal: live > 0 && title.status !== "not_charged" ? <NotChargedSealBadge kind={words} amount={live} /> : null,
     row:
       live > 0 ? (
         <LabeledValue
@@ -178,7 +192,13 @@ export function useTitleNotCharged(title: NotChargedTitle, kind: TitleKind) {
         canReverse={isOwner}
         headingRef={headingRef}
         onReverse={(entry) =>
-          setReversing({ entry, titleId: title.id, description: title.description, version: title.version })
+          setReversing({
+            entry,
+            titleId: title.id,
+            description: title.description,
+            company: title.counterpart_company_name,
+            version: title.version,
+          })
         }
       />
     ),
@@ -186,6 +206,7 @@ export function useTitleNotCharged(title: NotChargedTitle, kind: TitleKind) {
       <>
         <NotChargedDialog
           titleId={charging ? title.id : null}
+          companyId={companyId}
           onOpenChange={setCharging}
           onDone={() => {
             done.current = true;
@@ -194,6 +215,7 @@ export function useTitleNotCharged(title: NotChargedTitle, kind: TitleKind) {
         />
         <ReverseNotChargedDialog
           target={reversing}
+          companyId={companyId}
           onOpenChange={(open) => {
             if (!open) setReversing(null);
           }}

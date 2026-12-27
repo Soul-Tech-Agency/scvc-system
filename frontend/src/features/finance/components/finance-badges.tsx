@@ -37,7 +37,7 @@ import {
   kindOfContract,
 } from "../lib/contracts";
 import { SHAREHOLDER_TEXTS, shareholderCase } from "../lib/shareholder-exemption";
-import { NOT_CHARGED_KIND_TEXTS, notChargedSeal } from "../lib/not-charged-texts";
+import { NOT_CHARGED_KIND_TEXTS, notChargedSeal, notChargedWordsOf } from "../lib/not-charged-texts";
 import type { Withdrawal } from "../api/withdrawals";
 import {
   FREIGHT_TERMS_TEXTS,
@@ -90,13 +90,19 @@ export function TitleKindBadge({ kind }: { kind: TitleKind }) {
   );
 }
 
-export function TitleStatusBadge({ status, kind }: { status: string; kind: TitleKind }) {
+export function TitleStatusBadge({ status, kind, origin }: { status: string; kind: TitleKind; origin?: string }) {
   if (status === "settled") {
     return <StatusBadge variant="success" icon={CircleCheck} label={TITLE_KIND_TEXTS[kind].settled} />;
   }
   if (status === "partial") return <StatusBadge variant="info" icon={CircleDotDashed} label="Parcial" />;
   if (status === "not_charged") {
-    return <StatusBadge variant="secondary" icon={CircleSlash} label={NOT_CHARGED_KIND_TEXTS[kind].state} />;
+    return (
+      <StatusBadge
+        variant="secondary"
+        icon={CircleSlash}
+        label={NOT_CHARGED_KIND_TEXTS[notChargedWordsOf(kind, origin)].state}
+      />
+    );
   }
   return <StatusBadge variant="outline" icon={CircleDashed} label="Em aberto" />;
 }
@@ -137,18 +143,24 @@ export function TitleBadges({
   kind,
   reverted = false,
   notChargedAmount = 0,
+  origin,
 }: {
   status: string;
   overdue: boolean;
   kind: TitleKind;
   reverted?: boolean;
   notChargedAmount?: number;
+  origin?: string;
 }) {
   return (
     <span className="flex flex-wrap items-center gap-1.5">
-      <TitleStatusBadge status={status} kind={kind} />
+      <TitleStatusBadge status={status} kind={kind} origin={origin} />
       {notChargedAmount > 0 && status !== "not_charged" ? (
-        <StatusBadge variant="secondary" icon={CircleSlash} label={notChargedSeal(kind, notChargedAmount)} />
+        <StatusBadge
+          variant="secondary"
+          icon={CircleSlash}
+          label={notChargedSeal(notChargedWordsOf(kind, origin), notChargedAmount)}
+        />
       ) : null}
       {overdue ? <OverdueBadge /> : null}
       {reverted ? <RevertedBadge /> : null}

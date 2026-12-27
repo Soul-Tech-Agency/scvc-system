@@ -19,6 +19,7 @@ pub mod harvest_closing;
 pub mod input_purchase;
 pub mod intercompany_payment;
 pub mod intercompany_refund;
+pub mod intercompany_settlement;
 pub mod monthly_withholding;
 pub mod offset;
 pub mod partner_contract;

@@ -1283,6 +1283,7 @@ mod ledger_and_totals {
             product_id: pg.kit.soybean.id,
             quantity: sacks(count),
             purchased_on: date("2026-03-10"),
+            purchased_at: None,
             harvest_id: Some(pg.kit.harvest.id),
         })
         .unwrap();
@@ -2009,6 +2010,7 @@ mod purge_and_defaults {
                 product_id: soybean,
                 quantity: sacks(10),
                 purchased_on: date("2026-03-10"),
+                purchased_at: None,
                 harvest_id: Some(harvest),
             })
             .unwrap();
@@ -2184,6 +2186,7 @@ mod purge_and_defaults {
             product_id: soybean,
             quantity: sacks(500),
             purchased_on: date("2026-03-10"),
+            purchased_at: None,
             harvest_id: None,
         })
         .unwrap();
@@ -2673,6 +2676,7 @@ mod lists {
                     product_id: product,
                     quantity: sacks(count),
                     purchased_on: date(on),
+                    purchased_at: None,
                     harvest_id: harvest,
                 })
                 .unwrap()
@@ -3395,6 +3399,7 @@ mod withholdings {
             harvest_id: Some(pg.kit.harvest.id),
             quantity: sacks(500),
             purchased_on: date(purchased_on),
+            purchased_at: None,
             spot_price: priced.then_some(SpotPriceInput {
                 board_price_id: None,
                 premium: None,
@@ -3542,6 +3547,7 @@ mod withholdings {
             product_id: pg.kit.soybean.id,
             quantity: sacks(10),
             purchased_on: date("2026-03-10"),
+            purchased_at: None,
             harvest_id: None,
         })
         .unwrap();
@@ -3576,6 +3582,7 @@ mod withholdings {
             product_id: pg.kit.soybean.id,
             quantity: sacks(10),
             purchased_on: date("2026-03-10"),
+            purchased_at: None,
             harvest_id: None,
         })
         .unwrap();
@@ -8232,7 +8239,7 @@ mod barter {
         let settlements = file("financeiro/baixas.csv");
         let rows: Vec<&str> = settlements
             .lines()
-            .filter(|line| line.ends_with(&format!(";Compensação na troca;{};", offset.id())))
+            .filter(|line| line.ends_with(&format!(";Compensação na troca;{};;", offset.id())))
             .collect();
         assert_eq!(rows.len(), 2);
         assert!(rows.iter().all(|row| row.split(';').nth(3) == Some("")));
@@ -9075,4 +9082,72 @@ async fn a_system_category_never_takes_the_one_a_person_named_the_same(pool: PgP
     .await
     .unwrap();
     assert_eq!(theirs, 2);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_purchase_keeps_its_moment_and_an_old_row_has_none(pool: PgPool) {
+    use crate::application::repositories::traits::purchase_repository::PurchaseFilter;
+    use crate::application::usecases::fixtures::moment;
+    use crate::enterprise::entities::purchase::{Purchase, PurchaseDraft};
+
+    let pg = Pg::new(&pool).await;
+    let company_id = pg.company_id();
+    let agreed_at = moment("2026-03-10T23:30:15.123456-03:00");
+    let purchase = Purchase::new(PurchaseDraft {
+        company_id,
+        producer_id: pg.kit.producer,
+        product_id: pg.kit.soybean.id,
+        quantity: sacks(100),
+        purchased_on: date("2026-03-10"),
+        purchased_at: Some(agreed_at),
+        harvest_id: None,
+    })
+    .unwrap();
+    let mut changes = pg.audited(purchase.id());
+    changes.purchases.push(Stored::New(purchase.clone()));
+    pg.save(changes).await;
+    let old = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO finance.purchases
+           (id, company_id, producer_id, product_id, quantity, purchased_on, status, created_at)
+         VALUES ($1, $2, $3, $4, 1000, '2026-03-09', 'pending', '2026-03-09T12:00:00Z')",
+    )
+    .bind(old)
+    .bind(company_id)
+    .bind(pg.kit.producer)
+    .bind(pg.kit.soybean.id)
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO finance.purchase_items (purchase_id, line, quantity) VALUES ($1, 1, 1000)",
+    )
+    .bind(old)
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let purchases = &pg.repositories.purchases;
+    for (id, expected) in [(purchase.id(), Some(agreed_at)), (old, None)] {
+        let mut stored = purchases.find(company_id, id).await.unwrap().unwrap();
+        assert_eq!(stored.purchased_at(), expected);
+        stored.record_movement(Uuid::now_v7());
+        let mut changes = pg.audited(id);
+        changes.purchases.push(Stored::Changed(stored));
+        pg.save(changes).await;
+        let moved = purchases.find(company_id, id).await.unwrap().unwrap();
+        assert!(moved.stock_movement_id().is_some());
+        assert_eq!(moved.purchased_at(), expected);
+        assert!(purchases.find(Uuid::now_v7(), id).await.unwrap().is_none());
+    }
+    let listed = purchases
+        .list(
+            company_id,
+            &PurchaseFilter::default(),
+            &PageRequest::new(None, Some(10)).unwrap(),
+        )
+        .await
+        .unwrap();
+    let moments: Vec<_> = listed.items.iter().map(Purchase::purchased_at).collect();
+    assert_eq!(moments, vec![Some(agreed_at), None]);
 }

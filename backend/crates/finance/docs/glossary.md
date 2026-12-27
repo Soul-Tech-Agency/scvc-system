@@ -18,6 +18,7 @@ Business terms (as users say them, in Portuguese) and their names in code.
 | Modalidade de pagamento: a prazo / por fixação / sobre rodas | `PaymentModality::Term` / `OnFixation` / `OnDelivery` |
 | Fixação | a `Purchase` of a `ToBeFixed` purchase contract; a `Fixation` of a `ToBeFixed` sale contract |
 | Preço da lousa / adicional | `board_price` / `premium` |
+| Data e hora da compra | `purchased_on` / `purchased_at` |
 | Ligação entre contrato de compra e de venda | `ContractLink` |
 | Coberto / descoberto / margem | computed from a contract's `ContractLink`s (see ContractLink in `docs/contracts.md`) |
 | Compra de grão do produtor | `Purchase` |
@@ -35,7 +36,7 @@ Business terms (as users say them, in Portuguese) and their names in code.
 | Isenção da taxa de retirada (saldo: medido, retirado com isenção, restante) | Withdrawal fee waiver in `docs/service-contracts.md`; `WithdrawalWaiverAllocation` (a share per covering contract), `Withdrawal.waived_quantity` (isenta), `charged_quantity` (cobrada) (W1, 2026-12-01; the old "Isenta taxa de retirada" / "Isenta até" fields were dropped) |
 | Cobrança pendente por isenção excedida (aprovar / dispensar com motivo / cancelada automaticamente) | `WaiverShortfallCharge` (`docs/service-contracts.md`) |
 | Reabrir contrato (de serviço) | `ReopenServiceContractUseCase` |
-| Não cobrar / não cobrado / estornar o não cobrar (o dono desiste de cobrar, com motivo) | a no-bank settlement of purpose `not_charged` (one company) or `intercompany_not_charged` (two companies), `POST /titles/{id}/not-charged` (ADR 0042 D1, D5 and amendment #140); decided, not built (#140, `docs/titles-and-settlements.md`, Waiving a charge or debt). Not the service contract's "isenção" above |
+| Não cobrar / não cobrado / estornar o não cobrar (o dono desiste de cobrar, com motivo) | a no-bank settlement of purpose `not_charged` (one company) or `intercompany_not_charged` (two companies), `POST /titles/{id}/not-charged` and `POST /intercompany-settlements` (ADR 0042 D1, D5 and amendment #140; `docs/titles-and-settlements.md`, Waiving a charge or debt, and `docs/intercompany-payments.md`). Not the service contract's "isenção" above |
 | Perdoado pelo credor (a conta a pagar que o credor perdoou) | a no-bank settlement of purpose `creditor_forgave` on a payable (#140) |
 | Compra de insumo (diesel, adubo, sementes, peças...) | `InputPurchase` |
 | Nota do fornecedor | `invoice_number` (the nota itself is attached in `fiscal`) |

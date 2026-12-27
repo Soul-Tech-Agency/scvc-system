@@ -48,4 +48,4 @@ Each write records one `ActionPerformed` per company, the active company's first
 
 ## Not yet (other slices)
 
-The payment with an offered account and its reversal are in `docs/intercompany-payments.md` (S1-B). The export of links and offers (S3), the removed company's effects beyond the lists (S4), and the assistant's gate (S5).
+The payment with an offered account and its reversal are in `docs/intercompany-payments.md` (S1-B). The export of links and offers (S3) is `export_sharing` (see Public queries in `docs/integration.md`). Removing a company, before its purge, changes no row here: its links and offers are out of the lists, new payments and the paying company's reversal answer 422 `account_not_offered`, and past payments read the same (S4). The assistant's gate (S5) is not built.
