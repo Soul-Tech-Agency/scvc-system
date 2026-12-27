@@ -50,7 +50,7 @@ const LIVE_PURPOSES: [&str; 7] = [
     "not_charged",
     "paid_by_other",
 ];
-const LIVE_PURPOSE_CHECK: &str = "CHECK ((purpose = ANY (ARRAY['barter'::text, 'encontro'::text, 'not_charged'::text, 'creditor_forgave'::text, 'paid_by_other'::text, 'intercompany_refund'::text, 'intercompany_not_charged'::text])))";
+const LIVE_PURPOSE_CHECK: &str = "CHECK ((purpose = ANY (ARRAY['barter'::text, 'creditor_forgave'::text, 'encontro'::text, 'not_charged'::text, 'paid_by_other'::text, 'intercompany_refund'::text, 'intercompany_not_charged'::text])))";
 const SHAPE_V2: &str = "CHECK ((((purpose = 'barter'::text) AND (contract_id IS NOT NULL) AND (sale_id IS NOT NULL)) OR ((purpose <> 'barter'::text) AND (contract_id IS NULL) AND (sale_id IS NULL) AND (allocation_id IS NULL) AND (reason IS NOT NULL) AND (created_by IS NOT NULL)) OR ((purpose = 'reversal'::text) AND (contract_id IS NULL) AND (reason IS NOT NULL) AND (reason_code IS NOT NULL) AND ((allocation_id IS NULL) OR (sale_id IS NOT NULL)) AND (deleted_at IS NULL) AND (reversed_by IS NULL) AND (reversal_reason IS NULL))))";
 const REASON_CODE_CHECK: &str = "CHECK (((reason_code IS NULL) OR ((purpose = 'reversal'::text) AND (reason_code = ANY (ARRAY['ticket_reversed'::text, 'allocation_ended'::text, 'sale_canceled'::text, 'buyer_changed'::text, 'remainder_repriced'::text, 'fixation_released'::text])))))";
 const BASE_CODES: &str = "'ticket_reversed', 'allocation_ended', 'sale_canceled', 'buyer_changed', 'remainder_repriced', 'fixation_released'";
