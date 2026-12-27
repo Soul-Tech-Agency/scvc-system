@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
@@ -9,11 +10,13 @@ use shared_kernel::{CONTENTION, Page, PageRequest, RepositoryError, contention, 
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
+use super::covered_tickets::CoveredTickets;
+use super::queries::lock_manual_exit;
 use super::write_idempotency::{self, WRITE_IDEMPOTENCY};
 use super::{INBOX, corrupt};
 use crate::application::repositories::traits::movement_repository::{
-    BatchLimits, Checked, Confirmation, LineBalance, MovementFilter, MovementRepository,
-    NegativeBalance, RecordMovements, Registration, Shortfall, UsedItem,
+    BatchLimits, Checked, Confirmation, ExitReversal, LineBalance, MovementFilter,
+    MovementRepository, NegativeBalance, RecordMovements, Registration, Shortfall, UsedItem,
 };
 use crate::enterprise::entities::movement::{Movement, MovementLine, MovementRecord};
 use crate::enterprise::stock_policy::{self, NegativePolicy};
@@ -109,11 +112,21 @@ type Key = (Uuid, Uuid, Option<Uuid>, Option<Uuid>);
 
 pub struct PgMovementRepository {
     pool: PgPool,
+    covered_tickets: Option<Arc<dyn CoveredTickets>>,
 }
 
 impl PgMovementRepository {
     pub fn new(pool: PgPool) -> Self {
-        Self { pool }
+        Self {
+            pool,
+            covered_tickets: None,
+        }
+    }
+
+    /// What `register_exit_reversal` asks; without it, that method fails.
+    pub fn with_covered_tickets(mut self, covered_tickets: Arc<dyn CoveredTickets>) -> Self {
+        self.covered_tickets = Some(covered_tickets);
+        self
     }
 
     async fn with_lines(&self, rows: Vec<MovementRow>) -> Result<Vec<Movement>, RepositoryError> {
@@ -866,6 +879,35 @@ impl MovementRepository for PgMovementRepository {
         Ok(Registration::Registered(settled, negatives))
     }
 
+    async fn register_exit_reversal(
+        &self,
+        company_id: Uuid,
+        exit_id: Uuid,
+        reversals: &[Movement],
+        records: RecordMovements<'_>,
+    ) -> Result<ExitReversal, RepositoryError> {
+        let covered_tickets = self.covered_tickets.as_ref().ok_or_else(|| {
+            RepositoryError::Unexpected("inventory was not given the covered tickets".into())
+        })?;
+        let mut tx = self.pool.begin().await?;
+        lock_manual_exit(&mut tx, exit_id).await?;
+        if let Some(code) = covered_tickets
+            .covered_by(&mut tx, company_id, exit_id)
+            .await?
+        {
+            return Ok(ExitReversal::CoversTicket(code));
+        }
+        let (settled, negatives, _) =
+            match stage(&mut tx, reversals, records, Confirmation::AsSent).await? {
+                Ok(staged) => staged,
+                Err(refused) => return Ok(ExitReversal::Answered(refused)),
+            };
+        tx.commit().await?;
+        Ok(ExitReversal::Answered(Registration::Registered(
+            settled, negatives,
+        )))
+    }
+
     async fn register_attempt(
         &self,
         movement: &Movement,
@@ -968,6 +1010,7 @@ mod tests {
     use crate::enterprise::entities::movement::MovementDraft;
     use crate::enterprise::entities::product::Product;
     use crate::enterprise::value_objects::period::Period;
+    use crate::infra::database::covered_tickets::fakes::FakeCoveredTickets;
     use crate::infra::database::harvest_repository::PgHarvestRepository;
     use crate::infra::database::product_repository::PgProductRepository;
     use crate::infra::database::testing::{action, migrate, outbox_types};
@@ -2068,6 +2111,98 @@ mod tests {
         }
         assert_eq!(balance(&pool, &diesel, None).await, (10, 5));
         assert_eq!(count(&pool, "inventory.movements").await, 3);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_reversal_of_an_exit_is_written_only_while_it_covers_no_ticket(pool: PgPool) {
+        migrate(&pool).await;
+        let diesel = diesel(Uuid::now_v7());
+        stored(&pool, &[&diesel]).await;
+        let seeding = PgMovementRepository::new(pool.clone());
+        register(&seeding, &entry_of(&diesel, None, 100, 50)).await;
+        let (covering, free) = (
+            settled(&seeding, &exit_of(&diesel, 10)).await,
+            settled(&seeding, &exit_of(&diesel, 20)).await,
+        );
+        let repository = PgMovementRepository::new(pool.clone()).with_covered_tickets(Arc::new(
+            FakeCoveredTickets {
+                covered: Some((covering.id(), "1234".to_string())),
+            },
+        ));
+        let reverse = async |exit: &Movement| {
+            let reversal = Movement::reversal(exit, shared_kernel::now()).unwrap();
+            repository
+                .register_exit_reversal(diesel.company_id(), exit.id(), &[reversal], &records)
+                .await
+                .unwrap()
+        };
+
+        assert_eq!(
+            reverse(&covering).await,
+            ExitReversal::CoversTicket("1234".to_string())
+        );
+        assert_eq!(count(&pool, "inventory.movements").await, 3);
+        assert!(matches!(
+            reverse(&free).await,
+            ExitReversal::Answered(Registration::Registered(..))
+        ));
+        assert_eq!(balance(&pool, &diesel, None).await, (90, 45));
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn only_the_company_own_manual_exits_not_reversed_are_listed_nearest_first(pool: PgPool) {
+        migrate(&pool).await;
+        let diesel = diesel(Uuid::now_v7());
+        stored(&pool, &[&diesel]).await;
+        let repository = PgMovementRepository::new(pool.clone());
+        let joao = Uuid::now_v7();
+        register(&repository, &entry_of(&diesel, None, 100, 0)).await;
+        register(&repository, &entry_of(&diesel, Some(joao), 100, 0)).await;
+        let first = settled(&repository, &exit_of(&diesel, 10)).await;
+        let second = settled(&repository, &exit_of(&diesel, 20)).await;
+        let reversed = settled(&repository, &exit_of(&diesel, 5)).await;
+        register(
+            &repository,
+            &Movement::reversal(&reversed, shared_kernel::now()).unwrap(),
+        )
+        .await;
+        let of_joao = movement(
+            MovementKind::Exit,
+            MovementOrigin::Manual,
+            vec![line(&diesel, Some(joao), -30, LineCost::Average)],
+        );
+        register(&repository, &of_joao).await;
+        let of_a_ticket = movement(
+            MovementKind::Exit,
+            MovementOrigin::Ticket(Uuid::now_v7()),
+            vec![line(&diesel, None, -7, LineCost::Average)],
+        );
+        register(&repository, &of_a_ticket).await;
+        for (exit, hours) in [(&first, 5), (&second, 1)] {
+            sqlx::query(
+                "UPDATE inventory.movements SET occurred_at = now() - make_interval(hours => $2)
+                 WHERE id = $1",
+            )
+            .bind(exit.id())
+            .bind(hours)
+            .execute(&pool)
+            .await
+            .unwrap();
+        }
+        let found = async |company_id: Uuid| -> Vec<(Uuid, i64)> {
+            crate::find_manual_exits(&pool, company_id, diesel.id(), shared_kernel::now(), 10)
+                .await
+                .unwrap()
+                .into_iter()
+                .map(|exit| (exit.id, exit.quantity))
+                .collect()
+        };
+
+        assert_eq!(
+            found(diesel.company_id()).await,
+            [(second.id(), 20), (first.id(), 10)]
+        );
+        assert!(found(Uuid::now_v7()).await.is_empty());
     }
 
     async fn hold_purge(

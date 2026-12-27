@@ -60,6 +60,7 @@ mod tasks_task_directory;
 #[cfg(test)]
 pub(crate) mod testing;
 mod weighing_company_data;
+mod weighing_covered_tickets;
 mod weighing_ticket_directory;
 
 use std::sync::Arc;
@@ -125,6 +126,7 @@ pub use staff_payroll_employee_directory::StaffPayrollEmployeeDirectory;
 pub use tasks_company_data::TasksCompanyData;
 pub use tasks_task_directory::TasksTaskDirectory;
 pub use weighing_company_data::WeighingCompanyData;
+pub use weighing_covered_tickets::WeighingCoveredTickets;
 pub use weighing_ticket_directory::WeighingTicketDirectory;
 
 pub fn partner_purge_guard(pool: &PgPool) -> party::PartnerPurgeGuard {

@@ -48,6 +48,8 @@ use crate::enterprise::value_objects::scale_review::{
 use crate::enterprise::value_objects::stock_status::StockStatus;
 use crate::enterprise::value_objects::weights::moment;
 
+const MANUAL_TICKET: &str = "manual_ticket";
+
 macro_rules! not_held_at_scale {
     () => {
         "NOT EXISTS (
@@ -1395,22 +1397,26 @@ async fn insert_ticket(conn: &mut PgConnection, ticket: &Ticket) -> Result<(), R
     write_children(conn, ticket).await
 }
 
-async fn covered_ticket(
+/// The code of a ticket not removed that the exit covers; `covered_by` says
+/// whether `id` is a `manual_ticket` or a `movement` of inventory.
+pub(super) async fn covered_ticket(
     conn: &mut PgConnection,
     company_id: Uuid,
+    covered_by: &str,
     id: Uuid,
 ) -> Result<Option<String>, RepositoryError> {
     Ok(sqlx::query_scalar(
         "SELECT t.scale_code
          FROM weighing.ticket_stock k
          JOIN weighing.tickets t ON t.id = k.ticket_id
-         WHERE k.covered_by_id = $2 AND k.covered_by = 'manual_ticket'
+         WHERE k.covered_by_id = $2 AND k.covered_by = $3
            AND t.company_id = $1 AND t.deleted_at IS NULL
          ORDER BY t.created_at, t.id
          LIMIT 1",
     )
     .bind(company_id)
     .bind(id)
+    .bind(covered_by)
     .fetch_optional(conn)
     .await?)
 }
@@ -1448,7 +1454,7 @@ async fn update_ticket(conn: &mut PgConnection, ticket: &Ticket) -> Result<(), R
         return Err(RepositoryError::Conflict("weighing.tickets".to_string()));
     }
     if ticket.manual().is_some()
-        && covered_ticket(conn, ticket.company_id(), ticket.id())
+        && covered_ticket(conn, ticket.company_id(), MANUAL_TICKET, ticket.id())
             .await?
             .is_some()
     {
@@ -2050,7 +2056,7 @@ impl TicketRepository for PgTicketRepository {
         id: Uuid,
     ) -> Result<Option<String>, RepositoryError> {
         let mut conn = self.pool.acquire().await?;
-        covered_ticket(&mut conn, company_id, id).await
+        covered_ticket(&mut conn, company_id, MANUAL_TICKET, id).await
     }
 
     async fn find_event(

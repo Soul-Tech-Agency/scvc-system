@@ -10,8 +10,8 @@ use uuid::Uuid;
 
 use super::paginate;
 use crate::application::repositories::traits::movement_repository::{
-    BatchLimits, Checked, Confirmation, LineBalance, MovementFilter, MovementRepository,
-    NegativeBalance, RecordMovements, Registration, Shortfall, UsedItem,
+    BatchLimits, Checked, Confirmation, ExitReversal, LineBalance, MovementFilter,
+    MovementRepository, NegativeBalance, RecordMovements, Registration, Shortfall, UsedItem,
 };
 
 type Staged = (
@@ -40,6 +40,7 @@ pub struct FakeMovementRepository {
     actions: Mutex<Vec<ActionPerformed>>,
     events: Mutex<Vec<EventEnvelope>>,
     attempts: Mutex<Vec<(Attempt, Uuid)>>,
+    covering: Mutex<HashMap<(Uuid, Uuid), String>>,
 }
 
 fn average_cost(value: i64, moved: i64, quantity: i64) -> i64 {
@@ -80,6 +81,15 @@ impl FakeMovementRepository {
 
     pub fn with_purged(self, ids: &[Uuid]) -> Self {
         self.purged.lock().unwrap().extend(ids.iter().copied());
+        self
+    }
+
+    /// The company's exit covers the ticket with this code.
+    pub fn covering(self, company_id: Uuid, exit_id: Uuid, code: &str) -> Self {
+        self.covering
+            .lock()
+            .unwrap()
+            .insert((company_id, exit_id), code.to_string());
         self
     }
 
@@ -494,6 +504,27 @@ impl MovementRepository for FakeMovementRepository {
         self.actions.lock().unwrap().extend(written.actions);
         self.events.lock().unwrap().extend(written.events);
         Ok(Registration::Registered(settled, negatives))
+    }
+
+    async fn register_exit_reversal(
+        &self,
+        company_id: Uuid,
+        exit_id: Uuid,
+        reversals: &[Movement],
+        records: RecordMovements<'_>,
+    ) -> Result<ExitReversal, RepositoryError> {
+        let covered = self
+            .covering
+            .lock()
+            .unwrap()
+            .get(&(company_id, exit_id))
+            .cloned();
+        match covered {
+            Some(code) => Ok(ExitReversal::CoversTicket(code)),
+            None => Ok(ExitReversal::Answered(
+                self.register(reversals, None, records).await?,
+            )),
+        }
     }
 
     async fn register_attempt(

@@ -4,6 +4,7 @@ use shared_kernel::RepositoryError;
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
+use super::ticket_repository::covered_ticket;
 use crate::application::queries::ticket::{
     InboundTotal, MAX_SERVICE_TICKET_PAGE, RefusedExitSummary, ServiceTicketSearch,
     ServiceTicketSummary, TicketSummary, WeighedMonth,
@@ -53,6 +54,16 @@ pub async fn find_tickets(
             second_weighing_at: row.second_weighing_at,
         })
         .collect())
+}
+
+/// The code of a ticket not removed marked "Não lançar" against this manual exit
+/// of inventory, on the caller's connection (#150 AC-10).
+pub async fn find_ticket_covered_by_movement(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+    movement_id: Uuid,
+) -> Result<Option<String>, RepositoryError> {
+    covered_ticket(conn, company_id, "movement", movement_id).await
 }
 
 #[derive(sqlx::FromRow)]

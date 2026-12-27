@@ -55,6 +55,7 @@ use crate::application::usecases::product::update::UpdateProductUseCase;
 use crate::application::usecases::residue_setting::get::GetResidueSettingsUseCase;
 use crate::application::usecases::residue_setting::update::UpdateResidueSettingsUseCase;
 use crate::application::usecases::stock_balance::list::ListStockBalancesUseCase;
+use crate::infra::database::covered_tickets::CoveredTickets;
 use crate::infra::database::grain_debt_repository::PgGrainDebtRepository;
 use crate::infra::database::harvest_repository::PgHarvestRepository;
 use crate::infra::database::movement_repository::PgMovementRepository;
@@ -102,12 +103,14 @@ pub fn router(
     memberships: Arc<dyn MembershipDirectory>,
     companies: Arc<dyn CompanyDirectory>,
     harvest_closings: Arc<dyn HarvestClosingDirectory>,
+    covered_tickets: Arc<dyn CoveredTickets>,
     limits: BatchLimits,
     grain_debts: GrainDebtDirectories,
 ) -> Router {
     let products: Arc<dyn ProductRepository> = Arc::new(PgProductRepository::new(pool.clone()));
     let harvests: Arc<dyn HarvestRepository> = Arc::new(PgHarvestRepository::new(pool.clone()));
-    let movements: Arc<dyn MovementRepository> = Arc::new(PgMovementRepository::new(pool.clone()));
+    let movements: Arc<dyn MovementRepository> =
+        Arc::new(PgMovementRepository::new(pool.clone()).with_covered_tickets(covered_tickets));
     let balances: Arc<dyn StockBalanceRepository> =
         Arc::new(PgStockBalanceRepository::new(pool.clone()));
     let debts: Arc<dyn GrainDebtRepository> = Arc::new(PgGrainDebtRepository::new(pool));
@@ -373,6 +376,7 @@ mod tests {
     use crate::application::ports::fakes::sale_directory::FakeSaleDirectory;
     use crate::application::ports::fakes::shareholder_directory::FakeShareholderDirectory;
     use crate::application::ports::fakes::user_directory::FakeUserDirectory;
+    use crate::infra::database::covered_tickets::fakes::FakeCoveredTickets;
     use crate::infra::database::testing::{migrate, outbox_types};
 
     fn grain_debt_directories() -> GrainDebtDirectories {
@@ -402,6 +406,7 @@ mod tests {
                 Arc::new(FakeMembershipDirectory::default()),
                 Arc::new(FakeCompanyDirectory::default()),
                 Arc::new(FakeHarvestClosingDirectory::default()),
+                Arc::new(FakeCoveredTickets::default()),
                 BatchLimits::default(),
                 grain_debt_directories(),
             ),
@@ -1136,6 +1141,7 @@ mod tests {
                     .with(stranger, "52998224725"),
             ),
             Arc::new(FakeHarvestClosingDirectory::default()),
+            Arc::new(FakeCoveredTickets::default()),
             BatchLimits::default(),
             grain_debt_directories(),
         );
@@ -1290,6 +1296,7 @@ mod tests {
                     .with(filial, "11222333000262"),
             ),
             Arc::new(FakeHarvestClosingDirectory::default()),
+            Arc::new(FakeCoveredTickets::default()),
             BatchLimits::default(),
             grain_debt_directories(),
         );

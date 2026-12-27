@@ -43,7 +43,7 @@ The owner is always the producer: the scale always sends a `Producer` participan
 
 ### Não lançar
 
-Decided by the user, 2026-12-27 (#150). **Built: release R1, slice 1 only** (the data, reading it, and respecting it); no route makes a mark yet. An outbound scale ticket of the company's own stock whose load was already typed by hand is marked "Não lançar", so the grain and the sale count once. Spec: `docs/product/features/ticket-do-not-post.md` (at the repository root).
+Decided by the user, 2026-12-27 (#150). **Built: slice 1** (release R1: the data, reading it, and respecting it) **and slice 2** (the exit can't vanish); no route makes a mark yet. An outbound scale ticket of the company's own stock whose load was already typed by hand is marked "Não lançar", so the grain and the sale count once. Spec: `docs/product/features/ticket-do-not-post.md` (at the repository root).
 
 - A hand-typed sale has always taken the grain out already: it is a manual `Exit` of the company's own stock, or a `Posted` outbound manual ticket. The mark requires choosing that exit, not reversed and of the same product; without one it is refused, or the grain would never leave. A `Sale` transfer to a producer and a title typed in `finance` take no grain out and don't count.
 - The stock keeps the weight of the hand-typed sale. When the scale's differs, the screen shows the difference and the person confirms it; nothing is adjusted by itself.
@@ -56,7 +56,8 @@ Decided by the user, 2026-12-27 (#150). **Built: release R1, slice 1 only** (the
 - **Never posted (built).** Every path to the stock ends in `Ticket::send_to_stock`, which leaves a marked ticket `Skipped` and asks for nothing: the import and its resends, a correction, a change at the scale, `request_stock`, and the reposts. A person's `repost` answers `ticket_not_repostable`. `weighing` reads the mark and never writes it.
 - **The manual ticket that covers it (built).** `revert`, `update` and `remove` of a manual ticket that covers a ticket not removed answer `exit_covers_ticket`. The repository checks again as it saves, under the lock of the manual ticket's row, and answers 409 `conflict`.
 - **The lock.** Marking and posting the same ticket both start with `UPDATE weighing.tickets … WHERE version = …`: the row lock makes one wait, and it then finds another version, so it saves nothing and its event is rolled back (the jobs try again on the next run). Marking must also take the manual ticket that covers it with `SELECT … FOR UPDATE`, before its own ticket, and check that it is still `Posted`.
-- **Not built:** refusing to reverse a manual `Exit` that covers a ticket (`inventory`, slice 2), the routes (slice 3), the assistant, and the screen. The routes are never released before slice 2.
+- **The manual `Exit` that covers it (built, slice 2).** `inventory` refuses its reversal with `exit_covers_ticket`, reading `find_ticket_covered_by_movement` under the exit's lock (Manual reversals in `crates/inventory/docs/transfers-and-reversals.md`). Marking against a movement must first call `inventory::hold_manual_exit` in its own transaction, before any other lock, and use what it answers.
+- **Not built:** the routes (slice 3), the assistant, and the screen. The routes are never released before slice 2.
 
 ### Negative producer balance (ADR 0013)
 

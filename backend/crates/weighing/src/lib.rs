@@ -27,8 +27,8 @@ pub use enterprise::value_objects::ticket_link::{
 };
 pub use infra::database::export::export_company;
 pub use infra::database::queries::{
-    find_inbound_totals, find_refused_own_stock_exits, find_service_tickets, find_tickets,
-    find_weighed_by_month, search_service_tickets,
+    find_inbound_totals, find_refused_own_stock_exits, find_service_tickets,
+    find_ticket_covered_by_movement, find_tickets, find_weighed_by_month, search_service_tickets,
 };
 pub use infra::database::write_idempotency::sweep_write_idempotency;
 pub use infra::events::subscribers;
