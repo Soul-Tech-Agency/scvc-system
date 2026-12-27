@@ -16,9 +16,10 @@ export function neverFinishLeaving() {
   });
 }
 
-export async function giveUpAndPress(target: HTMLElement, key: string) {
-  expect(target).toHaveFocus();
+export async function giveUpAndPress(target: HTMLElement | (() => HTMLElement), key: string) {
+  const find = typeof target === "function" ? target : () => target;
+  expect(find()).toHaveFocus();
   await userEvent.keyboard("{Escape}");
-  expect(target).toHaveFocus();
+  expect(find()).toHaveFocus();
   await userEvent.keyboard(key);
 }

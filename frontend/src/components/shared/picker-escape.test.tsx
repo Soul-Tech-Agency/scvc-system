@@ -38,7 +38,7 @@ describe("a key pressed while a picker is still leaving after Esc", () => {
     await userEvent.click(screen.getByRole("button", { name: "Abrir calendário" }));
     await userEvent.keyboard("{ArrowRight}");
 
-    await giveUpAndPress(screen.getByRole("button", { name: /, 9 de outubro/ }), key);
+    await giveUpAndPress(() => screen.getByRole("button", { name: /, 9 de outubro/ }), key);
 
     expect(onChange).not.toHaveBeenCalled();
   });
@@ -90,7 +90,7 @@ describe("a key pressed while a picker is still leaving after Esc", () => {
     await userEvent.click(screen.getByRole("button", { name: /^Período/ }));
     await userEvent.click(screen.getAllByRole("button", { name: "Abrir calendário" })[0]);
 
-    await giveUpAndPress(screen.getByRole("button", { name: /, 1 de outubro/ }), "{Enter}");
+    await giveUpAndPress(() => screen.getByRole("button", { name: /, 1 de outubro/ }), "{Enter}");
 
     expect(onChange).not.toHaveBeenCalled();
     expect(screen.getByRole("textbox", { name: "De" })).toHaveValue("01/10/2026");
