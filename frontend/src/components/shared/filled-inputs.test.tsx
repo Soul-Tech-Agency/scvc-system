@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState, type ReactNode } from "react";
 import { describe, expect, it } from "vitest";
@@ -142,6 +142,19 @@ describe.each(CASES)("a filled $name", ({ field, filled, refilled, typed, shown,
     await userEvent.click(input());
     await userEvent.keyboard("{End}5");
     expect(input()).toHaveValue(more);
+  });
+
+  it("is replaced after a press that ends outside it because the page moved", async () => {
+    render(field);
+    fireEvent.mouseDown(input());
+    act(() => input().focus());
+    if (fireEvent.mouseUp(document.body)) (input() as HTMLInputElement).setSelectionRange(0, 0);
+    fireEvent.click(document.body);
+    await userEvent.keyboard(typed);
+    expect(input()).toHaveValue(shown);
+    await userEvent.click(input());
+    const { selectionStart, selectionEnd } = input() as HTMLInputElement;
+    expect(selectionStart).toBe(selectionEnd);
   });
 
   it("takes the caret on the second click", async () => {

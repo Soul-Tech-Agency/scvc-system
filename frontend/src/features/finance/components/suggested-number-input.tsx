@@ -11,8 +11,8 @@ type SuggestedNumberInputProps = Omit<ComponentProps<typeof Input>, "ref" | "val
   suggested: boolean;
 };
 
-export function SuggestedNumberInput({ ref, value, suggested, onFocus, onMouseUp, onClick, ...props }: SuggestedNumberInputProps) {
-  const prefill = useReplaceablePrefill({ ref, value, replaceable: suggested, onFocus, onMouseUp, onClick });
+export function SuggestedNumberInput({ ref, value, suggested, onFocus, onMouseDown, ...props }: SuggestedNumberInputProps) {
+  const prefill = useReplaceablePrefill({ ref, value, replaceable: suggested, onFocus, onMouseDown });
 
   return <Input {...props} {...prefill} value={value} />;
 }
