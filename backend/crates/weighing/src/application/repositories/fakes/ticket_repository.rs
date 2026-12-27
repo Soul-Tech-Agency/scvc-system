@@ -791,6 +791,14 @@ impl TicketRepository for FakeStore {
         Ok(admission.ticket)
     }
 
+    async fn covered_ticket(
+        &self,
+        _company_id: Uuid,
+        id: Uuid,
+    ) -> Result<Option<String>, RepositoryError> {
+        Ok(self.covered.lock().unwrap().get(&id).cloned())
+    }
+
     async fn find_event(
         &self,
         company_id: Uuid,

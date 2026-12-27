@@ -408,6 +408,14 @@ pub trait TicketRepository: Send + Sync {
         day: NaiveDate,
     ) -> Result<Duplicates, RepositoryError>;
 
+    /// The code of a ticket not removed that is marked "Não lançar" against the
+    /// manual ticket `id`, if any.
+    async fn covered_ticket(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+    ) -> Result<Option<String>, RepositoryError>;
+
     async fn find_event(
         &self,
         company_id: Uuid,

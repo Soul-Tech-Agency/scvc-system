@@ -97,6 +97,7 @@ impl UpdateTicketUseCase {
             .find_by_id(actor.company_id(), request.id)
             .await?
             .ok_or(UseCaseError::NotFound("ticket"))?;
+        ensure_covers_no_ticket(self.ticket_repository.as_ref(), &ticket).await?;
         let reason = Reason::new(&request.reason)?;
         let previous = ticket.clone();
         let moves_stock = if ticket.manual().is_some() {

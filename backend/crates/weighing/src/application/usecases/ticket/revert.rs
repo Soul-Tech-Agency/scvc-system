@@ -4,7 +4,7 @@ use shared_kernel::events::{ActionPerformed, EventEnvelope, TicketStockReversalR
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
-use super::{TicketLabels, TicketSources, stock_json};
+use super::{TicketLabels, TicketSources, ensure_covers_no_ticket, stock_json};
 use crate::application::repositories::traits::ticket_repository::TicketRepository;
 use crate::enterprise::entities::ticket::Ticket;
 
@@ -43,6 +43,7 @@ impl RevertTicketUseCase {
             .await?
             .ok_or(UseCaseError::NotFound("ticket"))?;
         ticket.ensure_not_held_by_scale_removal()?;
+        ensure_covers_no_ticket(self.ticket_repository.as_ref(), &ticket).await?;
         let before = stock_json(&ticket);
         let movement_id = ticket.revert()?;
         let event = EventEnvelope::new(

@@ -1769,7 +1769,9 @@ async fn the_scale_changes_columns_are_additive_and_leave_every_ticket_and_corre
     .unwrap();
     let corrections = "SELECT (to_jsonb(c) - 'source' - 'changes' - 'scale_change_id')::text
                        FROM weighing.ticket_corrections c ORDER BY corrected_at";
-    let stock = "SELECT (to_jsonb(k) - 'posted_harvest_id' - 'posted_harvest_known')::text
+    let stock = "SELECT (to_jsonb(k) - 'posted_harvest_id' - 'posted_harvest_known'
+                         - 'not_posted_at' - 'not_posted_by_user_id' - 'not_posted_reason'
+                         - 'covered_by' - 'covered_by_id')::text
                  FROM weighing.ticket_stock k ORDER BY ticket_id";
     let tickets = "SELECT to_jsonb(t)::text FROM weighing.tickets t ORDER BY id";
     let before = (

@@ -46,6 +46,8 @@ Example: ticket 1234, outbound, Soja, company's own stock, 30.000 kg; a "Saída"
 
 ## Data (for the Architect)
 
+Slice 1's backend chose `Skipped` with the data beside it: see [weighing, Não lançar](../../../backend/crates/weighing/docs/stock.md#não-lançar).
+
 Additive: on the ticket, what covers it (movement or manual ticket), the reason, who, when. A new `stock_status` value would break the previous version when it reads the row; keeping `Skipped` with the new data beside it wouldn't, but every path that re-evaluates a `Skipped` ticket (resend, correction) must look at it. AC-10 crosses two modules: `inventory` asks through a port wired in `app`, as it does for closed harvests (ADR 0032); unlike there, AC-10 does not accept the race.
 
 ## Slices
