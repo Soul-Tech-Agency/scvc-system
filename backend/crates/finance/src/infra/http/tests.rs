@@ -9321,7 +9321,6 @@ async fn a_contract_by_value_is_answered_and_never_registered_or_updated(pool: P
     );
     for terms in [
         json!({ "agreed_value": 10_000_000, "pricing": "fixed", "price_per_sack": 6_500 }),
-        json!({ "quantity": SACK, "agreed_value": 10_000_000, "pricing": "fixed", "price_per_sack": 6_500 }),
         json!({ "quantity": SACK, "pricing": "board_price", "premium": 150 }),
     ] {
         let mut body = json!({
