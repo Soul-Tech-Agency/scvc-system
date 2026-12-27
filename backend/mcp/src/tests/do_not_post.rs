@@ -193,6 +193,7 @@ async fn a_mark_shows_the_exit_and_both_weights_and_confirms_only_what_it_showed
     assert_eq!(
         lines(&shown),
         [
+            "Empresa: Fazenda Boa",
             "Ticket 1234, de 13/10/2026: Soja, 30.000 kg",
             "Já lançado à mão: saída digitada de 13/10/2026, Ana Souza, 29.500 kg",
             "O ticket tem 500 kg a mais que a saída digitada. O estoque fica com o que foi digitado.",
@@ -264,6 +265,7 @@ async fn undoing_warns_that_the_grain_leaves_twice() {
     assert_eq!(
         lines(&shown),
         [
+            "Empresa: Fazenda Boa",
             "Ticket 1234, de 13/10/2026: Soja, 30.000 kg",
             "Já lançado à mão: saída digitada de 13/10/2026, Ana Souza, 29.500 kg",
             "O ticket vai tirar o grão do estoque. Se a saída digitada continuar, o grão sai duas vezes.",
@@ -301,6 +303,7 @@ async fn a_possible_duplicate_is_posted_only_after_the_person_says_it_is_another
     assert_eq!(
         lines(&answered),
         [
+            "Empresa: Fazenda Boa",
             warning,
             "Só confirme se for outra carga: o ticket vai para o estoque mesmo assim.",
         ]
