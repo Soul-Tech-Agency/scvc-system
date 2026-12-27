@@ -2,7 +2,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use super::{AFTER_STARTUP, Job};
-use crate::adapters::fiscal_ports;
+use crate::adapters::{ChecksPool, fiscal_ports};
 
 pub(super) const EVERY: Duration = Duration::from_secs(10);
 
@@ -15,7 +15,7 @@ pub fn job(
         AFTER_STARTUP,
         EVERY,
         move |pool, _request_id| {
-            let ports = fiscal_ports(&pool);
+            let ports = fiscal_ports(&pool, &ChecksPool::new(&pool));
             Box::pin(fiscal::expand_invoice_import_zips(
                 pool,
                 ports,

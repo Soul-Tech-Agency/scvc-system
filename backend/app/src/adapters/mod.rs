@@ -128,24 +128,34 @@ pub use tasks_task_directory::TasksTaskDirectory;
 pub use weighing_company_data::WeighingCompanyData;
 pub use weighing_ticket_directory::WeighingTicketDirectory;
 
-const PURGE_GUARD_CONNECTIONS: u32 = 2;
+const CHECK_CONNECTIONS: u32 = 4;
 
-/// The guard reads while the purge holds a connection of `pool`, so it has a pool of its own:
-/// taking a second one from `pool` would leave simultaneous purges waiting for each other.
-pub fn partner_purge_guard(pool: &PgPool) -> party::PartnerPurgeGuard {
-    let own = PgPoolOptions::new()
-        .max_connections(PURGE_GUARD_CONNECTIONS)
-        .acquire_timeout(pool.options().get_acquire_timeout())
-        .connect_lazy_with(pool.connect_options().as_ref().clone());
+/// The connections of the reads that run while a transaction of the main pool is open: taking
+/// them from the main pool would leave simultaneous transactions waiting for each other.
+/// Only for short reads that take no lock and no other connection.
+pub struct ChecksPool(PgPool);
+
+impl ChecksPool {
+    pub fn new(main: &PgPool) -> Self {
+        Self(
+            PgPoolOptions::new()
+                .max_connections(CHECK_CONNECTIONS)
+                .acquire_timeout(main.options().get_acquire_timeout())
+                .connect_lazy_with(main.connect_options().as_ref().clone()),
+        )
+    }
+}
+
+pub fn partner_purge_guard(checks: &ChecksPool) -> party::PartnerPurgeGuard {
     party::PartnerPurgeGuard::new(
-        Arc::new(InventoryStockDirectory::new(own.clone())),
-        Arc::new(FinancePartnerOpenItems::new(own)),
+        Arc::new(InventoryStockDirectory::new(checks.0.clone())),
+        Arc::new(FinancePartnerOpenItems::new(checks.0.clone())),
     )
 }
 
-pub fn fiscal_ports(pool: &PgPool) -> fiscal::FiscalPorts {
+pub fn fiscal_ports(pool: &PgPool, checks: &ChecksPool) -> fiscal::FiscalPorts {
     fiscal::FiscalPorts {
-        finance: Arc::new(FinanceOperationDirectory::new(pool.clone())),
+        finance: Arc::new(FinanceOperationDirectory::new(pool.clone()).checking_titles_on(checks)),
         partners: Arc::new(PartyPartnerDetails::new(pool.clone())),
         companies: Arc::new(PartyCompanyDirectory::new(pool.clone())),
         products: Arc::new(InventoryProductCatalog::new(pool.clone())),

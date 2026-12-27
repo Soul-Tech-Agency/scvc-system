@@ -3,15 +3,26 @@ use shared_kernel::{RepositoryError, UseCaseError};
 use sqlx::PgPool;
 use uuid::Uuid;
 
+use super::ChecksPool;
 use super::fiscal_pending_ports::not_integrated;
 
 pub struct FinanceOperationDirectory {
     pool: PgPool,
+    titles: PgPool,
 }
 
 impl FinanceOperationDirectory {
     pub fn new(pool: PgPool) -> Self {
-        Self { pool }
+        Self {
+            titles: pool.clone(),
+            pool,
+        }
+    }
+
+    /// `fiscal` asks for a note's title with a transaction open.
+    pub fn checking_titles_on(mut self, checks: &ChecksPool) -> Self {
+        self.titles = checks.0.clone();
+        self
     }
 }
 
@@ -126,7 +137,7 @@ impl fiscal::FinanceDirectory for FinanceOperationDirectory {
         company_id: Uuid,
         invoice_id: Uuid,
     ) -> Result<Option<fiscal::TitleRef>, UseCaseError> {
-        finance::find_title_by_fiscal_invoice(&self.pool, company_id, invoice_id)
+        finance::find_title_by_fiscal_invoice(&self.titles, company_id, invoice_id)
             .await?
             .map(|title| {
                 Ok(fiscal::TitleRef {
@@ -150,11 +161,23 @@ impl fiscal::FinanceDirectory for FinanceOperationDirectory {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+    use std::time::Duration;
+
+    use axum::body::{Body, to_bytes};
+    use axum::http::{Request, StatusCode};
     use chrono::NaiveDate;
     use fiscal::FinanceDirectory;
+    use serde_json::{Value, json};
+    use shared_kernel::nfe::check_digit;
+    use shared_kernel::storage::InMemoryFileStorage;
+    use sqlx::postgres::PgPoolOptions;
+    use tower::ServiceExt;
 
     use super::*;
     use crate::adapters::fiscal_pending_ports::refused_by;
+    use crate::adapters::fiscal_ports;
+    use crate::adapters::testing::as_owner;
 
     fn summary(freight: Option<finance::SaleSummaryFreight>) -> finance::SaleSummary {
         finance::SaleSummary {
@@ -810,5 +833,158 @@ mod tests {
                     .is_empty()
             );
         }
+    }
+
+    const BOUNDARY: &str = "checks-boundary";
+
+    struct OneConnection {
+        router: axum::Router,
+        owner: Uuid,
+        company_id: Uuid,
+        purchase_id: Uuid,
+        access_key: String,
+    }
+
+    impl OneConnection {
+        /// `fiscal` over a main pool of one connection, with a purchase to link a note to.
+        async fn start(pool: &PgPool) -> Self {
+            party::migrate(pool).await.unwrap();
+            finance::migrate(pool).await.unwrap();
+            fiscal::migrate(pool).await.unwrap();
+            let (company_id, purchase_id) = (Uuid::now_v7(), Uuid::now_v7());
+            sqlx::query(
+                "INSERT INTO finance.purchases
+                   (id, company_id, producer_id, product_id, quantity, purchased_on, status, created_at)
+                 VALUES ($1, $2, $3, $4, 1000, DATE '2026-10-01', 'pending', now())",
+            )
+            .bind(purchase_id)
+            .bind(company_id)
+            .bind(Uuid::now_v7())
+            .bind(Uuid::now_v7())
+            .execute(pool)
+            .await
+            .unwrap();
+            let single = PgPoolOptions::new()
+                .max_connections(1)
+                .acquire_timeout(Duration::from_secs(5))
+                .connect_lazy_with(pool.connect_options().as_ref().clone());
+            let router = fiscal::router(
+                single.clone(),
+                fiscal_ports(&single, &ChecksPool::new(&single)),
+                fiscal::FiscalGateways::new([7; 32]).unwrap(),
+                Arc::new(InMemoryFileStorage::default()),
+                false,
+            );
+            let body = "4126104572317400011055001000000078100000078";
+            let digit = check_digit(body.as_bytes());
+            Self {
+                router,
+                owner: Uuid::now_v7(),
+                company_id,
+                purchase_id,
+                access_key: format!("{body}{digit}"),
+            }
+        }
+
+        async fn send(
+            &self,
+            request: axum::http::request::Builder,
+            body: Vec<u8>,
+        ) -> (StatusCode, Value) {
+            let response = self
+                .router
+                .clone()
+                .oneshot(
+                    as_owner(request, self.owner, self.company_id)
+                        .body(Body::from(body))
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            let status = response.status();
+            let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+            (
+                status,
+                serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+            )
+        }
+
+        async fn attach(&self, link: &[(&str, &str)]) -> (StatusCode, Value) {
+            let fields = [
+                ("pdf", "%PDF-1.4"),
+                ("kind", "nfe"),
+                ("access_key", self.access_key.as_str()),
+                ("number", "78"),
+                ("series", "1"),
+                ("issuer_name", "Agropecuária São João"),
+                ("issuer_document", "45723174000110"),
+                ("issued_on", "2026-10-01"),
+                ("total", "150000"),
+            ];
+            let mut body = String::new();
+            for (name, value) in fields.iter().chain(link) {
+                body.push_str(&format!(
+                    "--{BOUNDARY}\r\nContent-Disposition: form-data; name=\"{name}\"\r\n\r\n{value}\r\n"
+                ));
+            }
+            body.push_str(&format!("--{BOUNDARY}--\r\n"));
+            let request = Request::post("/invoices").header(
+                "content-type",
+                format!("multipart/form-data; boundary={BOUNDARY}"),
+            );
+            self.send(request, body.into_bytes()).await
+        }
+
+        async fn attached(&self) -> String {
+            let (status, note) = self.attach(&[]).await;
+            assert_eq!(status, StatusCode::CREATED, "{note}");
+            format!("/invoices/{}", note["data"]["id"].as_str().unwrap())
+        }
+    }
+
+    #[sqlx::test]
+    async fn linking_a_note_finishes_when_it_holds_the_only_connection_of_the_main_pool(
+        pool: PgPool,
+    ) {
+        let fiscal = OneConnection::start(&pool).await;
+        let path = fiscal.attached().await;
+
+        let (status, note) = fiscal
+            .send(
+                Request::patch(&path).header("content-type", "application/json"),
+                json!({ "operation": "purchase", "operation_id": fiscal.purchase_id })
+                    .to_string()
+                    .into_bytes(),
+            )
+            .await;
+
+        assert_eq!(status, StatusCode::OK, "{note}");
+        assert_eq!(
+            note["data"]["operation_id"],
+            fiscal.purchase_id.to_string(),
+            "{note}"
+        );
+    }
+
+    #[sqlx::test]
+    async fn restoring_a_linked_note_finishes_when_it_holds_the_only_connection_of_the_main_pool(
+        pool: PgPool,
+    ) {
+        let fiscal = OneConnection::start(&pool).await;
+        let path = fiscal.attached().await;
+        let (status, removed) = fiscal.send(Request::delete(&path), Vec::new()).await;
+        assert_eq!(status, StatusCode::OK, "{removed}");
+        let purchase_id = fiscal.purchase_id.to_string();
+
+        let (status, note) = fiscal
+            .attach(&[
+                ("operation", "purchase"),
+                ("operation_id", purchase_id.as_str()),
+            ])
+            .await;
+
+        assert_eq!(status, StatusCode::OK, "{note}");
+        assert_eq!(note["restored"], true, "{note}");
+        assert_eq!(note["data"]["operation_id"], purchase_id, "{note}");
     }
 }

@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use super::{AFTER_STARTUP, HOUR, Job};
-use crate::adapters::fiscal_ports;
+use crate::adapters::{ChecksPool, fiscal_ports};
 
 pub fn job(
     gateways: fiscal::FiscalGateways,
@@ -12,7 +12,7 @@ pub fn job(
         AFTER_STARTUP,
         HOUR,
         move |pool, _request_id| {
-            let ports = fiscal_ports(&pool);
+            let ports = fiscal_ports(&pool, &ChecksPool::new(&pool));
             let gateways = gateways.clone();
             let file_storage = file_storage.clone();
             Box::pin(async move {
@@ -89,7 +89,7 @@ mod tests {
 
         fiscal::expire_invoice_imports(
             pool.clone(),
-            fiscal_ports(&pool),
+            fiscal_ports(&pool, &ChecksPool::new(&pool)),
             gateways,
             Arc::new(InMemoryFileStorage::default()),
         )

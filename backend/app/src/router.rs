@@ -17,8 +17,8 @@ use utoipa::ToSchema;
 use utoipa_scalar::{Scalar, Servable};
 
 use crate::adapters::{
-    AuditTaxRuleHistory, DashboardCatalogOptions, DashboardEvaluationSources, DashboardSavedCards,
-    FarmingFieldDirectory, FarmingPlantingDirectory, FinanceCostDirectory,
+    AuditTaxRuleHistory, ChecksPool, DashboardCatalogOptions, DashboardEvaluationSources,
+    DashboardSavedCards, FarmingFieldDirectory, FarmingPlantingDirectory, FinanceCostDirectory,
     FinanceExpensePaymentDirectory, FinanceGrainDebtDirectory, FinanceHarvestClosingDirectory,
     FinancePayrollDirectory, FinancePlantingExpenses, FinanceSalaryDirectory, FiscalNoteDirectory,
     InventoryFinanceClosedHarvests, InventoryHarvestCatalog, InventoryProductCatalog,
@@ -297,6 +297,7 @@ fn api_routes(
     gateways: &Gateways,
 ) -> Result<Router, crate::BoxError> {
     let catalog = permission_catalog(config.cameras_enabled);
+    let checks = ChecksPool::new(&pool);
     let users = Arc::new(PartyUserDirectory::new(pool.clone()));
     let actors = Arc::new(PartyAuthActorDirectory::new(pool.clone()));
     let partners = Arc::new(PartyPartnerDirectory::new(pool.clone()));
@@ -353,7 +354,7 @@ fn api_routes(
             config.cameras().is_some(),
         )))
         .merge(company_kind::serving(
-            party::router(pool.clone(), catalog.clone(), partner_purge_guard(&pool)),
+            party::router(pool.clone(), catalog.clone(), partner_purge_guard(&checks)),
             party::COMPANY_KINDS,
         ))
         .merge(company_kind::serving(
@@ -657,7 +658,7 @@ fn api_routes(
         Some(fiscal_gateways) => routes.merge(company_kind::serving(
             fiscal::router_with_history(
                 pool.clone(),
-                fiscal_ports(&pool),
+                fiscal_ports(&pool, &checks),
                 fiscal_gateways.clone(),
                 gateways.file_storage.clone(),
                 config.fiscal_retention_purge_enabled,

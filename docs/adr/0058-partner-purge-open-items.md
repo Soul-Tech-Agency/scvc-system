@@ -24,7 +24,7 @@
 1. At the request, after the owner check and after the partner is found: an integration key, a member or the assistant learns nothing.
 2. In `PartnerRepository::purge`, after `SELECT ... FOR UPDATE` on the partner's row and before the first `DELETE`. A refusal rolls back: nothing is deleted, audited or published.
 
-The second check reads committed data through another connection, so whatever was saved while the purge waited for the row is seen. A purge uses two connections for that moment. The second comes from a pool of the guard's own (at most 2 connections, opened at the first use, with the main pool's acquire timeout), never from the main one: purges at the same time would each hold a connection and wait for another.
+The second check reads committed data through another connection, so whatever was saved while the purge waited for the row is seen. A purge uses two connections for that moment. The second comes from the checks pool (at most 4 connections, opened at the first use, with the main pool's acquire timeout, shared with `fiscal`'s check of a note's title), never from the main one: purges at the same time would each hold a connection and wait for another.
 
 ## D3. The race that is left
 

@@ -78,7 +78,7 @@ mod tests {
     use super::*;
 
     async fn call(pool: &PgPool, request: Request<Body>) -> Value {
-        let guard = crate::adapters::partner_purge_guard(pool);
+        let guard = crate::adapters::partner_purge_guard(&crate::adapters::ChecksPool::new(pool));
         let response = party::router(pool.clone(), party::PERMISSIONS.into(), guard)
             .oneshot(request)
             .await

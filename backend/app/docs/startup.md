@@ -15,11 +15,11 @@
 |---|---|
 | main (`DATABASE_MAX_CONNECTIONS`) | 20 by default |
 | the quick job running (`app/docs/jobs.md`) | 4 |
-| the partner purge's check (`adapters::partner_purge_guard`, ADR 0058 D2), opened at its first use | 2 |
+| checks (`adapters::ChecksPool`), one for the routes, opened at its first use | 4 |
 
-One instance opens at most 26 with the defaults, against the `max_connections=100` of `deploy/docker-compose.yml` (3 of them reserved by Postgres for superusers). Whoever raises `DATABASE_MAX_CONNECTIONS` adds the other 6 to the count.
+One instance opens at most 28 with the defaults, against the `max_connections=100` of `deploy/docker-compose.yml` (3 of them reserved by Postgres for superusers). Whoever raises `DATABASE_MAX_CONNECTIONS` adds the other 8 to the count.
 
-A read that has to run while a transaction is open, outside it, never takes its connection from the pool that transaction came from: with as many transactions as connections, each would wait for the others.
+A read that has to run while a transaction is open, outside it, never takes its connection from the pool that transaction came from: with as many transactions as connections, each would wait for the others. It takes it from the checks pool: the partner purge's check (ADR 0058 D2) and the title of a fiscal note (`fiscal`'s link and restore, and its other reads of that title). They can share it because each is a short read that holds one connection, takes no lock and asks for no other connection, so a check only waits for another check to end; a new use must keep that true. Four connections, so slower purge checks leave room for the notes'. The jobs that build `fiscal`'s ports give them a pool of their own, which opens no connection: no job reads that title.
 
 The server (`server.rs`, hyper's HTTP/1.1 server; the proxy in front speaks HTTP/1.1 to the API, and nothing uses HTTP/2) closes a connection whose request headers don't arrive whole within 10 seconds, so a slow client can't hold connections open. The same 10 seconds also close a connection left idle between two requests, so the proxy's idle timeout for its connections to the API must be shorter; otherwise the proxy may send a request on a connection the API is closing and answer 502.
 

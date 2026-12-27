@@ -9,7 +9,7 @@ use tower::ServiceExt;
 use uuid::Uuid;
 
 async fn call(pool: &PgPool, request: Request<Body>) -> Value {
-    let guard = crate::adapters::partner_purge_guard(pool);
+    let guard = crate::adapters::partner_purge_guard(&crate::adapters::ChecksPool::new(pool));
     let response = party::router(pool.clone(), crate::router::permission_catalog(true), guard)
         .oneshot(request)
         .await
@@ -62,7 +62,7 @@ pub async fn company_of(pool: &PgPool, owner: Uuid, document: &str) -> Uuid {
     created["data"]["id"].as_str().unwrap().parse().unwrap()
 }
 
-fn as_owner(
+pub fn as_owner(
     builder: axum::http::request::Builder,
     owner: Uuid,
     company_id: Uuid,

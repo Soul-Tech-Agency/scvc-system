@@ -51,7 +51,7 @@ mod tests {
     }
 
     async fn sign_up_by(pool: &PgPool, email: &str, phone: &str, document: &str, channel: &str) {
-        let guard = crate::adapters::partner_purge_guard(pool);
+        let guard = crate::adapters::partner_purge_guard(&crate::adapters::ChecksPool::new(pool));
         let response = party::router(pool.clone(), party::PERMISSIONS.into(), guard)
             .oneshot(
                 axum::http::Request::post("/users")

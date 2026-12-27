@@ -180,7 +180,10 @@ impl World {
     async fn expiry_job(&self) {
         fiscal::expire_invoice_imports(
             self.api.pool.clone(),
-            crate::adapters::fiscal_ports(&self.api.pool),
+            crate::adapters::fiscal_ports(
+                &self.api.pool,
+                &crate::adapters::ChecksPool::new(&self.api.pool),
+            ),
             self.gateways.clone(),
             self.api.file_storage.clone(),
         )
