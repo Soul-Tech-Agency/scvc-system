@@ -28,6 +28,7 @@ Hours are of one agent, with its tests and GitHub runs, without review rounds. T
 | **G7, G12, G14** in the grid | the bar in the page of the card; functions and other cards; the removal that names who uses the card | the bar in the panel of the gallery; the cards not saved yet in `board.unsaved` and in the `uses` of the preview; the old addresses lead to "Editar" | `edit-grid.tsx`, `gallery.tsx`, `lib/use-live-result.ts` | G5; the servers of G11 and G13 | with G3b | 1.5 |
 | **G8**, **G9** charts | **done**: the page, the page of the card, the gallery and the panel in "Editar" (`home.md`, `charts.md`). A new chart joins with its definition in `lib/chart-model.ts`, its title and, when its group is not "Dinheiro", its line in `CHART_GROUPS` of `lib/gallery.ts` | nothing | `lib/use-chart-queue.ts`, `lib/gallery.ts`, `components/card-panel.tsx` | G5 | yes | |
 | **G10** past months | **done**: the page, the page of the card, and "Modelo" in the element's menu (`home.md`, "Editar") | nothing | `lib/number-model.ts`, `lib/chart-model.ts`, `components/edit-grid.tsx` | G3b | yes | |
+| **G15** a chart seen before it is added | **built in code, not verified**: `home.md`, "Editar", "Preview of a chart" | the runs of its tests, and the review | `components/chart-preview-panel.tsx`, `components/chart-drawing.tsx`, `components/gallery.tsx` | G5, G8 | yes | |
 
 ## Order
 

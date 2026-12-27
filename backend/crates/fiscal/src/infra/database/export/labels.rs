@@ -72,6 +72,7 @@ pub fn status(status: IssueStatus) -> &'static str {
         IssueStatus::Rejected => "Rejeitada",
         IssueStatus::Denied => "Denegada",
         IssueStatus::Canceled => "Cancelada",
+        IssueStatus::Voided => "Inutilizada",
     }
 }
 
@@ -115,6 +116,7 @@ mod tests {
         assert_eq!(status(IssueStatus::Rejected), "Rejeitada");
         assert_eq!(status(IssueStatus::Denied), "Denegada");
         assert_eq!(status(IssueStatus::Canceled), "Cancelada");
+        assert_eq!(status(IssueStatus::Voided), "Inutilizada");
         assert_eq!(step(SefazStep::Transmission), "Envio");
         assert_eq!(step(SefazStep::Query), "Consulta");
         assert_eq!(step(SefazStep::Cancellation), "Cancelamento");

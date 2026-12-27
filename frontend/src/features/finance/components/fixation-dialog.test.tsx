@@ -9,7 +9,7 @@ import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 
 import type { Contract } from "../api/contracts";
-import { SALE_CONTRACT_ID, aFixation, aSaleContract, sacks } from "../test/factories";
+import { SALE_CONTRACT_ID, WITHOUT_QUANTITY, aFixation, aSaleContract, sacks } from "../test/factories";
 import { renderPage } from "../test/helpers";
 import { FixationDialog, fixationInfoLines } from "./fixation-dialog";
 
@@ -134,6 +134,14 @@ describe("FixationDialog", () => {
     expect(within(dialog).getByRole("button", { name: "Registrar fixação" })).toBeDisabled();
   });
 
+  it("suggests no quantity for a contract without one", async () => {
+    renderPage(<Harness value={{ ...contract, ...WITHOUT_QUANTITY }} />);
+    const dialog = await screen.findByRole("dialog", { name: "Registrar fixação" });
+    expect(within(dialog).getByText("Falta fixar —.")).toBeInTheDocument();
+    expect(within(dialog).getByRole("textbox", { name: "Quantidade fixada" })).toHaveValue("");
+    expect(within(dialog).queryByRole("button", { name: /^Usar o que falta fixar/ })).not.toBeInTheDocument();
+  });
+
   it("tells when nothing waits for a price, or when the figure is missing", () => {
     expect(fixationInfoLines({ ...contract, unpriced_delivered: 0 }, sacks(100), 13_000, "2026-03-10")[1]).toBe(
       "Ainda não há entregas sem preço. A conta a receber nasce quando as próximas entregas usarem esta fixação.",
@@ -142,5 +150,10 @@ describe("FixationDialog", () => {
       "As entregas já feitas e ainda sem preço, da mais antiga à mais nova, recebem este preço e viram uma conta a receber.",
     );
     expect(fixationInfoLines(contract, null, 13_000, "2026-03-10")).toEqual([]);
+  });
+
+  it("leaves the due date out when it passes the year 9999", () => {
+    const line = fixationInfoLines({ ...contract, payment_modality: "term", payment_term_days: 30, payment_due_on: null }, sacks(100), 13_000, "9999-12-31")[1];
+    expect(line).toMatch(/viram uma conta a receber\.$/);
   });
 });

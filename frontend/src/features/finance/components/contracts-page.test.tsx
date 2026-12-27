@@ -66,6 +66,8 @@ describe("ContractsPage", () => {
     await screen.findByRole("table", { name: "Lista de contratos de compra e venda" });
     expect(lastQuery(contracts).get("status")).toBe("open");
     expect(screen.getByText("3 contratos")).toBeInTheDocument();
+    expect(screen.getByRole("columnheader", { name: "Margem bruta" })).toBeInTheDocument();
+    expect(screen.getByText("Margem bruta: Diferença entre o preço de venda e o preço médio de compra. Não desconta frete, secagem, impostos, comissões nem o custo do prazo de pagamento.")).toBeInTheDocument();
 
     const sale = rowOf("Empresa B");
     expect(within(sale).getByRole("link", { name: "Empresa B" })).toHaveAttribute("href", "/comercial/contratos/s1");

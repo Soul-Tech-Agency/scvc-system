@@ -97,7 +97,7 @@ Desktop, a sale contract a fixar, open, with one link:
 | Ver todas as vendas deste contrato                                           |
 |                                                                              |
 | Ligações                                                                     |
-|   Margem  R$ 5,00 por saca · R$ 2.500,00 no total  [Parcial]                |
+|   Margem bruta  R$ 5,00 por saca · R$ 2.500,00 no total  [Parcial]          |
 |   Preço médio do outro lado  R$ 60,00 / sc                                   |
 | +--------------------------------------------------------------------------+ |
 | | Contrato ligado           Preço            Quantidade ligada        [..] | |
@@ -105,7 +105,7 @@ Desktop, a sale contract a fixar, open, with one link:
 | +--------------------------------------------------------------------------+ |
 | [ Ligar a contrato de compra ]                                               |
 | A ligação é só de planejamento: não muda estoque, compras, vendas nem contas.|
-| A margem é bruta: sem frete, secagem, impostos, comissões nem o custo do prazo. |
+| Quando há corretor, a margem depois da comissão aparece ao lado.             |
 |                                                                              |
 | Ver o histórico deste contrato                                               |
 +------------------------------------------------------------------------------+
@@ -263,12 +263,12 @@ The summary (a `dl`) and the table, from the contract's computed figures and its
 
 | Line | Content | API field |
 |---|---|---|
-| Margem por saca | `Money` with `per="sc"`, with the marks of 6.9: **Parcial** (`margin_partial` is true) or **Preço a fixar** (there are links and `margin_per_sack` is `null`) | `margin_per_sack`, `margin_partial` |
-| Margem total | `Money`; **Valor muito grande** (7.12) when `margin_total` is `null` and `margin_per_sack` has a value (the API leaves the total out when it does not fit in 64 bits, with absurd quantities), with the tooltip "O total passa do que o sistema consegue calcular. A margem por saca está certa." | `margin_total` |
+| Margem bruta por saca | `Money` with `per="sc"`, with the marks of 6.9: **Parcial** (`margin_partial` is true) or **Preço a fixar** (there are links and `margin_per_sack` is `null`); below it, always: "Diferença entre o preço de venda e o preço médio de compra. Não desconta frete, secagem, impostos, comissões nem o custo do prazo de pagamento." | `margin_per_sack`, `margin_partial` |
+| Margem bruta total | `Money`; **Valor muito grande** (7.12) when `margin_total` is `null` and `margin_per_sack` has a value (the API leaves the total out when it does not fit in 64 bits, with absurd quantities), with the tooltip "O total passa do que o sistema consegue calcular. A margem por saca está certa." | `margin_total` |
 | Preço médio do outro lado | `Money` with `per="sc"`: "dos contratos ligados, pesado pela quantidade de cada ligação" | `average_linked_price` |
 | Comissão por saca | `Money` with `per="sc"`; shown only when this contract has a broker, with the line "A comissão do corretor deste contrato, por saca." | `commission_per_sack` |
 | Margem por saca após a comissão | `Money` with `per="sc"`, with the same marks (Parcial, Preço a fixar) as the margin | `margin_after_commission_per_sack` |
-| Margem total após a comissão | `Money`, with the same rules as "Margem total" (7.12 for a value too large) | `margin_after_commission_total` |
+| Margem total após a comissão | `Money`, with the same rules as "Margem bruta total" (7.12 for a value too large) | `margin_after_commission_total` |
 
 The three lines of the commission are drawn **when any commission is part of the margin**: this contract has a broker (`commission_per_sack` is not `null`) or the linked contract on the other side has one, which shows as `margin_after_commission_per_sack` being different from `margin_per_sack`. Without any broker the margin after the commission is the margin itself, so the lines are left out and nothing is repeated. The margin stays **gross** and keeps its place and its marks; the margin after the commission is shown **beside** it, never instead (AC-12): "R$ 5,00 por saca · R$ 2.500,00 no total" and, under it, "Depois da comissão: R$ 4,90 por saca · R$ 2.450,00 no total".
 
@@ -283,7 +283,7 @@ When a mark shows, a line explains it: **Parcial**: "A margem usa só a parte qu
 
 **Remover a ligação (`simple`):** title "Remover a ligação com {parceiro}?"; text "Os dois contratos deixam de contar essa quantidade como coberta. Estoque, compras, vendas e contas não mudam. Esta ação não pode ser desfeita."; buttons "Cancelar" and "Remover". Success: toast "Ligação removida." On a closed contract the links stay as history and the table has no actions.
 
-Under the table: "A ligação é só de planejamento: não muda estoque, compras, vendas nem contas." and "A margem é bruta: sem frete, secagem, impostos, comissões nem o custo do prazo. Quando há corretor, a margem depois da comissão aparece ao lado."
+Under the table: "A ligação é só de planejamento: não muda estoque, compras, vendas nem contas." and "Quando há corretor, a margem depois da comissão aparece ao lado."
 
 ## Actions
 
@@ -399,5 +399,5 @@ Stories: "As an owner, I want to link purchase contracts to sale contracts, so t
 Decided by the user, 2026-10-26 (AC-4). For a farm the page works for a **sale contract** only.
 
 - A **purchase contract** opened by address (`/comercial/contratos/{id}` whose response has `kind: purchase`) shows `NotAvailableState` (6.7), as does `/comercial/compras?contrato=` (the grain purchases' pages are a grain merchant's).
-- The section "Ligações", its button "Ligar a contrato de compra", the menu item with the same name, the margin and coverage lines ("Coberto", "Descoberto", "Margem") are not drawn: a link needs a purchase contract.
+- The section "Ligações", its button "Ligar a contrato de compra", the menu item with the same name, the margin and coverage lines ("Coberto", "Descoberto", "Margem bruta") are not drawn: a link needs a purchase contract.
 - "Fixações", "Entregas" (the sales allocated to the contract), the broker, the quality standard, and the commission stay as for any sale contract.

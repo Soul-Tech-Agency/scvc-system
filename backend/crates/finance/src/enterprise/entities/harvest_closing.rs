@@ -82,6 +82,10 @@ impl ClosingSurplus {
             rejection_code: None,
         })
     }
+
+    pub fn known_value(&self) -> Option<i64> {
+        (self.quantity == 0 || self.price_per_sack.is_some()).then_some(self.value)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -273,7 +277,7 @@ impl HarvestClosing {
             total
                 .checked_add(product.figures.gross_result.unwrap_or(0))?
                 .checked_add(product.carried_surplus_value)?
-                .checked_add(product.surplus.value)
+                .checked_add(product.surplus.known_value()?)
         })
     }
 
@@ -440,6 +444,21 @@ pub(crate) mod tests {
             .total_result(),
             None
         );
+    }
+
+    #[test]
+    fn a_sobra_without_a_price_has_no_value_and_leaves_no_total() {
+        let unpriced = ClosingSurplus {
+            quantity: 21_399_000,
+            ..ClosingSurplus::default()
+        };
+        let priced = ClosingSurplus::new(21_399_000, Some(12_000)).unwrap();
+
+        assert_eq!(unpriced.known_value(), None);
+        assert_eq!(priced.known_value(), Some(4_279_800));
+        assert_eq!(ClosingSurplus::default().known_value(), Some(0));
+        let products = vec![product(Some(1_900_000), priced), product(None, unpriced)];
+        assert_eq!(closing(products).total_result(), None);
     }
 
     #[test]

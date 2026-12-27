@@ -6,6 +6,7 @@ import { Dialog as DialogPrimitive } from "radix-ui"
 
 import { Button } from "@/components/ui/button"
 import { HoldsPage } from "@/lib/page-hold"
+import { spendsLatePresses } from "@/lib/spend-late-presses"
 import { XIcon } from "lucide-react"
 
 function Dialog({
@@ -66,6 +67,7 @@ function DialogContent({
           className
         )}
         {...props}
+        {...spendsLatePresses(props)}
       >
         <HoldsPage />
         {children}

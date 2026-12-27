@@ -1,6 +1,7 @@
 import { formatCalendarDate, formatCount, formatMoney } from "@/lib/formatters";
 import { addDays } from "@/lib/period";
 import { formatQuantity } from "@/lib/units";
+import { isCalendarDate } from "@/lib/validators";
 
 import type { Purchase } from "../api/purchases";
 import type { Sale, SaleItem } from "../api/sales";
@@ -221,7 +222,9 @@ export function contractDueSentence(
   }
   const days = terms.days ?? 0;
   if (days === 0) return `${start} ${formatCalendarDate(date)}.`;
-  const due = formatCalendarDate(addDays(date, days));
+  const dueOn = addDays(date, days);
+  if (!isCalendarDate(dueOn)) return "";
+  const due = formatCalendarDate(dueOn);
   return terms.modality === "term" ? `${start} ${due}, ${daysAfter(days, operation)}.` : `${start} ${due}.`;
 }
 

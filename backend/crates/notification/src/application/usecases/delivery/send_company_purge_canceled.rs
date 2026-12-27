@@ -205,21 +205,27 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn who_canceled_missing_from_the_members_is_not_found_and_nothing_is_sent() {
+    async fn who_canceled_missing_from_the_members_is_named_as_a_user() {
         let company_id = Uuid::now_v7();
         let setup =
             setup(FakeRecipientDirectory::default().with_members(company_id, vec![owner(&ana())]));
 
-        let result = setup
-            .usecase
-            .handle(
-                &Actor::system(None, company_id),
-                request(Some(Uuid::now_v7())),
-            )
-            .await;
+        let request = request(Some(Uuid::now_v7()));
+        let entry = request.inbox;
 
-        assert!(matches!(result, Err(UseCaseError::NotFound("user"))));
-        assert!(setup.gateway.sent().is_empty());
+        setup
+            .usecase
+            .handle(&Actor::system(None, company_id), request)
+            .await
+            .unwrap();
+
+        let sent = setup.gateway.sent();
+        assert_eq!(sent.len(), 2);
+        assert_eq!(
+            sent[0].body,
+            "Um usuário da empresa cancelou o pedido para apagar a companhia Fazenda Santa Rita. Nada foi apagado."
+        );
+        assert!(setup.repository.inbox_has(&entry));
     }
 
     #[tokio::test]

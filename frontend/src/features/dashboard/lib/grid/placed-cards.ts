@@ -1,4 +1,5 @@
 import type { Card, LayoutCard } from "../../api/types";
+import { CHART_DEFINITIONS } from "../chart-model";
 import { isKnownCard } from "../known-card";
 import { isKnownChartCard } from "../known-chart";
 import { isMetric } from "../leaves";
@@ -6,7 +7,7 @@ import { metricParams } from "../metrics";
 import { CURRENT_HARVEST } from "../rows";
 import { closeEmptyRows, phoneOrder, placeCards, readingOrder, type CardKind, type PlacedCard, type Size } from "./geometry";
 
-const NEW_CHART: Size = { w: 6, h: 4 };
+const NEW_CHARTS: Record<"columns" | "bars", Size> = { columns: { w: 6, h: 4 }, bars: { w: 6, h: 5 } };
 
 export function mayHaveLines({ formula }: Pick<Card, "formula">): boolean {
   if (!isMetric(formula)) return false;
@@ -22,7 +23,7 @@ export function kindOf(card: LayoutCard): CardKind {
 }
 
 export function firstSize(card: LayoutCard): Size {
-  if (isKnownChartCard(card)) return NEW_CHART;
+  if (isKnownChartCard(card)) return NEW_CHARTS[CHART_DEFINITIONS[card.ready.chart].shape];
   const [{ w, h }] = placeCards([{ id: card.id, kind: kindOf(card), width: card.width }]);
   return { w, h };
 }

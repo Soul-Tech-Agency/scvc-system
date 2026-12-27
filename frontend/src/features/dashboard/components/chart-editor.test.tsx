@@ -8,9 +8,10 @@ import { resetNavigation, router } from "@/test/navigation";
 import { renderInCompany, restrictedTo } from "@/test/render";
 
 import type { ChartCard } from "../api/chart-types";
-import type { LayoutInput } from "../api/types";
+import type { LayoutCard, LayoutInput } from "../api/types";
+import { cardsInPlace, inPhoneOrder } from "../lib/grid/placed-cards";
 import { aChartCard, aChartValue, catalogWithCharts, FUEL } from "../test/chart-factories";
-import { aCard, cardId, IDS } from "../test/dashboard-factories";
+import { aCard, anUnsupportedCard, cardId, IDS } from "../test/dashboard-factories";
 import { fakeDashboard } from "../test/dashboard-server";
 import { CardEditor } from "./card-editor";
 
@@ -49,6 +50,8 @@ const choose = async (user: ReturnType<typeof userEvent.setup>, field: string, o
 const savedCards = (fake: ReturnType<typeof fakeDashboard>) =>
   (fake.callsTo("save").at(-1)?.body as LayoutInput | undefined)?.cards;
 
+const drawn = (cards: readonly LayoutCard[]) => cardsInPlace(cards).map(({ id, x, y, w, h }) => ({ id, x, y, w, h }));
+
 function withCharts(cards: Parameters<typeof fakeDashboard>[0] = []) {
   const fake = fakeDashboard(cards);
   fake.catalog = catalogWithCharts();
@@ -62,7 +65,8 @@ describe("a new chart", () => {
     await user.click(await screen.findByRole("radio", { name: "Gráfico" }));
     expect(title()).toHaveValue("Entradas e saídas por mês");
     expect(screen.queryByRole("textbox", { name: "Fórmula" })).not.toBeInTheDocument();
-    expect(screen.getByRole("radio", { name: "Médio" })).toBeChecked();
+    expect(screen.queryByRole("group", { name: "Tamanho" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("radio", { name: "Médio" })).not.toBeInTheDocument();
     expect(screen.queryByRole("combobox", { name: "Formato" })).not.toBeInTheDocument();
     await waitFor(() => expect(preview()).toHaveTextContent("Entradas"));
     await waitFor(() => expect(preview()).toHaveTextContent("Atualizado agora"));
@@ -76,7 +80,64 @@ describe("a new chart", () => {
         title: "Entradas e saídas por mês",
         width: 2,
         ready: { chart: "money_in_and_out", options: { months: 6 } },
+        grid: { x: 0, y: 0, w: 6, h: 4 },
       },
+    ]);
+  });
+
+  it.each([
+    ["Sobra do mês", { x: 0, y: 6, w: 6, h: 4 }],
+    ["Despesas por categoria", { x: 0, y: 6, w: 6, h: 5 }],
+  ])("lands at its starting size, and the cards without a place stay where they are drawn: %s", async (name, grid) => {
+    const before = [aCard(1), aCard(2, { width: 2 }), anUnsupportedCard(9), aCard(3, { width: 3 })];
+    const fake = withCharts(before);
+    const { user } = open();
+    await user.click(await screen.findByRole("radio", { name: "Gráfico" }));
+    await choose(user, "Qual gráfico", name);
+    await user.click(button("Salvar card"));
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith("/painel"));
+    expect(savedCards(fake)).toEqual([
+      { ...before[0], grid: { x: 0, y: 0, w: 4, h: 2 } },
+      { ...before[1], grid: { x: 4, y: 0, w: 8, h: 2 } },
+      { ...before[2], grid: { x: 0, y: 2, w: 8, h: 2 } },
+      { ...before[3], grid: { x: 0, y: 4, w: 12, h: 2 } },
+      expect.objectContaining({ kind: "chart", title: name, grid }),
+    ]);
+    expect(drawn(fake.dashboard.cards).slice(0, -1)).toEqual(drawn(before));
+  });
+
+  it("goes last on the phone and moves nobody, with places and an order of their own", async () => {
+    const before = [aCard(1, { grid: { x: 6, y: 4, w: 4, h: 3 }, phone: 1 }), aCard(2, { phone: 0 }), aCard(3)];
+    const fake = withCharts(before);
+    const { user } = open();
+    await user.click(await screen.findByRole("radio", { name: "Gráfico" }));
+    await user.click(button("Salvar card"));
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith("/painel"));
+    const after = fake.dashboard.cards;
+    expect(drawn(after).slice(0, -1)).toEqual(drawn(before));
+    expect(inPhoneOrder(cardsInPlace(after)).map(({ id }) => id)).toEqual([
+      cardId(2),
+      cardId(1),
+      cardId(3),
+      after.at(-1)?.id,
+    ]);
+    expect(after.map(({ phone }) => phone)).toEqual([1, 0, undefined, undefined]);
+  });
+
+  it("takes its place among the current cards when the dashboard changed elsewhere", async () => {
+    const fake = withCharts([aCard(1)]);
+    const { user } = open();
+    await user.click(await screen.findByRole("radio", { name: "Gráfico" }));
+    const elsewhere = aCard(2, { grid: { x: 0, y: 0, w: 12, h: 3 } });
+    fake.dashboard = { version: 9, cards: [elsewhere] };
+    await user.click(button("Salvar card"));
+    await user.click(await screen.findByRole("button", { name: "Recarregar dashboard" }));
+    expect(await screen.findByText(/^O dashboard mudou em outra tela\./)).toBeInTheDocument();
+    await user.click(button("Salvar card"));
+    await waitFor(() => expect(fake.callsTo("save")).toHaveLength(2));
+    expect(savedCards(fake)).toEqual([
+      elsewhere,
+      expect.objectContaining({ kind: "chart", grid: { x: 0, y: 3, w: 6, h: 4 } }),
     ]);
   });
 

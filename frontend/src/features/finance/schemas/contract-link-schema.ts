@@ -30,7 +30,7 @@ export function contractLinkFormSchema({
   freeHere,
   freeThere,
 }: {
-  freeHere: number;
+  freeHere: number | null;
   freeThere: number | null;
 }) {
   return z
@@ -49,7 +49,7 @@ export function contractLinkFormSchema({
       const issue = quantityIssue(values.quantity);
       if (issue) add("quantity", issue);
       else if (typeof values.quantity === "number") {
-        if (values.quantity > freeHere) add("quantity", exceedsHereMessage(freeHere));
+        if (freeHere !== null && values.quantity > freeHere) add("quantity", exceedsHereMessage(freeHere));
         else if (freeThere !== null && values.quantity > freeThere) add("quantity", exceedsThereMessage(freeThere));
       }
       if (failed || values.contract === null || typeof values.quantity !== "number") return z.NEVER;

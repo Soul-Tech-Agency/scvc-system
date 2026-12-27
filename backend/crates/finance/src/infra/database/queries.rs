@@ -12,6 +12,7 @@ use super::sale_repository::{SaleRow, assemble};
 use crate::application::queries::board_price::BoardPriceInEffect;
 use crate::application::queries::category::{CategoryExpense, CategorySummary};
 use crate::application::queries::operation::OperationKind;
+use crate::application::queries::partner_open_items::PartnerOpenItems;
 use crate::application::queries::payable_payment::{PayableExpense, PayablePayment};
 use crate::application::queries::planting::PlantingExpense;
 use crate::application::queries::sale::{
@@ -555,6 +556,43 @@ pub async fn find_payable_payments(
             (expense, PayablePayment::of(amount, settled_amount))
         })
         .collect())
+}
+
+pub async fn find_partner_open_items(
+    pool: &PgPool,
+    company_id: Uuid,
+    partner_id: Uuid,
+) -> Result<PartnerOpenItems, RepositoryError> {
+    let (title, contract): (bool, bool) = sqlx::query_as(
+        "SELECT
+           EXISTS (SELECT 1 FROM finance.titles t
+                   JOIN finance.installments i ON i.title_id = t.id
+                   WHERE t.company_id = $1 AND t.partner_id = $2 AND t.deleted_at IS NULL
+                     AND i.settled < i.amount)
+           OR EXISTS (SELECT 1 FROM finance.title_reimbursements r
+                      JOIN finance.titles t ON t.id = r.title_id AND t.company_id = r.company_id
+                      JOIN finance.installments i
+                        ON i.title_id = r.title_id AND i.number = r.installment_number
+                      WHERE r.company_id = $1 AND r.partner_id = $2 AND r.undone_at IS NULL
+                        AND t.deleted_at IS NULL AND i.settled < i.amount),
+           EXISTS (SELECT 1 FROM finance.contracts c
+                   WHERE c.company_id = $1 AND c.closed_at IS NULL AND c.deleted_at IS NULL
+                     AND (c.partner_id = $2
+                          OR EXISTS (SELECT 1 FROM finance.contract_buyers b
+                                     WHERE b.contract_id = c.id AND b.company_id = $1
+                                       AND b.partner_id = $2)))
+           OR EXISTS (SELECT 1 FROM finance.partner_contracts c
+                      WHERE c.company_id = $1 AND c.closed_at IS NULL AND c.removed_at IS NULL
+                        AND $2 IN (c.seller_id, c.buyer_id))
+           OR EXISTS (SELECT 1 FROM finance.service_contracts c
+                      WHERE c.company_id = $1 AND c.partner_id = $2
+                        AND c.closed_at IS NULL AND c.deleted_at IS NULL)",
+    )
+    .bind(company_id)
+    .bind(partner_id)
+    .fetch_one(pool)
+    .await?;
+    Ok(PartnerOpenItems { title, contract })
 }
 
 pub async fn find_title_partner_id(

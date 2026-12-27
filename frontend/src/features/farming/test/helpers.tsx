@@ -1,6 +1,8 @@
-import type { QueryClient } from "@tanstack/react-query";
+import { focusManager, type QueryClient } from "@tanstack/react-query";
+import { act, waitFor } from "@testing-library/react";
 import { NuqsTestingAdapter, type OnUrlUpdateFunction } from "nuqs/adapters/testing";
 import type { ReactElement } from "react";
+import { expect } from "vitest";
 
 import type { ActiveCompany } from "@/lib/account/active-company-context";
 import type { components } from "@/lib/api/schema";
@@ -329,6 +331,58 @@ export function servePlantings(rows: PlantingData[] = [aPlanting()]) {
       return planting ? response(200).json({ data: planting }) : response(404).json(NOT_FOUND);
     }),
   );
+}
+
+export type HeldAnswer = "found" | "missing" | "failed";
+
+export const LOAD_ERROR = "Não foi possível ler agora.";
+
+function failedLoad() {
+  return Response.json({ error: { code: "internal", message: LOAD_ERROR, field: null } }, { status: 500 });
+}
+
+function heldAnswers() {
+  const held: ((answer: HeldAnswer) => void)[] = [];
+  return {
+    next: () => new Promise<HeldAnswer>((resolve) => held.push(resolve)),
+    answer: async (answer: HeldAnswer) => {
+      await waitFor(() => expect(held.length).toBeGreaterThan(0));
+      held.shift()?.(answer);
+    },
+    waiting: () => waitFor(() => expect(held.length).toBeGreaterThan(0)),
+  };
+}
+
+export function holdPlanting() {
+  const held = heldAnswers();
+  server.use(
+    http.get("/plantings/{id}", async ({ response }) => {
+      const answer = await held.next();
+      if (answer === "failed") return failedLoad();
+      return answer === "found" ? response(200).json({ data: aPlanting() }) : response(404).json(NOT_FOUND);
+    }),
+  );
+  return held;
+}
+
+export function holdField() {
+  const held = heldAnswers();
+  server.use(
+    http.get("/fields/{id}", async ({ response }) => {
+      const answer = await held.next();
+      if (answer === "failed") return failedLoad();
+      return answer === "found" ? response(200).json({ data: aField() }) : response(404).json(NOT_FOUND);
+    }),
+  );
+  return held;
+}
+
+export function leaveWindowAndComeBack() {
+  act(() => {
+    focusManager.setFocused(false);
+    focusManager.setFocused(true);
+    focusManager.setFocused(undefined);
+  });
 }
 
 type FieldData = components["schemas"]["FieldData"];

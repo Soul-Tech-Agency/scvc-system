@@ -77,7 +77,7 @@ They hold for every text, current and future.
 | Coberto, descoberto, sem destino | | how much of a contract is linked to the other side; "sem destino" is the purchase contract's word |
 | Mais venda do que compra; Mais compra do que venda; Equilibrado; sem venda | descoberto, excesso | the situation of the contracts' totals (#70): the sum of sale contracts against the sum of purchase contracts, per safra and product; not the coverage by links |
 | R$ parcial; sem preço | incompleto | the reais figure that counts only the sacas that already have a price; the rest is named "{x} sc sem preço" |
-| Margem | lucro | gross: no freight, drying, taxes, or cost of the terms |
+| Margem bruta | lucro | gross: no freight, drying, taxes, or cost of the terms |
 | Retirada | saída do produtor | the producer taking his own grain out of the warehouse |
 | Taxa de secagem e limpeza; acréscimo da retirada | | the fee per saca of a withdrawal; what a producer pays over the lousa for grain he buys to withdraw |
 | Contrato de serviço; "Contratos de prestação de serviço" (titles and the tab) | contrato de limpeza, contrato de secagem, contrato de armazenagem | #84 (provisional): what the company bills a client for cleaning and drying grain that is not its own. It is never a "Compra" nor a "Venda", and it is named "Contrato de serviço 001/2026 · Porto Cereais" with the badge **Serviço** |

@@ -145,6 +145,10 @@ describe("due dates", () => {
     expect(contractDueDate({ modality: "term", days: null, dueOn: "2026-01-01" }, "2026-03-09")).toBe("2026-03-09");
   });
 
+  it("leaves the sentence out when the due date passes the year 9999", () => {
+    expect(contractDueSentence({ modality: "term", days: 30, dueOn: null }, "9999-12-31", "pagar")).toBe("");
+  });
+
   it("describes the installments", () => {
     expect(installmentsDueSentence(["2027-01-09", "2026-11-10", "2026-12-10"])).toBe(
       "A conta a pagar vence em 3 parcelas, de 10/11/2026 a 09/01/2027.",

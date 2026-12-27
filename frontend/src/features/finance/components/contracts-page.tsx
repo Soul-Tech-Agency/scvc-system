@@ -67,6 +67,7 @@ import { ContractLinkDialog } from "./contract-link-dialog";
 import {
   ContractPrice,
   DeliveredText,
+  MARGIN_TEXTS,
   MarginCell,
   ProgressBar,
   sacks,
@@ -488,7 +489,7 @@ function ContractsList() {
         }),
         helper.display({
           id: "margin",
-          header: "Margem",
+          header: MARGIN_TEXTS.label,
           meta: { align: "right", className: "max-xl:hidden" },
           cell: (info) => <MarginCell contract={info.row.original} />,
         }),
@@ -792,7 +793,7 @@ function ContractsList() {
                   align="start"
                 />
                 <span className="flex flex-wrap items-center gap-1.5 text-sm">
-                  {"Margem "}
+                  {`${MARGIN_TEXTS.label} `}
                   <MarginCell contract={contract} align="start" />
                 </span>
               </>
@@ -800,6 +801,9 @@ function ContractsList() {
           </div>
         )}
       />
+      {!isFarm && contracts.data?.data.length ? (
+        <p className="mt-2 text-sm text-muted-foreground">{`${MARGIN_TEXTS.label}: ${MARGIN_TEXTS.help}`}</p>
+      ) : null}
       <FixationDialog
         open={confirming && dialog?.kind === "fix"}
         onOpenChange={closeDialog}

@@ -20,6 +20,7 @@ mod finance_expense_payment_directory;
 mod finance_grain_debt_directory;
 mod finance_harvest_closing_directory;
 mod finance_operation_directory;
+mod finance_partner_open_items;
 mod finance_payroll_directory;
 mod finance_planting_expenses;
 mod finance_salary_directory;
@@ -87,6 +88,7 @@ pub use finance_expense_payment_directory::FinanceExpensePaymentDirectory;
 pub use finance_grain_debt_directory::FinanceGrainDebtDirectory;
 pub use finance_harvest_closing_directory::FinanceHarvestClosingDirectory;
 pub use finance_operation_directory::FinanceOperationDirectory;
+pub use finance_partner_open_items::FinancePartnerOpenItems;
 pub use finance_payroll_directory::FinancePayrollDirectory;
 pub use finance_planting_expenses::FinancePlantingExpenses;
 pub use finance_salary_directory::FinanceSalaryDirectory;
@@ -124,6 +126,13 @@ pub use tasks_company_data::TasksCompanyData;
 pub use tasks_task_directory::TasksTaskDirectory;
 pub use weighing_company_data::WeighingCompanyData;
 pub use weighing_ticket_directory::WeighingTicketDirectory;
+
+pub fn partner_purge_guard(pool: &PgPool) -> party::PartnerPurgeGuard {
+    party::PartnerPurgeGuard::new(
+        Arc::new(InventoryStockDirectory::new(pool.clone())),
+        Arc::new(FinancePartnerOpenItems::new(pool.clone())),
+    )
+}
 
 pub fn fiscal_ports(pool: &PgPool) -> fiscal::FiscalPorts {
     fiscal::FiscalPorts {

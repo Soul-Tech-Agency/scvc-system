@@ -1,7 +1,7 @@
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import type { MonthPeriodValue } from "@/lib/month-period";
 
@@ -75,6 +75,26 @@ describe("MonthRangeFilter (6.2)", () => {
       '{"preset":"personalizado","from":"2026-09","to":"2026-11"}',
     );
     expect(screen.getByRole("button", { name: "Meses: 09/2026 a 11/2026" })).toBeInTheDocument();
+  });
+
+  it("chooses the month with Enter in the grid, and applies only with Enter in the month", async () => {
+    const onChange = vi.fn();
+    render(
+      <MonthRangeFilter value={{ preset: "personalizado", from: "2026-08", to: "2026-10" }} onChange={onChange} />,
+    );
+    await userEvent.click(screen.getByRole("button", { name: /^Meses/ }));
+    await userEvent.click(screen.getAllByRole("button", { name: "Abrir os meses" })[0]);
+    act(() => screen.getByRole("button", { name: "setembro de 2026" }).focus());
+
+    await userEvent.keyboard("{Enter}");
+
+    const from = screen.getByRole("textbox", { name: "De" });
+    expect(from).toHaveValue("09/2026");
+    expect(onChange).not.toHaveBeenCalled();
+
+    await userEvent.click(from);
+    await userEvent.keyboard("{Enter}");
+    expect(onChange).toHaveBeenCalledExactlyOnceWith({ preset: "personalizado", from: "2026-09", to: "2026-10" });
   });
 
   it("asks for a month that is missing or invalid", async () => {

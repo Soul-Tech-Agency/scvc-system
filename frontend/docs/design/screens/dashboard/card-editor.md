@@ -59,7 +59,7 @@ Phone (360 px): one column in this order: title, "Fórmula", **Prévia** (a plai
 
 - **Título.** The help line under the field (`FieldDescription`): "Os títulos dos cards entram na exportação dos dados da companhia." (approve; ADR 0030 D4/D8: the titles are in the export and in the change records). Title control characters and line breaks are refused by the field (not typed).
 - **Suggested title (AC-4).** Until the member types in the field, the title follows the card: one measure, "{Medida}" plus the product and the harvest's words when there are some: "Estoque · Soja · Soja 2026/27" (fixed harvest) or "Estoque · Soja" (current harvest; the card's body says which); a formula: the member must write it ("Caixa projetado"), so the field starts empty and the message "Dê um título ao card." appears on "Salvar". A suggestion longer than 60 characters is cut at 60 with "…". Once the member edits the field, the suggestion stops following. The link-style button "Usar o título sugerido" (`Button` `link` `sm`) appears beside the counter only when the field was edited and differs from the suggestion.
-- **Tamanho.** Labels with a drawing of the width, each with words: "Pequeno" (hint "1 de 3 colunas"), "Médio" ("2 de 3 colunas"), "Largo" ("a linha toda"). On a phone every card is one column whatever the choice; the hint under the group says "No celular, todos os cards ocupam a linha toda." (approve). A card that already has a place on the grid (`home.md`) does not show this field: its size is the one of its place, and a save keeps it.
+- **Tamanho.** Labels with a drawing of the width, each with words: "Pequeno" (hint "1 de 3 colunas"), "Médio" ("2 de 3 colunas"), "Largo" ("a linha toda"). On a phone every card is one column whatever the choice; the hint under the group says "No celular, todos os cards ocupam a linha toda." (approve). A card that already has a place on the grid (`home.md`) does not show this field: its size is the one of its place, and a save keeps it. Neither does a new chart, which starts at the size of AC-97 ("Saving", step 3); with no other field, "Aparência" is not shown for it.
 - **Formato.** Options: "Automático (pela unidade)", "Número", "Número inteiro", "Porcentagem". The `FieldDescription` of "Porcentagem": "Mostra 0,25 como 25,00 %. Use em fórmulas que dividem uma coisa por outra da mesma unidade." The "Automático" option is always right for the card's unit; the others are for the member who wants them.
 
 ## A chart
@@ -75,7 +75,7 @@ Phone (360 px): one column in this order: title, "Fórmula", **Prévia** (a plai
 | Período | charts of a period | Este mês (default) · Mês passado · Este ano | `ready.options.period` |
 
 - Only the options that the chart takes are sent. A stored choice whose name the member can't see is "nome oculto" and stays as it is; the category of someone who can't see payroll is gone only when the preview says so.
-- **Suggested title:** the chart's name, "{gráfico} · {conta}" with one account, "{categoria} por mês" with a category, "{gráfico} · {produto} · {safra}" in the grain charts. The size starts at "Médio". "Formato" is not shown.
+- **Suggested title:** the chart's name, "{gráfico} · {conta}" with one account, "{categoria} por mês" with a category, "{gráfico} · {produto} · {safra}" in the grain charts. "Tamanho" and "Formato" are not shown for a new chart: it starts at 6 × 4, or 6 × 5 in bars (AC-97).
 - Going to "Gráfico" and back keeps the formula typed.
 - **Preview:** the chart itself, whole, by `POST /dashboard/charts/preview`, asked at each choice. The preview of a number has no past months.
 - Without any chart to offer: "Não há gráficos para o que você pode ver agora."
@@ -98,7 +98,7 @@ Phone (360 px): one column in this order: title, "Fórmula", **Prévia** (a plai
 
 1. Client validation of the whole form (every field and the formula, below). On failure, focus goes to the first invalid control and a summary is not repeated (the messages are at the fields; the page's polite status says "Corrija os campos marcados."). No call.
 2. `GET /dashboard` to know the current `version` and cards (the editor reads it when it opens and uses that `version`; it is read again only on a conflict).
-3. `PUT /dashboard` with that `version` and the layout: the saved cards in their order with this card **replaced by `id`** (edit) or **added at the end** (new).
+3. `PUT /dashboard` with that `version` and the layout: the saved cards in their order with this card **replaced by `id`** (edit) or **added at the end** (new). A new **chart** goes with a place: the first free one after the last card, at 6 × 4, or 6 × 5 in bars (AC-97), as from the preview of "Editar". In the same save every other card gets the place where it is drawn today, so none moves, on the computer or on the phone. A new number has no place, and editing a card sends no new one.
 4. Success: toast "Card salvo."; back to `/painel`; focus on the saved card's title. The home shows the new card with its value already read by the preview (it reads the values again when it opens).
 5. At 24 cards, a new card cannot be added: "Salvar card" shows the message "O dashboard tem o máximo de 24 cards. Remova um para adicionar outro." (an `Alert` `warning` at the top; the member can still edit an existing card). The API's 422 is the backup.
 

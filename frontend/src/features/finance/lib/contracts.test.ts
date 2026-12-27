@@ -13,6 +13,7 @@ import {
   fixationDueText,
   paymentSentence,
   paymentShort,
+  toDeliverOf,
   type ContractTerms,
 } from "./contracts";
 import { brasiliaMoment, brasiliaParts, isTime } from "./moment";
@@ -143,6 +144,14 @@ describe("grain values and moments", () => {
     );
     expect(contractDeliveriesPath("sale", "c")).toBe("/comercial/vendas?contrato=c&periodo=todos");
     expect(contractPurchasePath("c")).toBe("/comercial/compras/nova?contrato=c");
+  });
+});
+
+describe("toDeliverOf", () => {
+  it("never goes below 0, and stays unknown without a quantity", () => {
+    expect(toDeliverOf({ quantity: 500, delivered: 200 })).toBe(300);
+    expect(toDeliverOf({ quantity: 500, delivered: 600 })).toBe(0);
+    expect(toDeliverOf({ quantity: null, delivered: 200 })).toBeNull();
   });
 });
 

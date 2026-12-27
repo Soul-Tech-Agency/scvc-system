@@ -43,6 +43,7 @@ import {
   contractTitle,
   kindOfContract,
   otherKind,
+  toDeliverOf,
 } from "../lib/contracts";
 import { REMOVED_PARTNER_LABEL, REMOVED_PRODUCT_LABEL } from "../lib/labels";
 import { brasiliaParts } from "../lib/moment";
@@ -70,7 +71,6 @@ import { ContractNumberDialog } from "./contract-number-dialog";
 import { QualityItemsList } from "./quality-items-list";
 import { ContractLinkDialog } from "./contract-link-dialog";
 import { ProgressBar, SackAbbr, invoiceText, partOfText, sacks } from "./contract-parts";
-import { toDeliverOf } from "./contract-select";
 import { DeliveriesSection, LinksSection, SaleFixationsSection, SectionHeading, linkPartner } from "./contract-sections";
 import { BarterProgressBadge, ContractKindBadge, ContractStatusBadge, ToBeFixedBadge } from "./finance-badges";
 import { FixationDialog } from "./fixation-dialog";
@@ -345,7 +345,7 @@ function OpenAmount({ value }: { value: number }) {
 function BarterSection({ contract, barter }: { contract: Contract; barter: Barter }) {
   const canReadPurchases = useCan("input_purchase:read");
   const isDesktop = useMediaQuery("(min-width: 640px)", true);
-  const cash = contract.quantity - barter.quantity;
+  const cash = contract.quantity === null ? null : contract.quantity - barter.quantity;
   const offset = barter.quantity - barter.remaining_quantity;
   const date = (purchase: BarterPurchase) => {
     const text = formatCalendarDate(purchase.purchased_on);
@@ -366,7 +366,7 @@ function BarterSection({ contract, barter }: { contract: Contract; barter: Barte
             </span>
           }
         />
-        <LabeledValue label="Em dinheiro" value={cash > 0 ? sacks(cash) : "Nenhuma"} />
+        <LabeledValue label="Em dinheiro" value={cash === null || cash > 0 ? sacks(cash) : "Nenhuma"} />
         <LabeledValue
           label="Compensado"
           value={

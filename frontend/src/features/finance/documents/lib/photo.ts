@@ -1,12 +1,11 @@
 import { fileExtension } from "@/lib/files";
+import { HeicLoadError, decodeHeic, isHeic } from "@/lib/heic";
 import { PHOTO_QUALITY, REDUCED_PHOTO_NAME, reducePhoto, reducedPhotoProblem, reducedSize } from "@/lib/media";
 
 import { readCaptureDate } from "./exif";
-import { decodeHeic } from "./heic";
 
 export type PhotoKind = "jpeg" | "png" | "heic";
 
-const HEIC_BRANDS = new Set(["mif1", "msf1", "heic", "heix", "hevc", "hevx", "heim", "heis", "hevm", "hevs"]);
 const PHOTO_EXTENSIONS = new Set([".jpg", ".jpeg", ".png", ".heic", ".heif"]);
 const HEAD_BYTES = 16;
 const JPEG_HEAD = [0xff, 0xd8, 0xff];
@@ -32,9 +31,7 @@ export async function sniffPhoto(file: Blob): Promise<PhotoKind | null> {
   const bytes = new Uint8Array(await file.slice(0, HEAD_BYTES).arrayBuffer());
   if (startsWith(bytes, JPEG_HEAD)) return "jpeg";
   if (startsWith(bytes, PNG_HEAD)) return "png";
-  const ftyp = String.fromCharCode(...bytes.slice(4, 8));
-  const brand = String.fromCharCode(...bytes.slice(8, 12));
-  return ftyp === "ftyp" && HEIC_BRANDS.has(brand) ? "heic" : null;
+  return (await isHeic(file)) ? "heic" : null;
 }
 
 export function namedLikeAPhoto(file: Pick<File, "type" | "name">): boolean {
@@ -73,6 +70,7 @@ async function reduced(file: File, kind: PhotoKind): Promise<Blob> {
     if (kind === "heic") return await drawReduced(await decodeHeic(file));
     return await reducePhoto(file);
   } catch (error) {
+    if (error instanceof HeicLoadError) throw new DocumentPhotoError(error.message);
     throw error instanceof DocumentPhotoError ? error : new DocumentPhotoError();
   }
 }

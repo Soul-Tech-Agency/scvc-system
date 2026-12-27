@@ -104,8 +104,8 @@ function stopOuterSubmit(event: FormEvent) {
   event.stopPropagation();
 }
 
-export function remainingToFix(contract: Pick<Contract, "quantity" | "fixed">): number {
-  return Math.max(0, contract.quantity - contract.fixed);
+export function remainingToFix(contract: { quantity: number | null; fixed: number }): number | null {
+  return contract.quantity === null ? null : Math.max(0, contract.quantity - contract.fixed);
 }
 
 export function fixationDialogDescription(
@@ -131,7 +131,8 @@ export function fixationInfoLines(
   } else {
     const priced = valueOf(smallerOf(quantity, unpriced), price);
     const terms = termsOf(contract);
-    const due = terms && fixedOn ? ` ${fixationDueText(fixationDue(terms, fixedOn))}` : "";
+    const dueOn = terms && fixedOn ? fixationDue(terms, fixedOn) : null;
+    const due = dueOn && isCalendarDate(dueOn.on) ? ` ${fixationDueText(dueOn)}` : "";
     lines.push(`Hoje há ${sacks(unpriced)} entregues sem preço: ${formatMoney(priced)} viram uma conta a receber${due}.`);
   }
   lines.push(FIXATION_TEXTS.leftover);
@@ -261,15 +262,17 @@ function FixationForm({
         label={FIXATION_TEXTS.quantity}
         errorHint={(type) => (type === "fixation_exceeds_contract" ? `Falta fixar ${sacks(remaining)}.` : null)}
         note={
-          <Button
-            type="button"
-            variant="link"
-            className="h-auto p-0 max-md:min-h-11"
-            aria-label={`Usar o que falta fixar: ${sacks(remaining)}`}
-            onClick={() => form.setValue("quantity", remaining, { shouldValidate: form.formState.isSubmitted })}
-          >
-            {FIXATION_TEXTS.useRemaining}
-          </Button>
+          remaining === null ? undefined : (
+            <Button
+              type="button"
+              variant="link"
+              className="h-auto p-0 max-md:min-h-11"
+              aria-label={`Usar o que falta fixar: ${sacks(remaining)}`}
+              onClick={() => form.setValue("quantity", remaining, { shouldValidate: form.formState.isSubmitted })}
+            >
+              {FIXATION_TEXTS.useRemaining}
+            </Button>
+          )
         }
         render={({ field, controlProps }) => (
           <QuantityInput

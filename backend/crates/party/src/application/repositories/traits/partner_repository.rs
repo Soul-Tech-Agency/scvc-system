@@ -2,9 +2,10 @@ use async_trait::async_trait;
 use shared_kernel::events::{ActionPerformed, EventEnvelope};
 use shared_kernel::idempotency::{Attempt, Stored};
 use shared_kernel::value_objects::{Document, PartnerType};
-use shared_kernel::{Page, PageRequest, RepositoryError};
+use shared_kernel::{Page, PageRequest, RepositoryError, UseCaseError};
 use uuid::Uuid;
 
+use crate::application::ports::partner_purge_guard::PartnerPurgeGuard;
 use crate::enterprise::entities::partner::Partner;
 use crate::enterprise::value_objects::partner::normalized_name::NormalizedName;
 
@@ -110,7 +111,8 @@ pub trait PartnerRepository: Send + Sync {
         partner: &Partner,
         action: &ActionPerformed,
         events: &[EventEnvelope],
-    ) -> Result<(), RepositoryError>;
+        guard: &PartnerPurgeGuard,
+    ) -> Result<(), UseCaseError>;
 }
 
 #[cfg(test)]

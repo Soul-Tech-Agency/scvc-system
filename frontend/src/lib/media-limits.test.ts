@@ -66,9 +66,9 @@ describe("the limits of a photo and a video on the device (6.17)", () => {
     expect(mediaKind(fileOf("IMAGE/JPEG.txt", "IMAGE/JPEG", 1))).toBe("photo");
   });
 
-  it("accepts the six types of the API in the picker and nothing else", () => {
+  it("accepts the six types of the API and HEIC in the picker, and nothing else", () => {
     expect(ACCEPT_MEDIA_FILES.split(",").sort()).toEqual(
-      ["image/jpeg", "image/png", "image/webp", "video/mp4", "video/quicktime", "video/webm"].sort(),
+      ["image/jpeg", "image/png", "image/webp", "image/heic", "image/heif", ".heic", ".heif", "video/mp4", "video/quicktime", "video/webm"].sort(),
     );
     expect(ACCEPT_PHOTOS).toBe("image/*");
     expect(ACCEPT_VIDEOS).toBe("video/*");

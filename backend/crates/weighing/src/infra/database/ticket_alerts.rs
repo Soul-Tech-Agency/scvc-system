@@ -205,9 +205,8 @@ type DueRow = (
 pub async fn begin(
     pool: &PgPool,
     now: DateTime<Utc>,
-    skip_scales: &[Uuid],
+    tried_scales: &mut Vec<Uuid>,
 ) -> Result<Option<Box<dyn AlertBatch>>, RepositoryError> {
-    let mut skipped = skip_scales.to_vec();
     loop {
         let candidate: Option<Uuid> = sqlx::query_scalar(
             "SELECT scale_id FROM weighing.ticket_alerts
@@ -215,13 +214,13 @@ pub async fn begin(
              ORDER BY due_at LIMIT 1",
         )
         .bind(now)
-        .bind(&skipped)
+        .bind(&*tried_scales)
         .fetch_optional(pool)
         .await?;
         let Some(scale_id) = candidate else {
             return Ok(None);
         };
-        skipped.push(scale_id);
+        tried_scales.push(scale_id);
         let mut tx = pool.begin().await?;
         let ids: Vec<Uuid> = sqlx::query_scalar(
             "SELECT ticket_id FROM weighing.ticket_alerts

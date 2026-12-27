@@ -592,10 +592,12 @@ pub trait TicketRepository: Send + Sync {
         arrived_before: DateTime<Utc>,
     ) -> Result<Vec<AwaitingScale>, RepositoryError>;
 
+    /// The scale with the oldest due alert, among those not in `tried_scales`. The scale enters
+    /// the list before its alerts are read, so one that fails is not picked again in the same run.
     async fn begin_alert_dispatch(
         &self,
         now: DateTime<Utc>,
-        skip_scales: &[Uuid],
+        tried_scales: &mut Vec<Uuid>,
     ) -> Result<Option<Box<dyn AlertBatch>>, RepositoryError>;
 
     async fn mark_alerted(

@@ -28,7 +28,7 @@ function isNotEmpty(error: unknown): boolean {
 }
 
 const evaluation = {
-  retry: (failures: number, error: unknown) => failures < 1 && isBusy(error),
+  retry: (failures: number, error: Error) => failures < 1 && isBusy(error),
   retryDelay: BUSY_RETRY_MS,
 } as const;
 

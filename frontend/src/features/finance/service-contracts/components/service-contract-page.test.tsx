@@ -47,6 +47,18 @@ function setup(overrides: Parameters<typeof aServiceContract>[0] = {}) {
 }
 
 describe("ServiceContractPage", () => {
+  it("opens with a period until 31/12/9999 and leaves out the waiver's end date", async () => {
+    setup({
+      delivery_until: "9999-12-31",
+      waiver_balance: { measured_quantity: 0, waived_quantity: 0, remaining_quantity: 0, until: "+10000-01-30" },
+    });
+    renderPage(<ServiceContractPage id={CONTRACT_ID} />);
+
+    expect(await screen.findByRole("heading", { name: "Isenção da taxa de retirada" })).toBeInTheDocument();
+    expect(screen.getByText(/até as sacas medidas neste contrato\. O que passar paga a taxa\.$/)).toBeInTheDocument();
+    expect(screen.queryByText("Isenção vale até")).not.toBeInTheDocument();
+  });
+
   it("shows the contract, its figures, the linked tickets and the statements", async () => {
     setup();
     renderPage(<ServiceContractPage id={CONTRACT_ID} />);

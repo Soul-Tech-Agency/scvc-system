@@ -2,6 +2,7 @@ import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ApiError } from "@/lib/api/api-error";
+import { HeicLoadError } from "@/lib/heic";
 
 import { sendContractAttachment } from "../api/contract-attachments";
 import { anAttachment } from "../test/signed-copies";
@@ -13,9 +14,10 @@ import {
 } from "./signed-copies-queue";
 
 vi.mock("../api/contract-attachments", () => ({ sendContractAttachment: vi.fn() }));
+const { reducePhoto } = vi.hoisted(() => ({ reducePhoto: vi.fn() }));
 vi.mock("@/lib/media", async (original) => ({
   ...(await original<typeof import("@/lib/media")>()),
-  reducePhoto: async () => new File(["jpeg"], "foto.jpg", { type: "image/jpeg" }),
+  reducePhoto,
 }));
 
 const send = vi.mocked(sendContractAttachment);
@@ -42,6 +44,7 @@ describe("useSignedCopiesQueue", () => {
   beforeEach(() => {
     vi.useFakeTimers();
     send.mockReset();
+    reducePhoto.mockReset().mockImplementation(async () => new File(["jpeg"], "foto.jpg", { type: "image/jpeg" }));
   });
   afterEach(() => {
     vi.useRealTimers();
@@ -78,6 +81,28 @@ describe("useSignedCopiesQueue", () => {
     await act(async () => result.current.send());
 
     expect(send.mock.calls[0][1]).toMatchObject({ name: "contrato assinado.jpg", type: "image/jpeg" });
+  });
+
+  it("prepares a HEIC photo again when the converter could not be downloaded, and never sends it raw", async () => {
+    send.mockResolvedValue(anAttachment());
+    reducePhoto.mockRejectedValueOnce(new HeicLoadError());
+    const { result } = setup();
+    const photo = new File(["heic"], "contrato.heic", { type: "image/heic" });
+
+    await act(async () => result.current.add([photo]));
+    expect(result.current.items[0]).toMatchObject({
+      status: "failed",
+      canResend: true,
+      message: "A internet está fraca e a foto não foi preparada. Tente de novo. Se não der, recarregue a página.",
+    });
+
+    await act(async () => result.current.resend(result.current.items[0].key));
+    expect(statuses(result)).toEqual(["ready"]);
+    expect(send).not.toHaveBeenCalled();
+    expect(reducePhoto).toHaveBeenLastCalledWith(photo);
+
+    await act(async () => result.current.send());
+    expect(send.mock.calls[0][1]).toMatchObject({ name: "contrato.jpg", type: "image/jpeg" });
   });
 
   it("puts a busy file back to waiting and retries after 5 s, then fails after the retries", async () => {

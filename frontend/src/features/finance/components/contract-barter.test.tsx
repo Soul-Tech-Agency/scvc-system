@@ -18,6 +18,7 @@ import {
   SALE_ID,
   SETTLEMENT_ID,
   TITLE_ID,
+  WITHOUT_QUANTITY,
   aSaleContract,
   aSettlement,
   aTitle,
@@ -265,6 +266,17 @@ describe("ContractPage, troca por insumos", () => {
         "As primeiras 1.000,00 sc pagam a troca, sem movimentar conta. As outras 500,00 sc: cada venda é cobrada no dia dela.",
       ),
     ).toBeInTheDocument();
+  });
+
+  it("shows a dash for the part in money of a contract without a quantity", async () => {
+    serveBarterContract({ ...barterContract, ...WITHOUT_QUANTITY });
+    renderPage(<ContractPage id={SALE_CONTRACT_ID} />);
+    const heading = await screen.findByRole("heading", { level: 2, name: "Troca por insumos" });
+    const section = heading.closest("section");
+    if (!section) throw new Error("No section");
+    expect(plain(section)).toContain("Em dinheiro—");
+    expect(screen.getByText("Cada venda é cobrada no dia dela.")).toBeInTheDocument();
+    expect(screen.queryByText(/pagam a troca/)).not.toBeInTheDocument();
   });
 
   it("says the troca is paid and hides what is left", async () => {

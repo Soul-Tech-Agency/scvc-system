@@ -5,6 +5,9 @@ mod infra;
 use shared_kernel::value_objects::CompanyKind;
 use sqlx::{Acquire, Postgres};
 
+pub use application::ports::finance_directory::{FinanceDirectory, PartnerOpenItems};
+pub use application::ports::partner_purge_guard::PartnerPurgeGuard;
+pub use application::ports::stock_directory::StockDirectory;
 pub use application::queries::company::{AssistantCompany, CompanyLinkSummary, CompanySummary};
 pub use application::queries::member::{MemberContact, MemberName, MembershipSummary};
 pub use application::queries::partner::{

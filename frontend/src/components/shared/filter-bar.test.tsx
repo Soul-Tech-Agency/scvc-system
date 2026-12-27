@@ -1,10 +1,11 @@
 import { QueryClientProvider, useQuery } from "@tanstack/react-query";
-import { render, screen, within } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import { seriousAxeViolations } from "@/test/axe";
+import { giveUpAndPress, neverFinishLeaving } from "@/test/leaving-layers";
 import { setViewportWidth } from "@/test/match-media";
 import { createTestQueryClient } from "@/test/render";
 
@@ -498,6 +499,19 @@ describe("FilterBar confirm mode and breakpoints", () => {
     await userEvent.click(screen.getByRole("button", { name: "Mais filtros" }));
 
     expect(screen.getByRole("combobox", { name: /^Produto: Soja/ })).toBeInTheDocument();
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it("does not apply with a key pressed while the panel is still leaving after Esc", async () => {
+    neverFinishLeaving();
+    const onChange = vi.fn();
+    render(<MoreBar moreMode="confirm" onChange={onChange} />);
+    await userEvent.click(screen.getByRole("button", { name: "Mais filtros" }));
+    const apply = screen.getByRole("button", { name: "Aplicar" });
+    act(() => apply.focus());
+
+    await giveUpAndPress(apply, "{Enter}");
+
     expect(onChange).not.toHaveBeenCalled();
   });
 

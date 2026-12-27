@@ -29,7 +29,7 @@ Desktop:
 | [ Situação: Abertos v ] [ Tipo: Todos v ] [ Safra: Todas v ] [ Produto: Todos v ]                      |
 | [ Parceiro: Todos v ] [ Pagamento: Todos v ] [ Corretor: Todos v ]                   Limpar filtros    |
 | +----------------------------------------------------------------------------------------------------+ |
-| | Contrato                 Preço              Entregue             Cobertura           Margem  Situação [..] | |
+| | Contrato                 Preço              Entregue             Cobertura           Margem bruta  Situação [..] | |
 | |----------------------------------------------------------------------------------------------------| |
 | | 004/2026 · Empresa B     R$ 65,00 / sc      0,00 de 10.000,00 sc  [barra] 5%           R$ 5,00 / sc [Aberto] | |
 | | [Venda] Soja · Soja 2025/26  A prazo · 30 dias  [barra]           500 de 10.000 sc    R$ 2.500,00 no total | |
@@ -42,7 +42,9 @@ Desktop:
 +--------------------------------------------------------------------------------------------------------+
 ```
 
-The first column has two lines: the contract's number and the partner's name as the link to the contract ("004/2026 · Empresa B", `contract.md`, "How a contract is named"; a contract registered before numbers existed has the partner's name alone and the words "sem número" in `text-muted-foreground` beside the kind badge), and below it the kind badge (Compra or Venda) with "{produto} · {safra}" in `text-muted-foreground`; a contract that has a broker adds a third line in `text-muted-foreground`, "Corretor {nome}" (`brokerage.broker_name`; "Corretor removido" when the name is `null`). "Preço" has the price per saca ("R$ 65,00 / sc") or the badge "A fixar" (with, for a purchase contract, "Lousa + R$ 1,00 / sc" under it); below it the payment in short form (told in `contract-form.md`, "How the payment is told"). "Entregue" is "{entregue} de {quantidade} sc" with a `Progress` bar under it (decoration; the numbers are the information); for a contract a fixar it adds the line "Fixado {x} sc". "Cobertura" is, for a sale contract, "Coberto {x} sc de {quantidade} sc"; for a purchase contract, "Com destino {x} sc de {quantidade} sc" (the module's word for a purchase contract is "sem destino" for what is not linked). "Margem" is the margin per saca with the total under it, and a mark when it is partial or there is none (below).
+The first column has two lines: the contract's number and the partner's name as the link to the contract ("004/2026 · Empresa B", `contract.md`, "How a contract is named"; a contract registered before numbers existed has the partner's name alone and the words "sem número" in `text-muted-foreground` beside the kind badge), and below it the kind badge (Compra or Venda) with "{produto} · {safra}" in `text-muted-foreground`; a contract that has a broker adds a third line in `text-muted-foreground`, "Corretor {nome}" (`brokerage.broker_name`; "Corretor removido" when the name is `null`). "Preço" has the price per saca ("R$ 65,00 / sc") or the badge "A fixar" (with, for a purchase contract, "Lousa + R$ 1,00 / sc" under it); below it the payment in short form (told in `contract-form.md`, "How the payment is told"). "Entregue" is "{entregue} de {quantidade} sc" with a `Progress` bar under it (decoration; the numbers are the information); for a contract a fixar it adds the line "Fixado {x} sc". "Cobertura" is, for a sale contract, "Coberto {x} sc de {quantidade} sc"; for a purchase contract, "Com destino {x} sc de {quantidade} sc" (the module's word for a purchase contract is "sem destino" for what is not linked). "Margem bruta" is the margin per saca with the total under it, and a mark when it is partial or there is none (below).
+
+**The margin is gross** and labelled "Margem bruta" (column header and phone row). Under the list, when it has contracts and the company is not a farm, one line in `text-muted-foreground`: "Margem bruta: Diferença entre o preço de venda e o preço médio de compra. Não desconta frete, secagem, impostos, comissões nem o custo do prazo de pagamento."
 
 **The margin cell** by case (`ContractLink`), decided from the figures of the response: nothing linked (`covered` is 0): "—". Linked and priced on both sides (`margin_per_sack` has a value, `margin_partial` is false): "R$ 5,00 / sc" over "R$ 2.500,00 no total". A side only partly priced (`margin_partial` is true): the same figures with the badge **Parcial** (`warning`), whose `title` says "A margem usa só a parte que já tem preço." Something linked and `margin_per_sack` is `null` (a side with nothing priced): the badge **Preço a fixar** (`info`) and no number. When `margin_total` is `null` and `margin_per_sack` has a value, the quantities are too large for the total to be computed: the per-saca figure shows as usual and the total line reads **Valor muito grande** (7.12), whose tooltip says "O total passa do que o sistema consegue calcular. A margem por saca está certa."
 
@@ -59,7 +61,8 @@ Phone (360 px): the seven filters are in a "Filtros" sheet except "Situação", 
 | Cobertura                       |
 | [==-----------------------]     |
 | 500,00 de 10.000,00 sc · 5%     |
-| Margem R$ 5,00 / sc [Parcial]   |
+| Margem bruta R$ 5,00 / sc       |
+| [Parcial]                       |
 +--------------------------------+
 ```
 
@@ -96,7 +99,7 @@ The filter "Via assinada" (`assinado`, API `signed`) and the mark in the "Situa�
 | Preço | "R$ 65,00 / sc", or the badge "A fixar" with "Lousa + R$ 1,00 / sc" for a purchase; below it the payment in short form | left | `pricing`, `price_per_sack`, `premium`, `payment_modality`, `payment_term_days`, `payment_due_on` |
 | Entregue | `Quantity` in sacas over the contract's quantity, a `Progress` bar, and "Fixado {x} sc" for a contract a fixar | right, `tabular-nums` | `delivered`, `quantity`, `fixed` (without a `quantity`, see `contract.md`, "A contract without a quantity") |
 | Cobertura | the coverage bar and its short text ("250,00 de 1.000,00 sc · 25%", "Nenhuma cobertura", "Coberto"; "Com destino" and "Sem destino" for a purchase), in sacas: `contract-coverage-bar.md` (#63) | right, `tabular-nums` | `covered`, `quantity` |
-| Margem | as described above | right, `tabular-nums` | `margin_per_sack`, `margin_total`, `margin_partial` |
+| Margem bruta | as described above | right, `tabular-nums` | `margin_per_sack`, `margin_total`, `margin_partial` |
 | Situação | the badge Aberto or Encerrado | left | `status` (`open`, `closed`) |
 | (Ações) | `MoreHorizontal` menu | right | — |
 
@@ -160,7 +163,7 @@ The product's category, sub-item, and unit are not in the response (`product_nam
 
 ## Responsive
 
-360 px as above; the primary button "Novo contrato" goes under the title, full width. From 768 px the table shows its columns; between 768 and 1279 px "Cobertura" and "Margem" share one cell (cobertura on top, margem under it), the payment text moves under "Entregue", and the "Situação" badge leaves its column for the second line of the first column, beside the kind badge ("[Venda] [Aberto] Soja · Soja 2025/26"). From 1280 px every column has its own place. The pager is the phone version on phones.
+360 px as above; the primary button "Novo contrato" goes under the title, full width. From 768 px the table shows its columns; between 768 and 1279 px "Cobertura" and "Margem bruta" share one cell (cobertura on top, margem under it), the payment text moves under "Entregue", and the "Situação" badge leaves its column for the second line of the first column, beside the kind badge ("[Venda] [Aberto] Soja · Soja 2025/26"). From 1280 px every column has its own place. The pager is the phone version on phones.
 
 ## Accessibility
 
@@ -174,7 +177,7 @@ From `docs/product/features/contract-payment-modalities.md`:
 
 | AC | Where |
 |---|---|
-| AC-12 (the sale contract shows covered 500, uncovered 9.500, margin R$ 5,00 per saca and R$ 2.500,00 in total; the purchase contract has nothing left without destination) | the columns "Cobertura" and "Margem" |
+| AC-12 (the sale contract shows covered 500, uncovered 9.500, margin R$ 5,00 per saca and R$ 2.500,00 in total; the purchase contract has nothing left without destination) | the columns "Cobertura" and "Margem bruta" |
 | AC-15 (a partly fixed sale contract shows the margin of the fixed half, marked partial; with nothing fixed, no margin: "preço a fixar") | the margin cell and its two marks |
 
 The rest of the contract ACs are in `contract.md`, `contract-form.md`, `fixation-dialog.md`, and `contract-link-dialog.md`.
@@ -190,6 +193,6 @@ The rest of the contract ACs are in `contract.md`, `contract-form.md`, `fixation
 Decided by the user, 2026-10-26 (`docs/product/features/farm-vs-grain-merchant.md`, AC-4; `backend/crates/finance/docs/company-kinds.md`). When the active company's kind is `farm`, the list shows only sale contracts and the screen hides what needs a purchase contract. The API still answers both kinds; only the screen restricts.
 
 - The list always asks `GET /contracts?kind=sale`; the filter "Tipo" is not drawn and `tipo` in the URL is ignored. The kind badge ("Venda") stays out of the first column, since every row is a sale.
-- Row actions "Registrar compra neste contrato" / "Registrar fixação por compra" and "Ligar a contrato de compra" are not drawn; "Cobertura" and "Margem" columns are not drawn (they come from links to purchase contracts); "Fixado" and the sale's fixation action stay.
+- Row actions "Registrar compra neste contrato" / "Registrar fixação por compra" and "Ligar a contrato de compra" are not drawn; "Cobertura" and "Margem bruta" columns are not drawn (they come from links to purchase contracts); "Fixado" and the sale's fixation action stay.
 - The header button "Novo contrato" opens the form with `tipo=venda` fixed (`contract-form.md`, "On a farm").
 - Everything is decided from `kind` in the company in the session, with no extra call.

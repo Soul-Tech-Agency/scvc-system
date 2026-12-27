@@ -1,6 +1,6 @@
 # "Entregue" apart from "A entregar" in the farm's harvest position (backlog #114)
 
-**Status:** ready (Q1 and Q2 answered by the user, 2026-12-27); the designer comes first · **Track:** Normal (a read-only screen) · **Modules:** frontend (`finance`'s farm screen); no backend change · **Company kinds:** `Farm` · **Rules:** [finance, The farm's harvest position](../../../backend/crates/finance/docs/harvest-position.md#the-farms-harvest-position), [Contract](../../../backend/crates/finance/docs/contracts.md#contract) (`delivered`, `closed_at`) · **Screen:** [harvest-position-farm](../../../frontend/docs/design/screens/finance/harvest-position-farm.md); parent spec: [farm-vs-grain-merchant](farm-vs-grain-merchant.md) (slice 2)
+**Status:** in progress: screen spec and code written, reviewed by reading only; not tested, not published (Q1 and Q2 answered by the user, 2026-12-27) · **Track:** Normal (a read-only screen) · **Modules:** frontend (`finance`'s farm screen); no backend change · **Company kinds:** `Farm` · **Rules:** [finance, The farm's harvest position](../../../backend/crates/finance/docs/harvest-position.md#the-farms-harvest-position), [Contract](../../../backend/crates/finance/docs/contracts.md#contract) (`delivered`, `closed_at`) · **Screen:** [harvest-position-farm](../../../frontend/docs/design/screens/finance/harvest-position-farm.md); parent spec: [farm-vs-grain-merchant](farm-vs-grain-merchant.md) (slice 2)
 
 ## Problem
 
@@ -51,7 +51,7 @@ Example, Soja 2025/26: Produzido 12.000 sc. Contract 004/2026: open, 5.000 sc, 2
 |---|---|---|
 | 1 | The two figures, the table's columns, the badge, and the closed rest (every AC), in one delivery | the designer updates `harvest-position-farm.md` (six figures instead of four; its question 2 is answered here) |
 
-The rest per contract already exists as `toDeliverOf` (`contract-select.tsx`); the new rule is only that a closed contract has none.
+The rest per contract is `toDeliverOf` (`lib/contracts.ts`), shared with the purchase's contract picker; the rule that a closed contract has none lives in `lib/farm-position.ts`, so the picker's texts don't change.
 
 ## Existing production data
 

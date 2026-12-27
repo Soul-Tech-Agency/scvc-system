@@ -9,8 +9,10 @@ import {
   goneChoices,
   readyToChoice,
   suggestedChartTitle,
+  type ChartChoice,
   type ReadableChoices,
 } from "./chart-choice";
+import { CHART_DEFINITIONS } from "./chart-model";
 import { DEFAULT_WIDTH, formToCard, formToChart } from "./form-values";
 import { isMetric } from "./leaves";
 import { MAX_TITLE } from "./limits";
@@ -20,7 +22,13 @@ import { BUILDER, CHART_TITLES, EDIT_GRID, EDITOR } from "./texts";
 import { suggestedTitle, titleLength } from "./title";
 import { filterErrors, type Readable } from "./validation";
 
-export type GalleryItem = { id: string; label: string; detail: string; card: (cardId: string) => LayoutCard };
+export type GalleryItem = {
+  id: string;
+  label: string;
+  detail: string;
+  chart?: ChartId;
+  card: (cardId: string) => LayoutCard;
+};
 export type GalleryGroup = { id: string; label: string | null; items: readonly GalleryItem[] };
 
 const CHART_GROUPS: Partial<Record<ChartId, MetricGroup>> = {
@@ -49,8 +57,7 @@ function newNumber(metric: string, catalog: Catalog, cardId: string): Card {
   return formToCard(cardId, { title: suggestedTitle(formula, catalog), width: "1", format: "auto" }, formula);
 }
 
-function newChart(chart: ChartId, catalog: Catalog, cardId: string): LayoutCard {
-  const choice = chartDefaults(chart, catalog);
+export function newChart(choice: ChartChoice, catalog: Catalog, cardId: string): ChartCard {
   const look = { title: suggestedChartTitle(choice, catalog), width: DEFAULT_WIDTH.chart, format: "auto" } as const;
   return formToChart(cardId, look, choiceToReady(choice) as ReadyChart);
 }
@@ -74,8 +81,9 @@ export function galleryGroups(catalog: Catalog): GalleryGroup[] {
           .map((chart) => ({
             id: chart,
             label: CHART_TITLES[chart],
-            detail: EDIT_GRID.chart,
-            card: (cardId: string) => newChart(chart, catalog, cardId),
+            detail: EDIT_GRID.kinds[CHART_DEFINITIONS[chart].shape],
+            chart,
+            card: (cardId: string) => newChart(chartDefaults(chart, catalog), catalog, cardId),
           })),
       ],
     }))
