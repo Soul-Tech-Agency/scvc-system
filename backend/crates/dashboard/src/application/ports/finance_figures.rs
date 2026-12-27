@@ -183,6 +183,9 @@ pub trait FinanceFigures: Send {
 
     async fn unsigned_contracts(&mut self, call: SourceCall) -> Result<i64, UseCaseError>;
 
+    /// The harvests with a closing in force, which raise no warning.
+    async fn closed_harvests(&mut self, call: SourceCall) -> Result<Vec<Uuid>, UseCaseError>;
+
     async fn positions(
         &mut self,
         call: SourceCall,

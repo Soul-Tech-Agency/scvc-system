@@ -73,7 +73,7 @@ pub use infra::database::payroll_queries::{
 };
 pub use infra::database::queries::{
     DocumentNoteRef, find_board_prices_in_effect, find_categories, find_category_expenses,
-    find_document_by_access_key, find_employee_payment_partner_ids,
+    find_closed_harvest_ids, find_document_by_access_key, find_employee_payment_partner_ids,
     find_harvests_with_closing_in_force, find_operation_ids, find_partner_open_items,
     find_payable_payments, find_payroll_category_ids, find_payroll_record_ids,
     find_payroll_title_ids, find_planting_expenses, find_salary_payment_months,

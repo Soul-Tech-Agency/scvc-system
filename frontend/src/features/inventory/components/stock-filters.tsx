@@ -205,3 +205,22 @@ export function NegativeBalancesSwitch({
     </div>
   );
 }
+
+export function ClosedHarvestsSwitch({
+  checked,
+  onChange,
+}: {
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+}) {
+  const id = useId();
+  useFilterOnPaper(NEGATIVE_BALANCE_TEXTS.showClosed, checked ? "" : null);
+  return (
+    <div className="flex min-h-11 items-center gap-2 md:min-h-10">
+      <Switch id={id} checked={checked} onCheckedChange={onChange} />
+      <Label htmlFor={id} className="font-normal">
+        {NEGATIVE_BALANCE_TEXTS.showClosed}
+      </Label>
+    </div>
+  );
+}

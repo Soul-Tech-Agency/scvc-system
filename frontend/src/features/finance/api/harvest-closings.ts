@@ -3,7 +3,9 @@ import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tansta
 import { refreshPermissionsOnForbidden } from "@/lib/account/refresh-permissions";
 import { api, dataOf } from "@/lib/api/client";
 import type { components } from "@/lib/api/schema";
+import { DASHBOARD_SCOPE } from "@/lib/records/dashboard-keys";
 import { harvestClosingsQueryOptions, type HarvestClosing, type HarvestClosingPage } from "@/lib/records/harvest-closings";
+import { stockBalanceKeys } from "@/lib/records/stock-balances";
 import type { WaitedQuery } from "@/lib/wait-window";
 
 import { harvestClosingKeys } from "./keys";
@@ -63,7 +65,11 @@ export function useHarvestClosings(harvestId: string | null, perPage: number, { 
 }
 
 function refreshClosings(queryClient: QueryClient) {
-  return queryClient.invalidateQueries({ queryKey: harvestClosingKeys.all });
+  return Promise.all([
+    queryClient.invalidateQueries({ queryKey: harvestClosingKeys.all }),
+    queryClient.invalidateQueries({ queryKey: stockBalanceKeys.all }),
+    queryClient.invalidateQueries({ queryKey: [DASHBOARD_SCOPE] }),
+  ]);
 }
 
 export function useCloseHarvest() {

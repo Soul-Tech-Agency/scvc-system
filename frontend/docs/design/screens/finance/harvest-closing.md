@@ -54,7 +54,7 @@ Desktop, the closing of the feature's example (AC-2), the sobra recorded:
 +------------------------------------------------------------------------------+
 ```
 
-`max-w-3xl`, the Detail template (3.5). "Resultado total" is the page's first figure (`text-3xl`, as on the capacity panel), with its two parts under it. The figures of each product are `HarvestProductFigures` in `kept` mode: the words and layout of the position page, **without** the links to today's lists, and with the owners' totals added up from the kept balances (integers of grams, so the sums are exact).
+`max-w-3xl`, the Detail template (3.5). "Resultado total" is the page's first figure (`text-3xl`, as on the capacity panel), with its two parts under it. The figures of each product are `HarvestProductFigures` in `kept` mode: the words and layout of the position page, **without** the links to today's lists, and with the owners' totals added up from the kept balances (integers of grams, so the sums are exact). "Faltam {x} sc para cobrir as vendas" is `secondary` with `Info`, not a warning, while the harvest has a closing in force, this one or a later one (user, 2026-12-27); with none, it is the `warning` of the position page.
 
 Phone (360 px): the title in two lines (the name, then the badge); the figures as the position's phone layout; the sobra as labelled pairs with the badge on its own line; the loads as blocks ("Ticket 1201", the quantity, "Ver o ticket" at 44 px).
 

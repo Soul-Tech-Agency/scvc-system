@@ -6,7 +6,7 @@
 
 | Port | Methods | Source |
 |---|---|---|
-| `FinanceFigures` | `account_balance`, `cards_owed`, `titles_totals`, `open_contracts`, `unsigned_contracts`, `positions`, `shareholder_ids`, `receiving_capacity`, `board_prices`; for the charts, `account_months`, `account_balances`, `open_by_due`, `categories_by_month`, `category_by_month`, `paid_by_partner`, `open_by_partner`, `payable_by_category`, `trades_by_month`, `board_prices_by_month`, `bought_by_producer`, `sold_by_buyer`, `input_purchases_by_month`, `planting_expenses`, `withdrawn_by_month` | `finance` |
+| `FinanceFigures` | `account_balance`, `cards_owed`, `titles_totals`, `open_contracts`, `unsigned_contracts`, `closed_harvests`, `positions`, `shareholder_ids`, `receiving_capacity`, `board_prices`; for the charts, `account_months`, `account_balances`, `open_by_due`, `categories_by_month`, `category_by_month`, `paid_by_partner`, `open_by_partner`, `payable_by_category`, `trades_by_month`, `board_prices_by_month`, `bought_by_producer`, `sold_by_buyer`, `input_purchases_by_month`, `planting_expenses`, `withdrawn_by_month` | `finance` |
 | `PartnerNames` | `partner_names`: the names of the partners not removed; one missing from the answer was removed | `party` |
 | `WeighingFigures` | `weighed_by_month`, for the charts | `weighing` |
 | `FieldFigures` | `harvested_by_month`, `planting_costs`, `planting_yields`, for the charts | `farming` |
@@ -22,6 +22,7 @@ What an implementation must keep:
 - Money is in cents and quantities in the smallest unit (grams, milliliters, units). A product or harvest missing from a map is zero, except in `board_prices` and `per_product`, where it means no board price.
 - `Product::crop` is present only for the grain category.
 - `receiving_capacity` receives the answer of `third_party_grain`, because `finance` does not read `inventory`'s tables; that answer has one line per product and owner, adding only the balances above zero of every harvest and of no harvest. The filter comes before the sum, so a negative balance never reduces a positive one. It includes every owner: `finance` is the one that leaves out the sócios and the service clients.
+- `negative_balances` receives the answer of `closed_harvests` (the harvests with a closing in force), because `inventory` does not read `finance`'s tables, and leaves their balances out: a closed harvest raises no warning (user, 2026-12-27). The balances without harvest always count.
 - `open_contracts` and `positions` take every harvest of the evaluation at once and answer by harvest, then by product. A harvest missing from the answer has no figure.
 - `shareholder_ids` answers the company's sócios. `stock` with `ThirdParties` receives them as the owners to leave out, in the same statement as the sum; with `Company` it receives none.
 - A chart's method answers its whole window (`MonthWindow`, from the first day of a month up to the first day of another, not included) in one statement. A month missing from the answer is zero, or has no balance. `account_months` answers `None` for a chosen account that is removed or not in the company, and `category_by_month` for a category removed, inter-company or not in the company.

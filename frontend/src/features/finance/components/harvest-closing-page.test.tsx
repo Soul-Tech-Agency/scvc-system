@@ -223,6 +223,29 @@ describe("HarvestClosingPage", () => {
     expect(await screen.findByText(/Registre-as à mão: um ajuste de estoque/)).toBeInTheDocument();
   });
 
+  it("warns of the uncovered sales only while the harvest has no closing in force", async () => {
+    const reopened = aClosing({ status: "reopened", reopened_at: "2026-05-12T12:00:00Z", reopen_reason: "Erro" });
+    const label = "Faltam 500,00 sc para cobrir as vendas";
+    const badge = async () => (await screen.findByText(label)).closest("[data-slot=badge]");
+
+    serveClosing(() => aClosing());
+    serveClosings(() => [aClosing()]);
+    const closed = renderPage(<HarvestClosingPage id={CLOSING_ID} />);
+    expect(await badge()).toHaveAttribute("data-variant", "secondary");
+    closed.unmount();
+
+    serveClosing(() => reopened);
+    serveClosings(() => [reopened]);
+    const open = renderPage(<HarvestClosingPage id={CLOSING_ID} />);
+    expect(await badge()).toHaveAttribute("data-variant", "warning");
+    open.unmount();
+
+    serveClosings(() => [aClosing({ id: "c2" }), reopened]);
+    renderPage(<HarvestClosingPage id={CLOSING_ID} />);
+    await screen.findByText("Esta safra já tem outro fechamento em vigor.");
+    expect(await badge()).toHaveAttribute("data-variant", "secondary");
+  });
+
   it("shows a missing closing and refuses without the permission (AC-17)", async () => {
     serveClosing(() => ({ status: 404, body: { error: { code: "not_found", message: "Não encontrado." } } }));
     const { unmount } = renderPage(<HarvestClosingPage id={CLOSING_ID} />);

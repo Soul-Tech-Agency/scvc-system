@@ -3,7 +3,7 @@ use std::collections::{HashMap, HashSet};
 use chrono::NaiveDate;
 use shared_kernel::RepositoryError;
 use shared_kernel::nfe::ContentDigest;
-use sqlx::PgPool;
+use sqlx::{PgExecutor, PgPool};
 use uuid::Uuid;
 
 use super::document_repository::is_payroll_payment;
@@ -492,6 +492,21 @@ pub async fn find_harvests_with_closing_in_force(
     .bind(company_id)
     .bind(harvest_ids)
     .fetch_all(pool)
+    .await?)
+}
+
+/// Every harvest of the company with a closing in force, by the same rule: the
+/// ones that no longer raise warnings.
+pub async fn find_closed_harvest_ids(
+    executor: impl PgExecutor<'_>,
+    company_id: Uuid,
+) -> Result<Vec<Uuid>, RepositoryError> {
+    Ok(sqlx::query_scalar(
+        "SELECT DISTINCT harvest_id FROM finance.harvest_closings
+         WHERE company_id = $1 AND reopened_at IS NULL",
+    )
+    .bind(company_id)
+    .fetch_all(executor)
     .await?)
 }
 

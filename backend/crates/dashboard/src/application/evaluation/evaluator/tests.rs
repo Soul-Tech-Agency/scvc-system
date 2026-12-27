@@ -558,7 +558,34 @@ async fn the_cards_past_the_deadline_fail_and_the_others_answer() {
     assert_eq!(answers[4].state, CardState::Failed(Failure::Deadline));
     assert_eq!(
         world.sources.read(|figures| figures.limits.clone()),
-        [CALL_LIMIT, CALL_LIMIT, CALL_LIMIT, Duration::from_secs(5)]
+        [
+            CALL_LIMIT,
+            CALL_LIMIT,
+            CALL_LIMIT,
+            Duration::from_secs(5),
+            Duration::from_secs(5)
+        ]
+    );
+}
+
+#[tokio::test]
+async fn the_negative_balances_are_counted_without_the_closed_harvests() {
+    let world = World::new();
+    let closed = world.old_soy_harvest;
+    world
+        .sources
+        .change(|figures| figures.closed_harvests = vec![closed]);
+
+    assert_eq!(
+        value(&world, metric("inventory.negative_count", json!({}))).await,
+        "3"
+    );
+
+    assert_eq!(
+        world
+            .sources
+            .read(|figures| figures.harvests_left_out.clone()),
+        [closed]
     );
 }
 

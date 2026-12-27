@@ -84,6 +84,8 @@ pub struct Figures {
     pub partner_stock: Vec<PartnerStock>,
     pub shareholders: HashSet<Uuid>,
     pub negative: i64,
+    pub closed_harvests: Vec<Uuid>,
+    pub harvests_left_out: Vec<Uuid>,
     pub products: Vec<Product>,
     pub harvests: Vec<Harvest>,
     pub failing: HashSet<&'static str>,
@@ -236,6 +238,13 @@ impl FinanceFigures for FakeSources {
     async fn unsigned_contracts(&mut self, call: SourceCall) -> Result<i64, UseCaseError> {
         self.answer("unsigned_contracts", call, |figures| figures.unsigned)
             .await
+    }
+
+    async fn closed_harvests(&mut self, call: SourceCall) -> Result<Vec<Uuid>, UseCaseError> {
+        self.answer("closed_harvests", call, |figures| {
+            figures.closed_harvests.clone()
+        })
+        .await
     }
 
     async fn positions(
@@ -611,7 +620,12 @@ impl StockFigures for FakeSources {
         .await
     }
 
-    async fn negative_balances(&mut self, call: SourceCall) -> Result<i64, UseCaseError> {
+    async fn negative_balances(
+        &mut self,
+        call: SourceCall,
+        closed_harvest_ids: &[Uuid],
+    ) -> Result<i64, UseCaseError> {
+        self.change(|figures| figures.harvests_left_out = closed_harvest_ids.to_vec());
         self.answer("negative_balances", call, |figures| figures.negative)
             .await
     }

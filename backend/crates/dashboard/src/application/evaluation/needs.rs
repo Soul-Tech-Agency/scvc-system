@@ -36,6 +36,7 @@ enum Need {
     ReceivingCapacity,
     BoardPrices,
     Stock(Option<HarvestSlot>, StockOwner),
+    ClosedHarvests,
     NegativeBalances,
 }
 
@@ -93,6 +94,7 @@ fn add(needs: &mut HashSet<Need>, leaf: &MetricLeaf, products: &HashMap<Uuid, Pr
             needs.insert(Need::UnsignedContracts);
         }
         Metric::NegativeCount => {
+            needs.insert(Need::ClosedHarvests);
             needs.insert(Need::NegativeBalances);
         }
         Metric::ReceivingCapacity => {

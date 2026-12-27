@@ -14,7 +14,11 @@ export function useStockBalances(params: StockBalanceListParams) {
   return useQuery({ ...stockBalanceListQueryOptions(params), placeholderData: keepPreviousData });
 }
 
-export const NEGATIVE_COUNT_PARAMS: StockBalanceListParams = { negative: true, per_page: 1 };
+export const NEGATIVE_COUNT_PARAMS: StockBalanceListParams = {
+  negative: true,
+  exclude_closed_harvests: true,
+  per_page: 1,
+};
 
 export function useNegativeBalanceCount() {
   return useQuery({
