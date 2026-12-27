@@ -465,7 +465,8 @@ function PurchaseForm({
       notice: !hasActive ? "" : first ? PURCHASE_FORM_TEXTS.taxesShown : apply ? PURCHASE_FORM_TEXTS.taxesUpdated : "",
     });
   }
-  const fixation = pricing === "contract" && priceInput.contractPricing === "to_be_fixed";
+  const fixation =
+    pricing === "contract" && priceInput.contractPricing === "to_be_fixed" && chosen?.agreed_value == null;
   const dueDate = date ? (pricing === "contract" && terms ? contractDueDate(terms, date) : date) : today;
   const installmentDates = (values.installments ?? []).map((row) => row?.due_on ?? "").filter(isCalendarDate);
   let dueSentence: string | null = null;

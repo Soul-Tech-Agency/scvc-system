@@ -6,7 +6,8 @@ import { StatusBadge } from "@/components/shared/status-badge";
 import { UncomputedTotal } from "@/components/shared/too-large-value";
 import { cn } from "@/lib/utils";
 
-import type { TotalsFigure } from "../api/contracts-totals";
+import type { TotalsFigure, TotalsSide } from "../api/contracts-totals";
+import { valueLeftText } from "../lib/contracts-by-value";
 import { TOTALS_TEXTS, isPartial, unpricedText, type SituationCase } from "../lib/contracts-totals";
 
 export function Sacks({ grams, className }: { grams: number; className?: string }) {
@@ -59,6 +60,11 @@ export function SituationBadge({ situation, large = false }: { situation: Situat
       ) : null}
     </span>
   );
+}
+
+export function ValueLeftLine({ left }: { left: TotalsSide["by_value"] }) {
+  const text = valueLeftText(left);
+  return text ? <span className="text-sm text-muted-foreground tabular-nums">{text}</span> : null;
 }
 
 export function InfoLine({ children }: { children: ReactNode }) {

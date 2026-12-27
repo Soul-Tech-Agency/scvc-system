@@ -53,6 +53,20 @@ describe("the sentence of the payment, row by row of contract-form.md", () => {
     );
   });
 
+  it("tells the lousa of the day of a contract by value (#149)", () => {
+    const byValue = { byValue: true, premium: 200 } as const;
+    expect(sentence({ ...byValue, pricing: "to_be_fixed", modality: "term", days: 30 })).toBe(
+      "Cada compra usa a lousa do dia mais R$ 2,00 por saca e é paga 30 dias depois dela.",
+    );
+    expect(sentence({ ...byValue, premium: 0, pricing: "to_be_fixed", modality: "on_delivery", days: null })).toBe(
+      "Cada compra usa a lousa do dia e é paga no dia dela.",
+    );
+    expect(sentence({ ...byValue, kind: "sale", pricing: "board_price", modality: "term", days: null, dueOn: "2026-12-15" })).toBe(
+      "Cada venda usa a lousa do dia mais R$ 2,00 por saca e é cobrada em 15/12/2026.",
+    );
+    expect(sentence({ ...byValue, pricing: "fixed", modality: "on_delivery", days: null })).toBe("Cada compra é paga no dia dela.");
+  });
+
   it("tells a sale at a fixed price", () => {
     expect(sentence({ kind: "sale", modality: "term", days: 30 })).toBe("Cada venda é cobrada 30 dias depois dela.");
     expect(sentence({ kind: "sale", modality: "term", days: null, dueOn: "2026-12-15" })).toBe(

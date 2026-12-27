@@ -29,6 +29,7 @@ import {
   ticketText,
   unpricedText,
 } from "../lib/commercial";
+import { BY_VALUE_TEXTS } from "../lib/contracts-by-value";
 import { isForbidden } from "../lib/page-errors";
 import { historyPath, movementPath, newMovementPath, salePath, ticketPath, titleHref } from "../lib/paths";
 import { CancelSaleDialog } from "./commercial-dialogs";
@@ -129,7 +130,14 @@ function PriceCell({ sale }: { sale: Sale }) {
       </span>
     );
   }
-  return <Money value={summary.price} per="sc" />;
+  const price = <Money value={summary.price} per="sc" />;
+  if (sale.contract_pricing !== "board_price") return price;
+  return (
+    <span className="flex flex-col items-end">
+      {price}
+      <span className="text-sm text-muted-foreground">{BY_VALUE_TEXTS.boardPrice}</span>
+    </span>
+  );
 }
 
 function ValueCell({ sale }: { sale: Sale }) {

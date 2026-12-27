@@ -5,7 +5,9 @@ Spec: `docs/product/features/contract-by-value.md`. Rules: `backend/crates/finan
 
 **Two rules everywhere:** money by value is never turned into an estimate of sacas; and a contract by value never shows "A fixar", "Fixações", "Ligações", coverage, or margin, also at the lousa.
 
-Figures: `agreed_value`, `delivered_value`, `missing_value` (cents); `delivered`, `unpriced_delivered` (grams). Over = `delivered_value − agreed_value` when positive.
+Figures: `agreed_value`, `delivered_value`, `missing_value` (cents); `delivered`, `unpriced_delivered` (grams). Over = `delivered_value − agreed_value` when positive. A contract is by value when `agreed_value` isn't `null` (`quantity`, `missing`, and `uncovered` are `null` then).
+
+**While the switch is off:** the API has no field that says contracts by value are open, only the 422 `contract_by_value_unavailable`. The screens use the constant `CONTRACTS_BY_VALUE_OFFERED` (`src/features/finance/lib/contracts-by-value.ts`), `false`, changed with the backend's `CONTRACTS_BY_VALUE_OPEN` in slice 9 (proposed). While it is `false`, the form doesn't draw "O contrato é por", and a contract by value opens for reading only. The page, the list, and the figures always follow the contract.
 
 ## 1. Form (`/comercial/contratos/novo`, `/{id}/editar`)
 
@@ -36,7 +38,8 @@ In the step "Quantidade e preço" (and in the same place of the one-page edit):
 
 - By value, "Preço" ("Preço fixo / A fixar") and "Quantidade" are not drawn. Switching keeps what was typed and sends only the visible fields.
 - **Farm:** no radio for the price: the line "Preço de cada carga: preço fixo." and "Preço por saca". "O contrato é por" stays.
-- "Por fixação" is not drawn by value (AC-7). "Troca por insumos" is not drawn by value (a chosen troca is cleared, with the polite notice "A troca precisa de contrato por quantidade."). "Outros compradores" needs "Preço fixo", as today.
+- "Por fixação" is not drawn by value (AC-7); one already chosen is cleared, with the notice of `contract-form.md`. "Troca por insumos" is not drawn by value (a chosen troca is cleared, with the polite notice "A troca precisa de contrato por quantidade."). "Outros compradores" needs "Preço fixo", as today; at the lousa: "Contrato pela lousa do dia ainda não aceita mais de um comprador."
+- Polite notices of the fields that appear: "Campos do contrato por valor mostrados", "Campos do contrato por quantidade mostrados", "Campo do preço por saca mostrado", and "Campo do adicional mostrado".
 - Commission "Por saca" and "Percentual" as today; "Valor fixo" as today.
 - **Sentence of the payment** (lousa; "mais {a} por saca" left out when zero): "Cada compra usa a lousa do dia mais {a} por saca e é paga {prazo}." / "Cada venda usa a lousa do dia mais {a} por saca e é cobrada {prazo}." Fixed price: the sentences of today.
 - **Locked after the first load** (`contract_in_use`): "O contrato é por", the price, the adicional: "Já há cargas neste contrato." The value stays editable, with the helper "Pelo menos R$ {entregue}: é o que já foi entregue."
@@ -76,16 +79,16 @@ Header description: "{produto} · {safra} · R$ 100.000,00". "O contrato": "O co
 
 ## 4. Compra and venda
 
-- **Compra** (`/comercial/compras/nova`) with such a contract: under "Contrato", "Falta entregar R$ 64.000,00". With quantity and price known: "Esta carga: R$ 37.500,00. Depois dela, falta R$ 26.500,00." or "Esta carga passa R$ 2.000,00 do contrato. Ela entra inteira." Not a confirmation. Without a lousa, the message and the "Definir depois" path of today.
-- **Venda** (page and allocations): the price column shows the price used, with "Lousa do dia" under it. Waiting for a lousa: "Sem preço: falta a lousa do dia da saída. O preço entra sozinho quando ela for cadastrada." `contract_pricing = board_price` is never written as "A fixar". The "over contract" badge stays.
+- **Compra** (`/comercial/compras/nova`) with such a contract: under "Contrato", "Falta entregar R$ 64.000,00" (over: "Acima do contrato: R$ 2.000,00") and "Preço do contrato: Lousa do dia + R$ 2,00 / sc.". With quantity and price known: "Esta carga: R$ 37.500,00. Depois dela, falta R$ 26.500,00." or "Esta carga passa R$ 2.000,00 do contrato. Ela entra inteira." Not a confirmation. Without a lousa, the message and the "Definir depois" path of today.
+- **Venda** (page and allocations): the price column shows the price used, with "Lousa do dia" under it, and "De onde vem o preço" says "adicional do contrato". The contract reads "(por valor, lousa do dia)" or "(por valor, R$ 118,00 / sc)". "Definir comprador e preço" with such a contract: "Preço do contrato: Lousa do dia + R$ 2,00 / sc." Waiting for a lousa: "Sem preço: falta a lousa do dia da saída. O preço entra sozinho quando ela for cadastrada." `contract_pricing = board_price` is never written as "A fixar". The "over contract" badge stays.
 
 ## 5. Totals panel (slice 8)
 
-Sacas figures count what was delivered; what is left of contracts by value is in no saca figure. Under each side's figures, when above zero: "Mais R$ 64.000,00 em 1 contrato por valor" ("… em {n} contratos por valor"). A safra with only contracts by value shows that line with the sacas at what was delivered. The situation "Faltam … para cobrir as vendas" adds "Sem contar contratos por valor." when there is any.
+Contracts by value add 0 to every saca figure; what is left of contracts by value is in no saca figure. Under each side's figures, when above zero: "Mais R$ 64.000,00 em 1 contrato por valor" ("… em {n} contratos por valor"), from the side's `by_value` (`contracts`, `value`), beside what is left to deliver or receive. It counts only open contracts with something left. A safra with only such contracts shows that line with the sacas at zero, never "Nenhum contrato aberto.". The situation adds "Sem contar contratos por valor." when there is any.
 
 ## 6. Farm's position (slice 8)
 
-`harvest-position-farm.md` keeps its six cards.
+`harvest-position-farm.md` keeps its six cards. The figures come from each contract's `agreed_value`, `missing_value`, `delivered`, and `unpriced_delivered`; the count under "Vendido em contrato" is of the contracts by quantity.
 
 | Card | With contracts by value |
 |---|---|
@@ -113,8 +116,8 @@ AC-1, AC-3, AC-3a, AC-7, AC-7a, AC-11, AC-19 section 1 · AC-4, AC-5, AC-6, AC-1
 
 | # | Point | Designed with |
 |---|---|---|
-| 1 | The answers don't carry `agreed_value`, `delivered_value`, `missing_value` yet (slice 6) | screens wait for slice 6 |
-| 2 | The totals answer has no value or count of contracts by value | two fields per side are needed for section 5 |
-| 3 | Nothing says whether a print template uses a quantity | the API or the template's field list must say |
+| 1 | Solved in slice 6: the contract's answers carry `agreed_value`, `delivered_value`, `missing_value` | the bodies of `POST` and `PATCH` take `agreed_value`, but the OpenAPI spec leaves it out while the switch is off |
+| 2 | Solved in slice 6: `by_value` (`contracts`, `value`) in each open side of the totals; `to_deliver_by_value` and `to_receive_by_value` in the harvest position | an open contract by value already complete is in neither |
+| 3 | Solved in slice 6: `uses_quantity` in the print templates | section 7 |
 | 4 | Farm: how delivered sacas of a contract by value count in "Vendido em contrato" (AC-8 says they count) | section 6; confirm "Fixado" counts the priced ones |
 | 5 | A closed contract by value in the farm's closed rest | a second line in reais |

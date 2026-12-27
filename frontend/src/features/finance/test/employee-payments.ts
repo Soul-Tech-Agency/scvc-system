@@ -88,6 +88,8 @@ export function aProductPosition(overrides: Partial<ProductPositionData> = {}): 
     to_deliver: 120_000_000,
     company_stock: 60_000_000,
     to_receive: 30_000_000,
+    to_deliver_by_value: { contracts: 0, value: 0 },
+    to_receive_by_value: { contracts: 0, value: 0 },
     uncovered: 30_000_000,
     owners: null,
     house_total: null,

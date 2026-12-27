@@ -41,6 +41,7 @@ import {
   REMOVED_PRODUCER_LABEL,
 } from "../lib/commercial";
 import { TO_BE_FIXED_LABEL, contractTitle } from "../lib/contracts";
+import { contractTermsText } from "../lib/contracts-by-value";
 import { DELIVERY_COMMISSION_LABEL, DeliveryCommissionValue } from "./contract-brokerage-section";
 import { isForbidden, isNotFound } from "../lib/page-errors";
 import {
@@ -149,7 +150,7 @@ export function contractText(purchase: Purchase): string | null {
       : purchase.contract_price_per_sack === null
         ? null
         : `${formatMoney(purchase.contract_price_per_sack)} / sc`;
-  const details = [quantity, price].filter(Boolean).join(", ");
+  const details = contractTermsText(purchase) ?? [quantity, price].filter(Boolean).join(", ");
   const name = contractTitle({
     kind: "purchase",
     number: purchase.contract_number,

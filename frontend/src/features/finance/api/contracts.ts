@@ -27,8 +27,9 @@ export const REGISTER_CONTRACT_PATH = "/contracts";
 export type Contract = components["schemas"]["ContractData"];
 export type ContractBrokerage = components["schemas"]["ContractBrokerageData"];
 export type ContractPage = components["schemas"]["ContractListBody"];
-export type RegisterContractBody = components["schemas"]["RegisterContractBody"];
-export type UpdateContractBody = components["schemas"]["UpdateContractBody"];
+type RegisterContractWire = components["schemas"]["RegisterContractBody"];
+export type RegisterContractBody = Omit<RegisterContractWire, "quantity"> & { quantity?: number; agreed_value?: number };
+export type UpdateContractBody = components["schemas"]["UpdateContractBody"] & { agreed_value?: number };
 export type BrokerageBody = components["schemas"]["BrokerageBody"];
 export type QualityItemBody = components["schemas"]["QualityItemBody"];
 export type Barter = components["schemas"]["BarterData"];
@@ -60,7 +61,7 @@ export async function fetchContract(id: string, signal?: AbortSignal): Promise<C
 
 export async function registerContract(body: RegisterContractBody, key: string, companyId?: string) {
   const result = await api.POST(REGISTER_CONTRACT_PATH, {
-    body,
+    body: body as RegisterContractWire,
     params: { header: { "Idempotency-Key": key } },
     headers: companyHeaders(companyId),
   });

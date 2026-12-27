@@ -20,9 +20,11 @@ import {
   PAYMENT_MODALITIES,
   PRICINGS,
   type ContractKind,
+  type ContractPricing,
   type PaymentModality,
   type Pricing,
 } from "../lib/contracts";
+import { CONTRACT_BASES, LOAD_PRICES, type ContractBasis, type LoadPrice } from "../lib/contracts-by-value";
 import { priceIssue } from "./board-price-schema";
 import { qualityItemsBody, qualityRowSchema, qualityRowsIssues, type QualityRowInput } from "./quality-items-schema";
 
@@ -68,6 +70,9 @@ export const CONTRACT_MESSAGES = {
   dueOn: "Informe a data de vencimento.",
   deliveryFrom: "Informe o início da entrega.",
   deliveryUntil: "Informe o fim da entrega.",
+  value: "Informe o valor do contrato.",
+  valueBelowDelivered: "O valor não pode ficar abaixo do que já foi entregue.",
+  loadPrice: "Escolha o preço de cada carga.",
 };
 
 export const TERM_CHOICES = ["days", "date"] as const;
@@ -86,8 +91,11 @@ export type ContractFormInput = {
   partner: string | null;
   product: string | null;
   harvest: string | null;
+  basis: ContractBasis;
   quantity: NumberFieldValue;
   unit: ContractQuantityUnit;
+  agreedValue: NumberFieldValue;
+  loadPrice: LoadPrice | null;
   pricing: Pricing | null;
   price: NumberFieldValue;
   premium: NumberFieldValue;
@@ -120,8 +128,9 @@ export type ContractFormValues = {
   partner_id: string;
   product_id: string;
   harvest_id: string;
-  quantity: number;
-  pricing: Pricing;
+  quantity: number | null;
+  agreed_value: number | null;
+  pricing: ContractPricing;
   price_per_sack: number | null;
   premium: number | null;
   payment_modality: PaymentModality;
@@ -202,14 +211,23 @@ export function needsDays(modality: PaymentModality | null, term: TermChoice | n
   return modality === "on_fixation" || (modality === "term" && term === "days");
 }
 
-export function needsPremium(kind: ContractKind | null, pricing: Pricing | null): boolean {
-  return kind === "purchase" && pricing === "to_be_fixed";
+export function needsPremium(kind: ContractKind | null, pricing: ContractPricing | null): boolean {
+  return pricing === "board_price" || (kind === "purchase" && pricing === "to_be_fixed");
+}
+
+export function pricingOf(
+  values: Partial<Pick<ContractFormInput, "kind" | "basis" | "pricing" | "loadPrice">>,
+): ContractPricing | null {
+  if (values.basis !== "value") return values.pricing ?? null;
+  if (values.loadPrice !== "board_price") return values.loadPrice ?? null;
+  return values.kind === "purchase" ? "to_be_fixed" : "board_price";
 }
 
 export function contractFormSchema({
   minQuantity = 0,
+  minValue = 0,
   numberRequired = false,
-}: { minQuantity?: number; numberRequired?: boolean } = {}) {
+}: { minQuantity?: number; minValue?: number; numberRequired?: boolean } = {}) {
   return z
     .object({
       kind: z.enum(CONTRACT_KINDS).nullable(),
@@ -219,8 +237,11 @@ export function contractFormSchema({
       partner: z.string().nullable(),
       product: z.string().nullable(),
       harvest: z.string().nullable(),
+      basis: z.enum(CONTRACT_BASES),
       quantity: z.custom<NumberFieldValue>(),
       unit: z.enum(["sc", "kg"]),
+      agreedValue: z.custom<NumberFieldValue>(),
+      loadPrice: z.enum(LOAD_PRICES).nullable(),
       pricing: z.enum(PRICINGS).nullable(),
       price: z.custom<NumberFieldValue>(),
       premium: z.custom<NumberFieldValue>(),
@@ -248,7 +269,9 @@ export function contractFormSchema({
         failed = true;
         context.addIssue({ code: "custom", message, path: [path], input: values[path] });
       };
-      const { kind, pricing, modality, term } = values;
+      const { kind, modality, term } = values;
+      const byValue = values.basis === "value";
+      const pricing = pricingOf(values);
       if (kind === null) add("kind", CONTRACT_MESSAGES.kind);
       const numberIssue = contractNumberIssue(values.number, { required: numberRequired });
       if (numberIssue) add("number", numberIssue);
@@ -257,12 +280,21 @@ export function contractFormSchema({
       }
       if (values.product === null) add("product", CONTRACT_MESSAGES.product);
       if (values.harvest === null) add("harvest", CONTRACT_MESSAGES.harvest);
-      const quantity = values.quantity;
-      if (quantity === null) add("quantity", QUANTITY_MESSAGES.required);
+      const { quantity, agreedValue } = values;
+      if (byValue) {
+        const issue = priceIssue(agreedValue, CONTRACT_MESSAGES.value, CONTRACT_MESSAGES.positive);
+        if (issue) add("agreedValue", issue);
+        else if (typeof agreedValue === "number" && agreedValue < minValue) {
+          add("agreedValue", CONTRACT_MESSAGES.valueBelowDelivered);
+        }
+      } else if (quantity === null) add("quantity", QUANTITY_MESSAGES.required);
       else if (isInvalidNumber(quantity)) add("quantity", quantity.invalid);
       else if (quantity <= 0) add("quantity", QUANTITY_MESSAGES.positive);
       else if (quantity < minQuantity) add("quantity", minimumQuantityMessage(minQuantity));
-      if (pricing === null) add("pricing", CONTRACT_MESSAGES.pricing);
+      if (pricing === null) {
+        if (byValue) add("loadPrice", CONTRACT_MESSAGES.loadPrice);
+        else add("pricing", CONTRACT_MESSAGES.pricing);
+      }
       if (pricing === "fixed") {
         const issue = priceIssue(values.price, CONTRACT_MESSAGES.price, CONTRACT_MESSAGES.positive);
         if (issue) add("price", issue);
@@ -272,7 +304,7 @@ export function contractFormSchema({
         if (premium === null) add("premium", CONTRACT_MESSAGES.premium);
         else if (isInvalidNumber(premium)) add("premium", premium.invalid);
       }
-      if (modality === null || (modality === "on_fixation" && pricing === "fixed")) {
+      if (modality === null || (modality === "on_fixation" && (byValue || pricing === "fixed"))) {
         add("modality", CONTRACT_MESSAGES.modality);
       }
       if (modality === "term" && term === null) add("term", CONTRACT_MESSAGES.term);
@@ -319,9 +351,7 @@ export function contractFormSchema({
           });
         }
       }
-      if (failed || kind === null || pricing === null || modality === null || typeof quantity !== "number") {
-        return z.NEVER;
-      }
+      if (failed || kind === null || pricing === null || modality === null) return z.NEVER;
       const notes = values.notes.trim();
       const number = values.number.trim();
       return {
@@ -332,7 +362,8 @@ export function contractFormSchema({
         partner_id: values.partner ?? "",
         product_id: values.product ?? "",
         harvest_id: values.harvest ?? "",
-        quantity,
+        quantity: !byValue && typeof quantity === "number" ? quantity : null,
+        agreed_value: byValue && typeof agreedValue === "number" ? agreedValue : null,
         pricing,
         price_per_sack: pricing === "fixed" && typeof values.price === "number" ? values.price : null,
         premium: needsPremium(kind, pricing) && typeof values.premium === "number" ? values.premium : null,
@@ -345,7 +376,7 @@ export function contractFormSchema({
         brokerage,
         quality_items: sale ? qualityItemsBody(values.qualityItems) : null,
         qualityTouched: values.qualityTouched,
-        barter_ids: sale ? values.barter : null,
+        barter_ids: sale ? (byValue ? [] : values.barter) : null,
         additional_buyer_ids: sale ? values.buyers : null,
       };
     });
