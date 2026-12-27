@@ -2570,7 +2570,7 @@ mod tests {
     fn the_load_key_is_the_direction_the_plate_and_the_brasilia_day() {
         let ticket = Ticket::new(TicketDraft {
             direction: Direction::Outbound,
-            tractor_plate: Some(Plate::new("ABC1D23").unwrap()),
+            tractor_plate: Some(Plate::parse("tractor_plate", "ABC1D23").unwrap().unwrap()),
             first_weighing_at: "2026-10-14T01:00:00Z".parse().unwrap(),
             second_weighing_at: "2026-10-14T02:30:00Z".parse().unwrap(),
             ..draft()
