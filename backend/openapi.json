@@ -13207,9 +13207,26 @@
             }
           }
         ],
+        "requestBody": {
+          "description": "Optional: no body, `{}`, or `charge: null` closes without charging. `charge`, on a purchase contract closed with less delivered than agreed, creates one account receivable from the producer with the closing: `amount` in cents, above 0, and `due_on`, today or later, both always typed (the server never fills an amount)",
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/CloseContractBody"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
-            "description": "The contract, closed: it takes no new allocations, fixations, or links, and keeps its links as history. Closing a closed contract changes nothing",
+            "description": "The contract, closed: it takes no new allocations, fixations, or links, and keeps its links as history. `shortfall` says what was charged (`null` when nothing was): who owes, the missing grams (by value, what the value left buys at the fixed price), the contract's price, the lousa of the closing, the suggested amount (missing sacas × (lousa − price); `null` when not above 0 or without one of the two), the amount, and the account (`title_id`, `null` without `title:read` or once the account is removed). Closing a closed contract changes nothing and charges nothing",
             "content": {
               "application/json": {
                 "schema": {
@@ -13219,7 +13236,7 @@
             }
           },
           "400": {
-            "description": "Malformed id (`bad_request`) or no active company (`company_required`)",
+            "description": "Malformed id or body, or an unknown field (`bad_request`) or no active company (`company_required`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -13239,7 +13256,7 @@
             }
           },
           "403": {
-            "description": "Missing `contract:update` (`forbidden`)",
+            "description": "Missing `contract:update`, or `title:create` with a `charge` (`forbidden`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -13260,6 +13277,16 @@
           },
           "409": {
             "description": "It was changed at the same time (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "With a `charge`, and the contract stays open: nothing is missing, or it is by value at the lousa of the day (`invalid`, `charge`), an amount of 0 or less (`invalid`, `charge.amount`), a due date before today (`invalid`, `charge.due_on`), or a sale contract, not charged here yet (`contract_shortfall_unavailable`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -79325,6 +79352,22 @@
         },
         "additionalProperties": false
       },
+      "CloseContractBody": {
+        "type": "object",
+        "properties": {
+          "charge": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ContractChargeBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
       "CloseHarvestBody": {
         "type": "object",
         "required": [
@@ -81253,6 +81296,26 @@
           }
         }
       },
+      "ContractChargeBody": {
+        "type": "object",
+        "required": [
+          "amount",
+          "due_on"
+        ],
+        "properties": {
+          "amount": {
+            "type": "integer",
+            "format": "int64",
+            "example": 450000
+          },
+          "due_on": {
+            "type": "string",
+            "format": "date",
+            "example": "2027-01-15"
+          }
+        },
+        "additionalProperties": false
+      },
       "ContractData": {
         "type": "object",
         "required": [
@@ -81278,6 +81341,7 @@
           "notes",
           "status",
           "closed_at",
+          "shortfall",
           "delivered",
           "missing",
           "delivered_value",
@@ -81581,6 +81645,16 @@
             ],
             "format": "int64"
           },
+          "shortfall": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ContractShortfallData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "signed": {
             "type": "boolean"
           },
@@ -81870,6 +81944,65 @@
           },
           "contract_id": {
             "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "ContractShortfallData": {
+        "type": "object",
+        "required": [
+          "owed_by",
+          "quantity",
+          "contract_price",
+          "board_price",
+          "suggested_amount",
+          "amount",
+          "title_id"
+        ],
+        "properties": {
+          "amount": {
+            "type": "integer",
+            "format": "int64",
+            "example": 450000
+          },
+          "board_price": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "example": 12500
+          },
+          "contract_price": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "example": 11000
+          },
+          "owed_by": {
+            "type": "string",
+            "example": "partner"
+          },
+          "quantity": {
+            "type": "integer",
+            "format": "int64",
+            "example": 18000000
+          },
+          "suggested_amount": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "example": 450000
+          },
+          "title_id": {
+            "type": [
+              "string",
+              "null"
+            ],
             "format": "uuid"
           }
         }

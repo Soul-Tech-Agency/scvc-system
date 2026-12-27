@@ -11,6 +11,8 @@ pub mod update;
 mod buyers_tests;
 #[cfg(test)]
 mod by_value_tests;
+#[cfg(test)]
+mod close_short_tests;
 
 use serde_json::json;
 use shared_kernel::{Actor, UseCaseError};
@@ -34,8 +36,6 @@ fn kind_name(kind: ContractKind) -> &'static str {
 }
 
 /// The description of the title that charges `missing` grams of a contract closed short (#148).
-/// Unused until the close can charge.
-#[allow(dead_code)]
 pub fn shortfall_description(contract: &Contract, missing: i64) -> String {
     let number = contract
         .number()

@@ -619,7 +619,7 @@ async fn closing_short_keeps_what_was_left_in_reais_and_makes_no_account() {
     deliver(&kit, id).await;
 
     let closed = CloseContractUseCase::new(kit.repositories.clone(), kit.ports.clone())
-        .handle(&kit.owner(), CloseContractRequest { id })
+        .handle(&kit.owner(), CloseContractRequest { id, charge: None })
         .await
         .unwrap()
         .data;

@@ -1956,7 +1956,13 @@ mod tests {
             let (contract, brokerage) = brokered(&kit, None).await;
             deliver(&kit, &contract, "2026-03-11T15:00:00Z").await;
             CloseContractUseCase::new(kit.repositories.clone(), kit.ports.clone())
-                .handle(&kit.owner(), CloseContractRequest { id: contract.id() })
+                .handle(
+                    &kit.owner(),
+                    CloseContractRequest {
+                        id: contract.id(),
+                        charge: None,
+                    },
+                )
                 .await
                 .unwrap();
             assert!(kit.broker_payable(brokerage.id()).is_none());
@@ -2497,7 +2503,13 @@ mod tests {
             );
             deliver(&kit, &contract, "2026-03-10T15:00:00Z").await;
             CloseContractUseCase::new(kit.repositories.clone(), kit.ports.clone())
-                .handle(&kit.owner(), CloseContractRequest { id: contract.id() })
+                .handle(
+                    &kit.owner(),
+                    CloseContractRequest {
+                        id: contract.id(),
+                        charge: None,
+                    },
+                )
                 .await
                 .unwrap();
 
