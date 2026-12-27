@@ -31,6 +31,7 @@ import { formatCalendarDate, formatCount, formatDate, formatMoney } from "@/lib/
 import { notify } from "@/lib/notify";
 import { todayInBrasilia } from "@/lib/period";
 import { useReturnFocus } from "@/lib/use-return-focus";
+import { isCalendarDate } from "@/lib/validators";
 import { valueOf } from "@/lib/grain-value";
 
 import { OverdueBadge, TitleStatusBadge } from "../../components/finance-badges";
@@ -119,7 +120,8 @@ export function pendingChargesText(count: number): string {
 }
 
 export function waiverIntro(contract: ServiceContract, until: string): string {
-  return `As retiradas de ${contract.product_name ?? "produto"} de ${clientOf(contract)} não pagam a taxa de secagem e limpeza até as sacas medidas neste contrato, até ${formatCalendarDate(until)}. O que passar paga a taxa.`;
+  const end = isCalendarDate(until) ? `, até ${formatCalendarDate(until)}` : "";
+  return `As retiradas de ${contract.product_name ?? "produto"} de ${clientOf(contract)} não pagam a taxa de secagem e limpeza até as sacas medidas neste contrato${end}. O que passar paga a taxa.`;
 }
 
 function SectionHeading({ id, children }: { id: string; children: ReactNode }) {
@@ -172,12 +174,14 @@ export function WaiverBalanceSection({ contract }: { contract: ServiceContract }
             signedSacks(balance.remaining_quantity)
           )}
         </BalanceRow>
-        <BalanceRow label={WAIVER_TEXTS.until}>
-          <span className="flex flex-col">
-            <span>{formatCalendarDate(balance.until)}</span>
-            {balance.until < today ? <span className="text-sm text-muted-foreground">{WAIVER_TEXTS.ended}</span> : null}
-          </span>
-        </BalanceRow>
+        {isCalendarDate(balance.until) ? (
+          <BalanceRow label={WAIVER_TEXTS.until}>
+            <span className="flex flex-col">
+              <span>{formatCalendarDate(balance.until)}</span>
+              {balance.until < today ? <span className="text-sm text-muted-foreground">{WAIVER_TEXTS.ended}</span> : null}
+            </span>
+          </BalanceRow>
+        ) : null}
       </dl>
       {empty ? <p className="text-sm text-muted-foreground">{WAIVER_TEXTS.noTickets}</p> : null}
       {negative ? (
@@ -648,7 +652,7 @@ function ApproveForm({
           />
         )}
       />
-      {value !== null ? (
+      {value !== null && (value === 0 || isCalendarDate(due)) ? (
         <p className="text-sm tabular-nums">
           {value === 0
             ? WAIVER_TEXTS.zeroValue

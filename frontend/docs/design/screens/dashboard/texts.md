@@ -50,11 +50,12 @@ One table of the texts the member reads on the home, the cards, the editor, and 
 | Edit, size | Tamanho · Pequeno · Médio · Largo · Mais estreito · Mais largo · Mais baixo · Mais alto | the four steps: approve |
 | Edit status | {título}, coluna {n}, linha {n}, {largura} por {altura} | spec |
 | Edit discard | Descartar as alterações? · O que você mudou no dashboard não será salvo. · Voltar · Descartar | the second: approve |
-| Edit, list of elements | Adicionar · Buscar número ou gráfico · Fórmula · Fechar · Nenhum número ou gráfico encontrado. · group "Compras e vendas" · "gráfico" at the right of a chart | |
+| Edit, list of elements | Adicionar · Buscar número ou gráfico · Fórmula · Fechar · Nenhum número ou gráfico encontrado. · group "Compras e vendas" · for a screen reader, after the name of a chart: "gráfico de colunas" · "gráfico de barras" | the user, 2026-12-26 |
+| Edit, preview of a chart | Voltar · Adicionar · one line per chart, in `CHART_LINES` of `lib/texts.ts`, as in "Quanto entrou e quanto saiu em cada mês." | the user, 2026-12-26 |
 | Edit, model | Modelo · precisa de {largura} por {altura} | spec |
 | Edit, charts | Detalhes do gráfico | |
 | Edit, panel of an element | Detalhes do número | approve (suggested in place of "Filtros") |
-| Edit, choice missing | Falta escolher o produto em {título}. | the user's list in the spec |
+| Edit, choice missing | Falta escolher o produto em {título}. · Falta escolher a categoria em {título}. | the user's list in the spec; the second: the user, 2026-12-26 |
 | Conflict, edit | Se você recarregar, esta edição será perdida. · Voltar · Recarregar | the first: approve |
 | Conflict title | O dashboard foi alterado em outra tela | approve |
 | Conflict body | O dashboard foi alterado em outra tela. Recarregue para ver a versão atual. | adr (API message) |

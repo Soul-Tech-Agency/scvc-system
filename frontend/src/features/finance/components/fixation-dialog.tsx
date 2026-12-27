@@ -131,7 +131,8 @@ export function fixationInfoLines(
   } else {
     const priced = valueOf(smallerOf(quantity, unpriced), price);
     const terms = termsOf(contract);
-    const due = terms && fixedOn ? ` ${fixationDueText(fixationDue(terms, fixedOn))}` : "";
+    const dueOn = terms && fixedOn ? fixationDue(terms, fixedOn) : null;
+    const due = dueOn && isCalendarDate(dueOn.on) ? ` ${fixationDueText(dueOn)}` : "";
     lines.push(`Hoje há ${sacks(unpriced)} entregues sem preço: ${formatMoney(priced)} viram uma conta a receber${due}.`);
   }
   lines.push(FIXATION_TEXTS.leftover);

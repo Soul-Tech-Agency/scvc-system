@@ -59,6 +59,10 @@ const AC9_CONTRACTS = [
   aContract({ id: "c4", kind: "sale", number: "004/2026", partner_name: "Empresa B", quantity: sacks(5000), pricing: "fixed", fixed: 0 }),
   aContract({ id: "c5", kind: "sale", number: "005/2026", partner_name: "Empresa C", quantity: sacks(3000), pricing: "to_be_fixed", fixed: sacks(1000) }),
 ];
+const DELIVERED_CONTRACTS = [
+  aContract({ id: "c4", kind: "sale", number: "004/2026", partner_name: "Empresa B", quantity: sacks(5000), delivered: sacks(2000) }),
+  aContract({ id: "c5", kind: "sale", number: "005/2026", partner_name: "Empresa C", quantity: sacks(3000), delivered: sacks(2500), status: "closed", closed_at: "2026-04-02T13:00:00Z" }),
+];
 const LONG_NAME = "Cooperativa Agropecuária dos Produtores Rurais de Marília e Região Ltda";
 
 function handlers(
@@ -95,7 +99,7 @@ async function expectAccessibleAndInside(page: Page) {
 const ALL = ["field_cost:read", "contract:read", "harvest:read"];
 
 test.describe("Posição da safra da fazenda (#58 slice 2)", () => {
-  test("shows the four figures and the safra's contracts, with no merchant content (AC-9)", { tag: "@visual" }, async ({ page }) => {
+  test("shows produced, sold, fixed and to sell, and the safra's contracts, with no merchant content (AC-9)", { tag: "@visual" }, async ({ page }) => {
     const company = farmWith(...ALL);
     await open(page, company, handlers(company));
     await expect(page.getByRole("heading", { level: 1, name: "Posição da safra" })).toBeVisible();
@@ -112,6 +116,29 @@ test.describe("Posição da safra da fazenda (#58 slice 2)", () => {
     await expect(page.getByRole("link", { name: "Ver contratos" })).toHaveAttribute("href", new RegExp(`/comercial/contratos\\?safra=${HARVEST}`));
     await expectAccessibleAndInside(page);
   });
+
+  for (const width of [null, 1024, 1440]) {
+    test(`tells delivered from to deliver, with the closed rest apart, at ${width ?? "the project's"} width (#114)`, { tag: "@visual" }, async ({ page }, testInfo) => {
+      test.skip(width !== null && !testInfo.project.name.startsWith("desktop"), "Extra desktop widths only");
+      if (width !== null) await page.setViewportSize({ width, height: 900 });
+      const company = farmWith(...ALL);
+      await open(page, company, handlers(company, { contracts: DELIVERED_CONTRACTS }));
+      const figure = (name: string) => page.getByRole("group", { name, exact: true });
+      await expect(figure("Entregue")).toContainText(/4\.500,00\s*sc/);
+      await expect(figure("A entregar")).toContainText(/3\.000,00\s*sc/);
+      await expect(figure("Vendido em contrato")).toContainText(/8\.000,00\s*sc/);
+      await expect(figure("A vender")).toContainText(/4\.000,00\s*sc/);
+      await expect(page.getByText("Encerrado sem entregar: 500,00 sacas")).toBeVisible();
+      await expect(page.getByText(/^Cargas que saíram direto da cerealista/)).toBeVisible();
+      const wide = (page.viewportSize()?.width ?? 1280) >= 1024;
+      const contracts = page.getByRole(wide ? "table" : "list", { name: "Contratos de venda desta safra" });
+      const closed = contracts.getByRole(wide ? "row" : "listitem").filter({ hasText: "005/2026" });
+      await expect(closed).toContainText("Encerrado");
+      await expect(closed).toContainText(/2\.500,00\s*sc/);
+      await expect(closed).toContainText("—");
+      await expectAccessibleAndInside(page);
+    });
+  }
 
   test("shows the excess above the table and zero to sell (AC-10)", { tag: "@visual" }, async ({ page }) => {
     const company = farmWith(...ALL);
@@ -216,6 +243,76 @@ test.describe("Posição da safra da fazenda (#58 slice 2)", () => {
     await expect(page.getByText("Parceiro removido").filter({ visible: true }).first()).toBeVisible();
     await expectAccessibleAndInside(page);
   });
+
+  for (const { width, sidebar } of [
+    { width: 1024, sidebar: { state: "expanded", px: "256px" } },
+    { width: 768, sidebar: { state: "collapsed", px: "48px" } },
+    { width: 360, sidebar: null },
+  ]) {
+    test(`shows a long buyer name and 1.000.000 sc whole at ${width} px (#114)`, async ({ page }, testInfo) => {
+      test.skip(testInfo.project.name !== "desktop", "Sets its own widths");
+      await page.setViewportSize({ width, height: 900 });
+      const company = farmWith(...ALL);
+      const million = sacks(1_000_000);
+      const contracts = [
+        aContract({ id: "c4", kind: "sale", number: "004/2026", partner_name: LONG_NAME, quantity: million }),
+        aContract({ id: "c5", kind: "sale", number: "005/2026", partner_name: LONG_NAME, quantity: million, delivered: sacks(400_000), pricing: "to_be_fixed", fixed: million, status: "closed", closed_at: "2026-04-02T13:00:00Z" }),
+      ];
+      await open(page, company, handlers(company, { rep: report([aRow("p1", 300_000_000)]), contracts }));
+      if (sidebar) {
+        await expect(page.locator(`[data-slot="sidebar"][data-state="${sidebar.state}"]`)).toHaveCount(1);
+        await expect(page.locator('[data-slot="sidebar-gap"]')).toHaveCSS("width", sidebar.px);
+      }
+      await expect(page.getByRole("group", { name: "A vender", exact: true })).toContainText(/1\.000\.000,00\s*sc/);
+      await expect(page.getByText("Encerrado sem entregar: 600.000,00 sacas")).toBeVisible();
+      const shown = page.getByRole(width >= 1024 ? "table" : "list", { name: "Contratos de venda desta safra" });
+      await expect(shown).toBeVisible();
+      await expect(shown.getByRole("link", { name: LONG_NAME, exact: true })).toHaveCount(2);
+      expect(await horizontalOverflow(page), "horizontal overflow in px").toBeLessThanOrEqual(0);
+
+      const seen = await page.getByRole("main").evaluate((main) => {
+        const visible = [...main.querySelectorAll<HTMLElement>("*")].filter(
+          (element) => element.getClientRects().length > 0 && element.getBoundingClientRect().width > 1,
+        );
+        const textOf = (element: Element) => (element.textContent ?? "").replace(/\s+/g, " ").trim();
+        const isCut = (element: HTMLElement) => {
+          const style = getComputedStyle(element);
+          const tooWide = style.overflowX !== "visible" && element.scrollWidth > element.clientWidth + 1;
+          const tooTall = style.overflowY !== "visible" && element.scrollHeight > element.clientHeight + 1;
+          if (element.clientWidth <= 1 || !(tooWide || tooTall)) return false;
+          const named = element.closest("[title], [aria-label]");
+          const full = `${named?.getAttribute("title") ?? ""} ${named?.getAttribute("aria-label") ?? ""}`;
+          return !full.includes(textOf(element));
+        };
+        const leaves = (element: Element, box: Element | null) => {
+          const inner = element.getBoundingClientRect();
+          const outer = box?.getBoundingClientRect();
+          return !outer || inner.left < outer.left - 1 || inner.right > outer.right + 1;
+        };
+        const isBroken = (element: Element) => {
+          const range = document.createRange();
+          range.selectNodeContents(element);
+          const rects = [...range.getClientRects()];
+          const tops = rects.map((rect) => rect.top);
+          return Math.max(...tops) - Math.min(...tops) > (rects[0]?.height ?? 0) / 2;
+        };
+        const numbers = visible.filter((element) => element.matches("span.tabular-nums") && /^[\d.,]+ sc$/.test(textOf(element)));
+        const buyers = visible.filter((element) => element.matches("table a, ul a"));
+        const blocks = visible.filter((element) => element.matches("table, ul"));
+        return {
+          numbers: numbers.length,
+          cut: visible.filter(isCut).map(textOf),
+          broken: numbers.filter(isBroken).map(textOf),
+          outside: [
+            ...[...numbers, ...buyers].filter((element) => leaves(element, element.closest('td, li, [role="group"]'))),
+            ...blocks.filter((element) => leaves(element, element.closest("section"))),
+          ].map(textOf),
+        };
+      });
+      expect(seen.numbers, "six cards and seven contract quantities").toBeGreaterThanOrEqual(13);
+      expect({ cut: seen.cut, broken: seen.broken, outside: seen.outside }).toEqual({ cut: [], broken: [], outside: [] });
+    });
+  }
 
   test("can be driven from the keyboard: refresh then the contracts link", async ({ page }) => {
     const company = farmWith(...ALL);

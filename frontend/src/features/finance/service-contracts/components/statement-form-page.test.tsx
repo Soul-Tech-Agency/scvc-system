@@ -206,6 +206,10 @@ describe("StatementFormPage", () => {
     );
     expect(echo(contract, 0, "2026-11-24")).toBe("Com total de R$ 0,00 não é criada conta a receber.");
   });
+
+  it("leaves the echo line out when the due date passes the year 9999", () => {
+    expect(echoLine(aServiceContract(), 75_300, "9999-12-31")).toBe("");
+  });
 });
 
 describe("previewAnnouncement", () => {

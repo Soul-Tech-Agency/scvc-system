@@ -159,7 +159,7 @@ describe("ContractPage", () => {
       `/comercial/contratos/${CONTRACT_ID}`,
     );
     expect(plain(links)).toContain(
-      "A margem é bruta: sem frete, secagem, impostos, comissões nem o custo do prazo. Quando há corretor, a margem depois da comissão aparece ao lado.",
+      "Diferença entre o preço de venda e o preço médio de compra. Não desconta frete, secagem, impostos, comissões nem o custo do prazo de pagamento.",
     );
     expect(plain(links)).not.toContain("Margem por saca após a comissão");
 

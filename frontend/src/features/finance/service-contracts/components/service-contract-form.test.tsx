@@ -12,6 +12,7 @@ import { restrictedTo } from "@/test/render";
 import { renderPage, serveHarvests, servePartners, serveProducts } from "../../test/helpers";
 import { CONTRACT_ID, HARVEST_ID, PARTNER_ID, PRODUCT_ID, aLink, aServiceContract } from "../test/factories";
 import { apiError, serveLinks, serveNextNumber, serveServiceContract } from "../test/serve";
+import { waiverSentence } from "../lib/names";
 import { ServiceContractEditPage, ServiceContractNewPage, registerBody } from "./service-contract-form";
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
@@ -165,6 +166,10 @@ describe("ServiceContractNewPage", () => {
         expect(["DIV", "DT", "DD"]).toContain(child.tagName);
       }
     }
+  });
+
+  it("leaves the waiver's end date out when it passes the year 9999", () => {
+    expect(waiverSentence("Soja", "9999-12-31")).toMatch(/até 30 dias depois do fim do período\. O que passar paga a taxa\.$/);
   });
 
   it("shows NotAvailableState on a farm", async () => {

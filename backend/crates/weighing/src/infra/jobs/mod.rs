@@ -127,6 +127,7 @@ pub async fn dispatch_awaiting_alerts(
     let response = usecase
         .handle(&Caller::system(request_id), DispatchAwaitingAlertsRequest)
         .await?;
+    RunFailures::check(response.failures)?;
     Ok(response.messages)
 }
 

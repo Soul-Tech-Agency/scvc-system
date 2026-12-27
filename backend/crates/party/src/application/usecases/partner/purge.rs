@@ -5,6 +5,7 @@ use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
 use super::{PERSONAL_FIELDS, partner_json};
+use crate::application::ports::partner_purge_guard::PartnerPurgeGuard;
 use crate::application::repositories::traits::partner_repository::PartnerRepository;
 use crate::enterprise::entities::partner::Partner;
 
@@ -18,11 +19,15 @@ pub struct PurgePartnerResponse {
 
 pub struct PurgePartnerUseCase {
     partner_repository: Arc<dyn PartnerRepository>,
+    guard: PartnerPurgeGuard,
 }
 
 impl PurgePartnerUseCase {
-    pub fn new(partner_repository: Arc<dyn PartnerRepository>) -> Self {
-        Self { partner_repository }
+    pub fn new(partner_repository: Arc<dyn PartnerRepository>, guard: PartnerPurgeGuard) -> Self {
+        Self {
+            partner_repository,
+            guard,
+        }
     }
 
     pub async fn handle(
@@ -37,6 +42,7 @@ impl PurgePartnerUseCase {
             .find_any(actor.company_id(), request.id)
             .await?
             .ok_or(UseCaseError::NotFound("partner"))?;
+        self.guard.check(partner.company_id(), partner.id()).await?;
 
         let action = ActionPerformed::new(actor, "party.partner.purge", "partner", partner.id())
             .before(partner_json(&partner))
@@ -50,7 +56,7 @@ impl PurgePartnerUseCase {
             },
         );
         self.partner_repository
-            .purge(&partner, &action, &[event])
+            .purge(&partner, &action, &[event], &self.guard)
             .await?;
 
         Ok(PurgePartnerResponse { data: partner })
@@ -59,12 +65,16 @@ impl PurgePartnerUseCase {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeSet;
+
+    use shared_kernel::DomainError;
     use shared_kernel::value_objects::Address;
 
     use super::*;
+    use crate::application::ports::fakes::open_items::FakeOpenItems;
     use crate::application::repositories::fakes::partner_repository::FakePartnerRepository;
     use crate::application::usecases::fixtures::{
-        company_owned_by, decode, owner_of, partner, restricted_in,
+        company_owned_by, decode, nothing_open, owner_of, partner, restricted_in,
     };
     use crate::application::usecases::partner::address_fields;
     use crate::enterprise::value_objects::partner::state_registration::StateRegistration;
@@ -76,7 +86,7 @@ mod tests {
         let existing = partner(company.id(), "João", "52998224725");
         let repository = Arc::new(FakePartnerRepository::with(vec![existing.clone()]));
 
-        let purged = PurgePartnerUseCase::new(repository.clone())
+        let purged = PurgePartnerUseCase::new(repository.clone(), nothing_open())
             .handle(
                 &owner_of(&company, owner_id),
                 PurgePartnerRequest { id: existing.id() },
@@ -109,7 +119,7 @@ mod tests {
         let repository = Arc::new(FakePartnerRepository::with(vec![removed.clone()]));
 
         assert!(
-            PurgePartnerUseCase::new(repository)
+            PurgePartnerUseCase::new(repository, nothing_open())
                 .handle(
                     &owner_of(&company, owner_id),
                     PurgePartnerRequest { id: removed.id() },
@@ -127,7 +137,7 @@ mod tests {
         let actor = restricted_in(&company, Uuid::now_v7(), &["partner:delete"]);
 
         assert!(matches!(
-            PurgePartnerUseCase::new(repository.clone())
+            PurgePartnerUseCase::new(repository.clone(), nothing_open())
                 .handle(&actor, PurgePartnerRequest { id: existing.id() })
                 .await,
             Err(UseCaseError::Forbidden("owner"))
@@ -143,7 +153,7 @@ mod tests {
         let repository = Arc::new(FakePartnerRepository::with(vec![stranger.clone()]));
 
         assert!(matches!(
-            PurgePartnerUseCase::new(repository)
+            PurgePartnerUseCase::new(repository, nothing_open())
                 .handle(
                     &owner_of(&company, owner_id),
                     PurgePartnerRequest { id: stranger.id() },
@@ -159,7 +169,7 @@ mod tests {
         let company = company_owned_by(owner_id);
         let existing = partner(company.id(), "João", "52998224725");
         let repository = Arc::new(FakePartnerRepository::with(vec![existing.clone()]));
-        let usecase = PurgePartnerUseCase::new(repository.clone());
+        let usecase = PurgePartnerUseCase::new(repository.clone(), nothing_open());
         let actor = owner_of(&company, owner_id);
         usecase
             .handle(&actor, PurgePartnerRequest { id: existing.id() })
@@ -184,7 +194,7 @@ mod tests {
         existing.change_state_registration(Some(StateRegistration::new("ISENTO").unwrap()));
         let repository = Arc::new(FakePartnerRepository::with(vec![existing.clone()]));
 
-        PurgePartnerUseCase::new(repository.clone())
+        PurgePartnerUseCase::new(repository.clone(), nothing_open())
             .handle(
                 &owner_of(&company, owner_id),
                 PurgePartnerRequest { id: existing.id() },
@@ -214,7 +224,7 @@ mod tests {
         removed.remove();
         let repository = Arc::new(FakePartnerRepository::with(vec![removed.clone()]));
 
-        PurgePartnerUseCase::new(repository.clone())
+        PurgePartnerUseCase::new(repository.clone(), nothing_open())
             .handle(
                 &owner_of(&company, owner_id),
                 PurgePartnerRequest { id: removed.id() },
@@ -248,7 +258,7 @@ mod tests {
         let existing = partner(company.id(), "João", "52998224725");
         let repository = Arc::new(FakePartnerRepository::with(vec![existing.clone()]));
 
-        PurgePartnerUseCase::new(repository.clone())
+        PurgePartnerUseCase::new(repository.clone(), nothing_open())
             .handle(
                 &owner_of(&company, owner_id),
                 PurgePartnerRequest { id: existing.id() },
@@ -271,7 +281,7 @@ mod tests {
         removed.remove();
         let repository = Arc::new(FakePartnerRepository::with(vec![removed.clone()]));
 
-        let purged = PurgePartnerUseCase::new(repository.clone())
+        let purged = PurgePartnerUseCase::new(repository.clone(), nothing_open())
             .handle(
                 &owner_of(&company, owner_id),
                 PurgePartnerRequest { id: removed.id() },
@@ -282,5 +292,111 @@ mod tests {
 
         assert!(purged.deleted_at().is_some());
         assert!(repository.stored(removed.id()).is_none());
+    }
+
+    fn refusal(result: Result<PurgePartnerResponse, UseCaseError>) -> (&'static str, String) {
+        match result.map(|response| response.data) {
+            Err(UseCaseError::Domain(DomainError::Rule { code, message })) => (code, message),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn a_partner_with_open_items_is_kept_and_the_refusal_names_every_block() {
+        let owner_id = Uuid::now_v7();
+        let company = company_owned_by(owner_id);
+        for (balance, title, contract, named) in [
+            (true, false, false, "saldo de grãos"),
+            (false, true, false, "conta em aberto"),
+            (false, false, true, "contrato em aberto"),
+            (true, true, false, "saldo de grãos e conta em aberto"),
+            (
+                true,
+                true,
+                true,
+                "saldo de grãos, conta em aberto e contrato em aberto",
+            ),
+        ] {
+            let existing = partner(company.id(), "João", "52998224725");
+            let repository = Arc::new(FakePartnerRepository::with(vec![existing.clone()]));
+            let items = Arc::new(FakeOpenItems {
+                balance,
+                title,
+                contract,
+                ..FakeOpenItems::default()
+            });
+
+            let refused = PurgePartnerUseCase::new(repository.clone(), items.guard())
+                .handle(
+                    &owner_of(&company, owner_id),
+                    PurgePartnerRequest { id: existing.id() },
+                )
+                .await;
+
+            assert_eq!(
+                refusal(refused),
+                (
+                    "partner_has_open_items",
+                    format!(
+                        "Não é possível excluir este parceiro de vez: ele ainda tem {named}. Resolva antes de excluir."
+                    )
+                )
+            );
+            assert!(repository.stored(existing.id()).is_some());
+            assert!(repository.events().is_empty());
+            assert!(repository.actions().is_empty());
+        }
+    }
+
+    #[tokio::test]
+    async fn an_item_opened_after_the_first_check_still_stops_the_purge() {
+        let owner_id = Uuid::now_v7();
+        let company = company_owned_by(owner_id);
+        let mut removed = partner(company.id(), "João", "52998224725");
+        removed.remove();
+        let repository = Arc::new(FakePartnerRepository::with(vec![removed.clone()]));
+        let items = Arc::new(FakeOpenItems {
+            title: true,
+            clean_checks: 1,
+            ..FakeOpenItems::default()
+        });
+
+        let refused = PurgePartnerUseCase::new(repository.clone(), items.guard())
+            .handle(
+                &owner_of(&company, owner_id),
+                PurgePartnerRequest { id: removed.id() },
+            )
+            .await;
+
+        assert_eq!(refusal(refused).0, "partner_has_open_items");
+        assert_eq!(items.asked(), [(company.id(), removed.id()); 2]);
+        assert!(repository.stored(removed.id()).is_some());
+        assert!(repository.events().is_empty());
+    }
+
+    #[tokio::test]
+    async fn an_integration_key_never_purges_nor_learns_what_is_open() {
+        let company = company_owned_by(Uuid::now_v7());
+        let existing = partner(company.id(), "João", "52998224725");
+        let repository = Arc::new(FakePartnerRepository::with(vec![existing.clone()]));
+        let items = Arc::new(FakeOpenItems {
+            balance: true,
+            ..FakeOpenItems::default()
+        });
+        let key = Actor::integration(
+            None,
+            Uuid::now_v7(),
+            company.id(),
+            BTreeSet::from(["partner:delete".to_string()]),
+        );
+
+        assert!(matches!(
+            PurgePartnerUseCase::new(repository.clone(), items.guard())
+                .handle(&key, PurgePartnerRequest { id: existing.id() })
+                .await,
+            Err(UseCaseError::Forbidden("owner"))
+        ));
+        assert!(items.asked().is_empty());
+        assert!(repository.stored(existing.id()).is_some());
     }
 }

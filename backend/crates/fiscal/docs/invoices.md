@@ -45,7 +45,7 @@ What only an issued note has. Exists only inside an `Invoice`.
 
 - `InvoiceDirection`: `Issued` or `Received`. Stored as `issued` / `received`.
 - `InvoiceKind`: `Nfe`, `Cte`, or `Other`. Stored as `nfe` / `cte` / `other`.
-- `IssueStatus`: `Processing`, `Authorized`, `Rejected`, `Denied`, or `Canceled`. Stored as `processing` / `authorized` / `rejected` / `denied` / `canceled`.
+- `IssueStatus`: `Processing`, `Authorized`, `Rejected`, `Denied`, `Canceled`, or `Voided` (final; only read here, nothing sets it). Stored as `processing` / `authorized` / `rejected` / `denied` / `canceled` / `voided`.
 - `SefazStep`: `Transmission`, `Query`, or `Cancellation`. Stored as `transmission` / `query` / `cancellation`.
 - `InvoiceOperation`: `Sale(id)`, `Purchase(id)`, `Freight(id)`, or `InputPurchase(id)`. Stored as `operation` (`sale` / `purchase` / `freight` / `input_purchase`) and `operation_id`.
 

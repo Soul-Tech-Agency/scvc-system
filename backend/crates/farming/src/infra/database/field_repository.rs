@@ -159,7 +159,7 @@ impl FieldRepository for PgFieldRepository {
             "SELECT EXISTS (
                SELECT 1 FROM farming.fields
                WHERE company_id = $1 AND deleted_at IS NULL
-                 AND property_id IS NOT DISTINCT FROM $2 AND name = $3
+                 AND property_id IS NOT DISTINCT FROM $2 AND lower(name) = lower($3)
                  AND ($4::uuid IS NULL OR id <> $4)
              )",
         )

@@ -1,6 +1,7 @@
 import type { components } from "@/lib/api/schema";
 import { fileExtension } from "@/lib/files";
-import { MEDIA_MESSAGES, mediaKind, reducePhoto, reducedPhotoProblem } from "@/lib/media";
+import { HeicLoadError } from "@/lib/heic";
+import { ACCEPT_HEIC, MEDIA_MESSAGES, mediaKind, reducePhoto, reducedPhotoProblem } from "@/lib/media";
 
 export type RecordFileKind = components["schemas"]["TaskFileKindData"];
 
@@ -19,7 +20,7 @@ export const RECORD_FILE_MESSAGES = {
 } as const;
 
 export const RECORD_FILE_ACCEPT =
-  "image/jpeg,image/png,image/webp,application/pdf,.jpg,.jpeg,.png,.webp,.pdf,.docx,.xlsx";
+  `image/jpeg,image/png,image/webp,${ACCEPT_HEIC},application/pdf,.jpg,.jpeg,.png,.webp,.pdf,.docx,.xlsx`;
 
 const KINDS: Readonly<Record<string, RecordFileKind>> = { ".pdf": "pdf", ".docx": "word", ".xlsx": "excel" };
 
@@ -29,13 +30,13 @@ export function recordFileKind(file: Pick<File, "type" | "name">): RecordFileKin
   return Object.hasOwn(KINDS, extension) ? KINDS[extension] : null;
 }
 
-export type PreparedRecordFile = { file: File; problem: null } | { file: null; problem: string };
+export type PreparedRecordFile = { file: File; problem: null } | { file: null; problem: string; canRetry: boolean };
 
-function refused(problem: string): PreparedRecordFile {
-  return { file: null, problem };
+function refused(problem: string, canRetry = false): PreparedRecordFile {
+  return { file: null, problem, canRetry };
 }
 
-export async function prepareRecordFile(file: File): Promise<PreparedRecordFile> {
+export async function prepareRecordFile(file: File, signal?: AbortSignal): Promise<PreparedRecordFile> {
   const kind = recordFileKind(file);
   if (!kind) return refused(RECORD_FILE_MESSAGES.type);
   if (file.size === 0) return refused(MEDIA_MESSAGES.empty);
@@ -43,12 +44,13 @@ export async function prepareRecordFile(file: File): Promise<PreparedRecordFile>
     return file.size > RECORD_FILE_MAX_BYTES ? refused(RECORD_FILE_MESSAGES.tooLarge) : { file, problem: null };
   }
   try {
-    const reduced = await reducePhoto(file);
+    const reduced = await reducePhoto(file, signal);
     const problem = reducedPhotoProblem(reduced);
     if (problem) return refused(problem);
     const name = file.name.replace(/\.[^.]*$/, "");
     return { file: new File([reduced], `${name}.jpg`, { type: reduced.type }), problem: null };
-  } catch {
+  } catch (error) {
+    if (error instanceof HeicLoadError) return refused(error.message, true);
     return refused(MEDIA_MESSAGES.unreadablePhoto);
   }
 }

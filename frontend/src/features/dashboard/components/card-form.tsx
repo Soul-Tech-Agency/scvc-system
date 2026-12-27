@@ -49,7 +49,8 @@ import {
   type CardForm,
   type TypedFormula,
 } from "../lib/form-values";
-import { cardsInPlace } from "../lib/grid/placed-cards";
+import { freePlace } from "../lib/grid/geometry";
+import { cardsInPlace, firstSize } from "../lib/grid/placed-cards";
 import { MAX_CARDS, MAX_TITLE } from "../lib/limits";
 import { hasPastValues, numberModel, numberModels } from "../lib/number-model";
 import { DASHBOARD_PATH } from "../lib/paths";
@@ -251,6 +252,7 @@ export function CardEditorForm({
   };
 
   const position = cards.findIndex((item) => item.id === start.cardId);
+  const isNewChart = position < 0 && isChart;
   const index = position < 0 ? cards.length : position;
   const fields = refusedFields(cards.length, index);
 
@@ -273,13 +275,22 @@ export function CardEditorForm({
       throw new HandledError();
     }
     const chosen = choiceToReady(values.choice);
-    const saved = {
-      ...(values.kind === "chart"
+    const card =
+      values.kind === "chart"
         ? formToChart(start.cardId, values, chosen as ReadyChart)
-        : formToCard(start.cardId, values, values.formula.tree as Formula)),
-      ...(values.model === modelBefore ? {} : { model: values.model }),
+        : formToCard(start.cardId, values, values.formula.tree as Formula);
+    const saved = { ...card, ...(values.model === modelBefore ? {} : { model: values.model }) };
+    const withNewChart = () => {
+      const places = cardsInPlace(cards);
+      const grids = new Map(places.map(({ id, x, y, w, h }) => [id, { x, y, w, h }]));
+      return [
+        ...cards.map((item) => ({ ...item, grid: grids.get(item.id) })),
+        { ...saved, grid: freePlace(places, firstSize(card)) },
+      ];
     };
-    const next = position < 0 ? [...cards, saved] : cards.map((item) => (item.id === saved.id ? saved : item));
+    const withCard = () =>
+      position < 0 ? [...cards, saved] : cards.map((item) => (item.id === saved.id ? saved : item));
+    const next = isNewChart ? withNewChart() : withCard();
     try {
       await save.mutateAsync({ version: layout.version, cards: next });
     } catch (error) {
@@ -452,53 +463,55 @@ export function CardEditorForm({
               className="min-w-0 lg:row-span-2 lg:h-full"
             />
           )}
-          <FieldSet className="min-w-0 lg:col-span-2 lg:max-w-2xl">
-            <FieldLegend>{EDITOR.look}</FieldLegend>
-            {cards[position]?.grid ? null : (
-              <RadioField
-                control={control}
-                name="width"
-                legend={EDITOR.size}
-                options={SIZES}
-                description={EDITOR.sizeHelp}
-                className="grid gap-2 sm:grid-cols-3"
-              />
-            )}
-            {looks && looks.offered.length > 1 ? (
-              <FormField
-                control={control}
-                name="model"
-                label={CHART_FIELDS.model}
-                render={({ field, controlProps }) => (
-                  <OptionSelect
-                    {...controlProps}
-                    value={looks.shown}
-                    options={looks.offered.map((value) => ({ value, label: MODELS[value] }))}
-                    onChange={(value) => field.onChange(value === looks.offered[0] ? null : value)}
-                    onClose={field.onBlur}
-                  />
-                )}
-              />
-            ) : null}
-            {isChart ? null : (
-              <FormField
-                control={control}
-                name="format"
-                label={EDITOR.format}
-                description={format === "percent" ? EDITOR.percentHelp : undefined}
-                note={previewRefusal(live.error, "format") ?? undefined}
-                render={({ field, controlProps }) => (
-                  <OptionSelect
-                    {...controlProps}
-                    value={field.value}
-                    options={FORMATS}
-                    onChange={field.onChange}
-                    onClose={field.onBlur}
-                  />
-                )}
-              />
-            )}
-          </FieldSet>
+          {isNewChart ? null : (
+            <FieldSet className="min-w-0 lg:col-span-2 lg:max-w-2xl">
+              <FieldLegend>{EDITOR.look}</FieldLegend>
+              {cards[position]?.grid ? null : (
+                <RadioField
+                  control={control}
+                  name="width"
+                  legend={EDITOR.size}
+                  options={SIZES}
+                  description={EDITOR.sizeHelp}
+                  className="grid gap-2 sm:grid-cols-3"
+                />
+              )}
+              {looks && looks.offered.length > 1 ? (
+                <FormField
+                  control={control}
+                  name="model"
+                  label={CHART_FIELDS.model}
+                  render={({ field, controlProps }) => (
+                    <OptionSelect
+                      {...controlProps}
+                      value={looks.shown}
+                      options={looks.offered.map((value) => ({ value, label: MODELS[value] }))}
+                      onChange={(value) => field.onChange(value === looks.offered[0] ? null : value)}
+                      onClose={field.onBlur}
+                    />
+                  )}
+                />
+              ) : null}
+              {isChart ? null : (
+                <FormField
+                  control={control}
+                  name="format"
+                  label={EDITOR.format}
+                  description={format === "percent" ? EDITOR.percentHelp : undefined}
+                  note={previewRefusal(live.error, "format") ?? undefined}
+                  render={({ field, controlProps }) => (
+                    <OptionSelect
+                      {...controlProps}
+                      value={field.value}
+                      options={FORMATS}
+                      onChange={field.onChange}
+                      onClose={field.onBlur}
+                    />
+                  )}
+                />
+              )}
+            </FieldSet>
+          )}
         </div>
         <p role="status" className="sr-only">
           {hasErrors ? EDITOR.invalid : ""}

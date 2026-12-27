@@ -43,7 +43,8 @@ export function accessLine(employee: Access, lastDay: string, today: string): st
   const name = firstName(nameOf(employee));
   if (addedAfter(employee, lastDay)) return TERMINATION_TEXTS.accessKept(name);
   if (lastDay < today) return TERMINATION_TEXTS.accessEndsNow(name);
-  return TERMINATION_TEXTS.accessEndsOn(name, formatCalendarDate(addDays(lastDay, 1)));
+  const end = addDays(lastDay, 1);
+  return isCalendarDate(end) ? TERMINATION_TEXTS.accessEndsOn(name, formatCalendarDate(end)) : "";
 }
 
 type Terminated = Access & Pick<Employee, "status" | "terminated_on" | "user_rehired">;

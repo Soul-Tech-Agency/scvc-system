@@ -6,6 +6,15 @@
 - Operations that change members (add, change role, remove, purge) load the `Company` with its members, apply the change through the entity's methods, which enforce the owner rule, and save with version control (see Concurrency in `backend/docs/database.md`).
 - Removing or purging a user checks all of the user's companies before writing anything, and writes everything in a single transaction.
 
+## Ports
+
+Reads this module needs from other modules (see Queries between modules in `backend/docs/events-and-queries.md`). `PartnerPurgeGuard` holds both, for the partner `purge` (ADR 0058).
+
+| Port | Methods | `app` implements it with |
+|---|---|---|
+| `StockDirectory` | `has_partner_balance(company_id, partner_id)`: the partner has a balance other than 0, of any product and harvest | `inventory::has_partner_balance` |
+| `FinanceDirectory` | `partner_open_items(company_id, partner_id)`: `title` and `contract`, whether he has an open one | `finance::find_partner_open_items` |
+
 ## Public queries
 
 Read-only queries this module offers to other modules and to `app` (see Queries between modules in `backend/docs/events-and-queries.md`).

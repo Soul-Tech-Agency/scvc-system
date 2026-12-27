@@ -5,6 +5,7 @@ import { UPLOAD_BUDGET_CODE, cancelUpload, isUploadError } from "@/lib/api/chunk
 import type { UploadPurpose } from "@/lib/api/upload-paths";
 import { isReleased } from "@/lib/api/upload-release";
 import { fileExtension } from "@/lib/files";
+import { HeicLoadError } from "@/lib/heic";
 import { MEDIA_MESSAGES, mediaKind, reducePhoto, reducedPhotoProblem } from "@/lib/media";
 import { UPLOAD_TEXTS } from "@/lib/upload-texts";
 import {
@@ -173,9 +174,46 @@ export function useSignedCopiesQueue({
   const keys = useRef(0);
   const counters = useRef({ pdf: 0, photo: 0 });
   const inFlight = useRef(new Map<number, AbortController>());
+  const unprepared = useRef(new Map<number, File>());
   const timers = useRef(new Set<number>());
   const ends = useRef(0);
   const [tick, bump] = useReducer((count: number) => count + 1, 0);
+
+  const prepare = useCallback((key: number, file: File) => {
+    reducePhoto(file).then(
+      (reduced) => {
+        const problem = reducedPhotoProblem(reduced);
+        dispatch({
+          type: "patch",
+          key,
+          patch: problem
+            ? { status: "refused", file: null, message: problem, view: staged ? plainView("refused", reduced.size, problem) : null }
+            : { status: "ready", file: new File([reduced], jpegNameOf(file.name), { type: reduced.type }), view: null },
+        });
+      },
+      (error: unknown) => {
+        if (error instanceof HeicLoadError) {
+          unprepared.current.set(key, file);
+          dispatch({
+            type: "patch",
+            key,
+            patch: { status: "failed", message: error.message, canResend: true, view: staged ? failedView(file.size, error.message, true) : null },
+          });
+          return;
+        }
+        dispatch({
+          type: "patch",
+          key,
+          patch: {
+            status: "refused",
+            file: null,
+            message: SIGNED_COPY_MESSAGES.unreadablePhoto,
+            view: staged ? plainView("refused", file.size, SIGNED_COPY_MESSAGES.unreadablePhoto) : null,
+          },
+        });
+      },
+    );
+  }, [staged]);
 
   const add = useCallback((files: File[]) => {
     const created = files.map((file): QueueItem => {
@@ -200,31 +238,9 @@ export function useSignedCopiesQueue({
     for (const item of created) {
       if (item.status !== "preparing" || !item.file) continue;
       const { key, file } = item;
-      reducePhoto(file).then(
-        (reduced) => {
-          const problem = reducedPhotoProblem(reduced);
-          dispatch({
-            type: "patch",
-            key,
-            patch: problem
-              ? { status: "refused", file: null, message: problem, view: staged ? plainView("refused", reduced.size, problem) : null }
-              : { status: "ready", file: new File([reduced], jpegNameOf(file.name), { type: reduced.type }), view: null },
-          });
-        },
-        () =>
-          dispatch({
-            type: "patch",
-            key,
-            patch: {
-              status: "refused",
-              file: null,
-              message: SIGNED_COPY_MESSAGES.unreadablePhoto,
-              view: staged ? plainView("refused", file.size, SIGNED_COPY_MESSAGES.unreadablePhoto) : null,
-            },
-          }),
-      );
+      prepare(key, file);
     }
-  }, [staged, rules]);
+  }, [staged, rules, prepare]);
 
   const send = useCallback(() => {
     for (const item of items) {
@@ -235,11 +251,19 @@ export function useSignedCopiesQueue({
   }, [items, staged]);
 
   const resend = useCallback((key: number) => {
-    dispatch({ type: "again", key });
-  }, []);
+    const file = unprepared.current.get(key);
+    if (!file) {
+      dispatch({ type: "again", key });
+      return;
+    }
+    unprepared.current.delete(key);
+    dispatch({ type: "patch", key, patch: { status: "preparing", message: null, canResend: false, view: staged ? plainView("preparing", file.size) : null } });
+    prepare(key, file);
+  }, [staged, prepare]);
 
   const remove = useCallback((key: number) => {
     ends.current += 1;
+    unprepared.current.delete(key);
     dispatch({ type: "remove", key });
   }, []);
 
@@ -263,6 +287,7 @@ export function useSignedCopiesQueue({
   const clear = useCallback(() => {
     for (const controller of inFlight.current.values()) controller.abort();
     inFlight.current.clear();
+    unprepared.current.clear();
     dispatch({ type: "clear" });
   }, []);
 

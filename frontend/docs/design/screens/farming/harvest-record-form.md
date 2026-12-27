@@ -109,6 +109,7 @@ Phone (360 px): one column; the two weights stacked, each with its unit, 44 px; 
 | State | What the user sees |
 |---|---|
 | Opening | step 1, or step 2 with a plantio in the URL |
+| The plantio of `?plantio=` loading, or not read | as in `application-form.md`, "States and texts": what was typed is never erased; only the safra and the talhão are filled |
 | Loading (edit) | the real title area, then skeleton blocks |
 | A picker without permission | "Você não tem permissão para ver as safras." / "…os talhões." / "…os parceiros." (the destination is optional: the field is simply replaced by the text) |
 | No talhão in the safra | "Nenhum talhão nesta safra." with the button "Adicionar plantio" (owner or `field:create`) |

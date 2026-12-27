@@ -58,6 +58,18 @@ describe("Modelo in the menu of an element", () => {
     expect(await seriousAxeViolations()).toEqual([]);
   });
 
+  it.each<[string, () => LayoutCard, string, () => ReturnType<typeof catalogWithPast>, number]>([
+    ["a chart", () => chart(6, 4), "Dinheiro", catalogWithCharts, 3],
+    ["a number", () => number(6, 4), "Caixa", catalogWithPast, 4],
+  ])("draws every option of %s, and marks the chosen one with more than color", async (_, card, title, catalog, count) => {
+    await openMenu(card(), title, catalog());
+    await waitFor(() => expect(models()).toHaveLength(count));
+    for (const model of models()) {
+      expect(model.querySelectorAll('[data-slot="drawing"][aria-hidden="true"]')).toHaveLength(1);
+      expect(model.querySelectorAll("svg")).toHaveLength(model.getAttribute("aria-pressed") === "true" ? 2 : 1);
+    }
+  });
+
   it("asks for 8 cells of width for 12 months", async () => {
     await openMenu(chart(6, 4, 12), "Dinheiro", catalogWithCharts());
     expect(read()[1]).toEqual(["Gráfico precisa de 8 por 4", false, false]);

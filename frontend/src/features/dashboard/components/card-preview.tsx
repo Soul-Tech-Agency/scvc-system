@@ -27,6 +27,7 @@ function PreviewFrame({
   problem,
   onRetry,
   className,
+  bare = false,
   children,
 }: {
   isWaiting: boolean;
@@ -36,6 +37,7 @@ function PreviewFrame({
   problem: PreviewProblem | null;
   onRetry: () => void;
   className?: string;
+  bare?: boolean;
   children: ReactNode;
 }) {
   const body = () => {
@@ -59,7 +61,7 @@ function PreviewFrame({
     return (
       <>
         {children}
-        {isReady ? <p className="text-sm text-muted-foreground">{EDITOR.previewNow}</p> : null}
+        {isReady && !bare ? <p className="text-sm text-muted-foreground">{EDITOR.previewNow}</p> : null}
       </>
     );
   };
@@ -71,7 +73,7 @@ function PreviewFrame({
       className={className}
     >
       <div className="flex flex-col gap-3 lg:sticky lg:top-20">
-        <h2 className="font-medium">{EDITOR.preview}</h2>
+        {bare ? null : <h2 className="font-medium">{EDITOR.preview}</h2>}
         {body()}
         <p role="status" className="sr-only">
           {isReady ? EDITOR.previewAnnounce(spoken) : ""}
@@ -86,6 +88,7 @@ type PreviewProps = {
   problem: PreviewProblem | null;
   onRetry: () => void;
   className?: string;
+  bare?: boolean;
 };
 
 export function CardPreview({
@@ -153,6 +156,7 @@ export function ChartPreview({
           dimmed={frame.updating && value !== undefined}
           onRetry={frame.onRetry}
           retrying={frame.updating && value !== undefined}
+          bare={frame.bare}
         />
       ) : null}
     </PreviewFrame>

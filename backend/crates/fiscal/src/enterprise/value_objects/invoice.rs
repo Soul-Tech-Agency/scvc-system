@@ -37,6 +37,7 @@ pub enum IssueStatus {
     Rejected,
     Denied,
     Canceled,
+    Voided,
 }
 
 text_enum!(IssueStatus, "status", "Situação inválida.", {
@@ -45,6 +46,7 @@ text_enum!(IssueStatus, "status", "Situação inválida.", {
     Rejected => "rejected",
     Denied => "denied",
     Canceled => "canceled",
+    Voided => "voided",
 });
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

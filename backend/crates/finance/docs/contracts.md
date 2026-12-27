@@ -35,6 +35,10 @@ Computed in `get` and `list`: `delivered` (the quantity of the purchases or sale
 
 Only purchases and sales of the contract's harvest are allocated to it: one of another harvest, or sem safra, is `DomainError::Rule` with code `contract_harvest_mismatch` ("A safra da compra ou da venda não é a safra do contrato."). A sale whose grain left from another harvest is fixed in `inventory` or `weighing` (a ticket is reverted and reposted with the contract's harvest).
 
+**Decided by the user, 2026-12-27, not built** (open points: the module's Pending 4 and 5):
+- **Closed short (#148):** when a contract is closed with less delivered than contracted, the difference may be charged: an option at the closing, never automatic. Spec: `docs/product/features/contract-short-close-charge.md` (at the repository root).
+- **By value (#149):** a contract may have no quantity, only a defined value. Existing contracts keep their quantity. Spec: `docs/product/features/contract-by-value.md` (at the repository root).
+
 ### Contract number
 
 - **Its own sequence per kind and year:** purchase contracts and sale contracts are numbered apart (a company's purchase `004/2026` and sale `004/2026` are two contracts), because they are two books, and a sale often takes the buyer's number. A new contract's year is the year of its registration, in Brasília time; a typed number counts for the year it carries (`010/2025` typed in 2026 counts for 2025).

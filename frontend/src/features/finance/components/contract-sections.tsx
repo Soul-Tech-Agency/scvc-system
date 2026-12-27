@@ -46,8 +46,7 @@ export const SECTION_TEXTS = {
   fixationUsed: "Uma venda usa esta fixação.",
   register: "Registrar fixação",
   planning: "A ligação é só de planejamento: não muda estoque, compras, vendas nem contas.",
-  gross:
-    "A margem é bruta: sem frete, secagem, impostos, comissões nem o custo do prazo. Quando há corretor, a margem depois da comissão aparece ao lado.",
+  afterCommissionNote: "Quando há corretor, a margem depois da comissão aparece ao lado.",
   averageHelp: "dos contratos ligados, pesado pela quantidade de cada ligação",
   commissionPerSack: "Comissão por saca",
   commissionHelp: "A comissão do corretor deste contrato, por saca.",
@@ -559,14 +558,15 @@ function MarginSummary({ contract }: { contract: Contract }) {
     <div className="flex flex-col gap-2">
       <dl className="flex flex-col gap-2">
         <div className="flex flex-col gap-1 sm:grid sm:grid-cols-[14rem_1fr] sm:items-center sm:gap-4">
-          <dt className="text-sm text-muted-foreground">Margem por saca</dt>
+          <dt className="text-sm text-muted-foreground">{`${MARGIN_TEXTS.label} por saca`}</dt>
           <dd className="flex flex-wrap items-center gap-2">
             {unpriced ? <UnpricedMarginBadge /> : <Money value={contract.margin_per_sack} per="sc" />}
             {!unpriced && contract.margin_partial ? <PartialMarginBadge /> : null}
+            <span className="w-full text-sm text-muted-foreground">{MARGIN_TEXTS.help}</span>
           </dd>
         </div>
         <div className="flex flex-col gap-1 sm:grid sm:grid-cols-[14rem_1fr] sm:items-center sm:gap-4">
-          <dt className="text-sm text-muted-foreground">Margem total</dt>
+          <dt className="text-sm text-muted-foreground">{`${MARGIN_TEXTS.label} total`}</dt>
           <dd>{unpriced ? <EmptyValue /> : <MarginTotal contract={contract} />}</dd>
         </div>
         <div className="flex flex-col gap-1 sm:grid sm:grid-cols-[14rem_1fr] sm:items-center sm:gap-4">
@@ -721,7 +721,7 @@ export function LinksSection({
       {canRead ? (
         <div className="flex flex-col gap-1 text-sm text-muted-foreground">
           <p>{SECTION_TEXTS.planning}</p>
-          <p>{SECTION_TEXTS.gross}</p>
+          <p>{SECTION_TEXTS.afterCommissionNote}</p>
         </div>
       ) : null}
     </Section>

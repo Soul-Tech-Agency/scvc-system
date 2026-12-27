@@ -113,8 +113,8 @@ pub struct ClosingProductData {
     surplus_quantity: i64,
     #[schema(required = true, example = 12_000)]
     surplus_price_per_sack: Option<i64>,
-    #[schema(example = 4_279_800)]
-    surplus_value: i64,
+    #[schema(required = true, example = 4_279_800)]
+    surplus_value: Option<i64>,
     #[schema(required = true, example = "requested")]
     surplus_status: Option<String>,
     #[schema(required = true)]
@@ -195,7 +195,7 @@ impl ClosingProductData {
             carried_surplus_value: product.carried_surplus_value,
             surplus_quantity: surplus.quantity,
             surplus_price_per_sack: surplus.price_per_sack,
-            surplus_value: surplus.value,
+            surplus_value: surplus.known_value(),
             surplus_status: surplus.status.map(|status| status.as_str().to_string()),
             surplus_movement_id: surplus.movement_id,
             surplus_rejection_code: surplus.rejection_code.clone(),
@@ -399,7 +399,7 @@ pub struct ReopenHarvestClosingBody {
     security(("session" = []), ("integration_key" = [])),
     params(HarvestClosingPreviewQuery),
     responses(
-        (status = 200, description = "What a closing of the harvest would keep now, writing nothing: the position's figures per grain product (as `GET /finance/reports/harvest-position`), the sobra técnica proposed from the company's own-stock exits the stock refused for lack of balance (`tickets`, weighed from the harvest's start to now, with their buyer), `surplus_quantity` = the tickets' final weight minus the company's own balance, valued at the lousa in effect (`board_price_id`, `price_per_sack`, both `null` without one), the sobra carried from reopened closings, and `total_result`. `partial` is true with unpriced purchases or sales. `owners` and their totals only for the owner or a member who also has `stock_balance:read`. Quantities in grams, prices and money in cents", body = HarvestClosingPreviewBody),
+        (status = 200, description = "What a closing of the harvest would keep now, writing nothing: the position's figures per grain product (as `GET /finance/reports/harvest-position`), the sobra técnica proposed from the company's own-stock exits the stock refused for lack of balance (`tickets`, weighed from the harvest's start to now, with their buyer), `surplus_quantity` = the tickets' final weight minus the company's own balance, valued at the lousa in effect (`board_price_id`, `price_per_sack`, both `null` without one), the sobra carried from reopened closings, and `total_result`. A sobra without a lousa has no value yet: its `surplus_value` is `null`, never 0, and so are `total_result` and `totals.total_result`; without a sobra, `surplus_value` is 0. `partial` is true with unpriced purchases or sales. `owners` and their totals only for the owner or a member who also has `stock_balance:read`. Quantities in grams, prices and money in cents", body = HarvestClosingPreviewBody),
         (status = 400, description = "Malformed query (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `harvest_closing:create` (`forbidden`)", body = ErrorBody),

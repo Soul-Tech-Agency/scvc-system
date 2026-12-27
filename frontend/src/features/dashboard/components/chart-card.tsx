@@ -212,6 +212,7 @@ export type ChartCardProps = {
   onRetry?: () => void;
   retrying?: boolean;
   canEdit?: boolean;
+  bare?: boolean;
 };
 
 export function ChartCard({
@@ -226,12 +227,14 @@ export function ChartCard({
   onRetry,
   retrying = false,
   canEdit = false,
+  bare = false,
 }: ChartCardProps) {
   const isKnown = isKnownChart(card.ready.chart) && (value === undefined || isKnownChartValue(card, value));
   const names: ChartNames = isKnown
     ? { ...givenNames, figure: { unit: chartUnit(card.ready.chart), format: "auto" } }
     : givenNames;
-  const model = place && isKnown ? chartModel(place, card.ready, card.model) : null;
+  const wholeModel = bare ? "chart" : null;
+  const model = place && isKnown ? chartModel(place, card.ready, card.model) : wholeModel;
   const state = problem ? "failed" : value?.state;
   const chart = !problem && isKnown && state === "ok" ? value?.chart : null;
   const drawn = chart && !chart.empty ? { card, chart, names } : null;
@@ -266,6 +269,7 @@ export function ChartCard({
     <CardFrame
       id={card.id}
       title={card.title}
+      isTitleHidden={bare}
       menu={menu}
       busy={retrying || (!value && !problem)}
       dimmed={dimmed}

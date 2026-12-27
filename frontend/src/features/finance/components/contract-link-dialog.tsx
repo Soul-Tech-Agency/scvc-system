@@ -51,7 +51,7 @@ import {
   type ContractLinkFormValues,
 } from "../schemas/contract-link-schema";
 import { QUANTITY_UNITS } from "../schemas/contract-schema";
-import { SackAbbr, sacks } from "./contract-parts";
+import { MARGIN_TEXTS, SackAbbr, sacks } from "./contract-parts";
 import { CONTRACT_SELECT_TEXTS, ContractSelect, selectableContracts } from "./contract-select";
 import { RefreshAlert } from "./detail-parts";
 import { LINK_CLASS } from "@/components/shared/text-link";
@@ -142,7 +142,7 @@ export function marginPreview(
   const sale = kind === "sale" ? here.price : there.price;
   const purchase = kind === "sale" ? there.price : here.price;
   const difference = sale - purchase;
-  const perSack = `Margem prevista: ${formatMoney(difference)} por saca`;
+  const perSack = `${MARGIN_TEXTS.label} prevista: ${formatMoney(difference)} por saca`;
   if (quantity === null || quantity <= 0) return { text: `${perSack}.`, negative: difference < 0 };
   return { text: `${perSack}, ${formatMoney(valueOf(quantity, difference))} no total.`, negative: difference < 0 };
 }
@@ -154,6 +154,7 @@ function MarginLine({ preview }: { preview: { text: string; negative: boolean } 
       <Info aria-hidden="true" />
       <AlertDescription className="text-sm">
         {preview ? <p className={cn("tabular-nums", preview.negative && "text-destructive")}>{preview.text}</p> : null}
+        <p>{MARGIN_TEXTS.help}</p>
         <p>{LINK_TEXTS.planning}</p>
         <span role="status" className="sr-only">
           {polite}

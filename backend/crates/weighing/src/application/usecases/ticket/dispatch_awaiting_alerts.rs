@@ -26,6 +26,8 @@ pub struct DispatchAwaitingAlertsRequest;
 
 pub struct DispatchAwaitingAlertsResponse {
     pub messages: usize,
+    /// The failures the run went on after.
+    pub failures: Vec<UseCaseError>,
 }
 
 pub struct DispatchAwaitingAlertsUseCase {
@@ -56,20 +58,49 @@ impl DispatchAwaitingAlertsUseCase {
 
         let now = (self.clock)();
         let mut messages = 0;
-        let mut done: Vec<Uuid> = Vec::new();
-        while let Some(batch) = self
-            .ticket_repository
-            .begin_alert_dispatch(now, &done)
-            .await?
-        {
-            let scale = batch.scale().clone();
-            done.push(scale.scale_id);
-            let actor = Actor::system(caller.request_id(), scale.company_id);
-            let settlement = plan(&actor, now, &scale);
-            messages += settlement.events.len();
-            batch.settle(settlement).await?;
+        let mut failures = Vec::new();
+        let mut tried: Vec<Uuid> = Vec::new();
+        loop {
+            let before = tried.len();
+            match self.dispatch_next(caller, now, &mut tried).await {
+                Ok(Some(sent)) => messages += sent,
+                Ok(None) => break,
+                Err(error) => {
+                    let scale_id = tried[before..].last();
+                    tracing::error!(
+                        ?scale_id,
+                        %error,
+                        "the scale's awaiting alerts could not be sent; the other scales go on"
+                    );
+                    failures.push(error);
+                    if tried.len() == before {
+                        break;
+                    }
+                }
+            }
         }
-        Ok(DispatchAwaitingAlertsResponse { messages })
+        Ok(DispatchAwaitingAlertsResponse { messages, failures })
+    }
+
+    async fn dispatch_next(
+        &self,
+        caller: &Caller,
+        now: DateTime<Utc>,
+        tried: &mut Vec<Uuid>,
+    ) -> Result<Option<usize>, UseCaseError> {
+        let Some(batch) = self
+            .ticket_repository
+            .begin_alert_dispatch(now, tried)
+            .await?
+        else {
+            return Ok(None);
+        };
+        let scale = batch.scale().clone();
+        let actor = Actor::system(caller.request_id(), scale.company_id);
+        let settlement = plan(&actor, now, &scale);
+        let messages = settlement.events.len();
+        batch.settle(settlement).await?;
+        Ok(Some(messages))
     }
 }
 

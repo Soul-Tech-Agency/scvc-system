@@ -7,11 +7,12 @@ import { changedFields, derivedNames, emptyValues, toApiFields, validateFields }
 import { matchesName, normalizeForSearch } from "./normalize";
 import { documentInfoOf, missingReceiptCount } from "./info";
 import { documentFilterParams } from "./filters";
-import { HeicDecodeError, decodeHeic } from "./heic";
 import { createKeyRing } from "./idempotency";
 import { DocumentPhotoError, jpegNameOf, namedLikeAPhoto, prepareUpload, sniffPhoto } from "./photo";
 import { classifyAttachError } from "./attach-errors";
 import { ApiError } from "@/lib/api/api-error";
+
+vi.mock("@/lib/heic-loader", () => ({ loadHeicTo: () => Promise.reject(new Error("offline")) }));
 
 const ALPHANUMERIC_KEY = "35261012ABC345000155001000004821112345678008";
 const NUMERIC_BODY = "3526101234567800015555001000004821112345678";
@@ -167,13 +168,14 @@ describe("unreadable photo", () => {
     expect(error.message).toBe("Não foi possível ler esta foto. Envie um PDF, JPG, PNG, HEIC ou XML.");
     expect(error.message).not.toContain("WEBP");
   });
-});
 
-describe("HEIC decoding", () => {
-  it("gives up with an error when the decoder never answers", async () => {
-    vi.doMock("./heic-loader", () => ({ loadHeicTo: () => Promise.resolve(() => new Promise(() => undefined)) }));
-    await expect(decodeHeic(new Blob(["x"]), 20)).rejects.toBeInstanceOf(HeicDecodeError);
-    vi.doUnmock("./heic-loader");
+  it("isn't what a HEIC is called when the converter could not be downloaded", async () => {
+    const photo = new File(["\0\0\0\x18ftypheic\0\0\0\0"], "IMG_1.HEIC", { type: "image/heic" });
+    const refused = prepareUpload(photo);
+    await expect(refused).rejects.toBeInstanceOf(DocumentPhotoError);
+    await expect(refused).rejects.toThrow(
+      "A internet está fraca e a foto não foi preparada. Tente de novo. Se não der, recarregue a página.",
+    );
   });
 });
 

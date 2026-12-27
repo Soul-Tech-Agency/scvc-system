@@ -450,9 +450,9 @@ describe("The margin after the commission (AC-12)", () => {
       }),
     );
     renderPage(<ContractPage id={SALE_CONTRACT_ID} />);
-    await screen.findByText("Margem por saca");
+    await screen.findByText("Margem bruta por saca");
     const area = screen.getByRole("heading", { level: 2, name: "Ligações" }).closest("section") as HTMLElement;
-    expect(plain(area)).toContain("Margem por sacaR$ 5,00 / sc");
+    expect(plain(area)).toContain("Margem bruta por sacaR$ 5,00 / sc");
     expect(plain(area)).toContain("Margem por saca após a comissãoR$ 4,90 / sc");
     expect(plain(area)).toContain("Margem total após a comissãoR$ 2.450,00");
     expect(within(area).queryByText("Comissão por saca")).not.toBeInTheDocument();
@@ -470,12 +470,12 @@ describe("The margin after the commission (AC-12)", () => {
       }),
     );
     renderPage(<ContractPage id={SALE_CONTRACT_ID} />);
-    await screen.findByText("Margem por saca");
+    await screen.findByText("Margem bruta por saca");
     const area = screen.getByRole("heading", { level: 2, name: "Ligações" }).closest("section") as HTMLElement;
     const labels = Array.from(area.querySelectorAll("dt")).map((term) => term.textContent);
     expect(labels).toEqual([
-      "Margem por saca",
-      "Margem total",
+      "Margem bruta por saca",
+      "Margem bruta total",
       "Preço médio do outro lado",
       "Comissão por saca",
       "Margem por saca após a comissão",
@@ -496,7 +496,7 @@ describe("The margin after the commission (AC-12)", () => {
       }),
     );
     renderPage(<ContractPage id={SALE_CONTRACT_ID} />);
-    await screen.findByText("Margem por saca");
+    await screen.findByText("Margem bruta por saca");
     const area = screen.getByRole("heading", { level: 2, name: "Ligações" }).closest("section") as HTMLElement;
     expect(within(area).queryByText("Margem por saca após a comissão")).not.toBeInTheDocument();
     expect(within(area).queryByText("Comissão por saca")).not.toBeInTheDocument();
@@ -514,7 +514,7 @@ describe("The margin after the commission (AC-12)", () => {
       }),
     );
     renderPage(<ContractPage id={SALE_CONTRACT_ID} />);
-    await screen.findByText("Margem por saca");
+    await screen.findByText("Margem bruta por saca");
     const area = screen.getByRole("heading", { level: 2, name: "Ligações" }).closest("section") as HTMLElement;
     expect(within(area).getAllByText("Parcial")).toHaveLength(2);
     expect(within(area).getByText("A margem usa só a parte que já tem preço.")).toBeInTheDocument();
@@ -533,7 +533,7 @@ describe("The margin after the commission (AC-12)", () => {
       }),
     );
     renderPage(<ContractPage id={SALE_CONTRACT_ID} />);
-    await screen.findByText("Margem por saca");
+    await screen.findByText("Margem bruta por saca");
     const area = screen.getByRole("heading", { level: 2, name: "Ligações" }).closest("section") as HTMLElement;
     expect(within(area).getAllByText("Preço a fixar")).toHaveLength(2);
     expect(within(area).getByText("Ainda não há preço de um dos lados, então não há margem para mostrar.")).toBeInTheDocument();

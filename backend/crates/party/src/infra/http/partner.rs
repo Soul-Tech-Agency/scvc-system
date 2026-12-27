@@ -606,6 +606,7 @@ pub async fn remove(
         (status = 403, description = "Only an owner purges (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such partner in the company (`not_found`)", body = ErrorBody),
         (status = 409, description = "The partner was changed at the same time (`conflict`)", body = ErrorBody),
+        (status = 422, description = "The partner still has a grain balance, an open title or an open contract (`partner_has_open_items`); the message names each one", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]

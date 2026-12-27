@@ -2896,6 +2896,49 @@ mod tests {
         );
     }
 
+    #[sqlx::test(migrations = false)]
+    async fn a_voided_note_is_read_and_can_not_be_sent_again(pool: PgPool) {
+        let setup = setup(&pool).await;
+        let invoice = issued(&setup, 1, Uuid::now_v7());
+        setup
+            .repository
+            .register_issued(&invoice, 1, &action(invoice.id()))
+            .await
+            .unwrap();
+        for statement in [
+            "ALTER TABLE fiscal.issued_invoices DROP CONSTRAINT issued_invoices_status_check",
+            "UPDATE fiscal.issued_invoices SET status = 'voided'",
+        ] {
+            sqlx::query(statement).execute(&pool).await.unwrap();
+        }
+
+        let mut found = setup
+            .repository
+            .find_by_id(setup.company_id, invoice.id())
+            .await
+            .unwrap()
+            .unwrap();
+        let listed = setup
+            .repository
+            .list(
+                setup.company_id,
+                &InvoiceFilter::default(),
+                &PageRequest::new(None, None).unwrap(),
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(found.status(), Some(IssueStatus::Voided));
+        assert_eq!(listed.items[0].status(), Some(IssueStatus::Voided));
+        let issue = found.issue().unwrap();
+        let (rule_id, version_id) = (issue.tax_rule_id, issue.tax_rule_version_id);
+        assert!(
+            found
+                .retry(rule_id, version_id, 1, found.issued_on(), Utc::now(), None)
+                .is_err()
+        );
+    }
+
     async fn move_to_bucket(pool: &PgPool, invoice_id: Uuid, kind: &str, key: &str) {
         sqlx::query(
             "UPDATE fiscal.invoice_files SET storage_key = $3, content = NULL

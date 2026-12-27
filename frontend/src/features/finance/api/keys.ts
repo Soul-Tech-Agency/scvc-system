@@ -103,7 +103,7 @@ export const employeePaymentSummaryKeys = {
 
 export const farmPositionKeys = {
   production: (harvestId: string) => [FINANCE_SCOPE, "farm-position", "production", harvestId] as const,
-  contracts: (harvestId: string) => [FINANCE_SCOPE, "farm-position", "contracts", harvestId] as const,
+  contracts: (harvestId: string) => [...contractKeys.lists(), "farm-position", harvestId] as const,
 };
 
 export const employmentKindKeys = {

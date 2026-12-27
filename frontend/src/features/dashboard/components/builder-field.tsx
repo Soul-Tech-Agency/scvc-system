@@ -88,7 +88,7 @@ export function OptionSelect({
       </SelectTrigger>
       <SelectContent position="popper" align="start">
         {options.map((option) => (
-          <SelectItem key={option.value} value={option.value} textValue={option.label}>
+          <SelectItem key={option.value} value={option.value} textValue={option.label} className="max-lg:min-h-11">
             <span className="flex min-w-0 flex-col items-start">
               <span>{option.label}</span>
               {option.description ? (

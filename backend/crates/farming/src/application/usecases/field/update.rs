@@ -194,6 +194,82 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_field_takes_its_own_name_in_another_case() {
+        let world = World::new();
+        let parauna = world.property("Paraúna");
+        let field = world.field(Some(&parauna), "talhão a", 10_000);
+
+        let updated = usecase(&world)
+            .handle(
+                &world.owner(),
+                UpdateFieldRequest {
+                    name: Some("Talhão A".to_string()),
+                    ..request(field.id())
+                },
+            )
+            .await
+            .unwrap()
+            .data;
+
+        assert_eq!(updated.field.name(), "Talhão A");
+    }
+
+    #[tokio::test]
+    async fn a_rename_or_a_move_into_a_name_that_differs_only_by_case_is_a_conflict() {
+        let world = World::new();
+        let parauna = world.property("Paraúna");
+        let zebu = world.property("Zebu");
+        world.field(Some(&parauna), "Talhão A", 10_000);
+        let moved = world.field(Some(&zebu), "talhão a", 10_000);
+        let renamed = world.field(Some(&parauna), "Talhão B", 10_000);
+
+        for request in [
+            UpdateFieldRequest {
+                property_id: Some(Some(parauna.id())),
+                ..request(moved.id())
+            },
+            UpdateFieldRequest {
+                name: Some("TALHÃO A".to_string()),
+                ..request(renamed.id())
+            },
+        ] {
+            assert!(matches!(
+                usecase(&world).handle(&world.owner(), request).await,
+                Err(UseCaseError::Conflict {
+                    code: "field_name_in_use",
+                    ..
+                })
+            ));
+        }
+        assert!(world.store.actions().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_pair_that_already_exists_still_changes_its_area() {
+        let world = World::new();
+        let parauna = world.property("Paraúna");
+        let upper = world.field(Some(&parauna), "Talhão A", 10_000);
+        let lower = world.field(Some(&parauna), "talhão a", 10_000);
+
+        for field in [&upper, &lower] {
+            let updated = usecase(&world)
+                .handle(
+                    &world.owner(),
+                    UpdateFieldRequest {
+                        name: Some(field.name().to_string()),
+                        area_m2: Some(20_000),
+                        ..request(field.id())
+                    },
+                )
+                .await
+                .unwrap()
+                .data;
+            assert_eq!(updated.field.name(), field.name());
+            assert_eq!(updated.field.area_m2(), 20_000);
+        }
+    }
+
+    #[tokio::test]
     async fn a_field_in_a_removed_property_keeps_it_and_nothing_changed_writes_nothing() {
         let world = World::new();
         let removed = world.removed_property("Antiga");

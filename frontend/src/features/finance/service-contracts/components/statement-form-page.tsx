@@ -184,6 +184,7 @@ export function previewAnnouncement(preview: StatementPreview): string {
 export function echoLine(contract: ServiceContract, total: number, issuedOn: string): string {
   if (total === 0) return "Com total de R$ 0,00 não é criada conta a receber.";
   const due = dueDateOf(paymentTermsOf(contract), issuedOn);
+  if (!isCalendarDate(due)) return "";
   return `A conta a receber de ${clientOf(contract)}, de ${formatMoney(total)}, vence em ${formatCalendarDate(due)}.`;
 }
 
