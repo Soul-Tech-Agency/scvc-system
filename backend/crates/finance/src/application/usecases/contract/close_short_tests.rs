@@ -1,8 +1,10 @@
-use shared_kernel::{Actor, DomainError, UseCaseError};
+use shared_kernel::events::ActionPerformed;
+use shared_kernel::{Actor, DomainError, RepositoryError, UseCaseError};
 use uuid::Uuid;
 
 use super::close::{CloseContractRequest, CloseContractUseCase, ShortfallChargeInput};
 use super::figures::ContractView;
+use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::fixtures::{Kit, date, sacks};
 use crate::application::usecases::not_charged::origin_guard::testing::not_charge;
 use crate::application::usecases::purchase::ContractInput;
@@ -302,6 +304,49 @@ async fn the_charge_also_needs_title_create_and_only_title_read_sees_its_account
     assert!(closed.contract.shortfall().is_some());
     assert_eq!(closed.shortfall_title_id, None);
     assert_eq!(charges(&kit).len(), 1);
+}
+
+#[tokio::test]
+async fn the_assistant_closes_without_a_charge_only() {
+    let kit = Kit::new();
+    let contract = purchase(&kit, PRICE);
+    let assistant = kit.owner().with_assistant_connection(Uuid::now_v7());
+
+    let refused = close(&kit, &assistant, contract.id(), charge(1)).await;
+
+    assert!(matches!(
+        refused,
+        Err(UseCaseError::Forbidden("title:create"))
+    ));
+    assert_eq!(kit.store.commits(), 0);
+
+    let closed = close(&kit, &assistant, contract.id(), None).await.unwrap();
+
+    assert!(!closed.contract.is_open());
+    assert!(charges(&kit).is_empty());
+}
+
+#[tokio::test]
+async fn a_charged_contract_is_never_saved_as_open() {
+    let kit = Kit::new();
+    let contract = purchase(&kit, PRICE);
+    close(&kit, &kit.owner(), contract.id(), charge(1))
+        .await
+        .unwrap();
+    let mut changes = Changes::audited(ActionPerformed::new(
+        &kit.owner(),
+        "finance.test",
+        "contract",
+        contract.id(),
+    ));
+    changes
+        .contracts
+        .push(Stored::Changed(contract.next_version()));
+
+    let saved = kit.repositories.unit_of_work.commit(changes).await;
+
+    assert!(matches!(saved, Err(RepositoryError::Conflict(_))));
+    assert!(kit.store.state().contracts[0].shortfall().is_some());
 }
 
 #[tokio::test]

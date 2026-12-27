@@ -13256,7 +13256,7 @@
             }
           },
           "403": {
-            "description": "Missing `contract:update`, or `title:create` with a `charge` (`forbidden`)",
+            "description": "Missing `contract:update`, or `title:create` with a `charge`; the assistant with a `charge` (`forbidden`)",
             "content": {
               "application/json": {
                 "schema": {

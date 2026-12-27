@@ -9,6 +9,7 @@ use super::figures::{ContractView, owe, view};
 use super::{contract_json, detail_label_ids, shortfall_description};
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::commercial::{GeneratedTitle, generated};
+use crate::application::usecases::partner_contract::require_member;
 use crate::application::usecases::{
     Labels, Ports, Repositories, invalid, load_labels, rule, system_category_of,
 };
@@ -22,7 +23,8 @@ use crate::enterprise::value_objects::system_category::SystemCategory;
 use crate::enterprise::value_objects::title_kind::TitleKind;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
 
-/// The charge of the difference (#148), as whoever closes typed it.
+/// The charge of the difference (#148), as whoever closes typed it. Refused to the assistant until
+/// its preview shows the charge (slice 5).
 pub struct ShortfallChargeInput {
     pub amount: i64,
     pub due_on: NaiveDate,
@@ -58,7 +60,7 @@ impl CloseContractUseCase {
     ) -> Result<CloseContractResponse, UseCaseError> {
         actor.require("contract:update")?;
         if request.charge.is_some() {
-            actor.require("title:create")?;
+            require_member(actor, "title:create")?;
         }
 
         let stored = self
