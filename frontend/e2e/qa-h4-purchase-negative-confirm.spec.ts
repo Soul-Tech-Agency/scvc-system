@@ -170,7 +170,7 @@ for (const dataset of DATASETS) {
       expect(sent[0]).not.toHaveProperty("confirm_negative_balance");
       expect(sent[2]).toMatchObject({ confirm_negative_balance: true });
       const { confirm_negative_balance: _flag, ...resent } = sent[2] as Sent;
-      expect(resent).toEqual(sent[0]);
+      expect(resent).toEqual(sent[1]);
     });
 
     test("observes where the focus lands after a 409 on the confirmed request (design §4 is silent)", async ({ page }) => {
