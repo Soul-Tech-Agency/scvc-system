@@ -106,6 +106,7 @@ export const employeePaymentSummaryKeys = {
 
 export const farmPositionKeys = {
   production: (harvestId: string) => [FINANCE_SCOPE, "farm-position", "production", harvestId] as const,
+  merchantBalances: (harvestId: string) => [FINANCE_SCOPE, "farm-position", "merchant-balances", harvestId] as const,
   contracts: (harvestId: string) => [...contractKeys.lists(), "farm-position", harvestId] as const,
 };
 
