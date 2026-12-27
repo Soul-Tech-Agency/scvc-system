@@ -341,10 +341,14 @@ function BalancesList() {
         onShow={() => {
           focusNegativeSwitch(filterArea.current);
           setFilters({
+            produto: null,
+            dono: null,
+            safra: harvest.toParam(null),
+            zerados: null,
             negativo: NEGATIVE_FILTER_VALUE,
             fechadas: null,
-            zerados: null,
-            safra: harvest.toParam(null),
+            categoria: null,
+            tipo: null,
           });
         }}
       />
