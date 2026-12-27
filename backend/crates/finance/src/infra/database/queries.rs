@@ -916,8 +916,14 @@ pub async fn find_sale_titles_by_movement(
     let rows: Vec<(Uuid, Uuid)> = sqlx::query_as(
         "SELECT DISTINCT ON (s.movement_id) s.movement_id, t.id
          FROM finance.sales s
+         CROSS JOIN LATERAL (
+           SELECT 'sale' AS origin, s.id AS origin_id
+           UNION ALL
+           SELECT 'sale_allocation', a.id FROM finance.sale_allocations a
+           WHERE a.company_id = s.company_id AND a.sale_id = s.id AND a.ended_at IS NULL
+         ) o
          JOIN finance.titles t
-           ON t.company_id = s.company_id AND t.origin = 'sale' AND t.origin_id = s.id
+           ON t.company_id = s.company_id AND t.origin = o.origin AND t.origin_id = o.origin_id
          WHERE s.company_id = $1 AND s.movement_id = ANY($2) AND t.deleted_at IS NULL
          ORDER BY s.movement_id, t.created_at DESC, t.id DESC",
     )

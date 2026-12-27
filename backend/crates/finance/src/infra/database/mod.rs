@@ -287,7 +287,7 @@ pub(crate) mod testing {
         crate::migrate(pool).await.unwrap();
     }
 
-    const LATEST: [(&str, &str, &str); 25] = [
+    const LATEST: [(&str, &str, &str); 27] = [
         (
             "20261202100000",
             include_str!(
@@ -467,6 +467,20 @@ pub(crate) mod testing {
             ),
             include_str!(
                 "../../../migrations/20270107120100_validate_contract_shortfall_charges.down.sql"
+            ),
+        ),
+        (
+            "20270108120000",
+            include_str!("../../../migrations/20270108120000_add_sale_allocation_origins.up.sql"),
+            include_str!("../../../migrations/20270108120000_add_sale_allocation_origins.down.sql"),
+        ),
+        (
+            "20270108120100",
+            include_str!(
+                "../../../migrations/20270108120100_validate_sale_allocation_origins.up.sql"
+            ),
+            include_str!(
+                "../../../migrations/20270108120100_validate_sale_allocation_origins.down.sql"
             ),
         ),
     ];

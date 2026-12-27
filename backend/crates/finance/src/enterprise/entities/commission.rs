@@ -13,6 +13,8 @@ pub struct Delivery {
     pub date: NaiveDate,
     pub quantity: i64,
     pub gross: Option<i64>,
+    /// The other origin the same delivery's commission may be under (ADR 0037 R2 moves no row).
+    pub alternate: Option<CommissionOrigin>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -237,6 +239,7 @@ mod tests {
             date: date("2026-03-10"),
             quantity,
             gross,
+            alternate: None,
         }
     }
 

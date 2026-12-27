@@ -8,7 +8,8 @@ use super::{label_ids, sale_json};
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::barter::offset_sale;
 use crate::application::usecases::brokerage::{
-    books_json, brokers, earn, release, sale_delivery, settle_books, write_books,
+    books_json, brokers, earn, release, sale_commission_origins, sale_delivery, settle_books,
+    write_books,
 };
 use crate::application::usecases::commercial::{
     FixationPool, check_sale_contract, fixation_titles, release_fixation_items, sale_title,
@@ -20,7 +21,6 @@ use crate::application::usecases::{
 };
 use crate::enterprise::entities::sale::Sale;
 use crate::enterprise::entities::title::title_has_settlements;
-use crate::enterprise::value_objects::commission_origin::CommissionOrigin;
 use crate::enterprise::value_objects::pricing::Pricing;
 use crate::enterprise::value_objects::system_category::SystemCategory;
 
@@ -107,7 +107,7 @@ impl UpdateSaleUseCase {
                 release(
                     &self.repositories,
                     actor.company_id(),
-                    CommissionOrigin::Sale(stored.id()),
+                    &sale_commission_origins(&stored),
                 )
                 .await?,
             );

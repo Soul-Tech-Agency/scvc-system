@@ -74,7 +74,7 @@ impl RejectPurchaseUseCase {
                 brokerage::undo(
                     &self.repositories,
                     actor.company_id(),
-                    CommissionOrigin::Purchase(purchase.id()),
+                    &[CommissionOrigin::Purchase(purchase.id())],
                 )
                 .await?,
             );
