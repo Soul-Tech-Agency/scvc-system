@@ -1,6 +1,6 @@
 # Charging the difference of a contract closed short (backlog #148)
 
-**Status:** the API part of slice 2 (`missing`) in code; the origin (slice 1) comes with slice 3, and the rest waits for Q1 and Q2 · **Track:** Full (money, migration) · **Modules:** `finance`, `mcp`, frontend · **Company kinds:** both (a farm has sale contracts only) · **Rules:** [finance, Contract](../../../backend/crates/finance/docs/contracts.md#contract), [Barter](../../../backend/crates/finance/docs/contracts.md#barter), [Titles](../../../backend/crates/finance/docs/titles-and-settlements.md) · Related: [harvest-position-delivered](harvest-position-delivered.md) (#114), [contract-by-value](contract-by-value.md) (#149)
+**Status:** the API part of slice 2 (`missing`) in code; the origin (slice 1) goes out one release before slice 3, and the rest waits for Q1 and Q2 · **Track:** Full (money, migration) · **Modules:** `finance`, `mcp`, frontend · **Company kinds:** both (a farm has sale contracts only) · **Rules:** [finance, Contract](../../../backend/crates/finance/docs/contracts.md#contract), [Barter](../../../backend/crates/finance/docs/contracts.md#barter), [Titles](../../../backend/crates/finance/docs/titles-and-settlements.md) · Related: [harvest-position-delivered](harvest-position-delivered.md) (#114), [contract-by-value](contract-by-value.md) (#149)
 
 ## Problem
 
@@ -94,7 +94,7 @@ Old screen, new API: no body, closes as today. **New screen, old API: the charge
 
 | # | What | Files | Needs | Can run beside |
 |---|---|---|---|---|
-| 1 | Origin, categories, migration, title description (AC-4), and `remove` refusing a contract with a live charge. Not before slice 3, in the same release: slice 3 has its own migration, so an older `api` doesn't start after it and an origin released earlier would protect nothing | `finance`: `title_origin.rs`, `category.rs`, `contract/remove.rs`, migration, export labels | the Architect; Q1 | the designer; #114 |
+| 1 | Origin, categories, migration, title description (AC-4), and `remove` refusing a contract with a live charge. The origin is a new value in a closed list, so it goes out **one release before** slice 3, only read (2026-12-27; it replaces "in the same release"), and with it slice 3's migration (what was charged, kept on the closing): with a migration left in slice 3, there would be no version to go back to | `finance`: `title_origin.rs`, `category.rs`, `contract/remove.rs`, migration, export labels | the Architect; Q1 | the designer; #114 |
 | 2 | The dialog says how much is missing (first part of AC-1), from the contract's `missing`; no charge | `contract-dialogs.tsx`, `contract-page.tsx`, `contracts-page.tsx` | the designer; **no answer needed** | 1 |
 | 3 | Close with the charge, purchase contracts (AC-1 to AC-17) | `contract/close.rs`, `infra/http/contract.rs`, `unit_of_work.rs` | 1, Q1 | — |
 | 4 | Sale contracts (AC-13, AC-15, AC-18) | the same | 3, Q2 | — |
@@ -103,7 +103,7 @@ Old screen, new API: no body, closes as today. **New screen, old API: the charge
 
 ## Out of scope
 
-Automatic charges; interest and fines; reopening a contract; the note of the charge (the accountant); the sócios' and service contracts; contracts by value (#149), which come after both.
+Automatic charges; interest and fines; reopening a contract; the note of the charge (the accountant); the sócios' and service contracts. Contracts by value (#149) take this charge in their own slice 10, after this one is live: the user accepted it for "Preço fixo" (2026-12-27), see [Charging the difference](contract-by-value.md#charging-the-difference).
 
 ## Open questions
 

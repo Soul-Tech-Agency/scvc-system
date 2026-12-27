@@ -35,14 +35,32 @@ Computed in `get` and `list`: `delivered` (the quantity of the purchases or sale
 
 Only purchases and sales of the contract's harvest are allocated to it: one of another harvest, or sem safra, is `DomainError::Rule` with code `contract_harvest_mismatch` ("A safra da compra ou da venda não é a safra do contrato."). A sale whose grain left from another harvest is fixed in `inventory` or `weighing` (a ticket is reverted and reposted with the contract's harvest).
 
-**Decided by the user, 2026-12-27, not built** (open points: the module's Pending 4 and 5):
+**Decided by the user, 2026-12-27, not built** (open points: the module's Pending 4):
 - **Closed short (#148):** when a contract is closed with less delivered than contracted, the difference may be charged: an option at the closing, never automatic. Spec: `docs/product/features/contract-short-close-charge.md` (at the repository root). Built so far: `missing` in the contract's answers, `close` included. `close` creates no title: the charge and its title origin come with slice 3.
-- **By value (#149):** a contract may have no quantity, only a defined value. Existing contracts keep their quantity. Spec: `docs/product/features/contract-by-value.md` (at the repository root). Built so far (slice 1): the code reads an empty quantity; nothing can create one (`ContractTerms.quantity` is required and the column is still `NOT NULL`), so no figure changes. Until the later slices, a contract read without a quantity:
+- **By value (#149):** a contract may have no quantity, only a defined value, with the price mode chosen per contract; the rules are in By value below. Existing contracts keep their quantity. Spec: `docs/product/features/contract-by-value.md` (at the repository root). Built so far (slice 1): the code reads an empty quantity; nothing can create one (`ContractTerms.quantity` is required and the column is still `NOT NULL`), so no figure changes. Until the later slices, a contract read without a quantity:
   - has `missing` and `uncovered` `null`, and is neither `complete` nor `over_delivered`; the `complete` filter counts it as not complete;
   - adds 0 to the totals by safra, the harvest position, the dashboard, and the receiving capacity;
   - takes no fixation, link, or barter (`fixation_exceeds_contract`, `link_exceeds_contract`, `invalid`); a commission of a fixed amount has no `commission_per_sack`;
   - exports an empty "Quantidade (kg)", and isn't offered or found for printing;
   - is answered with `quantity: null`. The OpenAPI spec still says these fields are integers, which holds while no such contract exists: slice 6 makes them nullable, with the screens.
+
+### By value
+
+Decided by the user, 2026-12-27 ("Pode ser escolhido ou lousa do dia ou um preço fixo"); **not built** (#149). `quantity` may be empty in the table: explicitly approved by the user the same day. The contract has a value in reais instead of a quantity, completed by its loads (purchases or sales), each at a price per saca. Whoever registers it chooses the mode:
+
+| Mode (pt-BR) | Purchase contract | Sale contract |
+|---|---|---|
+| Preço fixo | `Fixed`, as today | `Fixed`, as today |
+| Lousa do dia | `ToBeFixed`, as today: the lousa in effect for each purchase plus `premium` | **new:** the lousa in effect at the sale's `occurred_at`, not the buyer's fixações, plus an optional `premium` ("Adicional por saca"), default 0 |
+
+- Without a lousa in effect, a purchase follows Registering a purchase and a sale waits `Pending` until a lousa in effect at its moment is registered (`docs/stock-and-pricing.md`).
+- `delivered` is also counted in reais: the gross value of the priced items; an unpriced load takes nothing off. `complete` and `over_delivered` compare values; the load that passes the value is accepted whole. What is left at the `close` stays visible.
+- Charging the difference at the `close` (user, 2026-12-27): an option, never automatic, only in the `Fixed` mode, by #148's rules. Suggested amount, changeable, above 0: missing sacas (value left ÷ fixed price) × (lousa of the closing day − fixed price); typed when the lousa isn't above the price or there is none. At the lousa of the day there is no difference to charge, and a charge is refused.
+- The first version has no barter and no links.
+- "Quantity or value", the mode, the fixed price, and the `premium` change only before any allocation (`contract_in_use`); the value, at any time while open, never below what is delivered.
+- Each purchase or sale makes its title by the contract's modality, as today; the contract makes none. It takes no fixation, so a sale contract by value is never `OnFixation`.
+- What is left counts in no saca figure; in the receiving capacity, a sale contract's adds directly in reais.
+- Several buyers need the `Fixed` mode, as today. A farm has no lousa: its screens offer only "Preço fixo".
 
 ### Contract number
 
