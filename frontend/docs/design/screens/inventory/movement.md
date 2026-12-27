@@ -151,7 +151,7 @@ It is a **`Dialog`**, not an `AlertDialog`, because it has a field (6.5; like "R
 |   Produto         Score Flexi                                |
 |   Dono            Estoque da companhia                       |
 |   Quantidade      10 L voltam ao estoque                     |
-|   Custo           R$ 2.740,17                                |
+|   Custo           R$ 2.615,43                                |
 |   Usado na safra  Soja 2026/27                               |
 |                                                              |
 | Motivo do estorno (opcional)                                 |
@@ -198,8 +198,8 @@ It is a **`Dialog`**, not an `AlertDialog`, because it has a field (6.5; like "R
 ```
 +--------------------------------------------------------------+
 | O saldo do produtor vai ficar negativo                       |
-| O saldo de Marco Filho em Soja na safra Soja 2025/26 vai     |
-| ficar em −650,97 sc (−39.058,48 kg). Estornar assim?         |
+| O saldo de Magno Filho em Soja na safra Soja 2025/26 vai     |
+| ficar em −612,64 sc (−36.758,48 kg). Estornar assim?         |
 | Depois, faça uma transferência para ele.                     |
 |                                                              |
 |                         [ Voltar ] [ Estornar assim ]        |

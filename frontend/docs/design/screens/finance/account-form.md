@@ -76,16 +76,16 @@ Register a place for money: a conta bancária, a caixa, or a cartão (the compan
 
 ### Corrigir a abertura (`ConfirmDialog`, `simple`; S3)
 
-Shown when the owner saves an account that has lançamentos with the opening balance or the date changed, so the effect on the balance is read before it happens (real case 4: one typo moved R$ 944.605,00).
+Shown when the owner saves an account that has lançamentos with the opening balance or the date changed, so the effect on the balance is read before it happens (real case 4: one typo moved R$ 811.563,00).
 
 ```
 +--------------------------------------------------------------+
 | Corrigir a abertura de Sicredi PJ?                           |
 |                                                              |
-| Saldo inicial     R$ 945.000,00  →  R$ 395,00                |
-| Saldo atual       R$ 951.230,00  →  R$ 6.625,00              |
+| Saldo inicial     R$ 812.000,00  →  R$ 437,00                |
+| Saldo atual       R$ 951.230,00  →  R$ 139.667,00            |
 |                                                              |
-| O saldo depois de cada lançamento cai R$ 944.605,00.         |
+| O saldo depois de cada lançamento cai R$ 811.563,00.         |
 | Nenhum lançamento ou baixa muda.                             |
 |                                                              |
 |                  [ Cancelar ] [ Corrigir abertura ]          |
@@ -93,7 +93,7 @@ Shown when the owner saves an account that has lançamentos with the opening bal
 ```
 
 - The rows are a `dl`: "Saldo inicial" before → after, "Saldo atual" before → after (`balance` of the account now, plus the difference; `Money`, negative with the minus sign and `text-destructive`), and "Data de abertura" before → after when the date changed. The arrow is text ("→") with the hidden words "passa para".
-- The line says the difference with its direction: "O saldo depois de cada lançamento cai R$ 944.605,00." or "…sobe R$ …". A change of the date alone has no balance rows, only "Data de abertura 01/01/2026 → 15/12/2025" and the line "Os saldos não mudam: só a data de abertura." Always the last line "Nenhum lançamento ou baixa muda."
+- The line says the difference with its direction: "O saldo depois de cada lançamento cai R$ 811.563,00." or "…sobe R$ …". A change of the date alone has no balance rows, only "Data de abertura 01/01/2026 → 15/12/2025" and the line "Os saldos não mudam: só a data de abertura." Always the last line "Nenhum lançamento ou baixa muda."
 - Buttons "Cancelar" (first focus, 6.5) and "Corrigir abertura" (default variant, not destructive: a new correction undoes it). Pending: "Corrigindo…", both disabled; the dialog does not close until the API answers. A refusal (`account_has_transactions` on the date, 403, 409) closes the dialog and shows as in the table below; the fields keep what was typed.
 - No reason is asked (decision 6); the change is in the account's history (AC-27).
 

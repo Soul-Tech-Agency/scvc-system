@@ -164,7 +164,7 @@ fn employee_inss_of_run() -> i64 {
         .sum()
 }
 
-const ESTIMATED_FGTS: i64 = 108_714;
+const ESTIMATED_FGTS: i64 = 121_194;
 
 // ------------------------------------------------------------- charges
 
@@ -178,7 +178,7 @@ async fn qa_p4_a_guide_with_another_value_diverges_and_the_tolerance_is_exactly_
         (ESTIMATED_FGTS - 100, "ok"),
         (ESTIMATED_FGTS + 101, "divergent"),
         (ESTIMATED_FGTS - 101, "divergent"),
-        (110_000, "divergent"),
+        (122_000, "divergent"),
         (ESTIMATED_FGTS + 1, "ok"),
     ];
     let specs: Vec<TitleSpec> = cases
@@ -227,8 +227,8 @@ async fn qa_p4_october_fixture_charges_and_the_darf_breakdown(pool: PgPool) {
     let (env, ids) = env_with(
         pool,
         &[
-            (36_691 + inss, true, true),
-            (36_691 + inss, true, true),
+            (40_903 + inss, true, true),
+            (40_903 + inss, true, true),
             (111_111, true, true),
         ],
     )
@@ -247,11 +247,11 @@ async fn qa_p4_october_fixture_charges_and_the_darf_breakdown(pool: PgPool) {
         "farm: employer INSS and RAT are 0,00"
     );
     assert_eq!(
-        c["social_security"]["third_parties"], 36_692,
-        "2,7% of 13.589,70 = 366,92"
+        c["social_security"]["third_parties"], 40_904,
+        "2,7% of 15.149,70 = 409,04"
     );
-    assert_eq!(c["social_security"]["estimated"], 36_692);
-    assert_eq!(c["fgts"]["estimated"], 108_714);
+    assert_eq!(c["social_security"]["estimated"], 40_904);
+    assert_eq!(c["fgts"]["estimated"], 121_194);
     assert_eq!(
         c["social_security"]["employee_inss"]["run"], inss,
         "withheld employee INSS comes from the run's lines"
@@ -298,7 +298,7 @@ async fn qa_p4_october_fixture_charges_and_the_darf_breakdown(pool: PgPool) {
         StatusCode::FORBIDDEN
     );
 
-    // Broken-down DARF: terceiros 366,91 against 366,92 estimated is within R$ 1,00.
+    // Broken-down DARF: terceiros 409,03 against 409,04 estimated is within R$ 1,00.
     let code = revenue_code(&router, &env, "1082", "third_parties").await;
     let inss_code = revenue_code(&router, &env, "1099", "employee_inss").await;
     let darf = guide(
@@ -306,12 +306,12 @@ async fn qa_p4_october_fixture_charges_and_the_darf_breakdown(pool: PgPool) {
         &env,
         "dctfweb_darf",
         &[(ids[0], "personnel")],
-        &[(code, 36_691), (inss_code, inss)],
+        &[(code, 40_903), (inss_code, inss)],
     )
     .await;
     assert_eq!(darf.status, StatusCode::CREATED, "{}", darf.text());
     let c = charges(&router, &env).await;
-    assert_eq!(c["social_security"]["actual"], 36_691);
+    assert_eq!(c["social_security"]["actual"], 40_903);
     assert_eq!(c["social_security"]["status"], "ok");
     assert_eq!(c["social_security"]["cost_basis"], "guide");
     assert_eq!(c["social_security"]["employee_inss"]["guide"], inss);
@@ -328,7 +328,7 @@ async fn qa_p4_october_fixture_charges_and_the_darf_breakdown(pool: PgPool) {
     assert_eq!(bare.status, StatusCode::CREATED, "{}", bare.text());
     let c = charges(&router, &env).await;
     assert_eq!(
-        c["social_security"]["actual"], 36_691,
+        c["social_security"]["actual"], 40_903,
         "title - employee INSS - IRRF"
     );
     assert_eq!(c["social_security"]["status"], "no_breakdown");
@@ -341,7 +341,7 @@ async fn qa_p4_october_fixture_charges_and_the_darf_breakdown(pool: PgPool) {
         &env,
         "dctfweb_darf",
         &[(ids[2], "personnel")],
-        &[(code, 36_692 + 101)],
+        &[(code, 40_904 + 101)],
     )
     .await;
     assert_eq!(off.status, StatusCode::CREATED, "{}", off.text());
@@ -584,7 +584,7 @@ fn cost_use_case(env: &Env) -> EmployerCostsUseCase {
 
 #[sqlx::test(migrations = false)]
 async fn qa_p4_employer_cost_uses_the_guide_and_excludes_employee_withholdings(pool: PgPool) {
-    let (env, ids) = env_with(pool, &[(110_000, true, true)]).await;
+    let (env, ids) = env_with(pool, &[(122_000, true, true)]).await;
     let router = env.router_at(T0);
     record_october(&env, &router, env.a).await;
     let usecase = cost_use_case(&env);
@@ -599,7 +599,7 @@ async fn qa_p4_employer_cost_uses_the_guide_and_excludes_employee_withholdings(p
     assert_eq!(
         sum(&estimated, |c| c.earnings),
         brief::REPORTED_EARNINGS,
-        "proventos only: 13.589,70"
+        "proventos only: 15.149,70"
     );
     assert_ne!(
         sum(&estimated, |c| c.earnings),
@@ -651,7 +651,7 @@ async fn qa_p4_employer_cost_uses_the_guide_and_excludes_employee_withholdings(p
         "the fixture has an employee paid vacation out of the provision"
     );
     assert_eq!(sum(&estimated, |c| c.fgts), ESTIMATED_FGTS);
-    assert_eq!(sum(&estimated, |c| c.previdenciario), 36_692);
+    assert_eq!(sum(&estimated, |c| c.previdenciario), 40_904);
     let total_estimated = sum(&estimated, |c| c.cost);
     let centers_estimated: i64 = estimated.centers.values().map(|c| c.amount).sum();
     assert_eq!(
@@ -659,18 +659,18 @@ async fn qa_p4_employer_cost_uses_the_guide_and_excludes_employee_withholdings(p
         "every cent is allocated to a cost center"
     );
 
-    // Link the FGTS guide of 1.100,00: the cost reports switch to the guide value.
+    // Link the FGTS guide of 1.220,00: the cost reports switch to the guide value.
     let linked = guide(&router, &env, "fgts_digital", &[(ids[0], "personnel")], &[]).await;
     assert_eq!(linked.status, StatusCode::CREATED);
     let with_guide = usecase.month(env.a, october).await.unwrap();
     assert_eq!(
         sum(&with_guide, |c| c.fgts),
-        110_000,
+        122_000,
         "FGTS charged at the guide value"
     );
     assert_eq!(
         sum(&with_guide, |c| c.previdenciario),
-        36_692,
+        40_904,
         "no DARF linked: estimate"
     );
     assert!(
@@ -703,7 +703,7 @@ async fn qa_p4_employer_cost_uses_the_guide_and_excludes_employee_withholdings(p
         "only the charges term changes when the guide is linked"
     );
     assert!(
-        moved > 0 && moved < 110_000 - ESTIMATED_FGTS,
+        moved > 0 && moved < 122_000 - ESTIMATED_FGTS,
         "cost moved by {moved}, less than the guide difference"
     );
     let centers_guide: i64 = with_guide.centers.values().map(|c| c.amount).sum();

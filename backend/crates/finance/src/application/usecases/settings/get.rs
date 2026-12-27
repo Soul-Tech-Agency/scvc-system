@@ -91,16 +91,16 @@ mod tests {
     #[tokio::test]
     async fn the_shareholders_names_show_only_with_partner_or_receiving_capacity_read() {
         let kit = Kit::new();
-        let marco = Uuid::now_v7();
-        let carlito = Uuid::now_v7();
-        kit.partners.set(kit.company_id, marco, "Marco");
-        kit.partners.set(kit.company_id, carlito, "Carlito");
+        let magno = Uuid::now_v7();
+        let clovito = Uuid::now_v7();
+        kit.partners.set(kit.company_id, magno, "Magno");
+        kit.partners.set(kit.company_id, clovito, "Clovito");
         let mut settings = Settings::defaults(kit.company_id);
-        settings.set_shareholders(vec![marco, carlito]);
+        settings.set_shareholders(vec![magno, clovito]);
         kit.store.seed(|state| state.settings.push(settings));
         let named = vec![
-            (carlito, Some("Carlito".to_string())),
-            (marco, Some("Marco".to_string())),
+            (clovito, Some("Clovito".to_string())),
+            (magno, Some("Magno".to_string())),
         ];
         let integration = |granted: &str| {
             Actor::integration(
@@ -124,7 +124,7 @@ mod tests {
             names_seen_by(&kit, &integration("partner:read")).await,
             named
         );
-        let mut hidden = vec![(marco, None), (carlito, None)];
+        let mut hidden = vec![(magno, None), (clovito, None)];
         hidden.sort();
         assert_eq!(
             names_seen_by(&kit, &kit.member(&["withdrawal:read"])).await,
@@ -139,10 +139,10 @@ mod tests {
     #[tokio::test]
     async fn the_partner_directory_is_not_asked_for_names_without_the_permission() {
         let kit = Kit::new();
-        let marco = Uuid::now_v7();
-        kit.partners.set(kit.company_id, marco, "Marco");
+        let magno = Uuid::now_v7();
+        kit.partners.set(kit.company_id, magno, "Magno");
         let mut settings = Settings::defaults(kit.company_id);
-        settings.set_shareholders(vec![marco]);
+        settings.set_shareholders(vec![magno]);
         kit.store.seed(|state| state.settings.push(settings));
         let integration = |granted: &str| {
             Actor::integration(
@@ -155,16 +155,16 @@ mod tests {
 
         assert_eq!(
             names_seen_by(&kit, &kit.member(&["title:read"])).await,
-            vec![(marco, None)]
+            vec![(magno, None)]
         );
         assert_eq!(
             names_seen_by(&kit, &integration("title:read")).await,
-            vec![(marco, None)]
+            vec![(magno, None)]
         );
         assert_eq!(kit.partners.name_lookups(), 0);
         assert_eq!(
             names_seen_by(&kit, &integration("receiving_capacity:read")).await,
-            vec![(marco, Some("Marco".to_string()))]
+            vec![(magno, Some("Magno".to_string()))]
         );
         assert_eq!(kit.partners.name_lookups(), 1);
     }

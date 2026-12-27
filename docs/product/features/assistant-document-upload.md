@@ -26,7 +26,7 @@ Q-3 (a) kept "link an existing document" on the screens; Q-5 (a) then allowed it
 
 ## Users and outcome
 
-The member tells the assistant "anexe o comprovante do PIX na baixa da parcela 2 da conta da RK" or "anexe a via assinada do contrato 004/2026"; the assistant finds the target, answers a link, and the member, on the page it opens (already pointing at that target), picks the file(s) and taps "Anexar". No navigation through the account, settlement, or contract screens.
+The member tells the assistant "anexe o comprovante do PIX na baixa da parcela 2 da conta da TX" or "anexe a via assinada do contrato 004/2026"; the assistant finds the target, answers a link, and the member, on the page it opens (already pointing at that target), picks the file(s) and taps "Anexar". No navigation through the account, settlement, or contract screens.
 
 ## Targets
 
@@ -46,16 +46,16 @@ The member tells the assistant "anexe o comprovante do PIX na baixa da parcela 2
 
 ## Acceptance criteria
 
-Example: receivable "Venda soja RK" (partner RK), installment 2, settled with R$ 50.000,00 on 03/10/2026 on "Sicredi PJ"; a file `pix-rk-0310.pdf` (180 KB) on the member's phone.
+Example: receivable "Venda soja TX" (partner TX), installment 2, settled with R$ 50.000,00 on 03/10/2026 on "Sicredi PJ"; a file `pix-tx-0310.pdf` (180 KB) on the member's phone.
 
 ### S1 — Accounts and settlements
 
 - **AC-1** Given a member on a connection with full access, when they ask the assistant to attach a file to an account or a settlement, then the assistant finds the target in the active company and answers a link with: "Abra o link, escolha o arquivo e toque em Anexar. O arquivo não passa pelo chat." [wording: proposal; final by the Product Designer]. Creating the link stores nothing and changes nothing.
-- **AC-2** When the request matches more than one target ("o comprovante da RK" with several settlements), the assistant lists the candidates (partner, title, installment, amount, date) and asks; it never picks one by itself and never makes a link for a target the member didn't name or confirm.
+- **AC-2** When the request matches more than one target ("o comprovante da TX" with several settlements), the assistant lists the candidates (partner, title, installment, amount, date) and asks; it never picks one by itself and never makes a link for a target the member didn't name or confirm.
 - **AC-3** One link points at one kind of target (accounts or settlements) and at 1 to 50 targets of the company, e.g. the 5 settlements one PIX receipt covers; it may suggest the document type (e.g. Comprovante de pagamento), which the member can change on the page.
 - **AC-4** The assistant refuses to make the link, with the system's message and no link, when: the target doesn't exist, is removed, or belongs to another company (as not found); the member lacks the attach right on it (403's meaning, e.g. "Você não tem permissão para anexar arquivos nesta baixa."); the settlement is reversed (the screen's `settlement_reversed` message); the target is an employee's account or settlement and the assistant's employee rule applies (as in its other writes); the account is in the payroll category and the member lacks "Folha" (and then the assistant doesn't reveal that documents exist, AC-51).
 - **AC-5** The link carries no secret: it opens only behind the member's login; anyone else, or the member without the right, sees nothing of the target (403/404 as the screens). It shows the company it belongs to ("Empresa: {nome}") and works in that company even if the member's screen was on another.
-- **AC-6** The page shows, before "Anexar", each target in words (e.g. "Baixa de R$ 50.000,00 de 03/10/2026 · parcela 2 · Venda soja RK · RK"; "Conta a pagar Energia · Copel"), the document type, the structured fields of the type (document-attachments AC-12 to AC-16; an NF-e XML fills its own), and, per chosen file, its name, type, and size. This is the preview; "Anexar" is the single confirmation for every file chosen there (Q-2).
+- **AC-6** The page shows, before "Anexar", each target in words (e.g. "Baixa de R$ 50.000,00 de 03/10/2026 · parcela 2 · Venda soja TX · TX"; "Conta a pagar Energia · Copel"), the document type, the structured fields of the type (document-attachments AC-12 to AC-16; an NF-e XML fills its own), and, per chosen file, its name, type, and size. This is the preview; "Anexar" is the single confirmation for every file chosen there (Q-2).
 - **AC-7** Everything after "Anexar" is the screen's attach, unchanged: types and sizes read from the bytes, the 10-per-target limit, the duplicate warning and its choices, "Divergência de valor", the standardized name with the original name kept (AC-54), indicators ("Sem comprovante" stops counting that settlement), retention, export, purge; a failed or cut upload stores nothing and the page offers "Tentar de novo" (document-attachments AC-3).
 - **AC-8** The page attaches only new files (Q-3): it doesn't replace, unlink, link an existing document, edit fields of an existing one, or remove.
 - **AC-9** After the member says it is done, the assistant confirms by reading the target's documents (metadata only, as today) and says which files are there; it never claims a file was attached without that read.
@@ -70,7 +70,7 @@ Example: receivable "Venda soja RK" (partner RK), installment 2, settled with R$
 
 ### S3 — Link an existing document
 
-Decision Q-5 (a). Example: the receipt `pix-rk-0310.pdf` (Comprovante de pagamento, 03/10/2026, R$ 50.000,00) is attached to the settlement of installment 2 of "Venda soja RK"; the same PIX paid installments 3 and 4 too.
+Decision Q-5 (a). Example: the receipt `pix-tx-0310.pdf` (Comprovante de pagamento, 03/10/2026, R$ 50.000,00) is attached to the settlement of installment 2 of "Venda soja TX"; the same PIX paid installments 3 and 4 too.
 
 - **AC-15** Given the example, when the member asks the assistant to link that receipt to the settlements of installments 3 and 4, then the assistant shows a preview and links nothing until the member confirms. The preview shows the document (type, file name, date, amount when it has them, and where it is already linked), each new target in words (partner, title, installment, amount, date), and "O mesmo arquivo fica ligado a 2 contas/baixas; nada é copiado." (N = the new targets).
 - **AC-16** After confirmation, the same document (no copy, no new file) is linked to each new target exactly as the screen's link does: it appears on those settlements and their account, "Sem comprovante" stops counting them, "Divergência de valor" compares the receipt with the sum of the effective amounts of all the active settlements it is linked to (document-attachments AC-44), and the existing links don't change.

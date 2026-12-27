@@ -953,14 +953,14 @@ mod tests {
         assert_eq!(requested[0].ticket_id, ticket.id());
         assert_eq!(requested[0].kind, TicketStockKind::Entry);
         assert_eq!(requested[0].product_id, world.soybean);
-        assert_eq!(requested[0].owner_id, Some(world.marco));
+        assert_eq!(requested[0].owner_id, Some(world.magno));
         assert_eq!(requested[0].harvest_id, None);
         assert_eq!(requested[0].quantity_grams, 17_460_000);
         assert_eq!(requested[0].occurred_at, ticket.second_weighing_at());
         assert_eq!(ticket.stock().weight_grams(), Some(17_460_000));
         let action = &world.store.actions()[0];
         assert_eq!(action.action, "weighing.ticket.register");
-        assert_eq!(action.subject_ids, [world.marco]);
+        assert_eq!(action.subject_ids, [world.magno]);
         assert!(
             action
                 .personal_fields
@@ -1026,16 +1026,16 @@ mod tests {
     async fn a_known_code_with_a_new_name_renames_its_alias_and_the_ticket_keeps_the_sent_name() {
         let world = World::new().linked();
         let mut request = world.request();
-        request.participants[0].name = "Marco Antônio".to_string();
+        request.participants[0].name = "Magno Antônio".to_string();
 
         let ticket = world.import_request(request).await;
 
         let alias = world.alias_of(PartnerType::Producer, "15");
-        assert_eq!(alias.name(), Some("Marco Antônio"));
-        assert_eq!(alias.partner_id(), Some(world.marco));
+        assert_eq!(alias.name(), Some("Magno Antônio"));
+        assert_eq!(alias.partner_id(), Some(world.magno));
         assert_eq!(
             ticket.participant(PartnerType::Producer).unwrap().name(),
-            Some("Marco Antônio")
+            Some("Magno Antônio")
         );
         assert_eq!(world.store.participant_aliases().len(), 2);
     }
@@ -1085,8 +1085,8 @@ mod tests {
         let ticket = world.import_request(blank_again).await;
 
         let alias = world.alias_of(PartnerType::Producer, "15");
-        assert_eq!(alias.name(), Some("Marco"));
-        assert_eq!(alias.normalized_name().as_str(), "marco");
+        assert_eq!(alias.name(), Some("Magno"));
+        assert_eq!(alias.normalized_name().as_str(), "magno");
         assert_eq!(
             ticket.participant(PartnerType::Producer).unwrap().name(),
             None
@@ -1389,7 +1389,7 @@ mod tests {
         assert_eq!(actions[0].action, "weighing.ticket.update");
         assert_eq!(actions[0].before.as_ref().unwrap(), &ticket_json(&ticket));
         assert_eq!(actions[0].after.as_ref().unwrap(), &ticket_json(&updated));
-        assert_eq!(actions[0].subject_ids, [world.marco]);
+        assert_eq!(actions[0].subject_ids, [world.magno]);
         assert!(world.store.events().is_empty());
     }
 
@@ -1571,7 +1571,7 @@ mod tests {
         let world = World::new().linked();
         let ticket = world.ticket_in(StockStatus::Posted).await;
         let mut request = world.request();
-        request.participants[0].name = "Marco Renomeado".into();
+        request.participants[0].name = "Magno Renomeado".into();
         request.product.as_mut().unwrap().name = "SOJA GRAO".into();
         request.discounts[0].discount_percentage = Some(decimal("4"));
         request.discounts[0].measured_value = Some(decimal("19"));
@@ -1585,7 +1585,7 @@ mod tests {
         assert!(!response.created);
         assert_eq!(
             updated.participant(PartnerType::Producer).unwrap().name(),
-            Some("Marco Renomeado")
+            Some("Magno Renomeado")
         );
         assert_eq!(
             updated.discounts()[0].discount_percentage(),
@@ -1898,8 +1898,8 @@ mod tests {
             .unwrap();
 
         assert_eq!(
-            response.labels.partner_name(world.marco),
-            Some("Marco Antonio da Silva")
+            response.labels.partner_name(world.magno),
+            Some("Magno Antonio da Silva")
         );
         assert_eq!(response.labels.product_name(world.soybean), Some("Soja"));
     }
@@ -1971,7 +1971,7 @@ mod tests {
             ),
             (
                 "producer name",
-                Box::new(|r| r.participants[0].name = "Marco A.".into()),
+                Box::new(|r| r.participants[0].name = "Magno A.".into()),
             ),
             (
                 "driver type",

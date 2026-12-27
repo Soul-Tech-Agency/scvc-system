@@ -21,7 +21,7 @@ const TODAY = todayInBrasilia();
 const PREFILL = `cliente=${PARTNER_ID}&produto=${PRODUCT_ID}&safra=${HARVEST_ID}`;
 
 function setup({ number = "005/2026" }: { number?: string | null } = {}) {
-  servePartners([aPartner({ id: PARTNER_ID, name: "Porto Cereais" })]);
+  servePartners([aPartner({ id: PARTNER_ID, name: "Prado Cereais" })]);
   serveProducts([aProduct({ id: PRODUCT_ID, name: "Soja" })]);
   serveHarvests([
     aHarvest({ id: HARVEST_ID, name: "Soja 2026/27", starts_on: addDays(TODAY, -10), ends_on: addDays(TODAY, 100) }),

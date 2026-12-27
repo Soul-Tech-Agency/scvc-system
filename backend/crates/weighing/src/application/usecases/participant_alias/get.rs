@@ -99,8 +99,8 @@ mod tests {
             Some("Balança da matriz")
         );
         assert_eq!(
-            response.labels.link_name(world.marco),
-            Some("Marco Antonio da Silva")
+            response.labels.link_name(world.magno),
+            Some("Magno Antonio da Silva")
         );
     }
 

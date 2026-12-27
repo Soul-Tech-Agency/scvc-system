@@ -189,7 +189,7 @@ describe("EditPurchaseRequestPage", () => {
 
   it("locks the item once a store is chosen and fixes who bought after the purchase (AC-12)", async () => {
     serveRequest(
-      quoting({ status: "bought", choice: aChoice(), bought: { bought_on: "2026-10-14", bought_by: "Marquinho" } }),
+      quoting({ status: "bought", choice: aChoice(), bought: { bought_on: "2026-10-14", bought_by: "Marcelino" } }),
     );
     renderPage(<EditPurchaseRequestPage id="request-12" />, { membership: BUYER });
     expect(
@@ -197,7 +197,7 @@ describe("EditPurchaseRequestPage", () => {
     ).toBeInTheDocument();
     expect(screen.queryByRole("textbox", { name: "Item ou serviço" })).not.toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "A compra" })).toBeInTheDocument();
-    expect(screen.getByRole("combobox", { name: "Quem comprou" })).toHaveValue("Marquinho");
+    expect(screen.getByRole("combobox", { name: "Quem comprou" })).toHaveValue("Marcelino");
   });
 
   it("shows a conflict with Atualizar", async () => {

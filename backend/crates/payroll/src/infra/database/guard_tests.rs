@@ -63,7 +63,7 @@ fn seed_sql(company: Uuid) -> String {
          VALUES ('{id8}', '{company}', '{guide}', '{id5}', 'personnel', '{company}', now());
          INSERT INTO payroll.guide_lines (id, company_id, guide_id, revenue_code_id, amount,
             created_by, created_at)
-         VALUES ('{id6}', '{company}', '{guide}', '{code}', 36691, '{company}', now());
+         VALUES ('{id6}', '{company}', '{guide}', '{code}', 40903, '{company}', now());
          INSERT INTO payroll.allocations (id, company_id, employee_id, scope, valid_from, origin,
             created_by, created_at)
          VALUES ('{allocation}', '{company}', '{id2}', 'default', '2026-10-01', 'user', '{company}',

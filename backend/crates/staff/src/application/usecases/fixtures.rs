@@ -297,7 +297,7 @@ impl World {
     }
 
     pub fn companies(&self) -> FakeCompanyDirectory {
-        FakeCompanyDirectory::default().with(self.company_id, "Cerealista Marco", "12345678000195")
+        FakeCompanyDirectory::default().with(self.company_id, "Cerealista Magno", "12345678000195")
     }
 
     pub fn sources(&self) -> SheetSources {

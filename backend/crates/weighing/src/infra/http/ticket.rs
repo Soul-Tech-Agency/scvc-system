@@ -120,7 +120,7 @@ pub struct ImportedParticipantBody {
     #[schema(example = "15")]
     external_id: Option<String>,
     #[serde(default)]
-    #[schema(example = "Marco")]
+    #[schema(example = "Magno")]
     name: Option<String>,
 }
 
@@ -309,14 +309,14 @@ pub struct TicketProductData {
 #[derive(Debug, Serialize, ToSchema)]
 pub struct TicketParticipantData {
     partner_type: PartnerType,
-    #[schema(required = true, example = "Marco")]
+    #[schema(required = true, example = "Magno")]
     name: Option<String>,
     alias_id: Uuid,
     #[schema(required = true, example = "15")]
     external_id: Option<String>,
     #[schema(required = true)]
     partner_id: Option<Uuid>,
-    #[schema(required = true, example = "Marco Antonio da Silva")]
+    #[schema(required = true, example = "Magno Antonio da Silva")]
     partner_name: Option<String>,
     own_stock: bool,
 }

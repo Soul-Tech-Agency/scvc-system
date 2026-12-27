@@ -28,16 +28,16 @@ The closing itself is already protected; what remains is the preview, which show
 
 ## Acceptance criteria
 
-Example of [harvest-close](harvest-close.md): Soja 2025/26, gross result R$ 19.000,00, refused loads making a sobra of 356,65 sc.
+Example of [harvest-close](harvest-close.md): Soja 2025/26, gross result R$ 19.000,00, refused loads making a sobra of 346,65 sc.
 
 Slice 1, `finance`:
 
-- **AC-1** Given no lousa of Soja in effect, when the preview is read, then the product answers `surplus_quantity` 21399000, `surplus_price_per_sack` `null`, `price_per_sack` `null`, and `surplus_value` **`null`** (not 0); `total_result` and `totals.total_result` are `null`.
-- **AC-2** Given a lousa of R$ 120,00 in effect, posted today or on an earlier day, then the preview answers as today: `surplus_value` 4279800 and `total_result` 6179800.
+- **AC-1** Given no lousa of Soja in effect, when the preview is read, then the product answers `surplus_quantity` 20799000, `surplus_price_per_sack` `null`, `price_per_sack` `null`, and `surplus_value` **`null`** (not 0); `total_result` and `totals.total_result` are `null`.
+- **AC-2** Given a lousa of R$ 120,00 in effect, posted today or on an earlier day, then the preview answers as today: `surplus_value` 4159800 and `total_result` 6059800.
 - **AC-3** Given a product without a sobra, with or without a lousa, then `surplus_value` is `0` and the total is computed as today.
 - **AC-4** Given two products with a sobra and only one with a lousa, then only the one without has `surplus_value` `null`, and the harvest's total is `null`.
 - **AC-5** Given a sobra, when the close is sent without a price, or with a price of 0 or below, then 422 `invalid` on `products.<index>.surplus_price_per_sack`, "Informe o preço por saca da sobra, maior que zero.", and nothing is saved, no event is published (regression test; exists today).
-- **AC-6** Given no lousa and a typed price of R$ 118,00, then the harvest closes, with the sobra worth R$ 42.084,70.
+- **AC-6** Given no lousa and a typed price of R$ 118,00, then the harvest closes, with the sobra worth R$ 40.904,70.
 - **AC-7** Given closings already kept, in force or reopened, then `get`, `list`, the export, and the carried sobra answer exactly what they answer today.
 
 Slice 2, frontend:

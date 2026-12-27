@@ -20,7 +20,7 @@ describe("ServiceContractsPage", () => {
     const served = serveServiceContracts([aServiceContract()]);
     renderPage(<ServiceContractsPage />);
 
-    expect(await screen.findByRole("link", { name: "Contrato de serviço 001/2026 · Porto Cereais" })).toHaveAttribute(
+    expect(await screen.findByRole("link", { name: "Contrato de serviço 001/2026 · Prado Cereais" })).toHaveAttribute(
       "href",
       `/comercial/contratos/servico/${CONTRACT_ID}`,
     );
@@ -120,7 +120,7 @@ describe("ServiceContractsPage", () => {
     await user.click(menu as HTMLElement);
     await user.click(await screen.findByRole("menuitem", { name: "Encerrar contrato" }));
     const dialog = await screen.findByRole("alertdialog", {
-      name: "Encerrar o contrato de serviço 001/2026 com Porto Cereais?",
+      name: "Encerrar o contrato de serviço 001/2026 com Prado Cereais?",
     });
     await user.click(within(dialog).getByRole("button", { name: "Encerrar contrato" }));
     await waitFor(() => expect(closed).toBe(true));

@@ -6039,7 +6039,7 @@ async fn a_harvest_closes_records_its_sobra_and_reopens_through_the_routes(pool:
         48_000_000,
     );
     api.members
-        .set(api.company_id, api.user_id, "Marco Antonio");
+        .set(api.company_id, api.user_id, "Magno Antonio");
     let ticket_id = Uuid::now_v7();
     api.tickets.refuse(
         api.company_id,
@@ -6093,7 +6093,7 @@ async fn a_harvest_closes_records_its_sobra_and_reopens_through_the_routes(pool:
         )
         .await;
     assert_eq!(closing["status"], "closed");
-    assert_eq!(closing["closed_by_name"], "Marco Antonio");
+    assert_eq!(closing["closed_by_name"], "Magno Antonio");
     assert_eq!(closing["products"][0]["surplus_value"], 3_000_000);
     assert_eq!(closing["products"][0]["surplus_status"], "requested");
     assert_eq!(closing["products"][0]["silo_total"], 48_000_000);
@@ -6160,7 +6160,7 @@ async fn a_harvest_closes_records_its_sobra_and_reopens_through_the_routes(pool:
         )
         .await;
     assert_eq!(reopened["data"]["status"], "reopened");
-    assert_eq!(reopened["data"]["reopened_by_name"], "Marco Antonio");
+    assert_eq!(reopened["data"]["reopened_by_name"], "Magno Antonio");
     let (status, code) = api
         .error(
             Method::POST,
@@ -7880,7 +7880,7 @@ async fn the_opening_of_an_account_with_transactions_is_corrected_by_the_owner_o
     let sicredi = api
         .created(
             "/accounts",
-            json!({ "name": "Sicredi PJ", "kind": "cash", "opening_balance": 94_500_000, "opening_on": "2026-01-01" }),
+            json!({ "name": "Sicredi PJ", "kind": "cash", "opening_balance": 81_200_000, "opening_on": "2026-01-01" }),
         )
         .await;
     let energy = api.category("Energia").await;
@@ -7902,7 +7902,7 @@ async fn the_opening_of_an_account_with_transactions_is_corrected_by_the_owner_o
             Some(&["account:update", "account:read"]),
             Method::PATCH,
             &uri,
-            Some(json!({ "opening_balance": 39_500 })),
+            Some(json!({ "opening_balance": 43_700 })),
         )
         .await;
     assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
@@ -7947,10 +7947,10 @@ async fn the_opening_of_an_account_with_transactions_is_corrected_by_the_owner_o
         .ok(
             Method::PATCH,
             &uri,
-            Some(json!({ "opening_balance": 39_500, "opening_on": "2026-10-10" })),
+            Some(json!({ "opening_balance": 43_700, "opening_on": "2026-10-10" })),
         )
         .await;
-    assert_eq!(corrected["data"]["balance"], 29_500);
+    assert_eq!(corrected["data"]["balance"], 33_700);
     assert_eq!(corrected["data"]["opening_on"], "2026-10-10");
     assert_eq!(corrected["data"]["first_transaction_on"], "2026-10-10");
     let statement = api
@@ -7960,7 +7960,7 @@ async fn the_opening_of_an_account_with_transactions_is_corrected_by_the_owner_o
             None,
         )
         .await;
-    assert_eq!(statement["data"][0]["balance_after"], 29_500);
+    assert_eq!(statement["data"][0]["balance_after"], 33_700);
 }
 
 #[sqlx::test(migrations = false)]
@@ -9096,7 +9096,7 @@ async fn the_account_reads_carry_the_close_settings_and_the_last_closed_month(po
         .ok(
             Method::PATCH,
             &format!("/accounts/{}", id(&bank)),
-            Some(json!({ "name": "Sicredi Marco" })),
+            Some(json!({ "name": "Sicredi Magno" })),
         )
         .await;
 

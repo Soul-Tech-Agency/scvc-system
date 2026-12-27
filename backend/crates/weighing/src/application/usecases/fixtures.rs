@@ -107,7 +107,7 @@ pub fn request(scale_id: Uuid) -> RegisterTicketRequest {
             ImportedParticipantRequest {
                 partner_type: "producer".to_string(),
                 external_id: "15".to_string(),
-                name: "Marco".to_string(),
+                name: "Magno".to_string(),
             },
             ImportedParticipantRequest {
                 partner_type: "driver".to_string(),
@@ -133,7 +133,7 @@ pub struct World {
     pub company_id: Uuid,
     pub scale: Scale,
     pub store: Arc<FakeStore>,
-    pub marco: Uuid,
+    pub magno: Uuid,
     pub joao: Uuid,
     pub soybean: Uuid,
     pub diesel: Uuid,
@@ -148,7 +148,7 @@ impl World {
             company_id,
             store: Arc::new(FakeStore::default().with_scale(scale.clone())),
             scale,
-            marco: Uuid::now_v7(),
+            magno: Uuid::now_v7(),
             joao: Uuid::now_v7(),
             soybean: Uuid::now_v7(),
             diesel: Uuid::now_v7(),
@@ -165,11 +165,11 @@ impl World {
             self.scale.id(),
             PartnerType::Producer,
             "15",
-            Some("Marco"),
+            Some("Magno"),
         )
         .unwrap();
         producer
-            .relink(ParticipantLink::Partner(self.marco))
+            .relink(ParticipantLink::Partner(self.magno))
             .unwrap();
         let store = FakeStore::default()
             .with_scale(self.scale.clone())
@@ -183,7 +183,7 @@ impl World {
 
     pub fn partners(&self) -> FakePartnerDirectory {
         FakePartnerDirectory::default()
-            .with(self.company_id, self.marco, "Marco Antonio da Silva")
+            .with(self.company_id, self.magno, "Magno Antonio da Silva")
             .with(self.company_id, self.joao, "João da Silva")
     }
 

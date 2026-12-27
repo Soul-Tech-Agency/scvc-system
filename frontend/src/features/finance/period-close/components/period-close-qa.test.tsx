@@ -290,7 +290,7 @@ describe("period close: keyboard only", () => {
     );
     const user = userEvent.setup();
     renderPage(<ReconciliationPage accountId={ACCOUNT_ID} month={MONTH} />);
-    const [lineBox, systemBox] = await screen.findAllByRole("checkbox", { name: nb("Selecionar 27/07/2026, −R$ 52,00") });
+    const [lineBox, systemBox] = await screen.findAllByRole("checkbox", { name: nb("Selecionar 27/07/2026, −R$ 47,00") });
     if (!lineBox || !systemBox) throw new Error("checkboxes missing");
     lineBox.focus();
     await user.keyboard(" ");
@@ -320,7 +320,7 @@ describe("period close: keyboard only", () => {
     serveReconciliationPage(() => aReconciliation({ missing_in_system: [aSampleLine()], missing_in_statement: [aSystemRow()] }));
     const user = userEvent.setup();
     renderPage(<ReconciliationPage accountId={ACCOUNT_ID} month={MONTH} />);
-    await screen.findAllByRole("checkbox", { name: nb("Selecionar 27/07/2026, −R$ 52,00") });
+    await screen.findAllByRole("checkbox", { name: nb("Selecionar 27/07/2026, −R$ 47,00") });
     const seen: string[] = [];
     for (let i = 0; i < 25; i += 1) {
       await user.tab();

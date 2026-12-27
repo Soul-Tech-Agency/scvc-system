@@ -1,18 +1,16 @@
 //! The farm's October/2026 monthly run, with fictitious names and CPFs (ADR 0017 A4-5).
 //!
-//! The run totals and the per-employee FGTS are the accountant's (user brief, AC-25). The
-//! per-employee rubric lines and bases are plausible placeholders that add up to those totals:
-//! TO REPLACE FROM THE ACCOUNTANT'S PDF COPY (QA [Backend] owner of P2, R-2).
+//! An invented run: the rubric lines and bases of its employees add up to the run totals (AC-25).
 
 pub const COMPETENCE: (i32, u32) = (2026, 10);
-pub const REPORTED_EARNINGS: i64 = 1_358_970;
-pub const REPORTED_DEDUCTIONS: i64 = 172_449;
-pub const REPORTED_NET: i64 = 1_186_521;
-pub const INSS_BASE_TOTAL: i64 = 1_358_970;
-pub const FGTS_TOTAL: i64 = 108_714;
-pub const FGTS_PER_EMPLOYEE: [i64; 5] = [28_066, 28_858, 5_052, 17_880, 28_858];
-pub const TERCEIROS_ESTIMATED: i64 = 36_692;
-pub const TERCEIROS_REPORTED: i64 = 36_691;
+pub const REPORTED_EARNINGS: i64 = 1_514_970;
+pub const REPORTED_DEDUCTIONS: i64 = 195_249;
+pub const REPORTED_NET: i64 = 1_319_721;
+pub const INSS_BASE_TOTAL: i64 = 1_514_970;
+pub const FGTS_TOTAL: i64 = 121_194;
+pub const FGTS_PER_EMPLOYEE: [i64; 5] = [29_666, 31_258, 5_852, 19_160, 35_258];
+pub const TERCEIROS_ESTIMATED: i64 = 40_904;
+pub const TERCEIROS_REPORTED: i64 = 40_903;
 
 pub struct FixtureLine {
     pub code: &'static str,
@@ -65,15 +63,15 @@ pub fn employees() -> Vec<FixtureEmployee> {
             job_title: "Operador de máquinas",
             base_salary: 290_000,
             monthly_hours: 22_000,
-            inss_base: 350_837,
-            fgts_base: 350_837,
-            fgts_amount: 28_066,
-            irrf_base: 318_792,
+            inss_base: 370_832,
+            fgts_base: 370_832,
+            fgts_amount: 29_666,
+            irrf_base: 336_787,
             lines: vec![
                 line("8781", Some(30_000), 290_000),
-                line("150", Some(24_000), 47_455),
+                line("150", Some(34_115), 67_450),
                 line("250", None, 13_382),
-                line("998", None, 32_045),
+                line("998", None, 34_045),
             ],
         },
         FixtureEmployee {
@@ -82,16 +80,16 @@ pub fn employees() -> Vec<FixtureEmployee> {
             job_title: "Tratorista",
             base_salary: 290_000,
             monthly_hours: 22_000,
-            inss_base: 360_737,
-            fgts_base: 360_737,
-            fgts_amount: 28_858,
-            irrf_base: 327_372,
+            inss_base: 390_737,
+            fgts_base: 390_737,
+            fgts_amount: 31_258,
+            irrf_base: 354_372,
             lines: vec![
                 line("8781", Some(30_000), 290_000),
                 line("150", Some(24_000), 47_455),
                 line("250", None, 13_282),
-                line("512", None, 10_000),
-                line("998", None, 33_365),
+                line("512", None, 40_000),
+                line("998", None, 36_365),
             ],
         },
         FixtureEmployee {
@@ -100,15 +98,15 @@ pub fn employees() -> Vec<FixtureEmployee> {
             job_title: "Auxiliar de serviços gerais",
             base_salary: 163_000,
             monthly_hours: 22_000,
-            inss_base: 63_162,
-            fgts_base: 63_162,
-            fgts_amount: 5_052,
-            irrf_base: 58_425,
+            inss_base: 73_162,
+            fgts_base: 73_162,
+            fgts_amount: 5_852,
+            irrf_base: 67_625,
             lines: vec![
                 line("8781", Some(11_000), 59_767),
-                line("150", Some(2_000), 2_223),
+                line("150", Some(10_998), 12_223),
                 line("250", None, 1_172),
-                line("998", None, 4_737),
+                line("998", None, 5_537),
             ],
         },
         FixtureEmployee {
@@ -117,17 +115,17 @@ pub fn employees() -> Vec<FixtureEmployee> {
             job_title: "Operadora de secador",
             base_salary: 190_000,
             monthly_hours: 22_000,
-            inss_base: 223_509,
-            fgts_base: 223_509,
-            fgts_amount: 17_880,
-            irrf_base: 205_702,
+            inss_base: 239_509,
+            fgts_base: 239_509,
+            fgts_amount: 19_160,
+            irrf_base: 220_702,
             lines: vec![
                 line("8781", Some(15_000), 95_000),
                 line("8783", Some(15_000), 95_000),
-                line("807", None, 1_382),
-                line("931", None, 32_127),
-                line("937", None, 46_495),
-                line("812", None, 10_245),
+                line("807", None, 13_382),
+                line("931", None, 36_127),
+                line("937", None, 54_495),
+                line("812", None, 11_245),
                 line("821", None, 312),
                 line("998", None, 7_250),
             ],
@@ -136,15 +134,15 @@ pub fn employees() -> Vec<FixtureEmployee> {
             name: "Fictício Cinco Alves",
             cpf: cpf(20_261_005),
             job_title: "Encarregado",
-            base_salary: 360_725,
+            base_salary: 440_730,
             monthly_hours: 22_000,
-            inss_base: 360_725,
-            fgts_base: 360_725,
-            fgts_amount: 28_858,
-            irrf_base: 322_725,
+            inss_base: 440_730,
+            fgts_base: 440_730,
+            fgts_amount: 35_258,
+            irrf_base: 394_730,
             lines: vec![
-                line("8781", Some(30_000), 360_725),
-                line("998", None, 38_000),
+                line("8781", Some(30_000), 440_730),
+                line("998", None, 46_000),
             ],
         },
     ]

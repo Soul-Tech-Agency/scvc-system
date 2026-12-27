@@ -105,7 +105,7 @@ describe("ReconciliationPage", () => {
 
     await user.click(screen.getByRole("checkbox", { name: nb("Selecionar 12/07/2026, R$ 1.200,00") }));
     await user.click(screen.getByRole("checkbox", { name: nb("Selecionar 27/07/2026, R$ 1.000,00") }));
-    for (const box of screen.getAllByRole("checkbox", { name: nb("Selecionar 27/07/2026, −R$ 52,00") })) {
+    for (const box of screen.getAllByRole("checkbox", { name: nb("Selecionar 27/07/2026, −R$ 47,00") })) {
       await user.click(box);
     }
     await user.click(within(screen.getByRole("region", { name: "Conciliação da seleção" })).getByRole("button", { name: "Conciliar" }));
@@ -151,9 +151,9 @@ describe("ReconciliationPage", () => {
             account_id: ACCOUNT_ID,
             month: MONTH,
             closed_at: "2026-08-04T12:00:00Z",
-            closed_by_name: "Marco",
-            system_balance_cents: 39500,
-            compared_balance_cents: 39500,
+            closed_by_name: "Magno",
+            system_balance_cents: 43700,
+            compared_balance_cents: 43700,
             compared_source: "ledger",
             month_closed: true,
           },
@@ -170,12 +170,12 @@ describe("ReconciliationPage", () => {
     expect(screen.getByText("Automática")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Fechar Sicredi Principal em 07/2026" }));
     const dialog = await screen.findByRole("alertdialog", { name: "Fechar Sicredi Principal em 07/2026?" });
-    expect(text(dialog)).toContain("Saldo do sistema e do extrato: R$ 395,00.");
+    expect(text(dialog)).toContain("Saldo do sistema e do extrato: R$ 437,00.");
     expect(text(dialog)).toContain("Esta é a última conta aberta: o mês 07/2026 também fecha e trava notas fiscais, Funrural, folha, encontros de contas e pagamentos entre companhias.");
     expect(text(dialog)).toContain("Neste mês o estoque ainda não fica travado.");
     await user.click(within(dialog).getByRole("button", { name: "Fechar conta" }));
     await waitFor(() => expect(success).toHaveBeenCalledWith("Conta fechada. O mês 07/2026 também foi fechado."));
-    expect(await screen.findByText("Fechada em 04/08/2026 por Marco.")).toBeInTheDocument();
+    expect(await screen.findByText("Fechada em 04/08/2026 por Magno.")).toBeInTheDocument();
     expect(
       screen.getByText("A conta Sicredi Principal está fechada em 07/2026. Para lançar ou corrigir nesse mês, o dono precisa reabrir a conta."),
     ).toBeInTheDocument();
@@ -285,7 +285,7 @@ describe("ReconciliationPage", () => {
   it("asks for the typed balance and saves it (AC-10)", async () => {
     let data = aReconciliation({
       statement: { ...aReconciliation().statement!, balance_source: null },
-      balances: { as_of: "2026-07-31", statement_cents: null, system_cents: 39500, difference_cents: null },
+      balances: { as_of: "2026-07-31", statement_cents: null, system_cents: 43700, difference_cents: null },
     });
     serveDefaults(() => data);
     let body: unknown = null;
@@ -305,10 +305,10 @@ describe("ReconciliationPage", () => {
     ).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Salvar saldo" }));
     expect(await screen.findByText("Informe o saldo do extrato.", { selector: "[data-slot='field-error'], p, span" })).toBeInTheDocument();
-    await user.type(screen.getByLabelText("Saldo do extrato em 31/07/2026"), "39500");
+    await user.type(screen.getByLabelText("Saldo do extrato em 31/07/2026"), "43700");
     await user.click(screen.getByRole("button", { name: "Salvar saldo" }));
     expect(await screen.findByText("Digitado por Ana")).toBeInTheDocument();
-    expect(body).toEqual({ balance_cents: 39500 });
+    expect(body).toEqual({ balance_cents: 43700 });
   });
 
   it("undoes a match without confirmation", async () => {
@@ -326,7 +326,7 @@ describe("ReconciliationPage", () => {
     expect(await screen.findByText("por Ana em 04/08")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Desfazer conciliação" }));
     await waitFor(() => expect(success).toHaveBeenCalledWith("Conciliação desfeita."));
-    expect((await screen.findAllByRole("checkbox", { name: nb("Selecionar 27/07/2026, −R$ 52,00") })).length).toBe(2);
+    expect((await screen.findAllByRole("checkbox", { name: nb("Selecionar 27/07/2026, −R$ 47,00") })).length).toBe(2);
     expect(screen.queryByText("Uma conciliação foi desfeita porque o lançamento mudou.")).not.toBeInTheDocument();
   });
 
@@ -340,7 +340,7 @@ describe("ReconciliationPage", () => {
           ));
     const user = userEvent.setup();
     renderPage(<ReconciliationPage accountId={ACCOUNT_ID} month={MONTH} />);
-    const boxes = await screen.findAllByRole("checkbox", { name: nb("Selecionar 27/07/2026, −R$ 52,00") });
+    const boxes = await screen.findAllByRole("checkbox", { name: nb("Selecionar 27/07/2026, −R$ 47,00") });
     for (const box of boxes) await user.click(box);
     await user.click(screen.getByRole("button", { name: "Conciliar" }));
     expect(
@@ -399,7 +399,7 @@ describe("ReconciliationPage", () => {
             account_id: ACCOUNT_ID,
             month: MONTH,
             closed_at: "2026-08-04T12:00:00Z",
-            closed_by_name: "Marco",
+            closed_by_name: "Magno",
             system_balance_cents: 1320000,
             compared_balance_cents: 1320000,
             compared_source: "counted",
@@ -455,7 +455,7 @@ describe("ReconciliationPage", () => {
     await user.click(await screen.findByRole("checkbox", { name: nb("Selecionar 12/07/2026, R$ 1.200,00") }));
     const bar = screen.getByRole("region", { name: "Conciliação da seleção" });
     expect(text(bar)).toContain("Escolha também um lançamento do sistema.");
-    for (const box of screen.getAllByRole("checkbox", { name: nb("Selecionar 27/07/2026, −R$ 52,00") })) await user.click(box);
+    for (const box of screen.getAllByRole("checkbox", { name: nb("Selecionar 27/07/2026, −R$ 47,00") })) await user.click(box);
     await user.click(screen.getByRole("checkbox", { name: nb("Selecionar 27/07/2026, R$ 1.200,00") }));
     expect(text(bar)).toContain("Não dá para conciliar várias com várias.");
     const button = within(bar).getByRole("button", { name: "Conciliar" });
@@ -469,7 +469,7 @@ describe("ReconciliationPage", () => {
     failWith("post", "/accounts/{id}/reconciliations/{month}/matches", 422, apiError("match_totals_differ", "Os valores não batem."));
     const user = userEvent.setup();
     renderPage(<ReconciliationPage accountId={ACCOUNT_ID} month={MONTH} />);
-    for (const box of await screen.findAllByRole("checkbox", { name: nb("Selecionar 27/07/2026, −R$ 52,00") })) await user.click(box);
+    for (const box of await screen.findAllByRole("checkbox", { name: nb("Selecionar 27/07/2026, −R$ 47,00") })) await user.click(box);
     await user.click(screen.getByRole("button", { name: "Conciliar" }));
     const bar = screen.getByRole("region", { name: "Conciliação da seleção" });
     expect(await within(bar).findByText("Os valores não batem.")).toBeInTheDocument();
@@ -481,7 +481,7 @@ describe("ReconciliationPage", () => {
     failWith("post", "/accounts/{id}/reconciliations/{month}/matches", 422, apiError("match_totals_differ", "Os valores não batem."));
     const user = userEvent.setup();
     const { queryClient } = renderPage(<ReconciliationPage accountId={ACCOUNT_ID} month={MONTH} />);
-    for (const box of await screen.findAllByRole("checkbox", { name: nb("Selecionar 27/07/2026, −R$ 52,00") })) await user.click(box);
+    for (const box of await screen.findAllByRole("checkbox", { name: nb("Selecionar 27/07/2026, −R$ 47,00") })) await user.click(box);
     await user.click(screen.getByRole("button", { name: "Conciliar" }));
     expect(await screen.findByText("Os valores não batem.")).toBeInTheDocument();
     await queryClient.refetchQueries({ queryKey: periodCloseKeys.reconciliation(ACCOUNT_ID, MONTH) });
@@ -551,7 +551,7 @@ describe("ReconciliationPage", () => {
     serveDefaults(() =>
       aMatchedReconciliation({
         matched: [aMatch({ lines: [aSampleLine({ id: "l1" }), aSampleLine({ id: "l2" }), aSampleLine({ id: "l3" })] })],
-        matched_total: { count: 3, total_cents: -15600 },
+        matched_total: { count: 3, total_cents: -14100 },
       }),
     );
     renderPage(<ReconciliationPage accountId={ACCOUNT_ID} month={MONTH} />);
@@ -584,7 +584,7 @@ describe("ReconciliationPage", () => {
   it("shows only the toast when the typed balance answers without data (R7.2)", async () => {
     const data = aReconciliation({
       statement: { ...aReconciliation().statement!, balance_source: null },
-      balances: { as_of: "2026-07-31", statement_cents: null, system_cents: 39500, difference_cents: null },
+      balances: { as_of: "2026-07-31", statement_cents: null, system_cents: 43700, difference_cents: null },
     });
     const served = serveDefaults(() => data);
     server.use(
@@ -593,7 +593,7 @@ describe("ReconciliationPage", () => {
     const success = vi.spyOn(notify, "success");
     const user = userEvent.setup();
     renderPage(<ReconciliationPage accountId={ACCOUNT_ID} month={MONTH} />);
-    await user.type(await screen.findByLabelText("Saldo do extrato em 31/07/2026"), "39500");
+    await user.type(await screen.findByLabelText("Saldo do extrato em 31/07/2026"), "43700");
     const reads = served.requests;
     await user.click(screen.getByRole("button", { name: "Salvar saldo" }));
     await waitFor(() => expect(success).toHaveBeenCalledWith("Saldo informado."));
@@ -610,7 +610,7 @@ describe("ReconciliationPage", () => {
       }),
     );
     renderPage(<ReconciliationPage accountId={ACCOUNT_ID} month={MONTH} />);
-    expect(await screen.findByRole("link", { name: nb("Abrir lançamento de 20/07/2026, −R$ 52,00") })).toHaveAttribute(
+    expect(await screen.findByRole("link", { name: nb("Abrir lançamento de 20/07/2026, −R$ 47,00") })).toHaveAttribute(
       "href",
       "/financeiro/lancamentos?conta=acc-2&periodo=personalizado&de=2026-07-01&ate=2026-07-31",
     );
@@ -626,11 +626,11 @@ describe("ReconciliationPage", () => {
       }),
     );
     renderPage(<ReconciliationPage accountId={ACCOUNT_ID} month={MONTH} />);
-    expect(await screen.findByRole("link", { name: nb("Abrir lançamento de 27/07/2026, −R$ 52,00") })).toHaveAttribute(
+    expect(await screen.findByRole("link", { name: nb("Abrir lançamento de 27/07/2026, −R$ 47,00") })).toHaveAttribute(
       "href",
       expect.stringContaining("/editar"),
     );
-    expect(screen.queryByRole("link", { name: nb("Abrir lançamento de 20/07/2026, −R$ 52,00") })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: nb("Abrir lançamento de 20/07/2026, −R$ 47,00") })).not.toBeInTheDocument();
   });
 
   it("shows the empty movements of a cash account (m9)", async () => {

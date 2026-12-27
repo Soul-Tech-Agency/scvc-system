@@ -2263,7 +2263,7 @@ mod tests {
     }
 
     fn producer() -> Participant {
-        Participant::new(PartnerType::Producer, Some("Marco"), Uuid::now_v7()).unwrap()
+        Participant::new(PartnerType::Producer, Some("Magno"), Uuid::now_v7()).unwrap()
     }
 
     fn weight(kg: &str) -> DiscountWeight {
@@ -2658,7 +2658,7 @@ mod tests {
                         participant: Some(
                             Participant::new(
                                 PartnerType::Producer,
-                                Some("Marco Renomeado"),
+                                Some("Magno Renomeado"),
                                 producer.alias_id(),
                             )
                             .unwrap(),

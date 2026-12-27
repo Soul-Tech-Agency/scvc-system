@@ -36,7 +36,7 @@ fn contract(id: &str) -> Value {
     json!({ "data": {
         "id": id, "number": "005/2026", "version": 4,
         "partner_id": PARTNER,
-        "partner_name": if id == NAMELESS { Value::Null } else { json!("Porto Cereais") },
+        "partner_name": if id == NAMELESS { Value::Null } else { json!("Prado Cereais") },
         "notes": null,
     } })
 }
@@ -267,7 +267,7 @@ async fn the_statement_register_shows_contract_client_tickets_and_total_and_noth
     let lines = lines(&shown);
     for expected in [
         "Contrato nº 005/2026",
-        "Cliente: Porto Cereais",
+        "Cliente: Prado Cereais",
         "Tickets: 2",
         "Total: R$ 2.750,00",
     ] {
@@ -445,7 +445,7 @@ fn charge(id: &str) -> Value {
         "id": id, "version": 3,
         "service_contract_id": FIRST,
         "service_contract_number": if id == HIDDEN_NUMBER { Value::Null } else { json!("005/2026") },
-        "partner_id": PARTNER, "partner_name": "Porto Cereais",
+        "partner_id": PARTNER, "partner_name": "Prado Cereais",
         "product_id": SECOND, "product_name": "Soja",
         "quantity": 1_230_000, "original_quantity": 1_800_000, "reduced": true,
         "origin": "ticket_unlinked", "ticket_id": FIRST, "ticket_scale_code": "7001",
@@ -509,7 +509,7 @@ async fn an_approval_shows_the_client_contract_sacks_fee_value_and_the_proposed_
     assert_eq!(
         charge_lines(&shown),
         [
-            "Cliente: Porto Cereais",
+            "Cliente: Prado Cereais",
             "Contrato de serviço: 005/2026",
             "Sacas: 20,50 sc",
             "Taxa por saca: R$ 3,50",
@@ -601,7 +601,7 @@ async fn a_dismissal_shows_the_charge_and_never_the_reason_text_but_still_sends_
     assert_eq!(
         charge_lines(&shown),
         [
-            "Cliente: Porto Cereais",
+            "Cliente: Prado Cereais",
             "Contrato de serviço: 005/2026",
             "Sacas: 20,50 sc",
             "Valor que deixa de ser cobrado: R$ 71,75",

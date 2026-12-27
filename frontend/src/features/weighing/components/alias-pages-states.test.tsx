@@ -30,7 +30,7 @@ vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextN
 vi.setConfig({ testTimeout: 30_000 });
 configure({ asyncUtilTimeout: 5_000 });
 
-const marco = aParticipantAlias();
+const magno = aParticipantAlias();
 const joao = aParticipantAlias({
   id: "a8",
   external_id: "8",
@@ -69,19 +69,19 @@ describe("ParticipantAliasesPage states", () => {
   });
 
   it("describes the page and counts one code in the singular", async () => {
-    serveParticipantAliases([marco], 1);
+    serveParticipantAliases([magno], 1);
     renderPage(<ParticipantAliasesPage />);
 
     expect(await screen.findByText("1 código sem vínculo")).toBeInTheDocument();
     expect(
       screen.getByText(
-        "Cada pessoa ou empresa cadastrada na balança tem um código. Vincule cada código ao parceiro do sistema. A mesma pessoa com dois códigos (Marco e Marco Antonio) tem dois vínculos para o mesmo parceiro.",
+        "Cada pessoa ou empresa cadastrada na balança tem um código. Vincule cada código ao parceiro do sistema. A mesma pessoa com dois códigos (Magno e Magno Antonio) tem dois vínculos para o mesmo parceiro.",
       ),
     ).toBeInTheDocument();
   });
 
   it("links the tabs of the group to the three lists", async () => {
-    serveParticipantAliases([marco]);
+    serveParticipantAliases([magno]);
     renderPage(<ParticipantAliasesPage />);
 
     const nav = await screen.findByRole("navigation", { name: "Códigos da balança" });
@@ -91,7 +91,7 @@ describe("ParticipantAliasesPage states", () => {
   });
 
   it("offers the roles in the order of the spec and sends the one chosen", async () => {
-    const served = serveParticipantAliases([marco]);
+    const served = serveParticipantAliases([magno]);
     renderPage(<ParticipantAliasesPage />);
 
     await userEvent.click(await screen.findByRole("combobox", { name: "Papel: Todos" }));
@@ -103,7 +103,7 @@ describe("ParticipantAliasesPage states", () => {
   });
 
   it("offers the three link views, showing the default in the closed control", async () => {
-    serveParticipantAliases([marco]);
+    serveParticipantAliases([magno]);
     renderPage(<ParticipantAliasesPage />);
 
     await userEvent.click(await screen.findByRole("combobox", { name: "Vínculo: Sem vínculo" }));
@@ -137,7 +137,7 @@ describe("ParticipantAliasesPage states", () => {
   });
 
   it("puts the default back with 'Limpar filtros' and goes to page 1", async () => {
-    const served = serveParticipantAliases([marco], 60);
+    const served = serveParticipantAliases([magno], 60);
     renderPage(<ParticipantAliasesPage />, { searchParams: "?vinculado=todos&papel=driver&busca=ma&pagina=2" });
 
     await screen.findByRole("table");
@@ -152,7 +152,7 @@ describe("ParticipantAliasesPage states", () => {
   });
 
   it("goes back to page 1 when a filter changes", async () => {
-    const served = serveParticipantAliases([marco], 60);
+    const served = serveParticipantAliases([magno], 60);
     renderPage(<ParticipantAliasesPage />, { searchParams: "?pagina=3" });
 
     await screen.findByRole("table");
@@ -163,38 +163,38 @@ describe("ParticipantAliasesPage states", () => {
   });
 
   it("searches by the name on the scale 300 ms after the last key, with the placeholder and label of the spec", async () => {
-    const served = serveParticipantAliases([marco]);
+    const served = serveParticipantAliases([magno]);
     renderPage(<ParticipantAliasesPage />);
 
     await screen.findByRole("table");
     const box = screen.getByRole("textbox", { name: "Buscar participantes" });
     expect(box).toHaveAttribute("placeholder", "Buscar pelo nome ou código na balança");
-    await userEvent.type(box, "marco antonio");
-    await waitFor(() => expect(lastQuery(served).get("search")).toBe("marco antonio"), { timeout: 3_000 });
+    await userEvent.type(box, "magno antonio");
+    await waitFor(() => expect(lastQuery(served).get("search")).toBe("magno antonio"), { timeout: 3_000 });
   });
 
   it("shows the scale filter only with two or more scales and the right to read them", async () => {
-    serveParticipantAliases([marco]);
+    serveParticipantAliases([magno]);
     const first = renderPage(<ParticipantAliasesPage />);
     expect(await screen.findByRole("combobox", { name: "Balança: Todas" })).toBeInTheDocument();
     first.unmount();
 
     serveScales([aScale()]);
-    serveParticipantAliases([marco]);
+    serveParticipantAliases([magno]);
     const second = renderPage(<ParticipantAliasesPage />);
     await screen.findByRole("table");
     expect(screen.queryByRole("combobox", { name: /Balança/ })).not.toBeInTheDocument();
     second.unmount();
 
     serveScales(two);
-    serveParticipantAliases([marco]);
+    serveParticipantAliases([magno]);
     renderPage(<ParticipantAliasesPage />, { membership: restrictedTo("participant_alias:read") });
     await screen.findByRole("table");
     expect(screen.queryByRole("combobox", { name: /Balança/ })).not.toBeInTheDocument();
   });
 
   it("replaces the partner picker with the sentence of the spec without partner:read", async () => {
-    serveParticipantAliases([marco]);
+    serveParticipantAliases([magno]);
     renderPage(<ParticipantAliasesPage />, { membership: restrictedTo("participant_alias:read") });
 
     await screen.findByRole("table");
@@ -203,7 +203,7 @@ describe("ParticipantAliasesPage states", () => {
   });
 
   it("states each kind of link: partner, own stock, removed partner, and none", async () => {
-    serveParticipantAliases([joao, own, gone, driver, marco]);
+    serveParticipantAliases([joao, own, gone, driver, magno]);
     renderPage(<ParticipantAliasesPage />, { searchParams: "?vinculado=todos" });
 
     const rows = within(await screen.findByRole("table")).getAllByRole("row");
@@ -215,7 +215,7 @@ describe("ParticipantAliasesPage states", () => {
     expect(within(rows[3]).queryByRole("link")).not.toBeInTheDocument();
     expect(rows[4]).toHaveTextContent("Motorista");
     expect(rows[5]).toHaveTextContent("Sem vínculo");
-    expect(within(rows[5]).getByRole("button", { name: "Vincular o código 15, Marco" })).toBeInTheDocument();
+    expect(within(rows[5]).getByRole("button", { name: "Vincular o código 15, Magno" })).toBeInTheDocument();
   });
 
   it("shows partner names as plain text without partner:read", async () => {
@@ -231,10 +231,10 @@ describe("ParticipantAliasesPage states", () => {
   });
 
   it("offers, in the row menu, the link or the change, the undo only on a linked code, and the audit", async () => {
-    serveParticipantAliases([marco, joao]);
+    serveParticipantAliases([magno, joao]);
     renderPage(<ParticipantAliasesPage />, { searchParams: "?vinculado=todos" });
 
-    await userEvent.click(await screen.findByRole("button", { name: "Ações de Marco (código 15)" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Ações de Magno (código 15)" }));
     const unlinked = await screen.findByRole("menu");
     expect(within(unlinked).getAllByRole("menuitem").map((item) => item.textContent)).toEqual([
       "Vincular",
@@ -243,7 +243,7 @@ describe("ParticipantAliasesPage states", () => {
     ]);
     expect(within(unlinked).getByRole("menuitem", { name: "Ver histórico" })).toHaveAttribute(
       "href",
-      `/auditoria/alteracoes?entidade=participant_alias&registro=${marco.id}`,
+      `/auditoria/alteracoes?entidade=participant_alias&registro=${magno.id}`,
     );
     await userEvent.keyboard("{Escape}");
 
@@ -312,20 +312,20 @@ describe("ParticipantAliasesPage states", () => {
   });
 
   it("links a producer to the company's own stock and toasts 'Código vinculado.'", async () => {
-    serveParticipantAliases([marco]);
+    serveParticipantAliases([magno]);
     const success = vi.spyOn(notify, "success");
     const bodies: unknown[] = [];
     server.use(
       http.get("/partners", ({ response }) => response(200).json({ data: [], meta: { page: 1, per_page: 20, total: 0 } })),
       http.patch("/participant-aliases/{id}", async ({ request, response }) => {
         bodies.push(await request.json());
-        return response(200).json({ data: { ...marco, own_stock: true } });
+        return response(200).json({ data: { ...magno, own_stock: true } });
       }),
     );
     renderPage(<ParticipantAliasesPage />);
 
-    await userEvent.click(await screen.findByRole("button", { name: "Vincular o código 15, Marco" }));
-    const dialog = await screen.findByRole("dialog", { name: "Vincular «Marco»" });
+    await userEvent.click(await screen.findByRole("button", { name: "Vincular o código 15, Magno" }));
+    const dialog = await screen.findByRole("dialog", { name: "Vincular «Magno»" });
     await userEvent.click(within(dialog).getByRole("combobox", { name: "Parceiro" }));
     await userEvent.click(await screen.findByRole("option", { name: "Estoque da companhia" }));
     await userEvent.click(within(dialog).getByRole("button", { name: "Vincular" }));
@@ -369,19 +369,19 @@ describe("ParticipantAliasesPage states", () => {
     const hold = new Promise<void>((resolve) => {
       release = resolve;
     });
-    serveParticipantAliases([marco]);
+    serveParticipantAliases([magno]);
     server.use(
       http.get("/partners", ({ response }) =>
         response(200).json({ data: [aPartnerListItem({ id: "p7", name: "Pedro Transportes" })], meta: { page: 1, per_page: 20, total: 1 } }),
       ),
       http.patch("/participant-aliases/{id}", async ({ response }) => {
         await hold;
-        return response(200).json({ data: { ...marco, partner_id: "p7", partner_name: "Pedro Transportes" } });
+        return response(200).json({ data: { ...magno, partner_id: "p7", partner_name: "Pedro Transportes" } });
       }),
     );
     renderPage(<ParticipantAliasesPage />);
 
-    await userEvent.click(await screen.findByRole("button", { name: "Vincular o código 15, Marco" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Vincular o código 15, Magno" }));
     const dialog = await screen.findByRole("dialog");
     await userEvent.click(within(dialog).getByRole("combobox", { name: "Parceiro" }));
     await userEvent.click(await screen.findByRole("option", { name: /Pedro Transportes/ }));
@@ -393,7 +393,7 @@ describe("ParticipantAliasesPage states", () => {
   });
 
   it("shows a network failure inside the link dialog and keeps the choice", async () => {
-    serveParticipantAliases([marco]);
+    serveParticipantAliases([magno]);
     server.use(
       http.get("/partners", ({ response }) =>
         response(200).json({ data: [aPartnerListItem({ id: "p7", name: "Pedro Transportes" })], meta: { page: 1, per_page: 20, total: 1 } }),
@@ -404,7 +404,7 @@ describe("ParticipantAliasesPage states", () => {
     server.use(raw.patch(`${API_URL}/participant-aliases/:id`, () => HttpResponse.error()));
     renderPage(<ParticipantAliasesPage />);
 
-    await userEvent.click(await screen.findByRole("button", { name: "Vincular o código 15, Marco" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Vincular o código 15, Magno" }));
     const dialog = await screen.findByRole("dialog");
     await userEvent.click(within(dialog).getByRole("combobox", { name: "Parceiro" }));
     await userEvent.click(await screen.findByRole("option", { name: /Pedro Transportes/ }));
@@ -417,7 +417,7 @@ describe("ParticipantAliasesPage states", () => {
   });
 
   it("shows a 403 inside the link dialog with the API's message", async () => {
-    serveParticipantAliases([marco]);
+    serveParticipantAliases([magno]);
     server.use(
       http.get("/partners", ({ response }) =>
         response(200).json({ data: [aPartnerListItem({ id: "p7", name: "Pedro Transportes" })], meta: { page: 1, per_page: 20, total: 1 } }),
@@ -428,7 +428,7 @@ describe("ParticipantAliasesPage states", () => {
     );
     renderPage(<ParticipantAliasesPage />);
 
-    await userEvent.click(await screen.findByRole("button", { name: "Vincular o código 15, Marco" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Vincular o código 15, Magno" }));
     const dialog = await screen.findByRole("dialog");
     await userEvent.click(within(dialog).getByRole("combobox", { name: "Parceiro" }));
     await userEvent.click(await screen.findByRole("option", { name: /Pedro Transportes/ }));
@@ -438,25 +438,25 @@ describe("ParticipantAliasesPage states", () => {
   });
 
   it("closes the dialog without a question on Cancelar and on Escape", async () => {
-    serveParticipantAliases([marco]);
+    serveParticipantAliases([magno]);
     renderPage(<ParticipantAliasesPage />);
 
-    await userEvent.click(await screen.findByRole("button", { name: "Vincular o código 15, Marco" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Vincular o código 15, Magno" }));
     await userEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Cancelar" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-    expect(screen.getByRole("button", { name: "Vincular o código 15, Marco" })).toHaveFocus();
+    expect(screen.getByRole("button", { name: "Vincular o código 15, Magno" })).toHaveFocus();
 
-    await userEvent.click(screen.getByRole("button", { name: "Vincular o código 15, Marco" }));
+    await userEvent.click(screen.getByRole("button", { name: "Vincular o código 15, Magno" }));
     await screen.findByRole("dialog");
     await userEvent.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   });
 
   it("starts the dialog's focus on the picker", async () => {
-    serveParticipantAliases([marco]);
+    serveParticipantAliases([magno]);
     renderPage(<ParticipantAliasesPage />);
 
-    await userEvent.click(await screen.findByRole("button", { name: "Vincular o código 15, Marco" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Vincular o código 15, Magno" }));
     const dialog = await screen.findByRole("dialog");
     await waitFor(() => expect(within(dialog).getByRole("combobox", { name: "Parceiro" })).toHaveFocus());
   });
@@ -500,7 +500,7 @@ describe("ParticipantAliasesPage states", () => {
         attempt += 1;
         return attempt === 1
           ? response(500).json(errorBody("internal", "Erro interno. Tente novamente."))
-          : response(200).json({ data: [marco], meta: { page: 1, per_page: 20, total: 1 } });
+          : response(200).json({ data: [magno], meta: { page: 1, per_page: 20, total: 1 } });
       }),
     );
     const first = renderPage(<ParticipantAliasesPage />);
@@ -519,19 +519,19 @@ describe("ParticipantAliasesPage states", () => {
   });
 
   it("shows the pager only past 20 rows", async () => {
-    serveParticipantAliases([marco], 21);
+    serveParticipantAliases([magno], 21);
     const first = renderPage(<ParticipantAliasesPage />);
     expect(await screen.findByText("1–20 de 21")).toBeInTheDocument();
     first.unmount();
 
-    serveParticipantAliases([marco], 5);
+    serveParticipantAliases([magno], 5);
     renderPage(<ParticipantAliasesPage />);
     await screen.findByRole("table");
     expect(screen.queryByText(/de 5$/)).not.toBeInTheDocument();
   });
 
   it("announces how many codes were found after a filter changes", async () => {
-    serveParticipantAliases([marco], 21);
+    serveParticipantAliases([magno], 21);
     renderPage(<ParticipantAliasesPage />, { searchParams: "?papel=driver" });
 
     await screen.findByRole("table");
@@ -543,7 +543,7 @@ describe("ParticipantAliasesPage states", () => {
     server.use(
       http.get("/participant-aliases", async ({ response }) => {
         await delay(300);
-        return response(200).json({ data: [marco], meta: { page: 1, per_page: 20, total: 1 } });
+        return response(200).json({ data: [magno], meta: { page: 1, per_page: 20, total: 1 } });
       }),
     );
     renderPage(<ParticipantAliasesPage />);
@@ -557,21 +557,21 @@ describe("ParticipantAliasesPage states", () => {
     beforeEach(() => setViewportWidth(360));
 
     it("shows each code as a list item: name and role, code and scale, link, and a full-width button", async () => {
-      serveParticipantAliases([marco]);
+      serveParticipantAliases([magno]);
       renderPage(<ParticipantAliasesPage />);
 
       const list = await screen.findByRole("list", { name: "Códigos de participantes da balança" });
       const item = within(list).getAllByRole("listitem")[0];
-      expect(item).toHaveTextContent("Marco");
+      expect(item).toHaveTextContent("Magno");
       expect(item).toHaveTextContent("Produtor");
       expect(item).toHaveTextContent("código 15 · Balança da matriz");
       expect(item).toHaveTextContent("Sem vínculo");
-      expect(within(item).getByRole("button", { name: "Vincular o código 15, Marco" })).toHaveClass("max-md:w-full");
-      expect(within(item).getByRole("button", { name: "Ações de Marco (código 15)" })).toBeInTheDocument();
+      expect(within(item).getByRole("button", { name: "Vincular o código 15, Magno" })).toHaveClass("max-md:w-full");
+      expect(within(item).getByRole("button", { name: "Ações de Magno (código 15)" })).toBeInTheDocument();
     });
 
     it("keeps only the search inline and the filters in the sheet", async () => {
-      serveParticipantAliases([marco]);
+      serveParticipantAliases([magno]);
       renderPage(<ParticipantAliasesPage />, { searchParams: "?papel=driver" });
 
       await screen.findByRole("list", { name: "Códigos de participantes da balança" });

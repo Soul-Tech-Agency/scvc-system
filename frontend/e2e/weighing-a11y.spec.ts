@@ -177,7 +177,7 @@ test.describe("Tickets: accessibility in every state", () => {
       }),
     );
     await expect(page.getByText("Nada encontrado")).toBeVisible();
-    await expect(page.getByText("Só este participante: Marco")).toBeVisible();
+    await expect(page.getByText("Só este participante: Magno")).toBeVisible();
     await expectAccessible(page);
 
     await openAs(
@@ -384,8 +384,8 @@ test.describe("Um ticket: accessibility in every situation", () => {
     await dialogOk(page);
     await page.keyboard.press("Escape");
 
-    await page.getByRole("button", { name: "Vincular produtor Marco" }).click();
-    await expect(page.getByRole("dialog", { name: "Vincular «Marco»" })).toBeVisible();
+    await page.getByRole("button", { name: "Vincular produtor Magno" }).click();
+    await expect(page.getByRole("dialog", { name: "Vincular «Magno»" })).toBeVisible();
     await dialogOk(page);
   });
 

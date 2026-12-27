@@ -73,7 +73,7 @@ export const awaiting = aTicket({
   stock_movement_id: null,
   alerted_at: "2026-10-15T13:00:00Z",
   product: aTicketProduct({ product_id: null, product_name: null }),
-  participants: [aTicketParticipant({ name: "Marco", partner_id: null, partner_name: null })],
+  participants: [aTicketParticipant({ name: "Magno", partner_id: null, partner_name: null })],
 });
 export const rejected = aTicket({
   id: "t3",
@@ -105,7 +105,7 @@ export const fuel = aTicket({
 });
 export const tickets = [posted, awaiting, rejected, reverted, requested, skipped, fuel];
 
-export const marco = aParticipantAlias({ id: "a15" });
+export const magno = aParticipantAlias({ id: "a15" });
 export const joao = aParticipantAlias({
   id: "a8",
   external_id: "8",
@@ -156,8 +156,8 @@ export function weighing(extra: Handlers = {}): Handlers {
       const ticket = tickets.find((each) => each.id === id);
       return ticket ? { status: 200, body: { data: ticket } } : notFound();
     },
-    "GET /participant-aliases": () => ({ status: 200, body: pageOf([marco, joao], 20) }),
-    "GET /participant-aliases/*": () => ({ status: 200, body: { data: marco } }),
+    "GET /participant-aliases": () => ({ status: 200, body: pageOf([magno, joao], 20) }),
+    "GET /participant-aliases/*": () => ({ status: 200, body: { data: magno } }),
     "GET /product-aliases": () => ({ status: 200, body: pageOf([milho, soja], 20) }),
     "GET /product-aliases/*": () => ({ status: 200, body: { data: milho } }),
     "GET /discount-aliases": () => ({ status: 200, body: pageOf([umidade], 20) }),

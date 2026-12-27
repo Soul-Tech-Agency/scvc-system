@@ -17,13 +17,13 @@ const ROWS = [
   aSummary(),
   aSummary({
     partner_id: "p2",
-    partner_name: "Marco Filho",
+    partner_name: "Magno Filho",
     company_owes_total: 500000,
     shareholder_owes_total: 0,
     net: 500000,
     grain_value_missing: true,
   }),
-  aSummary({ partner_id: "p3", partner_name: "Carlos", company_owes_total: 0, shareholder_owes_total: 0, net: 0 }),
+  aSummary({ partner_id: "p3", partner_name: "Clovis", company_owes_total: 0, shareholder_owes_total: 0, net: 0 }),
 ];
 
 function serve(answer: () => Response | typeof ROWS) {
@@ -41,13 +41,13 @@ describe("Posição dos sócios: accessibility, keyboard and states", () => {
   it("has no serious axe violation on desktop and on a phone", async () => {
     serve(() => ROWS);
     const desktop = renderInCompany(<ShareholderPositionsPage />);
-    await screen.findByRole("link", { name: "Ver a posição de Carlos" });
+    await screen.findByRole("link", { name: "Ver a posição de Clovis" });
     expect(await seriousAxeViolations(desktop.container)).toEqual([]);
     desktop.unmount();
 
     setViewportWidth(360);
     const phone = renderInCompany(<ShareholderPositionsPage />);
-    await screen.findByRole("link", { name: "Ver a posição de Carlos" });
+    await screen.findByRole("link", { name: "Ver a posição de Clovis" });
     expect(screen.queryByRole("table")).not.toBeInTheDocument();
     expect(await seriousAxeViolations(phone.container)).toEqual([]);
   });
@@ -68,13 +68,13 @@ describe("Posição dos sócios: accessibility, keyboard and states", () => {
   it("has one tab stop per row, in order, and a named table", async () => {
     serve(() => ROWS);
     renderInCompany(<ShareholderPositionsPage />);
-    await screen.findByRole("link", { name: "Ver a posição de Carlos" });
+    await screen.findByRole("link", { name: "Ver a posição de Clovis" });
     expect(screen.getByRole("table")).toBeInTheDocument();
     const links = screen.getAllByRole("link");
     expect(links.map((link) => link.getAttribute("aria-label"))).toEqual([
-      "Ver a posição de Marco Antônio Martins Ramos",
-      "Ver a posição de Marco Filho",
-      "Ver a posição de Carlos",
+      "Ver a posição de Magno Antônio Moreira Lemos",
+      "Ver a posição de Magno Filho",
+      "Ver a posição de Clovis",
     ]);
     await userEvent.tab();
     expect(links[0]).toHaveFocus();
@@ -85,12 +85,12 @@ describe("Posição dos sócios: accessibility, keyboard and states", () => {
   it("shows the flag only on the row without a price, and the net words for each direction", async () => {
     serve(() => ROWS);
     renderInCompany(<ShareholderPositionsPage />);
-    const second = (await screen.findByRole("link", { name: "Ver a posição de Marco Filho" })).closest("tr") as HTMLElement;
+    const second = (await screen.findByRole("link", { name: "Ver a posição de Magno Filho" })).closest("tr") as HTMLElement;
     expect(within(second).getByText("Sem preço de referência")).toBeInTheDocument();
     expect(within(second).getByText("sem o valor do grão")).toBeInTheDocument();
     expect(screen.getAllByText("Sem preço de referência")).toHaveLength(1);
     expect(screen.getByText("A favor da Cerealista")).toBeInTheDocument();
-    expect(screen.getByText("A favor de Marco Filho")).toBeInTheDocument();
+    expect(screen.getByText("A favor de Magno Filho")).toBeInTheDocument();
     expect(screen.getByText("Zerado")).toBeInTheDocument();
   });
 
@@ -108,7 +108,7 @@ describe("Posição dos sócios: accessibility, keyboard and states", () => {
     expect(await screen.findByText("Erro interno.", undefined, { timeout: 15_000 })).toBeInTheDocument();
     fail = false;
     await userEvent.click(screen.getByRole("button", { name: "Tentar de novo" }));
-    expect(await screen.findByRole("link", { name: "Ver a posição de Carlos" })).toBeInTheDocument();
+    expect(await screen.findByRole("link", { name: "Ver a posição de Clovis" })).toBeInTheDocument();
   });
 
   it("shows the connection message when the network fails", async () => {

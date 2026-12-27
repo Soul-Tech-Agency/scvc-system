@@ -78,7 +78,7 @@ export function anApproval(overrides: Partial<ApprovalData> = {}): ApprovalData 
     amount: 44500,
     note: null,
     decided_by: ME_ID,
-    decided_by_name: "Marco",
+    decided_by_name: "Magno",
     decided_at: "2026-10-14T16:00:00-03:00",
     ...overrides,
   };

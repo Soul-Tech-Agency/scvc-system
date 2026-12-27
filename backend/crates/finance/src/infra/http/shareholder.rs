@@ -30,14 +30,14 @@ use crate::application::usecases::shareholder::{GrainDebt, PaidBill, PositionTit
 #[schema(as = ShareholderPositionSummary)]
 pub struct PositionSummaryData {
     partner_id: Uuid,
-    #[schema(required = true, example = "Marco Antônio Martins Ramos")]
+    #[schema(required = true, example = "Magno Antônio Moreira Lemos")]
     partner_name: Option<String>,
     #[schema(example = 15_000_000)]
     company_owes_total: i64,
-    #[schema(example = 22_037_980)]
+    #[schema(example = 21_077_980)]
     shareholder_owes_total: i64,
     /// > 0 a favor do sócio; < 0 a favor da empresa; 0 zerado
-    #[schema(example = -7_037_980)]
+    #[schema(example = -6_077_980)]
     net: i64,
     grain_value_missing: bool,
 }
@@ -185,12 +185,12 @@ pub struct GrainDebtLineData {
     #[schema(required = true, example = "Milho safrinha 2026")]
     harvest_name: Option<String>,
     /// The debt, positive
-    #[schema(example = 180_379_800)]
+    #[schema(example = 170_779_800)]
     quantity_grams: i64,
     #[schema(required = true)]
     reference_price: Option<GrainReferencePriceData>,
     /// quantity_grams × price_per_sack / 60000, half up
-    #[schema(required = true, example = 18_037_980)]
+    #[schema(required = true, example = 17_077_980)]
     reference_value: Option<i64>,
 }
 
@@ -285,7 +285,7 @@ pub struct ShareholderOwesData {
 
 #[derive(Debug, Serialize, ToSchema)]
 pub struct PositionNetData {
-    #[schema(example = -7_037_980)]
+    #[schema(example = -6_077_980)]
     amount: i64,
     grain_value_missing: bool,
 }
@@ -294,7 +294,7 @@ pub struct PositionNetData {
 #[schema(as = ShareholderPosition)]
 pub struct PositionData {
     partner_id: Uuid,
-    #[schema(required = true, example = "Marco Antônio Martins Ramos")]
+    #[schema(required = true, example = "Magno Antônio Moreira Lemos")]
     partner_name: Option<String>,
     as_of: NaiveDate,
     company_owes: CompanyOwesData,
@@ -390,7 +390,7 @@ pub struct ReferencePriceData {
     product_id: Uuid,
     #[schema(example = 6_000)]
     price_per_sack: i64,
-    #[schema(required = true, example = "Marco Antônio Martins Ramos")]
+    #[schema(required = true, example = "Magno Antônio Moreira Lemos")]
     set_by_name: Option<String>,
     set_at: DateTime<Utc>,
 }
@@ -425,7 +425,7 @@ pub struct BillMarkData {
     id: Uuid,
     title_id: Uuid,
     partner_id: Uuid,
-    #[schema(required = true, example = "Marco Antônio Martins Ramos")]
+    #[schema(required = true, example = "Magno Antônio Moreira Lemos")]
     partner_name: Option<String>,
     #[schema(required = true, example = "Lauro")]
     marked_by_name: Option<String>,

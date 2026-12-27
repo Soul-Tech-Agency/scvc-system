@@ -310,7 +310,7 @@ mod tests {
         assert!(
             guide(
                 &[personnel, title(TitleRole::FunruralProduction)],
-                &[line(36_691)]
+                &[line(40_903)]
             )
             .is_ok()
         );

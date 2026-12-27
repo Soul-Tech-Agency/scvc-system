@@ -6,7 +6,7 @@
 --        -v harvest='<harvest uuid, or part of the name>' \
 --        -v tickets='<ticket codes to inspect whatever their owner, comma separated, or empty>' \
 --        -f docs/ops/checks/producer-grain-movement-audit.sql
--- Example: -v producer='Marco Filho' -v product='Milho' -v harvest='safrinha 2026' -v tickets='1044,1085,1093,1129'
+-- Example: -v producer='Magno Filho' -v product='Milho' -v harvest='safrinha 2026' -v tickets='2044,2085,2093,2129'
 -- Every variable is required (tickets may be ''). A value is an exact uuid, or at least 3 characters matched against any
 -- part of the name, case-insensitive (% and _ are taken literally); check section 1 first.
 -- Quantities: kg and sc (60 kg). Dates in Brasília time. It shows only what the app's screens show: names, ticket codes,

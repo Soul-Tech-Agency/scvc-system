@@ -19,8 +19,8 @@ test("tells the owner his own Não cobrar was saved when the answer was cut", as
     kind: "receivable",
     description: "Manutenção L200",
     partner_name: "Parceiro A",
-    amount: 140_500,
-    open_amount: 140_500,
+    amount: 124_000,
+    open_amount: 124_000,
   });
   const title = () =>
     sent.length > 0 ? { ...open, open_amount: 0, status: "settled", can_not_charge: false, version: open.version + 1 } : open;
@@ -53,7 +53,7 @@ test("tells the owner his own Não cobrar was saved when the answer was cut", as
   await page.getByRole("button", { name: "Mais ações" }).click();
   await page.getByRole("menuitem", { name: "Não cobrar" }).click();
   const dialog = page.getByRole("dialog");
-  await expect(dialog.getByRole("textbox", { name: "Valor que não será cobrado" })).toHaveValue("1.405,00");
+  await expect(dialog.getByRole("textbox", { name: "Valor que não será cobrado" })).toHaveValue("1.240,00");
   await dialog.getByRole("button", { name: "Hoje" }).click();
   await dialog.getByRole("textbox", { name: "Motivo" }).fill(REASON);
   await dialog.getByRole("button", { name: "Conferir" }).click();

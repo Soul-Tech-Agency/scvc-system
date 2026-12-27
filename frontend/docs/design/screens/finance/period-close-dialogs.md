@@ -68,7 +68,7 @@ Call: `POST /accounts/{id}/period-closes` `{ month: "yyyy-MM", counted_balance_c
 ```
 +--------------------------------------------------+
 | Reabrir Sicredi Principal em 11/2026?       [x]  |
-| Fechada em 03/12/2026 por Marco.                 |
+| Fechada em 03/12/2026 por Magno.                 |
 |                                                  |
 | Motivo                                           |
 | [ Chegou uma nota de novembro depois do ...  ]   |

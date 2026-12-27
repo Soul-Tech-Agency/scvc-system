@@ -54,10 +54,10 @@ describe("Fechar safra (QA)", () => {
     renderPage(<HarvestClosingFormPage />, { searchParams: SEARCH });
 
     expect(await screen.findByText("Cargas incluídas", { selector: "dt" })).toBeInTheDocument();
-    expect(sumLine("Cargas incluídas")).toBe("Cargas incluídas356,65 sc (21.399 kg)");
+    expect(sumLine("Cargas incluídas")).toBe("Cargas incluídas346,65 sc (20.799 kg)");
     expect(sumLine("Menos o estoque da companhia na safra")).toBe("Menos o estoque da companhia na safra100,00 sc (6.000 kg)");
-    expect(sumLine("Sobra técnica")).toBe("Sobra técnica256,65 sc (15.399 kg)");
-    expect(text(screen.getByText("Valor da sobra").parentElement)).toBe("Valor da sobraR$ 30.798,00");
+    expect(sumLine("Sobra técnica")).toBe("Sobra técnica246,65 sc (14.799 kg)");
+    expect(text(screen.getByText("Valor da sobra").parentElement)).toBe("Valor da sobraR$ 29.598,00");
   });
 
   it("closes without a price when the company's stock covers the loads", async () => {
@@ -124,7 +124,7 @@ describe("Fechar safra (QA)", () => {
     await user.clear(price);
     await user.type(price, "10000");
     await user.tab();
-    expect(text(screen.getByText("Valor da sobra").parentElement)).toBe("Valor da sobraR$ 35.665,00");
+    expect(text(screen.getByText("Valor da sobra").parentElement)).toBe("Valor da sobraR$ 34.665,00");
     await user.click(screen.getByRole("button", { name: /Voltar para a lousa \(R\$.120,00\)/ }));
     expect(price).toHaveValue("120,00");
     expect(screen.queryByRole("button", { name: /Voltar para a lousa/ })).not.toBeInTheDocument();

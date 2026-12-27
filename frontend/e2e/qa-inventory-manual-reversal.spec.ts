@@ -27,7 +27,7 @@ const scoreExit = aMovement({
       harvest_id: null,
       harvest_name: null,
       quantity: -10_000,
-      cost: -274_017,
+      cost: -261_543,
     }),
   ],
 });

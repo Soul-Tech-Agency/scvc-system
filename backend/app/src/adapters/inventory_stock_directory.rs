@@ -293,7 +293,7 @@ mod tests {
     #[sqlx::test]
     async fn gives_the_negative_grain_balances_of_the_owners_asked(pool: PgPool) {
         inventory::migrate(&pool).await.unwrap();
-        let (company_id, marco, joao) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+        let (company_id, magno, joao) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
         let corn = product_of(
             &pool,
             company_id,
@@ -303,26 +303,26 @@ mod tests {
             "kilogram",
         )
         .await;
-        balance(&pool, company_id, corn, Some(marco), -180_000).await;
+        balance(&pool, company_id, corn, Some(magno), -180_000).await;
         balance(&pool, company_id, corn, Some(joao), -3_000).await;
         balance(&pool, company_id, corn, None, 9_000).await;
         let directory = InventoryStockDirectory::new(pool);
 
         assert_eq!(
             directory
-                .negative_grain_balances(company_id, &[marco])
+                .negative_grain_balances(company_id, &[magno])
                 .await
                 .unwrap(),
             vec![finance::GrainBalance {
                 product_id: corn,
-                owner_id: Some(marco),
+                owner_id: Some(magno),
                 harvest_id: None,
                 quantity: -180_000,
             }]
         );
         assert!(
             directory
-                .negative_grain_balances(Uuid::now_v7(), &[marco])
+                .negative_grain_balances(Uuid::now_v7(), &[magno])
                 .await
                 .unwrap()
                 .is_empty()

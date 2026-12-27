@@ -301,17 +301,17 @@ mod tests {
     #[tokio::test]
     async fn the_owner_sets_the_shareholders_answered_with_their_names_by_name() {
         let kit = Kit::new();
-        let marco = Uuid::now_v7();
-        let carlito = Uuid::now_v7();
+        let magno = Uuid::now_v7();
+        let clovito = Uuid::now_v7();
         kit.partners
-            .set(kit.company_id, marco, "Marco Antonio Martins Ramos");
+            .set(kit.company_id, magno, "Magno Antonio Moreira Lemos");
         kit.partners
-            .set(kit.company_id, carlito, "Carlos Ribeiro da Silva Neto");
+            .set(kit.company_id, clovito, "Clovis Barbosa da Costa Neto");
 
         let response = UpdateSettingsUseCase::new(kit.repositories.clone(), kit.ports.clone())
             .handle(
                 &kit.owner(),
-                shareholders_request(vec![marco, carlito, marco]),
+                shareholders_request(vec![magno, clovito, magno]),
             )
             .await
             .unwrap();
@@ -324,8 +324,8 @@ mod tests {
         assert_eq!(
             names,
             [
-                (carlito, Some("Carlos Ribeiro da Silva Neto")),
-                (marco, Some("Marco Antonio Martins Ramos")),
+                (clovito, Some("Clovis Barbosa da Costa Neto")),
+                (magno, Some("Magno Antonio Moreira Lemos")),
             ]
         );
         assert_eq!(kit.store.state().settings[0].shareholder_ids().len(), 2);
@@ -366,7 +366,7 @@ mod tests {
     async fn one_unknown_shareholder_among_several_is_not_found() {
         let kit = Kit::new();
         let known = Uuid::now_v7();
-        kit.partners.set(kit.company_id, known, "Marco");
+        kit.partners.set(kit.company_id, known, "Magno");
 
         let refused = UpdateSettingsUseCase::new(kit.repositories.clone(), kit.ports.clone())
             .handle(

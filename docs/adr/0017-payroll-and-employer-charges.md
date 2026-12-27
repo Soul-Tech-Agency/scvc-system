@@ -8,7 +8,7 @@
 
 ## Context
 
-- The accountant (Contábil Gelamo) calculates each employer's payroll. The system records the accountant's numbers per company and competência and derives management information from them: real cost per employee, cost per cost center, provisions, and reconciliation with the guides actually paid. It never recalculates the payroll.
+- The accountant (Contábil Exemplo) calculates each employer's payroll. The system records the accountant's numbers per company and competência and derives management information from them: real cost per employee, cost per cost center, provisions, and reconciliation with the guides actually paid. It never recalculates the payroll.
 - The two employers differ. The farm (rural individual producer, FPAS 604) pays terceiros 2.7% and FGTS 8%, with no employer INSS and no RAT. The grain merchant (Lucro Real, FPAS 515 to confirm) pays INSS 20%, RAT×FAP, terceiros about 5.8% and FGTS 8%.
 - Binding principles from the brief:
   - Derive, don't store.
@@ -279,11 +279,11 @@ For competência M, the run's current version, and the profile P in effect in M:
 - All arithmetic is in `i128` with rates as integers, and a single rounding at the end (user Q7: "to the cent on the total"; the R$ 1,00 tolerance absorbs the accountant's truncation). Overflow answers 422 `payroll_overflow`, as `planting_cost_overflow` does.
 - **Which runs count** in M: every non-void run with competence M, all types. The 13th runs carry their own bases, which the accountant reports. A competência with a `thirteenth_second` run shows FGTS and INSS for it separately, because the guides (13th DCTFWeb) are separate. The screen groups by run type.
 - **Fixture check (AC-25, AC-26):**
-  - Farm terceiros: 13.589,70 × 2,70% = 366,9219 → **366,92** estimated vs **366,91** reported. Δ R$ 0,01 is inside the R$ 1,00 tolerance (user Q7).
+  - Farm terceiros: 15.149,70 × 2,70% = 409,0419 → **409,04** estimated vs **409,03** reported. Δ R$ 0,01 is inside the R$ 1,00 tolerance (user Q7).
   - Farm INSS and RAT are 0,00.
-  - Grain-merchant profile on the same base: INSS **2.717,94**, terceiros 5,8% **788,20**, RAT×FAP = 13.589,70 × RAT × FAP (to confirm), FGTS = the same per-employee sum.
-- **FGTS rounding.** The five reported FGTS values (280,66, 288,58, 50,52, 178,80 and 288,58; Σ **1.087,14**) imply bases of ≥ 3.508,25, 3.607,25, 631,50, 2.235,00 and 3.607,25 (Σ ≥ 13.589,25).
-  - If the FGTS bases sum to the INSS base 13.589,70, the values are consistent with **truncation** per employee. Half-up would allow at most Σ 13.589,56.
+  - Grain-merchant profile on the same base: INSS **3.029,94**, terceiros 5,8% **878,68**, RAT×FAP = 15.149,70 × RAT × FAP (to confirm), FGTS = the same per-employee sum.
+- **FGTS rounding.** The five reported FGTS values (296,66, 312,58, 58,52, 191,60 and 352,58; Σ **1.211,94**) imply bases of ≥ 3.708,25, 3.907,25, 731,50, 2.395,00 and 4.407,25 (Σ ≥ 15.149,25).
+  - If the FGTS bases sum to the INSS base 15.149,70, the values are consistent with **truncation** per employee. Half-up would allow at most Σ 15.149,56.
   - So the seed is `fgts_rounding = 'truncate'`, flagged "confirmar com contador".
   - The fixture's per-employee bases must be typed from the accountant's PDF. QA does not have them in the brief: **risk R-2**.
 
@@ -503,7 +503,7 @@ CREATE TABLE payroll.import_mappings (         -- saved per company: source colu
   - The code → `payroll.rubrics`.
   - The cost center name → `payroll.cost_centers`, case-insensitive. An unknown name is an error.
 - **Excel parsing:** `calamine` (pure Rust). Adding the dependency triggers the QA [Security] gate. Limits: 5 MB, 5.000 rows, formulas read as cached values.
-- **Phase 2 extension point** (designed, not built): a trait `RunSourceParser { fn parse(&self, bytes, mapping) -> Result<RunDraft, Vec<LineError>> }` with `CsvTemplateParser` and `XlsxTemplateParser` now, and `GelamoLayoutParser` and `PdfExtractionParser` later. Every parser produces the same `RunDraft`, and the same preview and confirm path records it, with `source` and `imports.format` already allowing the phase-2 values. PDF extraction always ends in the preview and never records directly.
+- **Phase 2 extension point** (designed, not built): a trait `RunSourceParser { fn parse(&self, bytes, mapping) -> Result<RunDraft, Vec<LineError>> }` with `CsvTemplateParser` and `XlsxTemplateParser` now, and `ExemploLayoutParser` and `PdfExtractionParser` later. Every parser produces the same `RunDraft`, and the same preview and confirm path records it, with `source` and `imports.format` already allowing the phase-2 values. PDF extraction always ends in the preview and never records directly.
 
 ## Decision 14: reports (all derived queries; no materialized views in phase 1)
 
@@ -556,17 +556,17 @@ All migrations are additive and nothing existing is moved or reinterpreted (`bac
 
 `crates/payroll/tests/fixtures/farm_2026_10.rs`, built from the accountant's PDF:
 
-- 5 employees with per-employee bases, rubric lines (codes of AC-5) and FGTS 280,66 / 288,58 / 50,52 / 178,80 / 288,58.
-- Reported totals 13.589,70 / 1.724,49 / 11.865,21.
+- 5 employees with per-employee bases, rubric lines (codes of AC-5) and FGTS 296,66 / 312,58 / 58,52 / 191,60 / 352,58.
+- Reported totals 15.149,70 / 1.952,49 / 13.197,21.
 
 | Test | Expectation |
 |---|---|
-| derived totals | earnings 13.589,70, deductions 1.724,49, net 11.865,21 = reported, no warning; altered reported net → warning, still saved |
-| bases | Σ INSS base 13.589,70; reported FGTS Σ 1.087,14; estimated FGTS (truncate per employee) within R$ 0,00–1,00 of it |
-| farm profile | terceiros 366,92 estimated vs a linked FGTS/DCTFWeb guide of 366,91 → no divergence (≤ R$ 1,00); INSS 0,00; RAT 0,00 |
-| grain-merchant profile, same base | INSS 2.717,94; terceiros 788,20; RAT×FAP per the profile's rates; FGTS same |
-| effective dating | new profile from 11/2026 with terceiros 3,0% → October still 366,92, November uses 3,0%; a superseded October version keeps history |
-| guide divergence | FGTS guide 1.100,00 → divergence 12,86 shown; cost report uses 1.100,00 prorated by `fgts_amount` |
+| derived totals | earnings 15.149,70, deductions 1.952,49, net 13.197,21 = reported, no warning; altered reported net → warning, still saved |
+| bases | Σ INSS base 15.149,70; reported FGTS Σ 1.211,94; estimated FGTS (truncate per employee) within R$ 0,00–1,00 of it |
+| farm profile | terceiros 409,04 estimated vs a linked FGTS/DCTFWeb guide of 409,03 → no divergence (≤ R$ 1,00); INSS 0,00; RAT 0,00 |
+| grain-merchant profile, same base | INSS 3.029,94; terceiros 878,68; RAT×FAP per the profile's rates; FGTS same |
+| effective dating | new profile from 11/2026 with terceiros 3,0% → October still 409,04, November uses 3,0%; a superseded October version keeps history |
+| guide divergence | FGTS guide 1.220,00 → divergence 8,06 shown; cost report uses 1.220,00 prorated by `fgts_amount` |
 | provisions | accrual on base; October's vacation rubrics (807, 931, 8783) consume the vacation provision; balance can go negative without an opening |
 | allocation | split 60/40 sums 10000; 60/30 refused (domain and DB); month override replaces the default for that month only; first appearance creates a pending default |
 | permissions | without `payroll:read`: 403 on each individual route, individual report downloads refused, assistant individual ops refused, payroll-category title documents hidden; `payroll_summary:read` sees only aggregates |
@@ -795,7 +795,7 @@ As written: the talhão's share goes to the plantio of the field whose safra cov
   - `allocation`: an employee without a staff field and without a split → Administrativo, pending; with the staff field → 100% to it; a split overrides the field; a month override overrides both.
   - `provisions`: October/2026 alone → the average is October's variable pay (overtime 150 + DSR 250 + gratificação 512), with months_counted = 1; an opening balance with `as_of` 10/2026 plus accruals, minus October's vacation consumption.
   - `guide`:
-    - A farm DARF whose breakdown has a terceiros line of 366,91 and an employee INSS line → actual terceiros 366,91, no divergence.
+    - A farm DARF whose breakdown has a terceiros line of 409,03 and an employee INSS line → actual terceiros 409,03, no divergence.
     - A farm DARF with a `funrural_production` line → two linked titles. A Funrural title in an `is_payroll` category → 422 `guide_category_payroll`. The Funrural is never in the employer cost.
     - A grain-merchant DARF → the `monthly_withholding` payable is linked as `funrural_withheld`.
 - **Risks:**

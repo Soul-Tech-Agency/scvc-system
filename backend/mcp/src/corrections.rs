@@ -753,7 +753,7 @@ fn installment_of(title: &Value, number: i64) -> Result<Value, ToolFailure> {
         .ok_or_else(|| ToolFailure::new("Essa parcela não existe nesta conta."))
 }
 
-/// The installment of a correction item, from its bound summary: "parcela 1 de RK (Venda soja RK)".
+/// The installment of a correction item, from its bound summary: "parcela 1 de TX (Venda soja TX)".
 fn corrected_of(item: &Value) -> String {
     item["summary"]
         .as_array()
@@ -858,7 +858,7 @@ mod tests {
 
     #[test]
     fn a_partner_name_loses_bidi_characters() {
-        assert_eq!(partner_of(&json!({ "partner_name": "R\u{202e}K" })), "RK");
+        assert_eq!(partner_of(&json!({ "partner_name": "T\u{202e}X" })), "TX");
         assert_eq!(
             partner_of(&json!({ "partner_name": null })),
             "Sem favorecido"
@@ -905,13 +905,13 @@ mod tests {
 
     #[test]
     fn an_opening_balance_change_names_the_shift() {
-        let account = json!({ "has_transactions": true, "opening_balance": 94_500_000 });
+        let account = json!({ "has_transactions": true, "opening_balance": 81_200_000 });
         assert_eq!(
-            account_update(&json!({ "opening_balance": 39_500 }), Some(&account)).lines,
-            vec!["O saldo da conta e de todos os lançamentos muda em −R$ 944.605,00."]
+            account_update(&json!({ "opening_balance": 43_700 }), Some(&account)).lines,
+            vec!["O saldo da conta e de todos os lançamentos muda em −R$ 811.563,00."]
         );
         assert_eq!(
-            account_update(&json!({ "opening_balance": 94_600_000 }), Some(&account)).lines,
+            account_update(&json!({ "opening_balance": 81_300_000 }), Some(&account)).lines,
             vec!["O saldo da conta e de todos os lançamentos muda em +R$ 1.000,00."]
         );
         let empty = json!({ "has_transactions": false, "opening_balance": 0 });
@@ -933,7 +933,7 @@ mod tests {
             json!({
                 "method": "PATCH",
                 "path": format!("/settlements/{}", Uuid::now_v7()),
-                "summary": ["Corrigir baixa", "Empresa: F", format!("Corrige a baixa da parcela {n} de RK (Venda soja RK)")],
+                "summary": ["Corrigir baixa", "Empresa: F", format!("Corrige a baixa da parcela {n} de TX (Venda soja TX)")],
             })
         };
         let items = [item(1), item(2), item(3)];
@@ -947,9 +947,9 @@ mod tests {
             vec![
                 "Corrigidas: 1",
                 "Não corrigidas: 1",
-                "parcela 2 de RK (Venda soja RK): O valor passa do que falta pagar desta parcela.",
+                "parcela 2 de TX (Venda soja TX): O valor passa do que falta pagar desta parcela.",
                 "Sem confirmação: 1",
-                "parcela 3 de RK (Venda soja RK)",
+                "parcela 3 de TX (Venda soja TX)",
                 "Não consegui confirmar estas; vou conferir.",
             ]
         );
@@ -959,7 +959,7 @@ mod tests {
             vec![
                 "Corrigidas: 1",
                 "Sem confirmação: 1",
-                "parcela 2 de RK (Venda soja RK)",
+                "parcela 2 de TX (Venda soja TX)",
             ]
         );
         assert_eq!(

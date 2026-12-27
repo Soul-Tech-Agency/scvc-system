@@ -17,7 +17,7 @@ function serveWithdrawals(extra: Record<string, unknown>) {
   server.use(
     http.get("/withdrawals", ({ request, response }) => {
       queries.push(new URL(request.url).searchParams);
-      return response(200).json(pageOf([{ ...aWithdrawal({ producer_name: "Marco" }), ...extra }]) as never);
+      return response(200).json(pageOf([{ ...aWithdrawal({ producer_name: "Magno" }), ...extra }]) as never);
     }),
   );
   return queries;
@@ -29,8 +29,8 @@ describe("TicketPartnerContract", () => {
   it("offers to link a linkable withdrawal of the ticket", async () => {
     const queries = serveWithdrawals({ partner_contract: null, partner_contract_linkable: true });
     renderInCompany(<TicketPartnerContract ticket={POSTED_OUT} />);
-    expect(await screen.findByText("Esta saída é uma retirada de Marco.")).toBeVisible();
-    expect(screen.getByRole("button", { name: "Ligar a carga de Marco a contrato de sócio" })).toBeVisible();
+    expect(await screen.findByText("Esta saída é uma retirada de Magno.")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Ligar a carga de Magno a contrato de sócio" })).toBeVisible();
     expect(queries[0]?.get("ticket_id")).toBe("t1");
   });
 
@@ -38,14 +38,14 @@ describe("TicketPartnerContract", () => {
     serveWithdrawals({ partner_contract: { id: "pc1", number: "004/2026", label: "Contrato de sócio" } });
     renderInCompany(<TicketPartnerContract ticket={POSTED_OUT} />);
     expect(await screen.findByText(/Carga do contrato de sócio/)).toHaveTextContent("Carga do contrato de sócio 004/2026.");
-    expect(screen.getByRole("button", { name: "Trocar o contrato de sócio da carga de Marco" })).toBeVisible();
-    expect(screen.getByRole("button", { name: /^Desligar a carga de Marco/ })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Trocar o contrato de sócio da carga de Magno" })).toBeVisible();
+    expect(screen.getByRole("button", { name: /^Desligar a carga de Magno/ })).toBeVisible();
   });
 
   it("opens the unlink confirmation naming the contract (R-1)", async () => {
     serveWithdrawals({ partner_contract: { id: "pc1", number: "004/2026", label: "Contrato de sócio" } });
     renderInCompany(<TicketPartnerContract ticket={POSTED_OUT} />);
-    await userEvent.click(await screen.findByRole("button", { name: /^Desligar a carga de Marco/ }));
+    await userEvent.click(await screen.findByRole("button", { name: /^Desligar a carga de Magno/ }));
     expect(await screen.findByText("Desligar a carga do contrato de sócio 004/2026?")).toBeVisible();
   });
 

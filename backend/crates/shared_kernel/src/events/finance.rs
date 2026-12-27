@@ -226,7 +226,7 @@ mod tests {
             occurred_at: Utc::now(),
             surplus: vec![HarvestSurplus {
                 product_id: Uuid::now_v7(),
-                quantity: 21_399_000,
+                quantity: 20_799_000,
                 ticket_ids: vec![Uuid::now_v7(), Uuid::now_v7()],
             }],
         });

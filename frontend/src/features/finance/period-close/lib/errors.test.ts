@@ -51,8 +51,8 @@ describe("period close error details", () => {
     expect(notReconciledText(refusal("period_not_reconciled", { differences: 1, difference_cents: 0 }))).toBe(
       "Ainda há 1 diferença.",
     );
-    expect(notReconciledText(refusal("period_not_reconciled", { differences: 0, difference_cents: -5200 }))).toBe(
-      "O saldo do sistema difere do extrato em R$ 52,00.",
+    expect(notReconciledText(refusal("period_not_reconciled", { differences: 0, difference_cents: -4700 }))).toBe(
+      "O saldo do sistema difere do extrato em R$ 47,00.",
     );
     expect(notReconciledText(refusal("period_not_reconciled"))).toBeNull();
     expect(notReconciledText(refusal("period_close_order", { differences: 2 }))).toBeNull();

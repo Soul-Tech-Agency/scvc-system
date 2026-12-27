@@ -318,7 +318,7 @@ mod tests {
         let mut transaction = Transaction::new(TransactionDraft {
             direction: CashDirection::In,
             origin: TransactionOrigin::Settlement(Uuid::now_v7()),
-            ..draft(4_800_000, "Venda soja RK")
+            ..draft(4_800_000, "Venda soja TX")
         })
         .unwrap();
         let before = transaction.clone();
@@ -334,7 +334,7 @@ mod tests {
         assert_eq!(transaction.amount(), 5_000_000);
         assert_eq!(transaction.occurred_on(), "2026-10-03".parse().unwrap());
         assert_eq!(transaction.direction(), CashDirection::In);
-        assert_eq!(transaction.description(), "Venda soja RK");
+        assert_eq!(transaction.description(), "Venda soja TX");
         assert_eq!(transaction.origin(), before.origin());
         assert!(
             !transaction

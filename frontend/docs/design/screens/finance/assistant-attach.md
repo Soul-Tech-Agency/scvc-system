@@ -37,7 +37,7 @@ Phone first (the link is most often opened on the phone that holds the PIX recei
 |                                                      |
 | Onde o arquivo fica                                  |
 |  Baixa de R$ 50.000,00 de 03/10/2026 · parcela 2 ·   |
-|  Venda soja RK · RK                    [ 0 de 10 ]   |
+|  Venda soja TX · TX                    [ 0 de 10 ]   |
 |                                                      |
 | Tipo do documento                                    |
 | [ Comprovante de pagamento                       v ] |
@@ -46,7 +46,7 @@ Phone first (the link is most often opened on the phone that holds the PIX recei
 | Arquivos                                             |
 | [ Escolher arquivos ]                                |
 | PDF, JPG, PNG, HEIC ou XML da nota, até 20 MB        |
-|  pix-rk-0310.pdf · PDF · 180 KB          [ Remover ] |
+|  pix-tx-0310.pdf · PDF · 180 KB          [ Remover ] |
 |   > Dados do documento (opcional)                    |
 |     Data do pagamento [ 03/10/2026 ]                 |
 |     Valor             [ R$ 50.000,00 ]               |
@@ -177,7 +177,7 @@ Tab order as in Choosing; Enter in a field does not submit (a form with files, a
 
 - `<title>` "Anexar · {empresa} · {APP_NAME}". `h1` the title; "Onde o arquivo fica", "Tipo do documento", "Arquivos" are `h2`; targets and files are `ul`.
 - The company line is text, never color only; the info `Alert` about another active company is in the reading order before the targets.
-- The file input is a real `<input type="file">` labeled by its button (6.17); each row's name is the accessible name of its "Remover" and of its state ("pix-rk-0310.pdf: Enviando, 40%").
+- The file input is a real `<input type="file">` labeled by its button (6.17); each row's name is the accessible name of its "Remover" and of its state ("pix-tx-0310.pdf: Enviando, 40%").
 - States per file are words with icons (`aria-hidden` icons); progress is announced per file that ends, never per percent; the failure `Alert` is `role="alert"` once.
 - Targets ≥ 44 px on a phone; focus visible; the sticky bar never covers the focused field (`scroll-margin-bottom` the bar's height). WCAG 2.2 AA, reduced motion respected (no animated progress beyond the bar's width).
 

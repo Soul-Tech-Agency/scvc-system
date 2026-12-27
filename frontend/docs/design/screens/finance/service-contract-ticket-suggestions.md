@@ -34,8 +34,8 @@ Desktop:
 +--------------------------------------------------------------------------------+
 | Contratos de serviço / 001/2026 / Sugerir tickets                              |
 |                                                                                |
-| Sugerir tickets · Contrato de serviço 001/2026 · Porto Cereais                  |
-| Entradas de Soja de Porto Cereais, já lançadas no estoque, pesadas de 01/11/2026 |
+| Sugerir tickets · Contrato de serviço 001/2026 · Prado Cereais                  |
+| Entradas de Soja de Prado Cereais, já lançadas no estoque, pesadas de 01/11/2026 |
 | a 31/12/2026 e que ainda não estão em nenhum contrato de serviço.              |
 | Nada é vinculado até você confirmar. Vincular não muda o ticket, o estoque nem |
 | o saldo do cliente.                                                            |

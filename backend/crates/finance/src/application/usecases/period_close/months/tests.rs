@@ -288,7 +288,7 @@ async fn the_month_lists_the_live_accounts_that_exist_in_it_with_their_required_
         .collect();
     assert_eq!(
         listed,
-        [("Caixa nova", false, false), ("Sicredi Marco", true, false),]
+        [("Caixa nova", false, false), ("Sicredi Magno", true, false),]
     );
 }
 
@@ -302,7 +302,7 @@ async fn a_closed_account_shows_its_close_and_what_its_reopen_would_reopen() {
     let month_close = bench.month_closed(bench.company_id, JULY, false);
     bench.month_closed(bench.company_id, AUGUST, true);
     let closer = bench.repository.with(|state| state.closes[0].1.closed_by);
-    bench.members.set(bench.company_id, closer, "Marco");
+    bench.members.set(bench.company_id, closer, "Magno");
     bench
         .members
         .set(bench.company_id, month_close.closed_by, "Ana");
@@ -316,7 +316,7 @@ async fn a_closed_account_shows_its_close_and_what_its_reopen_would_reopen() {
     assert_eq!(account.state, AccountState::Closed);
     let close = account.close.as_ref().unwrap();
     assert_eq!(close.id, close_id);
-    assert_eq!(close.closed_by_name.as_deref(), Some("Marco"));
+    assert_eq!(close.closed_by_name.as_deref(), Some("Magno"));
     assert_eq!(
         account.reopen_preview,
         Some(ReopenPreview {
@@ -355,7 +355,7 @@ async fn a_reconciled_bank_account_reads_reconciled_with_its_statement_and_balan
     let owner = bench.owner();
     bench.first_month_of(bench.account.id(), JULY);
     bench.upload_sample(&owner).await.unwrap();
-    for (day, amount) in [("2026-06-10", 44_700), ("2026-07-27", -5_200)] {
+    for (day, amount) in [("2026-06-10", 48_400), ("2026-07-27", -4_700)] {
         bench.repository.with(|state| {
             state.entries.push(FakeEntry {
                 company_id: bench.company_id,
@@ -377,7 +377,7 @@ async fn a_reconciled_bank_account_reads_reconciled_with_its_statement_and_balan
     }
     bench
         .members
-        .set(bench.company_id, owner.user_id().unwrap(), "Marco");
+        .set(bench.company_id, owner.user_id().unwrap(), "Magno");
 
     let detail = bench.month(&owner, JULY).await.unwrap();
 
@@ -385,8 +385,8 @@ async fn a_reconciled_bank_account_reads_reconciled_with_its_statement_and_balan
     assert_eq!(account.state, AccountState::Reconciled);
     assert_eq!(account.can_close, Some(Ok(())));
     assert_eq!(account.difference, Some(0));
-    assert_eq!(account.balances.statement, Some(39_500));
-    assert_eq!(account.balances.system, 39_500);
+    assert_eq!(account.balances.statement, Some(43_700));
+    assert_eq!(account.balances.system, 43_700);
     assert_eq!(
         account
             .statement
@@ -394,7 +394,7 @@ async fn a_reconciled_bank_account_reads_reconciled_with_its_statement_and_balan
             .unwrap()
             .uploaded_by_name
             .as_deref(),
-        Some("Marco")
+        Some("Magno")
     );
 }
 
@@ -485,7 +485,7 @@ async fn the_history_is_newest_first_and_hides_reasons_from_the_assistant_and_ke
         .iter()
         .find(|entry| entry.kind == HistoryKind::AccountReopened)
         .unwrap();
-    assert_eq!(reopened.account_name.as_deref(), Some("Sicredi Marco"));
+    assert_eq!(reopened.account_name.as_deref(), Some("Sicredi Magno"));
     assert_eq!(
         reopened.reason.as_deref(),
         Some("Nota de julho chegou atrasada.")

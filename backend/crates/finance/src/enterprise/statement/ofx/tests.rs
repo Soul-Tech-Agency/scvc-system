@@ -10,7 +10,7 @@ const LEAVES: [&str; 22] = [
     "MEMO", "BALAMT", "DTASOF", "BRANCHID",
 ];
 
-const TRANSACTION: &str = "<STMTTRN>\n<TRNTYPE>DEBIT</TRNTYPE>\n<DTPOSTED>20260727000000[-3:GMT]</DTPOSTED>\n<TRNAMT>-52.00</TRNAMT>\n<FITID>22948916623</FITID>\n<REFNUM>22948916623</REFNUM>\n<MEMO>CESTA DE RELACIONAMENTO-          </MEMO>\n</STMTTRN>\n";
+const TRANSACTION: &str = "<STMTTRN>\n<TRNTYPE>DEBIT</TRNTYPE>\n<DTPOSTED>20260727000000[-3:GMT]</DTPOSTED>\n<TRNAMT>-47.00</TRNAMT>\n<FITID>90000000017</FITID>\n<REFNUM>90000000017</REFNUM>\n<MEMO>CESTA DE RELACIONAMENTO-          </MEMO>\n</STMTTRN>\n";
 
 fn sample() -> String {
     String::from_utf8(SAMPLE.to_vec()).unwrap()
@@ -29,7 +29,7 @@ fn day(text: &str) -> NaiveDate {
 fn with_transactions(count: usize) -> Vec<u8> {
     let mut list = String::new();
     for index in 0..count {
-        list.push_str(&TRANSACTION.replace("22948916623", &format!("F{index}")));
+        list.push_str(&TRANSACTION.replace("90000000017", &format!("F{index}")));
     }
     edited(TRANSACTION, &list)
 }
@@ -51,8 +51,8 @@ fn p1_reads_the_sicredi_sample() {
     assert_eq!(statement.lines.len(), 1);
     let line = &statement.lines[0];
     assert_eq!(line.posted_on, day("2026-07-27"));
-    assert_eq!(line.amount, -5_200);
-    assert_eq!(line.fitid, "22948916623");
+    assert_eq!(line.amount, -4_700);
+    assert_eq!(line.fitid, "90000000017");
     assert_eq!(
         line.memo,
         format!("CESTA DE RELACIONAMENTO-{}", " ".repeat(10))
@@ -61,7 +61,7 @@ fn p1_reads_the_sicredi_sample() {
     assert_eq!(
         statement.ledger,
         Some(LedgerBalance {
-            amount: 39_500,
+            amount: 43_700,
             as_of: day("2026-07-31")
         })
     );
@@ -169,16 +169,16 @@ fn p8_reads_an_end_before_the_last_day_for_the_month_check() {
 #[test]
 fn p9_reads_the_ledger_balance_with_one_grammar() {
     let cases = [
-        ("395", Some(39_500)),
-        ("395.5", Some(39_550)),
-        ("395,50", Some(39_550)),
+        ("437", Some(43_700)),
+        ("437.5", Some(43_750)),
+        ("437,50", Some(43_750)),
         ("-12", Some(-1_200)),
         ("1.234,56", None),
-        ("395.505", None),
+        ("437.505", None),
         ("99999999999999", None),
     ];
     for (raw, expected) in cases {
-        let bytes = edited("<BALAMT>395</BALAMT>", &format!("<BALAMT>{raw}</BALAMT>"));
+        let bytes = edited("<BALAMT>437</BALAMT>", &format!("<BALAMT>{raw}</BALAMT>"));
         match expected {
             Some(cents) => assert_eq!(parse(&bytes).unwrap().ledger.unwrap().amount, cents),
             None => assert_eq!(parse(&bytes), Err(Unreadable::InvalidAmount(53)), "{raw}"),
@@ -188,7 +188,7 @@ fn p9_reads_the_ledger_balance_with_one_grammar() {
 
 #[test]
 fn p10_skips_and_counts_a_zero_amount() {
-    let statement = parse(&edited("<TRNAMT>-52.00", "<TRNAMT>0.00")).unwrap();
+    let statement = parse(&edited("<TRNAMT>-47.00", "<TRNAMT>0.00")).unwrap();
     assert!(statement.lines.is_empty());
     assert_eq!(statement.zero_amounts, 1);
     assert_eq!(statement.transactions_in_file, 1);
@@ -197,13 +197,13 @@ fn p10_skips_and_counts_a_zero_amount() {
 #[test]
 fn p10_takes_the_sign_from_the_amount_never_the_type() {
     let statement = parse(&edited("<TRNTYPE>DEBIT", "<TRNTYPE>CREDIT")).unwrap();
-    assert_eq!(statement.lines[0].amount, -5_200);
+    assert_eq!(statement.lines[0].amount, -4_700);
 }
 
 #[test]
 fn p10_refuses_an_invalid_transaction_amount_naming_its_line() {
     assert_eq!(
-        parse(&edited("<TRNAMT>-52.00", "<TRNAMT>-52.0.0")),
+        parse(&edited("<TRNAMT>-47.00", "<TRNAMT>-47.0.0")),
         Err(Unreadable::InvalidAmount(46))
     );
 }
@@ -218,7 +218,7 @@ fn p11_drops_and_counts_a_repeated_transaction() {
 
 #[test]
 fn p11_refuses_a_repeated_fitid_with_another_value() {
-    let other = TRANSACTION.replace("-52.00", "-53.00");
+    let other = TRANSACTION.replace("-47.00", "-53.00");
     assert_eq!(
         parse(&edited(TRANSACTION, &format!("{TRANSACTION}{other}"))),
         Err(Unreadable::FitidRepeated(52))
@@ -228,11 +228,11 @@ fn p11_refuses_a_repeated_fitid_with_another_value() {
 #[test]
 fn p11_refuses_a_transaction_without_fitid() {
     assert_eq!(
-        parse(&edited("<FITID>22948916623</FITID>\n", "")),
+        parse(&edited("<FITID>90000000017</FITID>\n", "")),
         Err(Unreadable::MissingFitid(44))
     );
     assert_eq!(
-        parse(&edited("<FITID>22948916623</FITID>", "<FITID>  </FITID>")),
+        parse(&edited("<FITID>90000000017</FITID>", "<FITID>  </FITID>")),
         Err(Unreadable::MissingFitid(44))
     );
 }
@@ -266,7 +266,7 @@ fn p12_uses_the_name_when_there_is_no_memo() {
 #[test]
 fn p13_reads_a_file_without_ledger_balance() {
     let statement = parse(&edited(
-        "<LEDGERBAL>\n<BALAMT>395</BALAMT>\n<DTASOF>20260731000000</DTASOF>\n</LEDGERBAL>\n",
+        "<LEDGERBAL>\n<BALAMT>437</BALAMT>\n<DTASOF>20260731000000</DTASOF>\n</LEDGERBAL>\n",
         "",
     ))
     .unwrap();
@@ -421,27 +421,27 @@ fn refuses_a_file_without_transaction_list() {
 #[test]
 fn p16_no_refusal_message_carries_file_content() {
     let secrets = [
-        "22948916623",
+        "90000000017",
         "CESTA",
         "0000000000000000",
-        "-52.00",
-        "395",
+        "-47.00",
+        "437",
         "748",
     ];
     let refusals = [
-        parse(&edited("<TRNAMT>-52.00", "<TRNAMT>-52.0.0")),
+        parse(&edited("<TRNAMT>-47.00", "<TRNAMT>-47.0.0")),
         parse(&edited("<DTPOSTED>20260727", "<DTPOSTED>20260799")),
-        parse(&edited("<BALAMT>395", "<BALAMT>3,95.0")),
-        parse(&edited("<FITID>22948916623</FITID>\n", "")),
+        parse(&edited("<BALAMT>437", "<BALAMT>4,37.0")),
+        parse(&edited("<FITID>90000000017</FITID>\n", "")),
         parse(&edited(
             TRANSACTION,
-            &format!("{TRANSACTION}{}", TRANSACTION.replace("-52.00", "-1.00")),
+            &format!("{TRANSACTION}{}", TRANSACTION.replace("-47.00", "-1.00")),
         )),
         parse(&edited("CHARSET:1252", "CHARSET:CESTA")),
         parse(&edited("<CURDEF>BRL", "<CURDEF>CESTA")),
         parse(&edited(
             "<CODE>0</CODE>\n<SEVERITY>INFO</SEVERITY>\n</STATUS>\n<STMTRS>",
-            "<CODE>22948916623</CODE>\n<SEVERITY>INFO</SEVERITY>\n</STATUS>\n<STMTRS>",
+            "<CODE>90000000017</CODE>\n<SEVERITY>INFO</SEVERITY>\n</STATUS>\n<STMTRS>",
         )),
     ];
     for refusal in refusals {
@@ -606,8 +606,8 @@ fn refuses_an_ofx_2_prolog_with_an_unsupported_encoding_or_invalid_utf_8() {
 
 #[test]
 fn refuses_non_ascii_digits_and_signs_in_amounts_naming_only_the_line() {
-    for amount in ["\u{2212}52.00", "５２.00", "-52.00\u{200B}x", "٥٢.00"] {
-        let refused = parse(&edited("-52.00", amount)).unwrap_err();
+    for amount in ["\u{2212}47.00", "４７.00", "-47.00\u{200B}x", "٤٧.00"] {
+        let refused = parse(&edited("-47.00", amount)).unwrap_err();
         assert!(matches!(refused, Unreadable::InvalidAmount(_)), "{amount}");
     }
 }
@@ -639,7 +639,7 @@ fn cuts_a_multibyte_memo_on_a_character_boundary() {
 
 #[test]
 fn a_zero_amount_never_conflicts_with_a_later_line_of_the_same_fitid() {
-    let zero = TRANSACTION.replace("-52.00", "0.00");
+    let zero = TRANSACTION.replace("-47.00", "0.00");
     let statement = parse(&edited(TRANSACTION, &format!("{zero}{TRANSACTION}"))).unwrap();
     assert_eq!(statement.zero_amounts, 1);
     assert_eq!(statement.lines.len(), 1);
@@ -703,7 +703,7 @@ fn the_period_may_end_the_day_after_the_month_or_start_before_it() {
 
 #[test]
 fn the_fitid_dedupe_ignores_surrounding_blanks_and_hidden_characters() {
-    let padded = TRANSACTION.replace("<FITID>22948916623", "<FITID> 2294\u{200B}8916623 ");
+    let padded = TRANSACTION.replace("<FITID>90000000017", "<FITID> 9000\u{200B}0000017 ");
     let text = utf8_seed(&sample()).replacen(TRANSACTION, &format!("{TRANSACTION}{padded}"), 1);
     let statement = parse(text.as_bytes()).unwrap();
     assert_eq!(statement.lines.len(), 1);
@@ -757,14 +757,14 @@ fn refuses_a_fitid_above_255_characters_instead_of_cutting_it() {
     let long = "9".repeat(256);
     assert_eq!(
         parse(&edited(
-            "<FITID>22948916623</FITID>",
+            "<FITID>90000000017</FITID>",
             &format!("<FITID>{long}</FITID>")
         )),
         Err(Unreadable::FitidTooLong(44))
     );
     let limit = "9".repeat(255);
     let statement = parse(&edited(
-        "<FITID>22948916623</FITID>",
+        "<FITID>90000000017</FITID>",
         &format!("<FITID>{limit}</FITID>"),
     ))
     .unwrap();
@@ -802,7 +802,7 @@ fn p12_normalizes_the_memo_and_the_fitid_removing_hidden_characters_before_compo
             1,
         )
         .replacen(
-            "<FITID>22948916623</FITID>",
+            "<FITID>90000000017</FITID>",
             "<FITID>F\u{200B}A\u{FEFF}\u{0301}1</FITID>",
             1,
         );

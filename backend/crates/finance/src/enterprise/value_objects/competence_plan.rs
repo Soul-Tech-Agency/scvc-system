@@ -725,17 +725,17 @@ mod tests {
     }
 
     #[test]
-    fn the_reference_leavers_of_r_114_10_and_r_83_11_are_both_held_in_every_mode() {
+    fn the_reference_leavers_of_r_101_30_and_r_83_10_are_both_held_in_every_mode() {
         let tax = Uuid::now_v7();
         let purchases = [
-            purchase(tax, "2026-09-05", 2_567_994, to(sep())),
-            purchase(tax, "2026-09-25", 11_410, to(oct())),
-            purchase(tax, "2026-09-29", 8_311, to(oct())),
-            purchase(tax, "2026-10-10", 1_856_939, to(oct())),
+            purchase(tax, "2026-09-05", 2_323_385, to(sep())),
+            purchase(tax, "2026-09-25", 10_130, to(oct())),
+            purchase(tax, "2026-09-29", 8_310, to(oct())),
+            purchase(tax, "2026-10-10", 1_724_010, to(oct())),
         ];
         let months = [
-            month(tax, sep(), 2_587_715, 2_587_715),
-            month(tax, oct(), 1_856_939, 0),
+            month(tax, sep(), 2_341_825, 2_341_825),
+            month(tax, oct(), 1_724_010, 0),
         ];
         for mode in EVERY_MODE {
             let plan = plan(&purchases, &months, mode);
@@ -757,9 +757,9 @@ mod tests {
                     september.payable_after,
                     september.overpaid_after
                 ),
-                (2_587_715, 2_587_715, 0)
+                (2_341_825, 2_341_825, 0)
             );
-            assert_eq!(figures(&plan, tax, oct()).withheld_after, 1_856_939);
+            assert_eq!(figures(&plan, tax, oct()).withheld_after, 1_724_010);
         }
     }
 

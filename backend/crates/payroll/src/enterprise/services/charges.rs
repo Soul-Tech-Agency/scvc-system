@@ -111,10 +111,10 @@ mod tests {
             Utc::now(),
         )
         .unwrap();
-        let employees = [base(0, 350_837), base(0, 350_837)];
+        let employees = [base(0, 370_837), base(0, 370_837)];
 
-        assert_eq!(estimate(&truncate, &employees).unwrap().fgts, 56_132);
-        assert_eq!(estimate(&half_up, &employees).unwrap().fgts, 56_134);
+        assert_eq!(estimate(&truncate, &employees).unwrap().fgts, 59_332);
+        assert_eq!(estimate(&half_up, &employees).unwrap().fgts, 59_334);
     }
 
     #[test]
@@ -131,9 +131,9 @@ mod tests {
         )
         .unwrap();
 
-        let charges = estimate(&profile, &[base(1_358_970, 0)]).unwrap();
+        let charges = estimate(&profile, &[base(1_514_970, 0)]).unwrap();
 
-        assert_eq!(charges.rat, 50_329);
+        assert_eq!(charges.rat, 56_107);
     }
 
     #[test]
@@ -150,10 +150,10 @@ mod tests {
 
     #[test]
     fn divergence_is_strictly_more_than_one_real() {
-        assert!(!diverges(36_692, 36_691));
+        assert!(!diverges(40_904, 40_903));
         assert!(!diverges(10_000, 10_100));
         assert!(diverges(10_000, 10_101));
-        assert!(diverges(108_714, 110_000));
+        assert!(diverges(121_194, 122_000));
         assert!(!diverges(i64::MAX, i64::MAX));
     }
 }

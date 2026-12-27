@@ -28,11 +28,11 @@ use crate::enterprise::entities::run_document::RunDocument;
 
 #[derive(Debug, Clone, Copy, Deserialize, Serialize, ToSchema)]
 pub struct TotalsData {
-    #[schema(example = 1_358_970)]
+    #[schema(example = 1_514_970)]
     earnings: i64,
-    #[schema(example = 172_449)]
+    #[schema(example = 195_249)]
     deductions: i64,
-    #[schema(example = 1_186_521)]
+    #[schema(example = 1_319_721)]
     net: i64,
 }
 

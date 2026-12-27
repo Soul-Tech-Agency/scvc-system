@@ -17,7 +17,7 @@ What must be in place before the first real customer, in tiers, with the backlog
 | Platform admin | #23 slice 1, plus slice 3 (account recovery) |
 | Money and stock correctness | #95, #97, #94, #99, #98 |
 | Fiscal | the tax values for #11 and #12 from the accountant ([fiscal, Pending 1](../../backend/crates/fiscal/docs/pending.md)) |
-| Service contracts | #84 S1 (Porto Cereais) |
+| Service contracts | #84 S1 (Prado Cereais) |
 | Scale | #62 scale app |
 
 ## Tier 2: before the first harvest closes

@@ -1658,11 +1658,11 @@ async fn harvest_closings(pool: &PgPool, s: &Ids) {
                 surplus_status, surplus_movement_id, surplus_rejection_code)
              VALUES
                ($1, $3, 240000000, 0, 11550, 240000000, 0, 12025, 475, 1900000, 60000000,
-                30000000, 0, 30000000, 0, 0, 21399000, 12000, 4279800, 'recorded', $5, NULL),
+                30000000, 0, 30000000, 0, 0, 20799000, 12000, 4159800, 'recorded', $5, NULL),
                ($1, $4, 6000000, 1500500, 6000, 0, 0, NULL, NULL, NULL, 0, 0, 4500000, 0, 0, 0,
                 600000, 5500, 55000, 'rejected', NULL, 'product_not_found'),
-               ($2, $3, 252000000, 0, 11600, 261399000, 0, 12030, 430, -12345, 0, 0, 0, 0,
-                21399000, 4279800, 0, NULL, 0, NULL, NULL, NULL),
+               ($2, $3, 252000000, 0, 11600, 260799000, 0, 12030, 430, -12345, 0, 0, 0, 0,
+                20799000, 4159800, 0, NULL, 0, NULL, NULL, NULL),
                ($2, $4, 0, 0, NULL, 0, 0, NULL, NULL, NULL, 0, 0, 0, 0, 0, 0, 1000000, 5600,
                 93333, 'requested', NULL, NULL)",
         )
@@ -1679,7 +1679,7 @@ async fn harvest_closings(pool: &PgPool, s: &Ids) {
             "INSERT INTO finance.harvest_closing_owners
                (closing_id, product_id, owner_id, quantity, owner_group)
              VALUES ($1, $3, NULL, 0, 'house'),
-                    ($1, $3, $4, 1212600000, 'house'),
+                    ($1, $3, $4, 1105800000, 'house'),
                     ($1, $3, $5, 48000000, 'third_party'),
                     ($2, $3, NULL, 120000, 'house')",
         )
@@ -1696,7 +1696,7 @@ async fn harvest_closings(pool: &PgPool, s: &Ids) {
             "INSERT INTO finance.harvest_closing_tickets
                (closing_id, ticket_id, product_id, quantity, second_weighing_at, customer_id)
              VALUES ($1, $2, $4, 12000000, '2026-04-20T14:05:00Z', $5),
-                    ($1, $3, $4, 9399000, '2026-04-21T10:30:00Z', NULL)",
+                    ($1, $3, $4, 8799000, '2026-04-21T10:30:00Z', NULL)",
         )
         .bind(s.first_closing)
         .bind(s.sobra_ticket)
@@ -2415,7 +2415,7 @@ fn expected(s: &Ids) -> Vec<(String, String)> {
         vec![
             format!(
                 "{};{};{};240000;0;115,50;240000;0;120,25;4,75;19000,00;60000;30000;0;30000;0;\
-                 0,00;21399;120,00;42798,00;Lançada no estoque;{};;Não;30/04/2026 12:00;{};\
+                 0,00;20799;120,00;41598,00;Lançada no estoque;{};;Não;30/04/2026 12:00;{};\
                  15/05/2026 09:00;{};Compra de 200 sc registrada depois do fechamento",
                 s.first_closing, s.harvest, s.soy, s.sobra_movement, s.closer, s.closer
             ),
@@ -2426,7 +2426,7 @@ fn expected(s: &Ids) -> Vec<(String, String)> {
                 s.first_closing, s.harvest, s.corn, s.closer, s.closer
             ),
             format!(
-                "{};{};{};252000;0;116,00;261399;0;120,30;4,30;-123,45;0;0;0;0;21399;42798,00;\
+                "{};{};{};252000;0;116,00;260799;0;120,30;4,30;-123,45;0;0;0;0;20799;41598,00;\
                  0;;0,00;;;;Sim;16/05/2026 10:30;{};;;",
                 s.second_closing, s.harvest, s.soy, s.closer
             ),
@@ -2439,7 +2439,7 @@ fn expected(s: &Ids) -> Vec<(String, String)> {
         vec![
             format!("{};{};;0;Da casa", s.first_closing, s.soy),
             format!(
-                "{};{};{};1212600;Da casa",
+                "{};{};{};1105800;Da casa",
                 s.first_closing, s.soy, s.producer
             ),
             format!(
@@ -2454,7 +2454,7 @@ fn expected(s: &Ids) -> Vec<(String, String)> {
                 s.first_closing, s.sobra_ticket, s.soy, s.buyer
             ),
             format!(
-                "{};{};{};9399;21/04/2026 07:30;",
+                "{};{};{};8799;21/04/2026 07:30;",
                 s.first_closing, s.other_sobra_ticket, s.soy
             ),
         ],

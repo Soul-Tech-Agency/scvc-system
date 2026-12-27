@@ -9,9 +9,9 @@ describe("attach texts", () => {
   it("describes a settlement in words (AC-6)", () => {
     const item: AttachTargetItem = {
       ...base,
-      label: { net: 5000000, settled_on: "2026-10-03", installment_number: 2, title_id: "t", title_kind: "receivable", title_description: "Venda soja RK", partner_name: "RK" },
+      label: { net: 5000000, settled_on: "2026-10-03", installment_number: 2, title_id: "t", title_kind: "receivable", title_description: "Venda soja TX", partner_name: "TX" },
     };
-    expect(describeTarget("baixa", item).replace(/ /g, " ")).toBe("Baixa de R$ 50.000,00 de 03/10/2026 · parcela 2 · Venda soja RK · RK");
+    expect(describeTarget("baixa", item).replace(/ /g, " ")).toBe("Baixa de R$ 50.000,00 de 03/10/2026 · parcela 2 · Venda soja TX · TX");
   });
 
   it("says Sem favorecido without a partner and names the account kind", () => {

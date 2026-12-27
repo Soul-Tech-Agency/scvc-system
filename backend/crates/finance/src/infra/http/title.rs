@@ -583,7 +583,7 @@ pub struct TitleWithPaymentAccountData {
 pub struct TitleShareholderMarkData {
     id: Uuid,
     partner_id: Uuid,
-    #[schema(required = true, example = "Marco Antônio Martins Ramos")]
+    #[schema(required = true, example = "Magno Antônio Moreira Lemos")]
     partner_name: Option<String>,
     marked_at: DateTime<Utc>,
 }

@@ -213,7 +213,7 @@ mod tests {
         world
             .store
             .update_participant_alias(world.alias_of(PartnerType::Producer, "15").id(), |alias| {
-                alias.relink(ParticipantLink::Partner(world.marco)).unwrap()
+                alias.relink(ParticipantLink::Partner(world.magno)).unwrap()
             });
         world
             .store
@@ -274,7 +274,7 @@ mod tests {
         world
             .store
             .update_participant_alias(world.alias_of(PartnerType::Producer, "15").id(), |alias| {
-                alias.relink(ParticipantLink::Partner(world.marco)).unwrap()
+                alias.relink(ParticipantLink::Partner(world.magno)).unwrap()
             });
         world.store.forget_writes();
 

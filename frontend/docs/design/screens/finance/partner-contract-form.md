@@ -26,17 +26,17 @@ New contract, desktop:
 | Sugerido pelo sistema. Os contratos de sócios têm numeração      |
 | própria, separada dos contratos da empresa.                      |
 | Vendedor (sócio)                   Comprador                     |
-| [ Marco Antonio Martins Ramos v ]  [ Trading Y              v ]  |
+| [ Magno Antonio Moreira Lemos v ]  [ Trading Y              v ]  |
 | Produto                            Safra                         |
 | [ Soja                    v ]      [ Soja 2025/26           v ]  |
 | Quantidade                         Preço por saca                |
 | [ 5.000,00 ] [ sc v ]              [ R$ 121,00 ] por saca        |
 |                                                                  |
 | +--------------------------------------------------------------+ |
-| | Saldo de Marco em Soja 2025/26                               | |
-| |   No armazém hoje                         20.210,00 sc       | |
+| | Saldo de Magno em Soja 2025/26                               | |
+| |   No armazém hoje                         18.430,00 sc       | |
 | |   A entregar em outros contratos de sócio  3.000,00 sc       | |
-| |   Livre para este contrato                17.210,00 sc       | |
+| |   Livre para este contrato                15.430,00 sc       | |
 | | É só um aviso: as cargas saem do saldo dele quando saírem.   | |
 | +--------------------------------------------------------------+ |
 |                                                                  |

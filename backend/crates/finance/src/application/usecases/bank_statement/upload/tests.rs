@@ -27,7 +27,7 @@ const SAMPLE: &[u8] =
     include_bytes!("../../../../../tests/fixtures/ofx/sicredi-2026-07-single-fee.ofx");
 const ACCOUNT_DIGITS: &str = "0000000101234567";
 const JULY: &str = "2026-07-01";
-const TRANSACTION: &str = "<STMTTRN>\n<TRNTYPE>DEBIT</TRNTYPE>\n<DTPOSTED>20260727000000[-3:GMT]</DTPOSTED>\n<TRNAMT>-52.00</TRNAMT>\n<FITID>22948916623</FITID>\n<REFNUM>22948916623</REFNUM>\n<MEMO>CESTA DE RELACIONAMENTO-          </MEMO>\n</STMTTRN>\n";
+const TRANSACTION: &str = "<STMTTRN>\n<TRNTYPE>DEBIT</TRNTYPE>\n<DTPOSTED>20260727000000[-3:GMT]</DTPOSTED>\n<TRNAMT>-47.00</TRNAMT>\n<FITID>90000000017</FITID>\n<REFNUM>90000000017</REFNUM>\n<MEMO>CESTA DE RELACIONAMENTO-          </MEMO>\n</STMTTRN>\n";
 
 pub(crate) struct Bench {
     pub company_id: Uuid,
@@ -58,9 +58,9 @@ fn edited_twice(from: &str, to: &str, second_from: &str, second_to: &str) -> Vec
 
 fn transaction(fitid: &str, posted: &str, amount: &str) -> String {
     TRANSACTION
-        .replace("22948916623", fitid)
+        .replace("90000000017", fitid)
         .replace("20260727", posted)
-        .replace("-52.00", amount)
+        .replace("-47.00", amount)
 }
 
 fn code(error: &UseCaseError) -> &'static str {
@@ -81,7 +81,7 @@ impl Bench {
         let company_id = Uuid::now_v7();
         let account = Account::new(
             company_id,
-            "Sicredi Marco",
+            "Sicredi Magno",
             AccountKind::Bank,
             Some(BankDetails::new("748", "0101", "23456-7").unwrap()),
             0,
@@ -183,7 +183,7 @@ impl Bench {
         self.upload(
             &self.owner(),
             edited(
-                "<LEDGERBAL>\n<BALAMT>395</BALAMT>\n<DTASOF>20260731000000</DTASOF>\n</LEDGERBAL>\n",
+                "<LEDGERBAL>\n<BALAMT>437</BALAMT>\n<DTASOF>20260731000000</DTASOF>\n</LEDGERBAL>\n",
                 "",
             ),
         )
@@ -250,16 +250,16 @@ async fn stores_the_sicredi_statement_of_the_month() {
     assert!(data.dropped_matches.is_empty());
     let stored = bench.stored();
     assert_eq!(stored.month(), date(JULY));
-    assert_eq!(stored.lines()[0].amount, -5_200);
+    assert_eq!(stored.lines()[0].amount, -4_700);
     assert_eq!(stored.lines()[0].posted_on, date("2026-07-27"));
-    assert_eq!(stored.lines()[0].fitid, "22948916623");
+    assert_eq!(stored.lines()[0].fitid, "90000000017");
     assert_eq!(
         memo_display(&stored.lines()[0].memo),
         "CESTA DE RELACIONAMENTO"
     );
     assert_eq!(
         stored.compared_balance().map(|(amount, _)| amount),
-        Some(39_500)
+        Some(43_700)
     );
     assert_eq!(stored.retain_until(), date("2031-12-31"));
     assert_eq!(bench.stored_content(), sample().into_bytes());
@@ -658,7 +658,7 @@ async fn a_replace_keeps_the_matches_whose_lines_remain_and_lists_the_others_onc
         state.matches.push(FakeMatch {
             id: kept,
             statement_id: stored.id(),
-            line_ids: vec![line("22948916623")],
+            line_ids: vec![line("90000000017")],
             transaction_ids: vec![Uuid::now_v7()],
             created_by: Uuid::now_v7(),
             created_at: shared_kernel::now(),
@@ -697,7 +697,7 @@ async fn a_replace_keeps_the_matches_whose_lines_remain_and_lists_the_others_onc
             replaced
                 .lines()
                 .iter()
-                .find(|l| l.fitid == "22948916623")
+                .find(|l| l.fitid == "90000000017")
                 .unwrap()
                 .id
         ]
@@ -710,7 +710,7 @@ async fn a_replace_keeps_the_typed_balance_without_a_ledger_of_the_last_day() {
     bench.stored_without_ledger().await;
     bench.set_balance(&bench.owner(), 777).await.unwrap();
     let second = edited(
-        "<LEDGERBAL>\n<BALAMT>395</BALAMT>\n<DTASOF>20260731000000</DTASOF>\n</LEDGERBAL>\n",
+        "<LEDGERBAL>\n<BALAMT>437</BALAMT>\n<DTASOF>20260731000000</DTASOF>\n</LEDGERBAL>\n",
         "<LEDGERBAL>\n<BALAMT>1</BALAMT>\n<DTASOF>20260730000000</DTASOF>\n</LEDGERBAL>\n",
     );
     bench.upload(&bench.owner(), second).await.unwrap();
@@ -736,7 +736,7 @@ async fn refuses_an_upload_into_a_closed_period() {
     ));
     assert_eq!(
         refused.to_string(),
-        "A conta Sicredi Marco está fechada em 07/2026. Para lançar ou corrigir nesse mês, o dono precisa reabrir a conta."
+        "A conta Sicredi Magno está fechada em 07/2026. Para lançar ou corrigir nesse mês, o dono precisa reabrir a conta."
     );
     assert_eq!(bench.statements(), 0);
 }
@@ -781,7 +781,7 @@ async fn the_audit_carries_no_memo_fitid_or_file_digits() {
     assert_eq!(after["replaced"], false);
     assert_eq!(after["sha256"].as_str().unwrap().len(), 64);
     let json = serde_json::to_string(&action).unwrap();
-    for secret in ["CESTA", "22948916623", "101234567"] {
+    for secret in ["CESTA", "90000000017", "101234567"] {
         assert!(!json.contains(secret), "{secret}");
     }
     assert!(action.personal_fields.is_empty());
@@ -837,12 +837,12 @@ async fn an_unreadable_file_message_carries_no_content_of_the_file() {
     let refused = bench
         .upload(
             &bench.owner(),
-            edited("<TRNAMT>-52.00", "<TRNAMT>CESTA-52.00"),
+            edited("<TRNAMT>-47.00", "<TRNAMT>CESTA-47.00"),
         )
         .await
         .unwrap_err();
     assert_eq!(code(&refused), "statement_invalid");
-    for secret in ["CESTA", "22948916623", "101234567"] {
+    for secret in ["CESTA", "90000000017", "101234567"] {
         assert!(!refused.to_string().contains(secret), "{secret}");
     }
 }
@@ -866,7 +866,7 @@ async fn the_replace_audit_holds_the_before_and_after_without_content() {
     assert_eq!(after["replaced"], true);
     assert_eq!(before["sha256"].as_str().unwrap(), hex::encode(first_sha));
     let json = serde_json::to_string(&action).unwrap();
-    for secret in ["CESTA", "22948916623", "B1", "101234567"] {
+    for secret in ["CESTA", "90000000017", "B1", "101234567"] {
         assert!(!json.contains(secret), "{secret}");
     }
     assert!(action.personal_fields.is_empty());
@@ -893,7 +893,7 @@ async fn a_replace_with_the_ledger_of_the_last_day_drops_the_typed_balance() {
     assert_eq!(response.data.statement.typed(), None);
     assert_eq!(
         response.data.statement.compared_balance().unwrap().0,
-        39_500
+        43_700
     );
 }
 
@@ -959,7 +959,7 @@ async fn refuses_an_account_with_statement_but_no_bank_details() {
 
 #[tokio::test]
 async fn a_stopped_parser_answers_a_fixed_text_without_its_panic() {
-    let joined = tokio::spawn(async { panic!("CESTA 22948916623") })
+    let joined = tokio::spawn(async { panic!("CESTA 90000000017") })
         .await
         .unwrap_err();
     let error = parser_stopped(joined);

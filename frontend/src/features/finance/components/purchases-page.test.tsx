@@ -49,7 +49,7 @@ const spot = aPurchase({
 
 const pending = aPurchase({
   status: "pending",
-  producer_name: "Marco",
+  producer_name: "Magno",
   harvest_id: null,
   harvest_name: null,
   contract_id: null,
@@ -142,7 +142,7 @@ describe("PurchasesPage", () => {
     ]);
     await userEvent.keyboard("{Escape}");
 
-    await userEvent.click(screen.getByRole("button", { name: "Ações da compra de Marco" }));
+    await userEvent.click(screen.getByRole("button", { name: "Ações da compra de Magno" }));
     menu = await screen.findByRole("menu");
     expect(within(menu).queryByRole("menuitem", { name: "Estornar compra" })).not.toBeInTheDocument();
     await userEvent.click(within(menu).getByRole("menuitem", { name: "Definir preço" }));
@@ -152,7 +152,7 @@ describe("PurchasesPage", () => {
   it("hides what the member may not do", async () => {
     servePurchases((query) => (query.get("per_page") === "1" ? [] : [pending]));
     renderPage(<PurchasesPage />, { membership: restrictedTo("purchase:read") });
-    await userEvent.click(await screen.findByRole("button", { name: "Ações da compra de Marco" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Ações da compra de Magno" }));
     const menu = await screen.findByRole("menu");
     expect(within(menu).getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["Ver compra"]);
     expect(screen.queryByRole("link", { name: "Registrar compra" })).not.toBeInTheDocument();

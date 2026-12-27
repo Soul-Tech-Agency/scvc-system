@@ -19,7 +19,7 @@
 
 On the farm, agrochemicals were taken out of stock with **manual exits** ("Uso na Soja 2026/27": kind `exit`, origin `manual`, `used_in_harvest_id` = the harvest). Their cost went to the whole harvest. Now each **field application** (`POST /field-applications`, #39) creates its own exit (origin `field_application`) and puts the cost on the talhão (planting). With both, every product is counted twice: the stock runs out and the harvest cost doubles.
 
-The fix is to undo those manual exits. Today that is not possible: `POST /movements/{id}/reverse` ("Estornar") accepts only `Purchase`/`Sale` transfers and input-purchase entries. The same need exists for a wrong manual adjustment (#82: the increase `01a1f139-adae-73ba-9b5c-e42512ba9f96` on a producer's balance).
+The fix is to undo those manual exits. Today that is not possible: `POST /movements/{id}/reverse` ("Estornar") accepts only `Purchase`/`Sale` transfers and input-purchase entries. The same need exists for a wrong manual adjustment (#82: the increase `0196000c-0000-7000-8000-0000000000c1` on a producer's balance).
 
 **Users:** the owner and members with `movement:create`; the assistant (MCP) acting for them; integration keys with today's access to the route.
 **Outcome:** a wrong or superseded manual exit, loss or adjustment is undone with one "Estornar", linked to the original. Stock, average cost and harvest cost come back as if it had not counted, and the history stays complete.
@@ -103,18 +103,18 @@ The codes, sub-codes and statuses are ADR 0032's (Prancheta). The wording and th
 
 ### S1: backend reversal of manual exits, losses and adjustments (with the MCP texts)
 
-- **AC-1 (the user's test 1)** Given a manual exit of 10 L of Score Flexi with cost R$ 2.740,17 and `used_in_harvest_id` = harvest X (company's own stock), when the user reverses it, then:
-  - the Score Flexi balance grows by 10 L and its value by R$ 2.740,17;
-  - `GET /harvests/X/costs` shows Score Flexi's cost R$ 2.740,17 lower and its quantity 10 L lower (and the total too);
+- **AC-1 (the user's test 1)** Given a manual exit of 10 L of Score Flexi with cost R$ 2.615,43 and `used_in_harvest_id` = harvest X (company's own stock), when the user reverses it, then:
+  - the Score Flexi balance grows by 10 L and its value by R$ 2.615,43;
+  - `GET /harvests/X/costs` shows Score Flexi's cost R$ 2.615,43 lower and its quantity 10 L lower (and the total too);
   - the original keeps every field and line as before, and its `reversed_by_id` is the new reversal;
-  - the reversal has kind `reversal`, is linked to the original, has no harvest of use of its own (Q-7), and its line is +10 L at R$ 2.740,17.
+  - the reversal has kind `reversal`, is linked to the original, has no harvest of use of its own (Q-7), and its line is +10 L at R$ 2.615,43.
 - **AC-2** Given a manual loss (with or without a harvest of use), when reversed, then the stock and value come back as in AC-1; with a harvest of use, the harvest cost drops by the loss's cost.
 - **AC-3** Given a manual decrease adjustment, when reversed, then the balance grows by its quantity and its cost.
 - **AC-4 (Q-7, line harvest)** Given a manual grain movement (exit, loss or adjustment) whose line is in harvest H, when reversed, then the reversal's line is in harvest H, the balance of harvest H changes, and the "sem safra" balance does not.
 - **AC-5 (Q-2, partner negative)** Given a manual **increase** adjustment on a partner's balance, and that balance no longer has the quantity:
   - sent **without** the confirmation → nothing is written; the refusal carries the partner, product, harvest (or "sem safra"), the current and the resulting balance (the numbers only for the owner or a member with `stock_balance:read`, as #82 AC-3/AC-11);
   - sent **with** the confirmation → the reversal is registered; the balance goes below zero (or further below); the answer lists that balance among those left below zero; the audit marks it confirmed, by whom and through which channel (#82 AC-13).
-- **AC-6 (the real case)** Given the increase adjustment `01a1f139-adae-73ba-9b5c-e42512ba9f96` of 75.926,04 kg on Marco Filho, whose balance in that product and harvest is 36.867,56 kg, when it is reversed with the confirmation, then the balance becomes **−39.058,48 kg**. Without the confirmation, the refusal shows hoje 36.867,56 kg and depois −39.058,48 kg. (The current balance is derived from the user's figure: −39.058,48 + 75.926,04; QA checks it on the data at the time.)
+- **AC-6 (the real case)** Given the increase adjustment `0196000c-0000-7000-8000-0000000000c1` of 71.226,04 kg on Magno Filho, whose balance in that product and harvest is 34.467,56 kg, when it is reversed with the confirmation, then the balance becomes **−36.758,48 kg**. Without the confirmation, the refusal shows hoje 34.467,56 kg and depois −36.758,48 kg. (The current balance is derived from the user's figure: −36.758,48 + 71.226,04; QA checks it on the data at the time.)
 - **AC-7 (company stock)** Given a manual increase adjustment on the company's own stock that the balance no longer has, when reversed, with or without the confirmation, then it is refused with "Saldo insuficiente no estoque da companhia." and nothing is written.
 - **AC-8** Given a reason in the request, then the reversal stores it trimmed; no body, an empty body, `{}`, an empty or blank reason → the reversal has no reason, and the request works as today. A reason over 200 characters is refused with "O motivo deve ter no máximo 200 caracteres." and nothing is written.
 - **AC-9 (the user's test 2)** Given a movement already reversed, when reversed again, then it is refused with "Este movimento já foi estornado." and nothing is written (no movement, no balance change, no audit write record, no event).
@@ -126,7 +126,7 @@ The codes, sub-codes and statuses are ADR 0032's (Prancheta). The wording and th
 - **AC-15 (Q-4)** Given a manual exit of a producer's grain (a withdrawal), when reversed, then `finance` cancels that withdrawal and removes its fee receivable; if the receivable has settlements, the withdrawal becomes `Reverted` and the receivable stays.
 - **AC-16** Company isolation: a movement of another company is answered as not found (404), and a reversal never touches another company's balance. Permission: without `movement:create` (and not owner) → 403; the owner always can.
 - **AC-17** Audit: each reversal writes one audit record with action `reverse`, naming the reversal and the original, with the reason as personal data, and the confirmation mark of AC-5 when there was one.
-- **AC-18 (average cost)** Given Score Flexi with 30 L worth R$ 9.000,00 after the exit (average R$ 300,00/L), and an exit of 10 L at R$ 2.740,17 reversed, then the balance is 40 L worth R$ 11.740,17 (average R$ 293,50/L, rounded half up as today).
+- **AC-18 (average cost)** Given Score Flexi with 30 L worth R$ 9.000,00 after the exit (average R$ 300,00/L), and an exit of 10 L at R$ 2.615,43 reversed, then the balance is 40 L worth R$ 11.615,43 (average R$ 290,39/L, rounded half up as today).
 - **AC-19 (the user's test 4)** Given the manual exit of AC-1 was reversed, when a field application of 10 L of Score Flexi on a planting of harvest X is registered, then it takes the stock, its cost goes to the planting (`GET /plantings/{id}/costs` shows it), and harvest X's cost for Score Flexi counts it once, not twice.
 - **AC-20 (assistant)** `inventory_movement_reverse` accepts the manual exits, losses and adjustments above, with an optional reason, the same guards and messages, and the confirmation of AC-5 under #82 S1's rules for the assistant. Its description says that manual exits, losses and adjustments are now reversible (besides purchase/sale transfers and input-purchase entries) and that a harvest with a closing in force must be reopened first. Its preview shows the product, the quantity, the cost and the harvest of the original, and refuses what the write would refuse (#82 preview parity).
 
@@ -164,8 +164,8 @@ Kept for later, its own slice. Decided so far: categories **Defensivos agrícola
 
 Applied only after the user's explicit **"pode aplicar"**, on a preview shown to them; the steps are the user's, not the team's. This supersedes step 1 of #82's operational follow-up (user, 2026-11-19 ~14:20).
 
-1. **Reverse the increase adjustment `01a1f139-adae-73ba-9b5c-e42512ba9f96`** (75.926,04 kg on Marco Filho) with this feature, with the negative confirmation: Marco Filho goes to −39.058,48 kg (AC-6).
-2. **Register the correction transfer** Marco Antônio → Marco Filho, 75.926,04 kg, dated 2026-09-29 (#82; Marco Antônio's balance may need #82's confirmation).
+1. **Reverse the increase adjustment `0196000c-0000-7000-8000-0000000000c1`** (71.226,04 kg on Magno Filho) with this feature, with the negative confirmation: Magno Filho goes to −36.758,48 kg (AC-6).
+2. **Register the correction transfer** Magno Antônio → Magno Filho, 71.226,04 kg, dated 2026-09-29 (#82; Magno Antônio's balance may need #82's confirmation).
 3. **The farm's manual "Uso na Soja 2026/27" exits:** reverse them first, then register the field applications of the same products. Field applications never take the stock below zero, so while those exits stand, the applications would be refused for lack of stock.
 
 Steps 1 and 2 are two separate operations; each is one movement, whole by itself.

@@ -225,7 +225,7 @@ async fn buy(
                 amount: None,
                 reason: None,
                 bought_on: None,
-                bought_by: Some("Marquinho".to_string()),
+                bought_by: Some("Marcelino".to_string()),
             },
         )
         .await

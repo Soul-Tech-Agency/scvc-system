@@ -948,10 +948,10 @@ async fn stores_the_shareholders_and_the_payment_terms_and_a_change_of_one_keeps
     use crate::enterprise::entities::settings::Settings;
 
     let pg = Pg::new(&pool).await;
-    let (marco, carlito) = (Uuid::now_v7(), Uuid::now_v7());
+    let (magno, clovito) = (Uuid::now_v7(), Uuid::now_v7());
     let read = Settings::defaults(pg.company_id());
     let mut partners = read.clone();
-    partners.set_shareholders(vec![marco, carlito]);
+    partners.set_shareholders(vec![magno, clovito]);
     let mut terms = read.clone();
     terms.set_buyer_payment_days(Some(2)).unwrap();
     terms.set_producer_payment_days(Some(3)).unwrap();
@@ -965,19 +965,19 @@ async fn stores_the_shareholders_and_the_payment_terms_and_a_change_of_one_keeps
         pg.save(changes).await;
     }
     let stored = pg.repositories.settings.get(pg.company_id()).await.unwrap();
-    let mut only_marco = stored.clone();
-    only_marco.set_shareholders(vec![marco]);
-    only_marco.set_buyer_payment_days(None).unwrap();
+    let mut only_magno = stored.clone();
+    only_magno.set_shareholders(vec![magno]);
+    only_magno.set_buyer_payment_days(None).unwrap();
     let mut changes = pg.audited(pg.company_id());
     changes.settings = Some(SettingsChange {
         before: stored.clone(),
-        after: only_marco,
+        after: only_magno,
     });
     pg.save(changes).await;
     let changed = pg.repositories.settings.get(pg.company_id()).await.unwrap();
     let elsewhere = pg.repositories.settings.get(Uuid::now_v7()).await.unwrap();
 
-    let mut both = vec![marco, carlito];
+    let mut both = vec![magno, clovito];
     both.sort();
     assert_eq!(stored.shareholder_ids(), both);
     assert_eq!(
@@ -987,7 +987,7 @@ async fn stores_the_shareholders_and_the_payment_terms_and_a_change_of_one_keeps
         ),
         (Some(2), Some(3))
     );
-    assert_eq!(changed.shareholder_ids(), [marco]);
+    assert_eq!(changed.shareholder_ids(), [magno]);
     assert_eq!(
         (
             changed.buyer_payment_business_days(),
@@ -1016,16 +1016,16 @@ async fn two_shareholder_saves_at_the_same_time_never_mix_their_lists(pool: PgPo
     };
 
     for round in 0..ROUNDS {
-        let marco = vec![Uuid::now_v7()];
+        let magno = vec![Uuid::now_v7()];
         let mut others = vec![Uuid::now_v7(), Uuid::now_v7()];
         others.sort();
-        let (first, second) = tokio::join!(save(marco.clone()), save(others.clone()));
+        let (first, second) = tokio::join!(save(magno.clone()), save(others.clone()));
         first.unwrap();
         second.unwrap();
 
         let stored = pg.repositories.settings.get(pg.company_id()).await.unwrap();
         assert!(
-            stored.shareholder_ids() == marco || stored.shareholder_ids() == others,
+            stored.shareholder_ids() == magno || stored.shareholder_ids() == others,
             "round {round}"
         );
     }
@@ -6485,7 +6485,7 @@ mod harvest_closings {
                 },
                 carried_surplus_quantity: 1,
                 carried_surplus_value: 2,
-                surplus: ClosingSurplus::new(21_399_000, Some(12_000)).unwrap(),
+                surplus: ClosingSurplus::new(20_799_000, Some(12_000)).unwrap(),
             }],
             owners: vec![
                 ClosingOwner {

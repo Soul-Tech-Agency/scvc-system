@@ -966,11 +966,11 @@ mod tests {
 
     fn owners_example(kit: &Kit) -> (Uuid, Uuid, Uuid) {
         example(kit);
-        let (marco, carlito, pedro) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
-        kit.partners.set(kit.company_id, marco, "Marco");
-        kit.partners.set(kit.company_id, carlito, "Carlito");
+        let (magno, clovito, pedro) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+        kit.partners.set(kit.company_id, magno, "Magno");
+        kit.partners.set(kit.company_id, clovito, "Clovito");
         kit.partners.set(kit.company_id, pedro, "Pedro");
-        for (owner, count) in [(marco, 20_210), (carlito, 15_351), (pedro, 1_200)] {
+        for (owner, count) in [(magno, 18_430), (clovito, 13_275), (pedro, 1_200)] {
             kit.stock.set(
                 kit.company_id,
                 kit.soybean.id,
@@ -988,9 +988,9 @@ mod tests {
         );
         let mut settings =
             crate::enterprise::entities::settings::Settings::defaults(kit.company_id);
-        settings.set_shareholders(vec![marco, carlito]);
+        settings.set_shareholders(vec![magno, clovito]);
         kit.store.seed(|state| state.settings.push(settings));
-        (marco, carlito, pedro)
+        (magno, clovito, pedro)
     }
 
     async fn position_as(kit: &Kit, granted: &[&str]) -> HarvestPositionResponse {
@@ -1070,7 +1070,7 @@ mod tests {
     #[tokio::test]
     async fn lists_each_owner_of_the_house_then_the_third_parties_with_the_totals() {
         let kit = Kit::new();
-        let (marco, carlito, pedro) = owners_example(&kit);
+        let (magno, clovito, pedro) = owners_example(&kit);
 
         let response = position_as(&kit, &["finance_report:read", "stock_balance:read"]).await;
 
@@ -1084,24 +1084,24 @@ mod tests {
             owners,
             [
                 (None, OwnerGroup::House, sacks(1_000)),
-                (Some(carlito), OwnerGroup::House, sacks(15_351)),
-                (Some(marco), OwnerGroup::House, sacks(20_210)),
+                (Some(clovito), OwnerGroup::House, sacks(13_275)),
+                (Some(magno), OwnerGroup::House, sacks(18_430)),
                 (Some(kit.producer), OwnerGroup::ThirdParty, sacks(800)),
                 (Some(pedro), OwnerGroup::ThirdParty, sacks(1_200)),
             ]
         );
-        assert_eq!(balances.owners[1].owner_name.as_deref(), Some("Carlito"));
+        assert_eq!(balances.owners[1].owner_name.as_deref(), Some("Clovito"));
         assert_eq!(balances.owners[0].owner_name, None);
-        assert_eq!(balances.house_total, sacks(36_561));
+        assert_eq!(balances.house_total, sacks(32_705));
         assert_eq!(balances.third_party_total, sacks(2_000));
-        assert_eq!(balances.silo_total, sacks(38_561));
-        assert_eq!(response.silo_total, Some(sacks(38_561)));
+        assert_eq!(balances.silo_total, sacks(34_705));
+        assert_eq!(response.silo_total, Some(sacks(34_705)));
     }
 
     #[tokio::test]
     async fn a_negative_balance_enters_the_owners_as_owing_and_the_silo_is_net() {
         let kit = Kit::new();
-        let (marco, _carlito, pedro) = owners_example(&kit);
+        let (magno, _clovito, pedro) = owners_example(&kit);
         kit.stock.set(
             kit.company_id,
             kit.soybean.id,
@@ -1139,14 +1139,14 @@ mod tests {
             balances
                 .owners
                 .iter()
-                .any(|owner| owner.owner_id == Some(marco))
+                .any(|owner| owner.owner_id == Some(magno))
         );
-        assert_eq!(balances.house_total, sacks(36_561));
+        assert_eq!(balances.house_total, sacks(32_705));
         assert_eq!(balances.third_party_total, sacks(800));
         assert_eq!(balances.owing_total, -sacks(350));
-        assert_eq!(balances.silo_total, sacks(37_011));
+        assert_eq!(balances.silo_total, sacks(33_155));
         assert_eq!(response.owing_total, Some(-sacks(350)));
-        assert_eq!(response.silo_total, Some(sacks(37_011)));
+        assert_eq!(response.silo_total, Some(sacks(33_155)));
     }
 
     #[tokio::test]

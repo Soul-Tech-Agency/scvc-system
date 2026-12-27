@@ -25,7 +25,7 @@ pub struct GuideTitleBody {
 #[derive(Debug, Deserialize, Serialize, ToSchema)]
 pub struct GuideLineBody {
     revenue_code_id: Uuid,
-    #[schema(example = 36_691)]
+    #[schema(example = 40_903)]
     amount: i64,
 }
 

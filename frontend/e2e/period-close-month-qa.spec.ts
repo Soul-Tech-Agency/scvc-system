@@ -28,7 +28,7 @@ function closedMonth() {
   return aMonthDetail({
     state: "closed",
     closed_at: "2026-08-04T12:00:00Z",
-    closed_by_name: "Marco",
+    closed_by_name: "Magno",
     accounts: [aClosedAccount(), aCashAccount({ state: "closed", last_closed_month: MONTH })],
   });
 }

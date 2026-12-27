@@ -301,7 +301,7 @@ describe("Um contrato de serviço (QA)", () => {
     renderPage(<ServiceContractPage id={CONTRACT_ID} />);
     const [reopen] = await screen.findAllByRole("button", { name: "Reabrir contrato" });
     await user.click(reopen as HTMLElement);
-    const dialog = await screen.findByRole("alertdialog", { name: "Reabrir o contrato de serviço 001/2026 com Porto Cereais?" });
+    const dialog = await screen.findByRole("alertdialog", { name: "Reabrir o contrato de serviço 001/2026 com Prado Cereais?" });
     await user.click(within(dialog).getByRole("button", { name: "Reabrir contrato" }));
     await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
     const shown = [...failure.mock.calls, ...info.mock.calls].map((call) => call[0]);
@@ -426,7 +426,7 @@ describe("Contratos de prestação de serviço (QA)", () => {
     const user = userEvent.setup();
     const served = serveServiceContracts([aServiceContract()]);
     renderPage(<ServiceContractsPage />);
-    await screen.findByRole("link", { name: "Contrato de serviço 001/2026 · Porto Cereais" });
+    await screen.findByRole("link", { name: "Contrato de serviço 001/2026 · Prado Cereais" });
     const search = screen.getByRole("textbox", { name: "Buscar contratos de serviço pelo número" });
     await user.type(search, "001/2026{Enter}");
     await waitFor(() => expect(served.queries.at(-1)?.get("number")).toBe("001/2026"));

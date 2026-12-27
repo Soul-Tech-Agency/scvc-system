@@ -793,18 +793,18 @@ async fn leaving_the_statement_is_refused_while_a_statement_exists(pool: PgPool)
 
 #[sqlx::test(migrations = false)]
 async fn the_usecase_closes_a_reconciled_bank_month_with_the_statement(pool: PgPool) {
-    let pg = Pg::new(&pool, AccountKind::Bank, 44_700).await;
+    let pg = Pg::new(&pool, AccountKind::Bank, 48_400).await;
     pg.first_month(JULY).await;
     let statement = store_statement(&pg).await;
-    let transaction = pg.write("2026-07-27", 5_200).await;
+    let transaction = pg.write("2026-07-27", 4_700).await;
     let statements = Arc::new(PgBankStatementRepository::new(pool.clone()));
     let line = Pick {
         id: statement.lines()[0].id,
-        amount: -5_200,
+        amount: -4_700,
     };
     let picked = Pick {
         id: transaction,
-        amount: -5_200,
+        amount: -4_700,
     };
     let at = shared_kernel::now();
     statements
@@ -858,7 +858,7 @@ async fn the_usecase_closes_a_reconciled_bank_month_with_the_statement(pool: PgP
         .unwrap();
 
     assert_eq!(closed.data.record.compared_source, "ledger");
-    assert_eq!(closed.data.record.system_balance, 39_500);
+    assert_eq!(closed.data.record.system_balance, 43_700);
     let row: (Option<Uuid>, Option<Vec<u8>>, i32) = sqlx::query_as(
         "SELECT statement_id, statement_sha256, matched_lines
          FROM finance.account_period_closes WHERE account_id = $1",

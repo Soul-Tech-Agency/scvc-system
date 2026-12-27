@@ -141,8 +141,8 @@ describe("PartnerContractLinkDialog", () => {
 
   it("carries sócio, product and harvest from the caller to the register link and names the sócio", async () => {
     serveLinkable(aLinkable({ contracts: [] }));
-    open({ socio: "seller-1", produto: "product-1", sellerName: "Marco", productName: "Milho" });
-    expect(await screen.findByText(/Marco não tem contrato de sócio aberto de Milho/)).toBeVisible();
+    open({ socio: "seller-1", produto: "product-1", sellerName: "Magno", productName: "Milho" });
+    expect(await screen.findByText(/Magno não tem contrato de sócio aberto de Milho/)).toBeVisible();
     const href = screen.getByRole("link", { name: "Cadastrar contrato de sócio" }).getAttribute("href") ?? "";
     expect(href).toContain("socio=seller-1");
     expect(href).toContain("produto=product-1");
@@ -159,7 +159,7 @@ describe("UnlinkPartnerContractDialog", () => {
         onOpenChange={onOpenChange}
         withdrawalId={WITHDRAWAL_ID}
         number="004/2026"
-        sellerName="Marco"
+        sellerName="Magno"
         partnerContractId="pc-1"
         onDone={onDone}
       />,

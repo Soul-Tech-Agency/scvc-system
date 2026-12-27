@@ -6,8 +6,8 @@
 
 use super::*;
 
-const INCREASE: i64 = 75_926_040;
-const LEFT: i64 = 36_867_560;
+const INCREASE: i64 = 71_226_040;
+const LEFT: i64 = 34_467_560;
 
 impl NegativeStockWorld<'_> {
     async fn moved(&self, body: Value) -> String {
@@ -47,11 +47,11 @@ impl NegativeStockWorld<'_> {
             .unwrap()
     }
 
-    /// The #82 case (01a1f139): an increase of 75.926,04 kg on a partner,
-    /// whose balance then drops to 36.867,56 kg.
+    /// The #82 case (0196000c): an increase of 71.226,04 kg on a partner,
+    /// whose balance then drops to 34.467,56 kg.
     async fn partner_increase(&self) -> (String, String) {
         let partner = self
-            .producer("Marco Filho", "(14) 98888-7101", "529.982.247-25")
+            .producer("Magno Filho", "(14) 98888-7101", "529.982.247-25")
             .await;
         let increase = self
             .moved(json!({ "kind": "adjustment", "direction": "increase", "reason": "Contagem", "lines": [{ "product_id": self.soy, "owner_id": partner, "harvest_id": self.harvest, "quantity": INCREASE }] }))
@@ -159,7 +159,7 @@ async fn mr_ac1_ac18_an_exit_reversed_after_a_later_purchase_comes_back_at_its_c
     let world = NegativeStockWorld::new(&api).await;
     let diesel = world.diesel().await;
     world
-        .moved(json!({ "kind": "entry", "lines": [{ "product_id": diesel, "quantity": 10_000, "cost": 274_017 }] }))
+        .moved(json!({ "kind": "entry", "lines": [{ "product_id": diesel, "quantity": 10_000, "cost": 261_543 }] }))
         .await;
     let exit = world
         .moved(json!({ "kind": "exit", "used_in_harvest_id": world.harvest, "lines": [{ "product_id": diesel, "quantity": 10_000 }] }))
@@ -170,7 +170,7 @@ async fn mr_ac1_ac18_an_exit_reversed_after_a_later_purchase_comes_back_at_its_c
     let costs = world
         .get(&format!("/harvests/{}/costs", world.harvest))
         .await;
-    assert_eq!(costs["data"]["total"], 274_017, "{costs}");
+    assert_eq!(costs["data"]["total"], 261_543, "{costs}");
 
     let (status, out) = world
         .reverse_by_id(
@@ -180,7 +180,7 @@ async fn mr_ac1_ac18_an_exit_reversed_after_a_later_purchase_comes_back_at_its_c
         .await;
 
     assert_eq!(status, StatusCode::OK, "{out}");
-    assert_eq!(world.own_balance_of(&diesel).await, (40_000, 1_174_017));
+    assert_eq!(world.own_balance_of(&diesel).await, (40_000, 1_161_543));
     let costs = world
         .get(&format!("/harvests/{}/costs", world.harvest))
         .await;
@@ -194,11 +194,11 @@ async fn mr_ac1_ac18_an_exit_reversed_after_a_later_purchase_comes_back_at_its_c
     );
     assert!(shown["data"]["used_in_harvest_id"].is_null(), "{shown}");
     assert_eq!(shown["data"]["lines"][0]["quantity"], 10_000, "{shown}");
-    assert_eq!(shown["data"]["lines"][0]["cost"], 274_017, "{shown}");
+    assert_eq!(shown["data"]["lines"][0]["cost"], 261_543, "{shown}");
 }
 
 #[sqlx::test]
-async fn mr_ac5_ac6_the_increase_reversed_takes_the_partner_to_minus_39_058_48_kg_only_confirmed(
+async fn mr_ac5_ac6_the_increase_reversed_takes_the_partner_to_minus_36_758_48_kg_only_confirmed(
     pool: PgPool,
 ) {
     let api = Running::start(pool).await;
@@ -223,16 +223,16 @@ async fn mr_ac5_ac6_the_increase_reversed_takes_the_partner_to_minus_39_058_48_k
     let (status, out) = world
         .reverse_by_id(
             &increase,
-            Some(json!({ "reason": "Desfaz o ajuste 01a1f139", "confirm_negative_balance": true })),
+            Some(json!({ "reason": "Desfaz o ajuste 0196000c", "confirm_negative_balance": true })),
         )
         .await;
 
     assert_eq!(status, StatusCode::OK, "{out}");
-    assert_eq!(LEFT - INCREASE, -39_058_480);
-    assert_eq!(world.balance_of(Some(&partner)).await, -39_058_480);
+    assert_eq!(LEFT - INCREASE, -36_758_480);
+    assert_eq!(world.balance_of(Some(&partner)).await, -36_758_480);
     assert_eq!(
         out["negative_balances"],
-        json!([{ "product_id": world.soy, "owner_id": partner, "harvest_id": world.harvest, "quantity": -39_058_480 }]),
+        json!([{ "product_id": world.soy, "owner_id": partner, "harvest_id": world.harvest, "quantity": -36_758_480 }]),
         "{out}"
     );
     let audited: Value = api
@@ -244,7 +244,7 @@ async fn mr_ac5_ac6_the_increase_reversed_takes_the_partner_to_minus_39_058_48_k
         .await;
     assert_eq!(
         audited,
-        json!({ "confirmed": true, "reason": "Desfaz o ajuste 01a1f139", "personal": ["/reason"] })
+        json!({ "confirmed": true, "reason": "Desfaz o ajuste 0196000c", "personal": ["/reason"] })
     );
 }
 

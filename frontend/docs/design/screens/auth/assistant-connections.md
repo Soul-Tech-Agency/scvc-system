@@ -101,7 +101,7 @@ Order: last used first, never-used last.
 | State | What the person sees |
 |---|---|
 | Loading | 3 skeleton blocks (or rows) under the real title |
-| Empty (own view) | `Empty` icon `Bot`, title "Nenhum assistente conectado", text "Para conectar, abra o Claude, adicione o Marco e escolha as companhias." no "Conectar" button, because the connection starts in Claude. With the assistant on and an address from the API, `ConnectorAddress` (`system/app-shell.md` 3.3) shows under the text |
+| Empty (own view) | `Empty` icon `Bot`, title "Nenhum assistente conectado", text "Para conectar, abra o Claude, adicione o Magno e escolha as companhias." no "Conectar" button, because the connection starts in Claude. With the assistant on and an address from the API, `ConnectorAddress` (`system/app-shell.md` 3.3) shows under the text |
 | Empty (company view) | "Nenhum membro conectou um assistente nesta companhia." |
 | Assistant off for the active company | the `Alert` of the layout; the lists show what exists |
 | Error | `Alert` `destructive` with the API's message and "Tentar de novo" |

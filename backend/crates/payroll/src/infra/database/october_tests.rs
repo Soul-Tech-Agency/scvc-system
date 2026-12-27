@@ -192,9 +192,9 @@ async fn the_october_run_derives_the_accountant_s_totals_and_bases(pool: PgPool)
         RunTotalsRow {
             number: 1,
             void: false,
-            earnings: 1_358_970,
-            deductions: 172_449,
-            net: 1_186_521,
+            earnings: 1_514_970,
+            deductions: 195_249,
+            net: 1_319_721,
             totals_match: true
         }
     );
@@ -251,8 +251,8 @@ async fn the_farm_profile_estimates_terceiros_within_the_tolerance_and_no_inss_o
     assert_eq!(charges.rat, 0);
     assert_eq!(charges.fgts, FGTS_TOTAL);
     assert!((0..=100).contains(&(FGTS_TOTAL - charges.fgts).abs()));
-    assert!(diverges(charges.fgts, 110_000));
-    assert_eq!(110_000 - charges.fgts, 1_286);
+    assert!(diverges(charges.fgts, 122_000));
+    assert_eq!(122_000 - charges.fgts, 806);
 }
 
 #[sqlx::test(migrations = false)]
@@ -263,8 +263,8 @@ async fn the_grain_merchant_profile_on_the_same_base(pool: PgPool) {
 
     let charges = estimate(profile, &merchant.bases()).unwrap();
 
-    assert_eq!(charges.employer_inss, 271_794);
-    assert_eq!(charges.third_parties, 78_820);
+    assert_eq!(charges.employer_inss, 302_994);
+    assert_eq!(charges.third_parties, 87_868);
     assert_eq!(charges.rat, 0);
     assert_eq!(charges.fgts, FGTS_TOTAL);
 }
@@ -294,7 +294,7 @@ async fn a_new_rate_from_november_never_changes_october(pool: PgPool) {
         estimate(in_effect(&profiles, november).unwrap(), &farm.bases()).unwrap();
 
     assert_eq!(october_charges.third_parties, TERCEIROS_ESTIMATED);
-    assert_eq!(november_charges.third_parties, 40_769);
+    assert_eq!(november_charges.third_parties, 45_449);
 
     let january = in_effect(&profiles, october()).unwrap().clone();
     let mut corrected = ChargeRatesInput::farm();
@@ -318,13 +318,13 @@ async fn a_new_rate_from_november_never_changes_october(pool: PgPool) {
             .any(|profile| profile.id() == january.id() && !profile.is_live())
     );
     let corrected = estimate(in_effect(&profiles, october()).unwrap(), &farm.bases()).unwrap();
-    assert_eq!(corrected.fgts, 108_718);
+    assert_eq!(corrected.fgts, 121_198);
     assert_eq!(corrected.third_parties, TERCEIROS_ESTIMATED);
     assert_eq!(
         estimate(in_effect(&profiles, november).unwrap(), &farm.bases())
             .unwrap()
             .third_parties,
-        40_769
+        45_449
     );
 }
 
@@ -364,11 +364,11 @@ async fn october_alone_averages_october_s_variable_pay(pool: PgPool) {
     assert_eq!(
         provision_bases(&farm.pool, farm.company, "2026-10-01").await,
         [
-            base(163_000, 3_395, 1),
+            base(163_000, 13_395, 1),
             base(190_000, 0, 1),
-            base(290_000, 60_837, 1),
-            base(290_000, 70_737, 1),
-            base(360_725, 0, 1),
+            base(290_000, 80_832, 1),
+            base(290_000, 100_737, 1),
+            base(440_730, 0, 1),
         ]
     );
 }
@@ -514,7 +514,7 @@ async fn a_correction_changes_the_derived_totals_and_keeps_both_versions(pool: P
     assert_eq!(versions[0].employees().len(), 5);
     assert_eq!(
         provision_bases(&farm.pool, farm.company, "2026-10-01").await[2],
-        base(290_000, 65_837, 1)
+        base(290_000, 85_832, 1)
     );
 }
 
@@ -741,8 +741,8 @@ async fn turning_off_the_provision_flag_re_derives_the_average(pool: PgPool) {
             base(163_000, 1_172, 1),
             base(190_000, 0, 1),
             base(290_000, 13_382, 1),
-            base(290_000, 23_282, 1),
-            base(360_725, 0, 1),
+            base(290_000, 53_282, 1),
+            base(440_730, 0, 1),
         ]
     );
 }

@@ -25,7 +25,7 @@
 
 ## Context
 
-- A cerealista cleans and dries grain it doesn't own. The grain stays the client's balance in `inventory`. The company bills a fee per ticket at the client's negotiated prices. First case: Porto Cereais.
+- A cerealista cleans and dries grain it doesn't own. The grain stays the client's balance in `inventory`. The company bills a fee per ticket at the client's negotiated prices. First case: Prado Cereais.
 - What this lineage already has, and this ADR builds on:
   - `finance` contracts with the number (#43) and signed copies (#68, `finance.contract_attachments`, the `signed` mark).
   - Partner contracts (ADR 0019): their own aggregate, tables and number sequence, and a second attachment table. The attachment pipeline's shared functions live in `contract_attachment`.
@@ -441,16 +441,16 @@ New tables, one nullable column, and one widened `CHECK`. Nothing existing is na
 
 **For the DBA, still:** whether the suggestion query on `weighing.tickets` (owner alias, product alias, posted, `(second_weighing_at, id)`) needs an index. If it does, `weighing`'s slice adds it with `CREATE INDEX CONCURRENTLY` in its own migration.
 
-## D11. Porto Cereais (S6, AC-28)
+## D11. Prado Cereais (S6, AC-28)
 
 - **Prepared, never applied without the user's "pode aplicar".** One read-only query, prepared in the delivery task, never in a migration, the code or the repository (security I3). It:
   - runs in `SET TRANSACTION READ ONLY`;
   - takes the company id as a literal;
   - returns ids, dates, weights, amounts and statuses only, with no names or documents;
-  - covers Porto Cereais' linkable inbound soybean tickets of November 2026, and its November 2026 withdrawals that charged the fee, with the status, title and settlement.
+  - covers Prado Cereais' linkable inbound soybean tickets of November 2026, and its November 2026 withdrawals that charged the fee, with the status, title and settlement.
 - **Its output** stays out of the repository, `docs/delivery/` and agent reports. It goes to the user only.
 - **Even the read-only run** waits for the user's go.
-- **After the user registers the Porto contract with its price and says "pode aplicar":**
+- **After the user registers the Prado contract with its price and says "pode aplicar":**
   - the tickets are linked through `POST /service-contracts/{id}/tickets`;
   - unpaid fees go through withdrawal `cancel`, or `update` to 0;
   - all through the use cases, audited;
@@ -548,7 +548,7 @@ These come from the designer's list (6420ed3e, `service-contract-messages.md` §
 
 ## D14. Receiving capacity leaves out service clients' balances (#84 Q-3, decided 2026-11-25)
 
-The user changed Q-3 from the recommendation: grain under a service contract (Porto Cereais') is not grain the cerealista can buy, so counting it in "Grão de terceiros" inflates what the company must keep cash for and lowers "Você ainda pode receber". Re-check: Code Review; the DBA on the query.
+The user changed Q-3 from the recommendation: grain under a service contract (Prado Cereais') is not grain the cerealista can buy, so counting it in "Grão de terceiros" inflates what the company must keep cash for and lowers "Você ainda pode receber". Re-check: Code Review; the DBA on the query.
 
 **Where.** `finance`'s `ReceivingCapacityUseCase` (`application/usecases/receiving_capacity.rs`, rules in `docs/receiving-capacity.md`, the PO's). Service contracts are `finance`'s own tables, so no cross-module port: a `finance`-internal repository read.
 

@@ -32,7 +32,7 @@ export function aClosingTicket(overrides: Partial<ClosingTicketData> = {}): Clos
 
 export const TWO_TICKETS = [
   aClosingTicket(),
-  aClosingTicket({ ticket_id: TICKET_1202, ticket_scale_code: "1202", quantity: 6_399_000, second_weighing_at: "2026-04-15T13:40:00Z" }),
+  aClosingTicket({ ticket_id: TICKET_1202, ticket_scale_code: "1202", quantity: 5_799_000, second_weighing_at: "2026-04-15T13:40:00Z" }),
 ];
 
 export function aClosingProduct(overrides: Partial<ClosingProductData> = {}): ClosingProductData {
@@ -57,9 +57,9 @@ export function aClosingProduct(overrides: Partial<ClosingProductData> = {}): Cl
     owing_total: null, silo_total: null,
     carried_surplus_quantity: 0,
     carried_surplus_value: 0,
-    surplus_quantity: 21_399_000,
+    surplus_quantity: 20_799_000,
     surplus_price_per_sack: 12_000,
-    surplus_value: 4_279_800,
+    surplus_value: 4_159_800,
     surplus_status: "recorded",
     surplus_movement_id: MOVEMENT_ID,
     surplus_rejection_code: null,
@@ -89,8 +89,8 @@ export function aPreview(overrides: Partial<HarvestClosingPreviewData> = {}): Ha
     harvest_starts_on: "2025-09-01",
     harvest_ends_on: "2026-04-30",
     partial: false,
-    total_result: 6_179_800,
-    totals: { bought: 240_000_000, sold: 240_000_000, owing_total: null, silo_total: null, total_result: 6_179_800 },
+    total_result: 6_059_800,
+    totals: { bought: 240_000_000, sold: 240_000_000, owing_total: null, silo_total: null, total_result: 6_059_800 },
     products: [aPreviewProduct()],
     ...overrides,
   };
@@ -112,8 +112,8 @@ export function aClosing(overrides: Partial<HarvestClosingData> = {}): HarvestCl
     reopened_by_name: null,
     reopen_reason: null,
     partial: false,
-    total_result: 6_179_800,
-    totals: { bought: 240_000_000, sold: 240_000_000, owing_total: null, silo_total: null, total_result: 6_179_800 },
+    total_result: 6_059_800,
+    totals: { bought: 240_000_000, sold: 240_000_000, owing_total: null, silo_total: null, total_result: 6_059_800 },
     products: [aClosingProduct()],
     ...overrides,
   };

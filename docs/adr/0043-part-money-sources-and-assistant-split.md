@@ -289,7 +289,7 @@ All writes go through the generic `preview_write` → `apply_confirmed` (ADR 000
 | INV-12 | An `existing_transactions` part's own title amount = Σ its active uses, and it is fully settled by them | use case + Postgres |
 | INV-13 | A reversed title is never linked and never reopens (R2 §14.1 holds with the new purposes) | Postgres |
 | INV-14 | Every money row the dry run (section 8) reports "before" equals the "after" of a rolled-back apply, except the new rows the run lists | ops |
-| INV-15 | The acceptance tickets: 832, 876, 1006 (31.939,8 kg in one PUT), 1014 (two receivables priced by their own contracts, nothing averaged, with the test's own prices; "Acima do contrato" on 013 after 1006; ordered suggestion "014 depois 013") | use case (2-A) |
+| INV-15 | The acceptance tickets: 732, 776, 2006 (30.839,8 kg in one PUT), 2014 (two receivables priced by their own contracts, nothing averaged, with the test's own prices; "Acima do contrato" on 043 after 2006; ordered suggestion "044 depois 043") | use case (2-A) |
 
 ## 7. Security notes (for QA [Security])
 
@@ -312,9 +312,9 @@ All writes go through the generic `preview_write` → `apply_confirmed` (ADR 000
   | RC-5 | per part: "Diferença de conciliação" |
   | RC-6 | counts: sales `pending` vs `priced` of the company (B5a needed for priced); generated receivables that would be "Estornado" (with settled ones, which block, listed) |
   | RC-7 | excluded by rule: the producers' withdrawal contracts, the ticket under separate data review, and the aggregated lançamento the user assigned to a sócio (D-18); their ids are passed as psql variables from the private ops note, never written in the repository |
-  | RC-8 | the ticket-658 test residue: the sale, its allocation and the duplicate title (ids passed as psql variables from the private ops note) (must have no settlement, no offset, no note, no (S) link to an active allocation other than the sale's own) |
+  | RC-8 | the ticket-558 test residue: the sale, its allocation and the duplicate title (ids passed as psql variables from the private ops note) (must have no settlement, no offset, no note, no (S) link to an active allocation other than the sale's own) |
 
-- **Apply (slice 1-H), only after "pode aplicar" on a named RC run:** (1) the one-off removal of the ticket-658 duplicate (D-1) through a use case run by an ops command (section 12, F13), never a raw SQL script: it sets `deleted_at` on the title (the only title delete the user approved, once), emits `ActionPerformed` through the outbox (`finance.title.remove_test_duplicate`, actor = the member who runs it, `before` = the row and its installments, reason "duplicada no teste de 14/12/2026"); it refuses unless RC-8's conditions hold under the locks; it runs **before** the reallocation, so B4's engine never reverses it as "Estornado"; (S)'s link to it, if present, stays as history and `part_money` skips removed titles. (2) The reallocations through the screens or the assistant (each PUT audited), contract by contract. (3) RC-0 and RC-2 again; any difference stops the run.
+- **Apply (slice 1-H), only after "pode aplicar" on a named RC run:** (1) the one-off removal of the ticket-558 duplicate (D-1) through a use case run by an ops command (section 12, F13), never a raw SQL script: it sets `deleted_at` on the title (the only title delete the user approved, once), emits `ActionPerformed` through the outbox (`finance.title.remove_test_duplicate`, actor = the member who runs it, `before` = the row and its installments, reason "duplicada no teste de 14/12/2026"); it refuses unless RC-8's conditions hold under the locks; it runs **before** the reallocation, so B4's engine never reverses it as "Estornado"; (S)'s link to it, if present, stays as history and `part_money` skips removed titles. (2) The reallocations through the screens or the assistant (each PUT audited), contract by contract. (3) RC-0 and RC-2 again; any difference stops the run.
 
 ## 9. Slices, owners, order
 
@@ -332,9 +332,9 @@ All writes go through the generic `preview_write` → `apply_confirmed` (ADR 000
 | 1-0d1 | R2 step 5a: (S) table, trigger, guard `DO` | finance lane | ½ d | 1-0c2 | R2 DR-12, DR-13 |
 | 1-0d2 | R2 step 5b: (S) link insert with its `DO` checks, view, export file | finance lane | 1 d | 1-0d1 | R2 DR-11, DR-14..16 |
 | 1-0e | R2 step 6: docs and OpenAPI of the train | finance lane | ½ d | 1-0d2 | — |
-| 2-A | acceptance tests 1006, 1014, 876 | backend-qa (finance) | ½ d | B4 integrated | INV-15 |
+| 2-A | acceptance tests 2006, 2014, 776 | backend-qa (finance) | ½ d | B4 integrated | INV-15 |
 | 2-B | MCP: routes into `openapi.json`, classes and labels (D8 table), split enricher (`write_s`), privacy tests | backend-dev Integration (`openapi.json`, `assistant-operations.txt`, mcp) | 1 d | the R2 release (9.2) on `main` | mcp tests per class |
-| 2-C | `contract_ids` on the suggestion, `refused`, `warning` | finance lane | ½ d | B4 | 1014-c |
+| 2-C | `contract_ids` on the suggestion, `refused`, `warning` | finance lane | ½ d | B4 | 2014-c |
 | 2-D | B5a (ADR 0041 A4; FX3 approved 2026-12-11) | finance lane (+ fiscal FX3) | 1 d | B4, FX1, I-0 | ADR 0041 |
 | 1-A1 | schema and guards: D4.1, D4.4 for links, F1/F4/F5 triggers, frozen-title trigger | finance lane | 1 d | 1-0e, D-0 approved | INV-3,8,9 + concurrency |
 | 1-A2 | PUT with `existing_titles` (expected versions, F-2 keep-money rule), read path D4.3, `money` on `SaleAllocationData`, D6 per part | finance lane | 1 d | 1-A1 | INV-4,5,6,11,16 |
@@ -346,8 +346,8 @@ All writes go through the generic `preview_write` → `apply_confirmed` (ADR 000
 | 1-F | MCP: money in the preview, the new reads, difference write (`write_s`) | backend-dev Integration (mcp) | 1 d | 1-B2, 2-B | mcp tests |
 | 1-G1 | purchase money source + the expense report's rule (CR F-4) | finance lane | 1 d | 1-B2, 2-E; #106 (Q-5) | INV-1..12 purchase side |
 | 1-G2 | D7.4 purchase contract change, guide append-only per section 14.4 (decided option (b)) | finance lane | 1½ d → two branches: 1-G2a contract change and payable re-issue (1 d), 1-G2b guide installment/partial reversal and the D2.8 exception (½ d) | 1-G1 (section 13, U-6) | INV-1 |
-| 1-H0 | the one-off use case and ops command for the 658 duplicate (F13) | finance lane | ½ d | 1-0d2 (RC-8 reads the (S) links) | its own tests |
-| 1-H | apply: the 658 duplicate, then the corn contracts | Maestro + DevOps (ops command); the member on the screen | ½ d | "pode aplicar" on a named 1-D run | INV-14 (rehearsed on a restored backup only) |
+| 1-H0 | the one-off use case and ops command for the 558 duplicate (F13) | finance lane | ½ d | 1-0d2 (RC-8 reads the (S) links) | its own tests |
+| 1-H | apply: the 558 duplicate, then the corn contracts | Maestro + DevOps (ops command); the member on the screen | ½ d | "pode aplicar" on a named 1-D run | INV-14 (rehearsed on a restored backup only) |
 | 2-E | ADR 0041 purchase split backend + `finance_purchase_split` | finance lane + mcp | per ADR 0041 | ADR 0041 slices | ADR 0041 |
 
 ### 9.2 Integration order of the pending #121 branches (replaces gap analysis (f) where they differ)
@@ -383,7 +383,7 @@ B1 → main's later → S0 → B2 → **#140 N1a** (`generalize_offsets`, `valid
 
 - **Q-1 (closed month).** A lançamento used by a part moves its used amount from the lançamento's category to the receivable's category **in the lançamento's month** (D5). Once the month close (#129) exists, if that month is closed: (a) refuse the use ("O mês do lançamento está fechado."), the user reopens or doesn't link; (b) allow it, since no balance and no month total changes, only the split between categories. **Recommendation (a)**, the same as every write in a closed month; the corn reconciliation runs before any close.
 - **Q-2 (OQ-1, the PO's reading).** "Gerar a diferença": money-source reading (never for parts with existing money) or a cut-off date? D6 supports both; **recommendation:** the money-source reading.
-- **Q-3 (`ToBeFixed`).** Existing money on a part of a contract "a fixar" is refused for now (D1). Needed before the PIONEIRO contract? **Recommendation:** a later slice, when PIONEIRO enters (A-18 keeps it out for now).
+- **Q-3 (`ToBeFixed`).** Existing money on a part of a contract "a fixar" is refused for now (D1). Needed before the HORIZONTE contract? **Recommendation:** a later slice, when HORIZONTE enters (A-18 keeps it out for now).
 - **Q-4 (FIFO).** When one existing receivable covers parts of several sales and is only partly received, the received amount is credited to the oldest link first (D2). **Recommendation:** accept (proportional splits give cents of rounding and the same total).
 - **Q-5 (#106).** Funrural only with the producer's note changes every purchase (D7.5): it needs its own ADR 0028 amendment and its own dry run before the purchase side of Part 1 (1-G). **Recommendation:** run #106's design next on the finance lane after 1-C.
 - **Q-6 (for the PO, not the user).** AC-30 says "the rest 'Não alocado'" and G-14 says "allowed with a warning": D8 answers `left` + `warning: no_next_contract` and lets the save put it on the last contract with confirmation. The PO confirms that this is the reading.
@@ -462,7 +462,7 @@ The first version unwound such a part silently. Revision 2: on a **ticket revers
 
 **INV-7 (extended):** for any link, use or end, the totals of the month of the lançamento are unchanged in the category report **and** the expense report (all its blocks and comparison periods), and the used amount appears exactly once.
 
-### 12.7 Dry run and the 658 removal (F3, M-5, F13, CR F-23)
+### 12.7 Dry run and the 558 removal (F3, M-5, F13, CR F-23)
 
 - **How 1-D runs:**
   - one `psql` session on the **primary** (temporary tables can't be created on a standby), **off-peak**, as a dedicated role `scvc_dryrun` that has only `CONNECT`, `TEMPORARY` on the database and `SELECT` on the schemas it reads;
@@ -470,7 +470,7 @@ The first version unwound such a part silently. Revision 2: on a **ticket revers
   - every input is a psql variable (`:'company_id'`, ids of RC-7/RC-8) used as a bound literal, never string-built SQL; every CTE filters `company_id = :'company_id'`; the matching rule escapes `\`, `%` and `_` before `ILIKE` through one SQL function in the script;
   - output goes to a file with mode `0600` in a directory outside every worktree (`~/private/dryruns/`), shared with the user privately and deleted after 1-H; the script's header says "never commit output"; the repository holds only the script;
   - proven once on a development database with the same steps before the first production run.
-- **The 658 duplicate (F13):** a one-off use case `finance::RemoveTestDuplicateTitle` (owner or `System`), run by a Rust ops command in `app` (`ops remove-test-duplicate --company … --title … --member …`), never raw SQL. It takes the sale and then the title `FOR UPDATE` (lock order 12.1), checks RC-8's conditions (no settlement, offset, note, link or use; the title's (S) link, if any, only to that sale's own allocation), sets `deleted_at`, and emits `ActionPerformed` through the outbox like every finance write. RC-8 reads the (S) links, so it needs 1-0d2 in production (CR F-23).
+- **The 558 duplicate (F13):** a one-off use case `finance::RemoveTestDuplicateTitle` (owner or `System`), run by a Rust ops command in `app` (`ops remove-test-duplicate --company … --title … --member …`), never raw SQL. It takes the sale and then the title `FOR UPDATE` (lock order 12.1), checks RC-8's conditions (no settlement, offset, note, link or use; the title's (S) link, if any, only to that sale's own allocation), sets `deleted_at`, and emits `ActionPerformed` through the outbox like every finance write. RC-8 reads the (S) links, so it needs 1-0d2 in production (CR F-23).
 - **INV-14** is rehearsed only on a database restored from a backup, never as an apply-then-rollback on production.
 
 ### 12.8 Purge (F2, F20, M-7)
@@ -532,7 +532,7 @@ Cada uma com a recomendação. Nenhuma bloqueia a primeira entrega (assistente +
 - **U-6. Guia mensal do Funrural ao trocar o contrato de uma compra.** Trocar o contrato de uma compra já com preço muda o valor do Funrural do mês. (a) Ajustar o valor da guia do mês no próprio registro, com histórico de antes/depois (como você aprovou para a comissão do corretor); (b) não mexer na guia: registrar um estorno parcial e um lançamento novo. **Recomendo (a)**, desde que a guia ainda não tenha sido paga (se foi, a troca já é recusada).
 - **U-7. Comprador adicional de outra raiz de CNPJ.** Contratos que hoje têm um comprador adicional de outra empresa (outra raiz) não cabem em "um parceiro por contrato". A consulta somente-leitura lista quais são; para cada um você escolhe: contrato próprio para o outro comprador, ou manter como está até decidir. **Recomendo** rodar a consulta primeiro; se vier vazia, não há nada a decidir.
 - **U-8. Ticket estornado de uma carga que já tinha sido paga com dinheiro já registrado.** (a) A parte não é desfeita sozinha: a venda fica "Estornada com recebimento" e entra na lista de pendências que você aprovou em 12/12, para você decidir (devolver, crédito do cliente, relançar); (b) desfazer o vínculo automaticamente e o lançamento volta a ficar "não alocado". **Recomendo (a)**: dinheiro recebido nunca some de uma venda sem você ver.
-- **U-9. Contratos "a fixar" com dinheiro já registrado.** Nesta entrega, uma parte de contrato a fixar só aceita "Gerar conta a receber"; usar conta ou lançamento existente fica para quando o contrato PIONEIRO entrar. **Recomendo aceitar** (os 13 contratos de milho são de preço fixo).
+- **U-9. Contratos "a fixar" com dinheiro já registrado.** Nesta entrega, uma parte de contrato a fixar só aceita "Gerar conta a receber"; usar conta ou lançamento existente fica para quando o contrato HORIZONTE entrar. **Recomendo aceitar** (os 13 contratos de milho são de preço fixo).
 - **U-10. Notas emitidas sem ninguém escolher o CNPJ.** Com dois ou mais CNPJs, a nota só sai depois que alguém escolhe. Vamos conferir se existe alguma emissão automática hoje (acreditamos que não). **Recomendo** só confirmar o resultado da consulta.
 - **U-11. Tela do parceiro com um só documento.** Editar o CPF/CNPJ sempre pela lista "Documentos fiscais", mesmo quando há só um. **Recomendo sim** (um lugar só, sem "principal" escondido).
 - **U-12. Desfazer uma unificação com muitos registros novos.** Sem limite de quantidade: o sistema lista tudo o que foi lançado depois e você diz de quem é cada um. **Recomendo sem limite.**

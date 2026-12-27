@@ -197,30 +197,30 @@ mod tests {
     #[test]
     fn the_shareholders_keep_each_id_once_and_with_the_company_are_the_house() {
         let mut settings = Settings::defaults(Uuid::now_v7());
-        let (marco, carlito, joao) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+        let (magno, clovito, joao) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
 
-        settings.set_shareholders(vec![marco, carlito, marco]);
+        settings.set_shareholders(vec![magno, clovito, magno]);
 
         assert_eq!(settings.shareholder_ids().len(), 2);
         assert!(settings.is_house(None));
-        assert!(settings.is_house(Some(marco)));
-        assert!(settings.is_house(Some(carlito)));
+        assert!(settings.is_house(Some(magno)));
+        assert!(settings.is_house(Some(clovito)));
         assert!(!settings.is_house(Some(joao)));
     }
 
     #[test]
     fn only_a_shareholder_is_exempt_and_only_while_the_switch_is_on() {
         let mut settings = Settings::defaults(Uuid::now_v7());
-        let (marco, joao) = (Uuid::now_v7(), Uuid::now_v7());
-        settings.set_shareholders(vec![marco]);
+        let (magno, joao) = (Uuid::now_v7(), Uuid::now_v7());
+        settings.set_shareholders(vec![magno]);
 
         assert!(!settings.shareholder_withdrawals_fee_free());
-        assert!(!settings.exempts_shareholder(marco));
+        assert!(!settings.exempts_shareholder(magno));
         settings.set_shareholder_withdrawals_fee_free(true);
-        assert!(settings.exempts_shareholder(marco));
+        assert!(settings.exempts_shareholder(magno));
         assert!(!settings.exempts_shareholder(joao));
         settings.set_shareholder_withdrawals_fee_free(false);
-        assert!(!settings.exempts_shareholder(marco));
+        assert!(!settings.exempts_shareholder(magno));
     }
 
     #[test]

@@ -159,7 +159,7 @@ async fn link_guide(farm: &mut Farm, kind: &str, total: i64, lines: Vec<(GuideCo
 }
 
 #[tokio::test]
-async fn without_guides_the_october_charges_are_estimates_with_terceiros_366_92() {
+async fn without_guides_the_october_charges_are_estimates_with_terceiros_409_04() {
     let farm = farm().await;
 
     let charges = GetChargesUseCase::new(charge_sources(&farm.world))
@@ -191,32 +191,32 @@ async fn without_guides_the_october_charges_are_estimates_with_terceiros_366_92(
 }
 
 #[tokio::test]
-async fn a_broken_down_darf_of_366_91_is_within_tolerance_and_an_fgts_guide_of_1100_diverges() {
+async fn a_broken_down_darf_of_409_03_is_within_tolerance_and_an_fgts_guide_of_1220_diverges() {
     let mut farm = farm().await;
     link_guide(
         &mut farm,
         "dctfweb_darf",
-        36_691 + 125_954,
+        40_903 + 140_754,
         vec![
-            (GuideComponent::ThirdParties, 36_691),
-            (GuideComponent::EmployeeInss, 125_954),
+            (GuideComponent::ThirdParties, 40_903),
+            (GuideComponent::EmployeeInss, 140_754),
         ],
     )
     .await;
-    link_guide(&mut farm, "fgts_digital", 110_000, vec![]).await;
+    link_guide(&mut farm, "fgts_digital", 122_000, vec![]).await;
 
     let charges = GetChargesUseCase::new(charge_sources(&farm.world))
         .handle(&folha(farm.world.company_id), october_request())
         .await
         .unwrap();
 
-    assert_eq!(charges.social_security.group.actual, Some(36_691));
+    assert_eq!(charges.social_security.group.actual, Some(40_903));
     assert_eq!(charges.social_security.group.status, ChargeStatus::Ok);
-    assert_eq!(charges.fgts.actual, Some(110_000));
-    assert_eq!(charges.fgts.difference, Some(1_286));
+    assert_eq!(charges.fgts.actual, Some(122_000));
+    assert_eq!(charges.fgts.difference, Some(806));
     assert_eq!(charges.fgts.status, ChargeStatus::Divergent);
-    assert_eq!(charges.social_security.employee_inss.guide, Some(125_954));
-    assert_eq!(charges.social_security.employee_inss.run, 125_954);
+    assert_eq!(charges.social_security.employee_inss.guide, Some(140_754));
+    assert_eq!(charges.social_security.employee_inss.run, 140_754);
     assert!(!charges.social_security.employee_inss.divergent);
     assert_eq!(
         charges
@@ -255,7 +255,7 @@ async fn a_broken_down_darf_of_366_91_is_within_tolerance_and_an_fgts_guide_of_1
     .unwrap();
     assert_eq!(
         costs.employees.iter().map(|row| row.cost.fgts).sum::<i64>(),
-        110_000
+        122_000
     );
     assert_eq!(
         costs
@@ -263,7 +263,7 @@ async fn a_broken_down_darf_of_366_91_is_within_tolerance_and_an_fgts_guide_of_1
             .iter()
             .map(|row| row.cost.previdenciario)
             .sum::<i64>(),
-        36_691
+        40_903
     );
     assert!(!costs.estimated);
     let total: i64 = costs.employees.iter().map(|row| row.cost.cost).sum();
@@ -285,14 +285,14 @@ async fn a_broken_down_darf_of_366_91_is_within_tolerance_and_an_fgts_guide_of_1
 #[tokio::test]
 async fn a_darf_without_breakdown_deducts_the_withholdings_and_is_flagged() {
     let mut farm = farm().await;
-    link_guide(&mut farm, "dctfweb_darf", 36_691 + 125_954, vec![]).await;
+    link_guide(&mut farm, "dctfweb_darf", 40_903 + 140_754, vec![]).await;
 
     let charges = GetChargesUseCase::new(charge_sources(&farm.world))
         .handle(&folha(farm.world.company_id), october_request())
         .await
         .unwrap();
 
-    assert_eq!(charges.social_security.group.actual, Some(36_691));
+    assert_eq!(charges.social_security.group.actual, Some(40_903));
     assert_eq!(
         charges.social_security.group.status,
         ChargeStatus::NoBreakdown
@@ -384,7 +384,7 @@ async fn october_vacation_consumes_the_provision_and_the_balance_goes_negative()
     assert_eq!(statement[0].kind, RowKind::Accrual);
     assert_eq!(statement[0].amounts.vacation, 21_111);
     assert_eq!(statement[1].kind, RowKind::Consumption);
-    assert_eq!(statement[1].amounts.vacation, 95_000 + 1_382 + 32_127);
+    assert_eq!(statement[1].amounts.vacation, 95_000 + 13_382 + 36_127);
     assert!(statement[1].balance.vacation < 0);
     let list = provisions
         .list(
@@ -401,7 +401,7 @@ async fn october_vacation_consumes_the_provision_and_the_balance_goes_negative()
         .iter()
         .find(|row| row.employee_id == farm.october.inputs[0].employee_id)
         .unwrap();
-    assert_eq!(overtime.balance.vacation, (290_000 + 60_837) * 4 / 36 + 1);
+    assert_eq!(overtime.balance.vacation, (290_000 + 80_832) * 4 / 36 + 1);
     for row in &list {
         let alone = provisions
             .statement(
@@ -1027,7 +1027,7 @@ async fn december_splits_social_security_and_deducts_withholdings_once_per_group
         .await
         .unwrap();
     december_guide(&mut farm, "monthly", 100_000).await;
-    december_guide(&mut farm, "monthly", 62_645).await;
+    december_guide(&mut farm, "monthly", 81_657).await;
     december_guide(&mut farm, "thirteenth", 25_000 + 7_830).await;
 
     let charges = GetChargesUseCase::new(charge_sources(&farm.world))
@@ -1043,7 +1043,7 @@ async fn december_splits_social_security_and_deducts_withholdings_once_per_group
     assert_eq!(charges.social_security.group.estimated, TERCEIROS_ESTIMATED);
     assert_eq!(
         charges.social_security.group.actual,
-        Some(100_000 + 62_645 - 125_954)
+        Some(100_000 + 81_657 - 140_754)
     );
     assert_eq!(
         charges.social_security.group.status,

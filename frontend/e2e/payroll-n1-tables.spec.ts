@@ -36,7 +36,7 @@ test.describe("N1 tables: axe + keyboard", () => {
               data: { id: "i1", format: "csv", competence: "2026-10-01", run_type: "monthly", status: "failed", mapping: {}, problems, validated_at: "2026-11-14T12:00:00Z", expires_at: "2026-11-15T12:00:00Z" },
               detected: { encoding: "utf-8", separator: ";", header: COLUMNS },
               employees: 5,
-              totals: { earnings: 1_358_970, deductions: 172_449, net: 1_186_521 },
+              totals: { earnings: 1_514_970, deductions: 195_249, net: 1_319_721 },
             },
             201,
           ),

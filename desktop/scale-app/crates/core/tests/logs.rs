@@ -62,7 +62,7 @@ async fn logs_never_carry_names_plates_or_bodies() {
     let log = String::from_utf8(capture.0.lock().unwrap().clone()).unwrap();
     assert!(log.contains("ticket answered"), "logging works: {log}");
     for secret in [
-        "Marco",
+        "Magno",
         "ABC1D23",
         "SOJA",
         "Umidade",

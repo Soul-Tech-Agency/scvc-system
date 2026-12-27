@@ -174,7 +174,7 @@ mod tests {
             [older.id(), later.id()]
         );
         assert_eq!(requested[0].quantity_grams, 17_460_000);
-        assert_eq!(requested[0].owner_id, Some(pg.world.marco));
+        assert_eq!(requested[0].owner_id, Some(pg.world.magno));
         assert_eq!(
             actions(&pool, "weighing.ticket.request_stock").await.len(),
             2
@@ -413,7 +413,7 @@ mod tests {
         let events = published::<TicketAwaitingLinkDetected>(&pool).await;
         assert_eq!(events.len(), 1);
         assert_eq!(events[0].ticket_id, single.id());
-        assert_eq!(events[0].producer_name.as_deref(), Some("Marco"));
+        assert_eq!(events[0].producer_name.as_deref(), Some("Magno"));
         let rows: Vec<(Uuid, String, String, Option<String>, bool)> = sqlx::query_as(
             "SELECT ticket_id, status, reason, catch_up_id, due_at IS NULL
              FROM weighing.ticket_alerts ORDER BY created_at, ticket_id",

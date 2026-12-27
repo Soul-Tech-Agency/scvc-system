@@ -37,7 +37,7 @@ const feeFree = aWithdrawal({
 
 const manual = aWithdrawal({
   id: "01960000-0000-7000-8000-0000000003c2",
-  producer_name: "Carlos Ribeiro",
+  producer_name: "Clovis Barbosa",
   fee_exemption: "shareholder",
   title_overdue: true,
 });
@@ -70,7 +70,7 @@ describe("Withdrawals list: sócios", () => {
     const table = await screen.findByRole("table", { name: "Lista de retiradas" });
     const rows = within(table).getAllByRole("row");
     const freeRow = rows.find((row) => within(row).queryByRole("link", { name: "João da Silva" }));
-    const manualRow = rows.find((row) => within(row).queryByRole("link", { name: "Carlos Ribeiro" }));
+    const manualRow = rows.find((row) => within(row).queryByRole("link", { name: "Clovis Barbosa" }));
     const ordinaryRow = rows.find((row) => within(row).queryByRole("link", { name: "Ana" }));
     if (!freeRow || !manualRow || !ordinaryRow) throw new Error("rows missing");
     expect(within(freeRow).getByText("Taxa definida")).toBeInTheDocument();

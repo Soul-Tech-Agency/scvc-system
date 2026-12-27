@@ -30,15 +30,15 @@ use crate::enterprise::value_objects::payment_modality::PaymentModality;
 use crate::enterprise::value_objects::pricing::Pricing;
 use crate::enterprise::value_objects::surplus_status::SurplusStatus;
 
-const OWNER_NAME: &str = "Marco Antonio Martins Ramos";
+const OWNER_NAME: &str = "Magno Antonio Moreira Lemos";
 
 struct Example {
     kit: Kit,
     owner: Actor,
     ticket_1201: Uuid,
     ticket_1202: Uuid,
-    marco: Uuid,
-    carlito: Uuid,
+    magno: Uuid,
+    clovito: Uuid,
     pedro: Uuid,
 }
 
@@ -120,13 +120,13 @@ fn example() -> Example {
             .unwrap();
         kit.store_sale(&delivered);
     }
-    let (marco, carlito, pedro) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
-    kit.partners.set(kit.company_id, marco, "Marco");
-    kit.partners.set(kit.company_id, carlito, "Carlito");
+    let (magno, clovito, pedro) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+    kit.partners.set(kit.company_id, magno, "Magno");
+    kit.partners.set(kit.company_id, clovito, "Clovito");
     kit.partners.set(kit.company_id, pedro, "Pedro");
     for (owner, count) in [
-        (marco, 20_210),
-        (carlito, 15_351),
+        (magno, 18_430),
+        (clovito, 13_275),
         (kit.producer, 800),
         (pedro, 1_200),
     ] {
@@ -139,7 +139,7 @@ fn example() -> Example {
         );
     }
     let mut settings = Settings::defaults(kit.company_id);
-    settings.set_shareholders(vec![marco, carlito]);
+    settings.set_shareholders(vec![magno, clovito]);
     kit.store.seed(|state| state.settings.push(settings));
     kit.board_price(kit.soybean.id, "2026-04-01T12:00:00Z", 12_000);
     let ticket_1201 = refuse(
@@ -149,7 +149,7 @@ fn example() -> Example {
         "2026-04-22T10:00:00Z",
         Some(kit.harvest.id),
     );
-    let ticket_1202 = refuse(&kit, "1202", 6_399_000, "2026-04-23T10:00:00Z", None);
+    let ticket_1202 = refuse(&kit, "1202", 5_799_000, "2026-04-23T10:00:00Z", None);
     let owner_id = Uuid::now_v7();
     kit.members.set(kit.company_id, owner_id, OWNER_NAME);
     let owner = Actor::user(
@@ -164,8 +164,8 @@ fn example() -> Example {
         owner,
         ticket_1201,
         ticket_1202,
-        marco,
-        carlito,
+        magno,
+        clovito,
         pedro,
     }
 }
@@ -303,10 +303,10 @@ async fn the_preview_proposes_the_refused_loads_with_their_buyer_and_the_lousa()
         ]
     );
     let soybean = &view.products[0];
-    assert_eq!(soybean.product.surplus.quantity, 21_399_000);
+    assert_eq!(soybean.product.surplus.quantity, 20_799_000);
     assert_eq!(soybean.product.surplus.price_per_sack, Some(12_000));
-    assert_eq!(soybean.product.surplus.known_value(), Some(4_279_800));
-    assert_eq!(view.closing.total_result(), Some(6_179_800));
+    assert_eq!(soybean.product.surplus.known_value(), Some(4_159_800));
+    assert_eq!(view.closing.total_result(), Some(6_059_800));
     assert_eq!(
         soybean
             .board_price
@@ -340,11 +340,11 @@ async fn the_closing_keeps_the_figures_of_the_harvest_and_its_sobra() {
     assert_eq!(figures.to_receive, sacks(500));
     assert_eq!(figures.company_stock, 0);
     assert_eq!(figures.uncovered, sacks(500));
-    assert_eq!(soybean.surplus.quantity, 21_399_000);
+    assert_eq!(soybean.surplus.quantity, 20_799_000);
     assert_eq!(soybean.surplus.price_per_sack, Some(12_000));
-    assert_eq!(soybean.surplus.value, 4_279_800);
+    assert_eq!(soybean.surplus.value, 4_159_800);
     assert_eq!(soybean.surplus.status, Some(SurplusStatus::Requested));
-    assert_eq!(closing.total_result(), Some(6_179_800));
+    assert_eq!(closing.total_result(), Some(6_059_800));
     assert_eq!(closing.status(), ClosingStatus::Closed);
     assert!(!closing.partial());
     assert_eq!(view.closed_by_name.as_deref(), Some(OWNER_NAME));
@@ -364,14 +364,14 @@ async fn the_closing_keeps_the_figures_of_the_harvest_and_its_sobra() {
     assert_eq!(
         owners,
         [
-            (Some(example.carlito), OwnerGroup::House, sacks(15_351)),
-            (Some(example.marco), OwnerGroup::House, sacks(20_210)),
+            (Some(example.clovito), OwnerGroup::House, sacks(13_275)),
+            (Some(example.magno), OwnerGroup::House, sacks(18_430)),
             (Some(kit.producer), OwnerGroup::ThirdParty, sacks(800)),
             (Some(example.pedro), OwnerGroup::ThirdParty, sacks(1_200)),
         ]
     );
     let silo: i64 = owners.iter().map(|(_, _, quantity)| quantity).sum();
-    assert_eq!(silo, sacks(37_561));
+    assert_eq!(silo, sacks(33_705));
     assert_eq!(kit.store.state().harvest_closings.len(), 1);
 }
 
@@ -399,10 +399,10 @@ async fn the_closing_keeps_a_negative_producer_balance_as_history() {
     assert_eq!(pedro.owner.quantity, -sacks(300));
     assert_eq!(pedro.owner.group, OwnerGroup::ThirdParty);
     let silo: i64 = owners.iter().map(|owner| owner.owner.quantity).sum();
-    assert_eq!(silo, sacks(37_561 - 1_200 - 300));
+    assert_eq!(silo, sacks(33_705 - 1_200 - 300));
     assert_eq!(
         view.closing.products()[0].surplus.quantity,
-        21_399_000,
+        20_799_000,
         "a negative producer balance is not part of the sobra"
     );
     assert_eq!(kit.store.state().harvest_closings.len(), 1);
@@ -425,7 +425,7 @@ async fn the_closing_asks_the_stock_for_the_sobra_with_its_tickets() {
     assert_eq!(event.occurred_at, view.closing.closed_at());
     assert_eq!(event.surplus.len(), 1);
     assert_eq!(event.surplus[0].product_id, kit.soybean.id);
-    assert_eq!(event.surplus[0].quantity, 21_399_000);
+    assert_eq!(event.surplus[0].quantity, 20_799_000);
     assert_eq!(
         event.surplus[0].ticket_ids,
         [example.ticket_1201, example.ticket_1202]
@@ -435,23 +435,23 @@ async fn the_closing_asks_the_stock_for_the_sobra_with_its_tickets() {
 #[tokio::test]
 async fn the_sheet_of_the_user_comes_out_to_the_cent() {
     let kit = Kit::new();
-    bought(&kit, 360_996_600, 11_525);
+    bought(&kit, 349_224_000, 11_310);
     let mut sold = kit.sale(kit.buyer, 6_100, "2026-03-11T12:00:00Z");
-    sold.price_typed(11_995, None).unwrap();
+    sold.price_typed(11_780, None).unwrap();
     kit.store_sale(&sold);
-    refuse(&kit, "1201", 21_399_000, "2026-04-22T10:00:00Z", None);
+    refuse(&kit, "1201", 20_799_000, "2026-04-22T10:00:00Z", None);
 
     let view = close(&kit, &kit.owner(), priced(&kit, 12_000))
         .await
         .unwrap();
 
     let product = &view.closing.products()[0];
-    assert_eq!(product.figures.bought, 360_996_600);
-    assert_eq!(product.figures.average_purchase_price, Some(11_525));
-    assert_eq!(product.figures.average_sale_price, Some(11_995));
+    assert_eq!(product.figures.bought, 349_224_000);
+    assert_eq!(product.figures.average_purchase_price, Some(11_310));
+    assert_eq!(product.figures.average_sale_price, Some(11_780));
     assert_eq!(product.figures.gain_per_sack, Some(470));
-    assert_eq!(product.figures.gross_result, Some(2_827_807));
-    assert_eq!(product.surplus.value, 4_279_800);
+    assert_eq!(product.figures.gross_result, Some(2_735_588));
+    assert_eq!(product.surplus.value, 4_159_800);
 }
 
 #[tokio::test]
@@ -470,8 +470,8 @@ async fn the_company_balance_left_in_the_harvest_comes_off_the_sobra() {
         .await
         .unwrap();
 
-    assert_eq!(view.closing.products()[0].surplus.quantity, 15_399_000);
-    assert_eq!(closed_events(kit)[0].surplus[0].quantity, 15_399_000);
+    assert_eq!(view.closing.products()[0].surplus.quantity, 14_799_000);
+    assert_eq!(closed_events(kit)[0].surplus[0].quantity, 14_799_000);
 }
 
 #[tokio::test]
@@ -963,14 +963,14 @@ async fn the_audit_keeps_what_the_closing_keeps_with_its_partners_as_subjects() 
         .unwrap();
     assert_eq!(action.entity_id, view.closing.id());
     let after = action.after.as_ref().unwrap();
-    assert_eq!(after["products"][0]["surplus_quantity"], 21_399_000);
+    assert_eq!(after["products"][0]["surplus_quantity"], 20_799_000);
     assert_eq!(after["owners"].as_array().unwrap().len(), 4);
     assert_eq!(after["tickets"].as_array().unwrap().len(), 2);
     let mut subjects = action.subject_ids.clone();
     subjects.sort();
     let mut expected = vec![
-        example.marco,
-        example.carlito,
+        example.magno,
+        example.clovito,
         example.pedro,
         kit.producer,
         kit.buyer,
@@ -1072,8 +1072,8 @@ async fn a_new_closing_carries_the_recorded_sobra_and_proposes_only_loads_refuse
 
     let product = &second.closing.products()[0];
     assert_eq!(product.figures.bought, sacks(4_200));
-    assert_eq!(product.carried_surplus_quantity, 21_399_000);
-    assert_eq!(product.carried_surplus_value, 4_279_800);
+    assert_eq!(product.carried_surplus_quantity, 20_799_000);
+    assert_eq!(product.carried_surplus_value, 4_159_800);
     assert_eq!(product.surplus.quantity, 600_000);
     assert_eq!(product.surplus.value, 121_000);
     let ticket_ids: Vec<Uuid> = second
@@ -1087,7 +1087,7 @@ async fn a_new_closing_carries_the_recorded_sobra_and_proposes_only_loads_refuse
         product
             .figures
             .gross_result
-            .map(|result| result + 4_279_800 + 121_000)
+            .map(|result| result + 4_159_800 + 121_000)
     );
 
     let list = ListHarvestClosingsUseCase::new(kit.repositories.clone(), kit.ports.clone())
@@ -1257,7 +1257,7 @@ async fn only_the_product_without_a_lousa_has_its_sobra_unvalued_and_the_total_w
             .surplus
             .known_value()
     };
-    assert_eq!(value_of(kit.soybean.id), Some(4_279_800));
+    assert_eq!(value_of(kit.soybean.id), Some(4_159_800));
     assert_eq!(value_of(kit.corn.id), None);
     assert_eq!(view.closing.total_result(), None);
 }
@@ -1273,8 +1273,8 @@ async fn without_a_lousa_a_typed_price_closes_and_values_the_sobra() {
         .unwrap();
 
     let surplus = &view.closing.products()[0].surplus;
-    assert_eq!(surplus.known_value(), Some(4_208_470));
-    assert_eq!(view.closing.total_result(), Some(6_108_470));
+    assert_eq!(surplus.known_value(), Some(4_090_470));
+    assert_eq!(view.closing.total_result(), Some(5_990_470));
 }
 
 #[tokio::test]

@@ -7567,7 +7567,7 @@ export interface components {
             decided_at: string;
             /** Format: uuid */
             decided_by: string;
-            /** @example Marco */
+            /** @example Magno */
             decided_by_name: string | null;
             /** @example rejected */
             decision: string;
@@ -8007,7 +8007,7 @@ export interface components {
             marked_by_name: string | null;
             /** Format: uuid */
             partner_id: string;
-            /** @example Marco Antônio Martins Ramos */
+            /** @example Magno Antônio Moreira Lemos */
             partner_name: string | null;
             /** Format: uuid */
             title_id: string;
@@ -8050,7 +8050,7 @@ export interface components {
             meta: components["schemas"]["PageMeta"];
         };
         BoughtData: {
-            /** @example Marquinho */
+            /** @example Marcelino */
             bought_by: string;
             /** Format: date */
             bought_on: string;
@@ -8074,7 +8074,7 @@ export interface components {
              * @example 38000
              */
             amount?: number | null;
-            /** @example Marquinho */
+            /** @example Marcelino */
             bought_by?: string | null;
             /**
              * Format: date
@@ -9128,13 +9128,13 @@ export interface components {
             group: string;
             /** Format: uuid */
             owner_id: string | null;
-            /** @example Marco Antonio Martins Ramos */
+            /** @example Magno Antonio Moreira Lemos */
             owner_name: string | null;
             /** Format: uuid */
             product_id: string;
             /**
              * Format: int64
-             * @example 1212600000
+             * @example 1105800000
              */
             quantity: number;
         };
@@ -9212,7 +9212,7 @@ export interface components {
             surplus_price_per_sack: number | null;
             /**
              * Format: int64
-             * @example 21399000
+             * @example 20799000
              */
             surplus_quantity: number;
             surplus_rejection_code: string | null;
@@ -9220,7 +9220,7 @@ export interface components {
             surplus_status: string | null;
             /**
              * Format: int64
-             * @example 4279800
+             * @example 4159800
              */
             surplus_value: number | null;
             /** Format: int64 */
@@ -9266,7 +9266,7 @@ export interface components {
             sold: number;
             /**
              * Format: int64
-             * @example 6179800
+             * @example 6059800
              */
             total_result: number | null;
         };
@@ -9712,7 +9712,7 @@ export interface components {
         ContractBuyerData: {
             /** @example 11222333000181 */
             document: string | null;
-            /** @example Frangos Pioneiro Filial 02 */
+            /** @example Frangos Horizonte Filial 02 */
             name: string | null;
             /** Format: uuid */
             partner_id: string;
@@ -11180,7 +11180,7 @@ export interface components {
             restricted_count: number;
         };
         EligibleSellerData: {
-            /** @example Marco */
+            /** @example Magno */
             name: string;
             /** Format: uuid */
             partner_id: string;
@@ -11395,7 +11395,7 @@ export interface components {
              * Format: int64
              * @description The balance before the line, in the product's smallest unit; `null` without
              *     `stock_balance:read`.
-             * @example -139634940
+             * @example -131234940
              */
             current: number | null;
             /**
@@ -11423,7 +11423,7 @@ export interface components {
             /**
              * Format: int64
              * @description `current` plus the line's quantity; `null` without `stock_balance:read`.
-             * @example -215560980
+             * @example -202460980
              */
             resulting: number | null;
             unit: components["schemas"]["ErrorBalanceUnit"];
@@ -11962,14 +11962,14 @@ export interface components {
             /**
              * Format: int64
              * @description The debt, positive
-             * @example 180379800
+             * @example 170779800
              */
             quantity_grams: number;
             reference_price: components["schemas"]["GrainReferencePriceData"] | null;
             /**
              * Format: int64
              * @description quantity_grams × price_per_sack / 60000, half up
-             * @example 18037980
+             * @example 17077980
              */
             reference_value: number | null;
         };
@@ -12049,7 +12049,7 @@ export interface components {
         GuideLineBody: {
             /**
              * Format: int64
-             * @example 36691
+             * @example 40903
              */
             amount: number;
             /** Format: uuid */
@@ -12081,7 +12081,7 @@ export interface components {
             closed_at: string;
             /** Format: uuid */
             closed_by: string;
-            /** @example Marco Antonio Martins Ramos */
+            /** @example Magno Antonio Moreira Lemos */
             closed_by_name: string | null;
             /** Format: date */
             harvest_ends_on: string | null;
@@ -12105,7 +12105,7 @@ export interface components {
             status: string;
             /**
              * Format: int64
-             * @example 6179800
+             * @example 6059800
              */
             total_result: number | null;
             totals: components["schemas"]["ClosingTotals"];
@@ -12130,7 +12130,7 @@ export interface components {
             products: components["schemas"]["PreviewProductData"][];
             /**
              * Format: int64
-             * @example 6179800
+             * @example 6059800
              */
             total_result: number | null;
             totals: components["schemas"]["ClosingTotals"];
@@ -12377,7 +12377,7 @@ export interface components {
         ImportedParticipantBody: {
             /** @example 15 */
             external_id?: string | null;
-            /** @example Marco */
+            /** @example Magno */
             name?: string | null;
             /** @example producer */
             partner_type: string;
@@ -13951,11 +13951,11 @@ export interface components {
             group: string;
             /** Format: uuid */
             owner_id: string | null;
-            /** @example Marco Antonio Martins Ramos */
+            /** @example Magno Antonio Moreira Lemos */
             owner_name: string | null;
             /**
              * Format: int64
-             * @example 1212600000
+             * @example 1105800000
              */
             quantity: number;
         };
@@ -14096,12 +14096,12 @@ export interface components {
             external_id: string;
             /** Format: uuid */
             id: string;
-            /** @example MARCO ANTÔNIO */
+            /** @example MAGNO ANTÔNIO */
             name: string | null;
             own_stock: boolean;
             /** Format: uuid */
             partner_id: string | null;
-            /** @example Marco Antonio da Silva */
+            /** @example Magno Antonio da Silva */
             partner_name: string | null;
             partner_type: components["schemas"]["PartnerType"];
             /** Format: uuid */
@@ -14259,7 +14259,7 @@ export interface components {
             /** Format: uuid */
             seller_id: string;
             seller_is_shareholder: boolean;
-            /** @example Marco */
+            /** @example Magno */
             seller_name: string | null;
             /** @example open */
             status: string;
@@ -14343,7 +14343,7 @@ export interface components {
         };
         PartnerContractSellerData: {
             is_shareholder: boolean;
-            /** @example Marco */
+            /** @example Magno */
             name: string | null;
             /** Format: uuid */
             partner_id: string;
@@ -14943,7 +14943,7 @@ export interface components {
         PositionNetData: {
             /**
              * Format: int64
-             * @example -7037980
+             * @example -6077980
              */
             amount: number;
             grain_value_missing: boolean;
@@ -14970,7 +14970,7 @@ export interface components {
             /**
              * Format: int64
              * @description The balance before this line, after the earlier lines of the batch.
-             * @example -139634940
+             * @example -131234940
              */
             current: number;
             /** Format: uuid */
@@ -14985,7 +14985,7 @@ export interface components {
             product_id: string;
             /**
              * Format: int64
-             * @example -215560980
+             * @example -202460980
              */
             resulting: number;
             /** @example kilogram */
@@ -15044,7 +15044,7 @@ export interface components {
             product_id: string;
             /**
              * Format: int64
-             * @example 424073960
+             * @example 428773960
              */
             resulting: number;
             /** @example kilogram */
@@ -16079,7 +16079,7 @@ export interface components {
             product_id: string;
             /** Format: date-time */
             set_at: string;
-            /** @example Marco Antônio Martins Ramos */
+            /** @example Magno Antônio Moreira Lemos */
             set_by_name: string | null;
         };
         ReferencePriceInput: {
@@ -18150,7 +18150,7 @@ export interface components {
             position: number;
             /**
              * Format: int64
-             * @example 19819800
+             * @example 19219800
              */
             quantity: number;
             /** Format: int64 */
@@ -18488,7 +18488,7 @@ export interface components {
         ServiceClientData: {
             /** Format: uuid */
             partner_id: string;
-            /** @example Porto Cereais */
+            /** @example Prado Cereais */
             partner_name: string | null;
             /** Format: uuid */
             product_id: string;
@@ -18541,7 +18541,7 @@ export interface components {
             number: string;
             /** Format: uuid */
             partner_id: string;
-            /** @example Porto Cereais */
+            /** @example Prado Cereais */
             partner_name: string | null;
             /** Format: date */
             payment_due_on: string | null;
@@ -18871,7 +18871,7 @@ export interface components {
              * @example 5000000
              */
             net: number;
-            /** @example RK */
+            /** @example TX */
             partner_name: string | null;
             /** Format: date */
             settled_on: string;
@@ -18913,7 +18913,7 @@ export interface components {
         ShareholderData: {
             /** Format: uuid */
             partner_id: string;
-            /** @example Marco Antonio Martins Ramos */
+            /** @example Magno Antonio Moreira Lemos */
             partner_name: string | null;
         };
         ShareholderOwesData: {
@@ -18933,7 +18933,7 @@ export interface components {
             not_charged_truncated: boolean;
             /** Format: uuid */
             partner_id: string;
-            /** @example Marco Antônio Martins Ramos */
+            /** @example Magno Antônio Moreira Lemos */
             partner_name: string | null;
             shareholder_owes: components["schemas"]["ShareholderOwesData"];
         };
@@ -18953,16 +18953,16 @@ export interface components {
             /**
              * Format: int64
              * @description > 0 a favor do sócio; < 0 a favor da empresa; 0 zerado
-             * @example -7037980
+             * @example -6077980
              */
             net: number;
             /** Format: uuid */
             partner_id: string;
-            /** @example Marco Antônio Martins Ramos */
+            /** @example Magno Antônio Moreira Lemos */
             partner_name: string | null;
             /**
              * Format: int64
-             * @example 22037980
+             * @example 21077980
              */
             shareholder_owes_total: number;
         };
@@ -19328,7 +19328,7 @@ export interface components {
         StatementLineData: {
             /**
              * Format: int64
-             * @example -5200
+             * @example -4700
              */
             amount_cents: number;
             /** Format: uuid */
@@ -19505,7 +19505,7 @@ export interface components {
             /**
              * Format: int64
              * @description Signed: in +, out -
-             * @example -5200
+             * @example -4700
              */
             amount_cents: number;
             category_name: string | null;
@@ -20048,12 +20048,12 @@ export interface components {
             alias_id: string;
             /** @example 15 */
             external_id: string | null;
-            /** @example Marco */
+            /** @example Magno */
             name: string | null;
             own_stock: boolean;
             /** Format: uuid */
             partner_id: string | null;
-            /** @example Marco Antonio da Silva */
+            /** @example Magno Antonio da Silva */
             partner_name: string | null;
             partner_type: components["schemas"]["PartnerType"];
         };
@@ -20361,7 +20361,7 @@ export interface components {
             description: string;
             /** @example receivable */
             kind: string;
-            /** @example RK */
+            /** @example TX */
             partner_name: string | null;
         };
         TitleLine: {
@@ -20449,7 +20449,7 @@ export interface components {
             marked_at: string;
             /** Format: uuid */
             partner_id: string;
-            /** @example Marco Antônio Martins Ramos */
+            /** @example Magno Antônio Moreira Lemos */
             partner_name: string | null;
         };
         TitleSummaryData: {
@@ -20564,17 +20564,17 @@ export interface components {
         TotalsData: {
             /**
              * Format: int64
-             * @example 172449
+             * @example 195249
              */
             deductions: number;
             /**
              * Format: int64
-             * @example 1358970
+             * @example 1514970
              */
             earnings: number;
             /**
              * Format: int64
-             * @example 1186521
+             * @example 1319721
              */
             net: number;
         };
@@ -48388,7 +48388,7 @@ export interface operations {
                 partner_type?: string;
                 linked?: boolean;
                 partner_id?: string;
-                /** @example marco antonio */
+                /** @example magno antonio */
                 search?: string;
             };
             header?: {

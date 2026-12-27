@@ -530,7 +530,7 @@ mod tests {
             direction: "inbound".to_string(),
             product_id: world.soybean,
             partners: vec![
-                (PartnerType::Producer, world.marco),
+                (PartnerType::Producer, world.magno),
                 (PartnerType::Driver, world.joao),
             ],
             own_stock: false,
@@ -640,7 +640,7 @@ mod tests {
                 company_id: world.company_id,
                 kind: TicketStockKind::Entry,
                 product_id: world.soybean,
-                owner_id: Some(world.marco),
+                owner_id: Some(world.magno),
                 counterparty_id: None,
                 harvest_id: None,
                 quantity_grams: 30_000_000,
@@ -1012,7 +1012,7 @@ mod tests {
         }
         let mut subjects = action.subject_ids.clone();
         subjects.sort();
-        let mut chosen = vec![world.marco, world.joao];
+        let mut chosen = vec![world.magno, world.joao];
         chosen.sort();
         assert_eq!(subjects, chosen);
     }
@@ -1049,7 +1049,7 @@ mod tests {
             );
             let mut subjects = action.subject_ids.clone();
             subjects.sort();
-            let mut chosen = vec![world.marco, world.joao];
+            let mut chosen = vec![world.magno, world.joao];
             chosen.sort();
             assert_eq!(subjects, chosen);
         }

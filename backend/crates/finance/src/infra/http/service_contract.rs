@@ -304,7 +304,7 @@ pub struct ServiceContractData {
     #[schema(example = "open")]
     status: &'static str,
     partner_id: Uuid,
-    #[schema(required = true, example = "Porto Cereais")]
+    #[schema(required = true, example = "Prado Cereais")]
     partner_name: Option<String>,
     product_id: Uuid,
     #[schema(required = true, example = "Soja")]

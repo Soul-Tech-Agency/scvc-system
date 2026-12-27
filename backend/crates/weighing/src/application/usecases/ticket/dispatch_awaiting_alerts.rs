@@ -547,9 +547,9 @@ mod tests {
         run(&world, "2026-10-30T10:10:00-03:00").await;
 
         let text = serde_json::to_string(&world.store.events()).unwrap();
-        assert!(!text.contains("Marco"));
+        assert!(!text.contains("Magno"));
         let action = serde_json::to_string(&dispatch_actions(&world)).unwrap();
-        assert!(!action.contains("Marco"));
+        assert!(!action.contains("Magno"));
     }
 
     #[tokio::test]
@@ -584,14 +584,14 @@ mod tests {
         })
         .await;
         let soybean = world.soybean;
-        let marco = world.marco;
+        let magno = world.magno;
         let alias = world.product_alias_of("3");
         world
             .store
             .update_product_alias(alias.id(), |alias| alias.relink(Some(soybean)).unwrap());
         let producer = world.alias_of(PartnerType::Producer, "15");
         world.store.update_participant_alias(producer.id(), |alias| {
-            alias.relink(crate::enterprise::value_objects::participant_link::ParticipantLink::Partner(marco)).unwrap();
+            alias.relink(crate::enterprise::value_objects::participant_link::ParticipantLink::Partner(magno)).unwrap();
         });
         world.store.update_ticket(removed.id(), |ticket| {
             ticket.remove().unwrap();

@@ -46,7 +46,7 @@ The page decides the face from the request's status, whether it has quotes, and 
 | [ Entrega no mesmo dia                                  ]    |
 |                                                              |
 | Data da compra                 Quem comprou                  |
-| [ 14/10/2026 ] [cal]           [ Marquinho              ]    |
+| [ 14/10/2026 ] [cal]           [ Marcelino              ]    |
 |                                                              |
 | Ao marcar, o pedido passa para Comprado e fica em “Falta     |
 | lançar” até o financeiro lançar a despesa.                   |
@@ -70,7 +70,7 @@ The summary of the store (name, total, the two prices per unit) is plain text, w
 | O valor de toda a compra, não o preço de uma unidade.        |
 |                                                              |
 | Data da compra                 Quem comprou                  |
-| [ 11/10/2026 ] [cal]           [ Marquinho              ]    |
+| [ 11/10/2026 ] [cal]           [ Marcelino              ]    |
 |                                                              |
 | Sem cotação: não há preço de outras lojas para comparar.     |
 | Ao marcar, o pedido passa para Comprado e fica em “Falta     |
@@ -166,11 +166,11 @@ As under Layout. The footer stacks below 640 px (6.4). The date field opens the 
 
 | AC | Where |
 |---|---|
-| AC-8 (Loja B bought on 14/10/2026 by "Marquinho": Comprado; Loja C without a reason: "Informe por que não escolheu o menor preço."; with "Entrega no mesmo dia": accepted; `choose` without approval: `approval_not_required`) | "Marcar compra"; the reason; the 422 states |
+| AC-8 (Loja B bought on 14/10/2026 by "Marcelino": Comprado; Loja C without a reason: "Informe por que não escolheu o menor preço."; with "Entrega no mesmo dia": accepted; `choose` without approval: `approval_not_required`) | "Marcar compra"; the reason; the 422 states |
 | AC-9 (with approval: the choice goes to Aguardando aprovação; buying from Em cotação: `approval_required`; buying from Aguardando aprovação: `purchase_request_awaiting_approval`; Loja B after Loja C was approved: `choice_not_approved`) | "Escolher loja"; "loja aprovada"; the 422 states |
 | AC-10 (choosing again after "Não aprovado" sends it back to Aguardando aprovação) | "Escolher loja" is offered again from Não aprovado |
 | AC-16 (who bought is suggested from earlier names; so is the store) | "Quem comprou"; "Loja" |
-| AC-8a (bought without a quote at "Agropecuária São José" for R$ 380,00 on 15/10/2026 by "Marquinho": Comprado, no reason, no "Menor preço"; "Informe a loja."; "Informe o valor da compra.") | "Marcar compra sem cotação" |
+| AC-8a (bought without a quote at "Agropecuária São José" for R$ 380,00 on 15/10/2026 by "Marcelino": Comprado, no reason, no "Menor preço"; "Informe a loja."; "Informe o valor da compra.") | "Marcar compra sem cotação" |
 | AC-8b (with quotes, a store that wasn't quoted: "Escolha uma das cotações do pedido.") | the face is not offered over existing quotes; the 422 `quote_id` state |
 | AC-8c (approval on, no quotes: Aguardando aprovação; approved; another store or value: `choice_not_approved`; "Desfazer escolha" back to Aguardando) | "Escolher loja sem cotação"; "loja aprovada" |
 | AC-11a (the notice to the approvers, except whoever chose) | the notice sentence |

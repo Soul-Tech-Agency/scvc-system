@@ -536,23 +536,23 @@ describe("TicketsPage states", () => {
         scale_code: "48400",
         direction: "outbound",
         tractor_plate: null,
-        participants: [aTicketParticipant(), aTicketParticipant({ alias_id: "c7", partner_type: "customer", name: "Marco" })],
+        participants: [aTicketParticipant(), aTicketParticipant({ alias_id: "c7", partner_type: "customer", name: "Magno" })],
       });
       const entry = aTicket({
         id: "t6",
         scale_code: "48401",
         tractor_plate: null,
-        participants: [aTicketParticipant({ alias_id: "c7", partner_type: "customer", name: "Marco" })],
+        participants: [aTicketParticipant({ alias_id: "c7", partner_type: "customer", name: "Magno" })],
       });
       serveTickets(() => [exit, entry, skipped]);
       renderPage(<TicketsPage />);
 
       const table = await screen.findByRole("table");
       const rows = within(table).getAllByRole("row");
-      expect(rows[1]).toHaveTextContent("Cliente: Marco");
+      expect(rows[1]).toHaveTextContent("Cliente: Magno");
       expect(within(rows[1]).getByText("não informado")).toBeInTheDocument();
       expect(rows[2]).toHaveTextContent("Sem produtor");
-      expect(rows[2]).not.toHaveTextContent("Cliente: Marco");
+      expect(rows[2]).not.toHaveTextContent("Cliente: Magno");
       expect(rows[3]).toHaveTextContent("—");
       expect(within(rows[3]).getAllByText("não informado").length).toBeGreaterThan(0);
     });

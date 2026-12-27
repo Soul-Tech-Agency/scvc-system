@@ -197,9 +197,9 @@ mod tests {
         assert_eq!(
             response.data.totals,
             Totals {
-                earnings: 1_358_970,
-                deductions: 172_449,
-                net: 1_186_521
+                earnings: 1_514_970,
+                deductions: 195_249,
+                net: 1_319_721
             }
         );
         assert_eq!(response.data.warnings, []);

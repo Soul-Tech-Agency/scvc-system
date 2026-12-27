@@ -40,7 +40,7 @@ describe("month reads with the month writes off (deploy 1)", () => {
             state: "open",
             difference_cents: null,
             can_close: null,
-            balances: { as_of: "2026-07-31", statement_cents: null, system_cents: 39500, difference_cents: null },
+            balances: { as_of: "2026-07-31", statement_cents: null, system_cents: 43700, difference_cents: null },
           }),
         ],
       }),

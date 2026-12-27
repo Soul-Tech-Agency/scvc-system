@@ -244,16 +244,16 @@ mod tests {
     fn a_broken_down_darf_gives_the_employer_part_and_the_withholdings_apart() {
         let guide = darf(
             vec![
-                (GuideComponent::ThirdParties, 36_691),
-                (GuideComponent::EmployeeInss, 172_449 - 46_495),
+                (GuideComponent::ThirdParties, 40_903),
+                (GuideComponent::EmployeeInss, 195_249 - 54_495),
             ],
-            36_691 + 125_954,
+            40_903 + 140_754,
         );
 
-        let actual = actual(std::slice::from_ref(&guide), 125_954, 0);
+        let actual = actual(std::slice::from_ref(&guide), 140_754, 0);
 
-        assert_eq!(actual.employer_previdenciario, Some(36_691));
-        assert_eq!(actual.employee_inss, Some(125_954));
+        assert_eq!(actual.employer_previdenciario, Some(40_903));
+        assert_eq!(actual.employee_inss, Some(140_754));
         assert_eq!(actual.fgts, None);
         assert!(!actual.no_breakdown);
         assert!(guide.consistency().iter().all(|role| role.consistent));
@@ -283,15 +283,15 @@ mod tests {
     fn a_darf_without_employer_lines_is_treated_as_without_breakdown() {
         let actual = actual(
             &[darf(
-                vec![(GuideComponent::EmployeeInss, 125_954)],
-                36_691 + 125_954,
+                vec![(GuideComponent::EmployeeInss, 140_754)],
+                40_903 + 140_754,
             )],
-            125_954,
+            140_754,
             0,
         );
 
-        assert_eq!(actual.employer_previdenciario, Some(36_691));
-        assert_eq!(actual.employee_inss, Some(125_954));
+        assert_eq!(actual.employer_previdenciario, Some(40_903));
+        assert_eq!(actual.employee_inss, Some(140_754));
         assert!(actual.no_breakdown);
     }
 
@@ -302,20 +302,20 @@ mod tests {
             lines: vec![],
             titles: vec![TitleFacts {
                 role: TitleRole::Personnel,
-                total: 110_000,
+                total: 122_000,
                 removed: false,
             }],
         };
         let funrural = GuideFacts {
             kind: GuideKind::DctfwebDarf,
             lines: vec![
-                (GuideComponent::ThirdParties, 36_691),
+                (GuideComponent::ThirdParties, 40_903),
                 (GuideComponent::FunruralProduction, 50_000),
             ],
             titles: vec![
                 TitleFacts {
                     role: TitleRole::Personnel,
-                    total: 36_691,
+                    total: 40_903,
                     removed: false,
                 },
                 TitleFacts {
@@ -328,8 +328,8 @@ mod tests {
 
         let actual = actual(&[fgts, funrural.clone()], 0, 0);
 
-        assert_eq!(actual.fgts, Some(110_000));
-        assert_eq!(actual.employer_previdenciario, Some(36_691));
+        assert_eq!(actual.fgts, Some(122_000));
+        assert_eq!(actual.employer_previdenciario, Some(40_903));
         let consistency = funrural.consistency();
         assert!(
             consistency
@@ -350,20 +350,20 @@ mod tests {
         let employees = [
             EmployeeMonth {
                 employee_id: b,
-                earnings: 223_509,
-                consumed: 128_509,
-                inss_base: 223_509,
+                earnings: 239_509,
+                consumed: 144_509,
+                inss_base: 239_509,
                 inss_base_thirteenth: 0,
-                fgts_amount: 17_880,
+                fgts_amount: 19_160,
                 provisions: 25_000,
             },
             EmployeeMonth {
                 employee_id: a,
-                earnings: 350_837,
+                earnings: 370_837,
                 consumed: 0,
-                inss_base: 350_837,
+                inss_base: 370_837,
                 inss_base_thirteenth: 0,
-                fgts_amount: 28_066,
+                fgts_amount: 29_666,
                 provisions: 40_000,
             },
         ];
@@ -379,9 +379,9 @@ mod tests {
         );
         assert_eq!(
             costs[0].cost,
-            350_837 + costs[0].charges_on_remainder + 40_000
+            370_837 + costs[0].charges_on_remainder + 40_000
         );
-        let remainder = 223_509 - 128_509;
+        let remainder = 239_509 - 144_509;
         assert_eq!(
             costs[1].cost,
             remainder + costs[1].charges_on_remainder + 25_000

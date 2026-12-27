@@ -22,7 +22,7 @@ configure({ asyncUtilTimeout: 5_000 });
 const sicredi: Account = {
   ...anAccount({
     name: "Sicredi PJ",
-    opening_balance: 94_500_000,
+    opening_balance: 81_200_000,
     opening_on: "2026-01-01",
     balance: 95_123_000,
     has_transactions: true,
@@ -86,20 +86,20 @@ describe("Corrigir a abertura (finance-entry-correction S3)", () => {
     expect(balance).toHaveAccessibleDescription(
       /Corrigir o saldo inicial muda o saldo atual e o saldo depois de cada lançamento pela mesma diferença\. Nenhum lançamento ou baixa muda\./,
     );
-    await retype(balance, "39500");
+    await retype(balance, "43700");
     await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
 
     const confirm = await screen.findByRole("alertdialog", { name: "Corrigir a abertura de Sicredi PJ?" });
-    expect(confirm).toHaveTextContent("Saldo inicial R$ 945.000,00 → passa para R$ 395,00");
-    expect(confirm).toHaveTextContent("Saldo atual R$ 951.230,00 → passa para R$ 6.625,00");
-    expect(confirm).toHaveTextContent("O saldo depois de cada lançamento cai R$ 944.605,00.");
+    expect(confirm).toHaveTextContent("Saldo inicial R$ 812.000,00 → passa para R$ 437,00");
+    expect(confirm).toHaveTextContent("Saldo atual R$ 951.230,00 → passa para R$ 139.667,00");
+    expect(confirm).toHaveTextContent("O saldo depois de cada lançamento cai R$ 811.563,00.");
     expect(confirm).toHaveTextContent("Nenhum lançamento ou baixa muda.");
     expect(within(confirm).getByRole("button", { name: "Cancelar" })).toHaveFocus();
     expect([...bodies]).toEqual([]);
 
     await userEvent.click(within(confirm).getByRole("button", { name: "Corrigir abertura" }));
     await waitFor(() => expect(router.push).toHaveBeenCalledWith("/financeiro/contas"));
-    expect([...bodies]).toEqual([{ opening_balance: 39_500 }]);
+    expect([...bodies]).toEqual([{ opening_balance: 43_700 }]);
     await waitFor(() => expect(bodies.detailReads.count).toBeGreaterThan(1));
     expect(success).toHaveBeenCalledWith("Abertura da conta corrigida.");
   });
@@ -107,13 +107,13 @@ describe("Corrigir a abertura (finance-entry-correction S3)", () => {
   it("sends nothing when the confirmation is cancelled", async () => {
     const bodies = serve(() => sicredi);
     await openPage();
-    await retype(screen.getByRole("textbox", { name: "Saldo inicial" }), "39500");
+    await retype(screen.getByRole("textbox", { name: "Saldo inicial" }), "43700");
     await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
     const confirm = await screen.findByRole("alertdialog");
     await userEvent.click(within(confirm).getByRole("button", { name: "Cancelar" }));
     await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
     expect([...bodies]).toEqual([]);
-    expect(screen.getByRole("textbox", { name: "Saldo inicial" })).toHaveValue("395,00");
+    expect(screen.getByRole("textbox", { name: "Saldo inicial" })).toHaveValue("437,00");
   });
 
   it("AC-26: limits the opening date to the first lançamento on the screen", async () => {
@@ -194,7 +194,7 @@ describe("Corrigir a abertura (finance-entry-correction S3)", () => {
       },
     );
     await openPage(member);
-    await retype(screen.getByRole("textbox", { name: "Saldo inicial" }), "39500");
+    await retype(screen.getByRole("textbox", { name: "Saldo inicial" }), "43700");
     await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
 
     const alert = await screen.findByRole("alert");
@@ -248,9 +248,9 @@ describe("Corrigir a abertura (finance-entry-correction S3)", () => {
   it("before the first lançamento, account:update edits the opening as before, with no confirmation", async () => {
     const bodies = serve(() => ({ ...sicredi, has_transactions: false, first_transaction_on: null }));
     await openPage(member);
-    await retype(screen.getByRole("textbox", { name: "Saldo inicial" }), "39500");
+    await retype(screen.getByRole("textbox", { name: "Saldo inicial" }), "43700");
     await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
-    await waitFor(() => expect([...bodies]).toEqual([{ opening_balance: 39_500 }]));
+    await waitFor(() => expect([...bodies]).toEqual([{ opening_balance: 43_700 }]));
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
   });
 });

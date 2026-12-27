@@ -109,10 +109,10 @@ mod tests {
     #[tokio::test]
     async fn answers_one_row_per_current_shareholder_by_name_with_the_totals() {
         let kit = Shareholders::new();
-        kit.open_payable(kit.marco, 15_000_000);
-        kit.grain_debt(kit.marco, -180_379_800);
-        kit.price(kit.marco, 6_000);
-        kit.open_receivable(kit.carlos, 1_000);
+        kit.open_payable(kit.magno, 15_000_000);
+        kit.grain_debt(kit.magno, -170_779_800);
+        kit.price(kit.magno, 6_000);
+        kit.open_receivable(kit.clovis, 1_000);
 
         let rows = list(&kit, &kit.kit.member(&["shareholder_account:read"]))
             .await
@@ -122,19 +122,19 @@ mod tests {
             rows,
             vec![
                 ShareholderPositionSummary {
-                    partner_id: kit.carlos,
-                    partner_name: "Carlos Ramos".to_string(),
+                    partner_id: kit.clovis,
+                    partner_name: "Clovis Lemos".to_string(),
                     company_owes_total: 0,
                     shareholder_owes_total: 1_000,
                     net: -1_000,
                     grain_value_missing: false,
                 },
                 ShareholderPositionSummary {
-                    partner_id: kit.marco,
-                    partner_name: "Marco Antônio Martins Ramos".to_string(),
+                    partner_id: kit.magno,
+                    partner_name: "Magno Antônio Moreira Lemos".to_string(),
                     company_owes_total: 15_000_000,
-                    shareholder_owes_total: 18_037_980,
-                    net: -3_037_980,
+                    shareholder_owes_total: 17_077_980,
+                    net: -2_077_980,
                     grain_value_missing: false,
                 },
             ]
@@ -144,26 +144,26 @@ mod tests {
     #[tokio::test]
     async fn a_removed_partner_is_not_listed() {
         let kit = Shareholders::new();
-        kit.kit.partners.remove(kit.kit.company_id, kit.carlos);
+        kit.kit.partners.remove(kit.kit.company_id, kit.clovis);
 
         let rows = list(&kit, &kit.kit.owner()).await.unwrap();
 
         assert_eq!(
             rows.iter().map(|row| row.partner_id).collect::<Vec<_>>(),
-            [kit.marco]
+            [kit.magno]
         );
     }
 
     #[tokio::test]
     async fn a_grain_debt_without_price_is_flagged_and_left_out_of_the_sum() {
         let kit = Shareholders::new();
-        kit.grain_debt(kit.marco, -60_000);
+        kit.grain_debt(kit.magno, -60_000);
 
         let rows = list(&kit, &kit.kit.owner()).await.unwrap();
-        let marco = rows.iter().find(|row| row.partner_id == kit.marco).unwrap();
+        let magno = rows.iter().find(|row| row.partner_id == kit.magno).unwrap();
 
-        assert!(marco.grain_value_missing);
-        assert_eq!(marco.shareholder_owes_total, 0);
+        assert!(magno.grain_value_missing);
+        assert_eq!(magno.shareholder_owes_total, 0);
     }
 
     #[tokio::test]
@@ -194,7 +194,7 @@ mod tests {
         kit.title_of(
             Uuid::now_v7(),
             TitleKind::Payable,
-            Some(kit.marco),
+            Some(kit.magno),
             TitleOrigin::Manual,
             "2026-09-30",
             5_000,
@@ -202,7 +202,7 @@ mod tests {
         kit.kit.stock.set(
             Uuid::now_v7(),
             kit.kit.corn.id,
-            Some(kit.marco),
+            Some(kit.magno),
             None,
             -60_000,
         );

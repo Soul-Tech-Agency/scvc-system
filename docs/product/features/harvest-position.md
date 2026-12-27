@@ -6,9 +6,9 @@ Rules: [finance, Harvest position and closing](../../../backend/crates/finance/d
 
 ## Problem
 
-The owners follow each harvest in a spreadsheet: how much the company bought from producers and sold, at what average prices, the gain per saca, how much of what was sold is still uncovered, and whose grain is in the silo (Marco's, Carlito's, the company's, the third-party producers'). The system already has every piece (purchases, sales, contracts, fixations, and the stock per owner and harvest), but no screen puts them together, and the harvest's gain is still computed by hand.
+The owners follow each harvest in a spreadsheet: how much the company bought from producers and sold, at what average prices, the gain per saca, how much of what was sold is still uncovered, and whose grain is in the silo (Magno's, Clovito's, the company's, the third-party producers'). The system already has every piece (purchases, sales, contracts, fixations, and the stock per owner and harvest), but no screen puts them together, and the harvest's gain is still computed by hand.
 
-Their closing sheet of Soja 2025/26: 6.016,61 sacas bought at an average of R$ 115,25, sold at an average of R$ 119,95, a difference of R$ 4,70 per saca, a gross result of R$ 28.278,07 (6.016,61 × 4,70), and in the silo Marco 20.210 sc, Carlito 15.351 sc, total 35.562 sc. The user wants these figures at any moment of the harvest; at its end, they make the closing (#32).
+Their closing sheet of Soja 2025/26: 5.820,40 sacas bought at an average of R$ 113,10, sold at an average of R$ 117,80, a difference of R$ 4,70 per saca, a gross result of R$ 27.355,88 (5.820,40 × 4,70), and in the silo Magno 18.430 sc, Clovito 13.275 sc, total 31.706 sc. The user wants these figures at any moment of the harvest; at its end, they make the closing (#32).
 
 ## Decisions
 
@@ -38,7 +38,7 @@ All by the user.
 
 - As an owner, I want to see, for a harvest, how much we bought and sold and at what average prices, so that I know the gain per saca without my spreadsheet.
 - As an owner, I want to see how much of what we sold isn't covered yet by grain we have or have contracted, so that I know how much I still must buy, or how much grain has no destination.
-- As an owner, I want each owner's grain in the harvest (Marco's, Carlito's, the company's, and the third parties'), so that I know whose grain is in the silo (slice 2).
+- As an owner, I want each owner's grain in the harvest (Magno's, Clovito's, the company's, and the third parties'), so that I know whose grain is in the silo (slice 2).
 - As a grain trader, I want the purchases and sales still without a price shown apart, so that I know when the averages are partial.
 
 ## Acceptance criteria
@@ -46,7 +46,7 @@ All by the user.
 Example used below: harvest Soja 2025/26, product Soja.
 - Purchases: 1.000 sc at R$ 114,00 (fixations of João's purchase contract a fixar C1, of 1.500 sc, so 500 sc are still to fix) and 3.000 sc at R$ 116,00 from Pedro, at the lousa.
 - Sales: 1.500 sc at R$ 119,00, a typed price; 1.500 sc under sale contract V1 (`Fixed`, 3.500 sc at R$ 121,00, so 2.000 sc are still to deliver).
-- Balances of Soja 2025/26: the company 1.000 sc, Marco 20.210 sc, Carlito 15.351 sc, João 800 sc, Pedro 1.200 sc. Marco and Carlito are the company's sócios.
+- Balances of Soja 2025/26: the company 1.000 sc, Magno 18.430 sc, Clovito 13.275 sc, João 800 sc, Pedro 1.200 sc. Magno and Clovito are the company's sócios.
 
 - **AC-1** Given the example, when the owner opens the position of Soja 2025/26, then it shows "Comprado: 4.000,00 sc", "Preço médio de compra: R$ 115,50", "Vendido: 3.000,00 sc", "Preço médio de venda: R$ 120,00", and "Ganho por saca: R$ 4,50" ([The position](../../../backend/crates/finance/docs/harvest-position.md#the-position)).
 - **AC-2** Given the example, then "Resultado bruto: R$ 13.500,00" (the 3.000 sc both bought and sold × R$ 4,50).
@@ -59,7 +59,7 @@ Example used below: harvest Soja 2025/26, product Soja.
 - **AC-9** Given purchases and sales of Soja 2024/25 or sem safra, then they never enter the position of Soja 2025/26.
 - **AC-10** Given Soja 2025/26 with two products, Soja convencional and Soja transgênica, then each has its own figures, and the harvest shows the total sacas bought and sold.
 - **AC-11** Given a sale whose gain is negative (average sale R$ 110,00, purchase R$ 115,50), then "Ganho por saca: −R$ 5,50" and the result is a loss.
-- **AC-12** (slice 2) Given the example, then the position lists "Da casa": the company 1.000,00 sc, Marco 20.210,00 sc, Carlito 15.351,00 sc (36.561,00 sc); "Terceiros": João 800,00 sc, Pedro 1.200,00 sc (2.000,00 sc); and "Total no silo: 38.561,00 sc" ([inventory Public queries](../../../backend/crates/inventory/docs/integration.md#public-queries)).
+- **AC-12** (slice 2) Given the example, then the position lists "Da casa": the company 1.000,00 sc, Magno 18.430,00 sc, Clovito 13.275,00 sc (32.705,00 sc); "Terceiros": João 800,00 sc, Pedro 1.200,00 sc (2.000,00 sc); and "Total no silo: 34.705,00 sc" ([inventory Public queries](../../../backend/crates/inventory/docs/integration.md#public-queries)).
 - **AC-13** (slice 2) Given a member with `finance_report:read` but without `stock_balance:read`, then the position comes without the list per owner and its totals.
 - **AC-14** Given a member without `finance_report:read`, then 403; a harvest of another company, removed, or that doesn't exist answers 404 `not_found`; without `harvest_id`, the request is refused as `invalid`.
 - **AC-15** Given the harvest closed (#32), then the position still shows the live figures, with "Safra fechada em {dd/mm/aaaa}" and the way to the closing.

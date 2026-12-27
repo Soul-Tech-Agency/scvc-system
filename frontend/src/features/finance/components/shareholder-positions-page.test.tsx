@@ -31,7 +31,7 @@ describe("Posição dos sócios (list)", () => {
       aSummary(),
       aSummary({
         partner_id: "p2",
-        partner_name: "Marco Filho",
+        partner_name: "Magno Filho",
         company_owes_total: 500000,
         shareholder_owes_total: 0,
         net: 500000,
@@ -41,14 +41,14 @@ describe("Posição dos sócios (list)", () => {
     renderInCompany(<ShareholderPositionsPage />);
 
     expect(await screen.findByRole("heading", { level: 1, name: "Posição dos sócios" })).toBeInTheDocument();
-    const link = await screen.findByRole("link", { name: "Ver a posição de Marco Antônio Martins Ramos" });
+    const link = await screen.findByRole("link", { name: "Ver a posição de Magno Antônio Moreira Lemos" });
     expect(link).toHaveAttribute("href", `/financeiro/posicao-de-socios/${PARTNER_ID}`);
     const first = link.closest("tr") as HTMLElement;
     expect(within(first).getByText("A favor da Cerealista")).toBeInTheDocument();
-    expect(within(first).getByText("R$ 70.379,80")).toBeInTheDocument();
-    expect(within(first).getByText("R$ 70.379,80")).not.toHaveClass("text-destructive");
+    expect(within(first).getByText("R$ 60.779,80")).toBeInTheDocument();
+    expect(within(first).getByText("R$ 60.779,80")).not.toHaveClass("text-destructive");
     expect(first.textContent).not.toContain("−");
-    expect(screen.getByText("A favor de Marco Filho")).toBeInTheDocument();
+    expect(screen.getByText("A favor de Magno Filho")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Ver a posição de Sem nome" })).toBeInTheDocument();
     expect(screen.getByText("Zerado")).toBeInTheDocument();
     expect(screen.getByText(/^Valores até hoje, \d{2}\/\d{2}\/\d{4}\. O grão que o sócio deve entra pelo preço de referência\.$/)).toBeInTheDocument();
@@ -123,7 +123,7 @@ describe("Posição dos sócios (list)", () => {
     setViewportWidth(360);
     serve(() => [aSummary()]);
     renderInCompany(<ShareholderPositionsPage />);
-    const link = await screen.findByRole("link", { name: "Ver a posição de Marco Antônio Martins Ramos" });
+    const link = await screen.findByRole("link", { name: "Ver a posição de Magno Antônio Moreira Lemos" });
     const row = link.closest("li") as HTMLElement;
     expect(screen.queryByRole("table")).not.toBeInTheDocument();
     expect(within(row).getByText("A Cerealista deve")).toBeInTheDocument();

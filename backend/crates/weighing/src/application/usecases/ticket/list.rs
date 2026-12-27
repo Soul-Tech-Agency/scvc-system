@@ -377,7 +377,7 @@ mod tests {
             ids(
                 &world,
                 ListTicketsRequest {
-                    partner_id: Some(world.marco),
+                    partner_id: Some(world.magno),
                     ..ListTicketsRequest::default()
                 }
             )
@@ -388,7 +388,7 @@ mod tests {
             ids(
                 &world,
                 ListTicketsRequest {
-                    partner_id: Some(world.marco),
+                    partner_id: Some(world.magno),
                     partner_type: Some("driver".to_string()),
                     ..ListTicketsRequest::default()
                 }

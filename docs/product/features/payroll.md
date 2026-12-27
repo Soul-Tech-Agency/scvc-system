@@ -80,8 +80,8 @@ Source: the user's brief of 2026-11-05 (`inbox/specs/user-payroll-spec-2026-11-0
 - **AC-24.** Every change is recorded in the audit log (who, when, what; salary values are never in a log line).
 
 **Brief acceptance criteria (fixture: the farm's real October/2026 run)**
-- **AC-25.** Farm, competencia 10/2026, 5 employees: proventos **13.589,70**; descontos **1.724,49**; liquido **11.865,21**; INSS base 13.589,70; FGTS **1.087,14** (the sum of the per-employee values 280,66 + 288,58 + 50,52 + 178,80 + 288,58); terceiros **366,91** (2.7%, within a R$ 0,01 tolerance; the straight 2.7% is 366,92); employer INSS 0,00; RAT 0,00.
-- **AC-26.** The same base under the grain merchant's profile yields INSS 20% (2.717,94 on 13.589,70) + RAT x FAP + terceiros 5.8% (about 788,20) + FGTS 8%, using the rates in effect (the RAT x FAP rate depends on the CNAE, to confirm).
+- **AC-25.** Farm, competencia 10/2026, 5 employees: proventos **15.149,70**; descontos **1.952,49**; liquido **13.197,21**; INSS base 15.149,70; FGTS **1.211,94** (the sum of the per-employee values 296,66 + 312,58 + 58,52 + 191,60 + 352,58); terceiros **409,03** (2.7%, within a R$ 0,01 tolerance; the straight 2.7% is 409,04); employer INSS 0,00; RAT 0,00.
+- **AC-26.** The same base under the grain merchant's profile yields INSS 20% (3.029,94 on 15.149,70) + RAT x FAP + terceiros 5.8% (about 878,68) + FGTS 8%, using the rates in effect (the RAT x FAP rate depends on the CNAE, to confirm).
 - **AC-27.** Changing a rate with a new valid_from does not alter past competencias (as AC-3).
 - **AC-28.** A guide recorded with a different value shows divergence, and the cost reports use the guide's value.
 - **AC-29.** Paying vacation consumes the vacation provision.
@@ -111,7 +111,7 @@ None open. Q-1..Q-7 were **answered by the user on 2026-11-05** and are AC-32 to
 - **AC-35 (was Q-4, who records).** The owner and members with "Folha" record and correct payroll runs (new versions, AC-9).
 - **AC-36 (was Q-5, retention).** Payroll data is kept while the company exists and is included in the company export (labor and social-security evidence); it is **never purged by a deadline**. The accountant's PDF follows the 5-year retention of [document-attachments](document-attachments.md) (AC-43).
 - **AC-37 (was Q-6, allocation of a new employee).** A new employee's cost goes by the employee's registered area; with none, to "administrative". Either way the split is marked **"rateio pendente de revisao"** until a member with Folha confirms it; the marker is derived (a split not yet confirmed), shows in the reports as a warning, and does not block them. Refines AC-18.
-- **AC-38 (was Q-7, rounding).** Estimated charges are shown to the cent on the total (FGTS stays per employee, AC-12); the **R$ 1,00 tolerance absorbs the accountant's truncation** (checked on Oct/2026: terceiros 366,92 computed vs 366,91 reported); the guide's value prevails (AC-14).
+- **AC-38 (was Q-7, rounding).** Estimated charges are shown to the cent on the total (FGTS stays per employee, AC-12); the **R$ 1,00 tolerance absorbs the accountant's truncation** (checked on Oct/2026: terceiros 409,04 computed vs 409,03 reported); the guide's value prevails (AC-14).
 - **AC-39 (documents of payroll accounts).** Documents attached to accounts of the payroll category (guides, payslips) follow the Folha permission ([document-attachments](document-attachments.md) AC-48).
 
 ## Answered questions from the Architect's ADR 0017 (user, 2026-11-05: U-1..U-9 = 1a 2a 3a 4a 5b 6a 7b 8a 9a)

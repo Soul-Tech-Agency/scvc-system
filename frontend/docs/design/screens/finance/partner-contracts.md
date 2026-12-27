@@ -17,7 +17,7 @@ The harvest position's section "Contratos de sócios" (AC-26 to AC-29) is in `ha
 
 ## Purpose
 
-A sócio sells **his own grain**, kept in the company's warehouse, to a buyer. The contract is in his name: "Marco vende 5.000 sc de Soja 2025/26 a Trading Y, a R$ 121,00". The company only stores the grain and charges the drying and cleaning fee on each load. The list follows these contracts: how much was agreed, how much has left, and how much is still to go.
+A sócio sells **his own grain**, kept in the company's warehouse, to a buyer. The contract is in his name: "Magno vende 5.000 sc de Soja 2025/26 a Trading Y, a R$ 121,00". The company only stores the grain and charges the drying and cleaning fee on each load. The list follows these contracts: how much was agreed, how much has left, and how much is still to go.
 
 **Kept apart from the company's contracts, on purpose.** These contracts have their own menu entry, their own list and their own number sequence, and never appear in "Contratos" (AC-20, AC-31). Every screen names them with the words **"Contrato de sócio"** next to the number (AC-3), because `004/2026` of a sócio and `004/2026` of the company are different contracts.
 
@@ -27,8 +27,8 @@ The same idea as `contract.md` ("How a contract is named"), with its own words. 
 
 | Form | Text |
 |---|---|
-| Full (the page title, a picker option, a link's text) | "Contrato de sócio 004/2026 · Marco para Trading Y" |
-| In a sentence (a confirmation, a dialog's line) | "o contrato de sócio 004/2026, de Marco para Trading Y" |
+| Full (the page title, a picker option, a link's text) | "Contrato de sócio 004/2026 · Magno para Trading Y" |
+| In a sentence (a confirmation, a dialog's line) | "o contrato de sócio 004/2026, de Magno para Trading Y" |
 | Short (a table cell, a chip) | the badge **Contrato de sócio** followed by "004/2026"; never the number alone |
 
 - **Names:** the sócio and the buyer are the partners' names as the API sends them. "Sócio removido" or "Comprador removido" when a name is `null`; a purged partner shows with no name, as the sócios list does (AC-5).
@@ -58,9 +58,9 @@ Desktop:
 | | Contrato                          Produto · Safra       Preço          Entregue        Situação [..] |
 | |----------------------------------------------------------------------------------------------| |
 | | [Contrato de sócio] 004/2026      Soja · Soja 2025/26   R$ 121,00 / sc  1.200,00 de     [Aberto] [..] |
-| | Marco para Trading Y              Entrega 10/11 a 30/11  5.000,00 sc  [barra]                   |
+| | Magno para Trading Y              Entrega 10/11 a 30/11  5.000,00 sc  [barra]                   |
 | | [Contrato de sócio] 002/2026      Milho · Milho 2026    R$ 58,00 / sc   3.150,00 de     [Aberto] [..] |
-| | Carlos para Trading Z                                  3.000,00 sc [Entregue acima]           |
+| | Clovis para Trading Z                                  3.000,00 sc [Entregue acima]           |
 | +----------------------------------------------------------------------------------------------+ |
 | 1–3 de 3                                                                                         |
 +--------------------------------------------------------------------------------------------------+
@@ -80,7 +80,7 @@ Phone (360 px): "Situação" stays inline and the other filters go into the "Fil
 +--------------------------------+
 | [Contrato de sócio] 004/2026 [..]|
 | [Aberto]                        |
-| Marco para Trading Y            |
+| Magno para Trading Y            |
 | Soja · Soja 2025/26             |
 | 5.000,00 sc · R$ 121,00 / sc    |
 | Entregue 1.200,00 de 5.000,00 sc|
@@ -161,7 +161,7 @@ The menu button is named "Ações do contrato de sócio {número}". Each item sh
 
 ## Accessibility
 
-- Table `caption` "Lista de contratos de sócios". The first column's link is named with the full form ("Contrato de sócio 004/2026 · Marco para Trading Y"), so a screen reader never hears the number alone.
+- Table `caption` "Lista de contratos de sócios". The first column's link is named with the full form ("Contrato de sócio 004/2026 · Magno para Trading Y"), so a screen reader never hears the number alone.
 - The badges are words with icons; the `Progress` bar is `aria-hidden`, since the numbers beside it are the content.
 - The result count is announced politely after a filter changes. After "Encerrar", "Reabrir" or "Remover", focus goes to the page heading.
 

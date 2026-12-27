@@ -421,7 +421,7 @@ mod tests {
                 ParticipantDraft {
                     partner_type: PartnerType::Producer,
                     external_id: "15".to_string(),
-                    name: "Marco".to_string(),
+                    name: "Magno".to_string(),
                 },
                 ParticipantDraft {
                     partner_type: PartnerType::Driver,
@@ -599,7 +599,7 @@ mod tests {
         participants.participants.push(ParticipantDraft {
             partner_type: PartnerType::Producer,
             external_id: "87".to_string(),
-            name: "Marco Antonio".to_string(),
+            name: "Magno Antonio".to_string(),
         });
         let mut discounts = draft();
         discounts.discounts.push(DiscountDraft {

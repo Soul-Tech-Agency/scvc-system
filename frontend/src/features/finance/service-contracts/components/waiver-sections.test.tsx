@@ -54,7 +54,7 @@ describe("Isenção da taxa de retirada", () => {
     const section = (await screen.findByRole("heading", { name: "Isenção da taxa de retirada" })).closest("section") as HTMLElement;
     expect(
       within(section).getByText(
-        "As retiradas de Soja de Porto Cereais não pagam a taxa de secagem e limpeza até as sacas medidas neste contrato, até 30/12/2026. O que passar paga a taxa.",
+        "As retiradas de Soja de Prado Cereais não pagam a taxa de secagem e limpeza até as sacas medidas neste contrato, até 30/12/2026. O que passar paga a taxa.",
       ),
     ).toBeInTheDocument();
     expect(within(section).getByText("1.500,00 sc (90.000 kg)")).toBeInTheDocument();
@@ -116,10 +116,10 @@ describe("Taxas de retirada a cobrar", () => {
     const [approve] = await screen.findAllByRole("button", { name: "Aprovar" });
     await user.click(approve as HTMLElement);
     const dialog = await screen.findByRole("dialog", { name: /^Aprovar a cobrança de 30,00\ssc$/ });
-    expect(within(dialog).getByText("Porto Cereais · Soja · contrato 001/2026")).toBeInTheDocument();
+    expect(within(dialog).getByText("Prado Cereais · Soja · contrato 001/2026")).toBeInTheDocument();
     expect(await within(dialog).findByText("Hoje mais 5 dias úteis, o prazo da configuração.")).toBeInTheDocument();
     expect(
-      within(dialog).getByText(`Será criada uma conta a receber de Porto Cereais de R$ 90,00, vencendo em ${formatCalendarDate(PROPOSED)}.`),
+      within(dialog).getByText(`Será criada uma conta a receber de Prado Cereais de R$ 90,00, vencendo em ${formatCalendarDate(PROPOSED)}.`),
     ).toBeInTheDocument();
     await user.click(within(dialog).getByRole("button", { name: "Aprovar cobrança" }));
     await waitFor(() => expect(bodies).toEqual([{ version: 1, due_on: PROPOSED }]));

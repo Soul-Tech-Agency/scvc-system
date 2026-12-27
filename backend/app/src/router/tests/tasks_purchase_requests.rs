@@ -433,7 +433,7 @@ impl AssistantRequest {
 #[sqlx::test]
 async fn a_confirmed_buy_of_a_request_of_a_task_needs_its_version(pool: PgPool) {
     let request = AssistantRequest::new(pool).await;
-    let purchase = json!({ "quote_id": request.quote_id, "bought_by": "Marquinho" });
+    let purchase = json!({ "quote_id": request.quote_id, "bought_by": "Marcelino" });
 
     let (status, refused) = request.confirm("buy", purchase.clone()).await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
@@ -441,7 +441,7 @@ async fn a_confirmed_buy_of_a_request_of_a_task_needs_its_version(pool: PgPool) 
 
     let bought = request.confirm_at_the_version_read("buy", purchase).await;
     assert_eq!(bought["status"], "bought");
-    assert_eq!(bought["bought"]["bought_by"], "Marquinho");
+    assert_eq!(bought["bought"]["bought_by"], "Marcelino");
     assert_eq!(bought["choice"]["amount"], 200_000);
 }
 

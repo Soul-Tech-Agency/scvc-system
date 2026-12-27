@@ -37,7 +37,7 @@ const ACCOUNT_LOCK =
   "A conta Sicredi Principal está fechada em 06/2026. Para lançar ou corrigir nesse mês, o dono precisa reabrir a conta.";
 
 async function matchTheSampleLine(user: ReturnType<typeof userEvent.setup>) {
-  const boxes = await screen.findAllByRole("checkbox", { name: nb("Selecionar 27/07/2026, −R$ 52,00") });
+  const boxes = await screen.findAllByRole("checkbox", { name: nb("Selecionar 27/07/2026, −R$ 47,00") });
   for (const box of boxes) await user.click(box);
   await user.click(screen.getByRole("button", { name: "Conciliar" }));
 }
@@ -217,6 +217,6 @@ describe("period close against the generated contract (#129)", () => {
 
     await waitFor(() => expect(success).toHaveBeenCalledWith("Conciliação desfeita."));
     await waitFor(() => expect(reads.requests).toBeGreaterThan(1));
-    expect((await screen.findAllByRole("checkbox", { name: nb("Selecionar 27/07/2026, −R$ 52,00") })).length).toBe(2);
+    expect((await screen.findAllByRole("checkbox", { name: nb("Selecionar 27/07/2026, −R$ 47,00") })).length).toBe(2);
   });
 });

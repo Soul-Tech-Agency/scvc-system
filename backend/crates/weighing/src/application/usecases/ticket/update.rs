@@ -747,10 +747,10 @@ mod tests {
             world.scale.id(),
             PartnerType::Producer,
             "87",
-            Some("Marco Antonio"),
+            Some("Magno Antonio"),
         )
         .unwrap();
-        right.relink(ParticipantLink::Partner(world.marco)).unwrap();
+        right.relink(ParticipantLink::Partner(world.magno)).unwrap();
         world.store.add_participant_alias(right.clone());
         world.store.forget_writes();
 
@@ -770,7 +770,7 @@ mod tests {
 
         assert_eq!(corrected.stock().status(), StockStatus::Requested);
         let producer = corrected.participant(PartnerType::Producer).unwrap();
-        assert_eq!(producer.name(), Some("Marco Antonio"));
+        assert_eq!(producer.name(), Some("Magno Antonio"));
         assert_eq!(producer.alias_id(), right.id());
         assert_eq!(
             corrected.corrections()[0].fields(),
@@ -778,9 +778,9 @@ mod tests {
         );
         let requested = world.store.published::<TicketStockRequested>();
         assert_eq!(requested.len(), 1);
-        assert_eq!(requested[0].owner_id, Some(world.marco));
+        assert_eq!(requested[0].owner_id, Some(world.magno));
         let action = &world.store.actions()[0];
-        assert_eq!(action.subject_ids, [world.marco]);
+        assert_eq!(action.subject_ids, [world.magno]);
     }
 
     #[tokio::test]
@@ -792,7 +792,7 @@ mod tests {
             Uuid::now_v7(),
             PartnerType::Producer,
             "87",
-            Some("Marco Antonio"),
+            Some("Magno Antonio"),
         )
         .unwrap();
         let driver = world.alias_of(PartnerType::Driver, "7");
@@ -1071,7 +1071,7 @@ mod tests {
                 "{field}"
             );
         }
-        assert_eq!(action.subject_ids, [world.marco]);
+        assert_eq!(action.subject_ids, [world.magno]);
     }
 
     #[tokio::test]
@@ -1347,7 +1347,7 @@ mod tests {
         world
             .store
             .update_participant_alias(world.alias_of(PartnerType::Producer, "15").id(), |alias| {
-                alias.relink(ParticipantLink::Partner(world.marco)).unwrap()
+                alias.relink(ParticipantLink::Partner(world.magno)).unwrap()
             });
         world.store.forget_writes();
 
@@ -1400,7 +1400,7 @@ mod tests {
         world
             .store
             .update_participant_alias(world.alias_of(PartnerType::Producer, "15").id(), |alias| {
-                alias.relink(ParticipantLink::Partner(world.marco)).unwrap()
+                alias.relink(ParticipantLink::Partner(world.magno)).unwrap()
             });
         world.store.forget_writes();
 
@@ -1737,7 +1737,7 @@ mod manual_tests {
                         retry: None,
                         direction: "inbound".to_string(),
                         product_id: self.world.soybean,
-                        partners: vec![(PartnerType::Producer, self.world.marco)],
+                        partners: vec![(PartnerType::Producer, self.world.magno)],
                         own_stock: false,
                         gross_weight_kg: gross,
                         tare_weight_kg: 15_000,
@@ -2203,7 +2203,7 @@ mod manual_tests {
                 "{field}"
             );
         }
-        assert_eq!(action.subject_ids, [s.world.marco]);
+        assert_eq!(action.subject_ids, [s.world.magno]);
     }
 
     fn closed(result: Result<Ticket, UseCaseError>) -> String {
@@ -2332,7 +2332,7 @@ mod manual_tests {
                 ..UpdateTicketRequest::new(ticket.id(), "Produto")
             },
             UpdateTicketRequest {
-                partners: Some(vec![(PartnerType::Producer, Some(other.marco))]),
+                partners: Some(vec![(PartnerType::Producer, Some(other.magno))]),
                 ..UpdateTicketRequest::new(ticket.id(), "Produtor")
             },
         ] {

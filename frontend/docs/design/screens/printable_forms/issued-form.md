@@ -30,7 +30,7 @@ Show an issued ficha as it was filled (read-only), reprint the very same paper, 
 |                                                                                 |
 | Valores                                                                         |
 |   TALHÃO           A — Fazenda Boa Vista                                        |
-|   TRATORISTA       Jeferson                    Q/BOMBA  10 alq                  |
+|   TRATORISTA       Januário                    Q/BOMBA  10 alq                  |
 |   D.i              25/11/2026                  HORA INÍCIO  06:00               |
 |   MANHÃ            das 06:00 às 10:00     TARDE  das 15:00 às 19:00   NOITE  —  |
 |                                                                                 |

@@ -33,7 +33,7 @@ const awaiting = aTicket({
   stock_status: "awaiting_links",
   product: aTicketProduct({ name: null, external_id: "2", product_id: null, product_name: null }),
   participants: [
-    aTicketParticipant({ name: "Marco", partner_id: null, partner_name: null }),
+    aTicketParticipant({ name: "Magno", partner_id: null, partner_name: null }),
     aTicketParticipant({ alias_id: "c7", partner_type: "customer", name: null, external_id: "7" }),
   ],
   tractor_plate: null,
@@ -75,7 +75,7 @@ describe("TicketsPage", () => {
     expect(rows[1]).toHaveTextContent("Corrigido");
     expect(rows[2]).toHaveTextContent("Saída");
     expect(rows[2]).toHaveTextContent("Código 2");
-    expect(rows[2]).toHaveTextContent("Marco");
+    expect(rows[2]).toHaveTextContent("Magno");
     expect(rows[2]).toHaveTextContent("Cliente: código 7");
     expect(rows[2]).toHaveTextContent("Aguardando vínculo");
     expect(rows[3]).toHaveTextContent("Sem produtor");
@@ -197,9 +197,9 @@ describe("TicketsPage", () => {
     serveParticipantAliases([aParticipantAlias({ id: "a15" })]);
     renderPage(<TicketsPage />, { searchParams: "?participante=a15&periodo=todos" });
 
-    expect(await screen.findByText("Só este participante: Marco")).toBeInTheDocument();
+    expect(await screen.findByText("Só este participante: Magno")).toBeInTheDocument();
     expect(lastQuery(served).get("participant_alias_id")).toBe("a15");
-    await userEvent.click(screen.getByRole("button", { name: "Só este participante: Marco (remover filtro)" }));
+    await userEvent.click(screen.getByRole("button", { name: "Só este participante: Magno (remover filtro)" }));
     await waitFor(() => expect(lastQuery(served).get("participant_alias_id")).toBeNull());
   });
 

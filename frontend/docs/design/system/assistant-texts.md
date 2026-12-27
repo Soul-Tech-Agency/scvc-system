@@ -25,13 +25,13 @@ The operation's description (register and correction) adds one sentence: "The se
 **Preview of dar baixa** (one line per settlement, replacing "Dá baixa de {valor} na parcela {n} de {parceiro} (em {data})"):
 
 ```
-Dá baixa de R$ 48.000,00 na parcela 1 de RK · Data do pagamento: 03/10/2026 · Conta: Sicredi PJ
+Dá baixa de R$ 48.000,00 na parcela 1 de TX · Data do pagamento: 03/10/2026 · Conta: Sicredi PJ
 ```
 
 **Preview of editar a baixa** (S2; one block per settlement, only the fields that change):
 
 ```
-Corrige a baixa da parcela 1 de RK (Venda soja RK)
+Corrige a baixa da parcela 1 de TX (Venda soja TX)
   Data do pagamento: 25/09/2026 → 03/10/2026
   Conta: Banco do Brasil PF → Sicredi PJ
   Valor: R$ 48.000,00 → R$ 50.000,00
@@ -132,7 +132,7 @@ A removed account (Q-1): the item is refused with the API's message, as for a ba
 Abra o link, escolha o arquivo e toque em Anexar. O arquivo não passa pelo chat.
 {link}
 Empresa: Fazenda Boa Vista
-Onde fica: Baixa de R$ 50.000,00 de 03/10/2026 · parcela 2 · Venda soja RK · RK
+Onde fica: Baixa de R$ 50.000,00 de 03/10/2026 · parcela 2 · Venda soja TX · TX
 Tipo sugerido: Comprovante de pagamento
 ```
 
@@ -144,9 +144,9 @@ Tipo sugerido: Comprovante de pagamento
 
 ```
 Encontrei 3 baixas que podem ser essa. Qual delas?
-1. Baixa de R$ 50.000,00 de 03/10/2026 · parcela 2 · Venda soja RK · RK
-2. Baixa de R$ 20.000,00 de 15/10/2026 · parcela 3 · Venda soja RK · RK
-3. Baixa de R$ 8.000,00 de 03/10/2026 · parcela 1 · Venda milho RK · RK
+1. Baixa de R$ 50.000,00 de 03/10/2026 · parcela 2 · Venda soja TX · TX
+2. Baixa de R$ 20.000,00 de 15/10/2026 · parcela 3 · Venda soja TX · TX
+3. Baixa de R$ 8.000,00 de 03/10/2026 · parcela 1 · Venda milho TX · TX
 Se forem várias, diga quais (por exemplo, "1 e 2").
 ```
 
@@ -154,7 +154,7 @@ Se forem várias, diga quais (por exemplo, "1 e 2").
 
 **After the member says it is done** (AC-9), from the read of the target's documents (metadata only):
 
-- Found: "Conferi: a baixa de 03/10/2026 (parcela 2, RK) tem agora o comprovante pix-rk-0310.pdf (Comprovante de pagamento)." Several files: one line per file. A divergence the read shows: "O comprovante diz R$ 48.000,00; a baixa pagou R$ 50.000,00. Confira na tela da conta." (the screen's sentence, document-attachments 2.1).
+- Found: "Conferi: a baixa de 03/10/2026 (parcela 2, TX) tem agora o comprovante pix-tx-0310.pdf (Comprovante de pagamento)." Several files: one line per file. A divergence the read shows: "O comprovante diz R$ 48.000,00; a baixa pagou R$ 50.000,00. Confira na tela da conta." (the screen's sentence, document-attachments 2.1).
 - Not found: "Ainda não vejo o arquivo em {alvo}. Confira se a página mostrou «Pronto» ou se algum arquivo ficou como «Não enviado»; nesse caso, toque em «Tentar de novo» na página." Never "anexado" without the read (AC-13 included: while uploads fail, this is the answer).
 
 **What the assistant does not offer** (AC-8, AC-10): opening, reading, or downloading a stored file ("Não consigo abrir o conteúdo dos arquivos guardados. Veja na tela da conta."); replacing, unlinking, linking an existing document, editing its fields, or removing it ("Isso é feito na tela da conta: {link da conta}.").
@@ -169,10 +169,10 @@ The operation `finance_document_link` (a write, with preview and confirmation; o
 
 ```
 Empresa: Fazenda Boa Vista
-Documento: Comprovante de pagamento · comprovante-rk-2026-10-03.pdf · pix-rk-0310.pdf · 03/10/2026 · R$ 50.000,00
-Baixa de R$ 10.000,00 de 03/10/2026 · parcela 1 · Venda soja RK · RK (já ligado; fica como está)
-Baixa de R$ 10.000,00 de 03/10/2026 · parcela 2 · Venda soja RK · RK
-Baixa de R$ 10.000,00 de 03/10/2026 · parcela 3 · Venda soja RK · RK
+Documento: Comprovante de pagamento · comprovante-tx-2026-10-03.pdf · pix-tx-0310.pdf · 03/10/2026 · R$ 50.000,00
+Baixa de R$ 10.000,00 de 03/10/2026 · parcela 1 · Venda soja TX · TX (já ligado; fica como está)
+Baixa de R$ 10.000,00 de 03/10/2026 · parcela 2 · Venda soja TX · TX
+Baixa de R$ 10.000,00 de 03/10/2026 · parcela 3 · Venda soja TX · TX
 O mesmo arquivo fica ligado a 3 baixas (2 novas); nada é copiado.
 ```
 

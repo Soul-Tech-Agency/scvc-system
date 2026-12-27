@@ -21,7 +21,7 @@ import { horizontalOverflow, mockApi, signedIn, storeActiveCompany, type Handler
 
 const harvest = aHarvest({ id: HARVEST_ID, name: "Soja 2025/26", ends_on: "2026-12-31" });
 const product = aProduct({ id: PRODUCT_ID, name: "Soja" });
-const partners = [aPartner({ id: BUYER_ID, name: "Trading Y" }), aPartner({ id: SELLER_ID, name: "Marco" })];
+const partners = [aPartner({ id: BUYER_ID, name: "Trading Y" }), aPartner({ id: SELLER_ID, name: "Magno" })];
 
 function member(...permissions: string[]) {
   return aCompany({ id: "c1", membership: { member_id: "m9", role: "restricted", permissions, effective_permissions: permissions } });
@@ -32,7 +32,7 @@ const ALL = ["finance_report:read", "partner_contract:read", "partner_contract:c
 function api(extra: Handlers = {}): Handlers {
   return {
     ...signedIn({ companies: [member(...ALL)] }),
-    "GET /finance/settings": () => ({ status: 200, body: { data: someSettings({ shareholders: [{ partner_id: SELLER_ID, partner_name: "Marco" }] }) } }),
+    "GET /finance/settings": () => ({ status: 200, body: { data: someSettings({ shareholders: [{ partner_id: SELLER_ID, partner_name: "Magno" }] }) } }),
     "GET /partners": () => ({ status: 200, body: pageOf(partners) }),
     "GET /partners/*": () => ({ status: 200, body: { data: partners[0] } }),
     "GET /products": () => ({ status: 200, body: pageOf([product]) }),
@@ -41,10 +41,10 @@ function api(extra: Handlers = {}): Handlers {
     "GET /harvests/*": () => ({ status: 200, body: { data: harvest } }),
     "GET /partner-contracts": () => ({
       status: 200,
-      body: pageOf([aPartnerContractItem(), aPartnerContractItem({ id: "x2", number: "002/2026", seller_name: "Carlos", delivered: 5200 * SACK, to_deliver: 0, over_delivered: 200 * SACK })], 20),
+      body: pageOf([aPartnerContractItem(), aPartnerContractItem({ id: "x2", number: "002/2026", seller_name: "Clovis", delivered: 5200 * SACK, to_deliver: 0, over_delivered: 200 * SACK })], 20),
     }),
-    "GET /partner-contracts/eligible-sellers": () => ({ status: 200, body: { data: [{ partner_id: SELLER_ID, name: "Marco" }] } }),
-    "GET /partner-contracts/sellers": () => ({ status: 200, body: { data: [{ id: SELLER_ID, name: "Marco" }] } }),
+    "GET /partner-contracts/eligible-sellers": () => ({ status: 200, body: { data: [{ partner_id: SELLER_ID, name: "Magno" }] } }),
+    "GET /partner-contracts/sellers": () => ({ status: 200, body: { data: [{ id: SELLER_ID, name: "Magno" }] } }),
     "GET /partner-contracts/next-number": () => ({ status: 200, body: { data: { number: "004/2026" } } }),
     "GET /partner-contracts/seller-balance": () => ({ status: 200, body: { data: null } }),
     "GET /partner-contracts/*": () => ({
@@ -69,14 +69,14 @@ test.describe("QA ADR 0019 S2: list", () => {
   test("shows the contracts, never overflows, and has no axe violation", { tag: "@visual" }, async ({ page }) => {
     await open(page, LIST);
     await expect(page.getByRole("heading", { level: 1, name: "Contratos de sócios" })).toBeVisible();
-    await expect(page.getByRole("link", { name: /004\/2026 · Marco para Trading Y/ })).toBeVisible();
+    await expect(page.getByRole("link", { name: /004\/2026 · Magno para Trading Y/ })).toBeVisible();
     expect(await horizontalOverflow(page), "horizontal overflow").toBeLessThanOrEqual(0);
     expect(await wcagViolations(page)).toEqual([]);
   });
 
   test("a reader without create sees no register button; a creator sees it", async ({ page }) => {
     await open(page, LIST, api({ ...signedIn({ companies: [member("partner_contract:read")] }) }));
-    await expect(page.getByRole("link", { name: "Contrato de sócio 004/2026 · Marco para Trading Y" })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Contrato de sócio 004/2026 · Magno para Trading Y" })).toBeVisible();
     await expect(page.getByRole("link", { name: "Novo contrato de sócio" })).toHaveCount(0);
   });
 
@@ -191,7 +191,7 @@ test.describe("QA ADR 0019 S2: new form", () => {
     expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
     expect(await wcagViolations(page)).toEqual([]);
 
-    await pickOption(page, "Vendedor (sócio)", "Marco");
+    await pickOption(page, "Vendedor (sócio)", "Magno");
     await pickOption(page, "Comprador", /Trading Y/);
     await pickOption(page, "Produto", /Soja/);
     await pickOption(page, "Safra", /Soja 2025\/26/);

@@ -6,7 +6,7 @@ Rules: `backend/crates/tasks/docs/daily-report.md` (Who receives the message, Th
 
 ## Purpose
 
-Choose who gets the inspection report every evening. At 18:00 (Brasília time) each person chosen receives, by WhatsApp and by e-mail, a plain text with the day's summary. The owner is usually Marco Antonio, or the team.
+Choose who gets the inspection report every evening. At 18:00 (Brasília time) each person chosen receives, by WhatsApp and by e-mail, a plain text with the day's summary. The owner is usually Magno Antonio, or the team.
 
 The page is one list with a checkbox per member and one button. A recipient must be an owner or hold `observation:read`, because the message carries the observations; the page shows who can and who cannot, so the owner never meets the error.
 
@@ -21,7 +21,7 @@ The page is one list with a checkbox per member and one button. A recipient must
 | marcadas abaixo.                                                 |
 |                                                                  |
 | Destinatários                                                    |
-| [x] Marco Antonio    Dono                                        |
+| [x] Magno Antonio    Dono                                        |
 | [x] Ana Souza        Pode ver as observações                     |
 | [ ] Pedro Lima       Pode ver as observações                     |
 | [ ] João Silva       Sem permissão para ver as observações       |

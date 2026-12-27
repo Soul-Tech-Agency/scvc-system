@@ -1023,7 +1023,7 @@ async fn the_rollout_flags_only_the_producer_exits_refused_for_lack_of_balance(p
             request.participants = vec![ImportedParticipantRequest {
                 partner_type: "producer".to_string(),
                 external_id: producer.to_string(),
-                name: "Marco".to_string(),
+                name: "Magno".to_string(),
             }];
             pg.import(request).await.id()
         }
@@ -1157,7 +1157,7 @@ async fn the_any_product_rollout_flags_again_only_the_producer_exits_refused_for
             request.participants = vec![ImportedParticipantRequest {
                 partner_type: "producer".to_string(),
                 external_id: producer.to_string(),
-                name: "Marco".to_string(),
+                name: "Magno".to_string(),
             }];
             pg.import(request).await.id()
         }

@@ -95,7 +95,7 @@ mod tests {
             .unwrap()
             .data;
 
-        assert_eq!(found, ["José Marques", "Marquinho"]);
+        assert_eq!(found, ["José Marques", "Marcelino"]);
         assert_eq!(accent, ["José Marques"]);
     }
 

@@ -37,7 +37,7 @@ const ROWS = [
     item: "Solda do eixo da carreta",
     quantity: "1",
     unit: "service",
-    requested_by: "Marquinho",
+    requested_by: "Marcelino",
     status: "quoting",
     lowest_total: 18000,
     quotes_count: 2,

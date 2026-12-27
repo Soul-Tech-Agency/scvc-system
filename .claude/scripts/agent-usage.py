@@ -1,5 +1,5 @@
 import json, glob, os, sys, collections, re
-P = os.path.expanduser('~/.claude/projects/-Users-luanviniciusdias-www-marco-management')
+P = os.path.expanduser('~/.claude/projects/' + re.sub(r'[^A-Za-z0-9]', '-', os.getcwd()))
 exclude = sys.argv[1:]
 rows = []
 for f in glob.glob(f'{P}/*/subagents/*.jsonl'):

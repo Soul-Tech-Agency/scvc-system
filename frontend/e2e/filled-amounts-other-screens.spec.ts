@@ -146,10 +146,10 @@ const openProfile = (page: Page, keep: Keep) =>
 const receivable = aTitle({
   id: TITLE_ID,
   kind: "receivable",
-  amount: 140_500,
-  open_amount: 140_500,
+  amount: 124_000,
+  open_amount: 124_000,
   can_not_charge: true,
-  installments: [anInstallment({ amount: 140_500, open: 140_500 })],
+  installments: [anInstallment({ amount: 124_000, open: 124_000 })],
 });
 const employee = anEmployee({ salary: 250_000, salary_due_rule: "fifth_business_day", salary_category_id: EXPENSE_ID, salary_category_name: "Salários" });
 const debt = {
@@ -269,7 +269,7 @@ const CASES: FieldCase[] = [
   {
     title: "a partial amount not to charge",
     label: /^Valor/,
-    filled: "1.405,00",
+    filled: "1.240,00",
     typed: "500,00",
     inDialog: true,
     start: async (page, keep) => {

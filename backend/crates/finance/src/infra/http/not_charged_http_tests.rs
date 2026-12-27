@@ -173,7 +173,7 @@ impl Http {
 
 #[sqlx::test(migrations = false)]
 async fn the_owner_previews_registers_and_reverses_over_http(pool: PgPool) {
-    let http = Http::new(&pool, &[100_000, 40_500]).await;
+    let http = Http::new(&pool, &[100_000, 24_000]).await;
     let owner = http.kit.owner();
 
     let (status, preview) = http
@@ -184,7 +184,7 @@ async fn the_owner_previews_registers_and_reverses_over_http(pool: PgPool) {
         )
         .await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(preview["data"]["open_after"], 20_500);
+    assert_eq!(preview["data"]["open_after"], 4_000);
     assert_eq!(preview["data"]["purpose"], "not_charged");
     assert_eq!(preview["data"]["installments"][0]["closes"], 100_000);
     assert_eq!(preview["data"]["installments"][1]["closes"], 20_000);
@@ -407,7 +407,7 @@ impl Http {
 
 #[sqlx::test(migrations = false)]
 async fn the_title_answers_its_not_charged_lines_amounts_and_flags(pool: PgPool) {
-    let http = Http::new(&pool, &[100_000, 40_500]).await;
+    let http = Http::new(&pool, &[100_000, 24_000]).await;
     let owner = http.kit.owner();
     http.kit
         .members
@@ -420,7 +420,7 @@ async fn the_title_answers_its_not_charged_lines_amounts_and_flags(pool: PgPool)
     let data = &body["data"];
     assert_eq!(data["not_charged_amount"], 120_000);
     assert_eq!(data["settled_amount"], 0);
-    assert_eq!(data["open_amount"], 20_500);
+    assert_eq!(data["open_amount"], 4_000);
     assert_eq!(data["status"], "partial");
     assert_eq!(data["installments"][0]["not_charged"], 100_000);
     assert_eq!(data["installments"][0]["settled_money"], 0);

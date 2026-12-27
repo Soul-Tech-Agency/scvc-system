@@ -213,7 +213,7 @@ async fn updating_replaces_the_buyers_and_absent_leaves_them() {
         .handle(
             &kit.owner(),
             UpdateContractRequest {
-                notes: Some(Some("Grupo Pioneiro".to_string())),
+                notes: Some(Some("Grupo Horizonte".to_string())),
                 ..patch(contract.id())
             },
         )

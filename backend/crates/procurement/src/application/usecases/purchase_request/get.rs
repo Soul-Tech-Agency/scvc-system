@@ -67,7 +67,7 @@ mod tests {
             .unwrap();
 
         assert_eq!(response.data, request);
-        assert_eq!(response.labels.user(kit.owner_id), Some("Marco"));
+        assert_eq!(response.labels.user(kit.owner_id), Some("Magno"));
         assert!(response.labels.shows_prices(&response.data));
     }
 

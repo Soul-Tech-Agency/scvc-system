@@ -326,7 +326,7 @@ export function aValidatedImport(overrides: Partial<ValidatedImportBody> = {}, p
     },
     detected: { encoding: "utf-8", separator: ";", header: [] },
     employees: 5,
-    totals: { earnings: 1_358_970, deductions: 172_449, net: 1_186_521 },
+    totals: { earnings: 1_514_970, deductions: 195_249, net: 1_319_721 },
     ...overrides,
   };
 }
@@ -577,13 +577,13 @@ export function aCharges(overrides: Partial<ChargesData> = {}): ChargesData {
     competence: "2026-10-01",
     profile_missing: false,
     profile_valid_from: "2026-01-01",
-    fgts: noGuide(108_714),
+    fgts: noGuide(121_194),
     social_security: {
-      ...noGuide(36_691),
+      ...noGuide(40_903),
       employer_inss: 0,
       rat: 0,
-      third_parties: 36_691,
-      employee_inss: { run: 138_449, guide: null, divergent: false },
+      third_parties: 40_903,
+      employee_inss: { run: 161_249, guide: null, divergent: false },
       irrf: { run: 34_000, guide: null, divergent: false },
     },
     social_security_thirteenth: null,

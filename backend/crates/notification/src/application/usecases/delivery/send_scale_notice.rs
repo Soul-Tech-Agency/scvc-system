@@ -183,7 +183,7 @@ mod tests {
                 kind: ScaleReviewKind::Removal,
                 scale_name: "Entrada".to_string(),
                 responsible_user_id,
-                scale_code: "1148".to_string(),
+                scale_code: "2148".to_string(),
             },
             inbox: inbox("notification.TicketScaleRemovalToReview"),
         }
@@ -206,7 +206,7 @@ mod tests {
                 responsible_user_id,
                 day: NaiveDate::from_ymd_opt(2026, 12, 13).unwrap(),
                 ticket_count: 2,
-                scale_codes: vec!["1148".to_string(), "1149".to_string()],
+                scale_codes: vec!["2148".to_string(), "2149".to_string()],
             },
             inbox: inbox("notification.ScaleAutoReversalsSummarized"),
         }
@@ -243,7 +243,7 @@ mod tests {
         assert_eq!(sent[0].template, Template::TicketRemovedAtScale);
         assert_eq!(
             sent[0].body,
-            "O ticket 1148 da balança Entrada foi excluído na balança e precisa de revisão em Balança: para revisar."
+            "O ticket 2148 da balança Entrada foi excluído na balança e precisa de revisão em Balança: para revisar."
         );
     }
 
@@ -310,7 +310,7 @@ mod tests {
         assert_eq!(sent[0].template, Template::ScaleAutoReversalsSummary);
         assert_eq!(
             sent[0].body,
-            "Ontem, 13/12, 2 tickets da balança Entrada foram estornados automaticamente porque foram excluídos na balança: 1148, 1149. Veja em Tickets, no filtro «Excluídos na balança»."
+            "Ontem, 13/12, 2 tickets da balança Entrada foram estornados automaticamente porque foram excluídos na balança: 2148, 2149. Veja em Tickets, no filtro «Excluídos na balança»."
         );
     }
 

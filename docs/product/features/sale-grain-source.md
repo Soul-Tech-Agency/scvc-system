@@ -25,7 +25,7 @@ Today the sócios are registered in finance settings ([board-price-and-settings]
 
 - **AC-1** Given a sale contract of a grain merchant, when it is created or edited, then the member may choose a *source of grain*: "Estoque da companhia" (default) or one sócio (a partner registered as sócio in the finance settings).
 - **AC-2** Given a source chosen, when a delivery ticket is linked to the contract, then the ticket's stock owner is the source (the sócio, or the company's own stock) and that balance is the one reduced.
-- **AC-3** Given a contract with source sócio Marco, then the delivery counts as a delivery of the contract (to deliver decreases, totals of [contracts-totals](contracts-totals.md) include it) and is not shown as a "retirada" in the harvest position.
+- **AC-3** Given a contract with source sócio Magno, then the delivery counts as a delivery of the contract (to deliver decreases, totals of [contracts-totals](contracts-totals.md) include it) and is not shown as a "retirada" in the harvest position.
 - **AC-4** Given a source that is not a sócio of the company (a partner never registered, or a partner removed from the sócios after the contract), then 422 `invalid` on the source; a sócio removed later keeps the deliveries already made.
 - **AC-5** Given a member of another company, a sócio of another company, or an id of another company, then 404 (company isolation).
 - **AC-6** Given a source change on a contract with deliveries already made, then the deliveries keep their source; only later deliveries use the new one (Q-S2).

@@ -242,14 +242,14 @@ mod tests {
         fn amounts_are_written_as_reais_in_pt_br() {
             assert_eq!(brl(0), "R$ 0,00");
             assert_eq!(brl(5), "R$ 0,05");
-            assert_eq!(brl(140_500), "R$ 1.405,00");
+            assert_eq!(brl(124_000), "R$ 1.240,00");
             assert_eq!(brl(123_456_789), "R$ 1.234.567,89");
         }
 
         #[tokio::test]
         async fn turning_payroll_on_with_forgiven_payables_warns_with_count_and_sum() {
             let kit = Kit::new();
-            forgiven_payable(&kit, 200_000, 140_500).await;
+            forgiven_payable(&kit, 200_000, 124_000).await;
             forgiven_payable(&kit, 1_000, 500).await;
             kit.manual_title(TitleKind::Payable, "2026-12-31", 9_000);
 
@@ -261,8 +261,8 @@ mod tests {
                 vec![CategoryUpdateWarning {
                     code: "forgiven_category_made_payroll",
                     count: 2,
-                    amount: 141_000,
-                    message: "Esta categoria tem 2 contas com R$ 1.410,00 perdoados pelo credor, e contas de folha de pagamento não podem ser perdoadas. A mudança é permitida, e o valor perdoado continua registrado.".to_string(),
+                    amount: 124_500,
+                    message: "Esta categoria tem 2 contas com R$ 1.245,00 perdoados pelo credor, e contas de folha de pagamento não podem ser perdoadas. A mudança é permitida, e o valor perdoado continua registrado.".to_string(),
                 }]
             );
         }
@@ -270,13 +270,13 @@ mod tests {
         #[tokio::test]
         async fn one_forgiven_payable_is_written_in_the_singular() {
             let kit = Kit::new();
-            forgiven_payable(&kit, 200_000, 140_500).await;
+            forgiven_payable(&kit, 200_000, 124_000).await;
 
             let response = toggle(&kit, &kit.expense(), true).await;
 
             assert_eq!(
                 response.warnings[0].message,
-                "Esta categoria tem 1 conta com R$ 1.405,00 perdoados pelo credor, e contas de folha de pagamento não podem ser perdoadas. A mudança é permitida, e o valor perdoado continua registrado."
+                "Esta categoria tem 1 conta com R$ 1.240,00 perdoados pelo credor, e contas de folha de pagamento não podem ser perdoadas. A mudança é permitida, e o valor perdoado continua registrado."
             );
         }
 

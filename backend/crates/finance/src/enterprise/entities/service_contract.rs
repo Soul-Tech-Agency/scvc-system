@@ -496,7 +496,7 @@ mod tests {
             payment: service_payment(PaymentModality::Term, Some(30), None).unwrap(),
             delivery_from: date("2026-11-01"),
             delivery_until: date("2026-11-30"),
-            notes: Some("  Porto  "),
+            notes: Some("  Prado  "),
             lines: vec![cleaning(), drying()],
         }
     }
@@ -519,7 +519,7 @@ mod tests {
         assert!(contract.is_open());
         assert_eq!(contract.status(), "open");
         assert_eq!(contract.version(), 0);
-        assert_eq!(contract.notes(), Some("Porto"));
+        assert_eq!(contract.notes(), Some("Prado"));
     }
 
     #[test]
@@ -596,7 +596,7 @@ mod tests {
         amended.delivery_until = date("2026-12-31");
         amended.lines = vec![cleaning()];
         let amended = ServiceContractTerms {
-            notes: Some("Porto"),
+            notes: Some("Prado"),
             ..amended
         };
         other.amend(amended).unwrap();

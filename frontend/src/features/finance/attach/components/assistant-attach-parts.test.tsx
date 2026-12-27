@@ -47,7 +47,7 @@ function openPage(kind: "contrato" | "baixa", route: string, reply: () => Respon
       : {
           ...base,
           offset: false,
-          label: { net: 5000000, settled_on: "2026-10-03", installment_number: 1, title_id: "t1", title_kind: "receivable", title_description: "Venda soja", partner_name: "RK" },
+          label: { net: 5000000, settled_on: "2026-10-03", installment_number: 1, title_id: "t1", title_kind: "receivable", title_description: "Venda soja", partner_name: "TX" },
         };
   server.use(
     rawHttp.get(URL_OF("/companies"), () =>

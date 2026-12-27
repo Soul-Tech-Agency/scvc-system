@@ -53,7 +53,7 @@ pub fn ticket(id: u32, second: DateTime<FixedOffset>) -> ScaleTicket {
         participants: vec![Participant {
             partner_type: PartnerType::Producer,
             external_id: "15".into(),
-            name: Some("Marco Antunes".into()),
+            name: Some("Magno Antunes".into()),
         }],
         discounts: vec![Discount {
             external_id: "1".into(),

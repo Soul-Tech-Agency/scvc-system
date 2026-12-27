@@ -15,7 +15,7 @@ describe("PartnerContractNewPage harvest", () => {
   beforeEach(() => resetNavigation());
 
   it("suggests the only harvest of the product's crop in progress today", async () => {
-    serveEligibleSellers([{ partner_id: SELLER_ID, name: "Marco" }]);
+    serveEligibleSellers([{ partner_id: SELLER_ID, name: "Magno" }]);
     serveNextNumber("004/2026");
     serveSellerBalance(null);
     serveProducts([aProduct({ id: PRODUCT_ID, name: "Soja" })]);
@@ -27,7 +27,7 @@ describe("PartnerContractNewPage harvest", () => {
   });
 
   it("keeps a harvest named in the URL without a product", async () => {
-    serveEligibleSellers([{ partner_id: SELLER_ID, name: "Marco" }]);
+    serveEligibleSellers([{ partner_id: SELLER_ID, name: "Magno" }]);
     serveNextNumber("004/2026");
     serveHarvests([aHarvest({ id: HARVEST_ID, name: "Soja 2025/26" })]);
     setLocation("/comercial/contratos-de-socios/novo", `safra=${HARVEST_ID}`);

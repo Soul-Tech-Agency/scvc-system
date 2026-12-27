@@ -82,7 +82,7 @@ describe("weighing api", () => {
   it("refreshes the codes and the tickets after a link", async () => {
     server.use(
       http.patch("/participant-aliases/{id}", ({ response }) =>
-        response(200).json({ data: aParticipantAlias({ partner_id: "p1", partner_name: "Marco" }) }),
+        response(200).json({ data: aParticipantAlias({ partner_id: "p1", partner_name: "Magno" }) }),
       ),
     );
     const { Wrapper, queryClient } = wrapper();

@@ -1,6 +1,6 @@
 # Partner contracts (contratos de sócio)
 
-A sócio's sale of his own grain, kept in the company's warehouse, to a buyer, in his own name (Marco → Trading Y). ADR 0019 (`docs/adr/0019-partner-contracts.md` at the repository root) holds the decisions; this file holds the rules as built. Slice S1a is built: the aggregate, numbering, permissions, routes, eligible sellers, audit, export, and purge. The link on the withdrawal, the reversal unlink, the linkable read, and the harvest position section are slice S1b; the attachments are slice S1c (see Pending).
+A sócio's sale of his own grain, kept in the company's warehouse, to a buyer, in his own name (Magno → Trading Y). ADR 0019 (`docs/adr/0019-partner-contracts.md` at the repository root) holds the decisions; this file holds the rules as built. Slice S1a is built: the aggregate, numbering, permissions, routes, eligible sellers, audit, export, and purge. The link on the withdrawal, the reversal unlink, the linkable read, and the harvest position section are slice S1b; the attachments are slice S1c (see Pending).
 
 A partner contract is **not** a company contract: it lives in its own table, so no company read (contracts, totals, coverage, the harvest position's company figures, receiving capacity, the harvest closing, the export's `contratos.csv`, the assistant) ever sums it. It creates no title, settlement, commission, or transaction.
 

@@ -34,9 +34,9 @@ pub struct ClosingOwnerData {
     product_id: Uuid,
     #[schema(required = true)]
     owner_id: Option<Uuid>,
-    #[schema(required = true, example = "Marco Antonio Martins Ramos")]
+    #[schema(required = true, example = "Magno Antonio Moreira Lemos")]
     owner_name: Option<String>,
-    #[schema(example = 1_212_600_000)]
+    #[schema(example = 1_105_800_000)]
     quantity: i64,
     #[schema(example = "house")]
     group: String,
@@ -109,11 +109,11 @@ pub struct ClosingProductData {
     uncovered: i64,
     carried_surplus_quantity: i64,
     carried_surplus_value: i64,
-    #[schema(example = 21_399_000)]
+    #[schema(example = 20_799_000)]
     surplus_quantity: i64,
     #[schema(required = true, example = 12_000)]
     surplus_price_per_sack: Option<i64>,
-    #[schema(required = true, example = 4_279_800)]
+    #[schema(required = true, example = 4_159_800)]
     surplus_value: Option<i64>,
     #[schema(required = true, example = "requested")]
     surplus_status: Option<String>,
@@ -222,7 +222,7 @@ pub struct ClosingTotals {
     owing_total: Option<i64>,
     #[schema(required = true)]
     silo_total: Option<i64>,
-    #[schema(required = true, example = 6_179_800)]
+    #[schema(required = true, example = 6_059_800)]
     total_result: Option<i64>,
 }
 
@@ -261,7 +261,7 @@ pub struct HarvestClosingData {
     partial: bool,
     closed_at: DateTime<Utc>,
     closed_by: Uuid,
-    #[schema(required = true, example = "Marco Antonio Martins Ramos")]
+    #[schema(required = true, example = "Magno Antonio Moreira Lemos")]
     closed_by_name: Option<String>,
     #[schema(required = true)]
     reopened_at: Option<DateTime<Utc>>,
@@ -273,7 +273,7 @@ pub struct HarvestClosingData {
     reopen_reason: Option<String>,
     products: Vec<ClosingProductData>,
     totals: ClosingTotals,
-    #[schema(required = true, example = 6_179_800)]
+    #[schema(required = true, example = 6_059_800)]
     total_result: Option<i64>,
 }
 
@@ -328,7 +328,7 @@ pub struct HarvestClosingPreviewData {
     partial: bool,
     products: Vec<PreviewProductData>,
     totals: ClosingTotals,
-    #[schema(required = true, example = 6_179_800)]
+    #[schema(required = true, example = 6_059_800)]
     total_result: Option<i64>,
 }
 

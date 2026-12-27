@@ -21,7 +21,7 @@ const MARKER = restrictedTo("shareholder_account:read", "shareholder_account:pos
 const MARK = {
   id: "0c000000-0000-4000-8000-000000000020",
   partner_id: PARTNER_ID,
-  partner_name: "Marco Antônio Martins Ramos",
+  partner_name: "Magno Antônio Moreira Lemos",
   marked_at: "2026-12-11T14:00:00Z",
 };
 
@@ -74,15 +74,15 @@ describe("Pago em nome do sócio on the conta (AC-26a)", () => {
       ),
     ).toBeInTheDocument();
     expect(await within(dialog).findByRole("combobox", { name: "Sócio" })).toHaveTextContent(
-      "Marco Antônio Martins Ramos",
+      "Magno Antônio Moreira Lemos",
     );
     await userEvent.click(within(dialog).getByRole("button", { name: "Marcar" }));
 
     await waitFor(() =>
-      expect(notify.success).toHaveBeenCalledWith("Conta marcada como paga em nome de Marco Antônio Martins Ramos."),
+      expect(notify.success).toHaveBeenCalledWith("Conta marcada como paga em nome de Magno Antônio Moreira Lemos."),
     );
     expect(sent).toEqual({ title_id: TITLE_ID, partner_id: PARTNER_ID });
-    expect(await screen.findByText("Marco Antônio Martins Ramos, desde 11/12/2026")).toBeInTheDocument();
+    expect(await screen.findByText("Magno Antônio Moreira Lemos, desde 11/12/2026")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Ver a posição" })).toHaveAttribute(
       "href",
       `/financeiro/posicao-de-socios/${PARTNER_ID}`,
@@ -93,7 +93,7 @@ describe("Pago em nome do sócio on the conta (AC-26a)", () => {
     serveTitle(() => paidTitle());
     server.use(
       shareholderHttp.get("/shareholder-positions", ({ response }) =>
-        response(200).json({ data: [aSummary(), aSummary({ partner_id: "0c000000-0000-4000-8000-000000000002", partner_name: "Carlos" })] }),
+        response(200).json({ data: [aSummary(), aSummary({ partner_id: "0c000000-0000-4000-8000-000000000002", partner_name: "Clovis" })] }),
       ),
       shareholderHttp.post("/shareholder-bill-marks", ({ response }) =>
         response.untyped(failure(422, "shareholder_bill_own_payable", "Esta conta é a pagar ao próprio sócio: ela já entra na posição.")),
@@ -109,7 +109,7 @@ describe("Pago em nome do sócio on the conta (AC-26a)", () => {
     expect(await within(dialog).findByText("Escolha o sócio.")).toBeInTheDocument();
 
     await userEvent.click(within(dialog).getByRole("combobox", { name: "Sócio" }));
-    await userEvent.click(await screen.findByRole("option", { name: "Carlos" }));
+    await userEvent.click(await screen.findByRole("option", { name: "Clovis" }));
     await userEvent.click(within(dialog).getByRole("button", { name: "Marcar" }));
     expect(await within(dialog).findByRole("alert")).toHaveTextContent(
       "Esta conta é a pagar ao próprio sócio: ela já entra na posição.",
@@ -195,7 +195,7 @@ describe("Pago em nome do sócio on the conta (AC-26a)", () => {
     );
     renderPage(<TitlePage id={TITLE_ID} kind="payable" />, { membership: MARKER });
 
-    expect(await screen.findByText("Marco Antônio Martins Ramos, desde 11/12/2026")).toBeInTheDocument();
+    expect(await screen.findByText("Magno Antônio Moreira Lemos, desde 11/12/2026")).toBeInTheDocument();
     await openMenu();
     expect(await screen.findByRole("menuitem", { name: "Desmarcar" })).toBeInTheDocument();
     await userEvent.keyboard("{Escape}");
@@ -206,7 +206,7 @@ describe("Pago em nome do sócio on the conta (AC-26a)", () => {
     await waitFor(() => expect(notify.success).toHaveBeenCalledWith("Conta desmarcada."));
     expect(sent).toEqual({ id: MARK.id, body: { reason: "engano" } });
     await waitFor(() =>
-      expect(screen.queryByText("Marco Antônio Martins Ramos, desde 11/12/2026")).not.toBeInTheDocument(),
+      expect(screen.queryByText("Magno Antônio Moreira Lemos, desde 11/12/2026")).not.toBeInTheDocument(),
     );
   });
 
@@ -215,7 +215,7 @@ describe("Pago em nome do sócio on the conta (AC-26a)", () => {
     renderPage(<TitlePage id={TITLE_ID} kind="payable" />, {
       membership: restrictedTo("shareholder_account:read", "title:read"),
     });
-    expect(await screen.findByText("Marco Antônio Martins Ramos, desde 11/12/2026")).toBeInTheDocument();
+    expect(await screen.findByText("Magno Antônio Moreira Lemos, desde 11/12/2026")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Desmarcar/ })).not.toBeInTheDocument();
   });
 
@@ -223,7 +223,7 @@ describe("Pago em nome do sócio on the conta (AC-26a)", () => {
     serveTitle(() => paidTitle({}, MARK));
     renderPage(<TitlePage id={TITLE_ID} kind="payable" />, { membership: restrictedTo("title:read") });
     expect(await screen.findByRole("heading", { level: 1, name: "Energia de setembro" })).toBeInTheDocument();
-    expect(screen.queryByText("Marco Antônio Martins Ramos, desde 11/12/2026")).not.toBeInTheDocument();
+    expect(screen.queryByText("Magno Antônio Moreira Lemos, desde 11/12/2026")).not.toBeInTheDocument();
     expect(screen.queryByText("Pago em nome do sócio")).not.toBeInTheDocument();
   });
 });

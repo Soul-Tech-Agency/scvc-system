@@ -558,8 +558,8 @@ mod tests {
 
     struct Example {
         receivable: Title,
-        marco: Uuid,
-        carlito: Uuid,
+        magno: Uuid,
+        clovito: Uuid,
         pedro: Uuid,
     }
 
@@ -644,22 +644,22 @@ mod tests {
             .price_by_fixed_contract(v1.id(), 12_100, None)
             .unwrap();
         kit.store_sale(&delivered);
-        let (marco, carlito, pedro) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
-        kit.partners.set(kit.company_id, marco, "Marco");
-        kit.partners.set(kit.company_id, carlito, "Carlito");
+        let (magno, clovito, pedro) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+        kit.partners.set(kit.company_id, magno, "Magno");
+        kit.partners.set(kit.company_id, clovito, "Clovito");
         kit.partners.set(kit.company_id, pedro, "Pedro");
         let harvest = Some(kit.harvest.id);
         balance(kit, kit.soybean.id, Some(kit.producer), harvest, 800);
         balance(kit, kit.soybean.id, Some(pedro), harvest, 1_200);
-        balance(kit, kit.soybean.id, Some(marco), harvest, 20_210);
-        balance(kit, kit.soybean.id, Some(carlito), harvest, 15_351);
+        balance(kit, kit.soybean.id, Some(magno), harvest, 18_430);
+        balance(kit, kit.soybean.id, Some(clovito), harvest, 13_275);
         balance(kit, kit.soybean.id, None, harvest, 1_000);
         kit.board_price(kit.soybean.id, "2026-01-01T12:00:00Z", 12_000);
-        shareholders(kit, vec![marco, carlito]);
+        shareholders(kit, vec![magno, clovito]);
         Example {
             receivable,
-            marco,
-            carlito,
+            magno,
+            clovito,
             pedro,
         }
     }
@@ -725,7 +725,7 @@ mod tests {
             .iter()
             .map(|shareholder| shareholder.partner_id)
             .collect();
-        assert_eq!(names, [example.carlito, example.marco]);
+        assert_eq!(names, [example.clovito, example.magno]);
         assert_eq!(figures.terms, None);
     }
 
@@ -733,12 +733,12 @@ mod tests {
     async fn a_partner_taken_off_the_shareholders_counts_as_a_third_party() {
         let kit = Kit::new();
         let example = example(&kit);
-        shareholders(&kit, vec![example.marco]);
+        shareholders(&kit, vec![example.magno]);
 
         let figures = capacity(&kit).await;
 
-        assert_eq!(figures.third_party[0].quantity, sacks(17_351));
-        assert_eq!(figures.capacity, Some(56_200_000 - 184_212_000));
+        assert_eq!(figures.third_party[0].quantity, sacks(15_275));
+        assert_eq!(figures.capacity, Some(56_200_000 - 159_300_000));
         assert_eq!(figures.no_cash, Some(true));
     }
 
@@ -1282,7 +1282,7 @@ mod tests {
             10,
         );
         kit.board_price(kit.soybean.id, "2026-01-01T12:00:00Z", 12_000);
-        kit.partners.set(kit.company_id, client_id, "Porto Cereais");
+        kit.partners.set(kit.company_id, client_id, "Prado Cereais");
         service_contract(&kit, client_id, kit.soybean.id).await;
         kit.partners.remove(kit.company_id, client_id);
 
@@ -1396,7 +1396,7 @@ mod tests {
     async fn a_shareholder_who_is_also_a_service_client_is_left_out_once() {
         let kit = Kit::new();
         let example = example(&kit);
-        service_contract(&kit, example.marco, kit.soybean.id).await;
+        service_contract(&kit, example.magno, kit.soybean.id).await;
 
         let figures = capacity(&kit).await;
 

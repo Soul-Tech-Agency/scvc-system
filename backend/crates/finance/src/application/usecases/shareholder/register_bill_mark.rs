@@ -246,13 +246,13 @@ mod tests {
         let settlements = kit.kit.store.state().settlements.clone();
         let actor = kit.marker();
 
-        let named = mark(&kit, &actor, bill.id(), kit.marco).await.unwrap();
+        let named = mark(&kit, &actor, bill.id(), kit.magno).await.unwrap();
 
         assert_eq!(named.mark.title_id(), bill.id());
-        assert_eq!(named.mark.partner_id(), kit.marco);
+        assert_eq!(named.mark.partner_id(), kit.magno);
         assert_eq!(
             named.partner_name.as_deref(),
-            Some("Marco Antônio Martins Ramos")
+            Some("Magno Antônio Moreira Lemos")
         );
         assert!(named.mark.is_live());
         let state = kit.kit.store.state();
@@ -271,7 +271,7 @@ mod tests {
             action.after.as_ref().unwrap()["description"],
             json!("Conta do sócio")
         );
-        assert_eq!(action.subject_ids, [kit.marco, kit.kit.supplier]);
+        assert_eq!(action.subject_ids, [kit.magno, kit.kit.supplier]);
         assert_eq!(
             action.read_permission.as_deref(),
             Some("shareholder_account:read")
@@ -284,7 +284,7 @@ mod tests {
         let bill = kit.paid_bill(1_000);
 
         assert!(
-            mark(&kit, &kit.kit.owner(), bill.id(), kit.marco)
+            mark(&kit, &kit.kit.owner(), bill.id(), kit.magno)
                 .await
                 .is_ok()
         );
@@ -300,7 +300,7 @@ mod tests {
             ["shareholder_account:read", "shareholder_account:post"],
         ] {
             assert_eq!(
-                code(mark(&kit, &kit.kit.member(&granted), bill.id(), kit.marco).await),
+                code(mark(&kit, &kit.kit.member(&granted), bill.id(), kit.magno).await),
                 "forbidden"
             );
         }
@@ -335,7 +335,7 @@ mod tests {
 
         for title_id in [foreign.id(), removed.id(), Uuid::now_v7()] {
             assert_eq!(
-                code(mark(&kit, &kit.marker(), title_id, kit.marco).await),
+                code(mark(&kit, &kit.marker(), title_id, kit.magno).await),
                 "not_found"
             );
         }
@@ -361,7 +361,7 @@ mod tests {
             Some(kit.kit.government),
         );
         let intercompany = paid(&kit, TitleOrigin::IntercompanyPayable(Uuid::now_v7()), None);
-        let his_own = paid(&kit, TitleOrigin::Manual, Some(kit.marco));
+        let his_own = paid(&kit, TitleOrigin::Manual, Some(kit.magno));
         let unpaid = kit.title(TitleKind::Payable, None, TitleOrigin::Manual, 1_000);
 
         let cases = [
@@ -374,7 +374,7 @@ mod tests {
         ];
         for (title_id, expected) in cases {
             assert_eq!(
-                code(mark(&kit, &kit.marker(), title_id, kit.marco).await),
+                code(mark(&kit, &kit.marker(), title_id, kit.magno).await),
                 expected
             );
         }
@@ -393,7 +393,7 @@ mod tests {
         });
 
         assert_eq!(
-            code(mark(&kit, &kit.marker(), bill.id(), kit.marco).await),
+            code(mark(&kit, &kit.marker(), bill.id(), kit.magno).await),
             "shareholder_bill_unpaid"
         );
     }
@@ -402,14 +402,14 @@ mod tests {
     async fn a_title_marks_one_shareholder_at_most() {
         let kit = Shareholders::new();
         let bill = kit.paid_bill(1_000);
-        kit.mark(&bill, kit.carlos);
+        kit.mark(&bill, kit.clovis);
 
-        let result = mark(&kit, &kit.marker(), bill.id(), kit.marco).await;
+        let result = mark(&kit, &kit.marker(), bill.id(), kit.magno).await;
 
         match result {
             Err(UseCaseError::Conflict { code, message }) => {
                 assert_eq!(code, "shareholder_bill_already_marked");
-                assert_eq!(message, "Esta conta já está marcada para Carlos Ramos.");
+                assert_eq!(message, "Esta conta já está marcada para Clovis Lemos.");
             }
             other => panic!("expected a conflict, got {other:?}"),
         }
@@ -419,7 +419,7 @@ mod tests {
     async fn a_mark_that_loses_the_race_is_the_already_marked_conflict() {
         let kit = Shareholders::new();
         let bill = kit.paid_bill(1_000);
-        kit.mark(&bill, kit.carlos);
+        kit.mark(&bill, kit.clovis);
         let commit = kit.kit.store.clone();
         let mut changes = Changes::default();
         changes
@@ -428,7 +428,7 @@ mod tests {
             .push(Stored::New(ShareholderBillMark::new(
                 kit.kit.company_id,
                 bill.id(),
-                kit.marco,
+                kit.magno,
                 kit.clerk,
             )));
         changes.actions.push(ActionPerformed::new(

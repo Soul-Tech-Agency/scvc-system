@@ -31,7 +31,7 @@ In the section "Sócios" of `settings.md`, under the list and the combobox, afte
 ```
 | Sócios                                                           |
 | O grão guardado para os sócios é da casa, ...                    |
-|   Marco Antonio Martins Ramos                       [ Remover ]  |
+|   Magno Antonio Moreira Lemos                       [ Remover ]  |
 |   ...                                                            |
 | Adicionar sócio                                                  |
 | [ Buscar parceiro                                            v ] |
@@ -94,9 +94,9 @@ With `socio=com-taxa` the list shows only withdrawals in Sem taxa or Taxa defini
 |                                                                                                      |
 | [ Período: Todo o período v ] ... [ Sócio: Sócios com taxa v ]                     Limpar filtros    |
 | | Retirada          Produto · Safra     Quantidade   Taxa            Valor       Situação         Conta a receber  [..] |
-| | Marco Antonio ... Milho · Milho 2025  600,00 sc    R$ 1,50 / sc    R$ 900,00   [Taxa definida]  [Em aberto]       |
+| | Magno Antonio ... Milho · Milho 2025  600,00 sc    R$ 1,50 / sc    R$ 900,00   [Taxa definida]  [Em aberto]       |
 | | 02/09/2026                                                                                        vence em 02/09/2026 |
-| | Carlos Ribeiro... Soja · Soja 2025/26 120,00 sc    R$ 1,50 / sc    R$ 180,00   [Taxa definida]  [Recebida]        |
+| | Clovis Barbosa... Soja · Soja 2025/26 120,00 sc    R$ 1,50 / sc    R$ 180,00   [Taxa definida]  [Recebida]        |
 ```
 
 1. An `Alert` (`info`, `Info`) above the filters, title "Retiradas de sócios com taxa", text "Retiradas de quem é sócio hoje que foram registradas com taxa. Nada aqui muda sozinho: para tirar a taxa, abra a retirada e defina R$ 0,00 ou use Não cobrar." It replaces the attention strip while the filter is on.

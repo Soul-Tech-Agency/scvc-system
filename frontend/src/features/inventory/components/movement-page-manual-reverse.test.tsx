@@ -45,7 +45,7 @@ const scoreExit = aMovement({
       harvest_id: null,
       harvest_name: null,
       quantity: -10_000,
-      cost: -274_017,
+      cost: -261_543,
     }),
   ],
 });
@@ -59,10 +59,10 @@ const partnerIncrease = aMovement({
   lines: [
     aMovementLine({
       owner_id: PARTNER,
-      owner_name: "Marco Filho",
+      owner_name: "Magno Filho",
       harvest_id: HARVEST,
       harvest_name: "Soja 2025/26",
-      quantity: 75_926_040,
+      quantity: 71_226_040,
     }),
   ],
 });
@@ -78,7 +78,7 @@ const withdrawal = aMovement({
   id: "m4",
   used_in_harvest_id: null,
   used_in_harvest_name: null,
-  lines: [aMovementLine({ owner_id: PARTNER, owner_name: "Marco Filho", quantity: -6_000_000 })],
+  lines: [aMovementLine({ owner_id: PARTNER, owner_name: "Magno Filho", quantity: -6_000_000 })],
 });
 
 const loss = aMovement({ ...scoreExit, id: "m5", kind: "loss" });
@@ -113,7 +113,7 @@ function negativeRefusal() {
   return refusal(422, {
     code: "negative_balance_unconfirmed",
     field: "lines.0.quantity",
-    message: "O saldo de Marco Filho fica negativo.",
+    message: "O saldo de Magno Filho fica negativo.",
     balance: {
       index: 0,
       line: 0,
@@ -121,8 +121,8 @@ function negativeRefusal() {
       owner_id: PARTNER,
       harvest_id: HARVEST,
       unit: "kilogram",
-      current: 36_867_560,
-      resulting: -39_058_480,
+      current: 34_467_560,
+      resulting: -36_758_480,
     },
   });
 }
@@ -149,7 +149,7 @@ describe("MovementPage, estorno of a manual movement", () => {
     expect(within(summary).getByText("Produto").nextSibling).toHaveTextContent("Score Flexi");
     expect(within(summary).getByText("Dono").nextSibling).toHaveTextContent("Estoque da companhia");
     expect(within(summary).getByText("Quantidade").nextSibling).toHaveTextContent("10 L voltam ao estoque");
-    expect(within(summary).getByText("Custo").nextSibling).toHaveTextContent("R$ 2.740,17");
+    expect(within(summary).getByText("Custo").nextSibling).toHaveTextContent("R$ 2.615,43");
     expect(within(summary).getByText("Usado na safra").nextSibling).toHaveTextContent("Soja 2026/27");
     const reason = within(dialog).getByRole("textbox", { name: /Motivo do estorno/ });
     await waitFor(() => expect(reason).toHaveFocus());
@@ -247,7 +247,7 @@ describe("MovementPage, estorno of a manual movement", () => {
         ? refusal(422, {
             code: "negative_balance_unconfirmed",
             field: "lines.0.quantity",
-            message: "O saldo de Marco Filho em Soja, safra Soja 2025/26, fica negativo: −39.058,48 kg. Confirme para estornar assim.",
+            message: "O saldo de Magno Filho em Soja, safra Soja 2025/26, fica negativo: −36.758,48 kg. Confirme para estornar assim.",
             balance: {
               index: 0,
               line: 0,
@@ -255,12 +255,12 @@ describe("MovementPage, estorno of a manual movement", () => {
               owner_id: PARTNER,
               harvest_id: HARVEST,
               unit: "kilogram",
-              current: 36_867_560,
-              resulting: -39_058_480,
+              current: 34_467_560,
+              resulting: -36_758_480,
             },
           })
         : ok(partnerIncrease, [
-            { product_id: "p", owner_id: PARTNER, harvest_id: HARVEST, quantity: -39_058_480 },
+            { product_id: "p", owner_id: PARTNER, harvest_id: HARVEST, quantity: -36_758_480 },
           ]),
     );
     const success = vi.spyOn(notify, "success").mockImplementation(() => 1);
@@ -273,7 +273,7 @@ describe("MovementPage, estorno of a manual movement", () => {
     const step = await screen.findByRole("dialog", { name: "O saldo do produtor vai ficar negativo" });
     expect(step).toHaveAccessibleDescription(
       nb(
-        "O saldo de Marco Filho em Soja na safra Soja 2025/26 vai ficar em −650,97 sc (−39.058,48 kg). Estornar assim? Depois, faça uma transferência para ele.",
+        "O saldo de Magno Filho em Soja na safra Soja 2025/26 vai ficar em −612,64 sc (−36.758,48 kg). Estornar assim? Depois, faça uma transferência para ele.",
       ),
     );
     await waitFor(() => expect(within(step).getByRole("button", { name: "Voltar" })).toHaveFocus());
@@ -289,7 +289,7 @@ describe("MovementPage, estorno of a manual movement", () => {
     await userEvent.click(within(again).getByRole("button", { name: "Estornar assim" }));
 
     await waitFor(() =>
-      expect(success).toHaveBeenCalledWith(nb("Ajuste estornado. O saldo de Marco Filho ficou em −650,97 sc.")),
+      expect(success).toHaveBeenCalledWith(nb("Ajuste estornado. O saldo de Magno Filho ficou em −612,64 sc.")),
     );
     expect(JSON.parse(sent.bodies[2] ?? "")).toEqual({ reason: "Desfaz o ajuste", confirm_negative_balance: true });
     expect(JSON.parse(sent.bodies[0] ?? "")).toEqual({ reason: "Desfaz o ajuste" });
@@ -301,7 +301,7 @@ describe("MovementPage, estorno of a manual movement", () => {
       count === 1
         ? refusal(422, {
             code: "negative_balance_unconfirmed",
-            message: "O saldo de Marco Filho fica negativo.",
+            message: "O saldo de Magno Filho fica negativo.",
             balance: {
               index: 0,
               line: 0,
@@ -322,10 +322,10 @@ describe("MovementPage, estorno of a manual movement", () => {
     await userEvent.click(within(dialog).getByRole("button", { name: "Estornar" }));
     const step = await screen.findByRole("dialog", { name: "O saldo do produtor vai ficar negativo" });
     expect(step).toHaveAccessibleDescription(
-      "O saldo de Marco Filho fica negativo. Estornar assim? Depois, faça uma transferência para ele.",
+      "O saldo de Magno Filho fica negativo. Estornar assim? Depois, faça uma transferência para ele.",
     );
     await userEvent.click(within(step).getByRole("button", { name: "Estornar assim" }));
-    await waitFor(() => expect(success).toHaveBeenCalledWith("Ajuste estornado. O saldo de Marco Filho ficou negativo."));
+    await waitFor(() => expect(success).toHaveBeenCalledWith("Ajuste estornado. O saldo de Magno Filho ficou negativo."));
   });
 
   it("goes back to the first step with the closing refusal when Estornar assim is refused", async () => {

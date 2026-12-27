@@ -15,7 +15,7 @@ use crate::infra::database::testing::migrate;
 
 const SAMPLE: &[u8] =
     include_bytes!("../../../../tests/fixtures/ofx/sicredi-2026-07-single-fee.ofx");
-const TRANSACTION: &str = "<STMTTRN>\n<TRNTYPE>DEBIT</TRNTYPE>\n<DTPOSTED>20260727000000[-3:GMT]</DTPOSTED>\n<TRNAMT>-52.00</TRNAMT>\n<FITID>22948916623</FITID>\n<REFNUM>22948916623</REFNUM>\n<MEMO>CESTA DE RELACIONAMENTO-          </MEMO>\n</STMTTRN>\n";
+const TRANSACTION: &str = "<STMTTRN>\n<TRNTYPE>DEBIT</TRNTYPE>\n<DTPOSTED>20260727000000[-3:GMT]</DTPOSTED>\n<TRNAMT>-47.00</TRNAMT>\n<FITID>90000000017</FITID>\n<REFNUM>90000000017</REFNUM>\n<MEMO>CESTA DE RELACIONAMENTO-          </MEMO>\n</STMTTRN>\n";
 
 struct Pg {
     pool: PgPool,
@@ -33,9 +33,9 @@ fn file(extra: &[(&str, &str, &str)]) -> Vec<u8> {
         .iter()
         .map(|(fitid, posted, amount)| {
             TRANSACTION
-                .replace("22948916623", fitid)
+                .replace("90000000017", fitid)
                 .replace("20260727", posted)
-                .replace("-52.00", amount)
+                .replace("-47.00", amount)
         })
         .collect();
     String::from_utf8(SAMPLE.to_vec())
@@ -325,7 +325,7 @@ async fn a_replace_keeps_matches_whose_lines_remain_and_drops_the_others(pool: P
         .create(&first, &first_bytes, &action(first.id()))
         .await
         .unwrap();
-    let kept = pg.add_match(&first, &["22948916623"]).await;
+    let kept = pg.add_match(&first, &["90000000017"]).await;
     let dropped = pg.add_match(&first, &["B1", "C1"]).await;
     let excluded_line = first.lines().iter().find(|l| l.fitid == "B1").unwrap().id;
     sqlx::query(
@@ -370,7 +370,7 @@ async fn a_replace_keeps_matches_whose_lines_remain_and_drops_the_others(pool: P
     let kept_line = second
         .lines()
         .iter()
-        .find(|l| l.fitid == "22948916623")
+        .find(|l| l.fitid == "90000000017")
         .unwrap()
         .id;
     assert_eq!(matches, vec![(kept, kept_line)]);
@@ -1234,7 +1234,7 @@ mod reconciliation {
     async fn reads_the_live_transactions_of_the_account_in_the_month_signed(pool: PgPool) {
         let ledger = Ledger::new(&pool).await;
         let fee = ledger
-            .transaction(CashDirection::Out, 5_200, "2026-07-27")
+            .transaction(CashDirection::Out, 4_700, "2026-07-27")
             .await;
         let deposit = ledger
             .transaction(CashDirection::In, 10_000, "2026-07-01")
@@ -1257,7 +1257,7 @@ mod reconciliation {
             .unwrap();
 
         let ids: Vec<(Uuid, i64)> = side.iter().map(|entry| (entry.id, entry.amount)).collect();
-        assert_eq!(ids, vec![(deposit.id(), 10_000), (fee.id(), -5_200)]);
+        assert_eq!(ids, vec![(deposit.id(), 10_000), (fee.id(), -4_700)]);
         assert_eq!(side[0].origin, SystemOrigin::Manual);
         assert_eq!(side[0].category_name.as_deref(), Some("Tarifas"));
         let limited = ledger
@@ -1293,7 +1293,7 @@ mod reconciliation {
             .transaction(CashDirection::In, 10_000, "2026-06-30")
             .await;
         ledger
-            .transaction(CashDirection::Out, 5_200, "2026-07-31")
+            .transaction(CashDirection::Out, 4_700, "2026-07-31")
             .await;
         ledger
             .transaction(CashDirection::Out, 1_000, "2026-08-01")
@@ -1308,7 +1308,7 @@ mod reconciliation {
             )
             .await
             .unwrap();
-        assert_eq!(balance, 4_800);
+        assert_eq!(balance, 5_300);
     }
 
     #[sqlx::test(migrations = false)]
@@ -1320,7 +1320,7 @@ mod reconciliation {
         let rest = ledger
             .transaction(CashDirection::Out, 2_200, "2026-07-27")
             .await;
-        let line = ledger.line("22948916623");
+        let line = ledger.line("90000000017");
 
         let match_id = ledger.matched(&[line], &[&fee, &rest]).await;
 
@@ -1353,17 +1353,17 @@ mod reconciliation {
     async fn a_line_or_transaction_already_matched_writes_nothing(pool: PgPool) {
         let ledger = Ledger::new(&pool).await;
         let fee = ledger
-            .transaction(CashDirection::Out, 5_200, "2026-07-27")
+            .transaction(CashDirection::Out, 4_700, "2026-07-27")
             .await;
-        ledger.matched(&[ledger.line("22948916623")], &[&fee]).await;
+        ledger.matched(&[ledger.line("90000000017")], &[&fee]).await;
         let again = NewMatch {
             id: Uuid::now_v7(),
             created_by: Uuid::now_v7(),
             created_at: shared_kernel::now(),
-            lines: vec![ledger.line("22948916623")],
+            lines: vec![ledger.line("90000000017")],
             transactions: vec![Pick {
                 id: fee.id(),
-                amount: -5_200,
+                amount: -4_700,
             }],
         };
         let write = ledger
@@ -1385,18 +1385,18 @@ mod reconciliation {
         for transaction in [
             Pick {
                 id: fee.id(),
-                amount: -5_200,
+                amount: -4_700,
             },
             Pick {
                 id: Uuid::now_v7(),
-                amount: -5_200,
+                amount: -4_700,
             },
         ] {
             let new = NewMatch {
                 id: Uuid::now_v7(),
                 created_by: Uuid::now_v7(),
                 created_at: shared_kernel::now(),
-                lines: vec![ledger.line("22948916623")],
+                lines: vec![ledger.line("90000000017")],
                 transactions: vec![transaction],
             };
             let refused = ledger
@@ -1413,9 +1413,9 @@ mod reconciliation {
     async fn match_undo_and_exclusion_refuse_a_closed_period_writing_nothing(pool: PgPool) {
         let ledger = Ledger::new(&pool).await;
         let fee = ledger
-            .transaction(CashDirection::Out, 5_200, "2026-07-27")
+            .transaction(CashDirection::Out, 4_700, "2026-07-27")
             .await;
-        let match_id = ledger.matched(&[ledger.line("22948916623")], &[&fee]).await;
+        let match_id = ledger.matched(&[ledger.line("90000000017")], &[&fee]).await;
         ledger.pg.close("2026-08-01").await;
         let outbox = audits(&pool).await;
 
@@ -1434,7 +1434,7 @@ mod reconciliation {
                     line: ledger.line("B1"),
                     transaction: Pick {
                         id: fee.id(),
-                        amount: -5_200,
+                        amount: -4_700,
                     },
                     created_by: Uuid::now_v7(),
                     created_at: shared_kernel::now(),
@@ -1469,9 +1469,9 @@ mod reconciliation {
     async fn undoes_a_manual_match_and_its_rows(pool: PgPool) {
         let ledger = Ledger::new(&pool).await;
         let fee = ledger
-            .transaction(CashDirection::Out, 5_200, "2026-07-27")
+            .transaction(CashDirection::Out, 4_700, "2026-07-27")
             .await;
-        let match_id = ledger.matched(&[ledger.line("22948916623")], &[&fee]).await;
+        let match_id = ledger.matched(&[ledger.line("90000000017")], &[&fee]).await;
 
         let removed = ledger
             .pg
@@ -1497,9 +1497,9 @@ mod reconciliation {
     async fn stores_an_exclusion_once(pool: PgPool) {
         let ledger = Ledger::new(&pool).await;
         let fee = ledger
-            .transaction(CashDirection::Out, 5_200, "2026-07-27")
+            .transaction(CashDirection::Out, 4_700, "2026-07-27")
             .await;
-        let line = ledger.line("22948916623");
+        let line = ledger.line("90000000017");
         ledger.excluded(line, &fee).await;
         let again = ledger
             .pg
@@ -1510,7 +1510,7 @@ mod reconciliation {
                     line,
                     transaction: Pick {
                         id: fee.id(),
-                        amount: -5_200,
+                        amount: -4_700,
                     },
                     created_by: Uuid::now_v7(),
                     created_at: shared_kernel::now(),
@@ -1568,12 +1568,12 @@ mod reconciliation {
     async fn a_corrected_amount_date_or_account_drops_its_match_and_exclusions(pool: PgPool) {
         let ledger = Ledger::new(&pool).await;
         let fee = ledger
-            .transaction(CashDirection::Out, 5_200, "2026-07-27")
+            .transaction(CashDirection::Out, 4_700, "2026-07-27")
             .await;
         let other = ledger
             .transaction(CashDirection::In, 10_000, "2026-07-10")
             .await;
-        ledger.matched(&[ledger.line("22948916623")], &[&fee]).await;
+        ledger.matched(&[ledger.line("90000000017")], &[&fee]).await;
         ledger.excluded(ledger.line("B1"), &fee).await;
         let kept = ledger.matched(&[ledger.line("B1")], &[&other]).await;
 
@@ -1600,7 +1600,7 @@ mod reconciliation {
             .transaction(CashDirection::Out, 2_200, "2026-07-27")
             .await;
         ledger
-            .matched(&[ledger.line("22948916623")], &[&first, &second])
+            .matched(&[ledger.line("90000000017")], &[&first, &second])
             .await;
 
         ledger
@@ -1616,9 +1616,9 @@ mod reconciliation {
     async fn a_removed_transaction_drops_its_match(pool: PgPool) {
         let ledger = Ledger::new(&pool).await;
         let mut fee = ledger
-            .transaction(CashDirection::Out, 5_200, "2026-07-27")
+            .transaction(CashDirection::Out, 4_700, "2026-07-27")
             .await;
-        ledger.matched(&[ledger.line("22948916623")], &[&fee]).await;
+        ledger.matched(&[ledger.line("90000000017")], &[&fee]).await;
         fee.remove();
         ledger.change(fee).await;
         assert!(ledger.matches().await.is_empty());
@@ -1628,12 +1628,12 @@ mod reconciliation {
     async fn a_description_change_keeps_the_match(pool: PgPool) {
         let ledger = Ledger::new(&pool).await;
         let fee = ledger
-            .transaction(CashDirection::Out, 5_200, "2026-07-27")
+            .transaction(CashDirection::Out, 4_700, "2026-07-27")
             .await;
-        let match_id = ledger.matched(&[ledger.line("22948916623")], &[&fee]).await;
+        let match_id = ledger.matched(&[ledger.line("90000000017")], &[&fee]).await;
         ledger.excluded(ledger.line("B1"), &fee).await;
         ledger
-            .change(ledger.corrected(&fee, 5_200, "2026-07-27", "Tarifa do pacote"))
+            .change(ledger.corrected(&fee, 4_700, "2026-07-27", "Tarifa do pacote"))
             .await;
         assert_eq!(ledger.matches().await[0].id, match_id);
         assert_eq!(ledger.exclusions().await.len(), 1);
@@ -1660,9 +1660,9 @@ mod reconciliation {
     async fn a_change_waits_for_a_match_in_flight_and_then_drops_it(pool: PgPool) {
         let ledger = Ledger::new(&pool).await;
         let fee = ledger
-            .transaction(CashDirection::Out, 5_200, "2026-07-27")
+            .transaction(CashDirection::Out, 4_700, "2026-07-27")
             .await;
-        let line = ledger.line("22948916623");
+        let line = ledger.line("90000000017");
         let mut holder = pool.begin().await.unwrap();
         sqlx::query("SELECT id FROM finance.transactions WHERE id = $1 FOR SHARE")
             .bind(fee.id())
@@ -1721,9 +1721,9 @@ mod reconciliation {
     async fn a_match_waits_for_a_change_in_flight_and_then_conflicts(pool: PgPool) {
         let ledger = Ledger::new(&pool).await;
         let fee = ledger
-            .transaction(CashDirection::Out, 5_200, "2026-07-27")
+            .transaction(CashDirection::Out, 4_700, "2026-07-27")
             .await;
-        let line = ledger.line("22948916623");
+        let line = ledger.line("90000000017");
         let mut holder = pool.begin().await.unwrap();
         sqlx::query("UPDATE finance.transactions SET amount = 5000 WHERE id = $1")
             .bind(fee.id())
@@ -1817,16 +1817,16 @@ mod reconciliation {
     async fn a_direction_differing_from_the_stored_row_drops_the_match(pool: PgPool) {
         let ledger = Ledger::new(&pool).await;
         let fee = ledger
-            .transaction(CashDirection::Out, 5_200, "2026-07-27")
+            .transaction(CashDirection::Out, 4_700, "2026-07-27")
             .await;
-        ledger.matched(&[ledger.line("22948916623")], &[&fee]).await;
+        ledger.matched(&[ledger.line("90000000017")], &[&fee]).await;
         sqlx::query("UPDATE finance.transactions SET direction = 'in' WHERE id = $1")
             .bind(fee.id())
             .execute(&pool)
             .await
             .unwrap();
         ledger
-            .change(ledger.corrected(&fee, 5_200, "2026-07-27", "Tarifa do pacote"))
+            .change(ledger.corrected(&fee, 4_700, "2026-07-27", "Tarifa do pacote"))
             .await;
         assert!(ledger.matches().await.is_empty());
     }
@@ -1863,7 +1863,7 @@ mod reconciliation {
             .unwrap();
         }
         let fee = ledger
-            .transaction(CashDirection::Out, 5_200, "2026-07-27")
+            .transaction(CashDirection::Out, 4_700, "2026-07-27")
             .await;
 
         let side = ledger

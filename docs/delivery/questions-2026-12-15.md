@@ -31,7 +31,7 @@ Uma lista só, com tudo o que ainda espera resposta. Responda "aceito todas as r
 | # | Pergunta | Recomendado |
 |---|---|---|
 | W-4 | Quirera dos outros parceiros: primeiro fazer a quirera da limpeza entrar no estoque próprio (#127 S5); se urgente, zerar como perda | (a); (c) se urgente |
-| W-10 | As 4 contas "pagas pela Cerealista" (R$ 533,50): converter com o que já existe, item por item, guiado | sim |
+| W-10 | As 4 contas "pagas pela Cerealista" (R$ 486,50): converter com o que já existe, item por item, guiado | sim |
 | W-12 | Estornar um "Não cobrar" não devolve a comissão estornada junto | sim |
 | D-1 | A prévia preparada pelo assistente é refeita quando o dono abre a tela | sim |
 | D-2 | O débito proposto ao corretor só aparece na prévia (sem caixa para desmarcar) | sim |
@@ -44,13 +44,13 @@ Uma lista só, com tudo o que ainda espera resposta. Responda "aceito todas as r
 | Q-23 (sócio) | A quantidade inicial de milho de S1 entra como saldo inicial no estoque dele, pela simulação e com "pode aplicar" | sim |
 | Q-24 | Esconder a opção "Retiradas de sócios sem taxa" (#123), já que sócio é isento sempre; nada apagado do banco | sim |
 | Dado | Quantidade inicial de milho de S1 | você informa |
-| Dado | Como o aporte de R$ 50.000,00 do Carlos está lançado hoje | você informa |
+| Dado | Como o aporte de R$ 40.000,00 do Clovis está lançado hoje | você informa |
 
 ## 5. Estoque igual à realidade (#127, ADR 0046)
 
 | # | Pergunta | Recomendado |
 |---|---|---|
-| G-18 | Porto: armazenagem cobrada na entrada (R$ 82.470,00) ou na saída (R$ 74.082,00) | entrada |
+| G-18 | Prado: armazenagem cobrada na entrada (R$ 78.930,00) ou na saída (R$ 70.620,00) | entrada |
 | Q-28 | Ajustar o início da Soja verão 2026/27 para quando a colheita começa de verdade | sim |
 | Q-29 | Contrato cheio fica "Contrato completo" e você o fecha | sim |
 | Q-30 | Quirera devida paga em quirera, quilo por quilo | sim |
@@ -63,7 +63,7 @@ Uma lista só, com tudo o que ainda espera resposta. Responda "aceito todas as r
 | R2-Q7 | Ajustar a quirera da Cerealista para "contagem física + o que os parceiros devem", safra por safra | sim |
 | P-1 | Converter a dívida de S1 em reais tira o milho do estoque da Cerealista e é recusado se faltar milho | manter a recusa |
 | Q-1 | Vencimento da conta a receber ao cobrar dívida de grão: campo "Vencimento", padrão hoje, até 1 ano | sim |
-| Dados | De quem são as ~549 sc e as 2,85 sc de P2; semente e preço para P3; contagem física dos resíduos | você informa |
+| Dados | De quem são as ~512 sc e as 2,35 sc de P2; semente e preço para P3; contagem física dos resíduos | você informa |
 
 ## 6. Fechamento de mês (#129, ADR 0045)
 
@@ -90,8 +90,8 @@ Uma lista só, com tudo o que ainda espera resposta. Responda "aceito todas as r
 
 ## 7. Consultas só de leitura para rodar em produção
 
-1. `title-partner-check.sql` (título do ticket 1096) — agent/waive-s0.
-2. `waive-s0-intercompany.sql` (versão corrigida, sem "Bandeirantes") — agent/waive-s0.
+1. `title-partner-check.sql` (título do ticket 2096) — agent/waive-s0.
+2. `waive-s0-intercompany.sql` (versão corrigida, sem "Palmeirinhas") — agent/waive-s0.
 3. `negative-partner-balances-by-category.sql` (saldos negativos por tipo de produto; responde R2-Q6) — agent/ik8.
 
 ## 8. Planilha
@@ -106,9 +106,9 @@ Os textos marcados "proposto" nas telas de: fechamento de mês (`frontend/docs/d
 
 | # | Pergunta | Recomendado |
 |---|---|---|
-| Q-25 (sócio) | Aporte de R$ 50.000,00 do Carlos: qual lançamento de hoje é ele? O relatório de teste mostra o lançamento encontrado e a conta dele fica ligada a ele, sem lançar o dinheiro de novo | você confirma no relatório |
+| Q-25 (sócio) | Aporte de R$ 40.000,00 do Clovis: qual lançamento de hoje é ele? O relatório de teste mostra o lançamento encontrado e a conta dele fica ligada a ele, sem lançar o dinheiro de novo | você confirma no relatório |
 | Q-26 (sócio) | Se faltar milho no estoque próprio da Cerealista para cobrar em R$ a dívida de S1: (a) registrar antes as entradas que faltam; (b) deixar o estoque negativo só neste caso, com motivo; (c) adiar a cobrança | (a), e (c) enquanto (a) não termina |
-| Q-27 (sócio) | Parte do empréstimo de R$ 170.570,45 lançada na Fazenda: (a) entra só o que está na Cerealista e a parte da Fazenda fica numa lista para você; (b) entra o valor inteiro como lançamento do histórico | (a) |
+| Q-27 (sócio) | Parte do empréstimo de R$ 164.300,25 lançada na Fazenda: (a) entra só o que está na Cerealista e a parte da Fazenda fica numa lista para você; (b) entra o valor inteiro como lançamento do histórico | (a) |
 | Q-28 (sócio) | Conta de S1 paga num mês já fechado quando a mudança rodar: (a) entra na conta dele com a data do dia e o mês fechado não muda; (b) fica fora | rodar antes de fechar os meses; se algum já estiver fechado, (a) |
 | D-A4 | A conta do sócio trava por mês (como tudo que não é conta bancária): reabrir um mês reabre a conta naquele mês, mesmo com um mês posterior fechado | manter (decisão do Maestro, você pode trocar) |
 | D-A16 | Na mudança do histórico, o que S1 já pagou por conta bancária aparece como dois lançamentos de histórico (crédito e débito), sem movimento no banco | manter (decisão do Maestro, você pode trocar) |

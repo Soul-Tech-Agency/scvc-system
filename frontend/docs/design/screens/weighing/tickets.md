@@ -40,7 +40,7 @@ Desktop:
 | | 48213        14/10/2026 09:12  Soja      João da Silva   ABC1D23  18.000 kg 17.460 kg [No estoque] | |
 | | [Entrada]                                                                    [Corrigido]          | |
 | | Balança da matriz                                                                                 | |
-| | 48212        14/10/2026 08:41  Milho     Marco           DEF2G34  27.400 kg 27.400 kg [Aguardando vínculo] | |
+| | 48212        14/10/2026 08:41  Milho     Magno           DEF2G34  27.400 kg 27.400 kg [Aguardando vínculo] | |
 | | [Saída]                                                                                           | |
 | | 48210        13/10/2026 17:05  —         Transp. Alfa     GHI3H45  12.000 kg 12.000 kg [Fora do estoque] [Avulsa] | |
 | +--------------------------------------------------------------------------------------------------+ |
@@ -106,7 +106,7 @@ The default view is the last 7 days, newest second weighing first (the API's ord
 
 A change in any filter goes back to page 1. "Limpar filtros" clears every filter and chip and puts the period back to Últimos 7 dias. The links from other screens (the attention strip, the code lists, the scale row) say their period: the strip and the code lists send `periodo=todos`, so the whole history of that situation or code shows; the scale row sends only `balanca`, so the default period applies.
 
-The search is the way to find "the truck with this plate", "ticket 48213", or "Marco's ticket", whether or not Marco's code is linked to a partner yet: it reads the names as they came on the tickets. The partner filter finds the tickets of a partner the system knows, including every code linked to him. The API also has an exact `scale_code` filter; the screen does not offer it, because the search covers it. A plate typed in the search stays in the list's own address (`busca`), as every list keeps its search (6.1; Q72); a plate is never put in a toast or a live message.
+The search is the way to find "the truck with this plate", "ticket 48213", or "Magno's ticket", whether or not Magno's code is linked to a partner yet: it reads the names as they came on the tickets. The partner filter finds the tickets of a partner the system knows, including every code linked to him. The API also has an exact `scale_code` filter; the screen does not offer it, because the search covers it. A plate typed in the search stays in the list's own address (`busca`), as every list keeps its search (6.1; Q72); a plate is never put in a toast or a live message.
 
 ## Columns
 

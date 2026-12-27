@@ -94,7 +94,7 @@ Review (step 5), desktop:
 |                                                                  |
 | O contrato                                            [ Editar ] |
 |   Número         001/2026                                        |
-|   Cliente        Porto Cereais                                   |
+|   Cliente        Prado Cereais                                   |
 |   Produto        Soja · Soja 2025/26                             |
 | Serviços e preços                                     [ Editar ] |
 |   Limpeza        R$ 1,50 por saca                                |

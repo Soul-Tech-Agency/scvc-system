@@ -15,7 +15,7 @@ import { PartnerContractsPage } from "./partner-contracts-page";
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
 
-const SHAREHOLDER = { partner_id: "01960000-0000-7000-8000-0000000000c1", partner_name: "Marco" };
+const SHAREHOLDER = { partner_id: "01960000-0000-7000-8000-0000000000c1", partner_name: "Magno" };
 
 function serveSettings(shareholders = [SHAREHOLDER]) {
   server.use(
@@ -34,7 +34,7 @@ describe("PartnerContractsPage", () => {
       aPartnerContractItem({
         id: "01960000-0000-7000-8000-0000000000f2",
         number: "002/2026",
-        seller_name: "Carlos",
+        seller_name: "Clovis",
         buyer_name: "Trading Z",
         quantity: 3000 * SACK,
         delivered: 3150 * SACK,
@@ -44,7 +44,7 @@ describe("PartnerContractsPage", () => {
     ]);
     renderPage(<PartnerContractsPage />);
 
-    expect(await screen.findByRole("link", { name: "Contrato de sócio 004/2026 · Marco para Trading Y" })).toHaveAttribute(
+    expect(await screen.findByRole("link", { name: "Contrato de sócio 004/2026 · Magno para Trading Y" })).toHaveAttribute(
       "href",
       "/comercial/contratos-de-socios/01960000-0000-7000-8000-0000000000c5",
     );
@@ -124,7 +124,7 @@ describe("PartnerContractsPage", () => {
     expect(within(remove).getByText("Tem cargas ligadas. Encerre o contrato.")).toBeInTheDocument();
     await user.click(screen.getByRole("menuitem", { name: "Encerrar contrato" }));
     const dialog = await screen.findByRole("alertdialog");
-    expect(within(dialog).getByText("Encerrar o contrato de sócio 004/2026, de Marco para Trading Y?")).toBeInTheDocument();
+    expect(within(dialog).getByText("Encerrar o contrato de sócio 004/2026, de Magno para Trading Y?")).toBeInTheDocument();
     await user.click(within(dialog).getByRole("button", { name: "Encerrar contrato" }));
     await waitFor(() => expect(body).toEqual({ version: 1 }));
   });

@@ -125,7 +125,7 @@ mod tests {
         assert_eq!(view.sheet.days_worked(), 1);
         assert_eq!(
             view.header.company_name.as_deref(),
-            Some("Cerealista Marco")
+            Some("Cerealista Magno")
         );
         assert_eq!(
             view.header.company_document.as_deref(),
@@ -160,7 +160,7 @@ mod tests {
         .await;
 
         assert_eq!(hours_only.employee_name.as_deref(), Some("José da Silva"));
-        assert_eq!(hours_only.company_name.as_deref(), Some("Cerealista Marco"));
+        assert_eq!(hours_only.company_name.as_deref(), Some("Cerealista Magno"));
         assert_eq!(hours_only.employee_document, None);
         assert_eq!(hours_only.company_document, None);
         for header in [owner_view, himself] {

@@ -151,7 +151,7 @@ export function aParticipantAlias(overrides: Partial<ParticipantAliasData> = {})
     scale_name: "Balança da matriz",
     partner_type: "producer",
     external_id: "15",
-    name: "Marco",
+    name: "Magno",
     partner_id: null,
     partner_name: null,
     own_stock: false,

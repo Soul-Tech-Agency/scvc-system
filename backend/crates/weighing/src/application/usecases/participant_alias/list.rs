@@ -124,7 +124,7 @@ mod tests {
         let mut request = world.request();
         request.external_id = "9002".to_string();
         request.participants[0].external_id = "87".to_string();
-        request.participants[0].name = "MARCO ANTÔNIO".to_string();
+        request.participants[0].name = "MAGNO ANTÔNIO".to_string();
         world.import_request(request).await;
         world
             .store
@@ -134,7 +134,7 @@ mod tests {
         world
             .store
             .update_participant_alias(world.alias_of(PartnerType::Producer, "15").id(), |alias| {
-                alias.relink(ParticipantLink::Partner(world.marco)).unwrap()
+                alias.relink(ParticipantLink::Partner(world.magno)).unwrap()
             });
 
         assert_eq!(
@@ -164,7 +164,7 @@ mod tests {
             codes(
                 &world,
                 ListParticipantAliasesRequest {
-                    partner_id: Some(world.marco),
+                    partner_id: Some(world.magno),
                     ..ListParticipantAliasesRequest::default()
                 }
             )
@@ -175,7 +175,7 @@ mod tests {
             codes(
                 &world,
                 ListParticipantAliasesRequest {
-                    search: Some("marco antonio".to_string()),
+                    search: Some("magno antonio".to_string()),
                     ..ListParticipantAliasesRequest::default()
                 }
             )

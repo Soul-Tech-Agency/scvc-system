@@ -25,15 +25,15 @@ vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextN
 vi.setConfig({ testTimeout: 180_000 });
 configure({ asyncUtilTimeout: 8_000 });
 
-const MARCO = { partner_id: SELLER_ID, partner_name: "Marco" };
+const MAGNO = { partner_id: SELLER_ID, partner_name: "Magno" };
 const CREATE = restrictedTo("partner_contract:create", "partner:read", "product:read", "harvest:read");
 
-function serveSettings(shareholders: { partner_id: string; partner_name: string | null }[] = [MARCO]) {
+function serveSettings(shareholders: { partner_id: string; partner_name: string | null }[] = [MAGNO]) {
   serveEligibleSellers(shareholders.map((s) => ({ partner_id: s.partner_id, name: s.partner_name ?? "" })));
 }
 
 function serveLookups() {
-  servePartners([aPartner({ id: BUYER_ID, name: "Trading Y" }), aPartner({ id: SELLER_ID, name: "Marco" })]);
+  servePartners([aPartner({ id: BUYER_ID, name: "Trading Y" }), aPartner({ id: SELLER_ID, name: "Magno" })]);
   serveProducts([aProduct({ id: PRODUCT_ID, name: "Soja" })]);
   serveHarvests([aHarvest({ id: HARVEST_ID, name: "Soja 2025/26", ends_on: "2026-12-31" })]);
   serveSellerBalance(null);
@@ -59,7 +59,7 @@ async function pick(name: string | RegExp, option: string | RegExp) {
 }
 
 async function fillAll() {
-  await pick("Vendedor (sócio)", "Marco");
+  await pick("Vendedor (sócio)", "Magno");
   await pick("Comprador", /Trading Y/);
   await pick("Produto", /Soja/);
   await waitFor(() => expect(screen.getByRole("combobox", { name: "Safra" })).toBeEnabled());
@@ -168,13 +168,13 @@ describe("QA ADR 0019 S2: new partner contract (AC-1, AC-2, AC-3, AC-30, AC-36)"
   });
 
   it("clears the buyer, with an announcement, when the seller is changed to the buyer (AC-2)", async () => {
-    serveSettings([MARCO]);
+    serveSettings([MAGNO]);
     serveLookups();
     renderPage(<PartnerContractNewPage />, { membership: CREATE });
     await screen.findByRole("combobox", { name: "Vendedor (sócio)" });
-    await pick("Vendedor (sócio)", "Marco");
-    await pick("Comprador", /Marco/);
-    await waitFor(() => expect(screen.getByRole("combobox", { name: "Comprador" })).not.toHaveTextContent("Marco"));
+    await pick("Vendedor (sócio)", "Magno");
+    await pick("Comprador", /Magno/);
+    await waitFor(() => expect(screen.getByRole("combobox", { name: "Comprador" })).not.toHaveTextContent("Magno"));
     expect(screen.getByText("O comprador não pode ser o próprio vendedor. Escolha outro.")).toBeInTheDocument();
   });
 
@@ -208,11 +208,11 @@ describe("QA ADR 0019 S2: new partner contract (AC-1, AC-2, AC-3, AC-30, AC-36)"
         response(403).json({ error: { code: "forbidden", message: "Sem permissão.", field: null } }),
       ),
     );
-    serveEligibleSellers([{ partner_id: SELLER_ID, name: "Marco" }]);
+    serveEligibleSellers([{ partner_id: SELLER_ID, name: "Magno" }]);
     serveLookups();
     renderPage(<PartnerContractNewPage />, { membership: CREATE });
     await userEvent.click(await screen.findByRole("combobox", { name: "Vendedor (sócio)" }));
-    expect(await screen.findByRole("option", { name: "Marco" })).toBeInTheDocument();
+    expect(await screen.findByRole("option", { name: "Magno" })).toBeInTheDocument();
   });
 });
 

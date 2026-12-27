@@ -140,11 +140,11 @@ mod tests {
 
     #[test]
     fn reads_amounts_with_one_grammar() {
-        assert_eq!(amount("395"), Some(39_500));
-        assert_eq!(amount("395.5"), Some(39_550));
-        assert_eq!(amount("395,50"), Some(39_550));
+        assert_eq!(amount("437"), Some(43_700));
+        assert_eq!(amount("437.5"), Some(43_750));
+        assert_eq!(amount("437,50"), Some(43_750));
         assert_eq!(amount("-12"), Some(-1_200));
-        assert_eq!(amount("-52.00"), Some(-5_200));
+        assert_eq!(amount("-47.00"), Some(-4_700));
         assert_eq!(amount("+7.1"), Some(710));
         assert_eq!(amount(" 0.00 "), Some(0));
     }
@@ -152,7 +152,7 @@ mod tests {
     #[test]
     fn refuses_thousands_separators_three_decimals_and_no_digits() {
         for raw in [
-            "1.234,56", "395.505", "", "-", ".50", "12.", "1e3", "12 3", "--1", "R$1",
+            "1.234,56", "437.505", "", "-", ".50", "12.", "1e3", "12 3", "--1", "R$1",
         ] {
             assert_eq!(amount(raw), None, "{raw}");
         }

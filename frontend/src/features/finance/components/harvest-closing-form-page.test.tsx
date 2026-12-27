@@ -59,12 +59,12 @@ describe("HarvestClosingFormPage", () => {
     expect(within(loads).getByRole("checkbox", { name: "Incluir o ticket 1201" })).toBeChecked();
     expect(within(loads).getByRole("checkbox", { name: "Incluir todas as cargas de Soja" })).toBeChecked();
     expect(screen.getByText("2 de 2 cargas incluídas. As que você tirar continuam recusadas pelo estoque.")).toBeInTheDocument();
-    expect(text(screen.getByText("Sobra técnica", { selector: "dt" }).parentElement)).toBe("Sobra técnica356,65 sc (21.399 kg)");
+    expect(text(screen.getByText("Sobra técnica", { selector: "dt" }).parentElement)).toBe("Sobra técnica346,65 sc (20.799 kg)");
     expect(screen.getByLabelText("Preço da sobra")).toHaveValue("120,00");
-    expect(text(screen.getByText("Valor da sobra").parentElement)).toBe("Valor da sobraR$ 42.798,00");
+    expect(text(screen.getByText("Valor da sobra").parentElement)).toBe("Valor da sobraR$ 41.598,00");
     const total = screen.getByRole("heading", { name: "Resultado total" }).parentElement;
-    expect(text(total)).toContain("R$ 61.798,00");
-    expect(text(total)).toContain("Resultado bruto R$ 19.000,00  +  Sobra técnica R$ 42.798,00");
+    expect(text(total)).toContain("R$ 60.598,00");
+    expect(text(total)).toContain("Resultado bruto R$ 19.000,00  +  Sobra técnica R$ 41.598,00");
     expect(await seriousAxeViolations(document.body)).toEqual([]);
   });
 
@@ -148,8 +148,8 @@ describe("HarvestClosingFormPage", () => {
     expect(await seriousAxeViolations(document.body)).toEqual([]);
 
     await user.type(price, "11800");
-    expect(text(screen.getByText("Valor da sobra").parentElement)).toBe("Valor da sobraR$ 42.084,70");
-    expect(text(total)).toBe("Resultado totalR$ 61.084,70Resultado bruto R$ 19.000,00  +  Sobra técnica R$ 42.084,70");
+    expect(text(screen.getByText("Valor da sobra").parentElement)).toBe("Valor da sobraR$ 40.904,70");
+    expect(text(total)).toBe("Resultado totalR$ 59.904,70Resultado bruto R$ 19.000,00  +  Sobra técnica R$ 40.904,70");
 
     await user.clear(price);
     expectMissing();
@@ -316,7 +316,7 @@ describe("HarvestClosingFormPage", () => {
   });
 
   it("tells a harvest closed and reopened before, with its history", async () => {
-    servePreview(() => aPreview({ products: [aPreviewProduct({ carried_surplus_quantity: 21_399_000, carried_surplus_value: 4_279_800 })] }));
+    servePreview(() => aPreview({ products: [aPreviewProduct({ carried_surplus_quantity: 20_799_000, carried_surplus_value: 4_159_800 })] }));
     serveClosings(() => [aClosing({ status: "reopened" })]);
     renderPage(<HarvestClosingFormPage />, { searchParams: SEARCH });
 
@@ -325,7 +325,7 @@ describe("HarvestClosingFormPage", () => {
       "href",
       `/comercial/fechamentos-de-safra/${CLOSING_ID}`,
     );
-    expect(screen.getByText("Sobra já lançada: 356,65 sc (21.399 kg) · R$ 42.798,00")).toBeInTheDocument();
+    expect(screen.getByText("Sobra já lançada: 346,65 sc (20.799 kg) · R$ 41.598,00")).toBeInTheDocument();
   });
 
   it("hides the sobra on a farm", async () => {

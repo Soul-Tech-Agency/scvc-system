@@ -80,7 +80,7 @@ async fn a_guide_relinks_a_title_with_another_role_in_one_save(pool: PgPool) {
         }],
         &[LineInput {
             revenue_code_id: code.id(),
-            amount: 36_691,
+            amount: 40_903,
         }],
         Uuid::nil(),
         now(),
@@ -96,7 +96,7 @@ async fn a_guide_relinks_a_title_with_another_role_in_one_save(pool: PgPool) {
             }]),
             Some(&[LineInput {
                 revenue_code_id: code.id(),
-                amount: 36_692,
+                amount: 40_904,
             }]),
             Uuid::nil(),
             now(),
@@ -111,7 +111,7 @@ async fn a_guide_relinks_a_title_with_another_role_in_one_save(pool: PgPool) {
     assert_eq!(stored.version(), 2);
     assert_eq!(stored.titles().len(), 1);
     assert_eq!(stored.titles()[0].role, TitleRole::Personnel);
-    assert_eq!(stored.lines()[0].amount, 36_692);
+    assert_eq!(stored.lines()[0].amount, 40_904);
     let history: (i64, i64) = sqlx::query_as(
         "SELECT (SELECT count(*) FROM payroll.guide_titles WHERE company_id = $1),
                 (SELECT count(*) FROM payroll.guide_lines WHERE company_id = $1)",

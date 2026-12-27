@@ -603,14 +603,14 @@ async fn an_opening_balance_correction_says_every_balance_shifts() {
         json!([{
             "operation_id": "finance_account_update",
             "path_params": { "id": SICREDI },
-            "body": { "opening_balance": 39_500 },
+            "body": { "opening_balance": 43_700 },
         }]),
     )
     .await;
     assert!(!error, "{answer}");
     assert!(
         lines(&answer["items"][0])
-            .contains(&"O saldo da conta e de todos os lançamentos muda em −R$ 605,00.".to_owned()),
+            .contains(&"O saldo da conta e de todos os lançamentos muda em −R$ 563,00.".to_owned()),
         "{answer}"
     );
 }

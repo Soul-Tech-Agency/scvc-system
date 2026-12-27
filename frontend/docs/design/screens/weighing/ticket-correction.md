@@ -182,7 +182,7 @@ After the last section, an `h2` "Confirmar a correção" opens the last section,
 - "Peso bruto: de 32.500 kg para 32.800 kg."
 - "2ª pesagem: de 14/10/2026 09:12 para 14/10/2026 09:20."
 - "Placa do cavalo: de ABC1D23 para ABC1D24." (the plates are personal data and appear here only on screen, never in a toast or a live message)
-- "Produtor: de João da Silva (código 15) para Marco (código 87)."
+- "Produtor: de João da Silva (código 15) para Magno (código 87)."
 - "Descontos: de 1 desconto para 2 descontos."
 - "Peso final: de 17.460 kg para 17.160 kg." (shown whenever a weight or a discount changed the final weight, because the final weight is what the stock receives; display only, worked out from the form as the live line is)
 - "Pesagem avulsa: de Não para Sim."

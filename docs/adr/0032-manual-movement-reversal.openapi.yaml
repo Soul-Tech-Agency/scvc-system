@@ -28,7 +28,7 @@ paths:
             examples:
               plain: { value: {} }
               with_reason: { value: { reason: "Saída lançada por engano; o uso vai pelas aplicações no talhão." } }
-              confirmed: { value: { reason: "Desfaz o ajuste 01a1f139", confirm_negative_balance: true } }
+              confirmed: { value: { reason: "Desfaz o ajuste 0196000c", confirm_negative_balance: true } }
       responses:
         "200":
           description: >-
@@ -40,7 +40,7 @@ paths:
               example:
                 data: { id: 0a000000-0000-4000-8000-000000000001, kind: adjustment, origin: manual, reversed_by_id: 0b000000-0000-4000-8000-000000000002 }
                 negative_balances:
-                  - { product_id: 1a000000-0000-4000-8000-000000000001, owner_id: 2b000000-0000-4000-8000-000000000002, harvest_id: 3c000000-0000-4000-8000-000000000003, quantity: -39058480 }
+                  - { product_id: 1a000000-0000-4000-8000-000000000001, owner_id: 2b000000-0000-4000-8000-000000000002, harvest_id: 3c000000-0000-4000-8000-000000000003, quantity: -36758480 }
         "400": { description: "bad_request (malformed id or body) or company_required" }
         "401": { description: unauthenticated }
         "403": { description: "forbidden (no movement:create)" }
@@ -68,8 +68,8 @@ paths:
                     error:
                       code: negative_balance_unconfirmed
                       field: lines.0.quantity
-                      message: "O saldo de Parceiro Exemplo em Soja, safra Soja 2025/26, fica negativo: -39.058,48 kg. Confirme para estornar assim."
-                      balance: { index: 0, line: 0, product_id: 1a000000-0000-4000-8000-000000000001, owner_id: 2b000000-0000-4000-8000-000000000002, harvest_id: 3c000000-0000-4000-8000-000000000003, unit: kilogram, current: 36867560, resulting: -39058480 }
+                      message: "O saldo de Parceiro Exemplo em Soja, safra Soja 2025/26, fica negativo: -36.758,48 kg. Confirme para estornar assim."
+                      balance: { index: 0, line: 0, product_id: 1a000000-0000-4000-8000-000000000001, owner_id: 2b000000-0000-4000-8000-000000000002, harvest_id: 3c000000-0000-4000-8000-000000000003, unit: kilogram, current: 34467560, resulting: -36758480 }
                 company_stock:
                   value:
                     error:

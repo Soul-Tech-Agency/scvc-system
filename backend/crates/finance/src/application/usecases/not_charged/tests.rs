@@ -201,13 +201,13 @@ async fn the_preview_shows_the_figures_and_writes_nothing() {
         &kit,
         TitleKind::Receivable,
         TitleOrigin::Manual,
-        &[100_000, 40_500],
+        &[100_000, 24_000],
     );
 
     let preview = preview(&kit, &owner, input(&title, 120_000)).await.unwrap();
 
     assert_eq!(preview.title.id(), title.id());
-    assert_eq!(preview.title.open_amount(), 140_500);
+    assert_eq!(preview.title.open_amount(), 124_000);
     assert_eq!(
         preview.partner_name.as_deref(),
         Some("Cerealista Boa Safra")
@@ -215,13 +215,13 @@ async fn the_preview_shows_the_figures_and_writes_nothing() {
     assert_eq!(preview.issued_on, today());
     assert_eq!(preview.purpose, OffsetPurpose::NotCharged);
     assert_eq!(preview.amount, 120_000);
-    assert_eq!(preview.open_after, 20_500);
+    assert_eq!(preview.open_after, 4_000);
     let closes: Vec<(i16, i64, i64)> = preview
         .installments
         .iter()
         .map(|closed| (closed.number, closed.open_amount, closed.closes))
         .collect();
-    assert_eq!(closes, [(1, 100_000, 100_000), (2, 40_500, 20_000)]);
+    assert_eq!(closes, [(1, 100_000, 100_000), (2, 24_000, 20_000)]);
     assert_eq!(preview.reason, REASON);
     assert!(preview.preview_token.is_some());
     assert_eq!(kit.store.commits(), 0);
@@ -231,16 +231,16 @@ async fn the_preview_shows_the_figures_and_writes_nothing() {
 async fn registers_one_offset_closing_the_receivable_with_no_account() {
     let kit = Kit::new();
     let owner = kit.owner();
-    let title = receivable(&kit, 140_500);
+    let title = receivable(&kit, 124_000);
 
-    let saved = preview_and_register(&kit, &owner, &title, 140_500).await;
+    let saved = preview_and_register(&kit, &owner, &title, 124_000).await;
 
     assert_eq!(saved.open_amount(), 0);
     assert_eq!(saved.version(), title.version() + 1);
     let offsets = offsets(&kit);
     assert_eq!(offsets.len(), 1);
     assert_eq!(offsets[0].purpose(), OffsetPurpose::NotCharged);
-    assert_eq!(offsets[0].amount(), 140_500);
+    assert_eq!(offsets[0].amount(), 124_000);
     assert_eq!(offsets[0].reason(), Some(REASON));
     assert_eq!(offsets[0].created_by(), owner.user_id());
     let settlements = kit.store.state().settlements.clone();
@@ -254,9 +254,9 @@ async fn registers_one_offset_closing_the_receivable_with_no_account() {
 async fn a_part_is_not_charged_and_the_rest_stays_open() {
     let kit = Kit::new();
     let owner = kit.owner();
-    let title = receivable(&kit, 13_300);
+    let title = receivable(&kit, 11_800);
 
-    let saved = preview_and_register(&kit, &owner, &title, 3_300).await;
+    let saved = preview_and_register(&kit, &owner, &title, 1_800).await;
 
     assert_eq!(saved.open_amount(), 10_000);
 }

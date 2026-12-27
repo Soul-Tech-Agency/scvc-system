@@ -344,9 +344,9 @@ pub struct PreviewBalanceData {
     #[schema(example = "kilogram")]
     unit: String,
     /// The balance before this line, after the earlier lines of the batch.
-    #[schema(example = -139_634_940)]
+    #[schema(example = -131_234_940)]
     current: i64,
-    #[schema(example = -215_560_980)]
+    #[schema(example = -202_460_980)]
     resulting: i64,
     /// Whether the movement needs `confirm_negative_balance`, which it did not carry.
     confirmation_required: bool,
@@ -368,7 +368,7 @@ pub struct PreviewTakenData {
     /// The balance before this line, after the earlier lines of the batch on the same balance.
     #[schema(example = 500_000_000)]
     current: i64,
-    #[schema(example = 424_073_960)]
+    #[schema(example = 428_773_960)]
     resulting: i64,
     /// `resulting` < 0.
     below_zero: bool,

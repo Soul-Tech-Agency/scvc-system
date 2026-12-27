@@ -1,6 +1,6 @@
 # Sócio withdrawals fee-free
 
-**Status:** **ready**: the rule decided by the user on 2026-12-01 18:20 ([decisions](../../delivery/decisions.md), entry "contracts 015 and 006, partner withdrawals", Q-16) Q-1 to Q-6 answered on 2026-12-02, and the screen texts and Q-26 to Q-28 on 2026-12-02 16:02 (Decisions below) · **Backlog:** #123 · **Track:** Full (money: receivables; a migration adding a Settings column) · **Modules:** `finance` (withdrawals, settings, export, audit), `mcp` (the assistant's previews), frontend (withdrawal screens, settings) · **Company kinds:** those that have withdrawals today ([company kinds](../../../backend/crates/finance/docs/company-kinds.md)); no change
+**Status:** **ready**: the rule decided by the user on 2026-12-01 18:20 ([decisions](../../delivery/decisions.md), entry "contracts 045 and 036, partner withdrawals", Q-16) Q-1 to Q-6 answered on 2026-12-02, and the screen texts and Q-26 to Q-28 on 2026-12-02 16:02 (Decisions below) · **Backlog:** #123 · **Track:** Full (money: receivables; a migration adding a Settings column) · **Modules:** `finance` (withdrawals, settings, export, audit), `mcp` (the assistant's previews), frontend (withdrawal screens, settings) · **Company kinds:** those that have withdrawals today ([company kinds](../../../backend/crates/finance/docs/company-kinds.md)); no change
 
 The rules live in [finance, Withdrawal](../../../backend/crates/finance/docs/purchases-sales-withdrawals.md) (Sócios) and [Settings](../../../backend/crates/finance/docs/board-price-and-settings.md#settings); this spec holds the stories, the acceptance criteria and the decisions.
 
@@ -12,7 +12,7 @@ Company policy (user, 2026-12-01 18:20): the company's sócios don't pay to take
 
 - The finance clerk, who today zeroes each sócio withdrawal by hand.
 - The owner, who sets the policy and reads the receivables.
-- The sócios (e.g. Marco, Marco Filho, Carlos), who must not see a debt they don't owe.
+- The sócios (e.g. Magno, Magno Filho, Clovis), who must not see a debt they don't owe.
 
 ## Terms
 
@@ -35,11 +35,11 @@ Texts users read are pt-BR. Quantities are grams in the API, sacas of 60 kg on s
 **Creation**
 
 - **AC-0** (Q-6) Given the release, then every company has the switch **off** (the migration adds it off) and nothing changes until the owner turns it on; a new company starts with it off. The owner (only, like every Settings field) turns it on or off in Settings; the change affects only withdrawals created afterwards and is audited like any Settings update. Decided (user, 2026-12-02): the owner turns it on by hand in Settings only in the grain-merchant company SCVC, after the deploy that carries #123; every other company keeps it off.
-- **AC-1** Given the switch on, Marco in Settings `shareholder_ids` and a drying and cleaning fee of R$ 1,50 per saca, when an exit of 600,00 sc of Marco's balance is applied (an outbound ticket or a manual exit), then the `Withdrawal` is created `Priced` with `fee_per_sack` 0, value 0, **no receivable**, and marked exempt as a sócio (`fee_exemption` = `Shareholder`; the name and storage are the Architect's).
+- **AC-1** Given the switch on, Magno in Settings `shareholder_ids` and a drying and cleaning fee of R$ 1,50 per saca, when an exit of 600,00 sc of Magno's balance is applied (an outbound ticket or a manual exit), then the `Withdrawal` is created `Priced` with `fee_per_sack` 0, value 0, **no receivable**, and marked exempt as a sócio (`fee_exemption` = `Shareholder`; the name and storage are the Architect's).
 - **AC-2** Given a producer not in `shareholder_ids`, or the switch off, then nothing changes: the Settings fee, the service-contract waiver (#84), the receivable, as today.
 - **AC-3** Given a sócio's withdrawal while Settings has no fee set, then it is created `Priced` with fee 0 and the exemption mark, never `Pending` waiting for a fee (Q-3).
 - **AC-4** Given a sócio who is also the client of a service contract covering the withdrawal, then the sócio exemption applies first and the withdrawal takes **no** waiver allocation, so the contract's waiver balance is not consumed and no #84 shortfall charge can arise from it (Q-2).
-- **AC-5** Given Marco added to `shareholder_ids` on 10/12, then only withdrawals created from then on are exempt; given him removed on 20/12, withdrawals created from then on pay the fee. A Settings change (the sócio list or the switch) never recalculates an existing withdrawal (Q-4).
+- **AC-5** Given Magno added to `shareholder_ids` on 10/12, then only withdrawals created from then on are exempt; given him removed on 20/12, withdrawals created from then on pay the fee. A Settings change (the sócio list or the switch) never recalculates an existing withdrawal (Q-4).
 
 **After creation**
 

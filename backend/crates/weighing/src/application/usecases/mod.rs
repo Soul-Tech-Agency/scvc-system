@@ -114,11 +114,11 @@ mod tests {
     #[test]
     fn a_name_search_is_normalized_and_an_empty_one_is_no_filter() {
         assert_eq!(
-            name_search(Some(" Marco ANTÔNIO "))
+            name_search(Some(" Magno ANTÔNIO "))
                 .unwrap()
                 .unwrap()
                 .as_str(),
-            "marco antonio"
+            "magno antonio"
         );
         assert_eq!(name_search(Some("%%")).unwrap(), None);
         assert!(name_search(Some("a\u{0}b")).is_err());

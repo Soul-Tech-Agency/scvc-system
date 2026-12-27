@@ -513,7 +513,7 @@ mod tests {
             base_salary: Some(190_000),
             variable_average: 0,
             months_counted: 1,
-            consumed: vec![(1_382 + 95_000 + 32_127, 0)],
+            consumed: vec![(13_382 + 95_000 + 36_127, 0)],
             rates,
         };
 
@@ -523,8 +523,8 @@ mod tests {
         assert_eq!(rows[0].kind, RowKind::Accrual);
         assert_eq!(rows[0].amounts.vacation, 21_111);
         assert_eq!(rows[1].kind, RowKind::Consumption);
-        assert_eq!(rows[1].amounts.vacation, 128_509);
-        assert_eq!(rows[1].balance.vacation, 21_111 - 128_509);
+        assert_eq!(rows[1].amounts.vacation, 144_509);
+        assert_eq!(rows[1].balance.vacation, 21_111 - 144_509);
         assert!(rows[1].balance.vacation < 0);
     }
 

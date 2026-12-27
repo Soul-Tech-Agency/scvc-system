@@ -40,7 +40,7 @@ const awaiting = aTicket({
   direction: "outbound",
   stock_status: "awaiting_links",
   product: aTicketProduct({ product_id: null, product_name: null }),
-  participants: [aTicketParticipant({ name: "Marco", partner_id: null, partner_name: null })],
+  participants: [aTicketParticipant({ name: "Magno", partner_id: null, partner_name: null })],
 });
 const rejected = aTicket({
   id: "t3",
@@ -50,7 +50,7 @@ const rejected = aTicket({
   direction: "outbound",
 });
 const tickets = [posted, awaiting, rejected];
-const marco = aParticipantAlias({ id: "a15" });
+const magno = aParticipantAlias({ id: "a15" });
 const milho = aProductAlias({ id: "a3" });
 
 function weighing(extra: Handlers = {}): Handlers {
@@ -79,8 +79,8 @@ function weighing(extra: Handlers = {}): Handlers {
         ? { status: 200, body: { data: ticket } }
         : { status: 404, body: errorBody("not_found", "Registro não encontrado.") };
     },
-    "GET /participant-aliases": () => ({ status: 200, body: pageOf([marco], 20) }),
-    "GET /participant-aliases/*": () => ({ status: 200, body: { data: marco } }),
+    "GET /participant-aliases": () => ({ status: 200, body: pageOf([magno], 20) }),
+    "GET /participant-aliases/*": () => ({ status: 200, body: { data: magno } }),
     "GET /product-aliases": () => ({ status: 200, body: pageOf([milho], 20) }),
     "GET /product-aliases/*": () => ({ status: 200, body: { data: milho } }),
     "GET /discount-aliases": () => ({ status: 200, body: pageOf([aDiscountAlias()], 20) }),
@@ -182,15 +182,15 @@ test.describe("Tickets", () => {
       weighing({
         "PATCH /participant-aliases/*": (request) => {
           body = request.postDataJSON();
-          return { status: 200, body: { data: { ...marco, own_stock: true } } };
+          return { status: 200, body: { data: { ...magno, own_stock: true } } };
         },
       }),
     );
 
     await expect(page.getByRole("heading", { level: 2, name: "Situação no estoque: Aguardando vínculo" })).toBeVisible();
     await expectAccessible(page);
-    await page.getByRole("button", { name: "Vincular produtor Marco" }).click();
-    const dialog = page.getByRole("dialog", { name: "Vincular «Marco»" });
+    await page.getByRole("button", { name: "Vincular produtor Magno" }).click();
+    const dialog = page.getByRole("dialog", { name: "Vincular «Magno»" });
     await expect(dialog).toBeVisible();
     expect(await wcagViolations(page)).toEqual([]);
     await dialog.getByRole("combobox", { name: "Parceiro" }).click();
@@ -270,8 +270,8 @@ test.describe("Códigos da balança", () => {
     await expect(page.getByRole("link", { name: "Participantes" })).toHaveAttribute("aria-current", "page");
     await expectAccessible(page);
 
-    await page.getByRole("button", { name: "Vincular o código 15, Marco" }).first().click();
-    await expect(page.getByRole("dialog", { name: "Vincular «Marco»" })).toBeVisible();
+    await page.getByRole("button", { name: "Vincular o código 15, Magno" }).first().click();
+    await expect(page.getByRole("dialog", { name: "Vincular «Magno»" })).toBeVisible();
     expect(await wcagViolations(page)).toEqual([]);
   });
 

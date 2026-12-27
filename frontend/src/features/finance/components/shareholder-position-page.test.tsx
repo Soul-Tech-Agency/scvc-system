@@ -74,13 +74,13 @@ describe("Posição do sócio (detail)", () => {
     renderInCompany(<ShareholderPositionPage partnerId={PARTNER_ID} />, { membership: READER });
 
     expect(
-      await screen.findByRole("heading", { level: 1, name: "Posição de Marco Antônio Martins Ramos" }),
+      await screen.findByRole("heading", { level: 1, name: "Posição de Magno Antônio Moreira Lemos" }),
     ).toBeInTheDocument();
     expect(screen.getByText("Posição em 11/12/2026")).toBeInTheDocument();
     expect(screen.getAllByText("Posição para conferência: nada foi lançado.").length).toBeGreaterThan(0);
     const net = screen.getByRole("region", { name: "Saldo após o encontro" });
-    expect(plain(within(net).getByText(/A favor da Cerealista/))).toBe("A favor da Cerealista: R$ 70.379,80");
-    expect(plain(net)).toContain("A Cerealista deve R$ 150.000,00− o sócio deve R$ 220.379,80");
+    expect(plain(within(net).getByText(/A favor da Cerealista/))).toBe("A favor da Cerealista: R$ 60.779,80");
+    expect(plain(net)).toContain("A Cerealista deve R$ 150.000,00− o sócio deve R$ 210.779,80");
     expect(net.querySelector(".text-destructive")).toBeNull();
 
     const payables = screen.getByRole("table", { name: "Contas a pagar em aberto ao sócio" });
@@ -99,9 +99,9 @@ describe("Posição do sócio (detail)", () => {
     expect(plain(paid)).toContain("Lauro, 11/12/2026");
     expect(within(paid).queryByRole("button", { name: /Desmarcar/ })).not.toBeInTheDocument();
     expect(screen.getByText("Nenhuma conta a receber em aberto.")).toBeInTheDocument();
-    expect(screen.getByText(/Grão devido: Milho safrinha 2026: 3\.006,33/)).toBeInTheDocument();
-    expect(screen.getByText("Valor de referência: R$ 180.379,80 (R$ 60,00/sc)")).toBeInTheDocument();
-    expect(screen.getByText(`Preço definido por Marco Antônio Martins Ramos em 11/12/2026`)).toBeInTheDocument();
+    expect(screen.getByText(/Grão devido: Milho safrinha 2026: 2\.846,33/)).toBeInTheDocument();
+    expect(screen.getByText("Valor de referência: R$ 170.779,80 (R$ 60,00/sc)")).toBeInTheDocument();
+    expect(screen.getByText(`Preço definido por Magno Antônio Moreira Lemos em 11/12/2026`)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Alterar preço|Definir preço/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Lançar|Acertar|Cobrar/ })).not.toBeInTheDocument();
     expect(screen.getByRole("heading", { level: 2, name: "A Cerealista deve ao sócio" })).toBeInTheDocument();
@@ -123,7 +123,7 @@ describe("Posição do sócio (detail)", () => {
     renderInCompany(<ShareholderPositionPage partnerId={PARTNER_ID} />);
 
     const net = await screen.findByRole("region", { name: "Saldo sem o valor do grão" });
-    expect(plain(net)).toContain("A favor de Marco Antônio Martins Ramos: R$ 110.000,00");
+    expect(plain(net)).toContain("A favor de Magno Antônio Moreira Lemos: R$ 110.000,00");
     expect(screen.getByText("Falta o preço de referência")).toBeInTheDocument();
     expect(
       screen.getByText("O saldo não conta o grão de Milho. Defina o preço para incluir o valor dele."),
@@ -177,14 +177,14 @@ describe("Posição do sócio (detail)", () => {
     expect(sent).toBeNull();
 
     await userEvent.type(field, "6000");
-    expect(await within(dialog).findByText("Valor de referência: R$ 180.379,80")).toBeInTheDocument();
-    expect(within(dialog).getByText(/Grão devido: 3\.006,33/)).toBeInTheDocument();
+    expect(await within(dialog).findByText("Valor de referência: R$ 170.779,80")).toBeInTheDocument();
+    expect(within(dialog).getByText(/Grão devido: 2\.846,33/)).toBeInTheDocument();
     await userEvent.click(within(dialog).getByRole("button", { name: "Salvar preço" }));
 
     await waitFor(() => expect(notify.success).toHaveBeenCalledWith("Preço de referência salvo."));
     expect(sent).toEqual({ partner_id: PARTNER_ID, product_id: MILHO_ID, price_per_sack: 6000 });
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-    expect(await screen.findByText("Valor de referência: R$ 180.379,80 (R$ 60,00/sc)")).toBeInTheDocument();
+    expect(await screen.findByText("Valor de referência: R$ 170.779,80 (R$ 60,00/sc)")).toBeInTheDocument();
   });
 
   it("starts from the current price and shows the API's errors where they belong", async () => {
@@ -202,7 +202,7 @@ describe("Posição do sócio (detail)", () => {
     const field = within(dialog).getByRole("textbox", { name: "Preço de referência" });
     expect(field).toHaveValue("60,00");
     expect(field).toHaveAccessibleDescription(
-      /^Preço atual: R\$\s60,00\/sc, definido em 11\/12\/2026 por Marco Antônio Martins Ramos\.$/,
+      /^Preço atual: R\$\s60,00\/sc, definido em 11\/12\/2026 por Magno Antônio Moreira Lemos\.$/,
     );
     await userEvent.click(within(dialog).getByRole("button", { name: "Salvar preço" }));
     expect(await within(dialog).findByText("Informe um valor de até R$ 100.000.000.000,00.")).toBeInTheDocument();
@@ -252,7 +252,7 @@ describe("Posição do sócio (detail)", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Desmarcar Energia fazenda" }));
     const dialog = await screen.findByRole("dialog", { name: "Desmarcar a conta?" });
     expect(plain(dialog)).toContain("Energia fazenda · R$ 40.000,00");
-    expect(plain(dialog)).toContain("A conta sai da dívida de Marco Antônio Martins Ramos na posição.");
+    expect(plain(dialog)).toContain("A conta sai da dívida de Magno Antônio Moreira Lemos na posição.");
     const reason = within(dialog).getByRole("textbox", { name: "Motivo" });
     expect(reason).toHaveFocus();
     expect(reason).toHaveAccessibleDescription("0/200");
@@ -328,7 +328,7 @@ describe("Posição do sócio (detail)", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Baixar CSV" }));
     expect(saveBlob).toHaveBeenCalledTimes(1);
     const [blob, name] = vi.mocked(saveBlob).mock.calls[0];
-    expect(name).toBe("posicao-marco-antonio-martins-ramos-2026-12-11.csv");
+    expect(name).toBe("posicao-magno-antonio-moreira-lemos-2026-12-11.csv");
     expect(blob.type).toBe("text/csv;charset=utf-8");
     expect(await screen.findByText("Arquivo baixado.")).toBeInTheDocument();
     expect(
@@ -376,7 +376,7 @@ describe("Posição do sócio (detail)", () => {
     expect(screen.getByRole("heading", { level: 1, name: "Posição do sócio" })).toBeInTheDocument();
     fail = false;
     await userEvent.click(screen.getByRole("button", { name: "Tentar de novo" }));
-    expect(await screen.findByRole("heading", { level: 1, name: /Posição de Marco/ })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 1, name: /Posição de Magno/ })).toBeInTheDocument();
   });
 
   it("is forbidden on a 403 and without the read permission, and not available on a farm", async () => {

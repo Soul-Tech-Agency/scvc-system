@@ -6,7 +6,7 @@ Rules: `backend/crates/weighing/docs/linking.md` (ParticipantAlias, ProductAlias
 
 ## Purpose
 
-Each scale has its own registry: it calls a producer "Marco", code 15, and a product "MILHO EM GRAO", code 3, and sends those names and codes with every ticket. The system does not know who "Marco, 15" is until someone says it. This dialog says it: **this code of this scale is that partner** (or that product, or the company's own stock).
+Each scale has its own registry: it calls a producer "Magno", code 15, and a product "MILHO EM GRAO", code 3, and sends those names and codes with every ticket. The system does not know who "Magno, 15" is until someone says it. This dialog says it: **this code of this scale is that partner** (or that product, or the company's own stock).
 
 It is the step that gets tickets into the stock, so it has to be quick and honest about what it changes:
 
@@ -22,11 +22,11 @@ Participant, an unlinked producer code:
 
 ```
 +--------------------------------------------------------------+
-| Vincular «Marco»                                        [x]  |
+| Vincular «Magno»                                        [x]  |
 | Escolha quem, no cadastro do sistema, corresponde a este     |
 | código da balança.                                           |
 |                                                              |
-|   Na balança   Marco                                         |
+|   Na balança   Magno                                         |
 |   Código       15                                            |
 |   Papel        Produtor                                      |
 |   Balança      Balança da matriz                             |
@@ -46,7 +46,7 @@ Participant, an unlinked producer code:
 +--------------------------------------------------------------+
 ```
 
-Changing a link that already exists: the title is "Trocar o vínculo de «Marco»", the `LabeledValue` "Vinculado a" with the current partner is added under "Balança", the field is "Novo parceiro", the primary button is "Trocar vínculo", and an `Alert` (warning) is added above the info: "Este código está vinculado a {nome}. Os tickets que já estão no estoque continuam com {nome} como dono." For a code linked to the company's own stock the warning reads "Este código está vinculado ao estoque da companhia. Os tickets que já estão no estoque continuam com o estoque da companhia como dono." and for a code the scale sent without a name the title is "Trocar o vínculo do código 15".
+Changing a link that already exists: the title is "Trocar o vínculo de «Magno»", the `LabeledValue` "Vinculado a" with the current partner is added under "Balança", the field is "Novo parceiro", the primary button is "Trocar vínculo", and an `Alert` (warning) is added above the info: "Este código está vinculado a {nome}. Os tickets que já estão no estoque continuam com {nome} como dono." For a code linked to the company's own stock the warning reads "Este código está vinculado ao estoque da companhia. Os tickets que já estão no estoque continuam com o estoque da companhia como dono." and for a code the scale sent without a name the title is "Trocar o vínculo do código 15".
 
 Product: the title is "Vincular o produto «MILHO EM GRAO»", the pairs are "Na balança", "Código", and "Balança" (no "Papel"), the field is "Produto" (`ProductCombobox`) and the helper is "A balança pesa em quilos: só dá para escolher produtos medidos em quilos." After a product is chosen, its line "Categoria · Tipo · kg" is the option text kept in the trigger. In a change, the field is "Novo produto" and the warning reads "…continuam com o produto {nome}." Both versions use `sm:max-w-lg`.
 

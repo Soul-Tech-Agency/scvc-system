@@ -136,9 +136,9 @@ A **move** is a purchase whose resolved month `T` differs from its stored `compe
   - The payable is set to `max(W, S)`. When the last installment can't take the shrink, `Title::force_shrink` takes it from the open parts of every installment, last to first (Delta 2 §4), or the month's forced leavers are `held_installments`.
   - Because `W ≥ S` after the move, the open parts always cover the shrink, and the overpaid amount ("pago a mais", `max(0, S − W)`) is never created by a move. The schema's `settled <= amount` is unchanged.
 - **The reference flow** (spec AC-20, rewritten by the PO for L-2):
-  - 09/2026 was paid at R$ 25.877,15, which equals its withheld total. Two purchases resolve to 10/2026 (R$ 114,10 and R$ 83,11).
-  - Before L-2, the forced apply moved both, leaving 09/2026 at R$ 25.679,94 with R$ 197,21 overpaid, and 10/2026 at R$ 18.766,60.
-  - Since L-2, both are `held_leaving_settled` ("Mantida no mês já pago"), pending for 10/2026. 09/2026 stays at R$ 25.877,15 withheld, paid and payable, with nothing overpaid; 10/2026 stays at R$ 18.569,39.
+  - 09/2026 was paid at R$ 23.418,25, which equals its withheld total. Two purchases resolve to 10/2026 (R$ 101,30 and R$ 83,10).
+  - Before L-2, the forced apply moved both, leaving 09/2026 at R$ 23.233,85 with R$ 184,40 overpaid, and 10/2026 at R$ 17.424,50.
+  - Since L-2, both are `held_leaving_settled` ("Mantida no mês já pago"), pending for 10/2026. 09/2026 stays at R$ 23.418,25 withheld, paid and payable, with nothing overpaid; 10/2026 stays at R$ 17.240,10.
   - Fixtures rebuild these totals with synthetic names (`competence_tests.rs`, the reference flow test of 2ab71595).
 
 ## D5. Locks and concurrency
@@ -402,7 +402,7 @@ Rules both options share:
   - A title with no settlement never uses `force_shrink`; it uses `adjust`.
   - Unit tests cover each of these cases (DB-4).
 - **Growth by `a`** (a later pricing, a tax change, an entering move): `W += a`; **the payable grows by `max(0, a − O)`**. So the overpaid amount absorbs the first part, with no double charge.
-- **The reference figures:** 09/2026's payable stays at what was paid, and shows `W` = R$ 25.679,94 and `O` = R$ 197,21. Spec AC-20 must name "o total retido do mês" (PO change). *Superseded by Delta 6 §2: both purchases are held and 09/2026 keeps `W` = R$ 25.877,15, `O` = 0.*
+- **The reference figures:** 09/2026's payable stays at what was paid, and shows `W` = R$ 23.233,85 and `O` = R$ 184,40. Spec AC-20 must name "o total retido do mês" (PO change). *Superseded by Delta 6 §2: both purchases are held and 09/2026 keeps `W` = R$ 23.418,25, `O` = 0.*
 
 **Option (b): the payable follows the withheld total.**
 - **Invariant:** `P = W` always.
@@ -534,7 +534,7 @@ Rules both options share:
 
 ### 11. Changes for the PO (spec and `withholdings.md`)
 
-1. **AC-17, AC-20, and the Forced apply text** describe option (b). Write them neutral until Q-A2 is answered. Under (a), the reference is "total retido de 09/2026 = R$ 25.679,94, pago a mais R$ 197,21", and the payable keeps what was paid.
+1. **AC-17, AC-20, and the Forced apply text** describe option (b). Write them neutral until Q-A2 is answered. Under (a), the reference is "total retido de 09/2026 = R$ 23.233,85, pago a mais R$ 184,40", and the payable keeps what was paid.
 2. Spec D-2 and Resolving it: the fiscal source also counts notes linked to the producer payable (`title_id`).
 3. Resolving it: the plausibility bounds and `out_of_range` (default (a), Q-A4); `ignored_notes` replaces `ignored_keys`; the file-name key definition (§5).
 4. AC-13: list rows also carry `competence_pending`. The purchase also carries `competence_pending_reason` with `awaiting_recompute`. The export goes to `compras.csv` with the three headers.
@@ -877,7 +877,7 @@ This replaces D4 "Forced" (edited in place), and the overpaid parts of Delta 1 �
 - Force overrides only the entering guard and the last-installment limit (`can_adjust`).
 - The payable is still set to `max(W, S)` (F-7, Delta 4 §2). After any move `W ≥ S` in a paid month, so a shrink is always covered by the open parts (`P − S ≥ W_before − S ≥ shrink`). `force_shrink` either takes it (Delta 2 §4) or the month's forced leavers are `held_installments`.
 - `O = max(0, S − W)` is never created or raised by a move. `months[].overpaid_after` stays in the contract: a month may still show `O > 0` if it already had it (the L-1 query below lists those), and an entering move into such a month lowers it.
-- **The reference flow** (spec AC-20, rewritten by the PO): 09/2026 paid at R$ 25.877,15 equal to its `W`; two purchases (R$ 114,10 and R$ 83,11) resolve to 10/2026. Before: the forced apply moved both, leaving 09/2026 at `W` = R$ 25.679,94 with R$ 197,21 overpaid, and 10/2026 at R$ 18.766,60. Now: both are `held_leaving_settled`, pending for 10/2026; 09/2026 keeps `W` = `S` = `P` = R$ 25.877,15, `O` = 0; 10/2026 stays at R$ 18.569,39. Covered by the database test of 2ab71595.
+- **The reference flow** (spec AC-20, rewritten by the PO): 09/2026 paid at R$ 23.418,25 equal to its `W`; two purchases (R$ 101,30 and R$ 83,10) resolve to 10/2026. Before: the forced apply moved both, leaving 09/2026 at `W` = R$ 23.233,85 with R$ 184,40 overpaid, and 10/2026 at R$ 17.424,50. Now: both are `held_leaving_settled`, pending for 10/2026; 09/2026 keeps `W` = `S` = `P` = R$ 23.418,25, `O` = 0; 10/2026 stays at R$ 17.240,10. Covered by the database test of 2ab71595.
 - **L-1** (user, 2026-11-26): before the Funrural release, the read-only query `backend/crates/finance/docs/queries/l1-payable-vs-withheld.sql` (bfccfe82) runs in production inside `BEGIN READ ONLY … ROLLBACK` and lists the monthly payables that differ from `max(W, S)`. Its report goes to the user; nothing is written.
 
 ### 3. A purchase with a `Reverted` withholding never changes month (H-1)

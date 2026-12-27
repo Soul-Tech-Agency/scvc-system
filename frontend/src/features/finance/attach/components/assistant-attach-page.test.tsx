@@ -37,7 +37,7 @@ function settlement(id: string, installment: number, overrides: Partial<AttachTa
     documents_count: 0,
     limit: 10,
     partner_ids: [],
-    label: { net: 5000000, settled_on: "2026-10-03", installment_number: installment, title_id: "t1", title_kind: "receivable", title_description: "Venda soja RK", partner_name: "RK" },
+    label: { net: 5000000, settled_on: "2026-10-03", installment_number: installment, title_id: "t1", title_kind: "receivable", title_description: "Venda soja TX", partner_name: "TX" },
     ...overrides,
   };
 }
@@ -84,7 +84,7 @@ async function chooseFiles(...files: File[]) {
   await userEvent.upload(input, files);
 }
 
-const pdf = (name = "pix-rk-0310.pdf") => new File(["%PDF-1.4"], name, { type: "application/pdf" });
+const pdf = (name = "pix-tx-0310.pdf") => new File(["%PDF-1.4"], name, { type: "application/pdf" });
 
 async function attach(name: string | RegExp) {
   const button = await screen.findByRole("button", { name });
@@ -190,7 +190,7 @@ describe("AssistantAttachPage: preview (AC-6)", () => {
     open(LINK);
     expect(await screen.findByRole("heading", { level: 1, name: "Anexar comprovante" })).toBeInTheDocument();
     expect(screen.getByText("Empresa: Fazenda Boa Vista")).toBeInTheDocument();
-    expect(document.body.textContent?.replace(NBSP, " ")).toContain("Baixa de R$ 50.000,00 de 03/10/2026 · parcela 2 · Venda soja RK · RK");
+    expect(document.body.textContent?.replace(NBSP, " ")).toContain("Baixa de R$ 50.000,00 de 03/10/2026 · parcela 2 · Venda soja TX · TX");
     expect(screen.getByText("0 de 10")).toBeInTheDocument();
     expect(calls.headers).toEqual([COMPANY]);
     expect(calls.targets[0]).toContain(`target=settlement`);

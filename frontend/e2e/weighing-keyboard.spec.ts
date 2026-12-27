@@ -8,7 +8,7 @@ import { skipToContent, tabTo } from "./support/keyboard";
 import {
   awaiting,
   isPhone,
-  marco,
+  magno,
   matriz,
   openAs,
   posted,
@@ -262,16 +262,16 @@ test.describe("Balança with the keyboard only", () => {
       weighing({
         "PATCH /participant-aliases/*": (request) => {
           body = request.postDataJSON();
-          return { status: 200, body: { data: { ...marco, own_stock: true } } };
+          return { status: 200, body: { data: { ...magno, own_stock: true } } };
         },
       }),
     );
 
-    const link = page.getByRole("button", { name: "Vincular produtor Marco" });
+    const link = page.getByRole("button", { name: "Vincular produtor Magno" });
     await skipToContent(page);
     await tabTo(page, link);
     await page.keyboard.press("Enter");
-    const dialog = page.getByRole("dialog", { name: "Vincular «Marco»" });
+    const dialog = page.getByRole("dialog", { name: "Vincular «Magno»" });
     const picker = dialog.getByRole("combobox", { name: "Parceiro" });
     await expect(picker).toBeFocused();
     await page.keyboard.press("Enter");
@@ -473,20 +473,20 @@ test.describe("Balança with the keyboard only", () => {
       weighing({
         "GET /participant-aliases": () => ({
           status: 200,
-          body: pageOf(linked ? [] : [marco], 20),
+          body: pageOf(linked ? [] : [magno], 20),
         }),
         "PATCH /participant-aliases/*": () => {
           linked = true;
-          return { status: 200, body: { data: { ...marco, own_stock: true } } };
+          return { status: 200, body: { data: { ...magno, own_stock: true } } };
         },
       }),
     );
 
-    const button = page.getByRole("button", { name: "Vincular o código 15, Marco" }).first();
+    const button = page.getByRole("button", { name: "Vincular o código 15, Magno" }).first();
     await skipToContent(page);
     await tabTo(page, button);
     await page.keyboard.press("Enter");
-    const dialog = page.getByRole("dialog", { name: "Vincular «Marco»" });
+    const dialog = page.getByRole("dialog", { name: "Vincular «Magno»" });
     const picker = dialog.getByRole("combobox", { name: "Parceiro" });
     await expect(picker).toBeFocused();
     await page.keyboard.press("Enter");

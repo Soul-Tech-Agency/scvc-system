@@ -126,7 +126,7 @@ pub struct PartnerContractData {
     #[schema(example = "open")]
     status: &'static str,
     seller_id: Uuid,
-    #[schema(required = true, example = "Marco")]
+    #[schema(required = true, example = "Magno")]
     seller_name: Option<String>,
     seller_is_shareholder: bool,
     buyer_id: Uuid,
@@ -265,7 +265,7 @@ pub struct PartnerContractNumberBody {
 #[derive(Debug, Serialize, ToSchema)]
 pub struct PartnerContractSellerData {
     partner_id: Uuid,
-    #[schema(required = true, example = "Marco")]
+    #[schema(required = true, example = "Magno")]
     name: Option<String>,
     is_shareholder: bool,
 }
@@ -278,7 +278,7 @@ pub struct PartnerContractSellersBody {
 #[derive(Debug, Serialize, ToSchema)]
 pub struct EligibleSellerData {
     partner_id: Uuid,
-    #[schema(example = "Marco")]
+    #[schema(example = "Magno")]
     name: String,
 }
 

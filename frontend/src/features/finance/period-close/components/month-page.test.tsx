@@ -49,7 +49,7 @@ describe("MonthPage", () => {
           {
             kind: "account_reopened",
             at: "2026-08-10T13:32:00Z",
-            by_name: "Marco",
+            by_name: "Magno",
             account_name: "Caixa da balança",
             reason: "Nota de julho chegou depois.",
             invoice_number: null,
@@ -95,9 +95,9 @@ describe("MonthPage", () => {
             account_id: ACCOUNT_ID,
             month: MONTH,
             closed_at: "2026-08-04T12:00:00Z",
-            closed_by_name: "Marco",
-            system_balance_cents: 39500,
-            compared_balance_cents: 39500,
+            closed_by_name: "Magno",
+            system_balance_cents: 43700,
+            compared_balance_cents: 43700,
             compared_source: "ledger",
             month_closed: true,
           },
@@ -109,7 +109,7 @@ describe("MonthPage", () => {
     renderPage(<MonthPage month={MONTH} />);
     await user.click(await screen.findByRole("button", { name: "Fechar Sicredi Principal em 07/2026" }));
     const dialog = await screen.findByRole("alertdialog", { name: "Fechar Sicredi Principal em 07/2026?" });
-    expect(await within(dialog).findByText("Saldo do sistema e do extrato: R$ 395,00.", { normalizer: (v) => v.replace(/ /g, " ") })).toBeInTheDocument();
+    expect(await within(dialog).findByText("Saldo do sistema e do extrato: R$ 437,00.", { normalizer: (v) => v.replace(/ /g, " ") })).toBeInTheDocument();
     expect(document.activeElement).toBe(within(dialog).getByRole("button", { name: "Cancelar" }));
     await user.click(within(dialog).getByRole("button", { name: "Fechar conta" }));
     await waitFor(() => expect(success).toHaveBeenCalledWith("Conta fechada. O mês 07/2026 também foi fechado."));
@@ -310,7 +310,7 @@ describe("MonthPage", () => {
     await user.click(await screen.findByRole("button", { name: "Ações da conta Sicredi Principal" }));
     await user.click(await screen.findByRole("menuitem", { name: "Reabrir" }));
     const dialog = await screen.findByRole("dialog", { name: "Reabrir Sicredi Principal em 07/2026?" });
-    expect(within(dialog).getByText("Fechada em 03/08/2026 por Marco.")).toBeInTheDocument();
+    expect(within(dialog).getByText("Fechada em 03/08/2026 por Magno.")).toBeInTheDocument();
     expect(document.activeElement).toBe(within(dialog).getByLabelText("Motivo"));
     expect(await within(dialog).findByText("O mês 07/2026 (notas fiscais, Funrural, folha, encontros de contas e pagamentos entre companhias)")).toBeInTheDocument();
     expect(within(dialog).getByText("Sicredi Principal em 08/2026")).toBeInTheDocument();

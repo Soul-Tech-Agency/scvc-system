@@ -41,9 +41,9 @@ Desktop, the feature's example (Soja, no alarm, terms set, the buyer pays after 
 | | + A receber             R$ 302.000,00    |  Folga: 1 dia útil             |
 | |     Vendas a receber     R$ 60.000,00    |                                |
 | |     Contratos de venda a entregar        |  Quem é da casa                |
-| |                         R$ 242.000,00    |  Sócios: Marco Antonio Martins |
-| | − A pagar a produtores         R$ 0,00   |  Ramos, Carlos Ribeiro da      |
-| |     Contas a pagar de compras  R$ 0,00   |  Silva Neto. O grão deles e o  |
+| |                         R$ 242.000,00    |  Sócios: Magno Antonio Moreira |
+| | − A pagar a produtores         R$ 0,00   |  Lemos, Clovis Barbosa da      |
+| |     Contas a pagar de compras  R$ 0,00   |  Costa Neto. O grão deles e o  |
 | |     Compras sem preço          R$ 0,00   |  da companhia não contam como  |
 | | − Grão de terceiros     R$ 240.000,00    |  de terceiros.                 |
 | |     Soja 2.000,00 sc × R$ 120,00 / sc    |  Mudar os sócios               |
@@ -236,7 +236,7 @@ Contando a partir de amanhã, de segunda a sexta, sem os feriados nacionais.
 
 ```
 Quem é da casa
-Sócios: Marco Antonio Martins Ramos, Carlos Ribeiro da Silva Neto.
+Sócios: Magno Antonio Moreira Lemos, Clovis Barbosa da Costa Neto.
 O grão deles e o da companhia não contam como de terceiros.   Mudar os sócios
 ```
 
@@ -249,9 +249,9 @@ O grão deles e o da companhia não contam como de terceiros.   Mudar os sócios
 ```
 Grão de clientes de serviço (não conta)
 Grão de clientes com contrato de serviço aberto. Não entra em "Grão de terceiros".
-  Soja    Porto Cereais        1.200,00 sc
-  Soja    Granosul               300,00 sc
-  Milho   Porto Cereais          800,00 sc
+  Soja    Prado Cereais        1.200,00 sc
+  Soja    Granolar               300,00 sc
+  Milho   Prado Cereais          800,00 sc
 ```
 
 - Provisional label (needs the user's approval): h2 "Grão de clientes de serviço (não conta)"; the one-line description above is provisional too.
@@ -312,7 +312,7 @@ The panel writes nothing and blocks nothing.
 
 ## Responsive
 
-360 px as above. The figure and the alarm are `text-3xl` and `text-xl`; the table of "A conta" becomes a list of rows, each main line with the label left and the value right, the details indented under it, the helps under the label; no horizontal scroll at 320 px (the longest value, "−R$ 1.842.120,00", is under 18 characters at `text-3xl`). "Atualizar" and the links are at least 44 px high. From 768 px the table shows its two columns; from 1024 px the right column holds "Prazos de pagamento" and "Quem é da casa".
+360 px as above. The figure and the alarm are `text-3xl` and `text-xl`; the table of "A conta" becomes a list of rows, each main line with the label left and the value right, the details indented under it, the helps under the label; no horizontal scroll at 320 px (the longest value, "−R$ 1.593.000,00", is under 18 characters at `text-3xl`). "Atualizar" and the links are at least 44 px high. From 768 px the table shows its two columns; from 1024 px the right column holds "Prazos de pagamento" and "Quem é da casa".
 
 ## Accessibility
 

@@ -39,7 +39,7 @@ describe("ChargesPage", () => {
     expect(screen.getByRole("link", { name: "perfil do empregador de 01/2026" })).toHaveAttribute("href", "/folha/configuracoes");
 
     const fgts = within(table).getByRole("row", { name: /FGTS/ });
-    expect(fgts).toHaveTextContent("R$ 1.087,14");
+    expect(fgts).toHaveTextContent("R$ 1.211,94");
     expect(within(fgts).getByText("Sem guia")).toBeInTheDocument();
     expect(within(fgts).getByText("Estimativa")).toBeInTheDocument();
     expect(within(fgts).getAllByText("sem guia")).toHaveLength(2);
@@ -49,7 +49,7 @@ describe("ChargesPage", () => {
     // N1: the table scrolls in its own named, focusable region (axe scrollable-region-focusable).
     expect(withholdings.parentElement).toBe(screen.getByRole("region", { name: "Retenções dos funcionários em 10/2026" }));
     expect(withholdings.parentElement).toHaveAttribute("tabindex", "0");
-    expect(within(withholdings).getByRole("row", { name: /INSS descontado/ })).toHaveTextContent("R$ 1.384,49");
+    expect(within(withholdings).getByRole("row", { name: /INSS descontado/ })).toHaveTextContent("R$ 1.612,49");
     expect(within(withholdings).getByRole("row", { name: /IRRF retido/ })).toHaveTextContent("R$ 340,00");
     expect(screen.getByText("Valores descontados dos funcionários na folha. Não são custo do empregador.")).toBeInTheDocument();
 
@@ -67,7 +67,7 @@ describe("ChargesPage", () => {
     expect(social).toHaveAttribute("aria-expanded", "false");
     await userEvent.click(social);
     expect(social).toHaveAttribute("aria-expanded", "true");
-    expect(within(table).getByRole("rowheader", { name: "Terceiros" }).closest("tr")).toHaveTextContent("R$ 366,91");
+    expect(within(table).getByRole("rowheader", { name: "Terceiros" }).closest("tr")).toHaveTextContent("R$ 409,03");
     expect(within(table).getByRole("rowheader", { name: "INSS patronal" })).toBeInTheDocument();
 
     await userEvent.click(within(table).getByRole("button", { name: "Mostrar detalhes de FGTS" }));
@@ -81,8 +81,8 @@ describe("ChargesPage", () => {
       aCharges({
         social_security: {
           ...aCharges().social_security,
-          estimated: 36_691,
-          actual: 40_000,
+          estimated: 40_903,
+          actual: 44_212,
           difference: 3_309,
           status: "divergent",
           cost_basis: "guide",
@@ -99,7 +99,7 @@ describe("ChargesPage", () => {
               lines: [],
               created_at: "2026-11-05T12:00:00Z",
             },
-            titles: [{ title_id: "t1", total: 40_000, removed_in_finance: false, due_on: "2026-11-20" }],
+            titles: [{ title_id: "t1", total: 44_212, removed_in_finance: false, due_on: "2026-11-20" }],
             consistency: [],
             no_breakdown: true,
           },

@@ -8,7 +8,7 @@ Labels: **[confirmed]** the user said it · **[proposal]** my recommendation, st
 
 A sócio of the company sells **his own grain**, kept in the company's warehouse, to a buyer (a trading). The contract must be in **his** name as seller, not the company's. Today every contract has the company on one side. So the clerk either registers it as a company sale, which puts the money in the company's receivables and the sacas in the company's sold totals and results, or keeps it out of the system and loses track of what has been delivered.
 
-**Example (used throughout).** Marco is a sócio and has 20.210 sc of Soja 2025/26 in the warehouse. He sells 5.000 sc to Trading Y at R$ 121,00, delivery 10/11 to 30/11. The contract is **Marco → Trading Y**. Each truck that leaves for Trading Y is an outbound ticket from Marco's balance. Marco issues the NF-e himself (nota de produtor), and Trading Y pays Marco.
+**Example (used throughout).** Magno is a sócio and has 18.430 sc of Soja 2025/26 in the warehouse. He sells 5.000 sc to Trading Y at R$ 121,00, delivery 10/11 to 30/11. The contract is **Magno → Trading Y**. Each truck that leaves for Trading Y is an outbound ticket from Magno's balance. Magno issues the NF-e himself (nota de produtor), and Trading Y pays Magno.
 
 ## User decisions [confirmed]
 
@@ -32,18 +32,18 @@ The user also said: **"the grain still leaves the warehouse in the partner's nam
 - **Negative balance (ADR 0013, decisions 2026-11-04 00:35 and 01:05):** a ticket exit, a manual exit and a purchase or fixation may leave a **partner's** grain balance (a producer's or a sócio's) below zero. The ticket posts with a warning, the hand flows ask for confirmation (`confirm_negative_balance`), and the producer stock screen and the home screen show the warning until a transfer covers it. Loss, negative adjustment, Correção and reverting an inbound ticket keep refusing.
 - **Where that rule is:** integrated in `build/first-round` @ a22c9210 (int-1105b, pushed 2026-11-06 05:35). It is **not in production yet**: the board row for int-1105b waits on "user: back up the DB, deploy api/mcp/web", and decision 2026-11-07 item 14 leaves that backup and publish to the user. **Production still refuses** with `insufficient_stock` any exit or purchase that would take a sócio below zero.
 - **Contract attachments** accept PDF, JPEG, PNG and WebP, up to 10 per contract ([contract attachments](../../../backend/crates/finance/docs/contract-attachments.md)).
-- **Invoice import:** AC-3 and AC-23 refuse a note whose issuer and recipient are both other than the company. Marco → Trading Y is such a note.
+- **Invoice import:** AC-3 and AC-23 refuse a note whose issuer and recipient are both other than the company. Magno → Trading Y is such a note.
 
 ## Loads and the sócio's balance (the must-decide before build)
 
-**Rule [confirmed] (user, 2026-11-07, Q-A = (a); it reuses the user's 2026-11-04 decisions):** a load under a partner contract is a **sócio withdrawal**, exactly as today. The stock does not know contracts. The ticket exits Marco's balance under ADR 0013 D1, so it may take the balance **below zero, with the warning, never a refusal**. The link to the contract is made in `finance`, on the withdrawal (AC-10), after the stock has posted. Nothing in `inventory` or `weighing` changes.
+**Rule [confirmed] (user, 2026-11-07, Q-A = (a); it reuses the user's 2026-11-04 decisions):** a load under a partner contract is a **sócio withdrawal**, exactly as today. The stock does not know contracts. The ticket exits Magno's balance under ADR 0013 D1, so it may take the balance **below zero, with the warning, never a refusal**. The link to the contract is made in `finance`, on the withdrawal (AC-10), after the stock has posted. Nothing in `inventory` or `weighing` changes.
 
 Why this is the right default:
 - The truck has already left when the ticket arrives, so a refusal does not stop the grain. It only hides the load from the stock, which is what the user called "blocked".
 - A negative sócio balance means the company's grain went out in his name. The resolution already exists: a transfer from the company's stock (a sale to him at the lousa plus the markup) or from another producer (ADR 0013, decision 3).
 - Any other rule needs a contract-aware exception inside `inventory`, which ADR 0013 Q-B deliberately kept small.
 
-**"Blocked yesterday" (2026-11-06), my reading [assumption, to confirm]:** production still runs the rule from before ADR 0013, so a purchase from Marco, or one of his loads, larger than his balance was refused with `insufficient_stock`. After the deploy:
+**"Blocked yesterday" (2026-11-06), my reading [assumption, to confirm]:** production still runs the rule from before ADR 0013, so a purchase from Magno, or one of his loads, larger than his balance was refused with `insufficient_stock`. After the deploy:
 - **Tickets** refused that way are **re-sent automatically** (ADR 0013 D6, also in a closed harvest per Q-C).
 - **Purchases** refused that way **stay canceled and are not re-sent** (ADR 0013 D3, check 6). They must be **registered again** by hand, and the form will then ask to confirm the negative balance.
 
@@ -53,9 +53,9 @@ To confirm it, someone with production access runs ADR 0013 D3 checks 5 and 6 (r
 
 A load larger than the sócio's balance posts and leaves the balance negative, with the "Saldo negativo" warning (ADR 0013). Option (b) is rejected. The question as it was asked, for the record:
 
-> **Q-A. Se a carga de um contrato de sócio for maior que o saldo dele, o que o sistema faz?** Exemplo: Marco tem 300 sc e sai um caminhão de 600 sc para a Trading Y.
-> - **(a) A carga entra e o saldo de Marco fica −300 sc**, com o aviso de "Saldo negativo" (o mesmo de qualquer produtor, decidido em 04/11). Para resolver, faz-se uma transferência: a empresa vende os 300 sc a Marco, ou outro produtor transfere. **Recomendo esta**: o caminhão já saiu, recusar não segura o grão, só esconde a carga, que é o "bloqueio" de ontem.
-> - **(b) A carga é recusada**, como era antes de 04/11, até alguém transferir saldo para Marco e reenviar o ticket.
+> **Q-A. Se a carga de um contrato de sócio for maior que o saldo dele, o que o sistema faz?** Exemplo: Magno tem 300 sc e sai um caminhão de 600 sc para a Trading Y.
+> - **(a) A carga entra e o saldo de Magno fica −300 sc**, com o aviso de "Saldo negativo" (o mesmo de qualquer produtor, decidido em 04/11). Para resolver, faz-se uma transferência: a empresa vende os 300 sc a Magno, ou outro produtor transfere. **Recomendo esta**: o caminhão já saiu, recusar não segura o grão, só esconde a carga, que é o "bloqueio" de ontem.
+> - **(b) A carga é recusada**, como era antes de 04/11, até alguém transferir saldo para Magno e reenviar o ticket.
 >
 > Em qualquer opção, o bloqueio de ontem some só **depois de publicar a versão nova** (backup + publicação que estão com você). As compras recusadas ontem precisam ser **lançadas de novo**, porque o sistema não as refaz sozinho.
 
@@ -76,7 +76,7 @@ The architect decides whether this is a new `ContractKind` with these exclusions
 - **AC-3.** **Number [proposal]:** partner contracts have **their own sequence**, in the same format as company contracts (`001/2026`), suggested and changeable by hand. Company sale contract numbers are not used up by them. The screens always show the label "Contrato de sócio" next to the number, so `004/2026` of a sócio is never mistaken for the company's `004/2026`.
 - **AC-4.** The contract can be updated (buyer, quantity, price, period, notes) while open. The seller cannot change. A closed contract takes no new load links, but keeps its attachments and can be reopened by whoever may update it. **Unlinking on a closed contract (PO, 2026-11-07, design Q3):** not allowed. A closed contract's loads are frozen, and fixing one means reopening the contract first, then unlinking, then closing it again. So the delivered figure of a closed contract only changes after a deliberate reopen. The exception is the automatic one in AC-13: reverting a load's movement in the stock still takes it out of the delivered total.
 - **AC-5.** **A sócio removed from the settings [proposal]:** his existing partner contracts stay, with their loads and attachments, and can still be closed. No new partner contract can be registered for him. A **purged** partner shows with no name, as the sócios list already does.
-- **AC-6.** **Balance shown, not enforced (advisory) [proposal]:** when registering or raising the quantity, the form shows the seller's current balance of the product in the harvest, minus what is still to deliver on his other open partner contracts. If the contract's quantity is greater, it shows "O saldo de Marco hoje é menor que o contrato. As cargas ainda saem; o que faltar fica como saldo negativo." Nothing is refused.
+- **AC-6.** **Balance shown, not enforced (advisory) [proposal]:** when registering or raising the quantity, the form shows the seller's current balance of the product in the harvest, minus what is still to deliver on his other open partner contracts. If the contract's quantity is greater, it shows "O saldo de Magno hoje é menor que o contrato. As cargas ainda saem; o que faltar fica como saldo negativo." Nothing is refused.
 - **AC-7.** A partner contract with no linked load can be removed, by whoever may update it. Once a load is linked, it can only be closed: "Este contrato tem cargas ligadas. Encerre o contrato em vez de remover."
 
 ### Loads, the fee and money
@@ -92,7 +92,7 @@ The architect decides whether this is a new `ContractKind` with these exclusions
 
 - **AC-14.** **(5a)** The system issues **no** NF-e for a partner contract, neither in the company's name nor in the sócio's. The NF-e issue action does not appear on its loads.
 - **AC-15.** The sócio's note is **attached to the partner contract** as a file (the DANFE as PDF or a photo, slice 1). It uses the contract attachments' storage, limits and rules (10 files, the same types) with `partner_contract:update` instead of `contract:update`. Each file may name the load (ticket) it covers [proposal]; a load not linked to this contract is refused with "Esta carga não está ligada a este contrato." **A closed contract still receives and loses notes (PO, 2026-11-07, design Q4):** files can be attached and removed while it is closed, as company contracts do with signed copies, because the sócio's note often arrives after the last load.
-- **AC-16.** **Reconciled with invoice import (AC-3, AC-23 unchanged):** the sócio's note is **not imported** as a note of the company. It never enters the received or issued notes lists, fiscal, the stock or finance. Dropping Marco's XML into the import still answers "Esta nota não é desta empresa." So AC-3, AC-23 and ADR 0018 do **not** change. The partner contract's attachment area says "A nota do sócio fica guardada aqui, no contrato. Ela não entra nas notas da empresa."
+- **AC-16.** **Reconciled with invoice import (AC-3, AC-23 unchanged):** the sócio's note is **not imported** as a note of the company. It never enters the received or issued notes lists, fiscal, the stock or finance. Dropping Magno's XML into the import still answers "Esta nota não é desta empresa." So AC-3, AC-23 and ADR 0018 do **not** change. The partner contract's attachment area says "A nota do sócio fica guardada aqui, no contrato. Ela não entra nas notas da empresa."
 - **AC-17.** **The XML file [proposal, for the architect]:** attaching the note's **XML** as a stored file (kept as-is, never parsed, so the XML reader of the 2026-11-07 hotfix is not involved) is slice 3. It needs `application/xml` in the attachments' `CHECK` and a byte check without a parser.
 - **AC-18.** **Not ours to decide:** whether the company must issue its own note when the sócio's grain leaves its warehouse (for example a remessa or retorno de depósito) is the **accountant's** question. Until the accountant answers, the company's existing note flows are unchanged, and this feature does not add or remove any.
 - **AC-19.** The partner contract is not a source of "Saldo na cerealista" (#61) or of any farm-side figure.

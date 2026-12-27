@@ -12,7 +12,7 @@ pages 1 {"PDFFormatVersion":"1.4","Language":null,"EncryptFilterName":null,"IsLi
 100.0,714.9 h11.0 regular "A"
 36.0,687.9 h10.5 bold "TRATORISTA:"
 36.0,678.9 h6.5 regular "nome de quem aplicou"
-126.5,688.9 h11.0 regular "Jeferson"
+126.5,688.9 h11.0 regular "Januário"
 307.6,687.9 h10.5 bold "Q/BOMBA:"
 307.6,678.9 h6.5 regular "alqueires por bomba"
 380.1,688.9 h11.0 regular "10 alq"
