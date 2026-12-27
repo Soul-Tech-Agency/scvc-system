@@ -25,7 +25,7 @@ import {
   titleCountText,
   titleOriginLabel,
 } from "./labels";
-import { originPath, originTitlesPath, titleEditPath, titleHref } from "./paths";
+import { originPath, originTitlesPath, titleEditPath, titleHref, titleOriginPath } from "./paths";
 import { unitCost } from "./unit-cost";
 
 describe("parcelas", () => {
@@ -139,6 +139,13 @@ describe("textos e caminhos", () => {
     expect(originPath("input_purchase", "i1")).toBe("/financeiro/compras-de-insumos/i1");
     expect(originPath("fixation", "f1")).toBeNull();
     expect(originPath("manual", null)).toBeNull();
+    expect(titleOriginPath({ origin: "sale", origin_id: "s1", origin_sale_id: null })).toBe("/comercial/vendas/s1");
+    expect(titleOriginPath({ origin: "sale_allocation", origin_id: "a1", origin_sale_id: "s1" })).toBe(
+      "/comercial/vendas/s1",
+    );
+    expect(titleOriginPath({ origin: "sale_allocation", origin_id: "a1", origin_sale_id: null })).toBeNull();
+    expect(titleOriginLabel("sale_allocation")).toBe("Venda");
+    expect(generatedTitleHint("sale_allocation")).toBe("Vem de uma venda: desfaça a venda.");
     expect(originTitlesPath("payable", "freight", "f1")).toBe(
       "/financeiro/contas-a-pagar?origem=freight&origem_id=f1&situacao=todas",
     );

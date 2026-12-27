@@ -19,7 +19,7 @@ macro_rules! select_titles {
     () => {
         "SELECT t.id, t.company_id, t.kind, t.partner_id, t.description, t.category_id, t.origin,
                 t.origin_id, t.planting_id, t.purchase_request_id, t.fiscal_invoice_id, t.version,
-                t.created_at, t.deleted_at
+                t.created_at, t.deleted_at, t.origin_seq, t.reversed_by_offset_id
          FROM finance.titles t"
     };
 }
@@ -68,7 +68,7 @@ macro_rules! filtered_titles {
            WHERE t.company_id = $1 AND t.deleted_at IS NULL
              AND ($2::text IS NULL OR t.kind = $2)
              AND ($4::uuid IS NULL OR t.category_id = $4)
-             AND ($5::text IS NULL OR t.origin = $5)
+             AND ($5::text IS NULL OR t.origin = $5 OR ($5 = 'sale' AND t.origin = 'sale_allocation'))
              AND ($6::uuid IS NULL OR t.origin_id = $6)
              AND ($11::uuid IS NULL OR t.planting_id = $11)
            GROUP BY t.id
@@ -115,6 +115,8 @@ pub(super) struct TitleRow {
     version: i64,
     created_at: DateTime<Utc>,
     deleted_at: Option<DateTime<Utc>>,
+    origin_seq: i16,
+    reversed_by_offset_id: Option<Uuid>,
 }
 
 #[derive(sqlx::FromRow)]
@@ -195,6 +197,8 @@ pub(super) async fn assemble(
                 version: row.version,
                 created_at: row.created_at,
                 deleted_at: row.deleted_at,
+                origin_seq: row.origin_seq,
+                reversed_by_offset_id: row.reversed_by_offset_id,
             })
             .map_err(corrupt)
         })
@@ -405,7 +409,34 @@ impl TitleRepository for PgTitleRepository {
         let mut conn = self.pool.acquire().await?;
         let rows = sqlx::query_as::<_, TitleRow>(concat!(
             select_titles!(),
-            " WHERE t.company_id = $1 AND t.origin_id = ANY($2) AND t.deleted_at IS NULL"
+            " WHERE t.company_id = $1 AND t.origin_id = ANY($2) AND t.deleted_at IS NULL
+              AND t.reversed_by_offset_id IS NULL"
+        ))
+        .bind(company_id)
+        .bind(&ids)
+        .fetch_all(&mut *conn)
+        .await?;
+        Ok(assemble(&mut conn, rows)
+            .await?
+            .into_iter()
+            .filter(|title| origins.contains(&title.origin()))
+            .collect())
+    }
+
+    async fn by_origins_with_history(
+        &self,
+        company_id: Uuid,
+        origins: &[TitleOrigin],
+    ) -> Result<Vec<Title>, RepositoryError> {
+        let ids: Vec<Uuid> = origins.iter().filter_map(TitleOrigin::id).collect();
+        if ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let mut conn = self.pool.acquire().await?;
+        let rows = sqlx::query_as::<_, TitleRow>(concat!(
+            select_titles!(),
+            " WHERE t.company_id = $1 AND t.origin_id = ANY($2) AND t.deleted_at IS NULL
+              ORDER BY t.origin_seq, t.id"
         ))
         .bind(company_id)
         .bind(&ids)
@@ -434,7 +465,7 @@ impl TitleRepository for PgTitleRepository {
             " SELECT t.id, t.company_id, t.kind, t.partner_id, t.description, t.category_id,
                      t.origin, t.origin_id, t.planting_id, t.purchase_request_id,
                      t.fiscal_invoice_id, t.version, t.created_at,
-                     t.deleted_at
+                     t.deleted_at, t.origin_seq, t.reversed_by_offset_id
               FROM filtered f JOIN finance.titles t ON t.id = f.id
               ORDER BY f.next_due_on ASC NULLS LAST, t.created_at DESC, t.id DESC
               LIMIT $12 OFFSET $13",
@@ -530,6 +561,12 @@ impl TitleRepository for PgTitleRepository {
             (
                 TitleOriginKind::WaiverShortfallCharge,
                 "SELECT id, status FROM finance.waiver_shortfall_charges WHERE company_id = $1 AND id = ANY($2)",
+            ),
+            (
+                TitleOriginKind::SaleAllocation,
+                "SELECT a.id, s.status FROM finance.sale_allocations a
+                 JOIN finance.sales s ON s.id = a.sale_id AND s.company_id = a.company_id
+                 WHERE a.company_id = $1 AND a.id = ANY($2)",
             ),
         ] {
             let ids = ids_of(kind);

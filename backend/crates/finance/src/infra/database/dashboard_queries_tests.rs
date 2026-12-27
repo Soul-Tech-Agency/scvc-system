@@ -83,7 +83,7 @@ const SEED: &str = "
            CASE WHEN k < 5 THEN 'receivable' ELSE 'payable' END,
            uid(:company, 'partner', pick('partner', n, 50)), 'Conta ' || n,
            uid(:company, 'category', 1),
-           (ARRAY['sale', 'fixation', 'manual', 'withdrawal', 'brokerage',
+           (ARRAY['sale', 'fixation', 'manual', 'sale_allocation', 'brokerage',
                   'purchase', 'manual', 'freight', 'purchase', 'input_purchase'])[k + 1],
            CASE WHEN k NOT IN (2, 6) THEN uid(:company, 'origin', n) END, now(),
            CASE WHEN pick('gone', n, 9) = 0 THEN now() END

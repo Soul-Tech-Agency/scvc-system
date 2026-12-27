@@ -333,6 +333,27 @@ impl Sale {
         }
     }
 
+    /// The receivable and the commission of a sale given whole to a contract may still be under the
+    /// sale itself, from before its allocation had its own: ADR 0037 R2 moves no row.
+    pub fn holds_legacy_money(&self, allocation_id: Uuid) -> bool {
+        self.whole_allocation_id() == Some(allocation_id)
+    }
+
+    pub fn allocation_value(&self, allocation_id: Uuid) -> Option<i64> {
+        let items = self.allocation_items(allocation_id);
+        if items.is_empty() || !items.iter().all(SaleItem::is_priced) {
+            return None;
+        }
+        cents(
+            items
+                .iter()
+                .filter_map(SaleItem::value)
+                .map(i128::from)
+                .sum(),
+        )
+        .ok()
+    }
+
     pub fn allocated_contract_ids(&self) -> impl Iterator<Item = Uuid> + '_ {
         self.allocations.active().iter().map(Allocation::target_id)
     }
@@ -752,6 +773,25 @@ mod tests {
         assert_eq!(sale.unallocated_quantity(), 60_000_000);
         assert_eq!(sale.allocated_quantity_of(contract_id), 30_000_000);
         assert!(sale.allocation_items(allocation_id).is_empty());
+    }
+
+    #[test]
+    fn an_allocation_is_valued_only_once_every_gram_of_it_is_priced() {
+        let mut fixed = sale(MovementKind::Exit, Some(Uuid::now_v7()), 90_000_000);
+        fixed
+            .price_by_fixed_contract(Uuid::now_v7(), 13_000, None)
+            .unwrap();
+        let whole = fixed.whole_allocation_id().unwrap();
+        let mut to_be_fixed = sale(MovementKind::Exit, Some(Uuid::now_v7()), 90_000_000);
+        to_be_fixed
+            .allocate_to_be_fixed(Uuid::now_v7(), None)
+            .unwrap();
+        let waiting = to_be_fixed.whole_allocation_id().unwrap();
+
+        assert_eq!(fixed.allocation_value(whole), fixed.value());
+        assert_eq!(fixed.allocation_value(whole), Some(19_500_000));
+        assert_eq!(fixed.allocation_value(Uuid::now_v7()), None);
+        assert_eq!(to_be_fixed.allocation_value(waiting), None);
     }
 
     #[test]

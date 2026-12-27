@@ -30,6 +30,7 @@ use crate::application::usecases::title::update::{
 use crate::application::usecases::title::{InstallmentInput, TitleView};
 use crate::enterprise::entities::title::Title;
 use crate::enterprise::value_objects::calendar::today;
+use crate::enterprise::value_objects::title_origin::TitleOrigin;
 
 #[derive(Debug, Clone, Copy, Deserialize, ToSchema)]
 pub struct InstallmentBody {
@@ -195,6 +196,8 @@ pub struct TitleData {
     origin: String,
     #[schema(required = true)]
     origin_id: Option<Uuid>,
+    #[schema(required = true)]
+    origin_sale_id: Option<Uuid>,
     #[schema(required = true, example = "priced")]
     origin_status: Option<String>,
     #[schema(required = true)]
@@ -213,7 +216,8 @@ pub struct TitleData {
     /// The live "Não cobrado" / "Perdoado pelo credor" (#140)
     not_charged_amount: i64,
     open_amount: i64,
-    /// `open`, `partial`, `settled`, or `not_charged` (closed only by "Não cobrar", #140 W-8 (a))
+    /// `open`, `partial`, `settled`, `not_charged` (closed only by "Não cobrar", #140 W-8 (a)), or
+    /// `reversed` ("Estornado": closed for good by a reversal, ADR 0042 D2.R 1)
     #[schema(example = "partial")]
     status: String,
     overdue: bool,
@@ -259,6 +263,10 @@ impl TitleData {
                 .map(|key| key.as_str().to_string()),
             origin: title.origin().kind().as_str().to_string(),
             origin_id: title.origin().id(),
+            origin_sale_id: match title.origin() {
+                TitleOrigin::SaleAllocation(id) => labels.sale_of_allocation(id),
+                _ => None,
+            },
             origin_status: title
                 .origin()
                 .id()
@@ -736,7 +744,7 @@ pub async fn register(
     security(("session" = []), ("integration_key" = [])),
     params(TitleListQuery),
     responses(
-        (status = 200, description = "The company's titles not removed, by the next open due date (settled ones last), then latest first. `status`: `open` (anything left to settle, partial and overdue included), `overdue` (an open installment past its due date), `settled`, or `not_charged` (closed only by \"Não cobrar\", never in `settled`); `not_charged=true` keeps the titles with a live \"Não cobrar\"; `from` and `to` keep the titles with an installment due in the period; `origin` is `manual`, `purchase`, `sale`, `fixation`, `withdrawal`, `freight`, `input_purchase`, `brokerage`, or `monthly_withholding`. `meta.totals` sums what is left to settle in the whole filtered set, and the overdue part of it", body = TitleListBody),
+        (status = 200, description = "The company's titles not removed, by the next open due date (settled ones last), then latest first. `status`: `open` (anything left to settle, partial and overdue included), `overdue` (an open installment past its due date), `settled`, or `not_charged` (closed only by \"Não cobrar\", never in `settled`); `not_charged=true` keeps the titles with a live \"Não cobrar\"; `from` and `to` keep the titles with an installment due in the period; `origin` is `manual`, `purchase`, `sale`, `fixation`, `withdrawal`, `freight`, `input_purchase`, `brokerage`, `monthly_withholding`, or another origin a title answers; `origin=sale` also keeps the receivables of a sale's shares (`sale_allocation`). Each title carries `origin_sale_id`, the sale of a `sale_allocation` title (`null` for every other origin). `meta.totals` sums what is left to settle in the whole filtered set, and the overdue part of it", body = TitleListBody),
         (status = 400, description = "Malformed query (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `title:read` (`forbidden`)", body = ErrorBody),
