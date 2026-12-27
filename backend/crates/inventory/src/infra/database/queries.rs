@@ -314,6 +314,21 @@ pub async fn find_manual_exits(
     Ok(rows.into_iter().map(manual_exit).collect())
 }
 
+/// Those of `ids` that are the company's own manual exits, not reversed.
+pub async fn find_manual_exits_by_ids(
+    pool: &PgPool,
+    company_id: Uuid,
+    ids: &[Uuid],
+) -> Result<Vec<ManualExitSummary>, RepositoryError> {
+    let rows: Vec<ManualExitRow> =
+        sqlx::query_as(concat!(select_manual_exits!(), " AND m.id = ANY($2)"))
+            .bind(company_id)
+            .bind(ids)
+            .fetch_all(pool)
+            .await?;
+    Ok(rows.into_iter().map(manual_exit).collect())
+}
+
 /// #150 AC-10: holds the exit until the end of the caller's transaction, so it
 /// is not reversed meanwhile, then reads it; `None` when it can't cover a
 /// ticket. Call it inside a READ COMMITTED transaction.

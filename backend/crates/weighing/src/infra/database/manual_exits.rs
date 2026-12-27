@@ -27,6 +27,13 @@ pub trait ManualExits: Send + Sync {
         limit: i64,
     ) -> Result<Vec<ManualExit>, RepositoryError>;
 
+    /// Those of `ids` still in the stock.
+    async fn find_by_ids(
+        &self,
+        company_id: Uuid,
+        ids: &[Uuid],
+    ) -> Result<Vec<ManualExit>, RepositoryError>;
+
     /// Holds the exit against a reversal until the end of the transaction of
     /// `conn` (READ COMMITTED), then reads it. Always that transaction's first
     /// lock.
@@ -64,7 +71,7 @@ pub mod fakes {
             company_id: Uuid,
             product_id: Uuid,
             near: DateTime<Utc>,
-            _: i64,
+            limit: i64,
         ) -> Result<Vec<ManualExit>, RepositoryError> {
             let mut exits: Vec<ManualExit> = self
                 .exits
@@ -75,7 +82,23 @@ pub mod fakes {
                 .map(|(_, exit)| exit.clone())
                 .collect();
             exits.sort_by_key(|exit| (exit.occurred_at - near).abs());
+            exits.truncate(usize::try_from(limit).unwrap());
             Ok(exits)
+        }
+
+        async fn find_by_ids(
+            &self,
+            company_id: Uuid,
+            ids: &[Uuid],
+        ) -> Result<Vec<ManualExit>, RepositoryError> {
+            Ok(self
+                .exits
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(|(company, exit)| *company == company_id && ids.contains(&exit.id))
+                .map(|(_, exit)| exit.clone())
+                .collect())
         }
 
         async fn hold(

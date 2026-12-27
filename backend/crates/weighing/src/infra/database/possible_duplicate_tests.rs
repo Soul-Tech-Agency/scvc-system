@@ -1,5 +1,6 @@
 use std::time::Duration;
 
+use chrono::Utc;
 use shared_kernel::events::TicketStockRequested;
 use shared_kernel::{Caller, DomainError, UseCaseError};
 use sqlx::PgPool;
@@ -19,7 +20,8 @@ use crate::application::usecases::ticket::repost_due::{
 };
 use crate::application::usecases::ticket::request_stock::RequestTicketStockRequest;
 use crate::application::usecases::ticket::update::{UpdateTicketRequest, UpdateTicketUseCase};
-use crate::enterprise::entities::ticket::{POSSIBLE_DUPLICATE, Ticket};
+use crate::enterprise::entities::ticket::{POSSIBLE_DUPLICATE, Ticket, TicketLinks};
+use crate::enterprise::value_objects::participant_link::ParticipantLink;
 use crate::enterprise::value_objects::stock_status::StockStatus;
 use crate::infra::database::testing::{PgWorld, action, actions, published};
 
@@ -383,4 +385,42 @@ async fn the_list_filters_the_tickets_that_wait_and_names_the_marked_one(pool: P
     assert_eq!(waiting.possible_duplicates[0].other_id, marked.id());
     assert_eq!(others.meta.total, 1);
     assert_eq!(others.data[0].id(), marked.id());
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_decision_on_a_deletion_answers_the_ticket_as_it_was_saved(pool: PgPool) {
+    let pg = PgWorld::new(pool.clone()).await;
+    marked(&pg).await;
+    let waiting = pg.import(another(&pg)).await;
+    sqlx::query(
+        "INSERT INTO weighing.ticket_scale_removals
+           (id, ticket_id, status, detected_at, reason, reason_set_at, reason_set_by_user_id,
+            outcome, created_at)
+         VALUES ($1, $2, 'in_review', now(), 'wrong_weight_redone', now(), $3, 'pending', now())",
+    )
+    .bind(Uuid::now_v7())
+    .bind(waiting.id())
+    .bind(Uuid::now_v7())
+    .execute(&pool)
+    .await
+    .unwrap();
+    let mut ticket = pg.stored(waiting.id()).await;
+    let kept = ticket
+        .keep_scale_removal(Uuid::now_v7(), Utc::now())
+        .unwrap();
+    let links = TicketLinks {
+        product_id: Some(pg.world.soybean),
+        producer: ParticipantLink::Partner(pg.world.marco),
+        ..TicketLinks::default()
+    };
+    assert!(ticket.repost(None, &links).unwrap().is_some());
+
+    let saved = pg
+        .tickets()
+        .save_scale_removal(&ticket, &kept.after, &[])
+        .await
+        .unwrap();
+
+    assert_waits(&saved.unwrap());
+    assert_waits(&pg.stored(waiting.id()).await);
 }

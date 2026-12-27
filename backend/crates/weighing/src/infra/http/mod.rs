@@ -407,6 +407,7 @@ pub fn manual_ticket_router(
         ticket::RepostTicketBody,
         ticket::TicketPossibleDuplicateData,
         ticket::TicketDoNotPostData,
+        ticket::TicketDoNotPostExitData,
         ticket::CoveringExitKindData,
         ticket::CoveringExitListBody,
         ticket::CoveringExitData,
@@ -1312,6 +1313,9 @@ mod tests {
         let (_, listed) = api
             .owner(Method::GET, "/tickets?do_not_post=true", None)
             .await;
+        let (covers, covered) = api
+            .owner(Method::POST, &format!("/tickets/{manual_id}/revert"), None)
+            .await;
         let reason = json!({ "reason": "Era outra carga" });
         let (undone, answer) = api.owner(Method::POST, &undo, Some(reason.clone())).await;
         let (again, body) = api.owner(Method::POST, &undo, Some(reason)).await;
@@ -1331,13 +1335,123 @@ mod tests {
         assert_eq!(shown["covered_by_id"], manual_id.to_string());
         assert_eq!(shown["reason"], "Venda digitada antes");
         assert_eq!(shown["covered_quantity_kg"], "30000");
-        assert_eq!(shown["difference_kg"], "-500");
+        assert!(shown["difference_kg"].is_null());
+        assert_eq!(shown["exit_free_kg"], "500");
+        assert_eq!(shown["exit"]["code"], "M-1");
+        assert_eq!(shown["exit"]["partner_name"], "João da Silva");
+        assert_eq!(shown["exit"]["quantity_kg"], "30000");
         assert_eq!(listed["meta"]["total"], 1);
+        assert_eq!(listed["data"][0]["do_not_post"], *shown);
+        assert_eq!(covers, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(covered["error"]["code"], "exit_covers_ticket");
+        assert_eq!(
+            covered["error"]["details"],
+            json!([
+                { "path": "ticket_id", "message": sent["data"]["id"] },
+                { "path": "scale_code", "message": "48213" }
+            ])
+        );
         assert_eq!(undone, StatusCode::OK, "{answer}");
         assert_eq!(answer["data"]["stock_status"], "requested");
         assert!(answer["data"]["do_not_post"].is_null());
         assert_eq!(again, StatusCode::UNPROCESSABLE_ENTITY);
         assert_eq!(body["error"]["code"], "ticket_not_marked");
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_buyer_and_quantities_of_a_manual_exit_need_the_movements_permission(pool: PgPool) {
+        let api = api(&pool).await;
+        let exits = Arc::new(FakeManualExits::default());
+        let api = Api {
+            router: router(
+                pool.clone(),
+                Arc::new(api.world.partners()),
+                Arc::new(api.world.products()),
+                Arc::new(api.world.harvests()),
+                Arc::new(api.world.memberships()),
+                AwaitingAlertMode::Hourly,
+                Arc::new(FakeScaleProgramSource::answering(
+                    ScaleProgramManifest::NotConfigured,
+                )),
+                Arc::new(
+                    crate::application::ports::fakes::closed_harvests::FakeClosedHarvests::default(
+                    ),
+                ),
+                exits.clone(),
+            ),
+            ..api
+        };
+        let scale = api.scale().await;
+        let mut outbound = api.ticket();
+        outbound["direction"] = json!("outbound");
+        let (_, sent) = api.send(&scale["id"], outbound).await;
+        api.link(&sent).await;
+        sqlx::query(
+            "UPDATE weighing.participant_aliases SET partner_id = NULL, own_stock = true
+             WHERE partner_type = 'producer'",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        let exit_id = Uuid::now_v7();
+        exits.add(
+            api.world.company_id,
+            crate::infra::database::manual_exits::ManualExit {
+                id: exit_id,
+                product_id: api.world.soybean,
+                partner_id: Some(api.world.joao),
+                occurred_at: api.world.request().second_weighing_at,
+                quantity_grams: 60_000_000,
+            },
+        );
+        let uri = format!("/tickets/{}", sent["data"]["id"].as_str().unwrap());
+        let listing = format!("{uri}/covering-exits");
+        const CLERK: As = As::Member(&["ticket:read", "ticket:update"]);
+        const STOCK: As = As::Member(&["ticket:read", "ticket:update", "movement:read"]);
+
+        let (_, hidden) = api.call(CLERK, Method::GET, &listing, None).await;
+        let (_, seen) = api.call(STOCK, Method::GET, &listing, None).await;
+        let (marked, answer) = api
+            .owner(
+                Method::POST,
+                &format!("{uri}/do-not-post"),
+                Some(json!({
+                    "covered_by": "movement",
+                    "covered_by_id": exit_id,
+                    "reason": "Venda digitada antes",
+                    "difference_confirmed": true
+                })),
+            )
+            .await;
+        let (_, hidden_ticket) = api.call(CLERK, Method::GET, &uri, None).await;
+        let (_, seen_ticket) = api.call(STOCK, Method::GET, &uri, None).await;
+
+        assert_eq!(marked, StatusCode::OK, "{answer}");
+        assert_eq!(hidden["has_more"], false);
+        assert_eq!(hidden["data"][0]["covered_by_id"], exit_id.to_string());
+        for field in [
+            "partner_id",
+            "partner_name",
+            "quantity_kg",
+            "free_kg",
+            "difference_kg",
+        ] {
+            assert!(hidden["data"][0][field].is_null(), "{field}");
+            assert!(!seen["data"][0][field].is_null(), "{field}");
+        }
+        let (hidden, seen) = (
+            &hidden_ticket["data"]["do_not_post"],
+            &seen_ticket["data"]["do_not_post"],
+        );
+        assert_eq!(hidden["exit"]["occurred_at"], seen["exit"]["occurred_at"]);
+        for field in ["partner_id", "partner_name", "quantity_kg"] {
+            assert!(hidden["exit"][field].is_null(), "{field}");
+            assert!(!seen["exit"][field].is_null(), "{field}");
+        }
+        for field in ["covered_quantity_kg", "exit_free_kg"] {
+            assert!(hidden[field].is_null(), "{field}");
+            assert!(!seen[field].is_null(), "{field}");
+        }
     }
 
     #[sqlx::test(migrations = false)]

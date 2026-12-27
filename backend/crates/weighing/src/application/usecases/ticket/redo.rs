@@ -154,19 +154,20 @@ pub async fn pair_manually(
 }
 
 /// Saves a decision on a deletion with the pairs it writes, in one
-/// transaction; a new ticket paired meanwhile answers `scale_redo_in_use`.
+/// transaction; a new ticket paired meanwhile answers `scale_redo_in_use`. The
+/// ticket comes back when it was saved out of the stock as a possible duplicate.
 pub async fn save_removal_with_redos(
     repository: &dyn TicketRepository,
     ticket: &Ticket,
     records: &[Recorded],
     writes: &[RedoWrite],
-) -> Result<(), UseCaseError> {
+) -> Result<Option<Ticket>, UseCaseError> {
     let Some(removal) = ticket.pending_scale_removal() else {
-        return Ok(());
+        return Ok(None);
     };
     if writes.is_empty() {
         if records.is_empty() {
-            return Ok(());
+            return Ok(None);
         }
         return Ok(repository
             .save_scale_removal(ticket, removal, records)
@@ -302,7 +303,7 @@ impl PairScaleRedosUseCase {
             .save_redos(actor.company_id(), with_ticket, &writes, &records)
             .await
         {
-            Ok(()) => Ok(Some(redo)),
+            Ok(_) => Ok(Some(redo)),
             Err(RepositoryError::Conflict(_)) => Ok(None),
             Err(error) => Err(error.into()),
         }

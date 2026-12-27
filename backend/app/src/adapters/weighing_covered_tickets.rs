@@ -14,7 +14,7 @@ impl inventory::CoveredTickets for WeighingCoveredTickets {
         conn: &mut PgConnection,
         company_id: Uuid,
         exit_id: Uuid,
-    ) -> Result<Option<String>, RepositoryError> {
+    ) -> Result<Option<(Uuid, String)>, RepositoryError> {
         weighing::find_ticket_covered_by_movement(conn, company_id, exit_id).await
     }
 }
@@ -204,6 +204,8 @@ pub(super) mod tests {
             body["error"]["message"],
             "Esta saída cobre o ticket 1234. Desfaça o «Não lançar» do ticket antes."
         );
+        assert_eq!(body["error"]["details"][0]["path"], "ticket_id");
+        assert_eq!(body["error"]["details"][1]["message"], "1234");
         assert_eq!(movements(&pool).await, 1);
     }
 

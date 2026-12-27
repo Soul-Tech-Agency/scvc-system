@@ -33877,7 +33877,7 @@
             }
           },
           "422": {
-            "description": "`grain_debt_charge_reversal_unavailable` for a grain-debt charge (not reversible yet, nothing written); `movement_not_reversible` with `error.reason` (`already_reversed`, `is_reversal` or `not_reversible`); `harvest_closing_in_force` with `error.harvest_id` (manual reversals only: a closing in force, partial included, on the original's `used_in_harvest_id` or a line's `harvest_id`); `exit_covers_ticket` (a manual exit that covers a ticket marked \"Não lançar\"; undo the mark first); `negative_balance_unconfirmed` with `error.balance` (a manual reversal taking a partner's balance below zero without `confirm_negative_balance`); `insufficient_stock` (with `error.balance` on a manual reversal of the company's own stock, flag or not; as today on the other reversals); `invalid` on `reason`, or with `field` `lines.<index>.quantity` when a balance would pass the largest quantity or value it holds",
+            "description": "`grain_debt_charge_reversal_unavailable` for a grain-debt charge (not reversible yet, nothing written); `movement_not_reversible` with `error.reason` (`already_reversed`, `is_reversal` or `not_reversible`); `harvest_closing_in_force` with `error.harvest_id` (manual reversals only: a closing in force, partial included, on the original's `used_in_harvest_id` or a line's `harvest_id`); `exit_covers_ticket`, with `ticket_id` and `scale_code` in `error.details` (a manual exit that covers a ticket marked \"Não lançar\"; undo the mark first); `negative_balance_unconfirmed` with `error.balance` (a manual reversal taking a partner's balance below zero without `confirm_negative_balance`); `insufficient_stock` (with `error.balance` on a manual reversal of the company's own stock, flag or not; as today on the other reversals); `invalid` on `reason`, or with `field` `lines.<index>.quantity` when a balance would pass the largest quantity or value it holds",
             "content": {
               "application/json": {
                 "schema": {
@@ -67715,7 +67715,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The company's tickets not removed, latest second weighing first (`second_weighing_at`, then `id`). `from` and `to` bound `second_weighing_at`, both included (URL-encode the `+` of an offset). `scale_code` matches the whole code. `product_id` keeps the tickets whose product code is linked to that product; `partner_id` those where any participant's code is linked to that partner, only in the role `partner_type` when given. `search` matches part of the ticket code, the scale's ticket id, a plate, or a participant's or product's name (without accents or capitals). `negative_balance=true` keeps the tickets whose posting left the producer's grain balance below zero (`stock_negative_balance` set), `false` the others. `possible_duplicate=true` keeps the tickets waiting for a person because one of the same load is marked \"Não lançar\" (`rejected` with `possible_duplicate`), `false` the others. `do_not_post=true` keeps the tickets marked \"Não lançar\", `false` the others. In every ticket, `stock_negative_balance.quantity_kg` (the balance after the posting) is `null` unless the caller is an owner or has `stock_balance:read`",
+            "description": "The company's tickets not removed, latest second weighing first (`second_weighing_at`, then `id`). `from` and `to` bound `second_weighing_at`, both included (URL-encode the `+` of an offset). `scale_code` matches the whole code. `product_id` keeps the tickets whose product code is linked to that product; `partner_id` those where any participant's code is linked to that partner, only in the role `partner_type` when given. `search` matches part of the ticket code, the scale's ticket id, a plate, or a participant's or product's name (without accents or capitals). `negative_balance=true` keeps the tickets whose posting left the producer's grain balance below zero (`stock_negative_balance` set), `false` the others. `possible_duplicate=true` keeps the tickets waiting for a person because one of the same load is marked \"Não lançar\" (`rejected` with `possible_duplicate`), `false` the others. `do_not_post=true` keeps the tickets marked \"Não lançar\", `false` the others. In every ticket, `stock_negative_balance.quantity_kg` (the balance after the posting) is `null` unless the caller is an owner or has `stock_balance:read`. `do_not_post` is the mark \"Não lançar\", `null` without one; its `exit` is the exit that covers the ticket (`code` only for a manual ticket), absent when it is no longer found, and its partner and quantities are `null` without `movement:read` for a manual `Exit`, or `ticket:read` for a manual ticket",
             "content": {
               "application/json": {
                 "schema": {
@@ -67948,7 +67948,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The ticket with its product, participants, discounts, corrections (oldest first), and stock state, with the names of the scale, its responsible, the linked partners and products, the harvest, and who corrected it (`null` when no longer found). `stock_negative_balance` is set while the ticket is `posted` or `reversal_requested` and its posting left the producer's grain balance below zero: the harvest it landed on (`null`: sem safra) and the balance after the posting (`quantity_kg`, negative, `null` unless the caller is an owner or has `stock_balance:read`), the fact at posting, never recomputed",
+            "description": "The ticket with its product, participants, discounts, corrections (oldest first), and stock state, with the names of the scale, its responsible, the linked partners and products, the harvest, and who corrected it (`null` when no longer found). `stock_negative_balance` is set while the ticket is `posted` or `reversal_requested` and its posting left the producer's grain balance below zero: the harvest it landed on (`null`: sem safra) and the balance after the posting (`quantity_kg`, negative, `null` unless the caller is an owner or has `stock_balance:read`), the fact at posting, never recomputed. `do_not_post` is the mark \"Não lançar\", `null` without one; its `exit` is the exit that covers the ticket (`code` only for a manual ticket), absent when it is no longer found, and its partner and quantities are `null` without `movement:read` for a manual `Exit`, or `ticket:read` for a manual ticket",
             "content": {
               "application/json": {
                 "schema": {
@@ -68102,7 +68102,7 @@
             }
           },
           "422": {
-            "description": "The ticket is in the stock: `requested`, `posted`, or `reversal_requested` (`ticket_in_stock`)",
+            "description": "The ticket is in the stock: `requested`, `posted`, or `reversal_requested` (`ticket_in_stock`); a manual ticket that covers one marked \"Não lançar\" (`exit_covers_ticket`, with `ticket_id` and `scale_code` in `error.details`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -68227,7 +68227,7 @@
             }
           },
           "422": {
-            "description": "Invalid data, such as a missing or short `reason`, the gross weight below the tare, the 2nd weighing before the 1st, or discounts above the net weight (`invalid`, with `field`), or a discount weight that is negative or has more than 3 decimal places (`invalid` on `discounts.<index>.weight_kg`); nothing changes (`ticket_unchanged`); a field that moves the stock (the weights, the discounts...) on a ticket in the stock (`ticket_in_stock`); a manual ticket's gross weight changed to 60.000 kg or more without `weight_confirmed` (`weight_confirmation_required`, `field` `gross_weight_kg`), or a product not measured in kilograms (`product_not_in_kilograms`); a manual ticket's date, product or direction changed into a harvest with a closing in force, or a person's repost of a manual ticket in such a harvest (`manual_ticket_harvest_closed`, with `harvest_id`)",
+            "description": "Invalid data, such as a missing or short `reason`, the gross weight below the tare, the 2nd weighing before the 1st, or discounts above the net weight (`invalid`, with `field`), or a discount weight that is negative or has more than 3 decimal places (`invalid` on `discounts.<index>.weight_kg`); nothing changes (`ticket_unchanged`); a field that moves the stock (the weights, the discounts...) on a ticket in the stock (`ticket_in_stock`); a manual ticket's gross weight changed to 60.000 kg or more without `weight_confirmed` (`weight_confirmation_required`, `field` `gross_weight_kg`), or a product not measured in kilograms (`product_not_in_kilograms`); a manual ticket's date, product or direction changed into a harvest with a closing in force, or a person's repost of a manual ticket in such a harvest (`manual_ticket_harvest_closed`, with `harvest_id`); a manual ticket that covers one marked \"Não lançar\" (`exit_covers_ticket`, with `ticket_id` and `scale_code` in `error.details`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -68280,7 +68280,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The exits typed by hand that can cover the ticket (a manual `Exit` of the stock or a `posted` manual ticket, not reversed, same product, company's own stock) and still have something left, nearest date first. `free_kg` is what the exit has left, `difference_kg` the ticket's weight minus it, `covers` the tickets it already covers. With `moved_from_ticket_id`, listed first, the exit covers a ticket of the same load deleted at the scale, whose weight counts as free: send that id in the mark to move the exit",
+            "description": "The exits typed by hand that can cover the ticket (a manual `Exit` of the stock or a `posted` manual ticket, not reversed, same product, company's own stock) and still have something left, nearest date first. `free_kg` is what the exit has left, `difference_kg` the ticket's weight minus it, `covers` the tickets it already covers. With `moved_from_ticket_id`, listed first, the exit covers a ticket of the same load deleted at the scale, whose weight counts as free: send that id in the mark to move the exit. It answers for a ticket still in the stock too, to see the exits before its posting is undone. The partner and the quantities are `null` without `movement:read` for a manual `Exit`, or `ticket:read` for a manual ticket",
             "content": {
               "application/json": {
                 "schema": {
@@ -68330,7 +68330,7 @@
             }
           },
           "422": {
-            "description": "The ticket is in the stock (`ticket_in_stock`), or it isn't an own-stock exit of the scale with its product linked, waiting, `rejected` or `reverted`, or is already marked (`ticket_not_markable`)",
+            "description": "It isn't an own-stock exit of the scale with its product linked, or it is already marked (`ticket_not_markable`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -68931,7 +68931,7 @@
             }
           },
           "422": {
-            "description": "The ticket is not `posted` (`ticket_not_posted`), or it is deleted at the scale and not kept (`ticket_removed_at_scale`): use `POST /tickets/{id}/scale-removal/revert`",
+            "description": "The ticket is not `posted` (`ticket_not_posted`), or it is deleted at the scale and not kept (`ticket_removed_at_scale`): use `POST /tickets/{id}/scale-removal/revert`; a manual ticket that covers one marked \"Não lançar\" (`exit_covers_ticket`, with `ticket_id` and `scale_code` in `error.details`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -82664,11 +82664,17 @@
             }
           },
           "difference_kg": {
-            "type": "string",
+            "type": [
+              "string",
+              "null"
+            ],
             "example": "500"
           },
           "free_kg": {
-            "type": "string",
+            "type": [
+              "string",
+              "null"
+            ],
             "example": "30000"
           },
           "moved_from_ticket_id": {
@@ -82697,7 +82703,10 @@
             "example": "Ana Souza"
           },
           "quantity_kg": {
-            "type": "string",
+            "type": [
+              "string",
+              "null"
+            ],
             "example": "30000"
           }
         }
@@ -82712,7 +82721,8 @@
       "CoveringExitListBody": {
         "type": "object",
         "required": [
-          "data"
+          "data",
+          "has_more"
         ],
         "properties": {
           "data": {
@@ -82720,6 +82730,10 @@
             "items": {
               "$ref": "#/components/schemas/CoveringExitData"
             }
+          },
+          "has_more": {
+            "type": "boolean",
+            "description": "There are more exits than the 50 nearest of each kind, which are the ones read."
           }
         }
       },
@@ -112375,7 +112389,8 @@
           "user_name",
           "reason",
           "covered_quantity_kg",
-          "difference_kg"
+          "difference_kg",
+          "exit_free_kg"
         ],
         "properties": {
           "covered_by": {
@@ -112397,7 +112412,19 @@
               "string",
               "null"
             ],
+            "description": "How much more the ticket weighs now than what the exit had left when it was marked; `null` when it doesn't.",
             "example": "500"
+          },
+          "exit": {
+            "$ref": "#/components/schemas/TicketDoNotPostExitData"
+          },
+          "exit_free_kg": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What the exit has left now, for a ticket lighter than what it had; `null` for the others and once nothing is left. Only in `GET /tickets` and `GET /tickets/{id}`.",
+            "example": "30000"
           },
           "marked_at": {
             "type": "string",
@@ -112417,6 +112444,50 @@
               "null"
             ],
             "example": "Ana Souza"
+          }
+        }
+      },
+      "TicketDoNotPostExitData": {
+        "type": "object",
+        "required": [
+          "occurred_at",
+          "code",
+          "partner_id",
+          "partner_name",
+          "quantity_kg"
+        ],
+        "properties": {
+          "code": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "M-12"
+          },
+          "occurred_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "partner_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "partner_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Ana Souza"
+          },
+          "quantity_kg": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "30000"
           }
         }
       },

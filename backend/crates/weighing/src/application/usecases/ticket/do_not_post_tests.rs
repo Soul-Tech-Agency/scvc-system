@@ -1,6 +1,6 @@
 use shared_kernel::events::TicketStockRequested;
 use shared_kernel::value_objects::PartnerType;
-use shared_kernel::{Actor, DomainError, UseCaseError};
+use shared_kernel::{Actor, DetailedStatus, DomainError, PathMessage, UseCaseError};
 use uuid::Uuid;
 
 use super::register::{RegisterTicketRequest, RegisterTicketUseCase};
@@ -166,14 +166,22 @@ async fn posted_manual_exit(world: &World) -> Ticket {
     world.store.ticket(ticket.id()).unwrap()
 }
 
-fn assert_covers<T>(result: Result<T, UseCaseError>) {
-    let Err(UseCaseError::Domain(DomainError::Rule { code, message })) = result else {
+fn assert_covers<T>(result: Result<T, UseCaseError>, ticket_id: Uuid) {
+    let Err(UseCaseError::Detailed(refusal)) = result else {
         panic!("the exit covers a ticket and must be refused");
     };
-    assert_eq!(code, "exit_covers_ticket");
+    assert_eq!(refusal.status, DetailedStatus::UnprocessableEntity);
+    assert_eq!(refusal.code, "exit_covers_ticket");
     assert_eq!(
-        message,
+        refusal.message,
         "Esta saída cobre o ticket 1234. Desfaça o «Não lançar» do ticket antes."
+    );
+    assert_eq!(
+        refusal.details,
+        [
+            PathMessage::new("ticket_id", ticket_id.to_string()),
+            PathMessage::new("scale_code", "1234"),
+        ]
     );
 }
 
@@ -181,13 +189,15 @@ fn assert_covers<T>(result: Result<T, UseCaseError>) {
 async fn a_manual_ticket_that_covers_another_is_not_reverted_corrected_or_removed() {
     let world = World::new().linked();
     let exit = posted_manual_exit(&world).await;
-    world.store.cover_ticket_with(exit.id(), "1234");
+    let covered = Uuid::now_v7();
+    world.store.cover_ticket_with(exit.id(), covered, "1234");
     let actor = owner(world.company_id);
 
     assert_covers(
         RevertTicketUseCase::new(world.store.clone(), world.sources())
             .handle(&actor, RevertTicketRequest { id: exit.id() })
             .await,
+        covered,
     );
     assert_covers(
         UpdateTicketUseCase::new(world.store.clone(), world.sources())
@@ -199,11 +209,13 @@ async fn a_manual_ticket_that_covers_another_is_not_reverted_corrected_or_remove
                 },
             )
             .await,
+        covered,
     );
     assert_covers(
         RemoveTicketUseCase::new(world.store.clone(), world.sources())
             .handle(&actor, RemoveTicketRequest { id: exit.id() })
             .await,
+        covered,
     );
 
     assert_eq!(world.store.ticket(exit.id()).unwrap(), exit);

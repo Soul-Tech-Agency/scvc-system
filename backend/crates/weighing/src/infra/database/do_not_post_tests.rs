@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use shared_kernel::events::{TicketStockRequested, TicketStockReversalRequested};
 use shared_kernel::value_objects::PartnerType;
-use shared_kernel::{Caller, DomainError, RepositoryError, UseCaseError};
+use shared_kernel::{Caller, RepositoryError, UseCaseError};
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
@@ -113,10 +113,7 @@ async fn revert(pg: &PgWorld, exit: Uuid) -> Result<RevertTicketResponse, UseCas
 fn covers<T>(result: &Result<T, UseCaseError>) -> bool {
     matches!(
         result,
-        Err(UseCaseError::Domain(DomainError::Rule {
-            code: "exit_covers_ticket",
-            ..
-        }))
+        Err(UseCaseError::Detailed(refusal)) if refusal.code == "exit_covers_ticket"
     )
 }
 
@@ -380,9 +377,8 @@ async fn an_exit_is_free_without_a_mark_of_its_company_on_a_ticket_not_removed(p
         tickets
             .covered_ticket(pg.company_id(), exit.id())
             .await
-            .unwrap()
-            .as_deref(),
-        Some(ticket.scale_code())
+            .unwrap(),
+        Some((ticket.id(), ticket.scale_code().to_string()))
     );
     assert_eq!(
         tickets

@@ -13,6 +13,7 @@ use super::manual_exits::fakes::FakeManualExits;
 use super::ticket_repository::PgTicketRepository;
 use crate::application::repositories::traits::ticket_repository::TicketRepository;
 use crate::application::usecases::fixtures::owner;
+use crate::application::usecases::ticket::get::{GetTicketRequest, GetTicketUseCase};
 use crate::application::usecases::ticket::list::{ListTicketsRequest, ListTicketsUseCase};
 use crate::application::usecases::ticket::mark_do_not_post::{
     MarkDoNotPostRequest, MarkDoNotPostUseCase,
@@ -49,15 +50,19 @@ impl Marking {
 
     /// A manual exit of 30.000 kg, the weight of the tickets.
     fn exit(&self, company_id: Uuid) -> Uuid {
+        self.exit_of(company_id, 30_000_000)
+    }
+
+    fn exit_of(&self, company_id: Uuid, quantity_grams: i64) -> Uuid {
         let id = Uuid::now_v7();
         self.exits.add(
             company_id,
             ManualExit {
                 id,
                 product_id: self.pg.world.soybean,
-                partner_id: None,
+                partner_id: Some(self.pg.world.joao),
                 occurred_at: self.pg.request().second_weighing_at,
-                quantity_grams: 30_000_000,
+                quantity_grams,
             },
         );
         id
@@ -253,15 +258,16 @@ async fn a_posted_manual_ticket_is_offered_and_covers_a_ticket(pool: PgPool) {
         .await
         .unwrap();
 
-    assert_eq!(found.len(), 1);
-    assert_eq!(found[0].id, manual.id());
-    assert_eq!(found[0].code.as_deref(), Some("M-1"));
-    assert_eq!(found[0].partner_id, Some(marking.pg.world.joao));
-    assert_eq!(found[0].free_grams(None), 30_000_000);
-    assert!(elsewhere.is_empty());
-    assert_eq!(covered[0].free_grams(None), 0);
-    assert_eq!(covered[0].covers[0].ticket_id, ticket.id());
-    assert_eq!(covered[0].covers[0].load_key, ticket.load_key());
+    assert_eq!(found.exits.len(), 1);
+    assert!(!found.has_more);
+    assert_eq!(found.exits[0].id, manual.id());
+    assert_eq!(found.exits[0].code.as_deref(), Some("M-1"));
+    assert_eq!(found.exits[0].partner_id, Some(marking.pg.world.joao));
+    assert_eq!(found.exits[0].free_grams(None), 30_000_000);
+    assert!(elsewhere.exits.is_empty());
+    assert_eq!(covered.exits[0].free_grams(None), 0);
+    assert_eq!(covered.exits[0].covers[0].ticket_id, ticket.id());
+    assert_eq!(covered.exits[0].covers[0].load_key, ticket.load_key());
 }
 
 #[sqlx::test(migrations = false)]
@@ -415,4 +421,71 @@ async fn the_marked_tickets_are_filtered_and_exported_with_their_mark(pool: PgPo
         "{line}"
     );
     assert!(!line.contains(";=Venda"), "{line}");
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_list_and_the_ticket_show_the_exit_and_what_it_has_left_now(pool: PgPool) {
+    let marking = Marking::new(pool).await;
+    let first = marking.import("9001", "1234", "ABC1D23").await;
+    let second = marking.import("9002", "1235", "XYZ9K88").await;
+    marking.link().await;
+    let exit = marking.exit_of(marking.pg.company_id(), 60_000_000);
+    marking
+        .mark(MarkDoNotPostRequest {
+            difference_confirmed: true,
+            ..marking.request(&first, movement(exit))
+        })
+        .await
+        .unwrap();
+    let actor = owner(marking.pg.company_id());
+    let get = || async {
+        GetTicketUseCase::new(marking.tickets(), marking.pg.sources())
+            .handle(&actor, GetTicketRequest { id: first.id() })
+            .await
+            .unwrap()
+            .labels
+    };
+
+    let labels = get().await;
+    let shown = labels.exit(exit).unwrap();
+    assert_eq!(shown.quantity_grams, 60_000_000);
+    assert_eq!(shown.free_grams(None), 30_000_000);
+    assert_eq!(
+        labels.partner_name(marking.pg.world.joao),
+        Some("João da Silva")
+    );
+
+    marking
+        .mark(marking.request(&second, movement(exit)))
+        .await
+        .unwrap();
+    assert_eq!(get().await.exit(exit).unwrap().free_grams(None), 0);
+    let listed = ListTicketsUseCase::new(marking.tickets(), marking.pg.sources())
+        .handle(&actor, ListTicketsRequest::default())
+        .await
+        .unwrap();
+    assert_eq!(listed.labels.exit(exit).unwrap().covers.len(), 2);
+}
+
+#[sqlx::test(migrations = false)]
+async fn only_the_fifty_nearest_exits_are_read_and_the_answer_says_there_are_more(pool: PgPool) {
+    let marking = Marking::new(pool).await;
+    let near = marking.pg.request().second_weighing_at;
+    let nearest = || async {
+        marking
+            .tickets()
+            .covering_exits(marking.pg.company_id(), marking.pg.world.soybean, near)
+            .await
+            .unwrap()
+    };
+    for _ in 0..50 {
+        marking.exit(marking.pg.company_id());
+    }
+    let all = nearest().await;
+    assert_eq!((all.exits.len(), all.has_more), (50, false));
+
+    marking.exit(marking.pg.company_id());
+
+    let some = nearest().await;
+    assert_eq!((some.exits.len(), some.has_more), (50, true));
 }

@@ -8,14 +8,16 @@ use serde_json::Value;
 use shared_kernel::events::{ActionPerformed, EventEnvelope, InboxEntry};
 use shared_kernel::idempotency::{self, Attempt, Stored};
 use shared_kernel::value_objects::PartnerType;
-use shared_kernel::{DomainError, Page, PageRequest, RepositoryError, UseCaseError, inbox, outbox};
+use shared_kernel::{
+    DomainError, Page, PageRequest, RepositoryError, UseCaseError, contention, inbox, outbox,
+};
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
 use super::discount_alias_repository::DiscountAliasRow;
 use super::do_not_post::{
-    Held, covering_exits, enqueue, held_at_scale, hold_exit, hold_load, hold_possible_duplicate,
-    movements_near, possible_duplicates, recorded,
+    Held, covering_exits, enqueue, exits_by_ids, held_at_scale, hold_exit, hold_load,
+    hold_possible_duplicate, movements_near, possible_duplicates, recorded,
 };
 use super::field_changes::{changes_from_json, changes_json};
 use super::manual_exits::ManualExits;
@@ -29,9 +31,9 @@ use super::{INBOX, corrupt, foreign_key_conflict, like_pattern, ticket_alerts};
 use crate::application::repositories::traits::ticket_repository::{
     Admission, Admit, AdmitManual, AlertBatch, AutoReversalDigest, AwaitingScale, CapNotice,
     CoveringExit, Decide, DecideMark, DueRemoval, Duplicates, ExitChoice, ManualChoices,
-    ManualSlot, PossibleDuplicate, PresenceVerdict, Recorded, RedoView, RedoWrite, ReversalCap,
-    ScaleEvent, ScaleReviewSummary, StockAnswer, TicketAliases, TicketFilter, TicketKey,
-    TicketRepository,
+    ManualSlot, NearestExits, PossibleDuplicate, PresenceVerdict, Recorded, RedoView, RedoWrite,
+    ReversalCap, ScaleEvent, ScaleReviewSummary, StockAnswer, TicketAliases, TicketFilter,
+    TicketKey, TicketRepository,
 };
 use crate::enterprise::entities::scale_change::{ScaleChange, ScaleChangeRecord};
 use crate::enterprise::entities::scale_redo::{RedoCandidate, ScaleRedo, ScaleRedoRecord};
@@ -1204,19 +1206,25 @@ async fn notice_cap(
     Ok(())
 }
 
+const DEADLOCK_DETECTED: &str = "40P01";
+
 fn is_removal_key(constraint: &str) -> bool {
     REMOVALS_UNIQUE_KEYS.contains(&constraint)
 }
 
+/// Also a deadlock: the report locks the ticket's row before the load's lock,
+/// the others the load first (`hold_load`).
 fn is_removal_race(error: &UseCaseError) -> bool {
     match error {
         UseCaseError::Repository(RepositoryError::Conflict(name)) => is_removal_key(name),
         UseCaseError::Repository(RepositoryError::Unexpected(source)) => source
             .downcast_ref::<sqlx::Error>()
             .and_then(sqlx::Error::as_database_error)
-            .filter(|database| database.is_unique_violation())
-            .and_then(|database| database.constraint())
-            .is_some_and(is_removal_key),
+            .is_some_and(|database| {
+                database.code().as_deref() == Some(DEADLOCK_DETECTED)
+                    || (database.is_unique_violation()
+                        && database.constraint().is_some_and(is_removal_key))
+            }),
         _ => false,
     }
 }
@@ -1456,9 +1464,9 @@ pub(super) async fn covered_ticket(
     company_id: Uuid,
     covered_by: &str,
     id: Uuid,
-) -> Result<Option<String>, RepositoryError> {
-    Ok(sqlx::query_scalar(
-        "SELECT t.scale_code
+) -> Result<Option<(Uuid, String)>, RepositoryError> {
+    Ok(sqlx::query_as(
+        "SELECT t.id, t.scale_code
          FROM weighing.ticket_stock k
          JOIN weighing.tickets t ON t.id = k.ticket_id
          WHERE k.covered_by_id = $2 AND k.covered_by = $3
@@ -2160,7 +2168,7 @@ impl TicketRepository for PgTicketRepository {
         &self,
         company_id: Uuid,
         id: Uuid,
-    ) -> Result<Option<String>, RepositoryError> {
+    ) -> Result<Option<(Uuid, String)>, RepositoryError> {
         let mut conn = self.pool.acquire().await?;
         covered_ticket(&mut conn, company_id, MANUAL_TICKET, id).await
     }
@@ -2170,11 +2178,27 @@ impl TicketRepository for PgTicketRepository {
         company_id: Uuid,
         product_id: Uuid,
         near: DateTime<Utc>,
-    ) -> Result<Vec<CoveringExit>, RepositoryError> {
+    ) -> Result<NearestExits, RepositoryError> {
         let movements =
             movements_near(self.manual_exits.as_deref(), company_id, product_id, near).await?;
         let mut conn = self.pool.acquire().await?;
         covering_exits(&mut conn, company_id, product_id, near, movements).await
+    }
+
+    async fn exits_by_ids(
+        &self,
+        company_id: Uuid,
+        ids: &[Uuid],
+    ) -> Result<Vec<CoveringExit>, RepositoryError> {
+        if ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let movements = match &self.manual_exits {
+            Some(exits) => exits.find_by_ids(company_id, ids).await?,
+            None => Vec::new(),
+        };
+        let mut conn = self.pool.acquire().await?;
+        exits_by_ids(&mut conn, company_id, ids, movements).await
     }
 
     async fn mark_do_not_post(
@@ -2185,9 +2209,11 @@ impl TicketRepository for PgTicketRepository {
         let mut tx = self.pool.begin().await.map_err(RepositoryError::from)?;
         let exit = hold_exit(&mut tx, self.manual_exits.as_deref(), choice).await?;
         let write = decide(exit.as_ref())?;
-        update_ticket(&mut tx, &write.ticket).await?;
+        update_ticket(&mut tx, &write.ticket)
+            .await
+            .map_err(contention)?;
         if let Some(moved) = &write.moved_from {
-            update_ticket(&mut tx, moved).await?;
+            update_ticket(&mut tx, moved).await.map_err(contention)?;
             if !held_at_scale(&mut tx, moved.id()).await? {
                 return Err(UseCaseError::Repository(removals_conflict()));
             }
@@ -2283,7 +2309,7 @@ impl TicketRepository for PgTicketRepository {
         ticket: &Ticket,
         removal: &ScaleRemoval,
         records: &[Recorded],
-    ) -> Result<(), RepositoryError> {
+    ) -> Result<Option<Ticket>, RepositoryError> {
         self.save_scale_resolution(ticket, removal, records, None, None)
             .await
     }
@@ -2295,7 +2321,7 @@ impl TicketRepository for PgTicketRepository {
         records: &[Recorded],
         cap_notice: Option<CapNotice>,
         reversal_cap: Option<ReversalCap>,
-    ) -> Result<(), RepositoryError> {
+    ) -> Result<Option<Ticket>, RepositoryError> {
         let mut tx = self.pool.begin().await?;
         let held = update_ticket(&mut tx, ticket).await?;
         if let Some(cap) = reversal_cap {
@@ -2305,9 +2331,9 @@ impl TicketRepository for PgTicketRepository {
         if let Some(notice) = cap_notice {
             notice_cap(&mut tx, ticket.company_id(), notice).await?;
         }
-        enqueue(&mut tx, held, recorded(records)).await?;
+        let held = enqueue(&mut tx, held, recorded(records)).await?;
         tx.commit().await?;
-        Ok(())
+        Ok(held)
     }
 
     async fn save_scale_change_resolution(
@@ -2480,7 +2506,7 @@ impl TicketRepository for PgTicketRepository {
         ticket: Option<(&Ticket, &ScaleRemoval)>,
         redos: &[RedoWrite],
         records: &[Recorded],
-    ) -> Result<(), RepositoryError> {
+    ) -> Result<Option<Ticket>, RepositoryError> {
         let mut tx = self.pool.begin().await?;
         let mut held = None;
         if let Some((ticket, removal)) = ticket {
@@ -2493,9 +2519,9 @@ impl TicketRepository for PgTicketRepository {
         for write in redos.iter().filter(|write| write.read_as.is_none()) {
             write_redo(&mut tx, company_id, write).await?;
         }
-        enqueue(&mut tx, held, recorded(records)).await?;
+        let held = enqueue(&mut tx, held, recorded(records)).await?;
         tx.commit().await.map_err(RepositoryError::from)?;
-        Ok(())
+        Ok(held)
     }
 
     async fn scale_changes_due(
@@ -4438,6 +4464,25 @@ mod race_tests {
 
         assert!(is_removal_race(&open));
         assert!(is_removal_race(&detected));
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_deadlock_is_retried_and_no_other_refusal_of_a_lock_is(pool: PgPool) {
+        let deadlock = refused(
+            &pool,
+            "SELECT 1",
+            "DO $$ BEGIN RAISE EXCEPTION 'deadlock' USING ERRCODE = '40P01'; END $$",
+        )
+        .await;
+        let lock_timeout = refused(
+            &pool,
+            "SELECT 1",
+            "DO $$ BEGIN RAISE EXCEPTION 'timeout' USING ERRCODE = '55P03'; END $$",
+        )
+        .await;
+
+        assert!(is_removal_race(&deadlock));
+        assert!(!is_removal_race(&lock_timeout));
     }
 
     #[test]

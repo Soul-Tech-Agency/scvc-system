@@ -9,12 +9,13 @@ use uuid::Uuid;
 
 use super::manual_exits::{ManualExit, ManualExits};
 use crate::application::repositories::traits::ticket_repository::{
-    CoveredTicket, CoveringExit, ExitChoice, PossibleDuplicate, Recorded,
+    CoveredTicket, CoveringExit, ExitChoice, NearestExits, PossibleDuplicate, Recorded,
 };
 use crate::enterprise::entities::ticket::{POSSIBLE_DUPLICATE, Ticket};
 use crate::enterprise::value_objects::do_not_post::CoveringExitKind;
 
-const COVERING_EXITS: i64 = 50;
+const COVERING_EXITS: usize = 50;
+const COVERING_EXITS_READ: i64 = 51;
 
 pub(super) type Record<'a> = (&'a ActionPerformed, &'a [EventEnvelope]);
 
@@ -277,7 +278,7 @@ pub(super) async fn covering_exits(
     product_id: Uuid,
     near: DateTime<Utc>,
     movements: Vec<ManualExit>,
-) -> Result<Vec<CoveringExit>, RepositoryError> {
+) -> Result<NearestExits, RepositoryError> {
     let tickets: Vec<ManualTicketExit> = sqlx::query_as(concat!(
         select_manual_ticket_exits!(),
         " AND pa.product_id = $2
@@ -287,15 +288,44 @@ pub(super) async fn covering_exits(
     .bind(company_id)
     .bind(product_id)
     .bind(near)
-    .bind(COVERING_EXITS)
+    .bind(COVERING_EXITS_READ)
     .fetch_all(&mut *conn)
     .await?;
+    let has_more = movements.len().max(tickets.len()) > COVERING_EXITS;
     let mut exits: Vec<CoveringExit> = movements
+        .into_iter()
+        .take(COVERING_EXITS)
+        .map(movement)
+        .chain(tickets.into_iter().take(COVERING_EXITS).map(manual_ticket))
+        .collect();
+    exits.sort_by_key(|exit| ((exit.occurred_at - near).abs(), exit.id));
+    Ok(NearestExits {
+        exits: with_covers(conn, company_id, exits).await?,
+        has_more,
+    })
+}
+
+/// The manual tickets of `ids` that cover, with `movements`, read before, and
+/// every ticket each covers.
+pub(super) async fn exits_by_ids(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+    ids: &[Uuid],
+    movements: Vec<ManualExit>,
+) -> Result<Vec<CoveringExit>, RepositoryError> {
+    let tickets: Vec<ManualTicketExit> = sqlx::query_as(concat!(
+        select_manual_ticket_exits!(),
+        " AND t.id = ANY($2)"
+    ))
+    .bind(company_id)
+    .bind(ids)
+    .fetch_all(&mut *conn)
+    .await?;
+    let exits = movements
         .into_iter()
         .map(movement)
         .chain(tickets.into_iter().map(manual_ticket))
         .collect();
-    exits.sort_by_key(|exit| ((exit.occurred_at - near).abs(), exit.id));
     with_covers(conn, company_id, exits).await
 }
 
@@ -308,7 +338,7 @@ pub(super) async fn movements_near(
     match exits {
         Some(exits) => {
             exits
-                .find(company_id, product_id, near, COVERING_EXITS)
+                .find(company_id, product_id, near, COVERING_EXITS_READ)
                 .await
         }
         None => Ok(Vec::new()),

@@ -26,6 +26,8 @@ pub struct ExitOption {
 pub struct ListCoveringExitsResponse {
     pub data: Vec<ExitOption>,
     pub partners: HashMap<Uuid, String>,
+    /// Only the 50 nearest of each kind are read.
+    pub has_more: bool,
 }
 
 pub struct ListCoveringExitsUseCase {
@@ -69,8 +71,9 @@ impl ListCoveringExitsUseCase {
         let aliases =
             TicketAliasMap::load(&self.sources.aliases, actor.company_id(), &[&ticket]).await?;
         let links = aliases.links(&ticket);
-        ticket.ensure_markable(&links)?;
-        let data = available(self.ticket_repository.as_ref(), &ticket, links.product_id).await?;
+        ticket.ensure_coverable(&links)?;
+        let (data, has_more) =
+            available(self.ticket_repository.as_ref(), &ticket, links.product_id).await?;
 
         let partner_ids = unique(data.iter().filter_map(|option| option.exit.partner_id));
         let partners = if partner_ids.is_empty() {
@@ -81,23 +84,30 @@ impl ListCoveringExitsUseCase {
                 .names(actor.company_id(), &partner_ids)
                 .await?
         };
-        Ok(ListCoveringExitsResponse { data, partners })
+        Ok(ListCoveringExitsResponse {
+            data,
+            partners,
+            has_more,
+        })
     }
 }
 
 /// The exits with something left for `ticket`, the ones it would take from a
-/// ticket deleted at the scale first, then the nearest in date.
+/// ticket deleted at the scale first, then the nearest in date; and whether there are more exits
+/// than the ones read.
 pub async fn available(
     tickets: &dyn TicketRepository,
     ticket: &Ticket,
     product_id: Option<Uuid>,
-) -> Result<Vec<ExitOption>, UseCaseError> {
+) -> Result<(Vec<ExitOption>, bool), UseCaseError> {
     let Some(product_id) = product_id else {
-        return Ok(Vec::new());
+        return Ok((Vec::new(), false));
     };
-    let mut options: Vec<ExitOption> = tickets
+    let nearest = tickets
         .covering_exits(ticket.company_id(), product_id, ticket.second_weighing_at())
-        .await?
+        .await?;
+    let mut options: Vec<ExitOption> = nearest
+        .exits
         .into_iter()
         .map(|exit| {
             let moved_from = moves_from(&exit, ticket);
@@ -112,5 +122,5 @@ pub async fn available(
         .filter(|option| option.free_grams > 0)
         .collect();
     options.sort_by_key(|option| option.moved_from.is_none());
-    Ok(options)
+    Ok((options, nearest.has_more))
 }

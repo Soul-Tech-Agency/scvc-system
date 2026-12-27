@@ -23,8 +23,9 @@ pub use infra::database::covered_tickets::CoveredTickets;
 pub use infra::database::export::export_company;
 pub use infra::database::queries::{
     find_balances, find_entry_harvest_at, find_grain_balances, find_harvests, find_harvests_on,
-    find_manual_exits, find_negative_grain_balances, find_negative_partner_balances, find_products,
-    has_partner_balance, hold_manual_exit, search_product_ids,
+    find_manual_exits, find_manual_exits_by_ids, find_negative_grain_balances,
+    find_negative_partner_balances, find_products, has_partner_balance, hold_manual_exit,
+    search_product_ids,
 };
 pub use infra::database::write_idempotency::sweep_write_idempotency;
 pub use infra::events::{subscribers, subscribers_with};

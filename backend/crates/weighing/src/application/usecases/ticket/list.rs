@@ -161,6 +161,14 @@ impl ListTicketsUseCase {
         labels
             .load_redo_users(&self.sources, actor.company_id(), &redos)
             .await?;
+        labels
+            .load_exits(
+                &self.sources,
+                self.ticket_repository.as_ref(),
+                actor.company_id(),
+                &references,
+            )
+            .await?;
         let possible_duplicates = self
             .ticket_repository
             .possible_duplicates(actor.company_id(), &ids)

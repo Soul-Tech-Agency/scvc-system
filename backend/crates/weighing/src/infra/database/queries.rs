@@ -56,13 +56,13 @@ pub async fn find_tickets(
         .collect())
 }
 
-/// The code of a ticket not removed marked "Não lançar" against this manual exit
+/// The id and the code of a ticket not removed marked "Não lançar" against this manual exit
 /// of inventory, on the caller's connection (#150 AC-10).
 pub async fn find_ticket_covered_by_movement(
     conn: &mut PgConnection,
     company_id: Uuid,
     movement_id: Uuid,
-) -> Result<Option<String>, RepositoryError> {
+) -> Result<Option<(Uuid, String)>, RepositoryError> {
     covered_ticket(conn, company_id, "movement", movement_id).await
 }
 

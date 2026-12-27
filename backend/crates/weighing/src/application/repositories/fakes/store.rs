@@ -50,7 +50,7 @@ pub struct FakeStore {
     pub(super) redos: Mutex<Vec<ScaleRedo>>,
     pub(super) manual_counters: Mutex<std::collections::HashMap<Uuid, i64>>,
     pub(super) attempts: Mutex<Vec<(Attempt, Uuid)>>,
-    pub(super) covered: Mutex<std::collections::HashMap<Uuid, String>>,
+    pub(super) covered: Mutex<std::collections::HashMap<Uuid, (Uuid, String)>>,
     pub(super) exits: Mutex<Vec<CoveringExit>>,
     inbox: Mutex<HashSet<(Uuid, &'static str)>>,
 }
@@ -188,11 +188,11 @@ impl FakeStore {
         change(scale);
     }
 
-    pub fn cover_ticket_with(&self, manual_ticket_id: Uuid, covered_code: &str) {
+    pub fn cover_ticket_with(&self, manual_ticket_id: Uuid, id: Uuid, code: &str) {
         self.covered
             .lock()
             .unwrap()
-            .insert(manual_ticket_id, covered_code.to_string());
+            .insert(manual_ticket_id, (id, code.to_string()));
     }
 
     pub fn add_exit(&self, exit: CoveringExit) {
