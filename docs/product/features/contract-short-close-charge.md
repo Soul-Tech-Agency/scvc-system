@@ -1,6 +1,6 @@
 # Charging the difference of a contract closed short (backlog #148)
 
-**Status:** the API part of slice 2 (`missing`) in code; the origin (slice 1) goes out one release before slice 3; Q1 and Q2 decided by the user (2026-12-27), ready to build · **Track:** Full (money, migration) · **Modules:** `finance`, `mcp`, frontend · **Company kinds:** both (a farm has sale contracts only) · **Rules:** [finance, Contract](../../../backend/crates/finance/docs/contracts.md#contract), [Barter](../../../backend/crates/finance/docs/contracts.md#barter), [Titles](../../../backend/crates/finance/docs/titles-and-settlements.md) · Related: [harvest-position-delivered](harvest-position-delivered.md) (#114), [contract-by-value](contract-by-value.md) (#149)
+**Status:** in code: slice 1 (the origin, first contracts release), the API part of slice 2 (`missing`), and slice 3 (the charge of a purchase contract, only in the API, third contracts release); not built: the screen of slice 2 and slices 4 to 6; Q1 and Q2 decided by the user (2026-12-27) · **Track:** Full (money, migration) · **Modules:** `finance`, `mcp`, frontend · **Company kinds:** both (a farm has sale contracts only) · **Rules:** [finance, Contract](../../../backend/crates/finance/docs/contracts.md#contract), [Barter](../../../backend/crates/finance/docs/contracts.md#barter), [Titles](../../../backend/crates/finance/docs/titles-and-settlements.md) · Related: [harvest-position-delivered](harvest-position-delivered.md) (#114), [contract-by-value](contract-by-value.md) (#149)
 
 ## Problem
 

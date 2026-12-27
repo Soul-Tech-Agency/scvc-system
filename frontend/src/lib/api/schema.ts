@@ -6608,6 +6608,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
+        /** @description The exit is the person's choice: an assistant shows the candidates and asks, even when there is only one, and never picks it. */
         post: operations["weighing_ticket_do_not_post"];
         delete?: never;
         options?: never;
@@ -9086,6 +9087,9 @@ export interface components {
              */
             month: string;
         };
+        CloseContractBody: {
+            charge?: components["schemas"]["ContractChargeBody"] | null;
+        };
         CloseHarvestBody: {
             /** Format: uuid */
             harvest_id: string;
@@ -9718,6 +9722,18 @@ export interface components {
             partner_id: string;
             principal: boolean;
         };
+        ContractChargeBody: {
+            /**
+             * Format: int64
+             * @example 450000
+             */
+            amount: number;
+            /**
+             * Format: date
+             * @example 2027-01-15
+             */
+            due_on: string;
+        };
         ContractData: {
             /** @example 2 */
             additional_buyers_count: number;
@@ -9818,6 +9834,7 @@ export interface components {
             quality_items: components["schemas"]["QualityItemData"][];
             /** Format: int64 */
             quantity: number | null;
+            shortfall: components["schemas"]["ContractShortfallData"] | null;
             signed: boolean;
             /** @example open */
             status: string;
@@ -9906,6 +9923,37 @@ export interface components {
             board_price_id?: string | null;
             /** Format: uuid */
             contract_id: string;
+        };
+        ContractShortfallData: {
+            /**
+             * Format: int64
+             * @example 450000
+             */
+            amount: number;
+            /**
+             * Format: int64
+             * @example 12500
+             */
+            board_price: number | null;
+            /**
+             * Format: int64
+             * @example 11000
+             */
+            contract_price: number | null;
+            /** @example partner */
+            owed_by: string;
+            /**
+             * Format: int64
+             * @example 18000000
+             */
+            quantity: number;
+            /**
+             * Format: int64
+             * @example 450000
+             */
+            suggested_amount: number | null;
+            /** Format: uuid */
+            title_id: string | null;
         };
         ContractSummaryData: {
             /** Format: uuid */
@@ -17529,7 +17577,7 @@ export interface components {
         RepostTicketBody: {
             /** Format: uuid */
             harvest_id?: string | null;
-            /** @description "Lançar mesmo assim": the person saw the `possible_duplicate` warning and it is another load. Only a user may send `true`; not honoured for an assistant. */
+            /** @description "Lançar mesmo assim": the person saw the `possible_duplicate` warning and it is another load. Only a user may send `true`; the assistant, only after the person says so and in a confirmed preview. */
             post_anyway?: boolean;
         };
         RequestCompanyPurgeBody: {
@@ -19905,6 +19953,7 @@ export interface components {
              * @example 500
              */
             difference_kg: string | null;
+            /** @description Only in `GET /tickets` and `GET /tickets/{id}`. */
             exit?: components["schemas"]["TicketDoNotPostExitData"];
             /**
              * @description What the exit has left now, for a ticket lighter than what it had; `null` for the others and once nothing is left. Only in `GET /tickets` and `GET /tickets/{id}`.
@@ -31898,9 +31947,14 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        /** @description Optional: no body, `{}`, or `charge: null` closes without charging. `charge`, on a purchase contract closed with less delivered than agreed, creates one account receivable from the producer with the closing: `amount` in cents, above 0, and `due_on`, today or later, both always typed (the server never fills an amount) */
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["CloseContractBody"] | null;
+            };
+        };
         responses: {
-            /** @description The contract, closed: it takes no new allocations, fixations, or links, and keeps its links as history. Closing a closed contract changes nothing */
+            /** @description The contract, closed: it takes no new allocations, fixations, or links, and keeps its links as history. `shortfall` says what was charged (`null` when nothing was): who owes, the missing grams (by value, what the value left buys at the fixed price), the contract's price, the lousa of the closing, the suggested amount (missing sacas × (lousa − price); `null` when not above 0 or without one of the two), the amount, and the account (`title_id`, `null` without `title:read` or once the account is removed). Closing a closed contract changes nothing and charges nothing */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -31909,7 +31963,7 @@ export interface operations {
                     "application/json": components["schemas"]["ContractBody"];
                 };
             };
-            /** @description Malformed id (`bad_request`) or no active company (`company_required`) */
+            /** @description Malformed id or body, or an unknown field (`bad_request`) or no active company (`company_required`) */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -31927,7 +31981,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Missing `contract:update` (`forbidden`) */
+            /** @description Missing `contract:update`, or `title:create` with a `charge`; the assistant with a `charge` (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -31947,6 +32001,15 @@ export interface operations {
             };
             /** @description It was changed at the same time (`conflict`) */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description With a `charge`, and the contract stays open: nothing is missing, or it is by value at the lousa of the day (`invalid`, `charge`), an amount of 0 or less (`invalid`, `charge.amount`), a due date before today (`invalid`, `charge.due_on`), or a sale contract, not charged here yet (`contract_shortfall_unavailable`) */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

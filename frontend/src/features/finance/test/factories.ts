@@ -661,6 +661,7 @@ export function aContract(overrides: Partial<ContractData> = {}): ContractData {
     notes: null,
     status: "open",
     closed_at: null,
+    shortfall: null,
     created_at: "2026-03-01T12:00:00Z",
     deleted_at: null,
     delivered: 0,

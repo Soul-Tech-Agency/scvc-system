@@ -1,6 +1,6 @@
 # "Não lançar": a scale ticket whose sale was already typed by hand (backlog #150, number proposed)
 
-**Status:** ready; decided by the user (2026-12-27) · **Track:** Full (stock, migration) · **Modules:** `weighing`, `inventory`, `app` (ports), `mcp`, frontend; `finance` doesn't change · **Company kinds:** as the tickets · **Rules:** [weighing, Stock](../../../backend/crates/weighing/docs/stock.md#não-lançar) · Related: [manual-ticket](manual-ticket.md) (#132)
+**Status:** in code: slice 1 (R1), slices 2 and 3 (R2), slices 4 and 5 (R3, the third contracts release); slice 6 waits for #132 S4; decided by the user (2026-12-27) · **Track:** Full (stock, migration) · **Modules:** `weighing`, `inventory`, `app` (ports), `mcp`, frontend; `finance` doesn't change · **Company kinds:** as the tickets · **Rules:** [weighing, Stock](../../../backend/crates/weighing/docs/stock.md#não-lançar) · Related: [manual-ticket](manual-ticket.md) (#132)
 
 ## Problem
 
