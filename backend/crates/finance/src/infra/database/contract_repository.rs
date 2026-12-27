@@ -56,7 +56,24 @@ macro_rules! filter_contracts {
             AND ($10::boolean IS NULL OR EXISTS (
               SELECT 1 FROM finance.contract_attachments a
               WHERE a.contract_id = finance.contracts.id AND a.removed_at IS NULL) = $10)
-            AND ($11::boolean IS NULL OR $11 = COALESCE(
+            AND ($11::boolean IS NULL OR $11 = CASE
+              WHEN finance.contracts.agreed_value IS NOT NULL THEN
+              CASE finance.contracts.kind
+                WHEN 'purchase' THEN (
+                  SELECT COALESCE(SUM(i.value), 0) FROM finance.purchases p
+                  JOIN finance.purchase_items i ON i.purchase_id = p.id
+                  WHERE p.company_id = finance.contracts.company_id
+                    AND p.contract_id = finance.contracts.id
+                    AND p.status NOT IN ('canceled', 'reverted'))
+                ELSE (
+                  SELECT COALESCE(SUM(i.value), 0) FROM finance.sale_allocations a
+                  JOIN finance.sales s ON s.id = a.sale_id AND s.company_id = a.company_id
+                  JOIN finance.sale_items i ON i.allocation_id = a.id
+                  WHERE a.company_id = finance.contracts.company_id
+                    AND a.contract_id = finance.contracts.id
+                    AND a.ended_at IS NULL AND s.status NOT IN ('canceled', 'reverted'))
+              END >= finance.contracts.agreed_value
+              ELSE
               CASE finance.contracts.kind
                 WHEN 'purchase' THEN (
                   SELECT COALESCE(SUM(i.quantity), 0) FROM finance.purchases p
@@ -69,7 +86,7 @@ macro_rules! filter_contracts {
                   WHERE a.company_id = finance.contracts.company_id
                     AND a.contract_id = finance.contracts.id
                     AND a.ended_at IS NULL AND s.status <> 'canceled')
-              END >= finance.contracts.quantity, false))"
+              END >= finance.contracts.quantity END)"
     };
 }
 
@@ -402,13 +419,19 @@ impl ContractRepository for PgContractRepository {
         company_id: Uuid,
         ids: &[Uuid],
     ) -> Result<HashMap<Uuid, ContractTotals>, RepositoryError> {
-        let kinds: Vec<(Uuid, String)> = sqlx::query_as(
-            "SELECT id, kind FROM finance.contracts WHERE company_id = $1 AND id = ANY($2)",
+        let kinds: Vec<(Uuid, String, bool)> = sqlx::query_as(
+            "SELECT id, kind, agreed_value IS NOT NULL
+             FROM finance.contracts WHERE company_id = $1 AND id = ANY($2)",
         )
         .bind(company_id)
         .bind(ids)
         .fetch_all(&self.pool)
         .await?;
+        let by_value: Vec<Uuid> = kinds
+            .iter()
+            .filter(|(_, _, by_value)| *by_value)
+            .map(|(id, _, _)| *id)
+            .collect();
         let purchases: Vec<PricedTotals> = sqlx::query_as(
             "SELECT p.contract_id,
                     SUM(i.quantity)::bigint,
@@ -417,14 +440,16 @@ impl ContractRepository for PgContractRepository {
                       FILTER (WHERE i.price_per_sack IS NOT NULL)
                       / NULLIF(SUM(i.quantity) FILTER (WHERE i.price_per_sack IS NOT NULL), 0))::bigint,
                     0::bigint,
-                    COALESCE(SUM(i.value) FILTER (WHERE p.status <> 'reverted'), 0)::bigint
+                    COALESCE(SUM(i.value), 0)::bigint
              FROM finance.purchases p
              JOIN finance.purchase_items i ON i.purchase_id = p.id
              WHERE p.company_id = $1 AND p.contract_id = ANY($2) AND p.status <> 'canceled'
+               AND (p.status <> 'reverted' OR p.contract_id <> ALL($3))
              GROUP BY p.contract_id",
         )
         .bind(company_id)
         .bind(ids)
+        .bind(&by_value)
         .fetch_all(&self.pool)
         .await?;
         let sales: Vec<PricedTotals> = sqlx::query_as(
@@ -433,7 +458,7 @@ impl ContractRepository for PgContractRepository {
                     COALESCE(SUM(i.priced), 0)::bigint,
                     ROUND(SUM(i.amount) / NULLIF(SUM(i.priced), 0))::bigint,
                     COALESCE(SUM(i.unpriced), 0)::bigint,
-                    COALESCE(SUM(i.value) FILTER (WHERE s.status <> 'reverted'), 0)::bigint
+                    COALESCE(SUM(i.value), 0)::bigint
              FROM finance.sale_allocations a
              JOIN finance.sales s ON s.id = a.sale_id AND s.company_id = a.company_id
              LEFT JOIN LATERAL (
@@ -447,10 +472,12 @@ impl ContractRepository for PgContractRepository {
              ) i ON true
              WHERE a.company_id = $1 AND a.contract_id = ANY($2) AND a.ended_at IS NULL
                AND s.status <> 'canceled'
+               AND (s.status <> 'reverted' OR a.contract_id <> ALL($3))
              GROUP BY a.contract_id",
         )
         .bind(company_id)
         .bind(ids)
+        .bind(&by_value)
         .fetch_all(&self.pool)
         .await?;
         let fixations: Vec<(Uuid, i64, Option<i64>)> = sqlx::query_as(
@@ -488,7 +515,7 @@ impl ContractRepository for PgContractRepository {
             .collect();
         let covered: HashMap<Uuid, i64> = covered.into_iter().collect();
         let mut totals = HashMap::new();
-        for (id, kind) in kinds {
+        for (id, kind, _) in kinds {
             let (_, delivered, priced_quantity, average_price, unpriced, delivered_value) =
                 priced.get(&id).copied().unwrap_or((id, 0, 0, None, 0, 0));
             let (fixed_quantity, fixation_average_price) =

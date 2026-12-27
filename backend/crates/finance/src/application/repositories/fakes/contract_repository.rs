@@ -86,7 +86,7 @@ impl ContractRepository for FakeFinance {
                         .iter()
                         .filter(|purchase| {
                             purchase.contract_id() == Some(contract.id())
-                                && purchase.status() != CommercialStatus::Canceled
+                                && counts(contract, purchase.status())
                         })
                         .collect();
                     let delivered = purchases.iter().map(|purchase| purchase.quantity()).sum();
@@ -99,11 +99,7 @@ impl ContractRepository for FakeFinance {
                         }));
                     ContractTotals {
                         delivered,
-                        delivered_value: purchases
-                            .iter()
-                            .filter(|purchase| purchase.status() != CommercialStatus::Reverted)
-                            .filter_map(|purchase| purchase.value())
-                            .sum(),
+                        delivered_value: delivered_value(&state, contract),
                         priced_quantity,
                         average_price,
                         fixed: delivered,
@@ -113,7 +109,7 @@ impl ContractRepository for FakeFinance {
                     }
                 }
                 ContractKind::Sale => {
-                    let items: Vec<_> = allocated_items(&state, contract.id()).collect();
+                    let items: Vec<_> = allocated_items(&state, contract).collect();
                     let delivered = delivered(&state, contract);
                     let (priced_quantity, average_price) =
                         average(items.iter().filter_map(|item| {
@@ -128,28 +124,7 @@ impl ContractRepository for FakeFinance {
                     );
                     ContractTotals {
                         delivered,
-                        delivered_value: state
-                            .sales
-                            .iter()
-                            .filter(|sale| {
-                                !matches!(
-                                    sale.status(),
-                                    CommercialStatus::Canceled | CommercialStatus::Reverted
-                                )
-                            })
-                            .flat_map(|sale| {
-                                sale.allocations()
-                                    .active()
-                                    .iter()
-                                    .filter(move |allocation| {
-                                        allocation.target_id() == contract.id()
-                                    })
-                                    .flat_map(move |allocation| {
-                                        sale.allocation_items(allocation.id())
-                                    })
-                            })
-                            .filter_map(|item| item.value())
-                            .sum(),
+                        delivered_value: delivered_value(&state, contract),
                         priced_quantity,
                         average_price,
                         fixed,
@@ -188,7 +163,7 @@ impl ContractRepository for FakeFinance {
             let quantity = i128::from(contract.quantity().unwrap_or(0));
             let is_sale = contract.kind() == ContractKind::Sale;
             let allocated: Vec<(i128, Option<i128>)> = if is_sale {
-                allocated_items(&state, id)
+                allocated_items(&state, contract)
                     .map(|item| {
                         (
                             i128::from(item.quantity()),
@@ -201,8 +176,7 @@ impl ContractRepository for FakeFinance {
                     .purchases
                     .iter()
                     .filter(|purchase| {
-                        purchase.contract_id() == Some(id)
-                            && purchase.status() != CommercialStatus::Canceled
+                        purchase.contract_id() == Some(id) && counts(contract, purchase.status())
                     })
                     .map(|purchase| {
                         (
@@ -393,10 +367,35 @@ fn passes(state: &State, contract: &Contract, filter: &ContractFilter) -> bool {
         })
         && filter.complete.is_none_or(|complete| {
             contract
-                .quantity()
-                .is_some_and(|quantity| delivered(state, contract) >= quantity)
+                .progress(delivered(state, contract), delivered_value(state, contract))
+                .is_ge()
                 == complete
         })
+}
+
+/// A reversed load counts in a contract by quantity, and not in one by value.
+fn counts(contract: &Contract, status: CommercialStatus) -> bool {
+    match status {
+        CommercialStatus::Canceled => false,
+        CommercialStatus::Reverted => contract.agreed_value().is_none(),
+        CommercialStatus::Pending | CommercialStatus::Priced => true,
+    }
+}
+
+fn delivered_value(state: &State, contract: &Contract) -> i64 {
+    match contract.kind() {
+        ContractKind::Purchase => state
+            .purchases
+            .iter()
+            .filter(|purchase| {
+                purchase.contract_id() == Some(contract.id()) && counts(contract, purchase.status())
+            })
+            .filter_map(|purchase| purchase.value())
+            .sum(),
+        ContractKind::Sale => allocated_items(state, contract)
+            .filter_map(|item| item.value())
+            .sum(),
+    }
 }
 
 fn delivered(state: &State, contract: &Contract) -> i64 {
@@ -407,7 +406,7 @@ fn delivered(state: &State, contract: &Contract) -> i64 {
             .filter(|purchase| {
                 purchase.company_id() == contract.company_id()
                     && purchase.contract_id() == Some(contract.id())
-                    && purchase.status() != CommercialStatus::Canceled
+                    && counts(contract, purchase.status())
             })
             .map(|purchase| purchase.quantity())
             .sum(),
@@ -415,24 +414,26 @@ fn delivered(state: &State, contract: &Contract) -> i64 {
             .sales
             .iter()
             .filter(|sale| {
-                sale.company_id() == contract.company_id()
-                    && sale.status() != CommercialStatus::Canceled
+                sale.company_id() == contract.company_id() && counts(contract, sale.status())
             })
             .map(|sale| sale.allocated_quantity_of(contract.id()))
             .sum(),
     }
 }
 
-fn allocated_items(state: &State, contract_id: Uuid) -> impl Iterator<Item = &SaleItem> {
+fn allocated_items<'a>(
+    state: &'a State,
+    contract: &'a Contract,
+) -> impl Iterator<Item = &'a SaleItem> {
     state
         .sales
         .iter()
-        .filter(|sale| sale.status() != CommercialStatus::Canceled)
+        .filter(move |sale| counts(contract, sale.status()))
         .flat_map(move |sale| {
             sale.allocations()
                 .active()
                 .iter()
-                .filter(move |allocation| allocation.target_id() == contract_id)
+                .filter(move |allocation| allocation.target_id() == contract.id())
                 .flat_map(move |allocation| sale.allocation_items(allocation.id()))
         })
 }

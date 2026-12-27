@@ -99,10 +99,12 @@ pub async fn check_harvest(
 fn registered_figures(contract: &Contract, brokerage: Option<&Brokerage>) -> ContractFigures {
     ContractFigures {
         missing: contract.quantity(),
+        delivered_value: contract.agreed_value().map(|_| 0),
+        missing_value: contract.agreed_value(),
         uncovered: contract.quantity(),
         effective_price: contract.pricing().price_per_sack(),
-        unpriced_delivered: (contract.kind() == ContractKind::Sale
-            && contract.pricing().is_to_be_fixed())
+        unpriced_delivered: (contract.agreed_value().is_some()
+            || contract.kind() == ContractKind::Sale && contract.pricing().is_to_be_fixed())
         .then_some(0),
         commission_per_sack: brokerage.and_then(|brokerage| {
             brokerage.rate().per_sack(

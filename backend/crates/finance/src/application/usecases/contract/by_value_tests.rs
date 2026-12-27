@@ -2,9 +2,15 @@ use shared_kernel::idempotency::RequestKey;
 use shared_kernel::{DomainError, UseCaseError};
 use uuid::Uuid;
 
+use super::close::{CloseContractRequest, CloseContractUseCase};
+use super::figures::{ContractFigures, view};
 use super::register::{RegisterContractRequest, RegisterContractResponse, RegisterContractUseCase};
 use super::update::{UpdateContractRequest, UpdateContractResponse, UpdateContractUseCase};
 use crate::application::usecases::fixtures::{Kit, date, sacks};
+use crate::application::usecases::purchase::ContractInput;
+use crate::application::usecases::purchase::register::{
+    RegisterPurchaseRequest, RegisterPurchaseUseCase,
+};
 use crate::application::usecases::sale::update::{UpdateSaleRequest, UpdateSaleUseCase};
 use crate::enterprise::entities::contract::Contract;
 use crate::enterprise::entities::contract_link::ContractLink;
@@ -130,8 +136,48 @@ fn by_quantity(kit: &Kit, kind: ContractKind) -> Contract {
     )
 }
 
-/// Sells 100 sc under the contract, R$ 11.800,00.
-async fn deliver(kit: &Kit, contract_id: Uuid) {
+async fn figures_of(kit: &Kit, contract_id: Uuid) -> ContractFigures {
+    let contract = kit
+        .repositories
+        .contracts
+        .find(kit.company_id, contract_id)
+        .await
+        .unwrap()
+        .unwrap();
+    view(&kit.repositories, kit.company_id, contract)
+        .await
+        .unwrap()
+        .figures
+}
+
+/// Buys 300 sc under the contract.
+async fn buy(kit: &Kit, contract_id: Uuid, day: &str) -> Result<(), UseCaseError> {
+    RegisterPurchaseUseCase::new(kit.repositories.clone(), kit.ports.clone())
+        .handle(
+            &kit.owner(),
+            RegisterPurchaseRequest {
+                retry: None,
+                producer_id: kit.producer,
+                product_id: kit.soybean.id,
+                harvest_id: Some(kit.harvest.id),
+                quantity: sacks(300),
+                purchased_on: date(day),
+                spot_price: None,
+                contract: Some(ContractInput {
+                    contract_id,
+                    board_price_id: None,
+                }),
+                withholding_tax_ids: Some(Vec::new()),
+                installments: None,
+                confirm_negative_balance: true,
+            },
+        )
+        .await
+        .map(|_| ())
+}
+
+/// Sells 100 sc under the contract, R$ 11.800,00, and answers whether it passed what was agreed.
+async fn deliver(kit: &Kit, contract_id: Uuid) -> Option<bool> {
     let sale = kit.sale(kit.buyer, 100, "2026-03-10T15:00:00Z");
     UpdateSaleUseCase::new(kit.repositories.clone(), kit.ports.clone())
         .handle(
@@ -144,7 +190,9 @@ async fn deliver(kit: &Kit, contract_id: Uuid) {
             },
         )
         .await
-        .unwrap();
+        .unwrap()
+        .labels
+        .contract_over_delivered(contract_id)
 }
 
 #[tokio::test]
@@ -408,16 +456,178 @@ async fn after_a_load_only_the_value_changes_and_never_below_what_was_delivered(
     assert_eq!(contract.agreed_value(), Some(1_180_000));
 }
 
+/// A contract by value whose only load was reversed, with its account kept or not.
+async fn with_a_reversed_load(kit: &Kit, title_kept: bool) -> Uuid {
+    let id = register(kit, sale(kit)).await.unwrap().data.contract.id();
+    deliver(kit, id).await;
+    kit.store.seed(|state| state.sales[0].undo(title_kept));
+    id
+}
+
 #[tokio::test]
-async fn a_reversed_load_gives_its_value_back() {
+async fn a_reversed_load_counts_in_no_figure() {
+    for title_kept in [true, false] {
+        let kit = Kit::new();
+        let id = with_a_reversed_load(&kit, title_kept).await;
+
+        let figures = figures_of(&kit, id).await;
+
+        assert_eq!(figures.delivered, 0);
+        assert_eq!(figures.delivered_value, Some(0));
+        assert_eq!(figures.missing_value, Some(VALUE));
+        let contract = update(&kit, value(id, 1)).await.unwrap().data.contract;
+        assert_eq!(contract.agreed_value(), Some(1));
+    }
+}
+
+#[tokio::test]
+async fn a_reverted_load_keeps_the_mode_locked() {
+    let kit = Kit::new();
+    let id = with_a_reversed_load(&kit, true).await;
+    let to_the_lousa = UpdateContractRequest {
+        pricing: Some("board_price".to_string()),
+        ..patch(id)
+    };
+
+    assert_eq!(code_of(update(&kit, to_the_lousa).await), "contract_in_use");
+}
+
+#[tokio::test]
+async fn a_canceled_load_frees_the_mode() {
+    let kit = Kit::new();
+    let id = with_a_reversed_load(&kit, false).await;
+    let to_the_lousa = UpdateContractRequest {
+        pricing: Some("board_price".to_string()),
+        ..patch(id)
+    };
+
+    let contract = update(&kit, to_the_lousa).await.unwrap().data.contract;
+
+    assert_eq!(contract.pricing(), Pricing::BoardPrice);
+}
+
+#[tokio::test]
+async fn a_reversed_load_still_counts_in_a_contract_by_quantity() {
+    let kit = Kit::new();
+    let contract = by_quantity(&kit, ContractKind::Sale);
+    deliver(&kit, contract.id()).await;
+    kit.store.seed(|state| state.sales[0].undo(true));
+
+    let figures = figures_of(&kit, contract.id()).await;
+
+    assert_eq!(figures.delivered, sacks(100));
+    assert_eq!(figures.missing, Some(sacks(400)));
+    assert_eq!(
+        (figures.delivered_value, figures.missing_value),
+        (None, None)
+    );
+}
+
+#[tokio::test]
+async fn purchases_at_the_lousa_take_the_price_of_their_day_and_each_makes_its_account() {
+    let kit = Kit::new();
+    let request = RegisterContractRequest {
+        premium: Some(200),
+        ..purchase_at_the_lousa(&kit)
+    };
+    let id = register(&kit, request).await.unwrap().data.contract.id();
+    assert!(kit.store.titles().is_empty());
+    kit.board_price(kit.soybean.id, "2026-03-10T11:00:00Z", 12_000);
+    kit.board_price(kit.soybean.id, "2026-03-12T11:00:00Z", 12_500);
+
+    for (day, loaded, left) in [
+        ("2026-03-10", 3_660_000, 6_340_000),
+        ("2026-03-11", 7_320_000, 2_680_000),
+        ("2026-03-12", 11_130_000, 0),
+    ] {
+        buy(&kit, id, day).await.unwrap();
+        let figures = figures_of(&kit, id).await;
+        assert_eq!(figures.delivered_value, Some(loaded));
+        assert_eq!(figures.missing_value, Some(left));
+        assert_eq!(figures.complete, left == 0);
+        assert_eq!(figures.over_delivered, left == 0);
+    }
+    kit.board_price(kit.soybean.id, "2026-03-10T12:00:00Z", 99_000);
+
+    let figures = figures_of(&kit, id).await;
+    assert_eq!(figures.delivered, sacks(900));
+    assert_eq!(figures.delivered_value, Some(11_130_000));
+    let mut accounts: Vec<i64> = kit
+        .store
+        .titles()
+        .iter()
+        .map(|title| title.amount())
+        .collect();
+    accounts.sort_unstable();
+    assert_eq!(accounts, [3_660_000, 3_660_000, 3_810_000]);
+}
+
+#[tokio::test]
+async fn a_purchase_at_the_lousa_without_one_in_effect_is_refused() {
+    let kit = Kit::new();
+    let id = register(&kit, purchase_at_the_lousa(&kit))
+        .await
+        .unwrap()
+        .data
+        .contract
+        .id();
+
+    assert!(buy(&kit, id, "2026-03-10").await.is_err());
+    assert!(kit.store.titles().is_empty());
+}
+
+#[tokio::test]
+async fn a_fixed_price_ignores_the_lousa_and_the_load_that_passes_the_value_enters_whole() {
+    let kit = Kit::new();
+    kit.board_price(kit.soybean.id, "2026-03-01T11:00:00Z", 12_500);
+    let request = RegisterContractRequest {
+        agreed_value: Some(2_360_000),
+        ..sale(&kit)
+    };
+    let id = register(&kit, request).await.unwrap().data.contract.id();
+    let state = |figures: ContractFigures| {
+        (
+            figures.delivered_value,
+            figures.missing_value,
+            figures.complete,
+            figures.over_delivered,
+        )
+    };
+
+    assert_eq!(deliver(&kit, id).await, Some(false));
+    assert_eq!(
+        state(figures_of(&kit, id).await),
+        (Some(1_180_000), Some(1_180_000), false, false)
+    );
+    assert_eq!(deliver(&kit, id).await, Some(false));
+    assert_eq!(
+        state(figures_of(&kit, id).await),
+        (Some(2_360_000), Some(0), true, false)
+    );
+    assert_eq!(deliver(&kit, id).await, Some(true));
+    assert_eq!(
+        state(figures_of(&kit, id).await),
+        (Some(3_540_000), Some(0), true, true)
+    );
+    assert_eq!(kit.store.titles().len(), 3);
+}
+
+#[tokio::test]
+async fn closing_short_keeps_what_was_left_in_reais_and_makes_no_account() {
     let kit = Kit::new();
     let id = register(&kit, sale(&kit)).await.unwrap().data.contract.id();
     deliver(&kit, id).await;
-    kit.store.seed(|state| state.sales[0].undo(true));
 
-    let contract = update(&kit, value(id, 1)).await.unwrap().data.contract;
+    let closed = CloseContractUseCase::new(kit.repositories.clone(), kit.ports.clone())
+        .handle(&kit.owner(), CloseContractRequest { id })
+        .await
+        .unwrap()
+        .data;
 
-    assert_eq!(contract.agreed_value(), Some(1));
+    assert!(!closed.contract.is_open());
+    assert_eq!(closed.figures.missing_value, Some(VALUE - 1_180_000));
+    assert_eq!(closed.figures.missing, None);
+    assert_eq!(kit.store.titles().len(), 1);
 }
 
 #[tokio::test]

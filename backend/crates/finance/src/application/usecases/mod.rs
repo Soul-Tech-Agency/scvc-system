@@ -84,7 +84,9 @@ use crate::application::repositories::traits::category_repository::CategoryRepos
 use crate::application::repositories::traits::commission_repository::CommissionRepository;
 use crate::application::repositories::traits::contract_attachment_repository::ContractAttachmentRepository;
 use crate::application::repositories::traits::contract_link_repository::ContractLinkRepository;
-use crate::application::repositories::traits::contract_repository::ContractRepository;
+use crate::application::repositories::traits::contract_repository::{
+    ContractRepository, ContractTotals,
+};
 use crate::application::repositories::traits::credit_card_repository::{
     CreditCardRepository, SettlementBill,
 };
@@ -483,7 +485,7 @@ pub struct Labels {
     categories: HashMap<Uuid, Category>,
     tickets: HashMap<Uuid, String>,
     contracts: HashMap<Uuid, Contract>,
-    delivered: HashMap<Uuid, i64>,
+    contract_totals: HashMap<Uuid, ContractTotals>,
     fixations: HashMap<Uuid, Fixation>,
     board_prices: HashMap<Uuid, BoardPrice>,
     titles: HashMap<Uuid, Title>,
@@ -591,11 +593,11 @@ impl Labels {
 
     pub fn contract_over_delivered(&self, id: Uuid) -> Option<bool> {
         let contract = self.contracts.get(&id)?;
-        let delivered = self.delivered.get(&id)?;
+        let totals = self.contract_totals.get(&id)?;
         Some(
             contract
-                .quantity()
-                .is_some_and(|quantity| *delivered > quantity),
+                .progress(totals.delivered, totals.delivered_value)
+                .is_gt(),
         )
     }
 
@@ -748,13 +750,10 @@ pub async fn load_labels(
     }
     let delivery_ids = unique(ids.contract_deliveries);
     if !delivery_ids.is_empty() {
-        labels.delivered = repositories
+        labels.contract_totals = repositories
             .contracts
             .totals(company_id, &delivery_ids)
-            .await?
-            .into_iter()
-            .map(|(id, totals)| (id, totals.delivered))
-            .collect();
+            .await?;
     }
     let partner_contract_ids = unique(ids.partner_contracts);
     if !partner_contract_ids.is_empty() {

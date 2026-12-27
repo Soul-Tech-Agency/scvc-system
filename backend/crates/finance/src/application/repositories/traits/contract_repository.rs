@@ -25,8 +25,9 @@ pub struct ContractFilter {
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct ContractTotals {
+    /// Grams. In a contract by value, reversed loads count neither here nor in any other figure.
     pub delivered: i64,
-    /// Cents: the gross value of what was delivered and has a price, without reversed loads.
+    /// Cents: the gross value of the priced loads, each rounded once.
     pub delivered_value: i64,
     pub priced_quantity: i64,
     pub average_price: Option<i64>,

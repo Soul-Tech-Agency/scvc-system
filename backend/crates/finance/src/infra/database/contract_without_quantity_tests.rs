@@ -1,4 +1,5 @@
 use shared_kernel::events::ActionPerformed;
+use shared_kernel::value_objects::MovementKind;
 use shared_kernel::{Caller, PageRequest};
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -18,7 +19,7 @@ use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::contract::register::{
     RegisterContractRequest, RegisterContractUseCase,
 };
-use crate::application::usecases::fixtures::{Kit, date, sacks};
+use crate::application::usecases::fixtures::{Kit, date, moment, sacks};
 use crate::application::usecases::harvest_position::{
     HarvestPositionRequest, HarvestPositionUseCase,
 };
@@ -27,6 +28,7 @@ use crate::application::usecases::receiving_capacity::{
 };
 use crate::enterprise::entities::contract::Contract;
 use crate::enterprise::entities::purchase::{Purchase, PurchaseDraft};
+use crate::enterprise::entities::sale::{Sale, SaleDraft};
 use crate::enterprise::value_objects::contract_kind::ContractKind;
 use crate::enterprise::value_objects::payment_modality::PaymentModality;
 use crate::enterprise::value_objects::pricing::Pricing;
@@ -300,4 +302,165 @@ async fn a_contract_by_value_is_written_and_its_delivered_value_is_summed(pool: 
         .await
         .unwrap();
     assert_eq!(Some(totals[&read.id()].delivered_value), purchase.value());
+}
+
+/// Three loads of 100,004 g at R$ 118,00: each is worth R$ 196,67, and their sum in one rounding
+/// would be a cent more. The last one is reversed with its account kept.
+#[sqlx::test(migrations = false)]
+async fn a_reversed_load_counts_in_grams_only_in_a_contract_by_quantity(pool: PgPool) {
+    migrate(&pool).await;
+    let kit = Kit::new();
+    let real = repositories(&pool);
+    let contract = |kind| {
+        kit.contract(
+            kind,
+            1_000,
+            Pricing::Fixed(11_800),
+            PaymentModality::OnDelivery,
+            None,
+            None,
+        )
+    };
+    let sale_by_value = contract(ContractKind::Sale).by_value(39_334);
+    let sale_short = contract(ContractKind::Sale).by_value(39_335);
+    let purchase_by_value = contract(ContractKind::Purchase).by_value(39_334);
+    let purchase_short = contract(ContractKind::Purchase).by_value(39_335);
+    let sale_by_quantity = contract(ContractKind::Sale);
+    let purchase_by_quantity = contract(ContractKind::Purchase);
+    let contracts = [
+        sale_by_value,
+        sale_short,
+        purchase_by_value,
+        purchase_short,
+        sale_by_quantity,
+        purchase_by_quantity,
+    ];
+    let changes = |id| {
+        Changes::audited(ActionPerformed::new(
+            &Caller::system(None),
+            "finance.test",
+            "contract",
+            id,
+        ))
+    };
+    let mut sales = Vec::new();
+    let mut purchases = Vec::new();
+    for contract in &contracts {
+        let mut registered = changes(contract.id());
+        registered.contracts.push(Stored::New(contract.clone()));
+        assert!(real.unit_of_work.commit(registered).await.unwrap());
+        for load in 1..=3 {
+            let mut saved = changes(contract.id());
+            let mut reversed = changes(contract.id());
+            if contract.kind() == ContractKind::Sale {
+                let mut sale = Sale::new(SaleDraft {
+                    company_id: kit.company_id,
+                    movement_id: Uuid::now_v7(),
+                    movement_kind: MovementKind::Exit,
+                    ticket_id: None,
+                    buyer_id: Some(kit.buyer),
+                    product_id: kit.soybean.id,
+                    quantity: 100_004,
+                    occurred_at: moment("2026-03-10T15:00:00Z"),
+                    harvest_id: Some(kit.harvest.id),
+                })
+                .unwrap();
+                sale.price_by_fixed_contract(contract.id(), 11_800, None)
+                    .unwrap();
+                saved.sales.push(Stored::New(sale.clone()));
+                assert!(real.unit_of_work.commit(saved).await.unwrap());
+                if load == 3 {
+                    sale = real
+                        .sales
+                        .find(kit.company_id, sale.id())
+                        .await
+                        .unwrap()
+                        .unwrap();
+                    sale.undo(true);
+                    reversed.sales.push(Stored::Changed(sale.clone()));
+                    assert!(real.unit_of_work.commit(reversed).await.unwrap());
+                }
+                sales.push(sale);
+            } else {
+                let mut purchase = Purchase::new(PurchaseDraft {
+                    company_id: kit.company_id,
+                    producer_id: kit.producer,
+                    product_id: kit.soybean.id,
+                    quantity: 100_004,
+                    purchased_on: date("2026-03-10"),
+                    harvest_id: Some(kit.harvest.id),
+                })
+                .unwrap();
+                purchase
+                    .price_by_contract(contract.id(), 11_800, None)
+                    .unwrap();
+                saved.purchases.push(Stored::New(purchase.clone()));
+                assert!(real.unit_of_work.commit(saved).await.unwrap());
+                if load == 3 {
+                    purchase = real
+                        .purchases
+                        .find(kit.company_id, purchase.id())
+                        .await
+                        .unwrap()
+                        .unwrap();
+                    purchase.undo(true, None);
+                    reversed.purchases.push(Stored::Changed(purchase.clone()));
+                    assert!(real.unit_of_work.commit(reversed).await.unwrap());
+                }
+                purchases.push(purchase);
+            }
+        }
+    }
+    kit.store.seed(|state| {
+        state.contracts = contracts.to_vec();
+        state.sales = sales;
+        state.purchases = purchases;
+    });
+    let ids: Vec<Uuid> = contracts.iter().map(Contract::id).collect();
+    let [
+        sale_by_value,
+        _,
+        purchase_by_value,
+        _,
+        sale_by_quantity,
+        purchase_by_quantity,
+    ] = &contracts;
+
+    let totals = real.contracts.totals(kit.company_id, &ids).await.unwrap();
+    let fake = kit
+        .repositories
+        .contracts
+        .totals(kit.company_id, &ids)
+        .await
+        .unwrap();
+    assert_eq!(totals, fake);
+    for contract in [sale_by_value, purchase_by_value] {
+        let totals = totals[&contract.id()];
+        assert_eq!(totals.delivered, 200_008);
+        assert_eq!(totals.priced_quantity, 200_008);
+        assert_eq!(totals.delivered_value, 39_334);
+    }
+    for contract in [sale_by_quantity, purchase_by_quantity] {
+        assert_eq!(totals[&contract.id()].delivered, 300_012);
+    }
+
+    let page = PageRequest::new(Some(1), Some(20)).unwrap();
+    for contracts in [&real.contracts, &kit.repositories.contracts] {
+        let complete = contracts
+            .list(
+                kit.company_id,
+                &ContractFilter {
+                    complete: Some(true),
+                    ..ContractFilter::default()
+                },
+                &page,
+            )
+            .await
+            .unwrap();
+        let mut listed: Vec<Uuid> = complete.items.iter().map(Contract::id).collect();
+        listed.sort();
+        let mut expected = [sale_by_value.id(), purchase_by_value.id()];
+        expected.sort();
+        assert_eq!(listed, expected);
+    }
 }

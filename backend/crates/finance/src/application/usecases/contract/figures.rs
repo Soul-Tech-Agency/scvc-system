@@ -22,6 +22,9 @@ use crate::enterprise::value_objects::title_origin::TitleOrigin;
 pub struct ContractFigures {
     pub delivered: i64,
     pub missing: Option<i64>,
+    /// Cents, only of a contract by value: this one and `missing_value`.
+    pub delivered_value: Option<i64>,
+    pub missing_value: Option<i64>,
     pub complete: bool,
     pub over_delivered: bool,
     pub fixed: i64,
@@ -180,23 +183,22 @@ pub fn compute(
         }),
         _ => None,
     };
+    let progress = contract.progress(totals.delivered, totals.delivered_value);
     ContractFigures {
         delivered: totals.delivered,
         missing: contract.missing(totals.delivered),
-        complete: contract
-            .quantity()
-            .is_some_and(|quantity| totals.delivered >= quantity),
-        over_delivered: contract
-            .quantity()
-            .is_some_and(|quantity| totals.delivered > quantity),
+        delivered_value: contract.agreed_value().map(|_| totals.delivered_value),
+        missing_value: contract.missing_value(totals.delivered_value),
+        complete: progress.is_ge(),
+        over_delivered: progress.is_gt(),
         fixed: totals.fixed,
         covered: totals.covered,
         uncovered: contract
             .quantity()
             .map(|quantity| quantity - totals.covered),
         effective_price: own.price,
-        unpriced_delivered: (contract.kind() == ContractKind::Sale
-            && contract.pricing().is_to_be_fixed())
+        unpriced_delivered: (contract.agreed_value().is_some()
+            || contract.kind() == ContractKind::Sale && contract.pricing().is_to_be_fixed())
         .then_some(totals.unpriced_delivered),
         average_linked_price,
         margin_per_sack,
@@ -535,6 +537,8 @@ mod tests {
         let contract = fixed_contract(&kit, ContractKind::Sale, 1_000, 6_500).by_value(10_000_000);
         let delivered = ContractTotals {
             delivered: sacks(300),
+            delivered_value: 3_600_000,
+            unpriced_delivered: sacks(150),
             ..ContractTotals::default()
         };
         let commission = |rate: CommissionRate| {
@@ -563,6 +567,9 @@ mod tests {
         assert_eq!(figures.delivered, sacks(300));
         assert_eq!((figures.missing, figures.uncovered), (None, None));
         assert!(!figures.complete && !figures.over_delivered);
+        assert_eq!(figures.delivered_value, Some(3_600_000));
+        assert_eq!(figures.missing_value, Some(6_400_000));
+        assert_eq!(figures.unpriced_delivered, Some(sacks(150)));
         assert_eq!(commission(CommissionRate::PerSack(10)), Some(10));
         assert_eq!(commission(CommissionRate::Fixed(50_000)), None);
     }

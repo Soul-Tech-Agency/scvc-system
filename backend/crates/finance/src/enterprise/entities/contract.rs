@@ -1,3 +1,5 @@
+use std::cmp::Ordering;
+
 use chrono::{DateTime, Datelike, Days, NaiveDate, Utc};
 use shared_kernel::DomainError;
 use uuid::Uuid;
@@ -278,7 +280,7 @@ fn check_premium(
     if premium.is_some() {
         return Err(invalid(
             "premium",
-            "Só um contrato de compra a fixar tem adicional.",
+            "Só um contrato de compra a fixar ou de venda na lousa do dia tem adicional.",
         ));
     }
     Ok(None)
@@ -530,6 +532,21 @@ impl Contract {
     /// What is left to deliver, in grams.
     pub fn missing(&self, delivered: i64) -> Option<i64> {
         self.quantity.map(|quantity| (quantity - delivered).max(0))
+    }
+
+    /// What is left to deliver of a contract by value, in cents.
+    pub fn missing_value(&self, delivered_value: i64) -> Option<i64> {
+        self.agreed_value
+            .map(|agreed_value| (agreed_value - delivered_value).max(0))
+    }
+
+    /// What was delivered against what was agreed: grams or, by value, cents.
+    pub fn progress(&self, delivered: i64, delivered_value: i64) -> Ordering {
+        match (self.quantity, self.agreed_value) {
+            (_, Some(agreed_value)) => delivered_value.cmp(&agreed_value),
+            (Some(quantity), None) => delivered.cmp(&quantity),
+            (None, None) => Ordering::Less,
+        }
     }
 
     #[cfg(test)]
@@ -1046,6 +1063,8 @@ mod tests {
         assert_eq!(by_quantity.agreed_value(), None);
         assert_eq!(by_quantity.missing(10_000_000), Some(20_000_000));
         assert_eq!(by_quantity.missing(40_000_000), Some(0));
+        assert_eq!(by_quantity.missing_value(1), None);
+        assert_eq!(by_quantity.progress(30_000_000, 0), Ordering::Equal);
         assert_eq!(field_of(read(Some(0), None)), "quantity");
         for (quantity, agreed_value) in [
             (None, None),
