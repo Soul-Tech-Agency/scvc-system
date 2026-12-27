@@ -188,7 +188,7 @@ mod tests {
     use crate::application::repositories::traits::company_repository::CompanyRepository;
     use crate::application::repositories::traits::partner_repository::PartnerRepository;
     use crate::application::repositories::traits::user_repository::UserRepository;
-    use crate::application::usecases::fixtures::{anonymous, bruno, partner};
+    use crate::application::usecases::fixtures::{anonymous, bruno, nothing_open, partner};
     use crate::enterprise::entities::company::Company;
     use crate::enterprise::entities::partner::Partner;
     use crate::infra::database::company_repository::PgCompanyRepository;
@@ -388,7 +388,12 @@ mod tests {
         let seeded = seed(&pool).await;
 
         PgPartnerRepository::new(pool.clone())
-            .purge(&seeded.record, &action(seeded.record.id()), &[])
+            .purge(
+                &seeded.record,
+                &action(seeded.record.id()),
+                &[],
+                &nothing_open(),
+            )
             .await
             .unwrap();
 
