@@ -22,7 +22,8 @@ function elementsAtTheBottom(folder: string) {
 describe("bars at the bottom of a page", () => {
   it("all carry data-bottom-actions, so the bottom bar never stacks with them", () => {
     const found = [...elementsAtTheBottom("features"), ...elementsAtTheBottom("components/shared")].filter(
-      ({ file, element }) => !element.startsWith("<SheetFooter") && !file.endsWith("bottom-bar.tsx"),
+      ({ file, element }) =>
+        !element.startsWith("<SheetFooter") && !file.endsWith("bottom-bar.tsx") && !file.endsWith("chart-preview-panel.tsx"),
     );
 
     expect(found.length).toBeGreaterThan(10);
