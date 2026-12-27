@@ -60,7 +60,8 @@ impl Pg {
                 },
                 product_id: self.kit.soybean.id,
                 harvest_id: self.kit.harvest.id,
-                quantity: sacks(count),
+                quantity: Some(sacks(count)),
+                agreed_value: None,
                 pricing,
                 premium: None,
                 payment_modality: match pricing {

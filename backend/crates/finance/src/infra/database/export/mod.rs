@@ -886,7 +886,7 @@ async fn contracts(
         |row: &ContractRow| row.id,
         |row: ContractRow| {
             let kind: ContractKind = row.kind.parse().map_err(corrupt)?;
-            let pricing = Pricing::restore(&row.pricing, row.price_per_sack).map_err(corrupt)?;
+            let pricing = Pricing::new(&row.pricing, row.price_per_sack).map_err(corrupt)?;
             let modality: PaymentModality = row.payment_modality.parse().map_err(corrupt)?;
             csv.row([
                 CsvField::uuid(row.id),

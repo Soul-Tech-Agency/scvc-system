@@ -99,6 +99,11 @@ impl ContractRepository for FakeFinance {
                         }));
                     ContractTotals {
                         delivered,
+                        delivered_value: purchases
+                            .iter()
+                            .filter(|purchase| purchase.status() != CommercialStatus::Reverted)
+                            .filter_map(|purchase| purchase.value())
+                            .sum(),
                         priced_quantity,
                         average_price,
                         fixed: delivered,
@@ -123,6 +128,28 @@ impl ContractRepository for FakeFinance {
                     );
                     ContractTotals {
                         delivered,
+                        delivered_value: state
+                            .sales
+                            .iter()
+                            .filter(|sale| {
+                                !matches!(
+                                    sale.status(),
+                                    CommercialStatus::Canceled | CommercialStatus::Reverted
+                                )
+                            })
+                            .flat_map(|sale| {
+                                sale.allocations()
+                                    .active()
+                                    .iter()
+                                    .filter(move |allocation| {
+                                        allocation.target_id() == contract.id()
+                                    })
+                                    .flat_map(move |allocation| {
+                                        sale.allocation_items(allocation.id())
+                                    })
+                            })
+                            .filter_map(|item| item.value())
+                            .sum(),
                         priced_quantity,
                         average_price,
                         fixed,

@@ -60,8 +60,10 @@ pub struct RegisterContractBody {
     partner_id: Uuid,
     product_id: Uuid,
     harvest_id: Option<Uuid>,
-    #[schema(example = 30_000_000)]
-    quantity: i64,
+    #[schema(required = true, value_type = i64, example = 30_000_000)]
+    quantity: Option<i64>,
+    #[schema(ignore)]
+    agreed_value: Option<i64>,
     #[schema(example = "fixed")]
     pricing: String,
     #[schema(example = 6_000)]
@@ -160,6 +162,8 @@ pub struct UpdateContractBody {
     #[schema(value_type = Option<NaiveDate>)]
     payment_due_on: Option<Option<NaiveDate>>,
     quantity: Option<i64>,
+    #[schema(ignore)]
+    agreed_value: Option<i64>,
     pricing: Option<String>,
     #[serde(default, deserialize_with = "present")]
     #[schema(value_type = Option<i64>)]
@@ -538,6 +542,7 @@ pub async fn register(
                     product_id: body.product_id,
                     harvest_id: body.harvest_id,
                     quantity: body.quantity,
+                    agreed_value: body.agreed_value,
                     pricing: body.pricing,
                     price_per_sack: body.price_per_sack,
                     premium: body.premium,
@@ -717,6 +722,7 @@ pub async fn update(
                 payment_term_days: body.payment_term_days,
                 payment_due_on: body.payment_due_on,
                 quantity: body.quantity,
+                agreed_value: body.agreed_value,
                 pricing: body.pricing,
                 price_per_sack: body.price_per_sack,
                 premium: body.premium,

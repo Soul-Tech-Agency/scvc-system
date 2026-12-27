@@ -1240,9 +1240,9 @@ async fn write_contract(
                    (id, company_id, kind, partner_id, product_id, harvest_id, quantity, pricing,
                     price_per_sack, premium, payment_modality, payment_term_days, payment_due_on,
                     delivery_from, delivery_until, notes, closed_at, version, created_at, deleted_at,
-                    number)
+                    number, agreed_value)
                  VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16,
-                         $17, $18, $19, $20, $21)",
+                         $17, $18, $19, $20, $21, $22)",
             )
             .bind(contract.id())
             .bind(contract.company_id())
@@ -1265,6 +1265,7 @@ async fn write_contract(
             .bind(contract.created_at())
             .bind(contract.deleted_at())
             .bind(contract.number().map(ContractNumber::as_str))
+            .bind(contract.agreed_value())
             .execute(&mut *conn)
             .await?;
         }
@@ -1274,7 +1275,8 @@ async fn write_contract(
                  SET harvest_id = $4, quantity = $5, pricing = $6, price_per_sack = $7,
                      premium = $8, payment_modality = $9, payment_term_days = $10,
                      payment_due_on = $11, delivery_from = $12, delivery_until = $13, notes = $14,
-                     closed_at = $15, deleted_at = $16, number = $17, version = version + 1
+                     closed_at = $15, deleted_at = $16, number = $17, agreed_value = $18,
+                     version = version + 1
                  WHERE id = $1 AND company_id = $2 AND version = $3",
             )
             .bind(contract.id())
@@ -1294,6 +1296,7 @@ async fn write_contract(
             .bind(contract.closed_at())
             .bind(contract.deleted_at())
             .bind(contract.number().map(ContractNumber::as_str))
+            .bind(contract.agreed_value())
             .execute(&mut *conn)
             .await?;
             expect_one(updated.rows_affected(), "contracts")?;

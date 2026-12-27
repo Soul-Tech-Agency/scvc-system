@@ -130,7 +130,7 @@ pub struct Contract {
     partner_id: Uuid,
     product_id: Uuid,
     harvest_id: Uuid,
-    /// Grams. `None` is a contract by value (#149): only read, nothing creates one.
+    /// Grams. `None` is a contract by value (#149).
     quantity: Option<i64>,
     /// Cents, only without a quantity.
     agreed_value: Option<i64>,
@@ -154,7 +154,8 @@ pub struct ContractTerms<'a> {
     pub partner_id: Uuid,
     pub product_id: Uuid,
     pub harvest_id: Uuid,
-    pub quantity: i64,
+    pub quantity: Option<i64>,
+    pub agreed_value: Option<i64>,
     pub pricing: Pricing,
     pub premium: Option<i64>,
     pub payment_modality: PaymentModality,
@@ -199,15 +200,19 @@ fn check_quantity(quantity: i64) -> Result<(), DomainError> {
     Ok(())
 }
 
+pub fn quantity_or_value() -> DomainError {
+    invalid(
+        "agreed_value",
+        "O contrato tem uma quantidade ou um valor, maior que zero.",
+    )
+}
+
 /// Exactly one of the two, above 0.
 fn check_agreed(quantity: Option<i64>, agreed_value: Option<i64>) -> Result<(), DomainError> {
     match (quantity, agreed_value) {
         (Some(quantity), None) => check_quantity(quantity),
         (None, Some(value)) if value > 0 => Ok(()),
-        _ => Err(invalid(
-            "agreed_value",
-            "O contrato tem uma quantidade ou um valor, maior que zero.",
-        )),
+        _ => Err(quantity_or_value()),
     }
 }
 
@@ -234,6 +239,22 @@ fn check_board_price(
 ) -> Result<(), DomainError> {
     if pricing == Pricing::BoardPrice && (kind != ContractKind::Sale || agreed_value.is_none()) {
         return Err(invalid("pricing", "Forma de preço inválida."));
+    }
+    Ok(())
+}
+
+/// A sale contract by value takes no fixações, so it is never `ToBeFixed`.
+fn check_mode(
+    kind: ContractKind,
+    pricing: Pricing,
+    agreed_value: Option<i64>,
+) -> Result<(), DomainError> {
+    check_board_price(kind, pricing, agreed_value)?;
+    if kind == ContractKind::Sale && agreed_value.is_some() && pricing.is_to_be_fixed() {
+        return Err(invalid(
+            "pricing",
+            "Um contrato de venda por valor usa a lousa do dia ou um preço fixo.",
+        ));
     }
     Ok(())
 }
@@ -268,6 +289,7 @@ const MAX_BARTER_PURCHASES: usize = 50;
 fn check_barter(
     kind: ContractKind,
     pricing: Pricing,
+    agreed_value: Option<i64>,
     barter_purchase_ids: &[Uuid],
 ) -> Result<(), DomainError> {
     if barter_purchase_ids.is_empty() {
@@ -282,6 +304,9 @@ fn check_barter(
     if kind != ContractKind::Sale {
         return Err(invalid("barter", "A troca só vale para contrato de venda."));
     }
+    if agreed_value.is_some() {
+        return Err(barter_by_value());
+    }
     if pricing.price_per_sack().is_none() {
         return Err(invalid(
             "pricing",
@@ -294,13 +319,26 @@ fn check_barter(
 pub const MAX_ADDITIONAL_BUYERS: usize = 9;
 
 const BUYERS_FIELD: &str = "additional_buyer_ids";
-const BUYERS_TO_BE_FIXED: &str = "Contrato a fixar ainda não aceita mais de um comprador.";
 
 fn barter_several_buyers() -> DomainError {
     DomainError::Rule {
         code: "barter_several_buyers",
         message: "A troca ainda não aceita mais de um comprador.".to_string(),
     }
+}
+
+fn barter_by_value() -> DomainError {
+    invalid("barter", "A troca precisa de contrato por quantidade.")
+}
+
+/// Several buyers need a price typed in the contract.
+fn buyers_without_price(field: &'static str, pricing: Pricing) -> DomainError {
+    let message = if pricing == Pricing::BoardPrice {
+        "Contrato na lousa do dia ainda não aceita mais de um comprador."
+    } else {
+        "Contrato a fixar ainda não aceita mais de um comprador."
+    };
+    invalid(field, message)
 }
 
 fn check_buyers(
@@ -319,7 +357,7 @@ fn check_buyers(
         ));
     }
     if pricing.price_per_sack().is_none() {
-        return Err(invalid(BUYERS_FIELD, BUYERS_TO_BE_FIXED));
+        return Err(buyers_without_price(BUYERS_FIELD, pricing));
     }
     if ids.len() > MAX_ADDITIONAL_BUYERS {
         return Err(invalid(
@@ -357,8 +395,8 @@ fn check_delivery(from: NaiveDate, until: NaiveDate) -> Result<(), DomainError> 
 
 impl Contract {
     pub fn new(company_id: Uuid, terms: ContractTerms<'_>) -> Result<Self, DomainError> {
-        check_quantity(terms.quantity)?;
-        check_board_price(terms.kind, terms.pricing, None)?;
+        check_agreed(terms.quantity, terms.agreed_value)?;
+        check_mode(terms.kind, terms.pricing, terms.agreed_value)?;
         let premium = check_premium(terms.kind, terms.pricing, terms.premium)?;
         let payment = PaymentTerms::new(
             terms.payment_modality,
@@ -375,8 +413,8 @@ impl Contract {
             partner_id: terms.partner_id,
             product_id: terms.product_id,
             harvest_id: terms.harvest_id,
-            quantity: Some(terms.quantity),
-            agreed_value: None,
+            quantity: terms.quantity,
+            agreed_value: terms.agreed_value,
             pricing: terms.pricing,
             premium,
             payment,
@@ -405,7 +443,12 @@ impl Contract {
             record.pricing,
         )?;
         check_delivery(record.delivery_from, record.delivery_until)?;
-        check_barter(record.kind, record.pricing, &record.barter_purchase_ids)?;
+        check_barter(
+            record.kind,
+            record.pricing,
+            record.agreed_value,
+            &record.barter_purchase_ids,
+        )?;
         check_buyers(
             record.kind,
             record.pricing,
@@ -601,6 +644,18 @@ impl Contract {
     pub fn set_quantity(&mut self, quantity: i64) -> Result<(), DomainError> {
         check_quantity(quantity)?;
         self.quantity = Some(quantity);
+        self.agreed_value = None;
+        Ok(())
+    }
+
+    /// Makes it a contract by value, without a quantity.
+    pub fn set_agreed_value(&mut self, agreed_value: i64) -> Result<(), DomainError> {
+        check_agreed(None, Some(agreed_value))?;
+        if !self.barter_purchase_ids.is_empty() {
+            return Err(barter_by_value());
+        }
+        self.quantity = None;
+        self.agreed_value = Some(agreed_value);
         Ok(())
     }
 
@@ -612,12 +667,17 @@ impl Contract {
         term_days: Option<i32>,
         due_on: Option<NaiveDate>,
     ) -> Result<(), DomainError> {
-        check_board_price(self.kind, pricing, self.agreed_value)?;
+        check_mode(self.kind, pricing, self.agreed_value)?;
         let premium = check_premium(self.kind, pricing, premium)?;
         let payment = PaymentTerms::new(modality, term_days, due_on, pricing)?;
-        check_barter(self.kind, pricing, &self.barter_purchase_ids)?;
-        if pricing.is_to_be_fixed() && !self.additional_buyer_ids.is_empty() {
-            return Err(invalid("pricing", BUYERS_TO_BE_FIXED));
+        check_barter(
+            self.kind,
+            pricing,
+            self.agreed_value,
+            &self.barter_purchase_ids,
+        )?;
+        if pricing.price_per_sack().is_none() && !self.additional_buyer_ids.is_empty() {
+            return Err(buyers_without_price("pricing", pricing));
         }
         self.pricing = pricing;
         self.premium = premium;
@@ -632,7 +692,7 @@ impl Contract {
     pub fn set_barter(&mut self, mut ids: Vec<Uuid>) -> Result<(), DomainError> {
         ids.sort();
         ids.dedup();
-        check_barter(self.kind, self.pricing, &ids)?;
+        check_barter(self.kind, self.pricing, self.agreed_value, &ids)?;
         if !ids.is_empty() && !self.additional_buyer_ids.is_empty() {
             return Err(barter_several_buyers());
         }
@@ -717,7 +777,8 @@ mod tests {
             partner_id: Uuid::now_v7(),
             product_id: Uuid::now_v7(),
             harvest_id: Uuid::now_v7(),
-            quantity: 30_000_000,
+            quantity: Some(30_000_000),
+            agreed_value: None,
             pricing,
             premium: None,
             payment_modality: modality,
@@ -896,7 +957,7 @@ mod tests {
             None,
             None,
         );
-        empty.quantity = 0;
+        empty.quantity = Some(0);
         assert_eq!(field_of(Contract::new(Uuid::now_v7(), empty)), "quantity");
     }
 

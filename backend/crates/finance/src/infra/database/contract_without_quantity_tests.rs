@@ -15,7 +15,10 @@ use crate::application::repositories::traits::contract_repository::{
     AggregateFigure, ContractFilter,
 };
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
-use crate::application::usecases::fixtures::{Kit, sacks};
+use crate::application::usecases::contract::register::{
+    RegisterContractRequest, RegisterContractUseCase,
+};
+use crate::application::usecases::fixtures::{Kit, date, sacks};
 use crate::application::usecases::harvest_position::{
     HarvestPositionRequest, HarvestPositionUseCase,
 };
@@ -23,12 +26,12 @@ use crate::application::usecases::receiving_capacity::{
     ReceivingCapacityRequest, ReceivingCapacityUseCase,
 };
 use crate::enterprise::entities::contract::Contract;
+use crate::enterprise::entities::purchase::{Purchase, PurchaseDraft};
 use crate::enterprise::value_objects::contract_kind::ContractKind;
 use crate::enterprise::value_objects::payment_modality::PaymentModality;
 use crate::enterprise::value_objects::pricing::Pricing;
 
-/// Nothing in the code writes a contract by value (#149): the row is put in the table by hand, as a
-/// later release will write it.
+/// Puts a contract by value (#149) in the table by hand.
 async fn store_by_value(pool: &PgPool, contract: &Contract) {
     sqlx::query(
         "UPDATE finance.contracts
@@ -215,4 +218,86 @@ async fn a_contract_by_value_breaks_no_read(pool: PgPool) {
     assert_eq!(terms_of(fixed), ["", "Preço fixo", "120,00", ""]);
     assert_eq!(terms_of(purchase), ["", "A fixar", "", "1,00"]);
     assert_eq!(terms_of(board), ["", "Lousa do dia", "", "1,50"]);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_contract_by_value_is_written_and_its_delivered_value_is_summed(pool: PgPool) {
+    migrate(&pool).await;
+    let kit = Kit::new();
+    let real = repositories(&pool);
+    let registered = RegisterContractUseCase::new(real.clone(), kit.ports.clone())
+        .opening_by_value()
+        .handle(
+            &kit.owner(),
+            RegisterContractRequest {
+                retry: None,
+                kind: "purchase".to_string(),
+                number: None,
+                partner_id: kit.producer,
+                product_id: kit.soybean.id,
+                harvest_id: Some(kit.harvest.id),
+                quantity: None,
+                agreed_value: Some(10_000_000),
+                pricing: "fixed".to_string(),
+                price_per_sack: Some(11_800),
+                premium: None,
+                payment_modality: "on_delivery".to_string(),
+                payment_term_days: None,
+                payment_due_on: None,
+                delivery_from: date("2026-01-01"),
+                delivery_until: date("2026-06-30"),
+                notes: None,
+                quality_items: None,
+                brokerage: None,
+                barter_purchase_ids: None,
+                additional_buyer_ids: None,
+            },
+        )
+        .await
+        .unwrap()
+        .data
+        .contract;
+    let find = || async {
+        real.contracts
+            .find(kit.company_id, registered.id())
+            .await
+            .unwrap()
+            .unwrap()
+    };
+    let read = find().await;
+    assert_eq!(read.quantity(), None);
+    assert_eq!(read.agreed_value(), Some(10_000_000));
+    assert_eq!(read.pricing(), Pricing::Fixed(11_800));
+
+    let mut purchase = Purchase::new(PurchaseDraft {
+        company_id: kit.company_id,
+        producer_id: kit.producer,
+        product_id: kit.soybean.id,
+        quantity: 100_001,
+        purchased_on: date("2026-03-10"),
+        harvest_id: Some(kit.harvest.id),
+    })
+    .unwrap();
+    purchase.price_by_contract(read.id(), 11_800, None).unwrap();
+    let mut changes = Changes::audited(ActionPerformed::new(
+        &Caller::system(None),
+        "finance.test",
+        "purchase",
+        purchase.id(),
+    ));
+    changes.purchases.push(Stored::New(purchase.clone()));
+    let mut by_sacks = read.clone();
+    by_sacks.set_quantity(sacks(500)).unwrap();
+    changes.contracts.push(Stored::Changed(by_sacks));
+    assert!(real.unit_of_work.commit(changes).await.unwrap());
+
+    let read = find().await;
+    assert_eq!(read.quantity(), Some(sacks(500)));
+    assert_eq!(read.agreed_value(), None);
+    let totals = real
+        .contracts
+        .totals(kit.company_id, &[read.id()])
+        .await
+        .unwrap();
+    assert_eq!(Some(totals[&read.id()].delivered_value), purchase.value());
 }

@@ -7,7 +7,8 @@ use uuid::Uuid;
 use super::figures::{ContractView, owe, view};
 use super::register::check_harvest;
 use super::{
-    IN_USE, contract_by_value_unavailable, contract_json, detail_label_ids, ensure_number_free,
+    CONTRACTS_BY_VALUE_OPEN, IN_USE, contract_by_value_unavailable, contract_json,
+    detail_label_ids, ensure_number_free,
 };
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::barter::{barter_value, check_barter};
@@ -21,6 +22,7 @@ use crate::application::usecases::{
     Labels, Ports, Repositories, find_product, load_labels, require_partners, rule,
 };
 use crate::enterprise::entities::brokerage::Brokerage;
+use crate::enterprise::entities::contract::{Contract, quantity_or_value};
 use crate::enterprise::entities::quality_standard::{CONTRACT_FIELD, ContractQuality};
 use crate::enterprise::value_objects::contract_number::ContractNumber;
 use crate::enterprise::value_objects::payment_modality::PaymentModality;
@@ -35,6 +37,8 @@ pub struct UpdateContractRequest {
     pub payment_term_days: Option<Option<i32>>,
     pub payment_due_on: Option<Option<NaiveDate>>,
     pub quantity: Option<i64>,
+    /// Cents, instead of `quantity`: a contract by value.
+    pub agreed_value: Option<i64>,
     pub pricing: Option<String>,
     pub price_per_sack: Option<Option<i64>>,
     pub premium: Option<Option<i64>>,
@@ -54,6 +58,7 @@ pub struct UpdateContractResponse {
 pub struct UpdateContractUseCase {
     repositories: Repositories,
     ports: Ports,
+    by_value_open: bool,
 }
 
 impl UpdateContractUseCase {
@@ -61,7 +66,46 @@ impl UpdateContractUseCase {
         Self {
             repositories,
             ports,
+            by_value_open: CONTRACTS_BY_VALUE_OPEN,
         }
+    }
+
+    #[cfg(test)]
+    pub fn opening_by_value(mut self) -> Self {
+        self.by_value_open = true;
+        self
+    }
+
+    /// The value is never below what was delivered, and a linked contract keeps its quantity.
+    async fn check_value(
+        &self,
+        stored: &Contract,
+        covered: i64,
+        agreed_value: i64,
+    ) -> Result<(), UseCaseError> {
+        if stored.agreed_value().is_none() {
+            if covered > 0 {
+                return Err(rule(
+                    "contract_linked",
+                    "Um contrato ligado a outros não pode passar a ser por valor.",
+                ));
+            }
+            return Ok(());
+        }
+        let delivered = self
+            .repositories
+            .contracts
+            .totals(stored.company_id(), &[stored.id()])
+            .await?
+            .get(&stored.id())
+            .map_or(0, |totals| totals.delivered_value);
+        if agreed_value < delivered {
+            return Err(rule(
+                "contract_quantity_below_used",
+                "O valor não pode ficar abaixo do que já foi entregue.",
+            ));
+        }
+        Ok(())
     }
 
     pub async fn handle(
@@ -80,6 +124,13 @@ impl UpdateContractUseCase {
             .flatten()
             .map(|premium| capped_money("premium", premium))
             .transpose()?;
+        request
+            .agreed_value
+            .map(|value| capped_money("agreed_value", value))
+            .transpose()?;
+        if request.quantity.is_some() && request.agreed_value.is_some() {
+            return Err(quantity_or_value().into());
+        }
 
         let stored = self
             .repositories
@@ -87,7 +138,9 @@ impl UpdateContractUseCase {
             .find(actor.company_id(), request.id)
             .await?
             .ok_or(UseCaseError::NotFound("contract"))?;
-        if stored.agreed_value().is_some() {
+        if !self.by_value_open
+            && (stored.agreed_value().is_some() || request.agreed_value.is_some())
+        {
             return Err(contract_by_value_unavailable());
         }
         let current = view(&self.repositories, actor.company_id(), stored.clone()).await?;
@@ -115,7 +168,7 @@ impl UpdateContractUseCase {
                 .delivered
                 .max(current.figures.fixed)
                 .max(current.figures.covered);
-            if quantity < used {
+            if stored.quantity().is_some() && quantity < used {
                 return Err(rule(
                     "contract_quantity_below_used",
                     "A quantidade não pode ficar abaixo do que já foi entregue, fixado ou ligado.",
@@ -138,6 +191,14 @@ impl UpdateContractUseCase {
         }
         if request.additional_buyer_ids.is_some() {
             contract.set_additional_buyers(Vec::new())?;
+        }
+        if let Some(agreed_value) = request.agreed_value {
+            contract.set_agreed_value(agreed_value)?;
+            self.check_value(&stored, current.figures.covered, agreed_value)
+                .await?;
+        }
+        if contract.agreed_value() != stored.agreed_value() {
+            stored.check_open()?;
         }
         contract.set_terms(
             pricing,
@@ -221,6 +282,7 @@ impl UpdateContractUseCase {
             contract.check_barter_quantity(barter_value(&self.repositories, &contract).await?)?;
         }
         let commercial_change = barter_change
+            || contract.agreed_value().is_some() != stored.agreed_value().is_some()
             || contract.pricing() != stored.pricing()
             || contract.premium() != stored.premium()
             || contract.payment().modality() != stored.payment().modality()
@@ -357,6 +419,7 @@ mod tests {
             payment_term_days: None,
             payment_due_on: None,
             quantity: None,
+            agreed_value: None,
             pricing: None,
             price_per_sack: None,
             premium: None,
@@ -1982,7 +2045,8 @@ mod tests {
                         partner_id: kit.buyer,
                         product_id: kit.soybean.id,
                         harvest_id: Some(kit.harvest.id),
-                        quantity: sacks(500),
+                        quantity: Some(sacks(500)),
+                        agreed_value: None,
                         pricing: "fixed".to_string(),
                         price_per_sack: Some(6_500),
                         premium: None,

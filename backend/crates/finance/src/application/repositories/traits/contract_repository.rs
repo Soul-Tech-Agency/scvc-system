@@ -26,6 +26,8 @@ pub struct ContractFilter {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct ContractTotals {
     pub delivered: i64,
+    /// Cents: the gross value of what was delivered and has a price, without reversed loads.
+    pub delivered_value: i64,
     pub priced_quantity: i64,
     pub average_price: Option<i64>,
     pub fixed: i64,

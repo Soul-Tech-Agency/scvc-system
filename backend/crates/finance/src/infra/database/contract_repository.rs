@@ -278,7 +278,7 @@ impl ContractRow {
             harvest_id: self.harvest_id,
             quantity: self.quantity,
             agreed_value: self.agreed_value,
-            pricing: Pricing::restore(&self.pricing, self.price_per_sack).map_err(corrupt)?,
+            pricing: Pricing::new(&self.pricing, self.price_per_sack).map_err(corrupt)?,
             premium: self.premium,
             payment_modality: self
                 .payment_modality
@@ -301,7 +301,7 @@ impl ContractRow {
     }
 }
 
-type PricedTotals = (Uuid, i64, i64, Option<i64>, i64);
+type PricedTotals = (Uuid, i64, i64, Option<i64>, i64, i64);
 
 pub struct PgContractRepository {
     pool: PgPool,
@@ -416,7 +416,8 @@ impl ContractRepository for PgContractRepository {
                     ROUND(SUM(i.quantity::numeric * i.price_per_sack)
                       FILTER (WHERE i.price_per_sack IS NOT NULL)
                       / NULLIF(SUM(i.quantity) FILTER (WHERE i.price_per_sack IS NOT NULL), 0))::bigint,
-                    0::bigint
+                    0::bigint,
+                    COALESCE(SUM(i.value) FILTER (WHERE p.status <> 'reverted'), 0)::bigint
              FROM finance.purchases p
              JOIN finance.purchase_items i ON i.purchase_id = p.id
              WHERE p.company_id = $1 AND p.contract_id = ANY($2) AND p.status <> 'canceled'
@@ -431,14 +432,16 @@ impl ContractRepository for PgContractRepository {
                     SUM(a.quantity)::bigint,
                     COALESCE(SUM(i.priced), 0)::bigint,
                     ROUND(SUM(i.amount) / NULLIF(SUM(i.priced), 0))::bigint,
-                    COALESCE(SUM(i.unpriced), 0)::bigint
+                    COALESCE(SUM(i.unpriced), 0)::bigint,
+                    COALESCE(SUM(i.value) FILTER (WHERE s.status <> 'reverted'), 0)::bigint
              FROM finance.sale_allocations a
              JOIN finance.sales s ON s.id = a.sale_id AND s.company_id = a.company_id
              LEFT JOIN LATERAL (
                SELECT SUM(quantity) FILTER (WHERE price_per_sack IS NOT NULL) AS priced,
                       SUM(quantity::numeric * price_per_sack)
                         FILTER (WHERE price_per_sack IS NOT NULL) AS amount,
-                      SUM(quantity) FILTER (WHERE price_per_sack IS NULL) AS unpriced
+                      SUM(quantity) FILTER (WHERE price_per_sack IS NULL) AS unpriced,
+                      SUM(value) AS value
                FROM finance.sale_items
                WHERE allocation_id = a.id
              ) i ON true
@@ -486,8 +489,8 @@ impl ContractRepository for PgContractRepository {
         let covered: HashMap<Uuid, i64> = covered.into_iter().collect();
         let mut totals = HashMap::new();
         for (id, kind) in kinds {
-            let (_, delivered, priced_quantity, average_price, unpriced) =
-                priced.get(&id).copied().unwrap_or((id, 0, 0, None, 0));
+            let (_, delivered, priced_quantity, average_price, unpriced, delivered_value) =
+                priced.get(&id).copied().unwrap_or((id, 0, 0, None, 0, 0));
             let (fixed_quantity, fixation_average_price) =
                 fixed.get(&id).copied().unwrap_or((0, None));
             let is_purchase = kind == ContractKind::Purchase.as_str();
@@ -495,6 +498,7 @@ impl ContractRepository for PgContractRepository {
                 id,
                 ContractTotals {
                     delivered,
+                    delivered_value,
                     priced_quantity,
                     average_price,
                     fixed: if is_purchase {

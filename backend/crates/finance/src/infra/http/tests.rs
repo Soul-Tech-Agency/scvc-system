@@ -9319,10 +9319,23 @@ async fn a_contract_by_value_is_answered_and_never_registered_or_updated(pool: P
             "contract_by_value_unavailable".to_string()
         )
     );
-    for terms in [
-        json!({ "agreed_value": 10_000_000, "pricing": "fixed", "price_per_sack": 6_500 }),
-        json!({ "quantity": SACK, "agreed_value": 10_000_000, "pricing": "fixed", "price_per_sack": 6_500 }),
-        json!({ "quantity": SACK, "pricing": "board_price", "premium": 150 }),
+    for (terms, code) in [
+        (
+            json!({ "agreed_value": 10_000_000, "pricing": "fixed", "price_per_sack": 6_500 }),
+            "contract_by_value_unavailable",
+        ),
+        (
+            json!({ "quantity": SACK, "agreed_value": 10_000_000, "pricing": "fixed", "price_per_sack": 6_500 }),
+            "contract_by_value_unavailable",
+        ),
+        (
+            json!({ "quantity": SACK, "pricing": "board_price", "premium": 150 }),
+            "invalid",
+        ),
+        (
+            json!({ "pricing": "fixed", "price_per_sack": 6_500 }),
+            "invalid",
+        ),
     ] {
         let mut body = json!({
             "kind": "sale", "partner_id": api.buyer, "product_id": api.soybean,
@@ -9332,8 +9345,12 @@ async fn a_contract_by_value_is_answered_and_never_registered_or_updated(pool: P
         for (key, value) in terms.as_object().unwrap() {
             body[key] = value.clone();
         }
-        let (status, answer) = api.owner(Method::POST, "/contracts", Some(body)).await;
-        assert!(status.is_client_error(), "{terms}: {status} {answer}");
+        let refused = api.error(Method::POST, "/contracts", Some(body)).await;
+        assert_eq!(
+            refused,
+            (StatusCode::UNPROCESSABLE_ENTITY, code.to_string()),
+            "{terms}"
+        );
     }
     assert_eq!(
         api.ok(Method::GET, &path, None).await["data"],
