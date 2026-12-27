@@ -209,6 +209,9 @@ export const CardControls = memo(function CardControls({
           </Button>
         </PopoverTrigger>
         <PopoverContent
+          onClickCapture={(event) => {
+            if (!isOpen) event.stopPropagation();
+          }}
           onCloseAutoFocus={(event) => on("closeFocus", event)}
           align="end"
           aria-label={CARD_MENU.name(name)}

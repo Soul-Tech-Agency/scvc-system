@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { describe, expect, it } from "vitest";
@@ -114,6 +114,25 @@ describe("PeriodFilter", () => {
       '{"preset":"personalizado","from":"2026-10-01","to":"2026-10-14"}',
     );
     expect(trigger()).toHaveAccessibleName("Período: 01/10/2026 a 14/10/2026");
+  });
+
+  it("chooses the day with Enter in the calendar, and applies only with Enter in the date", async () => {
+    render(<Controlled initial={{ preset: "personalizado", from: "2026-10-01", to: "2026-10-14" }} />);
+    await userEvent.click(trigger());
+    const [openFrom] = screen.getAllByRole("button", { name: "Abrir calendário" });
+    act(() => openFrom.focus());
+    await userEvent.keyboard("{Enter}");
+    expect(screen.getByRole("button", { name: /, 1 de outubro/ })).toHaveFocus();
+
+    await userEvent.keyboard("{ArrowRight}{Enter}");
+
+    const from = screen.getByRole("textbox", { name: "De" });
+    expect(from).toHaveValue("02/10/2026");
+    expect(screen.getByRole("status")).toHaveTextContent('"from":"2026-10-01"');
+
+    await userEvent.click(from);
+    await userEvent.keyboard("{Enter}");
+    expect(screen.getByRole("status")).toHaveTextContent('"from":"2026-10-02"');
   });
 
   it("chooses last month and names it on the trigger", async () => {

@@ -6,6 +6,7 @@ import { AlertDialog as AlertDialogPrimitive } from "radix-ui"
 
 import { Button } from "@/components/ui/button"
 import { HoldsPage } from "@/lib/page-hold"
+import { spendsLatePresses } from "@/lib/spend-late-presses"
 
 function AlertDialog({
   ...props
@@ -64,6 +65,7 @@ function AlertDialogContent({
           className
         )}
         {...props}
+        {...spendsLatePresses(props)}
       >
         <HoldsPage />
         {children}

@@ -117,13 +117,15 @@ function LaudoPicker({
     }
   };
 
-  const toggle = (label: string) =>
+  const toggle = (label: string) => {
+    if (!open) return;
     setPicked((previous) => {
       const next = new Set(previous);
       if (next.has(label)) next.delete(label);
       else next.add(label);
       return next;
     });
+  };
 
   const confirm = () => {
     const chosen = LAUDO_SUGGESTIONS.filter((suggestion) => picked.has(suggestion.label) && !taken(suggestion));

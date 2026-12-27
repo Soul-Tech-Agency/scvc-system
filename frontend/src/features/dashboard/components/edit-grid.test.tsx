@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { CompanySwitcher } from "@/components/shared/company-switcher";
 import { seriousAxeViolations } from "@/test/axe";
 import { fakeNavigation } from "@/test/browser-navigation";
+import { giveUpAndPress, neverFinishLeaving } from "@/test/leaving-layers";
 import { resetNavigation, router } from "@/test/navigation";
 import { CREATE_COMPANY_PATH, REMOVED_COMPANIES_PATH } from "@/lib/routes";
 import { aCompany } from "@/test/factories";
@@ -157,6 +158,20 @@ describe("Editar", () => {
     expect(button("Desfazer")).toBeDisabled();
     expect(button("Salvar")).toBeDisabled();
     await waitFor(() => expect(handle("Saldo")).toHaveFocus());
+  });
+
+  it("removes nothing with a key pressed while the card's panel is still leaving after Esc", async () => {
+    const { user } = await edit();
+    neverFinishLeaving();
+    const menu = "Ações do card Saldo";
+    await user.click(button(menu));
+    const remove = within(await screen.findByRole("dialog", { name: menu })).getByRole("button", { name: "Remover" });
+    act(() => remove.focus());
+
+    await giveUpAndPress(remove, "{Enter}");
+
+    expect(card("Saldo")).toBeInTheDocument();
+    expect(button("Salvar")).toBeDisabled();
   });
 
   it("moves a card that this version doesn't know and keeps the rest of it", async () => {

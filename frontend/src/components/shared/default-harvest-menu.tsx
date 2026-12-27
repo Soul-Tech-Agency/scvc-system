@@ -52,7 +52,7 @@ export function DefaultHarvestMenu() {
   const triggerLabel = name ? `${DEFAULT_HARVEST_TEXTS.label}: ${name}` : DEFAULT_HARVEST_TEXTS.label;
 
   const choose = (value: string) => {
-    if (!loaded) return;
+    if (!loaded || !open) return;
     const harvestId = value === ALL_VALUE ? null : value;
     platform.choose(harvestId);
     setAnnouncement(
