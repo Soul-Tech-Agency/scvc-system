@@ -312,8 +312,10 @@ pub struct ContractData {
     harvest_id: Uuid,
     #[schema(required = true, example = "Soja 2025/26")]
     harvest_name: Option<String>,
-    #[schema(required = true, value_type = i64)]
+    #[schema(required = true)]
     quantity: Option<i64>,
+    #[schema(required = true, example = 10_000_000)]
+    agreed_value: Option<i64>,
     #[schema(example = "fixed")]
     pricing: String,
     #[schema(required = true)]
@@ -335,13 +337,17 @@ pub struct ContractData {
     #[schema(required = true)]
     closed_at: Option<DateTime<Utc>>,
     delivered: i64,
-    #[schema(required = true, value_type = i64)]
+    #[schema(required = true)]
     missing: Option<i64>,
+    #[schema(required = true, example = 3_600_000)]
+    delivered_value: Option<i64>,
+    #[schema(required = true, example = 6_400_000)]
+    missing_value: Option<i64>,
     complete: bool,
     over_delivered: bool,
     fixed: i64,
     covered: i64,
-    #[schema(required = true, value_type = i64)]
+    #[schema(required = true)]
     uncovered: Option<i64>,
     #[schema(required = true)]
     effective_price: Option<i64>,
@@ -402,6 +408,7 @@ impl ContractData {
             harvest_id: contract.harvest_id(),
             harvest_name: labels.harvest(contract.harvest_id()).map(str::to_string),
             quantity: contract.quantity(),
+            agreed_value: contract.agreed_value(),
             pricing: contract.pricing().as_str().to_string(),
             price_per_sack: contract.pricing().price_per_sack(),
             premium: contract.premium(),
@@ -419,6 +426,8 @@ impl ContractData {
             closed_at: contract.closed_at(),
             delivered: figures.delivered,
             missing: figures.missing,
+            delivered_value: figures.delivered_value,
+            missing_value: figures.missing_value,
             complete: figures.complete,
             over_delivered: figures.over_delivered,
             fixed: figures.fixed,
@@ -500,7 +509,7 @@ pub struct ContractNumberBody {
     data: ContractNumberData,
 }
 
-const FIGURES: &str = "With its `quality_items` (a sale contract's classification standard, in order; empty for none) and its figures: `delivered` (the purchases or sales not canceled allocated to it), `missing` (`max(quantity - delivered, 0)`, what a close leaves undelivered), `fixed`, `covered`, `uncovered`, `effective_price` (the fixed price, or the average price of a purchase contract's purchases or of a sale contract's fixations; null while nothing is priced), `unpriced_delivered` (a sale contract a fixar: delivered grams waiting for a fixation), `average_linked_price`, and the gross margin (`margin_per_sack`, `margin_total`, null with nothing priced on a side; `margin_partial` while a side isn't priced for all of the linked quantity); its current `brokerage` (`null` without a broker): the broker, his `rate` (`kind` `per_sack` or `fixed` with `value` in cents, or `percentage` with `value` a decimal string), and his `due_on` (`null` while none is agreed), read with `contract:read`, and what the company owes him, `commissions_total` (its earned and reverted commissions) and its payable (`title_id`, `title_status`, `title_amount`, `title_has_settlements`), all `null` for a caller without `commission:read`; `commission_per_sack` (`null` without a broker), and the margin after both sides' commissions (`margin_after_commission_per_sack`, `margin_after_commission_total`, `null` when the margin is); `additional_buyers_count` and, on a sale contract only, `buyers` (the principal first, `principal: true`, then the additional buyers by name, compared without case or accents, each with its `partner_id`, `name`, and `document`, digits only; `document` is `null` for a caller without `partner:read` and when the stored document is not valid; `name` and `document` are `null` for a partner removed since); a purchase contract has no `buyers`";
+const FIGURES: &str = "With its `quality_items` (a sale contract's classification standard, in order; empty for none) and its figures: `delivered` (the purchases or sales not canceled allocated to it; in a contract by value, without the reversed ones either), `missing` (`max(quantity - delivered, 0)`, what a close leaves undelivered), `fixed`, `covered`, `uncovered`, `effective_price` (the fixed price, or the average price of a purchase contract's purchases, of a sale contract's fixations, or of the sales of a sale contract at the lousa; null while nothing is priced), `unpriced_delivered` (a sale contract a fixar: delivered grams waiting for a fixation; a contract by value: delivered grams without a price), `average_linked_price`, and the gross margin (`margin_per_sack`, `margin_total`, null with nothing priced on a side; `margin_partial` while a side isn't priced for all of the linked quantity); its current `brokerage` (`null` without a broker): the broker, his `rate` (`kind` `per_sack` or `fixed` with `value` in cents, or `percentage` with `value` a decimal string), and his `due_on` (`null` while none is agreed), read with `contract:read`, and what the company owes him, `commissions_total` (its earned and reverted commissions) and its payable (`title_id`, `title_status`, `title_amount`, `title_has_settlements`), all `null` for a caller without `commission:read`; `commission_per_sack` (`null` without a broker), and the margin after both sides' commissions (`margin_after_commission_per_sack`, `margin_after_commission_total`, `null` when the margin is); `additional_buyers_count` and, on a sale contract only, `buyers` (the principal first, `principal: true`, then the additional buyers by name, compared without case or accents, each with its `partner_id`, `name`, and `document`, digits only; `document` is `null` for a caller without `partner:read` and when the stored document is not valid; `name` and `document` are `null` for a partner removed since); a purchase contract has no `buyers`. A contract **by value** has an `agreed_value` in cents instead of a `quantity`: `delivered_value` is the gross value of its priced loads and `missing_value` is `max(agreed_value - delivered_value, 0)`, the three `null` in a contract by quantity; `quantity`, `missing`, and `uncovered` are `null`, `complete` and `over_delivered` compare the values, and a `fixed` commission has no `commission_per_sack`. `pricing` `board_price` is only of a sale contract by value: each sale takes the lousa in effect at its moment plus `premium`";
 
 #[utoipa::path(
     post,

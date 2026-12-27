@@ -250,6 +250,18 @@ async fn a_contract_by_value_breaks_no_read(pool: PgPool) {
     assert_eq!(terms_of(fixed), ["", "Preço fixo", "120,00", ""]);
     assert_eq!(terms_of(purchase), ["", "A fixar", "", "1,00"]);
     assert_eq!(terms_of(board), ["", "Lousa do dia", "", "1,50"]);
+    for (contract, by) in [
+        (&with, "Quantidade de sacas;;"),
+        (fixed, "Valor em reais;100000,00;Preço fixo"),
+        (purchase, "Valor em reais;200000,00;Lousa do dia"),
+        (board, "Valor em reais;300000,00;Lousa do dia"),
+    ] {
+        let line = text
+            .lines()
+            .find(|line| line.contains(&contract.id().to_string()))
+            .unwrap();
+        assert!(line.trim_end().ends_with(by), "{line}");
+    }
 }
 
 #[sqlx::test(migrations = false)]

@@ -833,6 +833,7 @@ struct ContractRow {
     product_id: Uuid,
     harvest_id: Uuid,
     quantity: Option<i64>,
+    agreed_value: Option<i64>,
     pricing: String,
     price_per_sack: Option<i64>,
     premium: Option<i64>,
@@ -871,10 +872,13 @@ async fn contracts(
         "Encerrado em",
         "Criado em",
         "Removido em",
+        "Contrato por",
+        "Valor do contrato",
+        "Preço de cada carga",
     ]);
     each_row(
         conn,
-        "SELECT id, kind, number, partner_id, product_id, harvest_id, quantity, pricing,
+        "SELECT id, kind, number, partner_id, product_id, harvest_id, quantity, agreed_value, pricing,
                 price_per_sack, premium, payment_modality, payment_term_days, payment_due_on,
                 delivery_from, delivery_until, notes, closed_at, created_at, deleted_at
          FROM finance.contracts
@@ -913,6 +917,11 @@ async fn contracts(
                 row.closed_at.map(CsvField::date_time).unwrap_or_default(),
                 CsvField::date_time(row.created_at),
                 removal(row.deleted_at),
+                CsvField::text(labels::contract_measure(row.agreed_value)),
+                row.agreed_value.map(CsvField::money).unwrap_or_default(),
+                row.agreed_value
+                    .map(|_| CsvField::text(labels::load_price(pricing)))
+                    .unwrap_or_default(),
             ]);
             Ok(())
         },

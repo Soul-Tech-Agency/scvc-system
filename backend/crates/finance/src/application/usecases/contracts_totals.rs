@@ -39,7 +39,7 @@ impl From<AggregateFigure> for Figure {
 pub struct Side {
     pub contracted: Figure,
     pub to_move: Figure,
-    /// Not in the figures above, nor in the API's answer until slice 6 of #149.
+    /// Not in the figures above.
     pub by_value: ValueLeft,
 }
 

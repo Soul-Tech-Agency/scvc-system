@@ -68,7 +68,7 @@ pub struct HarvestPosition {
     pub sold: Traded,
     pub to_deliver: i64,
     pub to_receive: i64,
-    /// The contracts by value, in no saca figure, nor in the API's answer until slice 6 of #149.
+    /// The contracts by value, in no saca figure.
     pub to_deliver_by_value: ValueLeft,
     pub to_receive_by_value: ValueLeft,
     pub company_stock: i64,
