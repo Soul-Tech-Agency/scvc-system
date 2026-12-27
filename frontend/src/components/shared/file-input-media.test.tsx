@@ -46,7 +46,7 @@ describe("FileInput, the multiple variant (6.17)", () => {
     expect(input).toHaveAttribute("multiple");
     expect(input).not.toHaveAttribute("capture");
     expect(input.getAttribute("accept")).toBe(
-      "image/jpeg,image/png,image/webp,video/mp4,video/quicktime,video/webm",
+      "image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif,video/mp4,video/quicktime,video/webm",
     );
 
     await userEvent.upload(input, [photo("a.jpg"), video("b.mp4")]);

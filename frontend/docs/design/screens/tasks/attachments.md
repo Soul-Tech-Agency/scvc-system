@@ -18,7 +18,7 @@ The decisions behind the screen: the observation is saved first and each file go
 |---|---|
 | one file, "Escolher arquivo" | `multiple`: several files in one go; the screen keeps the list |
 | phones: the system picker, no camera | phones (`pointer: coarse`): three buttons, each a real `<input type="file">`: "Tirar foto" (`accept="image/*"`, `capture="environment"`), "Gravar vídeo" (`accept="video/*"`, `capture="environment"`), and "Escolher da galeria" (`accept="image/*,video/*"`, `multiple`). The camera opens through the file picker: **no in-page camera and no `getUserMedia`**, so `Permissions-Policy: camera=()` stays as it is |
-| desktop: "Escolher arquivo" | desktop: one button, "Escolher arquivos" (`accept` the six types, `multiple`); no `capture` |
+| desktop: "Escolher arquivo" | desktop: one button, "Escolher arquivos" (`accept` the six types and HEIC, `multiple`); no `capture` |
 | the name and size of one file | a list with a row per file: preview, "Foto 1" / "Vídeo 1", size, and a state with its progress (below) |
 | nothing uploads on choosing | still true while the observation does not exist; after it is saved, the files go one by one, with progress |
 | `accept`, `maxBytes`, required | adds `kinds`, `maxPhotos`, `maxVideos`, `maxVideoBytes`, and `existing` (how many of each the observation already has) |
@@ -75,18 +75,19 @@ Every state has an icon and words; color is never the only signal. The progress 
 
 | Rule | Message |
 |---|---|
-| Not a photo (JPG, PNG, WEBP; a HEIC the browser reads becomes JPEG) or a video (MP4, MOV, WEBM) | "Envie uma foto (JPG, PNG ou WEBP) ou um vídeo (MP4, MOV ou WEBM)." |
+| Not a photo (JPG, PNG, WEBP; a HEIC becomes JPEG) or a video (MP4, MOV, WEBM) | "Envie uma foto (JPG, PNG ou WEBP) ou um vídeo (MP4, MOV ou WEBM)." |
 | Empty file | "O arquivo está vazio." |
-| A photo the browser cannot decode (an unreadable HEIC, a damaged file) | "Não foi possível ler esta foto. Envie em JPG, PNG ou WEBP." |
+| A photo that cannot be decoded (a damaged file, HEIC included) | "Não foi possível ler esta foto. Envie em JPG, PNG ou WEBP." |
+| The HEIC converter could not be downloaded (60 s): "Não enviado.", with "Tentar de novo" | "A internet está fraca e a foto não foi preparada. Tente de novo. Se não der, recarregue a página." |
 | A photo still above 10 MB after the reduction | "A foto passa de 10 MB." |
 | A video above 60 MB | "O vídeo passa de 60 MB. Grave um vídeo mais curto." |
 | More than 10 photos or 3 videos | "Esta observação já tem 10 fotos." · "Esta observação já tem 3 vídeos." |
 
-The type is decided by the file's real type (`File.type`, then its extension when the browser leaves it empty); the API reads the first bytes and has the last word (file-storage AC-2).
+The type is decided by the file's real type (`File.type`, then its extension when the browser leaves it empty; `.heic` and `.heif` are photos whatever the type); the API reads the first bytes and has the last word (file-storage AC-2).
 
 ### The reduction of a photo (on the device)
 
-Before a photo is queued as "Pronta": decode it respecting the camera's orientation, scale it so the long side is at most 2,048 px (a smaller photo is kept at its size), and encode it as JPEG. Re-encoding drops the GPS position and the phone's model (decision 7). A PNG with transparency gets a white background. One photo at a time, so a phone with a modest memory does not decode ten 12 MP photos at once. The quality is frontend-dev's to tune so that a 12 MP photo stays well under 10 MB. The reduced file is what is shown, sized, and sent.
+Before a photo is queued as "Pronta": decode it respecting the camera's orientation, scale it so the long side is at most 2,048 px (a smaller photo is kept at its size), and encode it as JPEG. Re-encoding drops the GPS position and the phone's model (decision 7). A PNG with transparency gets a white background. A HEIC the browser cannot decode goes through the HEIC converter, downloaded only then (#119). One photo at a time, so a phone with a modest memory does not decode ten 12 MP photos at once. The quality is frontend-dev's to tune so that a 12 MP photo stays well under 10 MB. The reduced file is what is shown, sized, and sent.
 
 A video is not touched. Its size is read and the 60 MB limit is checked at once.
 

@@ -9,6 +9,7 @@ import { formatFileSize, fileExtension } from "@/lib/files";
 import { isInvalidNumber, type FileFieldValue } from "@/lib/form-schemas";
 import {
   ACCEPT_GALLERY,
+  ACCEPT_HEIC,
   ACCEPT_MEDIA_FILES,
   ACCEPT_PHOTOS,
   ACCEPT_VIDEOS,
@@ -352,7 +353,7 @@ function MultipleFileInput({
   };
 
   const accepted = [
-    ...(photoSlots > 0 ? ["image/jpeg", "image/png", "image/webp"] : []),
+    ...(photoSlots > 0 ? ["image/jpeg", "image/png", "image/webp", ACCEPT_HEIC] : []),
     ...(videoSlots > 0 ? ["video/mp4", "video/quicktime", "video/webm"] : []),
   ];
   const galleryAccept = [

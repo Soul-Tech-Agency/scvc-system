@@ -77,7 +77,7 @@ Fictitious data. Today is 24/12/2026. Ana can see and register quotes and buy; J
 
 ### S2: files
 
-- **AC-16** Given a task, then who can open it sees its files, and its responsibles and who has `task:update` send PDF, photo (JPG, PNG, WEBP), DOCX and XLSX, up to 20 files. Sizes are those of the [file storage](file-storage.md): photo 10 MB, the others 20 MB.
+- **AC-16** Given a task, then who can open it sees its files, and its responsibles and who has `task:update` send PDF, photo (JPG, PNG, WEBP; a HEIC becomes JPEG on the device, #119), DOCX and XLSX, up to 20 files. Sizes are those of the [file storage](file-storage.md): photo 10 MB, the others 20 MB.
 - **AC-17** Given a quote, then up to 5 files of the same kinds go on it, and who sees the quote sees them.
 - **AC-18** Given a file with macros (DOCM, XLSM), an old format (DOC, XLS) or another type renamed to one of the accepted, then it is refused by its content, with "Envie PDF, foto (JPG, PNG ou WEBP), Word (DOCX) ou Excel (XLSX).". A hostile file (one that expands without limit, or with too many or repeated entries) is refused with the same text, and nothing is stored.
 - **AC-19** Given a photo or a PDF, then "Ver" shows it; a Word or Excel file offers only "Baixar". The list shows the name the file had.

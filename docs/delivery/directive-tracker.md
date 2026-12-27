@@ -102,7 +102,7 @@ No item can be DONE while CI is red (user, 2026-11-27, DEV-8). Every failure tha
 | 4.15 Form remount data loss (P-083) | "typed data lost on form remount is a bug. Fix it" (user, 2026-11-27, row P-083 NO) | NOT STARTED | — | — | — | — | No | Spec first (PO), then build. | 2026-11-27 |
 | 4.16 Load weight sanity limit (P-085) | "add a per-load weight sanity limit (above 60 t requires confirmation)" (user, 2026-11-27, row P-085 NO) | NOT STARTED | — | — | — | — | No | Spec first (PO), then build. | 2026-11-27 |
 | 4.17 Former member on tasks (P-100) | "tasks keep showing who did the work after the member leaves ("{nome} (não é mais membro)")" (user, 2026-11-27, row P-100 NO) | NOT STARTED | — | — | — | — | No | Spec first (PO), then build. | 2026-11-27 |
-| 4.18 HEIC photos (P-106) | "HEIC photos must be accepted (converted), not refused" (user, 2026-11-27, row P-106 NO) | NOT STARTED | — | — | — | — | No | Spec first (PO), then build. | 2026-11-27 |
+| 4.18 HEIC photos (P-106) | "HEIC photos must be accepted (converted), not refused" (user, 2026-11-27, row P-106 NO) | IN PROGRESS | — | — | `src/lib/heic.test.ts`, `task-files.test.tsx` | — | No | Finance documents and tasks' files built; QA of the tasks' part to follow. Observations have no photo picker on screen yet. | 2026-11-27 |
 
 ## Phase 5 — Commercial readiness (spec only)
 
