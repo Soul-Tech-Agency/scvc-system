@@ -1,5 +1,7 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+
+import { giveUpAndPress, neverFinishLeaving } from "@/test/leaving-layers";
 
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./select";
 
@@ -40,5 +42,27 @@ describe("SelectContent", () => {
     act(() => item.focus());
     fireEvent.touchMove(item, { changedTouches: [{ clientX: 0, clientY: 0 }] });
     expect(screen.getByRole("listbox")).toHaveFocus();
+  });
+
+  it.each(["{Enter}", " "])("keeps the value with %j while the list is still leaving after Esc", async (key) => {
+    neverFinishLeaving();
+    const onValueChange = vi.fn();
+    render(
+      <Select defaultOpen defaultValue="supplier" onValueChange={onValueChange}>
+        <SelectTrigger aria-label="Tipo">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value="customer">Cliente</SelectItem>
+          <SelectItem value="supplier">Fornecedor</SelectItem>
+        </SelectContent>
+      </Select>,
+    );
+    const item = screen.getByRole("option", { name: "Cliente" });
+    act(() => item.focus());
+
+    await giveUpAndPress(item, key);
+
+    expect(onValueChange).not.toHaveBeenCalled();
   });
 });

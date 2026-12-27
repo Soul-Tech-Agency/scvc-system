@@ -6,6 +6,7 @@ import { Dialog as SheetPrimitive } from "radix-ui"
 
 import { Button } from "@/components/ui/button"
 import { HoldsPage } from "@/lib/page-hold"
+import { spendsLatePresses } from "@/lib/spend-late-presses"
 import { XIcon } from "lucide-react"
 
 function Sheet({ ...props }: React.ComponentProps<typeof SheetPrimitive.Root>) {
@@ -67,6 +68,7 @@ function SheetContent({
           className
         )}
         {...props}
+        {...spendsLatePresses(props)}
       >
         <HoldsPage />
         {children}

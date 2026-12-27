@@ -4,6 +4,7 @@ import { useForm } from "react-hook-form";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { seriousAxeViolations } from "@/test/axe";
+import { giveUpAndPress, neverFinishLeaving } from "@/test/leaving-layers";
 import { setViewportWidth } from "@/test/match-media";
 import { resetNavigation } from "@/test/navigation";
 
@@ -54,6 +55,18 @@ describe("QualityItemsField: accessibility and keyboard", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Adicionar do laudo" }));
     await screen.findByRole("dialog", { name: "Adicionar do laudo" });
     expect(await seriousAxeViolations(document.body, { modalOpen: true })).toEqual([]);
+  });
+
+  it("ticks nothing in the laudo list while it is still leaving after Esc", async () => {
+    neverFinishLeaving();
+    renderPage(<Harness items={[]} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Adicionar do laudo" }));
+    await userEvent.keyboard("{ArrowDown}{Enter}");
+    expect(screen.getByRole("button", { name: "Adicionar 1 item" })).toBeEnabled();
+
+    await giveUpAndPress(screen.getByRole("combobox", { name: "Buscar item do laudo" }), "{Enter}");
+
+    expect(screen.getByRole("button", { name: "Adicionar 0 itens" })).toBeDisabled();
   });
 
   it("clears the limit when its kind changes, and says so", async () => {

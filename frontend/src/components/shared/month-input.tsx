@@ -162,6 +162,7 @@ export function MonthInput({
   };
 
   const choose = (month: string) => {
+    if (!open) return;
     onChange(month);
     setOpen(false);
   };

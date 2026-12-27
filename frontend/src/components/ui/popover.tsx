@@ -3,6 +3,7 @@
 import * as React from "react"
 import { cn } from "cn"
 import { Popover as PopoverPrimitive } from "radix-ui"
+import { spendsLatePresses } from "@/lib/spend-late-presses"
 
 function Popover({
   ...props
@@ -34,6 +35,7 @@ function PopoverContent({
           className
         )}
         {...props}
+        {...spendsLatePresses(props)}
       />
     </PopoverPrimitive.Portal>
   )

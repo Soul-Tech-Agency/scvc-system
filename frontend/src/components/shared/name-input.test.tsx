@@ -1,8 +1,9 @@
-import { screen, waitFor } from "@testing-library/react";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 
+import { neverFinishLeaving } from "@/test/leaving-layers";
 import { renderWithProviders } from "@/test/render";
 
 import { NameInput } from "./name-input";
@@ -100,6 +101,20 @@ describe("NameInput (6.12)", () => {
 
     await userEvent.type(input, " Nova{Enter}");
     expect(onSubmit).toHaveBeenCalled();
+  });
+
+  it("ignores a press on a suggestion that is still leaving after Esc", async () => {
+    neverFinishLeaving();
+    renderWithProviders(<Controlled />);
+    const input = screen.getByRole("combobox", { name: "Loja" });
+    await userEvent.type(input, "agro");
+    const suggestion = await screen.findByRole("option", { name: "Agro Center" });
+
+    await userEvent.keyboard("{Escape}");
+    fireEvent.click(suggestion);
+
+    expect(suggestion).toBeInTheDocument();
+    expect(input).toHaveValue("agro");
   });
 
   it("stays closed when nothing matches, and says when the suggestions fail", async () => {
