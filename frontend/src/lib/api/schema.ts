@@ -6583,6 +6583,54 @@ export interface paths {
         patch: operations["weighing_ticket_update"];
         trace?: never;
     };
+    "/tickets/{id}/covering-exits": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["weighing_ticket_covering_exit_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tickets/{id}/do-not-post": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["weighing_ticket_do_not_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tickets/{id}/do-not-post/undo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["weighing_ticket_do_not_post_undo"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/tickets/{id}/purge": {
         parameters: {
             query?: never;
@@ -9980,6 +10028,44 @@ export interface components {
             /** Format: date */
             to: string;
         };
+        CoveredTicketData: {
+            removed_at_scale: boolean;
+            /** @example 1234 */
+            scale_code: string;
+            /** Format: uuid */
+            ticket_id: string;
+            /** @example 30000 */
+            weight_kg: string;
+        };
+        CoveringExitData: {
+            /** @example M-12 */
+            code: string | null;
+            covered_by: components["schemas"]["CoveringExitKindData"];
+            /** Format: uuid */
+            covered_by_id: string;
+            covers: components["schemas"]["CoveredTicketData"][];
+            /** @example 500 */
+            difference_kg: string | null;
+            /** @example 30000 */
+            free_kg: string | null;
+            /** Format: uuid */
+            moved_from_ticket_id: string | null;
+            /** Format: date-time */
+            occurred_at: string;
+            /** Format: uuid */
+            partner_id: string | null;
+            /** @example Ana Souza */
+            partner_name: string | null;
+            /** @example 30000 */
+            quantity_kg: string | null;
+        };
+        /** @enum {string} */
+        CoveringExitKindData: "movement" | "manual_ticket";
+        CoveringExitListBody: {
+            data: components["schemas"]["CoveringExitData"][];
+            /** @description There are more exits than the 50 nearest of each kind, which are the ones read. */
+            has_more: boolean;
+        };
         CreateChargeProfileBody: components["schemas"]["ChargeRatesBody"] & {
             /**
              * Format: date
@@ -13097,6 +13183,20 @@ export interface components {
             quote_id: string;
             /** @example Entrega no mesmo dia */
             reason: string | null;
+        };
+        MarkDoNotPostBody: {
+            /**
+             * @description The `difference_kg` the person saw in `covering-exits`, with its sign; not sent when it is zero.
+             * @example 500
+             */
+            confirmed_difference_kg?: string | null;
+            covered_by?: components["schemas"]["CoveringExitKindData"] | null;
+            /** Format: uuid */
+            covered_by_id?: string | null;
+            /** Format: uuid */
+            moved_from_ticket_id?: string | null;
+            /** @example Venda digitada antes da balança voltar */
+            reason?: string | null;
         };
         MatchedDocumentData: {
             /** Format: uuid */
@@ -17409,6 +17509,8 @@ export interface components {
         RepostTicketBody: {
             /** Format: uuid */
             harvest_id?: string | null;
+            /** @description "Lançar mesmo assim": the person saw the `possible_duplicate` warning and it is another load. Only a user may send `true`; not honoured for an assistant. */
+            post_anyway?: boolean;
         };
         RequestCompanyPurgeBody: {
             channel: components["schemas"]["Channel"];
@@ -19690,6 +19792,7 @@ export interface components {
             /** @example 540.5 */
             discount_weight_kg: string;
             discounts: components["schemas"]["TicketDiscountData"][];
+            do_not_post: components["schemas"]["TicketDoNotPostData"] | null;
             /** @example 9001 */
             external_id: string;
             /** @example 17459.5 */
@@ -19715,6 +19818,7 @@ export interface components {
             net_weight_kg: number;
             origin: components["schemas"]["TicketOriginData"];
             participants: components["schemas"]["TicketParticipantData"][];
+            possible_duplicates?: components["schemas"]["TicketPossibleDuplicateData"][];
             product: components["schemas"]["TicketProductData"] | null;
             scale_change: components["schemas"]["ScaleChangeData"] | null;
             scale_changes?: components["schemas"]["ScaleChangeData"][];
@@ -19765,6 +19869,44 @@ export interface components {
             name: string | null;
             /** @example 540.5 */
             weight_kg: string;
+        };
+        TicketDoNotPostData: {
+            covered_by: components["schemas"]["CoveringExitKindData"];
+            /** Format: uuid */
+            covered_by_id: string;
+            /** @example 29500 */
+            covered_quantity_kg: string | null;
+            /**
+             * @description How much more the ticket weighs now than what the exit had left when it was marked; `null` when it doesn't.
+             * @example 500
+             */
+            difference_kg: string | null;
+            exit?: components["schemas"]["TicketDoNotPostExitData"];
+            /**
+             * @description What the exit has left now, for a ticket lighter than what it had; `null` for the others and once nothing is left. Only in `GET /tickets` and `GET /tickets/{id}`.
+             * @example 30000
+             */
+            exit_free_kg: string | null;
+            /** Format: date-time */
+            marked_at: string;
+            /** @example Venda digitada antes da balança voltar */
+            reason: string;
+            /** Format: uuid */
+            user_id: string;
+            /** @example Ana Souza */
+            user_name: string | null;
+        };
+        TicketDoNotPostExitData: {
+            /** @example M-12 */
+            code: string | null;
+            /** Format: date-time */
+            occurred_at: string;
+            /** Format: uuid */
+            partner_id: string | null;
+            /** @example Ana Souza */
+            partner_name: string | null;
+            /** @example 30000 */
+            quantity_kg: string | null;
         };
         TicketErrorBody: {
             error: components["schemas"]["TicketErrorDetail"];
@@ -19862,6 +20004,17 @@ export interface components {
             /** @example Marco Antonio da Silva */
             partner_name: string | null;
             partner_type: components["schemas"]["PartnerType"];
+        };
+        /** @description A scale ticket with the same tractor plate, direction and Brasília day of the second weighing, one of the two marked "Não lançar". */
+        TicketPossibleDuplicateData: {
+            /** @description Whether the other ticket is the one marked "Não lançar". */
+            do_not_post: boolean;
+            /** @description Whether the other ticket is deleted at the scale now (not returned nor kept). */
+            removed_at_scale: boolean;
+            /** @example 1234 */
+            scale_code: string;
+            /** Format: uuid */
+            ticket_id: string;
         };
         TicketProductData: {
             /** Format: uuid */
@@ -20560,6 +20713,10 @@ export interface components {
         TransferPurpose: "purchase" | "sale" | "correction" | "debt_waived";
         TransferResultBody: {
             data: components["schemas"]["TransferData"];
+        };
+        UndoDoNotPostBody: {
+            /** @example A venda digitada era de outra carga */
+            reason?: string | null;
         };
         UnlinkBody: {
             data: components["schemas"]["UnlinkData"];
@@ -46803,7 +46960,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `grain_debt_charge_reversal_unavailable` for a grain-debt charge (not reversible yet, nothing written); `movement_not_reversible` with `error.reason` (`already_reversed`, `is_reversal` or `not_reversible`); `harvest_closing_in_force` with `error.harvest_id` (manual reversals only: a closing in force, partial included, on the original's `used_in_harvest_id` or a line's `harvest_id`); `exit_covers_ticket` (a manual exit that covers a ticket marked "Não lançar"; undo the mark first); `negative_balance_unconfirmed` with `error.balance` (a manual reversal taking a partner's balance below zero without `confirm_negative_balance`); `insufficient_stock` (with `error.balance` on a manual reversal of the company's own stock, flag or not; as today on the other reversals); `invalid` on `reason`, or with `field` `lines.<index>.quantity` when a balance would pass the largest quantity or value it holds */
+            /** @description `grain_debt_charge_reversal_unavailable` for a grain-debt charge (not reversible yet, nothing written); `movement_not_reversible` with `error.reason` (`already_reversed`, `is_reversal` or `not_reversible`); `harvest_closing_in_force` with `error.harvest_id` (manual reversals only: a closing in force, partial included, on the original's `used_in_harvest_id` or a line's `harvest_id`); `exit_covers_ticket`, with `ticket_id` and `scale_code` in `error.details` (a manual exit that covers a ticket marked "Não lançar"; undo the mark first); `negative_balance_unconfirmed` with `error.balance` (a manual reversal taking a partner's balance below zero without `confirm_negative_balance`); `insufficient_stock` (with `error.balance` on a manual reversal of the company's own stock, flag or not; as today on the other reversals); `invalid` on `reason`, or with `field` `lines.<index>.quantity` when a balance would pass the largest quantity or value it holds */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -71348,6 +71505,8 @@ export interface operations {
                 scale_redo_target?: boolean;
                 /** @example manual */
                 origin?: string;
+                possible_duplicate?: boolean;
+                do_not_post?: boolean;
             };
             header?: {
                 /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
@@ -71358,7 +71517,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The company's tickets not removed, latest second weighing first (`second_weighing_at`, then `id`). `from` and `to` bound `second_weighing_at`, both included (URL-encode the `+` of an offset). `scale_code` matches the whole code. `product_id` keeps the tickets whose product code is linked to that product; `partner_id` those where any participant's code is linked to that partner, only in the role `partner_type` when given. `search` matches part of the ticket code, the scale's ticket id, a plate, or a participant's or product's name (without accents or capitals). `negative_balance=true` keeps the tickets whose posting left the producer's grain balance below zero (`stock_negative_balance` set), `false` the others. In every ticket, `stock_negative_balance.quantity_kg` (the balance after the posting) is `null` unless the caller is an owner or has `stock_balance:read` */
+            /** @description The company's tickets not removed, latest second weighing first (`second_weighing_at`, then `id`). `from` and `to` bound `second_weighing_at`, both included (URL-encode the `+` of an offset). `scale_code` matches the whole code. `product_id` keeps the tickets whose product code is linked to that product; `partner_id` those where any participant's code is linked to that partner, only in the role `partner_type` when given. `search` matches part of the ticket code, the scale's ticket id, a plate, or a participant's or product's name (without accents or capitals). `negative_balance=true` keeps the tickets whose posting left the producer's grain balance below zero (`stock_negative_balance` set), `false` the others. `possible_duplicate=true` keeps the tickets waiting for a person because one of the same load is marked "Não lançar" (`rejected` with `possible_duplicate`), `false` the others. `do_not_post=true` keeps the tickets marked "Não lançar", `false` the others. In every ticket, `stock_negative_balance.quantity_kg` (the balance after the posting) is `null` unless the caller is an owner or has `stock_balance:read`. `do_not_post` is the mark "Não lançar", `null` without one; its `exit` is the exit that covers the ticket (`code` only for a manual ticket), absent when it is no longer found, and its partner and quantities are `null` without `movement:read` for a manual `Exit`, or `ticket:read` for a manual ticket */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -71533,7 +71692,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The ticket with its product, participants, discounts, corrections (oldest first), and stock state, with the names of the scale, its responsible, the linked partners and products, the harvest, and who corrected it (`null` when no longer found). `stock_negative_balance` is set while the ticket is `posted` or `reversal_requested` and its posting left the producer's grain balance below zero: the harvest it landed on (`null`: sem safra) and the balance after the posting (`quantity_kg`, negative, `null` unless the caller is an owner or has `stock_balance:read`), the fact at posting, never recomputed */
+            /** @description The ticket with its product, participants, discounts, corrections (oldest first), and stock state, with the names of the scale, its responsible, the linked partners and products, the harvest, and who corrected it (`null` when no longer found). `stock_negative_balance` is set while the ticket is `posted` or `reversal_requested` and its posting left the producer's grain balance below zero: the harvest it landed on (`null`: sem safra) and the balance after the posting (`quantity_kg`, negative, `null` unless the caller is an owner or has `stock_balance:read`), the fact at posting, never recomputed. `do_not_post` is the mark "Não lançar", `null` without one; its `exit` is the exit that covers the ticket (`code` only for a manual ticket), absent when it is no longer found, and its partner and quantities are `null` without `movement:read` for a manual `Exit`, or `ticket:read` for a manual ticket */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -71659,7 +71818,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The ticket is in the stock: `requested`, `posted`, or `reversal_requested` (`ticket_in_stock`) */
+            /** @description The ticket is in the stock: `requested`, `posted`, or `reversal_requested` (`ticket_in_stock`); a manual ticket that covers one marked "Não lançar" (`exit_covers_ticket`, with `ticket_id` and `scale_code` in `error.details`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -71754,7 +71913,278 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Invalid data, such as a missing or short `reason`, the gross weight below the tare, the 2nd weighing before the 1st, or discounts above the net weight (`invalid`, with `field`), or a discount weight that is negative or has more than 3 decimal places (`invalid` on `discounts.<index>.weight_kg`); nothing changes (`ticket_unchanged`); a field that moves the stock (the weights, the discounts...) on a ticket in the stock (`ticket_in_stock`); a manual ticket's gross weight changed to 60.000 kg or more without `weight_confirmed` (`weight_confirmation_required`, `field` `gross_weight_kg`), or a product not measured in kilograms (`product_not_in_kilograms`); a manual ticket's date, product or direction changed into a harvest with a closing in force, or a person's repost of a manual ticket in such a harvest (`manual_ticket_harvest_closed`, with `harvest_id`) */
+            /** @description Invalid data, such as a missing or short `reason`, the gross weight below the tare, the 2nd weighing before the 1st, or discounts above the net weight (`invalid`, with `field`), or a discount weight that is negative or has more than 3 decimal places (`invalid` on `discounts.<index>.weight_kg`); nothing changes (`ticket_unchanged`); a field that moves the stock (the weights, the discounts...) on a ticket in the stock (`ticket_in_stock`); a manual ticket's gross weight changed to 60.000 kg or more without `weight_confirmed` (`weight_confirmation_required`, `field` `gross_weight_kg`), or a product not measured in kilograms (`product_not_in_kilograms`); a manual ticket's date, product or direction changed into a harvest with a closing in force, or a person's repost of a manual ticket in such a harvest (`manual_ticket_harvest_closed`, with `harvest_id`); a manual ticket that covers one marked "Não lançar" (`exit_covers_ticket`, with `ticket_id` and `scale_code` in `error.details`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    weighing_ticket_covering_exit_list: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The ticket's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The exits typed by hand that can cover the ticket (a manual `Exit` of the stock or a `posted` manual ticket, not reversed, same product, company's own stock) and still have something left, nearest date first. `free_kg` is what the exit has left, `difference_kg` the ticket's weight minus it, `covers` the tickets it already covers. With `moved_from_ticket_id`, listed first, the exit covers a ticket of the same load deleted at the scale, whose weight counts as free: send that id in the mark to move the exit. It answers for a ticket still in the stock too, to see the exits before its posting is undone. The partner and the quantities are `null` without `movement:read` for a manual `Exit`, or `ticket:read` for a manual ticket */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CoveringExitListBody"];
+                };
+            };
+            /** @description Malformed id (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `ticket:update`, or an integration key (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such ticket in the company, or it was removed (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description It isn't an own-stock exit of the scale with its product linked, or it is already marked (`ticket_not_markable`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    weighing_ticket_do_not_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The ticket's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        /** @description `covered_by` and `covered_by_id`: the exit typed by hand this load left in, one of `covering-exits`. `reason`: required, 3 to 500 characters. `confirmed_difference_kg`: the `difference_kg` of the exit in `covering-exits`, as the person saw it (a number or a string), not sent when it is zero. `moved_from_ticket_id`: the ticket of the same load deleted at the scale whose exit moves to this one */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MarkDoNotPostBody"];
+            };
+        };
+        responses: {
+            /** @description The ticket marked "Não lançar": `skipped`, with `do_not_post`. It never goes to the stock while marked, and the exit can't be reversed */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TicketBody"];
+                };
+            };
+            /** @description Malformed request or an unknown field (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `ticket:update`, or an integration key (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such ticket in the company, or it was removed, this one or `moved_from_ticket_id` (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The ticket was changed at the same time, or the one its exit comes from (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Invalid `reason` (`invalid`, with `field`); the ticket is in the stock (`ticket_in_stock`) or can't be marked (`ticket_not_markable`); no exit chosen, or it can't cover this ticket (`covering_exit_required`); the exit has nothing left (`covering_exit_used`); the difference now isn't `confirmed_difference_kg`, with the one of now in the message and in `details`, path `confirmed_difference_kg`, as a plain number (`covering_exit_difference`); the exit of `moved_from_ticket_id` can't move, because that ticket still exists at the scale or isn't of the same load (`exit_not_movable`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    weighing_ticket_do_not_post_undo: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The ticket's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        /** @description `reason`: required, 3 to 500 characters */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UndoDoNotPostBody"];
+            };
+        };
+        responses: {
+            /** @description The ticket without the mark, sent through the stock check at once: `requested`, `awaiting_links`, or `rejected` with `possible_duplicate`; one deleted at the scale goes nowhere until it returns (`awaiting_links`) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TicketBody"];
+                };
+            };
+            /** @description Malformed request or an unknown field (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `ticket:update`, or an integration key (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such ticket in the company, or it was removed (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The ticket was changed at the same time (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Invalid `reason` (`invalid`, with `field`), or the ticket isn't marked (`ticket_not_marked`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -71878,14 +72308,14 @@ export interface operations {
             };
             cookie?: never;
         };
-        /** @description `harvest_id`: a harvest of the company for the ticket's stock, or `null` to let the stock pick it by the ticket's date; absent keeps the ticket's choice. Send `{}` to keep it */
+        /** @description `harvest_id`: a harvest of the company for the ticket's stock, or `null` to let the stock pick it by the ticket's date; absent keeps the ticket's choice. Send `{}` to keep it. `post_anyway`: `true` posts a ticket the comparison holds (`possible_duplicate`), after a person saw the warning */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["RepostTicketBody"];
             };
         };
         responses: {
-            /** @description The ticket sent through the stock check again, its refusal cleared: `requested` (the stock is asked again), `awaiting_links`, or `skipped` */
+            /** @description The ticket sent through the stock check again, its refusal cleared: `requested` (the stock is asked again), `awaiting_links`, or `skipped`; or `rejected` with `possible_duplicate` when a ticket of the same load was marked "Não lançar" at that moment */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -71912,7 +72342,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Missing `ticket:update` (`forbidden`) */
+            /** @description Missing `ticket:update`, or `post_anyway` by an integration key (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -71939,7 +72369,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The ticket is not `rejected` or `reverted` (`ticket_not_repostable`); a manual ticket's date, product or direction changed into a harvest with a closing in force, or a person's repost of a manual ticket in such a harvest (`manual_ticket_harvest_closed`, with `harvest_id`) */
+            /** @description The ticket is not `rejected` or `reverted` (`ticket_not_repostable`); a manual ticket's date, product or direction changed into a harvest with a closing in force, or a person's repost of a manual ticket in such a harvest (`manual_ticket_harvest_closed`, with `harvest_id`); a ticket of the same load (tractor plate, direction and Brasília day of the second weighing) is marked "Não lançar" and `post_anyway` didn't come (`possible_duplicate`, naming it) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -72029,7 +72459,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The ticket is not `posted` (`ticket_not_posted`), or it is deleted at the scale and not kept (`ticket_removed_at_scale`): use `POST /tickets/{id}/scale-removal/revert` */
+            /** @description The ticket is not `posted` (`ticket_not_posted`), or it is deleted at the scale and not kept (`ticket_removed_at_scale`): use `POST /tickets/{id}/scale-removal/revert`; a manual ticket that covers one marked "Não lançar" (`exit_covers_ticket`, with `ticket_id` and `scale_code` in `error.details`) */
             422: {
                 headers: {
                     [name: string]: unknown;

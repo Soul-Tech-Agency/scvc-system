@@ -66,12 +66,20 @@ export function serveScales(rows: ScaleData[], total?: number): Served {
 
 export function serveTickets(
   pick: (query: URLSearchParams) => TicketData[],
-  { total, awaiting = 0, rejected = 0 }: { total?: number; awaiting?: number; rejected?: number } = {},
+  {
+    total,
+    awaiting = 0,
+    rejected = 0,
+    duplicates = 0,
+  }: { total?: number; awaiting?: number; rejected?: number; duplicates?: number } = {},
 ): Served {
   const served: Served = { queries: [] };
   server.use(
     http.get("/tickets", ({ request, response }) => {
       const query = new URL(request.url).searchParams;
+      if (query.get("per_page") === "1" && query.get("possible_duplicate") === "true") {
+        return response(200).json({ data: [], meta: { page: 1, per_page: 1, total: duplicates } });
+      }
       if (query.get("per_page") === "1" && query.get("stock_status")) {
         const count = query.get("stock_status") === "awaiting_links" ? awaiting : rejected;
         return response(200).json({ data: [], meta: { page: 1, per_page: 1, total: count } });

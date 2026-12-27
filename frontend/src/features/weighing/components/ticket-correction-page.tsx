@@ -30,6 +30,7 @@ import { PageHeader } from "@/components/shared/page-header";
 import { PendingButton } from "@/components/shared/pending-button";
 import { QuantityInput } from "@/components/shared/quantity-input";
 import { StillWaitingNotice } from "@/components/shared/still-waiting-notice";
+import { TextLink } from "@/components/shared/text-link";
 import { TimeInput } from "@/components/shared/time-input";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -75,6 +76,7 @@ import {
   type RoleField,
 } from "../lib/correction";
 import type { CodeChoice } from "../lib/code-choice";
+import { EXIT_COVERS_TICKET, coveredTicketOf, duplicateLines, type CoveredTicket } from "../lib/do-not-post";
 import {
   DIRECTION_LABELS,
   MANUAL_REASON_LABELS,
@@ -83,7 +85,9 @@ import {
   isInStock,
   isRepostable,
   isWaiting,
+  situationOf,
   ticketHref,
+  type Situation,
 } from "../lib/labels";
 import { isForbidden, isNotFound } from "../lib/page-errors";
 import { rejectionCause, reversalRejection } from "../lib/ticket-view";
@@ -146,6 +150,7 @@ const API_ERRORS: ApiErrorOptions<CorrectionInput> = {
     trailer_plates: "trailer_plates",
   },
   codes: {
+    [EXIT_COVERS_TICKET]: "none",
     ticket_unchanged: "none",
     ticket_in_stock: "none",
     not_found: "none",
@@ -162,7 +167,11 @@ const ROLE_PLACEHOLDERS: Readonly<Record<RoleField, string>> = {
   grain_merchant: "Escolha a cerealista",
 };
 
-type TopProblem = { kind: "in_stock" | "not_found" | "conflict"; message: string };
+type TopProblem = {
+  kind: "in_stock" | "not_found" | "conflict" | "covers_ticket";
+  message: string;
+  covered?: CoveredTicket | null;
+};
 
 function SectionTitle({ id, children }: { id?: string; children: ReactNode }) {
   return (
@@ -195,7 +204,21 @@ function SituationNotice({
   onRefresh: () => void;
   onRevert: () => void;
 }) {
-  switch (ticket.stock_status) {
+  const situation = situationOf(ticket);
+  switch (situation) {
+    case "conferir_duplicado": {
+      const lines = duplicateLines(ticket).map((line) => line.text);
+      return (
+        <Alert variant="warning" role="status">
+          <TriangleAlert aria-hidden="true" />
+          <AlertDescription className="flex flex-col gap-1 [&_p:not(:last-child)]:mb-0">
+            {(lines.length > 0 ? lines : [rejectionCause(ticket.stock_rejection ?? "").text]).map((line) => (
+              <p key={line}>{line}</p>
+            ))}
+          </AlertDescription>
+        </Alert>
+      );
+    }
     case "rejected": {
       const cause = rejectionCause(ticket.stock_rejection ?? "", ticket);
       return (
@@ -747,9 +770,11 @@ function ReasonField({ form }: { form: CorrectionForm }) {
 function CorrectionActions({
   relaunchable,
   relaunching,
+  blocked,
   onCancel,
   onRelaunch,
 }: {
+  blocked: boolean;
   relaunchable: boolean;
   relaunching: boolean;
   onCancel: () => void;
@@ -778,6 +803,7 @@ function CorrectionActions({
           className="max-md:hidden"
           pending={isSubmitting && relaunching}
           pendingLabel="Salvando e relançando…"
+          disabled={blocked}
           onClick={onRelaunch}
         >
           Salvar e relançar
@@ -788,7 +814,7 @@ function CorrectionActions({
         className="max-md:flex-1"
         pending={isSubmitting && !relaunching}
         pendingLabel="Salvando…"
-        disabled={isSubmitting}
+        disabled={isSubmitting || blocked}
       >
         Salvar correção
       </PendingButton>
@@ -827,7 +853,7 @@ function CorrectionForm({
   const [notice, setNotice] = useState<string | null>(null);
   const [reverting, setReverting] = useState(false);
   const locked = isInStock(ticket.stock_status);
-  const relaunchable = isRepostable(ticket.stock_status);
+  const relaunchable = isRepostable(ticket);
   const isManual = isManualTicket(ticket);
   const scaleId = ticket.scale_id;
   const manual = manualOf(ticket);
@@ -916,6 +942,9 @@ function CorrectionForm({
         if (error.code === "ticket_unchanged") setNotice(error.message);
         if (error.code === "ticket_in_stock") setTop({ kind: "in_stock", message: error.message });
         if (error.code === "conflict") setTop({ kind: "conflict", message: error.message });
+        if (error.code === EXIT_COVERS_TICKET) {
+          setTop({ kind: "covers_ticket", message: error.message, covered: coveredTicketOf(error) });
+        }
         if (error.status === 404) {
           setTop({ kind: "not_found", message: error.message });
           void Promise.all([
@@ -936,8 +965,13 @@ function CorrectionForm({
     }
     if (relaunch.current) {
       try {
-        await repost.mutateAsync({ id: ticket.id, body: {} });
-        notify.success("Ticket corrigido e enviado ao estoque.");
+        const sent = await repost.mutateAsync({ id: ticket.id, body: {} });
+        const situation = situationOf(sent);
+        notify.success(
+          situation === "conferir_duplicado"
+            ? `Ticket corrigido. ${settledText(situation)}`
+            : "Ticket corrigido e enviado ao estoque.",
+        );
       } catch (error) {
         notify.error(`Ticket corrigido, mas o estoque não recebeu: ${errorMessage(error)}. Relance pelo ticket.`);
       }
@@ -991,6 +1025,9 @@ function CorrectionForm({
           {top.kind === "in_stock" ? <TriangleAlert aria-hidden="true" /> : <CircleAlert aria-hidden="true" />}
           <AlertDescription className="flex flex-col items-start gap-3 [&_p:not(:last-child)]:mb-0">
             <p>{top.message}</p>
+            {top.covered ? (
+              <TextLink href={ticketHref(top.covered.id)}>{`Ver o ticket ${top.covered.code}`}</TextLink>
+            ) : null}
             {top.kind === "not_found" ? <p>{isManual ? MANUAL_NOT_FOUND_HINT : NOT_FOUND_HINT}</p> : null}
             {top.kind !== "not_found" ? (
               <Button type="button" variant="outline" className="text-foreground" onClick={() => void refreshTicket()}>
@@ -1186,6 +1223,7 @@ function CorrectionForm({
         <CorrectionActions
           relaunchable={relaunchable}
           relaunching={relaunching}
+          blocked={top?.kind === "covers_ticket"}
           onCancel={() => router.push(ticketHref(ticket.id))}
           onRelaunch={submitWithRelaunch}
         />
@@ -1219,16 +1257,18 @@ function CorrectionSkeleton() {
 function CorrectionDetail({ id }: { id: string }) {
   const canCorrect = useCan("ticket:update");
   const { ticket, timedOut, restart } = useWaitedTicket(id);
-  const [seen, setSeen] = useState<{ status: Ticket["stock_status"]; locked: boolean } | null>(null);
+  const [seen, setSeen] = useState<{ situation: Situation; locked: boolean } | null>(null);
   const [announcement, setAnnouncement] = useState("");
   const data = ticket.data;
 
-  if (data && data.stock_status !== seen?.status) {
+  const situation = data ? situationOf(data) : null;
+
+  if (data && situation !== null && situation !== seen?.situation) {
     const nowLocked = isInStock(data.stock_status);
     if (seen !== null) {
-      setAnnouncement(seen.locked && !nowLocked ? UNLOCKED_TEXT : settledText(data.stock_status));
+      setAnnouncement(seen.locked && !nowLocked ? UNLOCKED_TEXT : settledText(situation));
     }
-    setSeen({ status: data.stock_status, locked: nowLocked });
+    setSeen({ situation, locked: nowLocked });
   }
 
   const refresh = () => {
@@ -1284,7 +1324,7 @@ function CorrectionDetail({ id }: { id: string }) {
         badges={
           <>
             <DirectionBadge direction={data.direction} />
-            <SituationBadge status={data.stock_status} />
+            <SituationBadge ticket={data} />
           </>
         }
       />
