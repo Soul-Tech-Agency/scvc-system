@@ -9317,9 +9317,9 @@ async fn a_contract_by_value_is_answered_and_never_registered_or_updated(pool: P
     }
     let left = json!({ "contracts": 1, "value": 10_000_000 });
     let nothing = json!({ "contracts": 0, "value": 0 });
-    let totals = api
-        .ok(Method::GET, "/finance/reports/contracts-totals", None)
-        .await;
+    let grain_merchant = shared_kernel::value_objects::CompanyKind::GrainMerchant;
+    let (status, totals) = totals_call(&api, None, Some(grain_merchant), "").await;
+    assert_eq!(status, StatusCode::OK, "{totals}");
     let open = &totals["groups"][0]["products"][0]["open"];
     assert_eq!(open["sale"]["by_value"], left);
     assert_eq!(open["sale"]["to_move"]["quantity"], 0);
