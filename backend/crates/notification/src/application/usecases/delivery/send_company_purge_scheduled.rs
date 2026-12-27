@@ -193,21 +193,27 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_requester_missing_from_the_members_is_not_found_and_nothing_is_sent() {
+    async fn a_requester_missing_from_the_members_is_named_as_a_user() {
         let company_id = Uuid::now_v7();
         let setup =
             setup(FakeRecipientDirectory::default().with_members(company_id, vec![owner(&ana())]));
         let request = request(Uuid::now_v7());
         let entry = request.inbox;
 
-        let result = setup
+        setup
             .usecase
             .handle(&Actor::system(None, company_id), request)
-            .await;
+            .await
+            .unwrap();
 
-        assert!(matches!(result, Err(UseCaseError::NotFound("user"))));
-        assert!(setup.gateway.sent().is_empty());
-        assert!(!setup.repository.inbox_has(&entry));
+        let sent = setup.gateway.sent();
+        assert_eq!(sent.len(), 2);
+        assert!(
+            sent[0]
+                .body
+                .starts_with("Um usuário da empresa pediu para apagar a companhia")
+        );
+        assert!(setup.repository.inbox_has(&entry));
     }
 
     #[tokio::test]
