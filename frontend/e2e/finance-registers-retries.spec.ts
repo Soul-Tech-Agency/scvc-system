@@ -67,7 +67,7 @@ async function openPage(page: Page, path: string, { confirmation = false } = {})
     "POST /employee-payments": save(anEmployeePayment(), { salary_duplicate: null }),
     "POST /fixations": save(aFixation()),
   };
-  const now = new Date(Date.now() - 3_600_000).toISOString();
+  const posted = "2026-03-09T11:00:00Z";
   await storeActiveCompany(page, owner.id);
   await mockApi(page, {
     ...signedIn(),
@@ -86,7 +86,7 @@ async function openPage(page: Page, path: string, { confirmation = false } = {})
       status: 200,
       body: pageOf([aStockBalance({ owner_id: PRODUCER_ID, harvest_id: HARVEST_ID, quantity: sacks(600) })]),
     }),
-    "GET /board-prices": () => ({ status: 200, body: pageOf([aBoardPrice({ effective_at: now, created_at: now })]) }),
+    "GET /board-prices": () => ({ status: 200, body: pageOf([aBoardPrice({ effective_at: posted, created_at: posted })]) }),
     "GET /contracts": () => ({ status: 200, body: pageOf([contract()]) }),
     "GET /contracts/*": () => ({ status: 200, body: { data: contract() } }),
     "GET /fixations": () => ({ status: 200, body: pageOf([]) }),
@@ -143,6 +143,8 @@ async function fillPurchase(page: Page) {
   await choose(page, "Produto", /^Soja/);
   await expect(page.getByRole("combobox", { name: "Safra" })).toContainText("Soja 2025/26");
   await page.getByRole("textbox", { name: "Quantidade" }).fill("200");
+  await page.getByRole("textbox", { name: "Data da compra" }).fill("10/03/2026");
+  await page.getByRole("textbox", { name: "Hora da compra" }).fill("11:00");
   await expect(page.getByText(/^Lousa usada: R\$/)).toBeVisible();
 }
 

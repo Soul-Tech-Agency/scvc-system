@@ -12,12 +12,15 @@ import { valueOf } from "@/lib/grain-value";
 import type { RegisterPurchaseBody, UpdatePurchaseBody } from "../api/purchases";
 import type { Pricing } from "../lib/contracts";
 import type { InstallmentInput } from "../lib/installments";
+import { brasiliaMoment, brasiliaParts, instantMoment, isTime } from "../lib/moment";
+import { purchaseMomentOf } from "../lib/purchase-moment";
 import {
   WITHHOLDING_MESSAGES,
   ratesReachWhole,
   withholdingBreakdown,
   type WithholdingChoice,
 } from "../lib/withholdings";
+import { BOARD_PRICE_MESSAGES } from "./board-price-schema";
 import type { ContractQuantityUnit } from "./contract-schema";
 import { installmentIssues, installmentValues } from "./installments-schema";
 
@@ -27,8 +30,13 @@ export const PURCHASE_MESSAGES = {
   harvest: "Escolha a safra ou marque Sem safra.",
   date: "Informe a data da compra.",
   future: "A data não pode ser no futuro.",
+  time: "Informe a hora da compra.",
+  futureMoment: "A data e a hora da compra não podem estar no futuro.",
   pricing: "Escolha como a compra será precificada.",
   boardPrice: "Escolha a lousa.",
+  noBoardPrice: "Lance a lousa ou mude a data ou a hora.",
+  noBoardPriceInDialog: "Lance a lousa.",
+  boardPriceUnread: "A lousa ainda não foi carregada.",
   premium: "Informe o adicional. Use R$ 0,00 se não houver.",
   contract: "Escolha o contrato.",
 };
@@ -45,6 +53,8 @@ export type PurchasePriceInput = {
   pricing: PurchasePricing | null;
   boardPrice: string | null;
   boardPricePrice: number | null;
+  boardPriceSince: string | null;
+  boardPriceUnread?: boolean;
   premium: NumberFieldValue;
   contract: string | null;
   contractPricing: Pricing | null;
@@ -58,7 +68,8 @@ export type PurchaseFormInput = PurchasePriceInput & {
   harvest: string | null;
   quantity: NumberFieldValue;
   unit: ContractQuantityUnit;
-  date: string;
+  date: string | null;
+  time: string | null;
   payment: PurchasePayment;
   installments: InstallmentInput[];
   withholdings: WithholdingChoice[] | null;
@@ -72,6 +83,7 @@ export const EMPTY_PRICE: PurchasePriceInput = {
   pricing: null,
   boardPrice: null,
   boardPricePrice: null,
+  boardPriceSince: null,
   premium: 0,
   contract: null,
   contractPricing: null,
@@ -105,7 +117,7 @@ export function needsBoardPrice(input: Pick<PurchasePriceInput, "pricing" | "con
 
 type Issue = { path: (string | number)[]; message: string };
 
-export function priceIssues(input: PurchasePriceInput): Issue[] {
+export function priceIssues(input: PurchasePriceInput, missingBoardPrice = PURCHASE_MESSAGES.boardPrice): Issue[] {
   const issues: Issue[] = [];
   if (input.pricing === null) {
     issues.push({ path: ["pricing"], message: PURCHASE_MESSAGES.pricing });
@@ -115,7 +127,10 @@ export function priceIssues(input: PurchasePriceInput): Issue[] {
     issues.push({ path: ["contract"], message: PURCHASE_MESSAGES.contract });
   }
   if (needsBoardPrice(input) && input.boardPrice === null) {
-    issues.push({ path: ["boardPrice"], message: PURCHASE_MESSAGES.boardPrice });
+    issues.push({
+      path: ["boardPrice"],
+      message: input.boardPriceUnread ? PURCHASE_MESSAGES.boardPriceUnread : missingBoardPrice,
+    });
   }
   if (input.pricing === "spot") {
     if (input.premium === null) issues.push({ path: ["premium"], message: PURCHASE_MESSAGES.premium });
@@ -149,6 +164,8 @@ const priceShape = {
   pricing: z.enum(PURCHASE_PRICINGS).nullable(),
   boardPrice: z.string().nullable(),
   boardPricePrice: z.number().nullable(),
+  boardPriceSince: z.string().nullable(),
+  boardPriceUnread: z.boolean().optional(),
   premium: z.custom<NumberFieldValue>(),
   contract: z.string().nullable(),
   contractPricing: z.custom<Pricing | null>(),
@@ -156,16 +173,44 @@ const priceShape = {
   contractPremium: z.number().nullable(),
 };
 
-export const purchasePriceSchema = z.object(priceShape).transform((values, context): PurchasePriceValues => {
-  const issues = priceIssues(values);
-  for (const issue of issues) context.addIssue({ code: "custom", message: issue.message, path: issue.path, input: values });
-  if (issues.length > 0) return z.NEVER;
-  return priceBodyOf(values);
-});
+function priceSchema(missingBoardPrice?: string) {
+  return z.object(priceShape).transform((values, context): PurchasePriceValues => {
+    const issues = priceIssues(values, missingBoardPrice);
+    for (const issue of issues) context.addIssue({ code: "custom", message: issue.message, path: issue.path, input: values });
+    if (issues.length > 0) return z.NEVER;
+    return priceBodyOf(values);
+  });
+}
+
+export const purchasePriceSchema = priceSchema();
+export const purchasePriceAtMomentSchema = priceSchema(PURCHASE_MESSAGES.noBoardPriceInDialog);
 
 const purchaseDate = dateSchema({ requiredMessage: PURCHASE_MESSAGES.date });
 
-export function purchaseFormSchema(today: string) {
+export type SentMoment = { purchased_on: string; purchased_at: string };
+
+function sentMoment(
+  typed: Pick<PurchaseFormInput, "date" | "time" | "boardPriceSince">,
+  now: number,
+  add: (path: string[], message: string) => void,
+): SentMoment | null {
+  const { date, time, at } = purchaseMomentOf(typed, now);
+  if (at === "latest") {
+    const since = typed.boardPriceSince ? Date.parse(typed.boardPriceSince) + 1 : 0;
+    const instant = Math.max(now, since);
+    return { purchased_on: brasiliaParts(new Date(instant)).date, purchased_at: instantMoment(instant) };
+  }
+  const day = purchaseDate.safeParse(date);
+  const future = day.success && day.data > brasiliaParts(new Date(now)).date;
+  if (!day.success) add(["date"], day.error.issues[0]?.message ?? DATE_MESSAGES.invalid);
+  else if (future) add(["date"], PURCHASE_MESSAGES.future);
+  if (time === "") add(["time"], PURCHASE_MESSAGES.time);
+  else if (!isTime(time)) add(["time"], BOARD_PRICE_MESSAGES.time);
+  else if (at !== null && at > now && !future) add(["time"], PURCHASE_MESSAGES.futureMoment);
+  return at === null ? null : { purchased_on: date, purchased_at: brasiliaMoment(date, time) };
+}
+
+export function purchaseFormSchema(now: () => number, held: SentMoment | null = null) {
   return z
     .object({
       ...priceShape,
@@ -174,7 +219,8 @@ export function purchaseFormSchema(today: string) {
       harvest: z.string().nullable(),
       quantity: z.custom<NumberFieldValue>(),
       unit: z.enum(["sc", "kg"]),
-      date: z.string(),
+      date: z.string().nullable(),
+      time: z.string().nullable(),
       payment: z.enum(PURCHASE_PAYMENTS),
       installments: z.array(z.custom<InstallmentInput>()),
       withholdings: z.custom<WithholdingChoice[] | null>(),
@@ -192,10 +238,10 @@ export function purchaseFormSchema(today: string) {
       if (quantity === null) add(["quantity"], QUANTITY_MESSAGES.required);
       else if (isInvalidNumber(quantity)) add(["quantity"], quantity.invalid);
       else if (quantity <= 0) add(["quantity"], QUANTITY_MESSAGES.positive);
-      const date = purchaseDate.safeParse(values.date);
-      if (!date.success) add(["date"], date.error.issues[0]?.message ?? DATE_MESSAGES.invalid);
-      else if (date.data > today) add(["date"], PURCHASE_MESSAGES.future);
-      for (const issue of priceIssues(values)) add(issue.path, issue.message);
+      const moment = held ?? sentMoment(values, now(), add);
+      for (const issue of priceIssues(values, PURCHASE_MESSAGES.noBoardPrice)) {
+        if (moment || issue.path[0] !== "boardPrice") add(issue.path, issue.message);
+      }
       const withholdings = values.withholdings ?? null;
       if (withholdings && ratesReachWhole(withholdings)) add(["withholdings"], WITHHOLDING_MESSAGES.atOrAbove100);
       const priced = values.pricing === "spot" || values.pricing === "contract";
@@ -207,13 +253,13 @@ export function purchaseFormSchema(today: string) {
           add(["installments", ...issue.path], issue.message);
         }
       }
-      if (failed || !date.success || typeof quantity !== "number") return z.NEVER;
+      if (failed || !moment || typeof quantity !== "number") return z.NEVER;
       return {
         producer_id: values.producer ?? "",
         product_id: values.product ?? "",
         harvest_id: values.harvest === WITHOUT_HARVEST ? null : values.harvest,
         quantity,
-        purchased_on: date.data,
+        ...moment,
         ...priceBodyOf(values),
         ...(withholdings ? { withholding_tax_ids: withholdings.map((choice) => choice.tax_id) } : {}),
         ...(split ? { installments: installmentValues(values.installments) } : {}),

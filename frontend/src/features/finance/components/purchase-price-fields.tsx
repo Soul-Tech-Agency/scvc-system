@@ -10,10 +10,12 @@ import { Button } from "@/components/ui/button";
 import { useCan } from "@/lib/account/active-company-context";
 import { formatMoney } from "@/lib/formatters";
 
+import { useBoardPricesOfDay } from "../api/board-prices";
 import { contractQueryOptions, type Contract } from "../api/contracts";
 import { isPricing } from "../lib/contracts";
 import { sacksText } from "../lib/commercial";
 import { productBoardPricesPath } from "../lib/paths";
+import type { BoardPriceMoment } from "../lib/purchase-moment";
 import { needsBoardPrice, type PurchasePriceInput, type PurchasePricing } from "../schemas/purchase-schema";
 import { BoardPriceDialog } from "./board-price-dialog";
 import { BOARD_PRICE_SELECT_TEXTS, BoardPriceSelect } from "./board-price-select";
@@ -33,6 +35,7 @@ export const PURCHASE_PRICE_TEXTS = {
   oneHarvest: "Contratos são de uma safra. Escolha a safra da compra.",
   oneHarvestDialog: "Contratos são de uma safra, e esta compra não tem safra.",
   otherBoardPrice: "Escolha outra lousa.",
+  checkPrice: "Confira o preço e envie de novo.",
   spotShown: "Campos da lousa mostrados",
   contractShown: "Campos do contrato mostrados",
   priceHidden: "Campos do preço ocultos",
@@ -65,6 +68,8 @@ export type PurchasePriceFieldsProps = {
   harvestId: string | null;
   withoutHarvest: boolean;
   date: string | null;
+  at?: BoardPriceMoment;
+  time?: string;
   quantity: number | null;
   allowLater: boolean;
   insideDialog: boolean;
@@ -78,6 +83,8 @@ export function PurchasePriceFields({
   harvestId,
   withoutHarvest,
   date,
+  at,
+  time,
   quantity,
   allowLater,
   insideDialog,
@@ -85,6 +92,7 @@ export function PurchasePriceFields({
 }: PurchasePriceFieldsProps) {
   const form = useFormContext<PurchasePriceInput>();
   const canPost = useCan("board_price:create");
+  const canReadBoardPrices = useCan("board_price:read");
   const [posting, setPosting] = useState(false);
   const pricing = useWatch({ control: form.control, name: "pricing" });
   const contractId = useWatch({ control: form.control, name: "contract" });
@@ -103,6 +111,16 @@ export function PurchasePriceFields({
   const remaining = chosen ? toDeliverOf(chosen) : null;
   const exceeds = remaining !== null && quantity !== null && quantity > remaining;
   const boardPriceShown = needsBoardPrice({ pricing, contractPricing });
+  const boardPriceProduct = boardPriceShown && canReadBoardPrices ? productId : null;
+  const boardPrices = useBoardPricesOfDay(boardPriceProduct, date);
+  const boardPriceUnread =
+    at !== undefined && boardPriceProduct !== null && date !== null && boardPrices.data === undefined;
+
+  useEffect(() => {
+    if ((form.getValues("boardPriceUnread") ?? false) === boardPriceUnread) return;
+    form.setValue("boardPriceUnread", boardPriceUnread);
+    if (form.getFieldState("boardPrice").error?.type === "custom") void form.trigger("boardPrice");
+  }, [boardPriceUnread, form]);
 
   const postAction = (
     <>
@@ -195,7 +213,9 @@ export function PurchasePriceFields({
           name="boardPrice"
           label={PURCHASE_PRICE_TEXTS.boardPrice}
           errorHint={(type) => {
-            if (type === "board_price_not_in_effect") return PURCHASE_PRICE_TEXTS.otherBoardPrice;
+            if (type === "board_price_not_in_effect") {
+              return at === undefined ? PURCHASE_PRICE_TEXTS.otherBoardPrice : PURCHASE_PRICE_TEXTS.checkPrice;
+            }
             if (type === "board_price_missing" && canPost) return postAction;
             return null;
           }}
@@ -206,11 +226,20 @@ export function PurchasePriceFields({
               productId={productId}
               productName={productName}
               date={date}
+              at={at}
+              time={time}
               value={field.value}
               postHref={insideDialog && productId ? productBoardPricesPath(productId) : undefined}
               onChange={(next, entry) => {
-                field.onChange(next);
+                if (at === undefined) field.onChange(next);
+                else {
+                  form.setValue("boardPrice", next);
+                  if (next && form.getFieldState("boardPrice").error?.type !== "board_price_not_in_effect") {
+                    form.clearErrors("boardPrice");
+                  }
+                }
                 form.setValue("boardPricePrice", entry?.price_per_sack ?? null);
+                form.setValue("boardPriceSince", entry?.effective_at ?? null);
               }}
               onBlur={field.onBlur}
             />

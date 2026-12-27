@@ -135,6 +135,7 @@ describe("PurchaseFormPage", () => {
         harvest_id: HARVEST_ID,
         quantity: sacks(600),
         purchased_on: todayInBrasilia(),
+        purchased_at: expect.stringMatching(new RegExp(`^${todayInBrasilia()}T.*-03:00$`)),
         spot_price: { board_price_id: BOARD_PRICE_ID, premium: 100 },
         withholding_tax_ids: [],
       },
@@ -177,6 +178,7 @@ describe("PurchaseFormPage", () => {
       harvest_id: null,
       quantity: sacks(100),
       purchased_on: todayInBrasilia(),
+      purchased_at: expect.stringMatching(new RegExp(`^${todayInBrasilia()}T.*-03:00$`)),
       withholding_tax_ids: [],
     });
   });

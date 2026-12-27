@@ -11,6 +11,7 @@ import {
   producerName,
   productAndHarvest,
   purchaseCountText,
+  purchaseMomentText,
   purchasePriceOrigin,
   purchasePriceSource,
   purchaseUsedBoardPrice,
@@ -214,5 +215,19 @@ describe("sale texts", () => {
     const sale = aSale({ items: [aSale().items[0]!, aSale().items[0]!] });
     expect(fixationReceivables(sale)).toHaveLength(1);
     expect(fixationReceivables(aSale({ items: [unpriced] }))).toEqual([]);
+  });
+});
+
+describe("purchaseMomentText", () => {
+  it("shows the hour of the purchase in Brasília time (AC-16)", () => {
+    expect(purchaseMomentText({ purchased_on: "2026-03-10", purchased_at: "2026-03-10T14:00:00Z" })).toBe("10/03/2026 às 11:00");
+    expect(purchaseMomentText({ purchased_on: "2026-03-10", purchased_at: "2026-03-11T02:30:00Z" })).toBe("10/03/2026 às 23:30");
+  });
+
+  it("shows only the date without a time, also in the answer of an older API", () => {
+    const older = aPurchase({ purchased_on: "2026-03-10" });
+    Reflect.deleteProperty(older, "purchased_at");
+    expect(purchaseMomentText({ purchased_on: "2026-03-10", purchased_at: null })).toBe("10/03/2026");
+    expect(purchaseMomentText(older)).toBe("10/03/2026");
   });
 });

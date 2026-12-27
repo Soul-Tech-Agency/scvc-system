@@ -12,7 +12,7 @@ import { restrictedTo } from "@/test/render";
 import type { BoardPrice } from "../api/board-prices";
 import { SOY_ID, aBoardPrice } from "../test/factories";
 import { lastQuery, renderPage, serveBoardPrices, serveProducts } from "../test/helpers";
-import { BoardPriceSelect, boardPriceOptions } from "./board-price-select";
+import { BoardPriceSelect, boardPriceAt, boardPriceOptions } from "./board-price-select";
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
 
@@ -70,6 +70,17 @@ describe("BoardPriceSelect", () => {
     ]);
     await userEvent.click(options[1] as HTMLElement);
     await waitFor(() => expect(screen.getByRole("status", { name: "" })).toHaveTextContent("b2"));
+  });
+
+  it("finds the entry in effect at a moment, its exact start included", () => {
+    const entries = [afternoon, carried, morning];
+    expect(boardPriceAt(entries, Date.parse("2026-03-10T14:00:00Z"))).toBe(morning);
+    expect(boardPriceAt(entries, Date.parse("2026-03-10T16:59:59Z"))).toBe(morning);
+    expect(boardPriceAt(entries, Date.parse("2026-03-10T17:00:00Z"))).toBe(afternoon);
+    expect(boardPriceAt(entries, Date.parse("2026-03-10T10:59:00Z"))).toBe(carried);
+    expect(boardPriceAt([morning], Date.parse("2026-03-10T10:59:00Z"))).toBeNull();
+    expect(boardPriceAt(entries, "latest")).toBe(afternoon);
+    expect(boardPriceAt(entries, null)).toBeNull();
   });
 
   it("marks the entry in effect now on today's date", () => {

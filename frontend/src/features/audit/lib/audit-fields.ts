@@ -41,6 +41,7 @@ export const FIELD_LABELS: Readonly<Record<string, string>> = {
   last_digits: "4 últimos dígitos",
   bank_account_id: "Conta do débito",
   card_id: "Cartão",
+  purchased_at: "Hora da compra",
 };
 
 export const NESTED_FIELD_LABELS: Readonly<Record<string, Readonly<Record<string, string>>>> = {

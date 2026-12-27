@@ -1,3 +1,4 @@
+import { HttpResponse } from "msw";
 import { NuqsTestingAdapter, type OnUrlUpdateFunction } from "nuqs/adapters/testing";
 import type { ReactElement } from "react";
 
@@ -8,6 +9,7 @@ import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { renderInCompany } from "@/test/render";
 
+import { SERVER_CLOCK_PATH } from "../api/server-clock";
 import type { TitleRow } from "../api/titles";
 import { accountTotals, anAccountDetail } from "./factories";
 
@@ -329,11 +331,21 @@ export function serveHarvests(rows: HarvestData[]): Served {
   return record;
 }
 
+export function serveServerClock(ahead = 0) {
+  server.use(
+    http.untyped.head(
+      `${window.location.origin}${SERVER_CLOCK_PATH}`,
+      () => new HttpResponse(null, { headers: { Date: new Date(Date.now() + ahead).toUTCString() } }),
+    ),
+  );
+}
+
 export function serveBoardPrices(
   pick: (query: URLSearchParams) => BoardPriceData[],
   total?: (query: URLSearchParams, rows: BoardPriceData[]) => number,
 ): Served {
   const record = served();
+  serveServerClock();
   server.use(
     http.get("/board-prices", ({ request, response }) => {
       const query = new URL(request.url).searchParams;

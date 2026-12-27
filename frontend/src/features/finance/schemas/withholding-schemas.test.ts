@@ -36,6 +36,7 @@ function purchaseInput(overrides: Partial<PurchaseFormInput> = {}): PurchaseForm
     quantity: sacks(500),
     unit: "sc",
     date: TODAY,
+    time: "11:00",
     pricing: "spot",
     boardPrice: "bp1",
     boardPricePrice: 6_000,
@@ -96,7 +97,7 @@ describe("withholdingTaxFormSchema", () => {
 });
 
 describe("purchaseFormSchema with taxes", () => {
-  const schema = purchaseFormSchema(TODAY);
+  const schema = purchaseFormSchema(() => Date.parse(`${TODAY}T23:00:00-03:00`));
 
   it("sends the checked taxes, empty when none, and nothing when they were not shown", () => {
     expect(schema.parse(purchaseInput({ withholdings: [funrural] })).withholding_tax_ids).toEqual(["f"]);

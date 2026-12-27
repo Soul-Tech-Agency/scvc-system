@@ -120,6 +120,17 @@ async function typeQuantity(text: string) {
   await userEvent.type(field, text);
 }
 
+async function typeMoment(date: string, time: string) {
+  await typeIn("Data da compra", date);
+  await typeIn("Hora da compra", time);
+}
+
+async function typeIn(field: string, text: string) {
+  const input = screen.getByRole("textbox", { name: field });
+  await userEvent.clear(input);
+  await userEvent.type(input, text);
+}
+
 function register(): HTMLElement {
   return screen.getByRole("button", { name: /^Registrar (compra|fixação)$/ });
 }
@@ -240,11 +251,10 @@ describe("Registrar compra: the price", () => {
     });
     renderPage(<PurchaseFormPage />);
     await fillPurchase();
-    const date = screen.getByRole("textbox", { name: "Data da compra" });
-    await userEvent.clear(date);
-    await userEvent.type(date, "10/03/2026");
-    await userEvent.tab();
-    expect(plain(await screen.findByText(/^Lousa usada: R\$/))).toBe("Lousa usada: R$ 121,50 · desde 14:00 de 09/03/2026");
+    await typeMoment("10/03/2026", "11:00");
+    expect(plain(await screen.findByText(/^Lousa usada: R\$/))).toBe(
+      "Lousa usada: R$ 121,50 · em vigor às 11:00 de 10/03/2026",
+    );
     await waitFor(() => {
       const query = prices.queries.at(-1);
       expect(query?.get("in_effect_on")).toBe("2026-03-10");
@@ -252,7 +262,7 @@ describe("Registrar compra: the price", () => {
     });
   });
 
-  it("lets the person choose among the entries of a day, oldest first, written in full", async () => {
+  it("takes the lousa of the time typed, without a choice among the entries of the day (AC-13)", async () => {
     const { bodies } = setup({
       boardPrices: () => [
         aBoardPrice({ id: "bp3", effective_at: "2026-03-10T17:00:00Z", price_per_sack: 12_150 }),
@@ -262,30 +272,24 @@ describe("Registrar compra: the price", () => {
     });
     renderPage(<PurchaseFormPage />);
     await fillPurchase();
-    const date = screen.getByRole("textbox", { name: "Data da compra" });
-    await userEvent.clear(date);
-    await userEvent.type(date, "10/03/2026");
-    await userEvent.tab();
     await typeQuantity("200");
-    const select = await screen.findByRole("combobox", { name: "Lousa usada" });
-    expect(select).toHaveTextContent(/R\$ 121,50/);
-    expect(screen.getByText("Se o preço foi combinado em outro horário do dia, escolha a lousa daquele horário.")).toBeInTheDocument();
-    await userEvent.click(select);
-    const options = (await screen.findAllByRole("option")).map((option) => plain(option));
-    expect(options[0]).toContain("R$ 118,00");
-    expect(options[0]).toContain("até 08:00");
-    expect(options[0]).toContain("(vinda do dia anterior)");
-    expect(options[1]).toContain("R$ 120,00");
-    expect(options[1]).toContain("das 08:00 às 14:00");
-    expect(options[2]).toContain("R$ 121,50");
-    expect(options[2]).toContain("desde 14:00");
-    expect(options[2]).toContain("(a última do dia)");
-    await userEvent.click(screen.getByRole("option", { name: /R\$\s120,00/ }));
+    await typeMoment("10/03/2026", "14:00");
+    expect(plain(await screen.findByText(/^Lousa usada: R\$/))).toBe(
+      "Lousa usada: R$ 121,50 · em vigor às 14:00 de 10/03/2026",
+    );
+    await typeMoment("10/03/2026", "07:59");
+    expect(plain(await screen.findByText(/^Lousa usada: R\$/))).toContain("R$ 118,00 · em vigor às 07:59");
+    await typeMoment("10/03/2026", "11:00");
+    expect(plain(await screen.findByText(/^Lousa usada: R\$/))).toContain("R$ 120,00 · em vigor às 11:00");
+    expect(screen.queryByRole("combobox", { name: "Lousa usada" })).not.toBeInTheDocument();
     await userEvent.type(screen.getByRole("textbox", { name: "Adicional por saca" }), "100");
+    const summary = screen.getByRole("heading", { name: "Resumo" }).closest("section") as HTMLElement;
+    await waitFor(() => expect(plain(summary)).toContain("R$ 121,00 / sc"));
     await userEvent.click(register());
     await waitFor(() => expect(bodies).toHaveLength(1));
     expect(bodies[0]).toMatchObject({
       purchased_on: "2026-03-10",
+      purchased_at: "2026-03-10T11:00:00-03:00",
       spot_price: { board_price_id: "bp2", premium: 100 },
     });
   });
@@ -306,7 +310,7 @@ describe("Registrar compra: the price", () => {
     await typeQuantity("10");
     expect(await screen.findByText("Não há lousa de Soja em vigor nesse momento.")).toBeInTheDocument();
     await userEvent.click(register());
-    expect(await screen.findByText("Escolha a lousa.")).toBeInTheDocument();
+    expect(await screen.findByText("Lance a lousa ou mude a data ou a hora.")).toBeInTheDocument();
     expect(bodies).toHaveLength(0);
 
     await userEvent.click(screen.getByRole("button", { name: "Lançar lousa" }));
@@ -458,10 +462,10 @@ describe("Registrar compra: what the API refuses", () => {
     expect(await screen.findByText("A safra não é da cultura deste produto.")).toBeInTheDocument();
   });
 
-  it("shows the message of a board price that is not in effect and asks for another", async () => {
+  it("shows the message of a board price that is not in effect and asks to check the price", async () => {
     await submitWith(422, "board_price_not_in_effect", "A lousa não estava em vigor nesse dia.");
     expect(await screen.findByText("A lousa não estava em vigor nesse dia.")).toBeInTheDocument();
-    expect(screen.getByText("Escolha outra lousa.")).toBeInTheDocument();
+    expect(screen.getByText("Confira o preço e envie de novo.")).toBeInTheDocument();
   });
 
   it("puts the invalid field where the API says", async () => {
@@ -548,16 +552,13 @@ describe("Registrar compra: one more", () => {
   });
 
   it("keeps the product, the harvest, the date, and the way of pricing, and clears the producer and the adicional", async () => {
-    setup();
+    setup({ boardPrices: () => [aBoardPrice({ effective_at: "2026-03-09T17:00:00Z" })] });
     renderPage(<PurchaseFormPage />);
     await fillPurchase();
     await typeQuantity("100");
     await screen.findByText(/^Lousa usada: R\$/);
     await userEvent.type(screen.getByRole("textbox", { name: "Adicional por saca" }), "200");
-    const date = screen.getByRole("textbox", { name: "Data da compra" });
-    await userEvent.clear(date);
-    await userEvent.type(date, "10/03/2026");
-    await userEvent.tab();
+    await typeMoment("10/03/2026", "11:00");
     await userEvent.click(screen.getAllByRole("button", { name: "Registrar e adicionar outra" })[0] as HTMLElement);
     await screen.findByText("Compra registrada. Formulário limpo.");
     await waitFor(() => expect(screen.getByRole("combobox", { name: "Produtor" })).toHaveFocus());
@@ -565,6 +566,7 @@ describe("Registrar compra: one more", () => {
     expect(screen.getByRole("combobox", { name: "Produto" })).toHaveTextContent("Soja");
     expect(screen.getByRole("combobox", { name: "Safra" })).toHaveTextContent("Soja 2025/26");
     expect(screen.getByRole("textbox", { name: "Data da compra" })).toHaveValue("10/03/2026");
+    expect(screen.getByRole("textbox", { name: "Hora da compra" })).toHaveValue("");
     expect(screen.getByRole("radio", { name: "Pela lousa do dia" })).toBeChecked();
     expect(screen.getByRole("textbox", { name: "Adicional por saca" })).toHaveValue("0,00");
     expect(screen.getByRole("textbox", { name: "Quantidade" })).toHaveValue("");
