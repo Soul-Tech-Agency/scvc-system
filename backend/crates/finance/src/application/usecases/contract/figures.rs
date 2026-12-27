@@ -55,6 +55,8 @@ pub struct ContractView {
     pub figures: ContractFigures,
     pub brokerage: Option<Brokerage>,
     pub owed: Option<BrokerageOwed>,
+    /// The live account of what was charged at the closing (#148), only for who reads titles.
+    pub shortfall_title_id: Option<Uuid>,
     pub quality_items: QualityItems,
     pub barter: Option<BarterView>,
     pub attachments: Vec<ContractAttachment>,
@@ -72,6 +74,7 @@ impl ContractView {
             figures,
             brokerage: None,
             owed: None,
+            shortfall_title_id: None,
             quality_items,
             barter: None,
             attachments,
@@ -351,6 +354,7 @@ pub async fn views(
                 barter: barters.remove(&contract.id()),
                 attachments: attachments.remove(&contract.id()).unwrap_or_default(),
                 owed: None,
+                shortfall_title_id: None,
                 contract,
                 figures,
                 quality_items,
@@ -359,11 +363,41 @@ pub async fn views(
         .collect())
 }
 
+async fn find_shortfall_titles(
+    repositories: &Repositories,
+    actor: &Actor,
+    views: &mut [ContractView],
+) -> Result<(), UseCaseError> {
+    let origins: Vec<TitleOrigin> = views
+        .iter()
+        .filter(|view| view.contract.shortfall().is_some())
+        .map(|view| TitleOrigin::ContractShortfall(view.contract.id()))
+        .collect();
+    if origins.is_empty() || !actor.has("title:read") {
+        return Ok(());
+    }
+    let titles = repositories
+        .titles
+        .by_origins(actor.company_id(), &origins)
+        .await?;
+    for view in views.iter_mut() {
+        let origin = TitleOrigin::ContractShortfall(view.contract.id());
+        view.shortfall_title_id = titles
+            .iter()
+            .find(|title| title.origin() == origin)
+            .map(Title::id);
+    }
+    Ok(())
+}
+
+/// What the contracts left to pay or to receive that the caller may see: the broker's part and
+/// the account of the difference.
 pub async fn owe(
     repositories: &Repositories,
     actor: &Actor,
     views: &mut [ContractView],
 ) -> Result<(), UseCaseError> {
+    find_shortfall_titles(repositories, actor, views).await?;
     if !actor.has("commission:read") {
         return Ok(());
     }

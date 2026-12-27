@@ -405,6 +405,7 @@ impl RegisterContractUseCase {
                     payable: book.payable().cloned(),
                     payable_not_charged: 0,
                 }),
+            shortfall_title_id: None,
             brokerage,
             quality_items: quality
                 .map(|quality| quality.items().clone())

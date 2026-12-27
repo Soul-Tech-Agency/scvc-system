@@ -1012,6 +1012,70 @@ async fn contracts_are_numbered_per_kind_and_renumbered_by_hand(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = false)]
+async fn a_purchase_contract_closes_short_with_its_charge_through_the_route(pool: PgPool) {
+    let api = api(&pool).await;
+    api.created(
+        "/board-prices",
+        json!({ "product_id": api.soybean, "effective_at": "2026-03-10T08:00:00-03:00", "price_per_sack": 12_500 }),
+    )
+    .await;
+    let contract = api
+        .contract(
+            "purchase",
+            300,
+            json!({ "pricing": "fixed", "price_per_sack": 11_000, "payment_modality": "on_delivery" }),
+        )
+        .await;
+    let uri = format!("/contracts/{}/close", id(&contract));
+    let due_on = crate::enterprise::value_objects::calendar::today().to_string();
+    let body = |amount: i64| json!({ "charge": { "amount": amount, "due_on": due_on } });
+
+    let (forbidden, _) = api
+        .call(
+            Some(&["contract:update"]),
+            Method::POST,
+            &uri,
+            Some(body(450_000)),
+        )
+        .await;
+    let (unknown, unknown_code) = api
+        .error(Method::POST, &uri, Some(json!({ "charges": body(1) })))
+        .await;
+    let (zero, zero_body) = api.owner(Method::POST, &uri, Some(body(0))).await;
+    let closed = api.ok(Method::POST, &uri, Some(body(450_000))).await;
+    let titles = api
+        .ok(Method::GET, "/titles?origin=contract_shortfall", None)
+        .await;
+
+    assert_eq!(contract["shortfall"], Value::Null);
+    assert_eq!(forbidden, StatusCode::FORBIDDEN);
+    assert_eq!(
+        (unknown, unknown_code.as_str()),
+        (StatusCode::BAD_REQUEST, "bad_request")
+    );
+    assert_eq!(zero, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(zero_body["error"]["field"], "charge.amount");
+    assert_eq!(titles["meta"]["total"], 1);
+    let title = &titles["data"][0];
+    assert_eq!(title["kind"], "receivable");
+    assert_eq!(title["origin_id"], contract["id"]);
+    assert_eq!(title["open_amount"], 450_000);
+    assert_eq!(closed["data"]["status"], "closed");
+    assert_eq!(
+        closed["data"]["shortfall"],
+        json!({
+            "owed_by": "partner",
+            "quantity": 300 * SACK,
+            "contract_price": 11_000,
+            "board_price": 12_500,
+            "suggested_amount": 450_000,
+            "amount": 450_000,
+            "title_id": title["id"],
+        })
+    );
+}
+
+#[sqlx::test(migrations = false)]
 async fn a_purchase_fixation_takes_the_lousa_of_its_moment_and_keeps_it(pool: PgPool) {
     let api = api(&pool).await;
     api.stock.set(

@@ -13,7 +13,9 @@ use super::contract_attachment::ContractAttachmentData;
 use super::quality_standard::{QualityItemBody, QualityItemData, item_inputs};
 use crate::application::usecases::Labels;
 use crate::application::usecases::brokerage::{BrokerageInput, BrokeragePatch};
-use crate::application::usecases::contract::close::{CloseContractRequest, CloseContractUseCase};
+use crate::application::usecases::contract::close::{
+    CloseContractRequest, CloseContractUseCase, ShortfallChargeInput,
+};
 use crate::application::usecases::contract::figures::ContractView;
 use crate::application::usecases::contract::get::{GetContractRequest, GetContractUseCase};
 use crate::application::usecases::contract::list::{ListContractsRequest, ListContractsUseCase};
@@ -90,6 +92,54 @@ pub struct RegisterContractBody {
 #[serde(deny_unknown_fields)]
 pub struct BarterBody {
     input_purchase_ids: Vec<Uuid>,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ContractChargeBody {
+    #[schema(example = 450_000)]
+    amount: i64,
+    #[schema(example = "2027-01-15")]
+    due_on: NaiveDate,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CloseContractBody {
+    charge: Option<ContractChargeBody>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct ContractShortfallData {
+    #[schema(example = "partner")]
+    owed_by: String,
+    #[schema(example = 18_000_000)]
+    quantity: i64,
+    #[schema(required = true, example = 11_000)]
+    contract_price: Option<i64>,
+    #[schema(required = true, example = 12_500)]
+    board_price: Option<i64>,
+    #[schema(required = true, example = 450_000)]
+    suggested_amount: Option<i64>,
+    #[schema(example = 450_000)]
+    amount: i64,
+    #[schema(required = true)]
+    title_id: Option<Uuid>,
+}
+
+impl ContractShortfallData {
+    fn of(view: &ContractView) -> Option<Self> {
+        let charged = view.contract.shortfall()?;
+        Some(Self {
+            owed_by: charged.owed_by.as_str().to_string(),
+            quantity: charged.quantity,
+            contract_price: charged.contract_price,
+            board_price: charged.board_price,
+            suggested_amount: charged.suggested_amount,
+            amount: charged.amount,
+            title_id: view.shortfall_title_id,
+        })
+    }
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -336,6 +386,8 @@ pub struct ContractData {
     status: String,
     #[schema(required = true)]
     closed_at: Option<DateTime<Utc>>,
+    #[schema(required = true)]
+    shortfall: Option<ContractShortfallData>,
     delivered: i64,
     #[schema(required = true)]
     missing: Option<i64>,
@@ -424,6 +476,7 @@ impl ContractData {
                 "open".to_string()
             },
             closed_at: contract.closed_at(),
+            shortfall: ContractShortfallData::of(view),
             delivered: figures.delivered,
             missing: figures.missing,
             delivered_value: figures.delivered_value,
@@ -761,13 +814,15 @@ pub async fn update(
     tag = "finance",
     security(("session" = []), ("integration_key" = [])),
     params(("id" = Uuid, Path, description = "The contract's id")),
+    request_body(content = Option<CloseContractBody>, description = "Optional: no body, `{}`, or `charge: null` closes without charging. `charge`, on a purchase contract closed with less delivered than agreed, creates one account receivable from the producer with the closing: `amount` in cents, above 0, and `due_on`, today or later, both always typed (the server never fills an amount)"),
     responses(
-        (status = 200, description = "The contract, closed: it takes no new allocations, fixations, or links, and keeps its links as history. Closing a closed contract changes nothing", body = ContractBody),
-        (status = 400, description = "Malformed id (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 200, description = "The contract, closed: it takes no new allocations, fixations, or links, and keeps its links as history. `shortfall` says what was charged (`null` when nothing was): who owes, the missing grams (by value, what the value left buys at the fixed price), the contract's price, the lousa of the closing, the suggested amount (missing sacas × (lousa − price); `null` when not above 0 or without one of the two), the amount, and the account (`title_id`, `null` without `title:read` or once the account is removed). Closing a closed contract changes nothing and charges nothing", body = ContractBody),
+        (status = 400, description = "Malformed id or body, or an unknown field (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
-        (status = 403, description = "Missing `contract:update` (`forbidden`)", body = ErrorBody),
+        (status = 403, description = "Missing `contract:update`, or `title:create` with a `charge`; the assistant with a `charge` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such contract in the company, or it was removed (`not_found`)", body = ErrorBody),
         (status = 409, description = "It was changed at the same time (`conflict`)", body = ErrorBody),
+        (status = 422, description = "With a `charge`, and the contract stays open: nothing is missing, or it is by value at the lousa of the day (`invalid`, `charge`), an amount of 0 or less (`invalid`, `charge.amount`), a due date before today (`invalid`, `charge.due_on`), or a sale contract, not charged here yet (`contract_shortfall_unavailable`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -775,9 +830,16 @@ pub async fn close(
     State(finance): FinanceState,
     actor: Actor,
     ApiPath(id): ApiPath<Uuid>,
+    body: Option<ApiJson<CloseContractBody>>,
 ) -> Result<Json<ContractBody>, UseCaseError> {
+    let charge = body
+        .and_then(|ApiJson(body)| body.charge)
+        .map(|charge| ShortfallChargeInput {
+            amount: charge.amount,
+            due_on: charge.due_on,
+        });
     let response = CloseContractUseCase::new(finance.repositories.clone(), finance.ports.clone())
-        .handle(&actor, CloseContractRequest { id })
+        .handle(&actor, CloseContractRequest { id, charge })
         .await?;
     Ok(Json(ContractBody {
         data: ContractData::new(&response.data, &response.labels),

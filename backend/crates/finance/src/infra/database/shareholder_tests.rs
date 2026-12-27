@@ -293,6 +293,12 @@ async fn the_postgres_answer_matches_the_fakes(pool: PgPool) {
     let kit = Shareholders::new();
     kit.open_payable(kit.marco, 1_500);
     kit.open_receivable(kit.carlos, 700);
+    kit.title(
+        TitleKind::Receivable,
+        Some(kit.carlos),
+        TitleOrigin::ContractShortfall(Uuid::now_v7()),
+        450_000,
+    );
     let bill = kit.paid_bill(2_000);
     kit.mark(&bill, kit.carlos);
     let repositories = mirror(&pool, &kit).await;
@@ -317,6 +323,10 @@ async fn the_postgres_answer_matches_the_fakes(pool: PgPool) {
         assert_eq!(fake.paid_bills.total, postgres.paid_bills.total);
         assert_eq!(fake.paid_bills.count, postgres.paid_bills.count);
     }
+    assert_eq!(
+        postgres.lines_of(kit.carlos).open_receivables.total,
+        450_700
+    );
 }
 
 #[sqlx::test(migrations = false)]

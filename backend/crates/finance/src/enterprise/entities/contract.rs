@@ -9,6 +9,7 @@ use crate::enterprise::value_objects::calendar::date_of;
 use crate::enterprise::value_objects::contract_kind::ContractKind;
 use crate::enterprise::value_objects::contract_number::ContractNumber;
 use crate::enterprise::value_objects::contract_shortfall::{ContractShortfall, ShortfallDebtor};
+use crate::enterprise::value_objects::money::{GRAMS_PER_SACK, round_div};
 use crate::enterprise::value_objects::payment_modality::PaymentModality;
 use crate::enterprise::value_objects::pricing::Pricing;
 use crate::enterprise::value_objects::text::NOTES;
@@ -540,6 +541,18 @@ impl Contract {
             .map(|agreed_value| (agreed_value - delivered_value).max(0))
     }
 
+    /// The grams a charge at the closing counts (#148): what is missing or, by value, what the
+    /// value left buys at the fixed price. `None` when nothing is missing, and by value at the
+    /// lousa of the day.
+    pub fn chargeable(&self, delivered: i64, delivered_value: i64) -> Option<i64> {
+        let Some(value) = self.missing_value(delivered_value) else {
+            return self.missing(delivered).filter(|grams| *grams > 0);
+        };
+        let price = self.pricing.price_per_sack().filter(|_| value > 0)?;
+        let grams = round_div(i128::from(value) * GRAMS_PER_SACK, i128::from(price));
+        i64::try_from(grams.max(1)).ok()
+    }
+
     /// What was delivered against what was agreed: grams or, by value, cents.
     pub fn progress(&self, delivered: i64, delivered_value: i64) -> Ordering {
         match (self.quantity, self.agreed_value) {
@@ -765,6 +778,16 @@ impl Contract {
         if self.closed_at.is_none() {
             self.closed_at = Some(Utc::now());
         }
+    }
+
+    /// Closes it with what was charged for the difference (#148).
+    pub fn close_short(&mut self, shortfall: ContractShortfall) -> Result<(), DomainError> {
+        self.check_open()?;
+        let closed_at = Some(Utc::now());
+        check_shortfall(self.kind, closed_at, Some(shortfall))?;
+        self.closed_at = closed_at;
+        self.shortfall = Some(shortfall);
+        Ok(())
     }
 
     pub fn remove(&mut self) {
@@ -1072,6 +1095,74 @@ mod tests {
             (Some(30_000_000), Some(10_000_000)),
         ] {
             assert_eq!(field_of(read(quantity, agreed_value)), "agreed_value");
+        }
+    }
+
+    #[test]
+    fn the_chargeable_grams_are_the_missing_ones_or_what_the_value_left_buys() {
+        let read = |quantity, agreed_value, pricing, premium| {
+            Contract::restore(record(
+                ContractKind::Purchase,
+                quantity,
+                agreed_value,
+                pricing,
+                premium,
+            ))
+            .unwrap()
+        };
+        let by_quantity = read(Some(60_000_000), None, Pricing::Fixed(11_000), None);
+        let by_value = read(None, Some(10_000_000), Pricing::Fixed(11_800), None);
+        let dear = read(None, Some(10_000_000), Pricing::Fixed(1_000_000_000), None);
+        let at_the_lousa = read(None, Some(10_000_000), Pricing::ToBeFixed, Some(0));
+
+        assert_eq!(by_quantity.chargeable(42_000_000, 0), Some(18_000_000));
+        assert_eq!(by_quantity.chargeable(60_000_000, 0), None);
+        assert_eq!(by_value.chargeable(0, 3_600_000), Some(32_542_373));
+        assert_eq!(by_value.chargeable(0, 10_000_000), None);
+        assert_eq!(dear.chargeable(0, 9_999_999), Some(1));
+        assert_eq!(at_the_lousa.chargeable(0, 0), None);
+    }
+
+    #[test]
+    fn a_contract_closes_short_once_and_only_with_a_whole_charge() {
+        let open = || {
+            Contract::restore(record(
+                ContractKind::Purchase,
+                Some(60_000_000),
+                None,
+                Pricing::Fixed(11_000),
+                None,
+            ))
+            .unwrap()
+        };
+        let charge = ContractShortfall {
+            owed_by: ShortfallDebtor::Partner,
+            quantity: 18_000_000,
+            contract_price: Some(11_000),
+            board_price: None,
+            suggested_amount: None,
+            amount: 400_000,
+        };
+        let mut contract = open();
+        contract.close_short(charge).unwrap();
+        assert!(contract.closed_at().is_some());
+        assert_eq!(contract.shortfall(), Some(charge));
+        assert!(contract.close_short(charge).is_err());
+
+        for refused in [
+            ContractShortfall {
+                amount: 0,
+                ..charge
+            },
+            ContractShortfall {
+                owed_by: ShortfallDebtor::Company,
+                ..charge
+            },
+        ] {
+            let mut contract = open();
+            let result = contract.close_short(refused).map(|()| open());
+            assert_eq!(field_of(result), "shortfall");
+            assert!(contract.is_open());
         }
     }
 
