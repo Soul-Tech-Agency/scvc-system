@@ -669,6 +669,7 @@ async fn a_purchases_preview_says_its_moment_or_that_it_has_none() {
     ] {
         let item = register_with(sc(10), Some(HARVEST), PRODUCT, extra.clone());
         let shown = preview(&server, json!([item])).await;
+        let expected = [vec!["Empresa: Fazenda Boa"], expected].concat();
         assert_eq!(shown["items"][0]["lines"], json!(expected), "{extra}");
         assert_eq!(
             shown["apply"]["items"][0]["body"]["purchased_at"],
@@ -685,7 +686,7 @@ async fn a_purchases_preview_says_its_moment_or_that_it_has_none() {
     let shown = preview(&server, json!([item])).await;
     assert_eq!(
         shown["items"][0]["lines"],
-        json!([line("30,00", "100,00"), agreed])
+        json!(["Empresa: Fazenda Boa", line("30,00", "100,00"), agreed])
     );
     let answer = apply_as(&server, FULL, &shown).await;
     assert_eq!(answer["items"][0]["status"], "done", "{answer}");
