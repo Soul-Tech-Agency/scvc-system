@@ -14,6 +14,7 @@ import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { ALREADY_SAVED, LOST } from "@/test/register-retries";
 
+import { INSTALLMENTS_NOT_CHARGED_TEXTS } from "../lib/not-charged-texts";
 import { TITLE_ID, aTitle } from "../test/factories";
 import { activeCompany, renderPage, serveCategories, servePayables, serveTitle, serveTitles } from "../test/helpers";
 import { OFFSET_ID, REASON, anEntry, failureBody, type Failure } from "../test/not-charged";
@@ -352,7 +353,9 @@ describe("Estornar entre companhias", () => {
     serveTitle(() => waivedTitle({ kind: "payable", origin: "intercompany_payable" }));
     renderPage(<TitlePage id={TITLE_ID} kind="payable" />);
     expect(await screen.findAllByText("Não cobrado", { selector: "[data-slot='badge']" })).not.toHaveLength(0);
-    expect(screen.queryByText(/perdoad/i)).not.toBeInTheDocument();
+    expect(screen.queryAllByText(/perdoad/i).map((element) => element.textContent)).toEqual([
+      INSTALLMENTS_NOT_CHARGED_TEXTS.footnote,
+    ]);
     const dialog = await openReverse();
     expect(within(dialog).getByText(/^As duas contas voltam a ficar em aberto em R\$ 8\.000,00: a daqui e a da Fazenda Modelo\./)).toBeInTheDocument();
     expect(await seriousAxeViolations(dialog, { modalOpen: true })).toEqual([]);

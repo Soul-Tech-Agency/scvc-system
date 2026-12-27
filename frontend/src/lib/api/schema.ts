@@ -12675,7 +12675,7 @@ export interface components {
             /** @example Fazenda Exemplo */
             other_company_name: string;
             reason: string;
-            reversed: null | components["schemas"]["IntercompanySettlementReversalData"];
+            reversed: components["schemas"]["IntercompanySettlementReversalData"] | null;
             /** Format: date */
             settled_on: string;
         };

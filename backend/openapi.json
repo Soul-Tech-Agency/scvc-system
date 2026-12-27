@@ -90697,10 +90697,10 @@
           "reversed": {
             "oneOf": [
               {
-                "type": "null"
+                "$ref": "#/components/schemas/IntercompanySettlementReversalData"
               },
               {
-                "$ref": "#/components/schemas/IntercompanySettlementReversalData"
+                "type": "null"
               }
             ]
           },

@@ -2195,6 +2195,8 @@ fn every_operation_documents_the_responses_it_can_give() {
                 && path != "/service-statements/preview"
                 && path != "/service-statements/{id}/reverse"
                 && path != "/titles/{id}/not-charged/preview"
+                && path != "/intercompany-settlements/preview"
+                && path != "/intercompany-settlements/{id}/reverse"
                 && path != "/card-accounts/preview"
                 && path != "/offsets/{id}/reverse"
                 && !path.ends_with("/recompute-competence")
@@ -2294,6 +2296,7 @@ fn every_operation_documents_the_responses_it_can_give() {
                     "/card-labels",
                     "/titles/{id}/paid-by-other",
                     "/titles/{id}/not-charged",
+                    "/intercompany-settlements",
                 ]
                 .contains(&path.as_str())
                     && method == "post"
@@ -2320,7 +2323,7 @@ fn every_operation_documents_the_responses_it_can_give() {
     operation_ids.sort();
     operation_ids.dedup();
     assert_eq!(operation_ids.len(), total);
-    assert_eq!(total, 194);
+    assert_eq!(total, 197);
 }
 
 impl Api {
