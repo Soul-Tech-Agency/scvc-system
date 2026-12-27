@@ -7,6 +7,7 @@ export type ContractKind = (typeof CONTRACT_KINDS)[number];
 
 export const PRICINGS = ["fixed", "to_be_fixed"] as const;
 export type Pricing = (typeof PRICINGS)[number];
+export type ContractPricing = Pricing | "board_price";
 
 export const PAYMENT_MODALITIES = ["term", "on_fixation", "on_delivery"] as const;
 export type PaymentModality = (typeof PAYMENT_MODALITIES)[number];
@@ -23,6 +24,10 @@ export function isContractKind(value: unknown): value is ContractKind {
 
 export function isPricing(value: unknown): value is Pricing {
   return value === "fixed" || value === "to_be_fixed";
+}
+
+export function isContractPricing(value: unknown): value is ContractPricing {
+  return isPricing(value) || value === "board_price";
 }
 
 export function isPaymentModality(value: unknown): value is PaymentModality {
@@ -98,17 +103,19 @@ export const PRICING_TEXTS: Readonly<Record<Pricing, { label: string; line: stri
 };
 
 export const TO_BE_FIXED_LABEL = "A fixar";
+export const NOT_BY_VALUE_TEXT = "não se aplica a contrato por valor";
 export const CONTRACT_HAS_DELIVERIES = "Tem entregas ou fixações.";
 export const FIXED_DATE_NOTE =
   "Se a data já tiver passado quando a entrega acontecer, a conta vence no dia da entrega.";
 
 export type ContractTerms = {
   kind: ContractKind;
-  pricing: Pricing;
+  pricing: ContractPricing;
   modality: PaymentModality;
   days: number | null;
   dueOn: string | null;
   premium: number | null;
+  byValue?: boolean;
 };
 
 export function termsOf(contract: {
@@ -118,8 +125,9 @@ export function termsOf(contract: {
   payment_term_days: number | null;
   payment_due_on: string | null;
   premium: number | null;
+  agreed_value?: number | null;
 }): ContractTerms | null {
-  if (!isPricing(contract.pricing) || !isPaymentModality(contract.payment_modality)) return null;
+  if (!isContractPricing(contract.pricing) || !isPaymentModality(contract.payment_modality)) return null;
   return {
     kind: kindOfContract(contract.kind),
     pricing: contract.pricing,
@@ -127,6 +135,7 @@ export function termsOf(contract: {
     days: contract.payment_term_days,
     dueOn: contract.payment_due_on,
     premium: contract.premium,
+    byValue: contract.agreed_value != null,
   };
 }
 
@@ -189,7 +198,24 @@ function saleSentence(terms: ContractTerms): string | null {
   return days === null ? null : `Cada fixação gera uma cobrança que vence ${daysText(days)}.`;
 }
 
+function paidWhen({ modality, days, dueOn }: Pick<ContractTerms, "modality" | "days" | "dueOn">): string | null {
+  if (modality === "on_delivery") return "no dia dela";
+  if (modality !== "term") return null;
+  if (dueOn) return `em ${formatCalendarDate(dueOn)}`;
+  return days === null ? null : daysText(days);
+}
+
+function boardPriceSentence(terms: ContractTerms): string | null {
+  const when = paidWhen(terms);
+  if (when === null) return null;
+  const premium = terms.premium ? ` mais ${formatMoney(terms.premium)} por saca` : "";
+  return terms.kind === "purchase"
+    ? `Cada compra usa a lousa do dia${premium} e é paga ${when}.`
+    : `Cada venda usa a lousa do dia${premium} e é cobrada ${when}.`;
+}
+
 export function paymentSentence(terms: ContractTerms): string | null {
+  if (terms.byValue && terms.pricing !== "fixed") return boardPriceSentence(terms);
   return terms.kind === "purchase" ? purchaseSentence(terms) : saleSentence(terms);
 }
 

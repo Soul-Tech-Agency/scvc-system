@@ -11,7 +11,7 @@ export function aFigure(sacks: number, value: number | null = sacks * 10_000, un
 }
 
 export function aSide(contracted: TotalsFigure, toMove: TotalsFigure = contracted): TotalsSide {
-  return { contracted, to_move: toMove };
+  return { contracted, to_move: toMove, by_value: { contracts: 0, value: 0 } };
 }
 
 export function aTotalsProduct(overrides: Partial<TotalsProduct> = {}): TotalsProduct {

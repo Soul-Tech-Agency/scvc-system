@@ -9673,6 +9673,11 @@ export interface components {
         ContractData: {
             /** @example 2 */
             additional_buyers_count: number;
+            /**
+             * Format: int64
+             * @example 10000000
+             */
+            agreed_value: number | null;
             attachments?: components["schemas"]["ContractAttachmentData"][] | null;
             /** Format: int64 */
             average_linked_price: number | null;
@@ -9695,6 +9700,11 @@ export interface components {
             deleted_at: string | null;
             /** Format: int64 */
             delivered: number;
+            /**
+             * Format: int64
+             * @example 3600000
+             */
+            delivered_value: number | null;
             /** Format: date */
             delivery_from: string;
             /** Format: date */
@@ -9727,7 +9737,12 @@ export interface components {
             /** Format: int64 */
             margin_total: number | null;
             /** Format: int64 */
-            missing: number;
+            missing: number | null;
+            /**
+             * Format: int64
+             * @example 6400000
+             */
+            missing_value: number | null;
             notes: string | null;
             /** @example 004/2026 */
             number: string | null;
@@ -9754,12 +9769,12 @@ export interface components {
             product_name: string | null;
             quality_items: components["schemas"]["QualityItemData"][];
             /** Format: int64 */
-            quantity: number;
+            quantity: number | null;
             signed: boolean;
             /** @example open */
             status: string;
             /** Format: int64 */
-            uncovered: number;
+            uncovered: number | null;
             /** Format: int64 */
             unpriced_delivered: number | null;
         };
@@ -9826,8 +9841,11 @@ export interface components {
             number: string | null;
             partner_name: string | null;
             product_name: string | null;
-            /** Format: int64 */
-            quantity_grams: number;
+            /**
+             * Format: int64
+             * @description Null in a contract by value, whose `quantity_text` is its value in reais
+             */
+            quantity_grams: number | null;
             /** @example 1.000,00 sc */
             quantity_text: string;
         };
@@ -15100,8 +15118,10 @@ export interface components {
             third_party_total: number | null;
             /** Format: int64 */
             to_deliver: number;
+            to_deliver_by_value: components["schemas"]["ValueLeftData"];
             /** Format: int64 */
             to_receive: number;
+            to_receive_by_value: components["schemas"]["ValueLeftData"];
             /**
              * Format: int64
              * @example 30000000
@@ -19589,6 +19609,8 @@ export interface components {
             published_version: number | null;
             required_permissions: string[];
             status: components["schemas"]["StatusData"];
+            /** @description Whether the published version prints a quantity, which a contract by value doesn't have */
+            uses_quantity: boolean;
         };
         TemplateListBody: {
             data: components["schemas"]["TemplateSummaryData"][];
@@ -19614,6 +19636,8 @@ export interface components {
              */
             required_permissions: string[];
             status: components["schemas"]["StatusData"];
+            /** @description Whether the published version prints a quantity, which a contract by value doesn't have */
+            uses_quantity: boolean;
         };
         TerminateEmployeeBody: {
             /**
@@ -20419,6 +20443,7 @@ export interface components {
             situation_unavailable: string | null;
         };
         TotalsSideData: {
+            by_value: components["schemas"]["ValueLeftData"];
             contracted: components["schemas"]["TotalsFigureData"];
             to_move: components["schemas"]["TotalsFigureData"];
         };
@@ -21517,6 +21542,18 @@ export interface components {
             detected: components["schemas"]["DetectedData"];
             employees: number;
             totals: components["schemas"]["TotalsData"];
+        };
+        ValueLeftData: {
+            /**
+             * Format: int64
+             * @example 1
+             */
+            contracts: number;
+            /**
+             * Format: int64
+             * @example 6400000
+             */
+            value: number;
         };
         VehicleBody: {
             /** @example ABC1D23 */
@@ -31075,7 +31112,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description With its `quality_items` (a sale contract's classification standard, in order; empty for none) and its figures: `delivered` (the purchases or sales not canceled allocated to it), `missing` (`max(quantity - delivered, 0)`, what a close leaves undelivered), `fixed`, `covered`, `uncovered`, `effective_price` (the fixed price, or the average price of a purchase contract's purchases or of a sale contract's fixations; null while nothing is priced), `unpriced_delivered` (a sale contract a fixar: delivered grams waiting for a fixation), `average_linked_price`, and the gross margin (`margin_per_sack`, `margin_total`, null with nothing priced on a side; `margin_partial` while a side isn't priced for all of the linked quantity); its current `brokerage` (`null` without a broker): the broker, his `rate` (`kind` `per_sack` or `fixed` with `value` in cents, or `percentage` with `value` a decimal string), and his `due_on` (`null` while none is agreed), read with `contract:read`, and what the company owes him, `commissions_total` (its earned and reverted commissions) and its payable (`title_id`, `title_status`, `title_amount`, `title_has_settlements`), all `null` for a caller without `commission:read`; `commission_per_sack` (`null` without a broker), and the margin after both sides' commissions (`margin_after_commission_per_sack`, `margin_after_commission_total`, `null` when the margin is); `additional_buyers_count` and, on a sale contract only, `buyers` (the principal first, `principal: true`, then the additional buyers by name, compared without case or accents, each with its `partner_id`, `name`, and `document`, digits only; `document` is `null` for a caller without `partner:read` and when the stored document is not valid; `name` and `document` are `null` for a partner removed since); a purchase contract has no `buyers` */
+            /** @description With its `quality_items` (a sale contract's classification standard, in order; empty for none) and its figures: `delivered` (the purchases or sales not canceled allocated to it; in a contract by value, without the reversed ones either), `missing` (`max(quantity - delivered, 0)`, what a close leaves undelivered), `fixed`, `covered`, `uncovered`, `effective_price` (the fixed price, or the average price of a purchase contract's purchases, of a sale contract's fixations, or of the sales of a sale contract at the lousa; null while nothing is priced), `unpriced_delivered` (a sale contract a fixar: delivered grams waiting for a fixation; a contract by value: delivered grams without a price), `average_linked_price`, and the gross margin (`margin_per_sack`, `margin_total`, null with nothing priced on a side; `margin_partial` while a side isn't priced for all of the linked quantity); its current `brokerage` (`null` without a broker): the broker, his `rate` (`kind` `per_sack` or `fixed` with `value` in cents, or `percentage` with `value` a decimal string), and his `due_on` (`null` while none is agreed), read with `contract:read`, and what the company owes him, `commissions_total` (its earned and reverted commissions) and its payable (`title_id`, `title_status`, `title_amount`, `title_has_settlements`), all `null` for a caller without `commission:read`; `commission_per_sack` (`null` without a broker), and the margin after both sides' commissions (`margin_after_commission_per_sack`, `margin_after_commission_total`, `null` when the margin is); `additional_buyers_count` and, on a sale contract only, `buyers` (the principal first, `principal: true`, then the additional buyers by name, compared without case or accents, each with its `partner_id`, `name`, and `document`, digits only; `document` is `null` for a caller without `partner:read` and when the stored document is not valid; `name` and `document` are `null` for a partner removed since); a purchase contract has no `buyers`. A contract **by value** has an `agreed_value` in cents instead of a `quantity`: `delivered_value` is the gross value of its priced loads and `missing_value` is `max(agreed_value - delivered_value, 0)`, the three `null` in a contract by quantity; `quantity`, `missing`, and `uncovered` are `null`, `complete` and `over_delivered` compare the values, and a `fixed` commission has no `commission_per_sack`. `pricing` `board_price` is only of a sale contract by value: each sale takes the lousa in effect at its moment plus `premium` */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -38274,7 +38311,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The totals of **all** the contracts the filters select (not a page), one group per safra (`starts_on` descending, then name) and, inside it, one block per product (by name); sacas and reais of different products are never added. Takes exactly the filters of `GET /contracts` except paging; `status` decides the sections, not the groups: a safra and product appears when any of its contracts passes the other filters, `open` is `null` with `status=closed`, `closed` is `null` with `status=open`, and `has_closed` says whether a closed contract passes every filter but `status`. Each `Figure` is `quantity` and `unpriced_quantity` in grams and `value` in cents of the priced part only, rounded once per group, side and basis (`null` when it does not fit a 64-bit integer); the figure is partial while `unpriced_quantity` is above 0. `open.*.contracted` is the contracted quantity and `open.*.to_move` what is still to deliver (sale) or receive (purchase), the same as `to_deliver`/`to_receive` of the harvest position; a contract delivered above its quantity counts 0 in `to_move`. `closed.*` carries the contracted figure only. `situation` compares the open sale and purchase in grams (`direction` and a non-negative `difference`), never in reais; it is `null` with `situation_unavailable` `farm`, `closed_only` (`status=closed`) or `kind_filter` (`kind` set). A farm sees only sale (`purchase` is `null` everywhere). Removed contracts never count. Nothing is written */
+            /** @description The totals of **all** the contracts the filters select (not a page), one group per safra (`starts_on` descending, then name) and, inside it, one block per product (by name); sacas and reais of different products are never added. Takes exactly the filters of `GET /contracts` except paging; `status` decides the sections, not the groups: a safra and product appears when any of its contracts passes the other filters, `open` is `null` with `status=closed`, `closed` is `null` with `status=open`, and `has_closed` says whether a closed contract passes every filter but `status`. Each `Figure` is `quantity` and `unpriced_quantity` in grams and `value` in cents of the priced part only, rounded once per group, side and basis (`null` when it does not fit a 64-bit integer); the figure is partial while `unpriced_quantity` is above 0. `open.*.contracted` is the contracted quantity and `open.*.to_move` what is still to deliver (sale) or receive (purchase), the same as `to_deliver`/`to_receive` of the harvest position; a contract delivered above its quantity counts 0 in `to_move`. A contract by value adds nothing to these figures: `open.*.by_value` has how many open ones still lack something (`contracts`) and how much, in cents (`value`). `closed.*` carries the contracted figure only. `situation` compares the open sale and purchase in grams (`direction` and a non-negative `difference`), never in reais; it is `null` with `situation_unavailable` `farm`, `closed_only` (`status=closed`) or `kind_filter` (`kind` set). A farm sees only sale (`purchase` is `null` everywhere). Removed contracts never count. Nothing is written */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -38428,7 +38465,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The harvest's trading position, computed now: one block per grain product with a purchase, a sale, an open contract, or a balance of the harvest, ordered by name. Purchases and sales not canceled or reverted count; `bought_unpriced` and `sold_unpriced` are the quantities without a price; the averages are per saca of the priced items, gross (before withheld taxes, without freight, drying, or commissions), `null` without priced items; `gain_per_sack` and `gross_result` (the smaller priced quantity times the gain, from the exact averages) are `null` when either average is; `to_deliver` and `to_receive` are the open contracts' remainders; `uncovered` = `to_deliver − (company_stock + to_receive)`: positive is short, negative is grain without destination. Quantities in grams, prices and money in cents. `owners` lists every balance of the product in the harvest other than 0 (a producer's balance may be negative: grain that left beyond what he had, until a transfer covers it), `owner_id` `null` for the company, `group` `house` (the company and the sócios of the settings) or `third_party`, the house first (the company first), then by `owner_name`; `house_total` and `third_party_total` sum only the positive balances of their group, `owing_total` sums the negative ones (zero or less), and `silo_total` is net: `house_total + third_party_total + owing_total`; `owners`, the totals, and `owing_total` (also in `totals` with `silo_total`) come only for the owner or a member who also has `stock_balance:read`, `null` otherwise. `closing` is the harvest's closing in force (`id`, `closed_at`, `partial`), `null` when there is none or it was reopened: the figures here stay live */
+            /** @description The harvest's trading position, computed now: one block per grain product with a purchase, a sale, an open contract, or a balance of the harvest, ordered by name. Purchases and sales not canceled or reverted count; `bought_unpriced` and `sold_unpriced` are the quantities without a price; the averages are per saca of the priced items, gross (before withheld taxes, without freight, drying, or commissions), `null` without priced items; `gain_per_sack` and `gross_result` (the smaller priced quantity times the gain, from the exact averages) are `null` when either average is; `to_deliver` and `to_receive` are the open contracts' remainders, without the contracts by value, whose remainder is in `to_deliver_by_value` and `to_receive_by_value`: how many open ones still lack something (`contracts`) and how much, in cents (`value`); `uncovered` = `to_deliver − (company_stock + to_receive)`: positive is short, negative is grain without destination. Quantities in grams, prices and money in cents. `owners` lists every balance of the product in the harvest other than 0 (a producer's balance may be negative: grain that left beyond what he had, until a transfer covers it), `owner_id` `null` for the company, `group` `house` (the company and the sócios of the settings) or `third_party`, the house first (the company first), then by `owner_name`; `house_total` and `third_party_total` sum only the positive balances of their group, `owing_total` sums the negative ones (zero or less), and `silo_total` is net: `house_total + third_party_total + owing_total`; `owners`, the totals, and `owing_total` (also in `totals` with `silo_total`) come only for the owner or a member who also has `stock_balance:read`, `null` otherwise. `closing` is the harvest's closing in force (`id`, `closed_at`, `partial`), `null` when there is none or it was reopened: the figures here stay live */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -38506,7 +38543,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description How much grain the company can still receive from third parties, computed now: `cash` (every account not removed, each in `accounts`) + `receivable` (`receivable_titles`, the open amount of the receivables of sales and fixations, plus `contracts_to_deliver`, the open sale contracts' priced quantity still to deliver) − `producer_payables` (`producer_payable_titles`, the open payables of purchases, plus `pending_purchases_value`, the purchases without a price at the lousa in effect) − the value of `third_party` (per grain product, the balances of every harvest and sem safra whose owner is neither the company, nor a sócio, nor the client of an open service contract of that product, at the lousa in effect). `service_clients` lists, per client and product, the grams left out of `third_party` because of an open service contract (balances above 0 of every harvest and sem safra, never valued), by product name, then client name; empty when there is none. `per_product` is the `capacity` in grams at each lousa in effect; `no_cash` is true when `capacity` is below 0. While `missing_board_prices` lists a product with third-party grain or a purchase without a price and no lousa in effect, `capacity`, `per_product`, and `no_cash` are `null` (and `pending_purchases_value` and `producer_payables` when that product has a purchase without a price). `terms` is `null` while either payment term isn't set; dates are business days (Monday to Friday) from today in Brasília. Money in cents, quantities in grams */
+            /** @description How much grain the company can still receive from third parties, computed now: `cash` (every account not removed, each in `accounts`) + `receivable` (`receivable_titles`, the open amount of the receivables of sales and fixations, plus `contracts_to_deliver`, the open sale contracts' priced quantity still to deliver and what is left of the value of those by value) − `producer_payables` (`producer_payable_titles`, the open payables of purchases, plus `pending_purchases_value`, the purchases without a price at the lousa in effect) − the value of `third_party` (per grain product, the balances of every harvest and sem safra whose owner is neither the company, nor a sócio, nor the client of an open service contract of that product, at the lousa in effect). `service_clients` lists, per client and product, the grams left out of `third_party` because of an open service contract (balances above 0 of every harvest and sem safra, never valued), by product name, then client name; empty when there is none. `per_product` is the `capacity` in grams at each lousa in effect; `no_cash` is true when `capacity` is below 0. While `missing_board_prices` lists a product with third-party grain or a purchase without a price and no lousa in effect, `capacity`, `per_product`, and `no_cash` are `null` (and `pending_purchases_value` and `producer_payables` when that product has a purchase without a price). `terms` is `null` while either payment term isn't set; dates are business days (Monday to Friday) from today in Brasília. Money in cents, quantities in grams */
             200: {
                 headers: {
                     [name: string]: unknown;

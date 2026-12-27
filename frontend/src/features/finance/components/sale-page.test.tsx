@@ -107,6 +107,38 @@ const transfer = aSale({
 });
 
 describe("SalePage", () => {
+  it("shows the lousa of the day of a contract by value, and what a sale without one waits for (#149 AC-3c)", async () => {
+    serveNoInvoices();
+    const byValue = {
+      contract_pricing: "board_price",
+      contract_premium: 200,
+      contract_quantity: null,
+      contract_payment_modality: "on_delivery",
+    };
+    let current = aSale({ ...transfer, ...byValue, contract_id: SALE_CONTRACT_ID, contract_partner_name: "Empresa B" });
+    serveSale(() => current);
+    const { unmount } = renderPage(<SalePage id={SALE_ID} />);
+    const values = await screen.findByRole("table", { name: "Valores da venda" });
+    expect(within(values).getByText("Lousa do dia")).toBeInTheDocument();
+    expect(plain(values)).toContain("mais adicional do contrato de R$ 10,00");
+    expect(screen.getByRole("link", { name: /por valor, lousa do dia/ })).toBeInTheDocument();
+    unmount();
+
+    current = aSale({
+      ...byValue,
+      status: "pending",
+      value: null,
+      unpriced_quantity: sacks(600),
+      items: [{ ...unpriced, quantity: sacks(600) }],
+    });
+    renderPage(<SalePage id={SALE_ID} />);
+    expect(
+      await screen.findByText("Sem preço: falta a lousa do dia da saída. O preço entra sozinho quando ela for cadastrada."),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/a fixar/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Registrar fixação no contrato" })).not.toBeInTheDocument();
+  });
+
   it("shows a sale of a contract a fixar partly priced by a fixation", async () => {
     serveNoInvoices();
     serveSale(() => partly);
