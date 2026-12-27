@@ -2677,9 +2677,9 @@ impl TicketRepository for PgTicketRepository {
     async fn begin_alert_dispatch(
         &self,
         now: DateTime<Utc>,
-        skip_scales: &[Uuid],
+        tried_scales: &mut Vec<Uuid>,
     ) -> Result<Option<Box<dyn AlertBatch>>, RepositoryError> {
-        ticket_alerts::begin(&self.pool, now, skip_scales).await
+        ticket_alerts::begin(&self.pool, now, tried_scales).await
     }
 
     async fn mark_alerted(

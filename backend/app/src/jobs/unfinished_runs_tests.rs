@@ -9,7 +9,10 @@ use sqlx::PgPool;
 use staff::{CompanyDirectory, DirectoryCompany};
 use uuid::Uuid;
 
-use super::{Job, Outcome, certificate_expiry, employee_terminations, run_once, salary_launch};
+use super::{
+    Job, Outcome, awaiting_alerts, certificate_expiry, employee_terminations, run_once,
+    salary_launch,
+};
 use crate::adapters::PartyCompanyDirectory;
 
 const CONNECTION_LOST: &str = "57P01";
@@ -221,6 +224,92 @@ async fn a_certificate_warning_left_undone_is_sent_by_the_next_run_once(pool: Pg
         "CertificateExpiryDetected",
     )
     .await;
+}
+
+/// The company of a new ticket that waits for its links, whose held alert is due.
+async fn awaiting_ticket(pool: &PgPool) -> Uuid {
+    let (company_id, scale_id, ticket_id) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+    sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
+        "INSERT INTO weighing.scales (id, company_id, name, responsible_user_id, created_at)
+         VALUES ('{scale_id}', '{company_id}', 'Balança 1', '{company_id}', now());
+         INSERT INTO weighing.tickets
+           (id, company_id, scale_id, external_id, scale_code, direction, tare_weight_kg,
+            gross_weight_kg, first_weighing_at, second_weighing_at, sent_fingerprint, created_at)
+         VALUES ('{ticket_id}', '{company_id}', '{scale_id}', '1', '48213', 'inbound', 15000,
+                 33000, now(), now(), 'f', now());
+         INSERT INTO weighing.ticket_stock (ticket_id, stock_status)
+         VALUES ('{ticket_id}', 'awaiting_links');
+         INSERT INTO weighing.ticket_alerts
+           (ticket_id, company_id, scale_id, status, reason, due_at, created_at)
+         VALUES ('{ticket_id}', '{company_id}', '{scale_id}', 'held', 'ceiling',
+                 now() - interval '1 minute', now() - interval '2 hours');"
+    )))
+    .execute(pool)
+    .await
+    .unwrap();
+    company_id
+}
+
+/// The companies whose alert still waits for a run. At night a run puts the alert off until the
+/// morning instead of sending it, and that takes it out of here too.
+async fn due_alerts(pool: &PgPool) -> Vec<Uuid> {
+    sqlx::query_scalar(
+        "SELECT company_id FROM weighing.ticket_alerts
+         WHERE status = 'held' AND due_at <= now() ORDER BY due_at",
+    )
+    .fetch_all(pool)
+    .await
+    .unwrap()
+}
+
+async fn move_alert(pool: &PgPool, company_id: Uuid, scale_id: Uuid) {
+    sqlx::query("UPDATE weighing.ticket_alerts SET scale_id = $2 WHERE company_id = $1")
+        .bind(company_id)
+        .bind(scale_id)
+        .execute(pool)
+        .await
+        .unwrap();
+}
+
+#[sqlx::test]
+async fn a_scale_whose_awaiting_alerts_fail_does_not_hold_the_others(pool: PgPool) {
+    weighing::migrate(&pool).await.unwrap();
+    let job = awaiting_alerts::job();
+    let messages = || sent(&pool, "TicketsAwaitingLinkSummarized");
+    let failing = awaiting_ticket(&pool).await;
+    let scale_id: Uuid =
+        sqlx::query_scalar("SELECT scale_id FROM weighing.ticket_alerts WHERE company_id = $1")
+            .bind(failing)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+
+    let other = awaiting_ticket(&pool).await;
+    assert_eq!(due_alerts(&pool).await, [failing, other]);
+    move_alert(&pool, failing, Uuid::now_v7()).await;
+    assert_eq!(run_once(&pool, &job).await, Outcome::Incomplete);
+    assert_eq!(due_alerts(&pool).await, [failing]);
+    move_alert(&pool, failing, scale_id).await;
+
+    for (code, outcome) in [
+        (BROKEN_ROW, Outcome::Incomplete),
+        (CONNECTION_LOST, Outcome::NoConnection),
+    ] {
+        let other = awaiting_ticket(&pool).await;
+        assert_eq!(due_alerts(&pool).await, [failing, other]);
+        break_writes(&pool, "weighing.ticket_alerts", failing, code).await;
+        assert_eq!(run_once(&pool, &job).await, outcome);
+        assert_eq!(due_alerts(&pool).await, [failing]);
+        heal(&pool, "weighing.ticket_alerts").await;
+    }
+    let of_the_others = messages().await;
+
+    assert!(matches!(run_once(&pool, &job).await, Outcome::Ran(_)));
+    assert!(due_alerts(&pool).await.is_empty());
+    let of_all = messages().await;
+    assert!(of_all >= of_the_others && of_all <= 4);
+    assert_eq!(run_once(&pool, &job).await, Outcome::Ran(0));
+    assert_eq!(messages().await, of_all);
 }
 
 /// The first read finds no free connection, as in the first minute after a startup.
