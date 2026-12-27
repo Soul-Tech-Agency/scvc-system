@@ -3,6 +3,7 @@
 import * as React from "react"
 import { cn } from "cn"
 import { DropdownMenu as DropdownMenuPrimitive } from "radix-ui"
+import { spendTouchesOutside } from "@/lib/spend-touches-outside"
 import { CheckIcon, ChevronRightIcon } from "lucide-react"
 
 function focusMovedOn(menu: Element | null = null): boolean {
@@ -41,10 +42,11 @@ function DropdownMenuContent({
   sideOffset = 4,
   onCloseAutoFocus,
   ...props
-}: React.ComponentProps<typeof DropdownMenuPrimitive.Content>) {
+}: React.ComponentPropsWithoutRef<typeof DropdownMenuPrimitive.Content>) {
   return (
     <DropdownMenuPrimitive.Portal>
       <DropdownMenuPrimitive.Content
+        ref={spendTouchesOutside}
         data-slot="dropdown-menu-content"
         sideOffset={sideOffset}
         align={align}

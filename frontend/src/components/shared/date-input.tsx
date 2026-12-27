@@ -25,6 +25,7 @@ import { maskDate } from "@/lib/masks";
 import { todayInBrasilia } from "@/lib/period";
 import { useForwardedInput, useMaskCaret } from "@/lib/use-mask-caret";
 import { useMediaQuery } from "@/lib/use-media-query";
+import { useSpendPressesOutside } from "@/lib/use-spend-presses-outside";
 import { isCalendarDate, parseBrazilianDate } from "@/lib/validators";
 
 export const OPEN_CALENDAR_LABEL = "Abrir calendário";
@@ -86,6 +87,8 @@ export function DateInput({
     setOpen(next);
   };
 
+  const { field, panel } = useSpendPressesOutside(open, () => changeOpen(false));
+
   const calendarButton = (
     <InputGroupButton
       size="icon-sm"
@@ -100,7 +103,7 @@ export function DateInput({
   );
 
   return (
-    <InputGroup data-disabled={disabled || undefined} className={className}>
+    <InputGroup ref={field} data-disabled={disabled || undefined} className={className}>
       <InputGroupInput
         placeholder={DATE_PLACEHOLDER}
         {...props}
@@ -131,10 +134,14 @@ export function DateInput({
             <PopoverTrigger asChild>{calendarButton}</PopoverTrigger>
           )}
           <PopoverContent
+            ref={panel}
             aria-label={name}
             align="end"
             className="w-auto p-0"
-            onOpenAutoFocus={(event) => event.preventDefault()}
+            onOpenAutoFocus={(event) => {
+              event.preventDefault();
+              panel.current?.querySelector<HTMLElement>("td button[tabindex='0']")?.focus({ preventScroll: true });
+            }}
           >
             <Calendar
               mode="single"

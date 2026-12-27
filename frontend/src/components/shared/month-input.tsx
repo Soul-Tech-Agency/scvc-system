@@ -33,6 +33,7 @@ import {
 } from "@/lib/month";
 import { useForwardedInput, useMaskCaret } from "@/lib/use-mask-caret";
 import { useMediaQuery } from "@/lib/use-media-query";
+import { useSpendPressesOutside } from "@/lib/use-spend-presses-outside";
 import { cn } from "@/lib/utils";
 
 export const OPEN_MONTHS_LABEL = "Abrir os meses";
@@ -110,6 +111,7 @@ function MonthGrid({
                 aria-pressed={isChosen}
                 aria-current={isCurrent ? "date" : undefined}
                 autoFocus={autoFocus}
+                data-start={autoFocus || undefined}
                 aria-disabled={unavailable || undefined}
                 onClick={() => {
                   if (!unavailable) onChoose(month);
@@ -161,6 +163,8 @@ export function MonthInput({
     setOpen(next);
   };
 
+  const { field, panel } = useSpendPressesOutside(open && isDesktop, () => changeOpen(false));
+
   const choose = (month: string) => {
     onChange(month);
     setOpen(false);
@@ -180,7 +184,7 @@ export function MonthInput({
   const grid = <MonthGrid value={value} current={current} latest={latestMonth} onChoose={choose} />;
 
   return (
-    <InputGroup data-disabled={disabled || undefined} className={className}>
+    <InputGroup ref={field} data-disabled={disabled || undefined} className={className}>
       <InputGroupInput
         placeholder={MONTH_PLACEHOLDER}
         {...props}
@@ -200,7 +204,18 @@ export function MonthInput({
         {isDesktop ? (
           <Popover open={open} onOpenChange={changeOpen}>
             <PopoverTrigger asChild>{button}</PopoverTrigger>
-            <PopoverContent align="end" aria-label={title} className="w-72 p-3">
+            <PopoverContent
+              ref={panel}
+              align="end"
+              aria-label={title}
+              className="w-72 p-3"
+              onOpenAutoFocus={(event) => {
+                const month = panel.current?.querySelector<HTMLElement>("[data-start]");
+                if (!month) return;
+                event.preventDefault();
+                month.focus({ preventScroll: true });
+              }}
+            >
               {grid}
             </PopoverContent>
           </Popover>
