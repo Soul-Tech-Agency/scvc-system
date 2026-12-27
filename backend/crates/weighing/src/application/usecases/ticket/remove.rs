@@ -4,7 +4,10 @@ use shared_kernel::events::ActionPerformed;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
-use super::{TicketAliasMap, TicketLabels, TicketSources, personal_fields, ticket_json};
+use super::{
+    TicketAliasMap, TicketLabels, TicketSources, ensure_covers_no_ticket, personal_fields,
+    ticket_json,
+};
 use crate::application::repositories::traits::ticket_repository::TicketRepository;
 use crate::enterprise::entities::ticket::Ticket;
 
@@ -42,6 +45,7 @@ impl RemoveTicketUseCase {
             .find_by_id(actor.company_id(), request.id)
             .await?
             .ok_or(UseCaseError::NotFound("ticket"))?;
+        ensure_covers_no_ticket(self.ticket_repository.as_ref(), &ticket).await?;
         let before = ticket_json(&ticket);
         ticket.remove()?;
         let aliases =

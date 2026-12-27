@@ -4,6 +4,8 @@ pub mod awaiting_alert;
 pub mod check_duplicates;
 pub mod decide_scale_change;
 pub mod dispatch_awaiting_alerts;
+#[cfg(test)]
+mod do_not_post_tests;
 pub mod get;
 pub mod keep_scale_removal;
 pub mod list;
@@ -38,7 +40,7 @@ use shared_kernel::value_objects::PartnerType;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
-use super::unique;
+use super::{rule, unique};
 use crate::application::ports::closed_harvests::ClosedHarvests;
 use crate::application::ports::harvest_catalog::HarvestCatalog;
 use crate::application::ports::membership_directory::MembershipDirectory;
@@ -49,7 +51,7 @@ use crate::application::repositories::traits::participant_alias_repository::Part
 use crate::application::repositories::traits::product_alias_repository::ProductAliasRepository;
 use crate::application::repositories::traits::scale_repository::ScaleRepository;
 use crate::application::repositories::traits::ticket_repository::{
-    Recorded, RedoView, TicketAliases,
+    Recorded, RedoView, TicketAliases, TicketRepository,
 };
 use crate::enterprise::entities::discount_alias::DiscountAlias;
 use crate::enterprise::entities::participant_alias::ParticipantAlias;
@@ -720,6 +722,27 @@ pub fn sees_title_amounts(actor: &Actor) -> bool {
 
 pub fn sees_balance_quantity(actor: &Actor) -> bool {
     actor.has("stock_balance:read")
+}
+
+/// A manual ticket that covers a ticket marked "Não lançar" keeps its exit in the
+/// stock until the mark is undone. The repository checks it again as it saves.
+pub async fn ensure_covers_no_ticket(
+    tickets: &dyn TicketRepository,
+    ticket: &Ticket,
+) -> Result<(), UseCaseError> {
+    if ticket.manual().is_none() {
+        return Ok(());
+    }
+    match tickets
+        .covered_ticket(ticket.company_id(), ticket.id())
+        .await?
+    {
+        Some(code) => Err(rule(
+            "exit_covers_ticket",
+            &format!("Esta saída cobre o ticket {code}. Desfaça o «Não lançar» do ticket antes."),
+        )),
+        None => Ok(()),
+    }
 }
 
 pub fn stock_json(ticket: &Ticket) -> Value {

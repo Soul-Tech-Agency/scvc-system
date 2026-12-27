@@ -48,6 +48,7 @@ pub struct FakeStore {
     pub(super) redos: Mutex<Vec<ScaleRedo>>,
     pub(super) manual_counters: Mutex<std::collections::HashMap<Uuid, i64>>,
     pub(super) attempts: Mutex<Vec<(Attempt, Uuid)>>,
+    pub(super) covered: Mutex<std::collections::HashMap<Uuid, String>>,
     inbox: Mutex<HashSet<(Uuid, &'static str)>>,
 }
 
@@ -182,6 +183,13 @@ impl FakeStore {
         let mut scales = self.scales.lock().unwrap();
         let scale = scales.iter_mut().find(|scale| scale.id() == id).unwrap();
         change(scale);
+    }
+
+    pub fn cover_ticket_with(&self, manual_ticket_id: Uuid, covered_code: &str) {
+        self.covered
+            .lock()
+            .unwrap()
+            .insert(manual_ticket_id, covered_code.to_string());
     }
 
     pub fn update_ticket(&self, id: Uuid, change: impl FnOnce(&mut Ticket)) {

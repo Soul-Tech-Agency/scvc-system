@@ -43,12 +43,19 @@ The owner is always the producer: the scale always sends a `Producer` participan
 
 ### Não lançar
 
-Decided by the user, 2026-12-27; **not built** (#150, number proposed). An outbound scale ticket of the company's own stock whose load was already typed by hand is marked "Não lançar", so the grain and the sale count once. Spec: `docs/product/features/ticket-do-not-post.md` (at the repository root).
+Decided by the user, 2026-12-27 (#150). **Built: release R1, slice 1 only** (the data, reading it, and respecting it); no route makes a mark yet. An outbound scale ticket of the company's own stock whose load was already typed by hand is marked "Não lançar", so the grain and the sale count once. Spec: `docs/product/features/ticket-do-not-post.md` (at the repository root).
 
 - A hand-typed sale has always taken the grain out already: it is a manual `Exit` of the company's own stock, or a `Posted` outbound manual ticket. The mark requires choosing that exit, not reversed and of the same product; without one it is refused, or the grain would never leave. A `Sale` transfer to a producer and a title typed in `finance` take no grain out and don't count.
 - The stock keeps the weight of the hand-typed sale. When the scale's differs, the screen shows the difference and the person confirms it; nothing is adjusted by itself.
 - Owner or `ticket:update`, users only, with a reason; undone the same way, and the ticket then goes through the normal check. A `Posted` ticket is reverted first.
 - While marked, no job, repost, resend, correction, or harvest closing posts the ticket, and the exit that covers it can't be reversed.
+
+**The data (built).** The mark is in `weighing.ticket_stock`, beside `stock_status`, which stays `skipped`: `not_posted_at`, `not_posted_by_user_id`, `not_posted_reason`, `covered_by` (`movement`, a manual `Exit` of `inventory`, or `manual_ticket`) and `covered_by_id`, all or none. A `CHECK` ties it to `skipped`, so not even an older version can write a marked ticket as sent. `covered_by_id` has no foreign key: it points to one of two modules, and a removed ticket keeps the id of an exit that may be purged later.
+
+- **Never posted (built).** Every path to the stock ends in `Ticket::send_to_stock`, which leaves a marked ticket `Skipped` and asks for nothing: the import and its resends, a correction, a change at the scale, `request_stock`, and the reposts. A person's `repost` answers `ticket_not_repostable`. `weighing` reads the mark and never writes it.
+- **The manual ticket that covers it (built).** `revert`, `update` and `remove` of a manual ticket that covers a ticket not removed answer `exit_covers_ticket`. The repository checks again as it saves, under the lock of the manual ticket's row, and answers 409 `conflict`.
+- **The lock.** Marking and posting the same ticket both start with `UPDATE weighing.tickets … WHERE version = …`: the row lock makes one wait, and it then finds another version, so it saves nothing and its event is rolled back (the jobs try again on the next run). Marking must also take the manual ticket that covers it with `SELECT … FOR UPDATE`, before its own ticket, and check that it is still `Posted`.
+- **Not built:** refusing to reverse a manual `Exit` that covers a ticket (`inventory`, slice 2), the routes (slice 3), the assistant, and the screen. The routes are never released before slice 2.
 
 ### Negative producer balance (ADR 0013)
 
@@ -90,10 +97,11 @@ Every scale has a responsible member (`responsible_user_id`), who is told when a
 |---|---|---|---|
 | `ticket_not_repostable` | 422 | Só um ticket recusado pelo estoque ou com o lançamento desfeito pode ser relançado. | `repost` of a ticket not `Rejected` or `Reverted` |
 | `ticket_not_posted` | 422 | Só um ticket lançado no estoque pode ter o lançamento desfeito. | `revert` of a ticket not `Posted` |
+| `exit_covers_ticket` | 422 | Esta saída cobre o ticket {código}. Desfaça o «Não lançar» do ticket antes. | `revert`, `update` or `remove` of a manual ticket that covers a ticket marked "Não lançar" |
 
 ## Tables
 
 | Table | Description |
 |---|---|
-| `weighing.ticket_stock` | the stock state of each ticket, 1:1 (primary key `ticket_id`): `stock_status`, `stock_movement_id`, `stock_rejection`, `harvest_id`, `stock_weight_grams` (`BIGINT`, nullable, no backfill: the quantity of the last `TicketStockRequested`, set from the final-weight release on), `alerted_at`, `negative_balance_grams` (`BIGINT`, `< 0`, only while `posted` or `reversal_requested`) and `negative_balance_harvest_id` (only with the grams), and `repost_due` (the ADR 0013 rollout flag, partial index `ticket_stock_repost_due_idx`), with `CHECK` constraints tying the movement and the rejection to the status; a partial index on the tickets in `awaiting_links`, for the jobs |
+| `weighing.ticket_stock` | the stock state of each ticket, 1:1 (primary key `ticket_id`): `stock_status`, `stock_movement_id`, `stock_rejection`, `harvest_id`, `stock_weight_grams` (`BIGINT`, nullable, no backfill: the quantity of the last `TicketStockRequested`, set from the final-weight release on), `alerted_at`, `negative_balance_grams` (`BIGINT`, `< 0`, only while `posted` or `reversal_requested`) and `negative_balance_harvest_id` (only with the grams), and `repost_due` (the ADR 0013 rollout flag, partial index `ticket_stock_repost_due_idx`), and the mark "Não lançar" (`not_posted_*`, `covered_by`, `covered_by_id`, partial index `ticket_stock_covered_by_idx`; see Não lançar), with `CHECK` constraints tying the movement and the rejection to the status; a partial index on the tickets in `awaiting_links`, for the jobs |
 | `weighing.ticket_alerts` | the alert of each ticket that entered `AwaitingLinks` in `immediate` mode, 1:1 (primary key `ticket_id`, `ON DELETE CASCADE`): `company_id`, `scale_id`, `status` (`held`, `sent`, `dropped`), `reason` (`immediate`, `catch_up`, `night`, `ceiling`), `catch_up_id` (only for `catch_up`), `due_at` (null exactly for `immediate`; kept as history), `created_at`, `settled_at` (null only while `held`), with `CHECK`s for each rule; partial indexes on the held rows by `due_at` and on the `immediate` rows by `(scale_id, settled_at)`. No names, codes, or weights |
