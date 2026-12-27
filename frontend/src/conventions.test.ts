@@ -307,8 +307,11 @@ describe("conventions in the code", () => {
   it("fetches data only through the typed client", () => {
     const rawFetch = /(?<![\w.])fetch\(/;
 
-    const whepClient = join("features", "monitoring", "player", "whep.ts");
+    const notData = [
+      join("features", "monitoring", "player", "whep.ts"),
+      join("features", "finance", "api", "server-clock.ts"),
+    ];
 
-    expect(offenders(appSources.filter((path) => !path.endsWith(whepClient)), rawFetch)).toEqual([]);
+    expect(offenders(appSources.filter((path) => !notData.some((file) => path.endsWith(file))), rawFetch)).toEqual([]);
   });
 });
