@@ -1463,6 +1463,10 @@ async fn every_other_origin_may_be_not_charged_with_the_purpose_of_its_kind() {
             TitleKind::Receivable,
             TitleOrigin::WaiverShortfallCharge(Uuid::now_v7()),
         ),
+        (
+            TitleKind::Receivable,
+            TitleOrigin::ContractShortfall(Uuid::now_v7()),
+        ),
         (TitleKind::Receivable, TitleOrigin::Sale(Uuid::now_v7())),
         (TitleKind::Receivable, TitleOrigin::Fixation(Uuid::now_v7())),
         (TitleKind::Payable, TitleOrigin::Purchase(Uuid::now_v7())),

@@ -46,7 +46,7 @@ async fn contract(pool: &PgPool, terms: &str) -> Result<Uuid, sqlx::Error> {
 
 async fn rows(pool: &PgPool) -> Vec<String> {
     sqlx::query_scalar(
-        "SELECT (to_jsonb(c) - 'agreed_value')::text || c.xmin::text
+        "SELECT jsonb_strip_nulls(to_jsonb(c))::text || c.xmin::text
          FROM finance.contracts c ORDER BY c.id",
     )
     .fetch_all(pool)
@@ -57,7 +57,8 @@ async fn rows(pool: &PgPool) -> Vec<String> {
 async fn checks(pool: &PgPool) -> Vec<(String, String, bool)> {
     sqlx::query_as(
         "SELECT conname::text, pg_get_constraintdef(oid), convalidated FROM pg_constraint
-         WHERE conrelid = 'finance.contracts'::regclass AND contype = 'c' ORDER BY conname",
+         WHERE conrelid = 'finance.contracts'::regclass AND contype = 'c'
+           AND conname NOT LIKE 'contracts_shortfall%' ORDER BY conname",
     )
     .fetch_all(pool)
     .await

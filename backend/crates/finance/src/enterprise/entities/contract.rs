@@ -6,6 +6,7 @@ use crate::enterprise::entities::offset::barter_quantity;
 use crate::enterprise::value_objects::calendar::date_of;
 use crate::enterprise::value_objects::contract_kind::ContractKind;
 use crate::enterprise::value_objects::contract_number::ContractNumber;
+use crate::enterprise::value_objects::contract_shortfall::{ContractShortfall, ShortfallDebtor};
 use crate::enterprise::value_objects::payment_modality::PaymentModality;
 use crate::enterprise::value_objects::pricing::Pricing;
 use crate::enterprise::value_objects::text::NOTES;
@@ -140,6 +141,7 @@ pub struct Contract {
     delivery_until: NaiveDate,
     notes: Option<String>,
     closed_at: Option<DateTime<Utc>>,
+    shortfall: Option<ContractShortfall>,
     barter_purchase_ids: Vec<Uuid>,
     additional_buyer_ids: Vec<Uuid>,
     version: i64,
@@ -182,6 +184,7 @@ pub struct ContractRecord {
     pub delivery_until: NaiveDate,
     pub notes: Option<String>,
     pub closed_at: Option<DateTime<Utc>>,
+    pub shortfall: Option<ContractShortfall>,
     pub barter_purchase_ids: Vec<Uuid>,
     pub additional_buyer_ids: Vec<Uuid>,
     pub version: i64,
@@ -206,6 +209,22 @@ fn check_agreed(quantity: Option<i64>, agreed_value: Option<i64>) -> Result<(), 
             "O contrato tem uma quantidade ou um valor, maior que zero.",
         )),
     }
+}
+
+fn check_shortfall(
+    kind: ContractKind,
+    closed_at: Option<DateTime<Utc>>,
+    shortfall: Option<ContractShortfall>,
+) -> Result<(), DomainError> {
+    let Some(shortfall) = shortfall else {
+        return Ok(());
+    };
+    let company_owes_a_purchase =
+        kind == ContractKind::Purchase && shortfall.owed_by == ShortfallDebtor::Company;
+    if closed_at.is_none() || company_owes_a_purchase || !shortfall.is_consistent() {
+        return Err(invalid("shortfall", "A diferença do contrato é inválida."));
+    }
+    Ok(())
 }
 
 fn check_board_price(
@@ -365,6 +384,7 @@ impl Contract {
             delivery_until: terms.delivery_until,
             notes: NOTES.optional(terms.notes)?,
             closed_at: None,
+            shortfall: None,
             barter_purchase_ids: Vec::new(),
             additional_buyer_ids: Vec::new(),
             version: 0,
@@ -376,6 +396,7 @@ impl Contract {
     pub fn restore(record: ContractRecord) -> Result<Self, DomainError> {
         check_agreed(record.quantity, record.agreed_value)?;
         check_board_price(record.kind, record.pricing, record.agreed_value)?;
+        check_shortfall(record.kind, record.closed_at, record.shortfall)?;
         let premium = check_premium(record.kind, record.pricing, record.premium)?;
         let payment = PaymentTerms::new(
             record.payment_modality,
@@ -417,6 +438,7 @@ impl Contract {
             delivery_until: record.delivery_until,
             notes: NOTES.optional(record.notes.as_deref())?,
             closed_at: record.closed_at,
+            shortfall: record.shortfall,
             barter_purchase_ids: record.barter_purchase_ids,
             additional_buyer_ids,
             version: record.version,
@@ -507,6 +529,11 @@ impl Contract {
 
     pub fn closed_at(&self) -> Option<DateTime<Utc>> {
         self.closed_at
+    }
+
+    /// What was charged when it was closed short.
+    pub fn shortfall(&self) -> Option<ContractShortfall> {
+        self.shortfall
     }
 
     pub fn version(&self) -> i64 {
@@ -893,6 +920,7 @@ mod tests {
             delivery_until: date("2026-04-30"),
             notes: None,
             closed_at: None,
+            shortfall: None,
             barter_purchase_ids: Vec::new(),
             additional_buyer_ids: Vec::new(),
             version: 0,
@@ -927,6 +955,7 @@ mod tests {
             delivery_until: date("2026-04-30"),
             notes: None,
             closed_at: None,
+            shortfall: None,
             barter_purchase_ids: Vec::new(),
             additional_buyer_ids: Vec::new(),
             version: 0,
@@ -963,6 +992,58 @@ mod tests {
             (Some(30_000_000), Some(10_000_000)),
         ] {
             assert_eq!(field_of(read(quantity, agreed_value)), "agreed_value");
+        }
+    }
+
+    #[test]
+    fn the_charge_of_a_closed_contract_is_read_and_a_purchase_is_never_owed_by_the_company() {
+        let read = |kind, closed: bool, shortfall| {
+            let mut stored = record(kind, Some(60_000_000), None, Pricing::Fixed(11_000), None);
+            stored.closed_at = closed.then(Utc::now);
+            stored.shortfall = Some(shortfall);
+            Contract::restore(stored)
+        };
+        let charge = ContractShortfall {
+            owed_by: ShortfallDebtor::Partner,
+            quantity: 18_000_000,
+            contract_price: Some(11_000),
+            board_price: Some(12_500),
+            suggested_amount: Some(450_000),
+            amount: 400_000,
+        };
+        let typed = ContractShortfall {
+            owed_by: ShortfallDebtor::Company,
+            board_price: None,
+            suggested_amount: None,
+            ..charge
+        };
+
+        let purchase = read(ContractKind::Purchase, true, charge).unwrap();
+        let sale = read(ContractKind::Sale, true, typed).unwrap();
+
+        assert_eq!(purchase.shortfall(), Some(charge));
+        assert_eq!(sale.shortfall(), Some(typed));
+        for (kind, closed, shortfall) in [
+            (ContractKind::Purchase, false, charge),
+            (ContractKind::Purchase, true, typed),
+            (
+                ContractKind::Sale,
+                true,
+                ContractShortfall {
+                    amount: 0,
+                    ..charge
+                },
+            ),
+            (
+                ContractKind::Sale,
+                true,
+                ContractShortfall {
+                    board_price: None,
+                    ..charge
+                },
+            ),
+        ] {
+            assert_eq!(field_of(read(kind, closed, shortfall)), "shortfall");
         }
     }
 

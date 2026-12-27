@@ -14,23 +14,56 @@ use serde_json::json;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
-use crate::application::usecases::{LabelIds, Repositories, conflict, rule};
+use crate::application::usecases::{LabelIds, Repositories, conflict, hundredths, rule};
 use crate::enterprise::entities::contract::Contract;
 use crate::enterprise::value_objects::contract_kind::ContractKind;
 use crate::enterprise::value_objects::contract_number::ContractNumber;
+use crate::enterprise::value_objects::contract_shortfall::ContractShortfall;
+use crate::enterprise::value_objects::money::{GRAMS_PER_SACK, round_div};
 use figures::ContractView;
 
 pub const IN_USE: &str = "O contrato já tem compras, vendas ou fixações: o preço, o adicional, a modalidade de pagamento e a safra não mudam mais.";
 
-pub fn number_in_use(kind: ContractKind, number: &ContractNumber) -> UseCaseError {
-    let kind = match kind {
+fn kind_name(kind: ContractKind) -> &'static str {
+    match kind {
         ContractKind::Purchase => "compra",
         ContractKind::Sale => "venda",
-    };
+    }
+}
+
+/// The description of the title that charges `missing` grams of a contract closed short (#148).
+/// Unused until the close can charge.
+#[allow(dead_code)]
+pub fn shortfall_description(contract: &Contract, missing: i64) -> String {
+    let number = contract
+        .number()
+        .map(|number| format!(" {}", number.as_str()))
+        .unwrap_or_default();
+    let sacks = round_div(i128::from(missing) * 100, GRAMS_PER_SACK).unsigned_abs();
+    format!(
+        "Diferença do contrato de {}{number}: {} sc não entregues",
+        kind_name(contract.kind()),
+        hundredths(u64::try_from(sacks).unwrap_or(u64::MAX)),
+    )
+}
+
+fn shortfall_json(shortfall: ContractShortfall) -> serde_json::Value {
+    json!({
+        "owed_by": shortfall.owed_by.as_str(),
+        "quantity": shortfall.quantity,
+        "contract_price": shortfall.contract_price,
+        "board_price": shortfall.board_price,
+        "suggested_amount": shortfall.suggested_amount,
+        "amount": shortfall.amount,
+    })
+}
+
+pub fn number_in_use(kind: ContractKind, number: &ContractNumber) -> UseCaseError {
     conflict(
         "contract_number_in_use",
         &format!(
-            "Já existe um contrato de {kind} com o número {}.",
+            "Já existe um contrato de {} com o número {}.",
+            kind_name(kind),
             number.as_str()
         ),
     )
@@ -82,6 +115,7 @@ pub fn contract_json(contract: &Contract) -> serde_json::Value {
         "delivery_until": contract.delivery_until(),
         "notes": contract.notes(),
         "closed_at": contract.closed_at(),
+        "shortfall": contract.shortfall().map(shortfall_json),
         "barter_purchase_ids": contract.barter_purchase_ids(),
         "additional_buyer_ids": contract.additional_buyer_ids(),
         "created_at": contract.created_at(),
@@ -121,4 +155,40 @@ pub fn label_ids<'a>(views: impl Iterator<Item = &'a ContractView>) -> LabelIds 
         }
     }
     ids
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::application::usecases::fixtures::{Kit, sacks};
+    use crate::enterprise::value_objects::payment_modality::PaymentModality;
+    use crate::enterprise::value_objects::pricing::Pricing;
+
+    #[test]
+    fn the_charge_is_described_by_its_contract_and_the_missing_sacas() {
+        let kit = Kit::new();
+        let contract = |kind| {
+            kit.contract(
+                kind,
+                1_500,
+                Pricing::Fixed(11_000),
+                PaymentModality::OnDelivery,
+                None,
+                None,
+            )
+        };
+        let mut purchase = contract(ContractKind::Purchase);
+        purchase.set_number(ContractNumber::new("004/2026").unwrap());
+        let mut sale = contract(ContractKind::Sale);
+        sale.set_number(ContractNumber::new("CT-7781").unwrap());
+
+        assert_eq!(
+            shortfall_description(&purchase, sacks(300)),
+            "Diferença do contrato de compra 004/2026: 300,00 sc não entregues"
+        );
+        assert_eq!(
+            shortfall_description(&sale, sacks(1_300) + 30_000),
+            "Diferença do contrato de venda CT-7781: 1.300,50 sc não entregues"
+        );
+    }
 }

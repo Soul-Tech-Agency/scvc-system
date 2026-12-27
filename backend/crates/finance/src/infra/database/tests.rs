@@ -4480,6 +4480,7 @@ mod contract_numbers {
             delivery_until: date("2027-06-30"),
             notes: None,
             closed_at: None,
+            shortfall: None,
             barter_purchase_ids: Vec::new(),
             additional_buyer_ids: Vec::new(),
             version: 0,
@@ -4710,16 +4711,17 @@ mod contract_numbers {
         .execute(&pool)
         .await
         .unwrap();
-        let before: Vec<String> =
-            sqlx::query_scalar("SELECT to_jsonb(c)::text FROM finance.contracts c ORDER BY id")
-                .fetch_all(&pool)
-                .await
-                .unwrap();
+        let before: Vec<String> = sqlx::query_scalar(
+            "SELECT jsonb_strip_nulls(to_jsonb(c))::text FROM finance.contracts c ORDER BY id",
+        )
+        .fetch_all(&pool)
+        .await
+        .unwrap();
 
         crate::migrate(&pool).await.unwrap();
 
         let after: Vec<String> = sqlx::query_scalar(
-            "SELECT (to_jsonb(c) - 'number')::text FROM finance.contracts c ORDER BY id",
+            "SELECT jsonb_strip_nulls(to_jsonb(c))::text FROM finance.contracts c ORDER BY id",
         )
         .fetch_all(&pool)
         .await

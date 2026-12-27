@@ -13,6 +13,7 @@ use crate::application::repositories::traits::contract_repository::{
 use crate::enterprise::entities::contract::{Contract, ContractRecord};
 use crate::enterprise::value_objects::contract_kind::ContractKind;
 use crate::enterprise::value_objects::contract_number::ContractNumber;
+use crate::enterprise::value_objects::contract_shortfall::{ContractShortfall, ShortfallDebtor};
 use crate::enterprise::value_objects::payment_modality::PaymentModality;
 use crate::enterprise::value_objects::pricing::Pricing;
 
@@ -20,7 +21,9 @@ macro_rules! select_contracts {
     () => {
         "SELECT id, company_id, kind, number, partner_id, product_id, harvest_id, quantity,
                 agreed_value, pricing, price_per_sack, premium, payment_modality, payment_term_days,
-                payment_due_on, delivery_from, delivery_until, notes, closed_at, version,
+                payment_due_on, delivery_from, delivery_until, notes, closed_at,
+                shortfall_owed_by, shortfall_quantity, shortfall_contract_price,
+                shortfall_board_price, shortfall_suggested_amount, shortfall_amount, version,
                 created_at, deleted_at,
                 ARRAY(SELECT b.input_purchase_id FROM finance.barter_purchases b
                       WHERE b.contract_id = finance.contracts.id
@@ -235,6 +238,12 @@ struct ContractRow {
     delivery_until: NaiveDate,
     notes: Option<String>,
     closed_at: Option<DateTime<Utc>>,
+    shortfall_owed_by: Option<String>,
+    shortfall_quantity: Option<i64>,
+    shortfall_contract_price: Option<i64>,
+    shortfall_board_price: Option<i64>,
+    shortfall_suggested_amount: Option<i64>,
+    shortfall_amount: Option<i64>,
     version: i64,
     created_at: DateTime<Utc>,
     deleted_at: Option<DateTime<Utc>>,
@@ -244,6 +253,21 @@ struct ContractRow {
 
 impl ContractRow {
     fn into_contract(self) -> Result<Contract, RepositoryError> {
+        let shortfall = match (
+            self.shortfall_owed_by.as_deref(),
+            self.shortfall_quantity,
+            self.shortfall_amount,
+        ) {
+            (Some(owed_by), Some(quantity), Some(amount)) => Some(ContractShortfall {
+                owed_by: owed_by.parse::<ShortfallDebtor>().map_err(corrupt)?,
+                quantity,
+                contract_price: self.shortfall_contract_price,
+                board_price: self.shortfall_board_price,
+                suggested_amount: self.shortfall_suggested_amount,
+                amount,
+            }),
+            _ => None,
+        };
         Contract::restore(ContractRecord {
             id: self.id,
             company_id: self.company_id,
@@ -266,6 +290,7 @@ impl ContractRow {
             delivery_until: self.delivery_until,
             notes: self.notes,
             closed_at: self.closed_at,
+            shortfall,
             barter_purchase_ids: self.barter_purchase_ids,
             additional_buyer_ids: self.additional_buyer_ids,
             version: self.version,

@@ -10,6 +10,10 @@ pub enum SystemCategory {
     WithheldTax,
     IntercompanyReceivable,
     IntercompanyPayable,
+    /// #148: the two of a contract closed short, created by the first charge that needs one; never
+    /// among a company's defaults.
+    ContractShortfallReceivable,
+    ContractShortfallPayable,
 }
 
 text_enum!(SystemCategory, "system_key", "Categoria do sistema inválida.", {
@@ -21,6 +25,8 @@ text_enum!(SystemCategory, "system_key", "Categoria do sistema inválida.", {
     WithheldTax => "withheld_tax",
     IntercompanyReceivable => "intercompany_receivable",
     IntercompanyPayable => "intercompany_payable",
+    ContractShortfallReceivable => "contract_shortfall_receivable",
+    ContractShortfallPayable => "contract_shortfall_payable",
 });
 
 impl SystemCategory {
@@ -54,6 +60,8 @@ impl SystemCategory {
             SystemCategory::WithheldTax => "Impostos retidos",
             SystemCategory::IntercompanyReceivable => "Acerto entre companhias (a receber)",
             SystemCategory::IntercompanyPayable => "Acerto entre companhias (a pagar)",
+            SystemCategory::ContractShortfallReceivable => "Diferença de contrato (a receber)",
+            SystemCategory::ContractShortfallPayable => "Diferença de contrato (a pagar)",
         }
     }
 
@@ -63,10 +71,12 @@ impl SystemCategory {
             | SystemCategory::Freight
             | SystemCategory::BrokerCommission
             | SystemCategory::WithheldTax
-            | SystemCategory::IntercompanyPayable => CategoryKind::Expense,
+            | SystemCategory::IntercompanyPayable
+            | SystemCategory::ContractShortfallPayable => CategoryKind::Expense,
             SystemCategory::GrainSale
             | SystemCategory::DryingCleaningFee
-            | SystemCategory::IntercompanyReceivable => CategoryKind::Income,
+            | SystemCategory::IntercompanyReceivable
+            | SystemCategory::ContractShortfallReceivable => CategoryKind::Income,
         }
     }
 }
@@ -129,5 +139,22 @@ mod tests {
                 .iter()
                 .all(|key| !key.is_intercompany())
         );
+    }
+    #[test]
+    fn the_contract_shortfall_categories_count_as_revenue_and_expense_and_are_never_defaults() {
+        let keys = [
+            SystemCategory::ContractShortfallReceivable,
+            SystemCategory::ContractShortfallPayable,
+        ];
+
+        assert_eq!(
+            keys.map(|key| (key.name(), key.kind())),
+            [
+                ("Diferença de contrato (a receber)", CategoryKind::Income),
+                ("Diferença de contrato (a pagar)", CategoryKind::Expense),
+            ]
+        );
+        assert!(keys.iter().all(|key| !key.is_intercompany()));
+        assert!(keys.iter().all(|key| !SystemCategory::EVERY.contains(key)));
     }
 }

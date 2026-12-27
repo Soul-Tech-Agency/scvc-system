@@ -99,6 +99,7 @@ pub fn title_origin(origin: TitleOriginKind) -> &'static str {
         TitleOriginKind::IntercompanyRefundPayable => "Reembolso entre companhias (a pagar)",
         TitleOriginKind::ServiceStatement => "Medição de contrato de serviço",
         TitleOriginKind::WaiverShortfallCharge => "Cobrança de isenção excedida",
+        TitleOriginKind::ContractShortfall => "Diferença de contrato",
     }
 }
 
@@ -358,6 +359,7 @@ mod tests {
                 "Reembolso entre companhias (a pagar)",
                 "Medição de contrato de serviço",
                 "Cobrança de isenção excedida",
+                "Diferença de contrato",
             ]
         );
     }
