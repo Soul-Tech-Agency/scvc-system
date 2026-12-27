@@ -48,7 +48,7 @@ The first that applies to any leaf, in this order:
 
 ## Limits of an evaluation
 
-- `SourceReader` remembers every answer: leaves that one query answers share one call.
+- `SourceReader` remembers the answers of the number cards and of the accounts, categories, trades, stock and board prices by month: figures that one query answers share one call.
 - At most 48 calls. `needs.rs` counts the worst case at a save, a preview and in the suggestions; a current leaf without `season` counts four harvests, each with its own stock call. The contracts and the positions of every harvest are one call each, and so are the sócios, only when a card reads the stock of `third_parties`.
 - 20 s for the whole evaluation. Each call gets the smaller of 8 s and the time left, in `SourceCall::time_limit`; the adapter applies it to the statement. Past the deadline no other call is made.
 - One `INFO` line per evaluation with the number of cards, of distinct leaves and the duration, and p50, p95 and p99 in the first evaluation after each window of 15 minutes. Number cards and charts have a window each, named in `of` (`numbers` or `charts`).
