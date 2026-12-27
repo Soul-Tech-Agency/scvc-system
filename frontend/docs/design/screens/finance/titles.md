@@ -118,7 +118,7 @@ While credit cards are offered (`CREDIT_CARDS_OFFERED`, `cards.md`), Contas a pa
 
 ## Não cobrado (#140)
 
-The Situação column gains the status "Não cobrado" (`status` `not_charged`) or the selo "Não cobrado: {R$}" (`not_charged_amount`); a control "Não cobrado: Todas / Só com Não cobrado" (`nao-cobrado=sim`, API `not_charged=true`, which also sets "Situação: Todas") with its chip; a column "Não cobrado" while that filter is on; and the row item "Não cobrar" for the owner. "Pagas" and "Recebidas" (`status=settled`) do not hold a conta closed only by Não cobrado: the filter or "Situação: Todas" finds it. A payable list says "Perdoado pelo credor" in the same places (proposed). Details, the empty state and the words: `not-charged-dialog.md` section 4.
+The Situação column gains the status "Não cobrado" (`status` `not_charged`) or the selo "Não cobrado: {R$}" (`not_charged_amount`); a control "Não cobrado: Todas / Só com Não cobrado" (`nao-cobrado=sim`, API `not_charged=true`, which also sets "Situação: Todas") with its chip; a column "Não cobrado" while that filter is on; and the row item "Não cobrar" for the owner. "Pagas" and "Recebidas" (`status=settled`) do not hold a conta closed only by Não cobrado: the filter or "Situação: Todas" finds it. A payable list says "Perdoado pelo credor" in the same places (proposed), except on the row of a conta between companies, which says "Não cobrado" (`not-charged-pair.md` section 3). Details, the empty state and the words: `not-charged-dialog.md` section 4.
 
 ## Row actions
 

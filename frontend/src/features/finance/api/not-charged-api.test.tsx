@@ -4,11 +4,13 @@ import type { ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import { companyKeys } from "@/lib/account/keys";
+import { http } from "@/test/msw/http";
+import { server } from "@/test/msw/server";
 import { createTestQueryClient } from "@/test/render";
 
 import { TITLE_ID, aSettlement, aTitle } from "../test/factories";
 import { OFFSET_ID, REASON, aPreview, anEntry, serveNotCharged } from "../test/not-charged";
-import { commissionKeys, contractKeys, settlementKeys, titleKeys } from "./keys";
+import { commissionKeys, contractKeys, financeKeys, settlementKeys, titleKeys } from "./keys";
 import {
   CHANGE_RECORDS_KEY,
   canOfferNotCharged,
@@ -63,6 +65,30 @@ describe("Não cobrar hooks", () => {
     for (const queryKey of [settlementKeys.all, contractKeys.all, commissionKeys.all, CHANGE_RECORDS_KEY]) {
       expect(invalidate).toHaveBeenCalledWith({ queryKey });
     }
+  });
+
+  it("reads finance, the audit and the dashboard again after a pair, also when the answer of its reversal is lost", async () => {
+    server.use(
+      http.post("/intercompany-settlements", ({ response }) => response.untyped(Response.json({ data: {} }, { status: 201 }))),
+      http.post("/intercompany-settlements/{id}/reverse", ({ response }) => response.untyped(Response.error())),
+    );
+    const { wrapper, invalidate } = setup();
+    const { result } = renderHook(
+      () => ({ register: useRegisterNotCharged(TITLE_ID, true), reverse: useReverseNotCharged() }),
+      { wrapper },
+    );
+    const expectAll = () => {
+      for (const queryKey of [financeKeys.all, CHANGE_RECORDS_KEY, ["dashboard"]]) {
+        expect(invalidate).toHaveBeenCalledWith({ queryKey });
+      }
+    };
+    await result.current.register.mutateAsync({ ...BODY, preview_token: "v1.token" });
+    expectAll();
+    invalidate.mockClear();
+    await expect(
+      result.current.reverse.mutateAsync({ offsetId: OFFSET_ID, pairId: "p1", reason: "Lançado na conta errada.", version: 4 }),
+    ).rejects.toMatchObject({ status: 0 });
+    expectAll();
   });
 
   it("refreshes the permissions on a 403", async () => {

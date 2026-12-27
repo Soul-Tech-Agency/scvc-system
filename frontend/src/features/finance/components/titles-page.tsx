@@ -55,7 +55,7 @@ import { PLANTING_TEXTS, PlantingFilter, useShowsPlanting } from "./planting-fie
 import { RemoveTitleDialog } from "./remove-title-dialog";
 import { NotChargedDialog } from "./not-charged-dialog";
 import { canOfferNotCharged, listNotChargedAmount } from "../api/not-charged";
-import { NOT_CHARGED_KIND_TEXTS, NOT_CHARGED_LIST_TEXTS } from "../lib/not-charged-texts";
+import { NOT_CHARGED_KIND_TEXTS, NOT_CHARGED_LIST_TEXTS, notChargedWordsOf } from "../lib/not-charged-texts";
 import { RowActions, type RowAction } from "./row-actions";
 import { SettlementDialog } from "./settlement-dialog";
 import { TextLink } from "@/components/shared/text-link";
@@ -436,7 +436,7 @@ function TitlesList({ kind, onSettle }: { kind: TitleKind; onSettle: (title: Tit
               <SecondLine title={title} />
               {notChargedOnly ? (
                 <span className="text-sm tabular-nums text-muted-foreground xl:hidden">
-                  {notChargedListTexts.line(listNotChargedAmount(title))}
+                  {NOT_CHARGED_LIST_TEXTS[notChargedWordsOf(kind, title.origin)].line(listNotChargedAmount(title))}
                 </span>
               ) : null}
               <span className="xl:hidden">
@@ -498,7 +498,15 @@ function TitlesList({ kind, onSettle }: { kind: TitleKind; onSettle: (title: Tit
             cell: (info) =>
               rowContent(
                 info.row.original,
-                (title) => <Money value={listNotChargedAmount(title)} />,
+                (title) => {
+                  const words = notChargedWordsOf(kind, title.origin);
+                  const amount = listNotChargedAmount(title);
+                  return words === kind ? (
+                    <Money value={amount} />
+                  ) : (
+                    <span className="tabular-nums">{NOT_CHARGED_LIST_TEXTS[words].line(amount)}</span>
+                  );
+                },
                 () => <EmptyValue />,
               ),
           }),
@@ -517,6 +525,7 @@ function TitlesList({ kind, onSettle }: { kind: TitleKind; onSettle: (title: Tit
               overdue={title.overdue}
               reverted={title.origin_status === "reverted"}
               notChargedAmount={listNotChargedAmount(title)}
+              origin={title.origin}
             />
           ),
           (bill) => <CardBillStateBadge state={bill.state} />,
@@ -864,6 +873,7 @@ function TitlesList({ kind, onSettle }: { kind: TitleKind; onSettle: (title: Tit
                 overdue={title.overdue}
                 reverted={title.origin_status === "reverted"}
                 notChargedAmount={listNotChargedAmount(title)}
+                origin={title.origin}
               />
               <TitleDocumentMarkers info={documentInfoOf(title)} />
             </div>

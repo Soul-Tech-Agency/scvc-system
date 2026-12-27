@@ -33,23 +33,63 @@ export const NOT_CHARGED_KIND_TEXTS: Readonly<Record<TitleKind, KindTexts>> = {
   },
 };
 
+export const INTERCOMPANY_NOT_CHARGED = "intercompany_not_charged";
+
+const PAIR_ORIGINS = ["intercompany_receivable", "intercompany_payable"];
+
+export function isPairOrigin(origin: string): boolean {
+  return PAIR_ORIGINS.includes(origin);
+}
+
+export function notChargedWordsOf(kind: TitleKind, origin?: string): TitleKind {
+  return origin !== undefined && isPairOrigin(origin) ? "receivable" : kind;
+}
+
+export const NOT_CHARGED_PAIR_TEXTS: KindTexts = {
+  ...NOT_CHARGED_KIND_TEXTS.receivable,
+  fillTitle: "Não cobrar entre companhias",
+  registered: "Não cobrado registrado nas duas companhias.",
+  forbidden: "Só quem é dono das duas companhias pode não cobrar este valor.",
+};
+
+export const OTHER_COMPANY = "outra companhia";
+
+export const PAIR_TEXTS = {
+  notice:
+    "Vale para as duas companhias ao mesmo tempo. O valor deixa de ser cobrado nas duas contas. Nenhuma conta do banco é mexida.",
+  openHelper: (open: number) => `Em aberto nesta companhia: ${formatMoney(open)}.`,
+  both: "Vale para as duas companhias ao mesmo tempo.",
+  here: "Nesta companhia",
+  there: "Na outra companhia",
+  thereEffect: (amount: number) =>
+    `Deixam de ser cobrados ${formatMoney(amount)}. O valor cabe no que está em aberto na outra companhia.`,
+  thereExceeds: "O valor passa do que está em aberto na outra companhia.",
+  consequence:
+    "A despesa continua na companhia que a usou: os relatórios dela e o custo do plantio não mudam. Para estornar depois, é preciso ser dono das duas companhias.",
+  together: (company: string) => `Feito junto com a ${company}.`,
+};
+
+type ReverseKind = TitleKind | "pair";
+
 type ReverseTexts = {
   title: string;
   summary: (description: string, settledOn: string, amount: number) => string;
-  effect: (amount: number) => string;
+  effect: (amount: number, company: string) => string;
+  confirm: string;
   done: string;
   buttonName: (settledOn: string, amount: number) => string;
   alreadyReversed: string;
   forbidden: string;
 };
 
-export const NOT_CHARGED_REVERSE_TEXTS: Readonly<Record<TitleKind, ReverseTexts>> = {
+export const NOT_CHARGED_REVERSE_TEXTS: Readonly<Record<ReverseKind, ReverseTexts>> = {
   receivable: {
     title: "Estornar o Não cobrado?",
     summary: (description, settledOn, amount) =>
       `${description} · Não cobrado em ${formatCalendarDate(settledOn)} · ${formatMoney(amount)}`,
     effect: (amount) =>
       `A conta volta a ficar em aberto em ${formatMoney(amount)}. O Não cobrado continua no histórico, com o estorno.`,
+    confirm: "Estornar",
     done: "Não cobrado estornado. A conta voltou a ficar em aberto.",
     buttonName: (settledOn, amount) =>
       `Estornar o Não cobrado de ${formatCalendarDate(settledOn)}, ${formatMoney(amount)}`,
@@ -62,15 +102,30 @@ export const NOT_CHARGED_REVERSE_TEXTS: Readonly<Record<TitleKind, ReverseTexts>
       `${description} · Perdoada em ${formatCalendarDate(settledOn)} · ${formatMoney(amount)}`,
     effect: (amount) =>
       `A conta volta a ficar em aberto em ${formatMoney(amount)}. A dívida perdoada continua no histórico, com o estorno.`,
+    confirm: "Estornar",
     done: "Dívida perdoada estornada. A conta voltou a ficar em aberto.",
     buttonName: (settledOn, amount) =>
       `Estornar a dívida perdoada de ${formatCalendarDate(settledOn)}, ${formatMoney(amount)}`,
     alreadyReversed: "Esta dívida perdoada já foi estornada.",
     forbidden: "Só o dono da companhia pode estornar a dívida perdoada.",
   },
+  pair: {
+    title: "Estornar o Não cobrar nas duas companhias?",
+    summary: (description, settledOn, amount) =>
+      `${description} · ${formatMoney(amount)} · ${formatCalendarDate(settledOn)}`,
+    effect: (amount, company) =>
+      `As duas contas voltam a ficar em aberto em ${formatMoney(amount)}: a daqui e a da ${company}. O Não cobrado continua no histórico das duas, com o estorno.`,
+    confirm: "Estornar nas duas",
+    done: "Não cobrado estornado nas duas companhias.",
+    buttonName: (settledOn, amount) =>
+      `Estornar o Não cobrado entre companhias de ${formatCalendarDate(settledOn)}, ${formatMoney(amount)}`,
+    alreadyReversed: "Este Não cobrado já foi estornado.",
+    forbidden: "Só quem é dono das duas companhias pode estornar.",
+  },
 };
 
-export function reverseKindOf(purpose: string): TitleKind {
+export function reverseKindOf(purpose: string): ReverseKind {
+  if (purpose === INTERCOMPANY_NOT_CHARGED) return "pair";
   return purpose === "creditor_forgave" ? "payable" : "receivable";
 }
 
