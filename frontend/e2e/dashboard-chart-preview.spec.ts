@@ -46,6 +46,24 @@ async function openGallery(page: Page): Promise<string[]> {
   return asked;
 }
 
+async function focusLastCard(page: Page, gallery: Locator): Promise<void> {
+  const wide = (await gallery.boundingBox())!.width;
+  await tabTo(page, page.getByRole("button", { name: "Mover: Número 3", exact: true }));
+  await expect.poll(async () => (await gallery.boundingBox())!.width).toBeLessThan(wide);
+}
+
+async function clickHolding(page: Page, button: Locator): Promise<void> {
+  await button.scrollIntoViewIfNeeded();
+  const { x, y, width, height } = (await button.boundingBox())!;
+  await page.mouse.move(x + width / 2, y + height / 2);
+  await page.mouse.down();
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+  const held = (await button.boundingBox())!;
+  expect([held.x, held.width], "the button stays under the pointer").toEqual([x, width]);
+  expect(Math.abs(held.y - y)).toBeLessThanOrEqual(2);
+  await page.mouse.up();
+}
+
 test.describe("a chart seen before it is added (G15)", () => {
   test.skip(({ viewport }) => viewport?.width !== 1280, "each test sets its own width and colors");
 
@@ -177,17 +195,9 @@ test.describe("a chart seen before it is added (G15)", () => {
         await expect(gallery.locator(`[data-slot="${mark}"]`).first()).toBeVisible();
         const marks = await gallery.locator(`[data-slot="${mark}"]`).count();
         const button = gallery.getByRole("button", { name: pressed, exact: true });
-        const wide = (await gallery.boundingBox())!.width;
-        await tabTo(page, page.getByRole("button", { name: "Mover: Número 3", exact: true }));
-        await expect.poll(async () => (await gallery.boundingBox())!.width).toBeLessThan(wide);
-        const { x, y, width, height } = (await button.boundingBox())!;
-        await page.mouse.move(x + width / 2, y + height / 2);
-        await page.mouse.down();
-        await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
-        const held = (await button.boundingBox())!;
-        expect([held.x, held.width], "the button stays under the pointer").toEqual([x, width]);
-        expect(Math.abs(held.y - y)).toBeLessThanOrEqual(2);
-        await page.mouse.up();
+        await focusLastCard(page, gallery);
+        if (pressed === "Adicionar") await expect(button, "on the window, with no scroll").toBeInViewport({ ratio: 1 });
+        await clickHolding(page, button);
         await expect(line).toBeFocused();
         const added = page.locator("[data-grid]").getByRole("region", { name: chart, exact: true });
         await expect(added).toHaveCount(pressed === "Adicionar" ? 1 : 0);
@@ -204,6 +214,20 @@ test.describe("a chart seen before it is added (G15)", () => {
       });
     }
   }
+
+  test("tries again on the first click, with the focus on a card", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await openGallery(page);
+    await page.route("**/dashboard/charts/preview", (route) => route.abort());
+    const gallery = page.getByRole("complementary", { name: "Adicionar" });
+    await gallery.getByRole("button", { name: /^Despesas por categoria/ }).click();
+    const retry = gallery.getByRole("button", { name: "Tentar de novo", exact: true });
+    await expect(retry).toBeVisible();
+    await focusLastCard(page, gallery);
+    await page.unroute("**/dashboard/charts/preview");
+    await clickHolding(page, retry);
+    await expect(gallery.locator('[data-slot="chart-bar"]').first()).toBeVisible();
+  });
 
   for (const width of [360, 768, 1023]) {
     test(`has targets of at least 44 px at ${width} px, and no Modelo`, async ({ page }) => {
@@ -259,8 +283,9 @@ test.describe("a chart seen before it is added (G15)", () => {
     const models = page.getByRole("group", { name: "Modelo" }).getByRole("button");
     await expect(models).toHaveCount(3);
     for (const model of await models.all()) {
-      const drawing = (await model.locator('[data-slot="drawing"]').boundingBox())!;
-      expect([Math.round(drawing.width), Math.round(drawing.height)]).toEqual([40, 20]);
+      const drawing = model.locator('[data-slot="drawing"]');
+      await expect(drawing).toHaveCSS("width", "40px");
+      await expect(drawing).toHaveCSS("height", "20px");
     }
     await expect(models.nth(0)).toHaveAccessibleName("Gráfico e tabela precisa de 8 por 6");
     await expect(models.nth(1)).toHaveAttribute("aria-pressed", "true");
