@@ -129,6 +129,17 @@ fn add(needs: &mut HashSet<Need>, leaf: &MetricLeaf, products: &HashMap<Uuid, Pr
         | Metric::AverageSalePrice => {
             needs.insert(Need::Positions);
         }
+        Metric::MoneyIn
+        | Metric::MoneyOut
+        | Metric::ExpensesWithoutPersonnel
+        | Metric::ExpensesWithPersonnel
+        | Metric::CategoryAmount
+        | Metric::GrainBought
+        | Metric::GrainSold
+        | Metric::GrainBoughtValue
+        | Metric::GrainSoldValue
+        | Metric::MonthPurchasePrice
+        | Metric::MonthSalePrice => {}
     }
 }
 

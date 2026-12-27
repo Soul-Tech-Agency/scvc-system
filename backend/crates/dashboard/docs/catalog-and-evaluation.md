@@ -27,6 +27,25 @@ Defined in `enterprise/value_objects/metric.rs` (id, parameters, kinds) and `app
 - **Average price** = priced value ÷ priced quantity, exact. With nothing priced the card is `unavailable`, with `no_priced_purchase` or `no_priced_sale`, never `division_by_zero`.
 - The catalog route offers only what the member reads and the kind has. `reads` is `now` for every metric, and `month_end` too for `inventory.stock`, `finance.board_price` and, with `transaction:read`, `finance.account_balance` (`charts.md`, "History of a number", which also says why the stock of `third_parties` has none). `accounts`, `products` and `harvests` are empty without `account:read`, `product:read` and `harvest:read`. `charts` has the ready-made charts the member may read, and `categories` is empty without `category:read`, leaves the payroll ones out without a payroll permission, and never has an inter-company one.
 
+## Figures by month
+
+What happened in a month, for a chart by month (ADR 0030, D13.9 and D15.4). **Nothing uses them yet:** no route offers or stores one. A number card with one, even inside a condition or a side not chosen, is refused with 422 on its formula, and `GET /dashboard/catalog` leaves them out of `metrics`.
+
+| Metric | Parameters | Permission | Kinds |
+|---|---|---|---|
+| `finance.money_in`, `finance.money_out` | `account_id` | `transaction:read` | both |
+| `finance.expenses_without_personnel` | none | `finance_report:read` | both |
+| `finance.expenses_with_personnel` | none | the same, and `payroll_summary:read` or `payroll:read` | both |
+| `finance.category_amount` | `category_id` (required) | `finance_report:read` and `category:read`; a payroll category, also a payroll permission | both |
+| `finance.grain_sold` | `product_id` (required), `harvest` | `finance_report:read` | both |
+| `finance.grain_bought`, `finance.grain_bought_value`, `finance.grain_sold_value`, `finance.month_purchase_price`, `finance.month_sale_price` | the same | `finance_report:read` | `GrainMerchant` |
+
+- A chart by month also takes `finance.account_balance` (`account:read` and `transaction:read`), `inventory.stock` (of `third_parties` never in a `Farm`) and `finance.board_price`. The other metrics have only today's value: `not_served`.
+- `month_refusal` (`application/catalog.rs`) alone decides who reads a figure by month, over the whole leaf and before a transaction is opened. `readable_by`, `month_end_readable_by` and `served_to` are of the number cards.
+- `month_figures::figures` reads the figures of one chart: the products and the harvests in one call each, then every category, then the rest. A payroll category refused makes the chart `no_permission`, and a category that could not be read makes it `failed`, whatever the other figures are.
+- Without `harvest` a figure by month is of every harvest and sem safra. The harvest in progress is not served by month.
+- A product that is not grain is `not_found` in the trades and in the board price; the stock takes any product.
+
 ## Harvest
 
 - `current` (the default) is the harvest of the product's crop whose period contains today in Brasília, per crop and type; an untyped harvest is a type of its own (`none`). It never falls back to another harvest.

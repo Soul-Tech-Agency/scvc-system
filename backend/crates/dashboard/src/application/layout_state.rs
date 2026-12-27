@@ -156,6 +156,7 @@ fn metric_state(leaf: &MetricLeaf) -> Value {
     put("season", given.season.map(|season| json!(season.as_str())));
     put("owner", given.owner.map(|owner| json!(owner.as_str())));
     put("unit", given.unit.map(|unit| json!(unit.as_str())));
+    put("category_id", given.category_id.map(|id| json!(id)));
     let mut state = Map::new();
     state.insert("metric".to_string(), json!(leaf.metric().as_str()));
     if !params.is_empty() {

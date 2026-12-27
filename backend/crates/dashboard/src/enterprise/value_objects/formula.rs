@@ -126,6 +126,7 @@ pub struct Params {
     pub season: Option<SeasonChoice>,
     pub owner: Option<StockOwner>,
     pub unit: Option<QuantityUnit>,
+    pub category_id: Option<Uuid>,
 }
 
 impl Params {
@@ -138,6 +139,7 @@ impl Params {
             (self.season.is_some(), Param::Season),
             (self.owner.is_some(), Param::Owner),
             (self.unit.is_some(), Param::Unit),
+            (self.category_id.is_some(), Param::CategoryId),
         ]
         .into_iter()
         .filter_map(|(given, param)| given.then_some(param))
@@ -166,6 +168,9 @@ impl MetricLeaf {
                 field,
                 "Escolha entre o estoque próprio e o de terceiros.",
             ));
+        }
+        if metric.needs(Param::CategoryId) && params.category_id.is_none() {
+            return Err(invalid(field, "Escolha a categoria."));
         }
         if params.season.is_some() && matches!(params.harvest, Some(HarvestChoice::Fixed(_))) {
             return Err(invalid(

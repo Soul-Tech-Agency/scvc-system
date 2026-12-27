@@ -251,6 +251,14 @@ pub fn card(json: CardJson, field: CardField) -> Result<Card, LayoutError> {
     let format = CardFormat::parse(&json.format).ok_or(LayoutError::Malformed)?;
     let title = CardTitle::new(&json.title, field.title)?;
     let formula = formula(&json.formula, 1, field.formula)?;
+    let by_month = |leaf: &MetricLeaf| leaf.metric().reads_only_month();
+    if formula.metrics().iter().any(by_month) {
+        return Err(invalid(
+            field.formula,
+            "Este número só existe mês a mês e não entra em um card de número. Escolha outro.",
+        )
+        .into());
+    }
     Ok(Card::new(
         json.id, title, json.width, format, formula, field,
     )?)
@@ -498,6 +506,7 @@ fn params(given: &Map<String, Value>, field: &'static str) -> Result<Params, Lay
             "season",
             "owner",
             "unit",
+            "category_id",
         ];
         if !known.contains(&name.as_str()) {
             return Err(LayoutError::Malformed);
@@ -510,6 +519,7 @@ fn params(given: &Map<String, Value>, field: &'static str) -> Result<Params, Lay
                 NaiveDate::parse_from_str(text, "%Y-%m-%d").ok(),
             ),
             "product_id" => set(&mut params.product_id, text.parse().ok()),
+            "category_id" => set(&mut params.category_id, text.parse().ok()),
             "harvest" if text == "current" => {
                 set(&mut params.harvest, Some(HarvestChoice::Current))
             }
@@ -538,7 +548,7 @@ mod tests {
     use serde_json::json;
 
     use super::*;
-    use crate::application::layout_state::layout_state;
+    use crate::application::layout_state::{formula_state, layout_state};
 
     fn card_json(formula: Value) -> Value {
         json!({
@@ -590,6 +600,89 @@ mod tests {
         let layout = stored_layout(state.clone()).unwrap();
 
         assert_eq!(layout_state(&layout), state);
+    }
+
+    #[test]
+    fn a_number_card_refuses_a_figure_that_reads_only_month() {
+        let one = json!({ "const": "1" });
+        let id = Uuid::now_v7();
+        for (metric, params) in [
+            ("finance.money_in", json!({})),
+            ("finance.money_out", json!({ "account_id": id })),
+            ("finance.expenses_without_personnel", json!({})),
+            ("finance.expenses_with_personnel", json!({})),
+            ("finance.category_amount", json!({ "category_id": id })),
+            ("finance.grain_bought", json!({ "product_id": id })),
+            (
+                "finance.grain_sold",
+                json!({ "product_id": id, "harvest": id }),
+            ),
+            ("finance.grain_bought_value", json!({ "product_id": id })),
+            ("finance.grain_sold_value", json!({ "product_id": id })),
+            ("finance.month_purchase_price", json!({ "product_id": id })),
+            ("finance.month_sale_price", json!({ "product_id": id })),
+        ] {
+            let leaf = json!({ "metric": metric, "params": params });
+            let condition = json!({ "cmp": "gt", "args": [leaf, one] });
+            let equal = json!({ "cmp": "eq", "args": [one, one] });
+            for formula in [
+                leaf.clone(),
+                json!({ "op": "add", "args": [{ "metric": "finance.account_balance" }, leaf] }),
+                json!({ "fn": "if", "args": [condition, one, one] }),
+                json!({ "fn": "if", "args": [equal, one, leaf] }),
+                json!({ "fn": "if_error", "args": [one, leaf] }),
+            ] {
+                assert!(super::formula(&formula, 1, "formula").is_ok(), "{formula}");
+                assert!(refused(formula.clone()), "{formula}");
+                let state = json!({ "cards": [card_json(formula)] });
+                let layout = stored_layout(state.clone()).unwrap();
+                assert!(matches!(layout.slots(), [Slot::Unsupported(_)]));
+                assert_eq!(layout_state(&layout), state);
+            }
+        }
+    }
+
+    #[test]
+    fn the_filters_of_a_figure_by_month_are_written_and_read_back_the_same() {
+        let id = Uuid::now_v7();
+        let leaf = |metric: &str, params: Value| json!({ "metric": metric, "params": params });
+        for formula in [
+            leaf("finance.category_amount", json!({ "category_id": id })),
+            leaf("finance.money_in", json!({ "account_id": id })),
+            leaf(
+                "finance.grain_bought",
+                json!({ "product_id": id, "harvest": id }),
+            ),
+        ] {
+            let read = super::formula(&formula, 1, "formula").unwrap();
+            assert_eq!(formula_state(&read), formula);
+        }
+        for formula in [
+            json!({ "metric": "finance.category_amount" }),
+            leaf("finance.category_amount", json!({ "category_id": "x" })),
+            leaf(
+                "finance.expenses_with_personnel",
+                json!({ "category_id": id }),
+            ),
+            leaf("finance.account_balance", json!({ "category_id": id })),
+            leaf("finance.grain_bought", json!({ "harvest": id })),
+            leaf(
+                "finance.grain_bought",
+                json!({ "product_id": id, "season": "first" }),
+            ),
+            leaf("finance.money_in", json!({ "product_id": id })),
+        ] {
+            assert!(
+                matches!(
+                    super::formula(&formula, 1, "formula"),
+                    Err(LayoutError::Refused(DomainError::Invalid {
+                        field: "formula",
+                        ..
+                    }))
+                ),
+                "{formula}"
+            );
+        }
     }
 
     #[test]

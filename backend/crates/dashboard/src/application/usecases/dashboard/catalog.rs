@@ -56,7 +56,9 @@ impl GetDashboardCatalogUseCase {
         let metrics = Metric::ALL
             .iter()
             .copied()
-            .filter(|metric| metric.offered_to(actor, request.company_kind))
+            .filter(|metric| {
+                !metric.reads_only_month() && metric.offered_to(actor, request.company_kind)
+            })
             .map(|metric| OfferedMetric {
                 metric,
                 reads_month_end: metric.month_end_readable_by(actor),

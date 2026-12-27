@@ -1,6 +1,8 @@
 use shared_kernel::Actor;
 use shared_kernel::value_objects::CompanyKind;
 
+use crate::application::evaluation::card_value::{CardState, Unavailable};
+use crate::enterprise::value_objects::formula::{MetricLeaf, StockOwner};
 use crate::enterprise::value_objects::metric::Metric;
 use crate::enterprise::value_objects::ready_chart::{ChartId, ChartOption};
 
@@ -78,9 +80,29 @@ impl Metric {
             Self::BoardPrice => {
                 definition("Preço da lousa em vigor", BrlPerSack, "board_price:read")
             }
+            Self::MoneyIn => definition("Entradas", Brl, "transaction:read"),
+            Self::MoneyOut => definition("Saídas", Brl, "transaction:read"),
+            Self::ExpensesWithoutPersonnel => {
+                definition("Despesas sem pessoal", Brl, "finance_report:read")
+            }
+            Self::ExpensesWithPersonnel => {
+                definition("Despesas com pessoal", Brl, "finance_report:read")
+            }
+            Self::CategoryAmount => definition("Uma categoria", Brl, "finance_report:read"),
+            Self::GrainBought => definition("Comprado", Quantity, "finance_report:read"),
+            Self::GrainSold => definition("Vendido", Quantity, "finance_report:read"),
+            Self::GrainBoughtValue => definition("Valor comprado", Brl, "finance_report:read"),
+            Self::GrainSoldValue => definition("Valor vendido", Brl, "finance_report:read"),
+            Self::MonthPurchasePrice => {
+                definition("Preço médio de compra", BrlPerSack, "finance_report:read")
+            }
+            Self::MonthSalePrice => {
+                definition("Preço médio de venda", BrlPerSack, "finance_report:read")
+            }
         }
     }
 
+    /// Of the figures of a number card. `month_refusal` decides the ones by month.
     pub fn readable_by(self, actor: &Actor) -> bool {
         actor.has(self.definition().permission)
     }
@@ -100,6 +122,52 @@ impl Metric {
 
 pub fn reads_payroll(actor: &Actor) -> bool {
     actor.has("payroll_summary:read") || actor.has("payroll:read")
+}
+
+/// Why a chart by month cannot have the figure, before any reading. A payroll category is known
+/// only by reading it.
+pub fn month_refusal(leaf: &MetricLeaf, actor: &Actor, kind: CompanyKind) -> Option<CardState> {
+    let reads_report = actor.has("finance_report:read");
+    let is_merchant = kind == CompanyKind::GrainMerchant;
+    let (is_readable, is_served) = match leaf.metric() {
+        Metric::AccountBalance => (
+            actor.has("account:read") && actor.has("transaction:read"),
+            true,
+        ),
+        Metric::MoneyIn | Metric::MoneyOut => (actor.has("transaction:read"), true),
+        Metric::ExpensesWithoutPersonnel | Metric::GrainSold => (reads_report, true),
+        Metric::ExpensesWithPersonnel => (reads_report && reads_payroll(actor), true),
+        Metric::CategoryAmount => (reads_report && actor.has("category:read"), true),
+        Metric::GrainBought
+        | Metric::GrainBoughtValue
+        | Metric::GrainSoldValue
+        | Metric::MonthPurchasePrice
+        | Metric::MonthSalePrice => (reads_report, is_merchant),
+        Metric::Stock => (
+            actor.has("stock_balance:read"),
+            is_merchant || leaf.params().owner != Some(StockOwner::ThirdParties),
+        ),
+        Metric::BoardPrice => (actor.has("board_price:read"), is_merchant),
+        Metric::ReceivableOpen
+        | Metric::PayableOpen
+        | Metric::ReceivableOverdue
+        | Metric::PayableOverdue
+        | Metric::CardsOwed
+        | Metric::NegativeCount
+        | Metric::ContractsToDeliver
+        | Metric::ContractsToReceive
+        | Metric::UnsignedContracts
+        | Metric::PositionBought
+        | Metric::PositionSold
+        | Metric::PositionUncovered
+        | Metric::AveragePurchasePrice
+        | Metric::AverageSalePrice
+        | Metric::ReceivingCapacity => (true, false),
+    };
+    if !is_readable {
+        return Some(CardState::NoPermission);
+    }
+    (!is_served).then_some(CardState::Unavailable(Unavailable::NotServed))
 }
 
 impl ChartId {
@@ -160,6 +228,8 @@ mod tests {
     use uuid::Uuid;
 
     use super::*;
+    use crate::enterprise::value_objects::formula::Params;
+    use crate::enterprise::value_objects::metric::Param;
 
     const PERMISSIONS: [(Metric, &str); 18] = [
         (Metric::AccountBalance, "account:read"),
@@ -193,7 +263,12 @@ mod tests {
             .map(|(_, permission)| permission.to_string())
             .chain(["product:read".to_string(), "harvest:read".to_string()])
             .collect();
-        for metric in Metric::ALL {
+        let of_numbers = || {
+            Metric::ALL
+                .iter()
+                .filter(|metric| !metric.reads_only_month())
+        };
+        for metric in of_numbers() {
             let (_, permission) = PERMISSIONS
                 .iter()
                 .find(|(listed, _)| listed == metric)
@@ -205,6 +280,157 @@ mod tests {
             assert!(metric.readable_by(&alone), "{metric:?}");
             assert!(!metric.readable_by(&member(others)), "{metric:?}");
         }
-        assert_eq!(Metric::ALL.len(), PERMISSIONS.len());
+        assert_eq!(of_numbers().count(), PERMISSIONS.len());
+    }
+
+    const BOTH: [CompanyKind; 2] = [CompanyKind::Farm, CompanyKind::GrainMerchant];
+    const MERCHANT: [CompanyKind; 1] = [CompanyKind::GrainMerchant];
+    const REPORT: &[&str] = &["finance_report:read"];
+    const COMPANY: Option<StockOwner> = Some(StockOwner::Company);
+    const THIRD_PARTIES: Option<StockOwner> = Some(StockOwner::ThirdParties);
+
+    /// Every figure a chart by month may have, with the permissions it needs all of and the
+    /// kinds that have it.
+    const BY_MONTH: [(Metric, Option<StockOwner>, &[&str], &[CompanyKind]); 15] = [
+        (
+            Metric::AccountBalance,
+            None,
+            &["account:read", "transaction:read"],
+            &BOTH,
+        ),
+        (Metric::MoneyIn, None, &["transaction:read"], &BOTH),
+        (Metric::MoneyOut, None, &["transaction:read"], &BOTH),
+        (Metric::ExpensesWithoutPersonnel, None, REPORT, &BOTH),
+        (Metric::ExpensesWithPersonnel, None, REPORT, &BOTH),
+        (
+            Metric::CategoryAmount,
+            None,
+            &["finance_report:read", "category:read"],
+            &BOTH,
+        ),
+        (Metric::GrainSold, None, REPORT, &BOTH),
+        (Metric::GrainBought, None, REPORT, &MERCHANT),
+        (Metric::GrainBoughtValue, None, REPORT, &MERCHANT),
+        (Metric::GrainSoldValue, None, REPORT, &MERCHANT),
+        (Metric::MonthPurchasePrice, None, REPORT, &MERCHANT),
+        (Metric::MonthSalePrice, None, REPORT, &MERCHANT),
+        (Metric::Stock, COMPANY, &["stock_balance:read"], &BOTH),
+        (
+            Metric::Stock,
+            THIRD_PARTIES,
+            &["stock_balance:read"],
+            &MERCHANT,
+        ),
+        (Metric::BoardPrice, None, &["board_price:read"], &MERCHANT),
+    ];
+
+    fn every_permission() -> BTreeSet<String> {
+        PERMISSIONS
+            .iter()
+            .map(|(_, permission)| *permission)
+            .chain([
+                "transaction:read",
+                "category:read",
+                "product:read",
+                "harvest:read",
+                "payroll:read",
+                "payroll_summary:read",
+            ])
+            .map(str::to_string)
+            .collect()
+    }
+
+    fn leaf(metric: Metric, owner: Option<StockOwner>) -> MetricLeaf {
+        let id = |param| metric.needs(param).then(Uuid::now_v7);
+        let params = Params {
+            product_id: id(Param::ProductId),
+            category_id: id(Param::CategoryId),
+            owner,
+            ..Params::default()
+        };
+        MetricLeaf::new(metric, params, "formula").unwrap()
+    }
+
+    fn not_served() -> Option<CardState> {
+        Some(CardState::Unavailable(Unavailable::NotServed))
+    }
+
+    #[test]
+    fn a_figure_by_month_is_refused_without_any_one_of_its_permissions_and_by_the_kind() {
+        for (metric, owner, needed, kinds) in BY_MONTH {
+            let leaf = leaf(metric, owner);
+            for kind in BOTH {
+                let served = if kinds.contains(&kind) {
+                    None
+                } else {
+                    not_served()
+                };
+                let every = every_permission();
+                for taken in &every {
+                    let mut others = every.clone();
+                    others.remove(taken);
+                    let expected = if needed.contains(&taken.as_str()) {
+                        Some(CardState::NoPermission)
+                    } else {
+                        served.clone()
+                    };
+                    let refusal = month_refusal(&leaf, &member(others), kind);
+                    assert_eq!(
+                        refusal, expected,
+                        "{metric:?} {owner:?} {kind:?} without {taken}"
+                    );
+                }
+                assert_eq!(
+                    month_refusal(&leaf, &member(BTreeSet::new()), kind),
+                    Some(CardState::NoPermission),
+                    "{metric:?}"
+                );
+                if metric != Metric::ExpensesWithPersonnel {
+                    let only = needed.iter().map(|code| code.to_string()).collect();
+                    assert_eq!(
+                        month_refusal(&leaf, &member(only), kind),
+                        served,
+                        "{metric:?}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_expenses_with_personnel_need_one_of_the_payroll_permissions() {
+        let leaf = leaf(Metric::ExpensesWithPersonnel, None);
+        for kind in BOTH {
+            for (kept, expected) in [
+                (None, Some(CardState::NoPermission)),
+                (Some("payroll:read"), None),
+                (Some("payroll_summary:read"), None),
+            ] {
+                let mut permissions = every_permission();
+                permissions
+                    .retain(|code| !code.starts_with("payroll") || kept == Some(code.as_str()));
+                assert_eq!(month_refusal(&leaf, &member(permissions), kind), expected);
+            }
+        }
+    }
+
+    #[test]
+    fn a_figure_that_reads_only_now_is_never_in_a_chart_by_month() {
+        let now: Vec<Metric> = Metric::ALL
+            .iter()
+            .copied()
+            .filter(|metric| BY_MONTH.iter().all(|(by_month, ..)| by_month != metric))
+            .collect();
+
+        assert_eq!(now.len(), 15);
+        for metric in now {
+            assert!(!metric.reads_only_month() && !metric.has_month_end());
+            for kind in BOTH {
+                for permissions in [every_permission(), BTreeSet::new()] {
+                    let refusal = month_refusal(&leaf(metric, None), &member(permissions), kind);
+                    assert_eq!(refusal, not_served(), "{metric:?}");
+                }
+            }
+        }
     }
 }

@@ -167,16 +167,27 @@ pub fn leaf_unit(leaf: &MetricLeaf, products: &HashMap<Uuid, Product>) -> Option
         | Metric::ReceivableOpen
         | Metric::PayableOpen
         | Metric::ReceivableOverdue
-        | Metric::PayableOverdue => Unit::Brl,
+        | Metric::PayableOverdue
+        | Metric::MoneyIn
+        | Metric::MoneyOut
+        | Metric::ExpensesWithoutPersonnel
+        | Metric::ExpensesWithPersonnel
+        | Metric::CategoryAmount
+        | Metric::GrainBoughtValue
+        | Metric::GrainSoldValue => Unit::Brl,
         Metric::NegativeCount | Metric::UnsignedContracts => Unit::Count,
-        Metric::AveragePurchasePrice | Metric::AverageSalePrice | Metric::BoardPrice => {
-            Unit::BrlPerSack
-        }
+        Metric::AveragePurchasePrice
+        | Metric::AverageSalePrice
+        | Metric::BoardPrice
+        | Metric::MonthPurchasePrice
+        | Metric::MonthSalePrice => Unit::BrlPerSack,
         Metric::ContractsToDeliver
         | Metric::ContractsToReceive
         | Metric::PositionBought
         | Metric::PositionSold
-        | Metric::PositionUncovered => Unit::Sack,
+        | Metric::PositionUncovered
+        | Metric::GrainBought
+        | Metric::GrainSold => Unit::Sack,
         Metric::ReceivingCapacity => product.map_or(Unit::Brl, |_| Unit::Sack),
         Metric::Stock => match product {
             Some(product) if product.crop.is_none() => Unit::Product(product.id),
@@ -235,7 +246,7 @@ async fn card_value(reader: &mut SourceReader, kind: CompanyKind, card: &Card) -
     answer(state, harvests)
 }
 
-fn precedence(state: &CardState) -> u8 {
+pub(super) fn precedence(state: &CardState) -> u8 {
     match state {
         CardState::NoPermission => 0,
         CardState::Unavailable(_) => 1,
@@ -439,6 +450,19 @@ pub(super) async fn figure(
                 ))))?
                 .into(),
         ),
+        Metric::MoneyIn
+        | Metric::MoneyOut
+        | Metric::ExpensesWithoutPersonnel
+        | Metric::ExpensesWithPersonnel
+        | Metric::CategoryAmount
+        | Metric::GrainBought
+        | Metric::GrainSold
+        | Metric::GrainBoughtValue
+        | Metric::GrainSoldValue
+        | Metric::MonthPurchasePrice
+        | Metric::MonthSalePrice => {
+            return Err(CardState::Unavailable(Unavailable::NotServed));
+        }
     }?;
     Ok(Some(amount))
 }

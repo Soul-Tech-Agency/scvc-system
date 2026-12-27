@@ -5,23 +5,29 @@
     clippy::panic
 )]
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use chrono::NaiveDate;
 use shared_kernel::Actor;
+use shared_kernel::value_objects::CompanyKind;
 use uuid::Uuid;
 
 use super::card_value::{CardState, Unavailable};
 use super::chart::{Missing, Note};
-use super::evaluator::{average, money, sacks};
+use super::evaluator::{average, money, precedence, sacks, stock_divisor};
 use super::reader::SourceReader;
-use crate::application::catalog::reads_payroll;
+use crate::application::catalog::{month_refusal, reads_payroll};
 use crate::application::ports::finance_figures::{
     AccountMonth, CategoryAmount, CategoryKind, MonthAmount, Position, Traded,
 };
+use crate::application::ports::product_catalog::Product;
 use crate::enterprise::value_objects::amount::{Amount, ArithmeticError};
-use crate::enterprise::value_objects::formula::StockOwner;
+use crate::enterprise::value_objects::formula::{HarvestChoice, MetricLeaf, StockOwner};
+use crate::enterprise::value_objects::metric::Metric;
 use crate::enterprise::value_objects::month_window::MonthWindow;
+
+const NOT_FOUND: CardState = CardState::Unavailable(Unavailable::NotFound);
+const NOT_SERVED: CardState = CardState::Unavailable(Unavailable::NotServed);
 
 pub type Cents = Result<i128, Missing>;
 pub type Point = Result<Amount, Missing>;
@@ -29,6 +35,193 @@ pub type Point = Result<Amount, Missing>;
 pub struct CategoryFigure {
     pub is_payroll: bool,
     pub months: Vec<Cents>,
+}
+
+/// The state of a chart of these figures the member may not read or the company does not have,
+/// to be asked before a transaction is opened.
+pub fn refusal(leaves: &[MetricLeaf], actor: &Actor, kind: CompanyKind) -> Option<CardState> {
+    leaves
+        .iter()
+        .filter_map(|leaf| month_refusal(leaf, actor, kind))
+        .min_by_key(precedence)
+}
+
+/// The months of every figure of one chart. The categories are read first and all of them: only
+/// the reading tells a payroll one, whose refusal wins over any other state, and nobody knows
+/// what one that failed is.
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "the series of a chart, S2c-2b of ADR 0030, read it"
+    )
+)]
+pub async fn figures(
+    reader: &mut SourceReader,
+    actor: &Actor,
+    kind: CompanyKind,
+    leaves: &[MetricLeaf],
+    window: MonthWindow,
+    notes: &mut Vec<Note>,
+) -> Result<HashMap<MetricLeaf, Vec<Point>>, CardState> {
+    if let Some(refusal) = refusal(leaves, actor, kind) {
+        return Err(refusal);
+    }
+    let products: BTreeSet<Uuid> = leaves
+        .iter()
+        .filter_map(|leaf| leaf.params().product_id)
+        .collect();
+    reader.load_products(products.into_iter().collect()).await;
+    let harvests: BTreeSet<Uuid> = leaves
+        .iter()
+        .filter_map(|leaf| match leaf.params().harvest {
+            Some(HarvestChoice::Fixed(id)) => Some(id),
+            _ => None,
+        })
+        .collect();
+    reader.load_harvests(harvests.into_iter().collect()).await;
+
+    let (categories, others): (Vec<MetricLeaf>, Vec<MetricLeaf>) = leaves
+        .iter()
+        .copied()
+        .partition(|leaf| leaf.metric() == Metric::CategoryAmount);
+    let mut read = HashMap::new();
+    let mut problems = Vec::new();
+    for leaf in categories {
+        match figure(reader, actor, &leaf, window, notes).await {
+            Ok(months) => {
+                read.insert(leaf, months);
+            }
+            Err(problem) => problems.push(problem),
+        }
+    }
+    let unknown = problems
+        .iter()
+        .filter(|problem| matches!(problem, CardState::NoPermission | CardState::Failed(_)))
+        .min_by_key(|problem| precedence(problem));
+    if let Some(unknown) = unknown {
+        return Err(unknown.clone());
+    }
+    for leaf in others {
+        match figure(reader, actor, &leaf, window, notes).await {
+            Ok(months) => {
+                read.insert(leaf, months);
+            }
+            Err(problem) => problems.push(problem),
+        }
+    }
+    match problems.into_iter().min_by_key(precedence) {
+        Some(problem) => Err(problem),
+        None => Ok(read),
+    }
+}
+
+async fn figure(
+    reader: &mut SourceReader,
+    actor: &Actor,
+    leaf: &MetricLeaf,
+    window: MonthWindow,
+    notes: &mut Vec<Note>,
+) -> Result<Vec<Point>, CardState> {
+    let params = leaf.params();
+    let account_id = params.account_id;
+    Ok(match leaf.metric() {
+        Metric::AccountBalance => {
+            let months = account_months(reader, account_id, window, notes).await?;
+            reais(months.iter().map(balance))
+        }
+        Metric::MoneyIn => {
+            let months = account_months(reader, account_id, window, notes).await?;
+            reais(months.iter().map(|month| Ok(month.money_in)))
+        }
+        Metric::MoneyOut => {
+            let months = account_months(reader, account_id, window, notes).await?;
+            reais(months.iter().map(|month| Ok(month.money_out)))
+        }
+        Metric::ExpensesWithoutPersonnel => reais(expenses(reader, window, false).await?),
+        Metric::ExpensesWithPersonnel => reais(expenses(reader, window, true).await?),
+        Metric::CategoryAmount => {
+            let category_id = params.category_id.ok_or(NOT_FOUND)?;
+            reais(category(reader, actor, category_id, window).await?.months)
+        }
+        Metric::GrainBought => {
+            traded(reader, leaf, window, |month| traded_sacks(month.bought)).await?
+        }
+        Metric::GrainSold => traded(reader, leaf, window, |month| traded_sacks(month.sold)).await?,
+        Metric::GrainBoughtValue => {
+            traded(reader, leaf, window, |month| traded_value(month.bought)).await?
+        }
+        Metric::GrainSoldValue => {
+            traded(reader, leaf, window, |month| traded_value(month.sold)).await?
+        }
+        Metric::MonthPurchasePrice => {
+            traded(reader, leaf, window, |month| purchase_price(month.bought)).await?
+        }
+        Metric::MonthSalePrice => {
+            traded(reader, leaf, window, |month| sale_price(month.sold)).await?
+        }
+        Metric::Stock => {
+            let (product, harvest_id) = chosen(reader, leaf)?;
+            let owner = params.owner.unwrap_or(StockOwner::Company);
+            let divisor = stock_divisor(leaf, Some(&product));
+            stock(reader, owner, product.id, harvest_id, window)
+                .await?
+                .into_iter()
+                .map(|quantity| Ok(Amount::fraction(quantity, divisor)?))
+                .collect()
+        }
+        Metric::BoardPrice => {
+            let (product, _) = chosen_grain(reader, leaf)?;
+            board_prices(reader, product.id, window).await?
+        }
+        _ => return Err(NOT_SERVED),
+    })
+}
+
+/// The product and the harvest of the figure, among the ones loaded for the whole chart. Without
+/// a harvest it is every one and sem safra; the current one has no meaning month by month.
+fn chosen(reader: &SourceReader, leaf: &MetricLeaf) -> Result<(Product, Option<Uuid>), CardState> {
+    let params = leaf.params();
+    let product_id = params.product_id.ok_or(NOT_FOUND)?;
+    let product = reader.products()?.get(&product_id).ok_or(NOT_FOUND)?;
+    let harvest_id = match params.harvest {
+        None if params.season.is_none() => None,
+        Some(HarvestChoice::Fixed(id)) => {
+            let harvest = reader.harvest(id)?.ok_or(NOT_FOUND)?;
+            if product.crop.as_ref() != Some(&harvest.crop) {
+                return Err(NOT_FOUND);
+            }
+            Some(id)
+        }
+        _ => return Err(NOT_SERVED),
+    };
+    Ok((product.clone(), harvest_id))
+}
+
+fn chosen_grain(
+    reader: &SourceReader,
+    leaf: &MetricLeaf,
+) -> Result<(Product, Option<Uuid>), CardState> {
+    let (product, harvest_id) = chosen(reader, leaf)?;
+    if product.crop.is_none() {
+        return Err(NOT_FOUND);
+    }
+    Ok((product, harvest_id))
+}
+
+async fn traded(
+    reader: &mut SourceReader,
+    leaf: &MetricLeaf,
+    window: MonthWindow,
+    point: fn(&Position) -> Point,
+) -> Result<Vec<Point>, CardState> {
+    let (product, harvest_id) = chosen_grain(reader, leaf)?;
+    let months = trades(reader, product.id, harvest_id, window).await?;
+    Ok(months.iter().map(point).collect())
+}
+
+fn reais(months: impl IntoIterator<Item = Cents>) -> Vec<Point> {
+    months.into_iter().map(|cents| Ok(money(cents?)?)).collect()
 }
 
 pub async fn account_months(
@@ -292,3 +485,6 @@ pub fn sum(amounts: impl IntoIterator<Item = Cents>) -> Cents {
         sum.checked_add(amount?).ok_or(Missing::TooLarge)
     })
 }
+
+#[cfg(test)]
+mod tests;

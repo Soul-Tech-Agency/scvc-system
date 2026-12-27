@@ -1,6 +1,8 @@
 mod chart_data;
 mod data;
 #[cfg(test)]
+mod pinned_catalog;
+#[cfg(test)]
 mod tests;
 
 use std::sync::Arc;
