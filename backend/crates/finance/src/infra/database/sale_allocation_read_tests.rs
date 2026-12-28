@@ -331,7 +331,7 @@ async fn a_sale_whose_items_do_not_add_up_to_its_allocations_opens_and_refuses_a
 
     assert_eq!(opened.items().len(), 2);
     assert_eq!(opened.unallocated_quantity(), sacks(60));
-    assert_eq!(listed.items, [opened.clone()]);
+    assert_eq!(listed.items, std::slice::from_ref(&opened));
     assert!(
         matches!(
             result,

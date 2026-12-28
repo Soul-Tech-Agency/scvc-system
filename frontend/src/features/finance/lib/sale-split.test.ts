@@ -321,8 +321,8 @@ describe("a sale with settlements", () => {
   it("is not locked by a fixation's account partly received", () => {
     const whole = aSale();
     expect(canSplitSale(whole)).toBe(true);
-    const items = whole.items.map((item) => ({ ...item, fixation_receivable_status: "partial" }));
-    expect(canSplitSale({ ...whole, items })).toBe(true);
+    const partly = { ...whole, items: whole.items.map((item) => ({ ...item, fixation_receivable_status: "partial" })) };
+    expect(canSplitSale(partly)).toBe(true);
   });
 });
 

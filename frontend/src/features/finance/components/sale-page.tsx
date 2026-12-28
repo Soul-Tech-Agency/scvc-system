@@ -76,6 +76,7 @@ import {
   saleParts,
   splitItemOrigin,
 } from "../lib/sale-split";
+import { useSaleHasNote } from "../lib/use-sale-has-note";
 import { BoardPriceDialog } from "./board-price-dialog";
 import { CancelSaleDialog } from "./commercial-dialogs";
 import { useTicketLinks } from "./commercial-filters";
