@@ -188,6 +188,11 @@ pub fn purchase_title(
     })?))
 }
 
+pub fn sale_title_origin(sale: &Sale) -> TitleOrigin {
+    sale.whole_allocation_id()
+        .map_or(TitleOrigin::Sale(sale.id()), TitleOrigin::SaleAllocation)
+}
+
 /// Every origin a live receivable of the sale may be under.
 pub fn sale_title_origins(sale: &Sale) -> Vec<TitleOrigin> {
     std::iter::once(TitleOrigin::Sale(sale.id()))
@@ -198,6 +203,17 @@ pub fn sale_title_origins(sale: &Sale) -> Vec<TitleOrigin> {
                 .map(|allocation| TitleOrigin::SaleAllocation(allocation.id())),
         )
         .collect()
+}
+
+fn describe_sale(sale: &Sale, contract: Option<&Contract>, product_name: Option<&str>) -> String {
+    let description = describe("Venda", product_name, sale.sold_on());
+    match (
+        sale.whole_allocation_id(),
+        contract.and_then(Contract::number),
+    ) {
+        (Some(_), Some(number)) => format!("{description} · contrato {}", number.as_str()),
+        _ => description,
+    }
 }
 
 pub fn sale_title(
@@ -230,9 +246,9 @@ pub fn sale_title_due_on(
         company_id: sale.company_id(),
         kind: TitleKind::Receivable,
         partner_id: buyer_id,
-        description: &describe("Venda", product_name, sale.sold_on()),
+        description: &describe_sale(sale, contract, product_name),
         category_id,
-        origin: TitleOrigin::Sale(sale.id()),
+        origin: sale_title_origin(sale),
         installments: vec![InstallmentDraft {
             due_on,
             amount: value,

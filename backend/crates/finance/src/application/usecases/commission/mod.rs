@@ -82,7 +82,7 @@ pub(crate) mod scenario {
         pub undated: Brokerage,
         pub contract: Contract,
         pub other_contract: Contract,
-        pub sales: Vec<Uuid>,
+        pub deliveries: Vec<Uuid>,
     }
 
     async fn deliver(kit: &Kit, contract: &Contract, occurred_at: &str) -> Uuid {
@@ -98,8 +98,10 @@ pub(crate) mod scenario {
                 },
             )
             .await
-            .unwrap();
-        sale.id()
+            .unwrap()
+            .data
+            .whole_allocation_id()
+            .unwrap()
     }
 
     pub async fn build(kit: &Kit) -> Scenario {
@@ -124,7 +126,7 @@ pub(crate) mod scenario {
         );
         let dated = kit.brokerage(&contract, CommissionRate::PerSack(10), Some("2026-06-30"));
         let undated = kit.brokerage(&other_contract, CommissionRate::PerSack(10), None);
-        let sales = vec![
+        let deliveries = vec![
             deliver(kit, &contract, "2026-03-10T15:00:00Z").await,
             deliver(kit, &contract, "2026-03-11T15:00:00Z").await,
             deliver(kit, &other_contract, "2026-04-02T15:00:00Z").await,
@@ -135,7 +137,7 @@ pub(crate) mod scenario {
             undated,
             contract,
             other_contract,
-            sales,
+            deliveries,
         }
     }
 }

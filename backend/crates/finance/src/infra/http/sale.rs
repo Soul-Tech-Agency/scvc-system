@@ -640,6 +640,89 @@ mod tests {
         );
     }
 
+    #[tokio::test]
+    async fn each_share_carries_its_own_receivable_and_a_share_a_fixar_none() {
+        use crate::application::usecases::fixtures::Kit;
+        use crate::application::usecases::sale::get::{GetSaleRequest, GetSaleUseCase};
+        use crate::application::usecases::sale::update::{UpdateSaleRequest, UpdateSaleUseCase};
+        use crate::enterprise::value_objects::contract_kind::ContractKind;
+        use crate::enterprise::value_objects::payment_modality::PaymentModality;
+        use crate::enterprise::value_objects::pricing::Pricing;
+        use crate::enterprise::value_objects::title_origin::TitleOrigin;
+
+        let kit = Kit::new();
+        let fixed = kit.contract(
+            ContractKind::Sale,
+            1_000,
+            Pricing::Fixed(6_500),
+            PaymentModality::Term,
+            Some(30),
+            None,
+        );
+        let to_be_fixed = kit.contract(
+            ContractKind::Sale,
+            1_000,
+            Pricing::ToBeFixed,
+            PaymentModality::OnFixation,
+            Some(0),
+            None,
+        );
+        let priced = kit.sale(kit.buyer, 100, "2026-03-10T15:00:00Z");
+        let waiting = kit.sale(kit.buyer, 10, "2026-03-10T15:00:00Z");
+        let update = UpdateSaleUseCase::new(kit.repositories.clone(), kit.ports.clone());
+        for (sale, contract) in [(&priced, &fixed), (&waiting, &to_be_fixed)] {
+            update
+                .handle(
+                    &kit.owner(),
+                    UpdateSaleRequest {
+                        id: sale.id(),
+                        buyer_id: None,
+                        price_per_sack: None,
+                        contract_id: Some(contract.id()),
+                    },
+                )
+                .await
+                .unwrap();
+        }
+        let usecase = GetSaleUseCase::new(kit.repositories.clone(), kit.ports.clone());
+        let answer = |id| {
+            let usecase = &usecase;
+            let owner = kit.owner();
+            async move {
+                let response = usecase.handle(&owner, GetSaleRequest { id }).await.unwrap();
+                let allocation_id = response.data.whole_allocation_id().unwrap();
+                (
+                    allocation_id,
+                    serde_json::to_value(SaleData::new(&response.data, &response.labels)).unwrap(),
+                )
+            }
+        };
+
+        let (allocation_id, priced_data) = answer(priced.id()).await;
+        let (_, waiting_data) = answer(waiting.id()).await;
+
+        let receivable = kit
+            .store
+            .titles()
+            .into_iter()
+            .find(|title| title.origin() == TitleOrigin::SaleAllocation(allocation_id))
+            .unwrap();
+        let share = &priced_data["allocations"][0];
+        assert_eq!(share["title_id"], receivable.id().to_string());
+        assert_eq!(share["title_status"], "open");
+        assert_eq!(share["title_next_due_on"], "2026-04-09");
+        assert_eq!(
+            share["title_overdue"],
+            receivable.is_overdue(crate::enterprise::value_objects::calendar::today())
+        );
+        assert_eq!(priced_data["title_id"], receivable.id().to_string());
+        let share = &waiting_data["allocations"][0];
+        assert!(share["title_id"].is_null());
+        assert!(share["title_status"].is_null());
+        assert!(share["title_next_due_on"].is_null());
+        assert!(share["title_overdue"].is_null());
+    }
+
     #[test]
     fn a_split_sale_answers_each_share_and_its_remainder_without_a_flat_contract() {
         let first = Uuid::now_v7();

@@ -13,7 +13,7 @@ use crate::enterprise::entities::commission::{Commission, Delivery};
 use crate::enterprise::entities::commission_reversal::{BrokerDebitProposal, CommissionReversal};
 use crate::enterprise::entities::contract::Contract;
 use crate::enterprise::entities::purchase::Purchase;
-use crate::enterprise::entities::sale::Sale;
+use crate::enterprise::entities::sale::{Sale, SaleAllocation};
 use crate::enterprise::entities::title::{InstallmentDraft, Title, title_has_settlements};
 use crate::enterprise::value_objects::commercial_status::CommercialStatus;
 use crate::enterprise::value_objects::commission_origin::CommissionOrigin;
@@ -114,16 +114,40 @@ pub fn sale_commission_origins(sale: &Sale) -> Vec<CommissionOrigin> {
         .collect()
 }
 
-pub fn sale_delivery(sale: &Sale) -> Delivery {
+fn allocation_delivery(sale: &Sale, allocation: &SaleAllocation) -> Delivery {
     Delivery {
-        origin: CommissionOrigin::Sale(sale.id()),
+        origin: CommissionOrigin::SaleAllocation(allocation.id()),
         date: sale.sold_on(),
-        quantity: sale.quantity(),
-        gross: sale.value(),
+        quantity: allocation.quantity(),
+        gross: sale.allocation_value(allocation.id()),
         alternate: sale
-            .whole_allocation_id()
-            .map(CommissionOrigin::SaleAllocation),
+            .holds_legacy_money(allocation.id())
+            .then_some(CommissionOrigin::Sale(sale.id())),
     }
+}
+
+pub fn sale_delivery(sale: &Sale) -> Delivery {
+    match sale.whole_allocation() {
+        Some(whole) => allocation_delivery(sale, whole),
+        None => Delivery {
+            origin: CommissionOrigin::Sale(sale.id()),
+            date: sale.sold_on(),
+            quantity: sale.quantity(),
+            gross: sale.value(),
+            alternate: None,
+        },
+    }
+}
+
+fn contract_sale_delivery(sale: &Sale, contract_id: Uuid) -> Delivery {
+    sale.allocations()
+        .active()
+        .iter()
+        .find(|allocation| allocation.target_id() == contract_id)
+        .map_or_else(
+            || sale_delivery(sale),
+            |allocation| allocation_delivery(sale, allocation),
+        )
 }
 
 pub fn rate_json(rate: CommissionRate) -> serde_json::Value {
@@ -838,7 +862,7 @@ async fn contract_deliveries(
             .of_contract(company_id, contract.id())
             .await?
             .iter()
-            .map(|sale| (sale_delivery(sale), sale.status()))
+            .map(|sale| (contract_sale_delivery(sale, contract.id()), sale.status()))
             .collect(),
     })
 }
