@@ -19,14 +19,14 @@ const settlement = {
   documents_count: 0,
   limit: 10,
   partner_ids: [],
-  label: { net: 5000000, settled_on: "2026-10-03", installment_number: 2, title_id: "t1", title_kind: "receivable", title_description: "Venda soja RK", partner_name: "RK" },
+  label: { net: 5000000, settled_on: "2026-10-03", installment_number: 2, title_id: "t1", title_kind: "receivable", title_description: "Venda soja TX", partner_name: "TX" },
 };
 
 const created = {
   id: "d1",
   type: "comprovante",
   file_name: "pix.pdf",
-  original_name: "pix-rk-0310.pdf",
+  original_name: "pix-tx-0310.pdf",
   captured_at: null,
   version: 1,
   description: null,
@@ -67,11 +67,11 @@ test.describe("Anexar pelo assistente", () => {
     await expect(heading).toBeFocused();
     await expect(page.getByText("Empresa: Fazenda Boa Vista")).toBeVisible();
     await expect(page.getByText(/Este pedido é da empresa Fazenda Boa Vista/)).toBeVisible();
-    await expect(page.getByText(/parcela 2 · Venda soja RK · RK/)).toBeVisible();
+    await expect(page.getByText(/parcela 2 · Venda soja TX · TX/)).toBeVisible();
     expect(await wcagViolations(page)).toEqual([]);
     expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
 
-    await page.locator("input[type=file]").setInputFiles({ name: "pix-rk-0310.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4") });
+    await page.locator("input[type=file]").setInputFiles({ name: "pix-tx-0310.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4") });
     await page.getByRole("button", { name: "Anexar 1 arquivo" }).click();
     await expect(page.getByRole("heading", { name: "Pronto. Volte à conversa e diga que terminou." })).toBeFocused();
     expect(headers).toEqual([COMPANY]);

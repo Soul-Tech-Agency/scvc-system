@@ -51,7 +51,7 @@ The API decides (ADR 0019 Decision 3 and Delta 1, D1-1): the withdrawal's `partn
 ```
 +--------------------------------------------------------------+
 | Ligar a carga a um contrato de sócio                    [x]  |
-| Marco · 600,00 sc de Soja · 14/11/2026 · Ticket 48240        |
+| Magno · 600,00 sc de Soja · 14/11/2026 · Ticket 48240        |
 |                                                              |
 | Contrato                                                     |
 | (•) Contrato de sócio 004/2026 · Trading Y                   |
@@ -123,7 +123,7 @@ In the column "Retirada", a third line under the date, whenever the row's `partn
 - **The choice:** a `fieldset` with the legend "Contrato", each option labelled with its two lines.
 - **Focus:** it starts on the chosen option, or on the first one. On close it returns to the button that opened the dialog, or to the section's heading when that button is gone.
 - **The two alerts** are announced politely once when they appear, never on every change of choice.
-- **The ticket's line** is plain text inside the status block; its buttons name the sócio ("Ligar a carga de Marco a contrato de sócio").
+- **The ticket's line** is plain text inside the status block; its buttons name the sócio ("Ligar a carga de Magno a contrato de sócio").
 
 ## Acceptance criteria covered
 

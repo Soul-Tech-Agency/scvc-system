@@ -30,7 +30,7 @@ Answer "are the database and the files backed up?" at a glance, and keep the log
 |                                                                              |
 | Avisos de atraso                                                             |
 | Quando um backup passa de 26 horas, avisamos por e-mail e WhatsApp, uma vez  |
-| por dia: Ana Souza (ana@scvc.com.br · (14) 99999-9999)                       |
+| por dia: Ana Souza (ana@exemplo.com.br · (14) 99999-9999)                    |
 |                                                                              |
 | Testes de restauração                                                        |
 | (! warning) Faça um teste de restauração.                                    |

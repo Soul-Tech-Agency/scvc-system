@@ -142,7 +142,7 @@ async fn register(
 async fn register_and_reverse_keep_every_row_and_move_no_money(pool: PgPool) {
     let kit = Kit::new();
     let owner = kit.owner();
-    let (repositories, title) = seeded(&pool, &kit, &[100_000, 40_500]).await;
+    let (repositories, title) = seeded(&pool, &kit, &[100_000, 24_000]).await;
     let padded = format!("\u{00a0}\u{3000} {REASON} \u{2003}");
     let preview_token = token(&repositories, &kit, &owner, input(&title, 120_000, &padded)).await;
 
@@ -156,7 +156,7 @@ async fn register_and_reverse_keep_every_row_and_move_no_money(pool: PgPool) {
     .await
     .unwrap();
 
-    assert_eq!(saved.open_amount(), 20_500);
+    assert_eq!(saved.open_amount(), 4_000);
     let (purpose, reason, created_by): (String, String, Uuid) = sqlx::query_as(
         "SELECT purpose, reason, created_by FROM finance.offsets WHERE company_id = $1",
     )
@@ -201,7 +201,7 @@ async fn register_and_reverse_keep_every_row_and_move_no_money(pool: PgPool) {
         .data
         .title;
 
-    assert_eq!(reopened.open_amount(), 140_500);
+    assert_eq!(reopened.open_amount(), 124_000);
     let (offsets, reversed, settlements_kept, settlements_live, transactions): (
         i64,
         i64,

@@ -18,7 +18,7 @@ The feature has these documents:
 
 ## Purpose
 
-A cerealista also cleans and dries grain that is not its own: the client (Porto Cereais) stores the grain here and pays a fee for the service. There is no purchase and no sale, so this contract has **its own tab and its own list**. It never appears in "Compra e venda" (AC-6) and nothing here counts in coverage, margin, or the totals of the contracts.
+A cerealista also cleans and dries grain that is not its own: the client (Prado Cereais) stores the grain here and pays a fee for the service. There is no purchase and no sale, so this contract has **its own tab and its own list**. It never appears in "Compra e venda" (AC-6) and nothing here counts in coverage, margin, or the totals of the contracts.
 
 The list answers three questions: which service contracts are running, how much was billed on each, and how much the client still owes.
 
@@ -32,8 +32,8 @@ The same idea as `contract.md`, with its own words. The number is always there (
 
 | Form | Text |
 |---|---|
-| Full (the page title, a picker option, a link's text) | "Contrato de serviço 001/2026 · Porto Cereais" |
-| In a sentence (a confirmation, a dialog's line) | "o contrato de serviço 001/2026 com Porto Cereais" |
+| Full (the page title, a picker option, a link's text) | "Contrato de serviço 001/2026 · Prado Cereais" |
+| In a sentence (a confirmation, a dialog's line) | "o contrato de serviço 001/2026 com Prado Cereais" |
 | Short (a table cell, a chip) | the badge **Serviço** followed by "001/2026"; never the number alone, because `001/2026` of a sale and `001/2026` of a service are different contracts |
 
 - **Names:** the client's name is the partner's name as the API sends it ("Parceiro removido" when `null`).
@@ -59,10 +59,10 @@ Desktop (1280 px):
 | | Contrato            Produto · Safra     Serviços             Volume cobrado   Valor cobrado Recebido A receber Situação [..] |
 | |------------------------------------------------------------------------------------------------------| |
 | | 001/2026            Soja · Soja 2025/26 Limpeza R$ 1,50 / sc  1.200,00 sc de    R$ 1.800,00 R$ 0,00  R$ 1.800,00 [Aberto] [..] |
-| | Porto Cereais       01/11 a 31/12/2026  Secagem R$ 1,00 / sc  5.000,00 sc      |
+| | Prado Cereais       01/11 a 31/12/2026  Secagem R$ 1,00 / sc  5.000,00 sc      |
 | |                                         por ponto acima de 14% [barra]                       [Sem via assinada]    |
 | | 002/2026            Milho · Milho 2026  Limpeza R$ 95,00 / t  3.050,00 sc      R$ 4.575,00 R$ 4.575,00 R$ 0,00 [Encerrado] [..] |
-| | Granosul            01/03 a 30/04/2026                         (sem estimativa)                    [Assinado]            |
+| | Granolar            01/03 a 30/04/2026                         (sem estimativa)                    [Assinado]            |
 | +------------------------------------------------------------------------------------------------------+ |
 | 1–2 de 2                                                                                                 |
 +----------------------------------------------------------------------------------------------------------+
@@ -75,7 +75,7 @@ Phone (360 px): "Situação" is the one inline filter; the others are in the "Fi
 ```
 +--------------------------------+
 | [Serviço] 001/2026          [..]|
-| Porto Cereais                   |
+| Prado Cereais                   |
 | [Aberto] [Sem via assinada]     |
 | Soja · Soja 2025/26             |
 | 01/11/2026 a 31/12/2026         |
@@ -109,7 +109,7 @@ The default view is the **open contracts**, newest first, 20 per page. Closed co
 | Via assinada | "Via assinada: Todos" | Todos, Assinado, Sem via assinada | `assinado` (`sim`, `nao`) | `signed` | Mais filtros |
 
 - A change goes back to page 1. "Limpar filtros" puts "Situação" back to Abertos.
-- **Why Cliente is a main filter:** the clerk's question is "como está o Porto Cereais". The home has no counter for signed copies of service contracts (S17), so "Via assinada" is not a main filter here, unlike `contracts.md`.
+- **Why Cliente is a main filter:** the clerk's question is "como está o Prado Cereais". The home has no counter for signed copies of service contracts (S17), so "Via assinada" is not a main filter here, unlike `contracts.md`.
 - **A filter whose id the screen does not find:** the rule of `contracts.md` ("Cliente: Parceiro não encontrado").
 - Empty result with `assinado=nao` and nothing found: "Todos os contratos desta lista têm via assinada." with `CheckCircle2` and "Limpar filtros", as `contract-signed-copies.md`.
 
@@ -149,11 +149,11 @@ The menu button is named "Ações do contrato de serviço {número}". Each item 
 | Ver histórico | owner or `change_record:read` | `/auditoria/alteracoes?entidade=service_contract&registro={id}` |
 | Remover | owner or `service_contract:delete`; after a `Separator`, `text-destructive`. Always enabled: the list does not know the tickets or statements, so the API decides | the confirmation below |
 
-**Encerrar confirmation (`simple`):** title "Encerrar o contrato de serviço 001/2026 com Porto Cereais?"; text "Ele não recebe mais tickets nem medições. Os tickets vinculados que ainda não foram cobrados ficam sem cobrança. As medições já feitas continuam e podem ser estornadas. Para cobrar de novo, reabra o contrato."; buttons "Cancelar" and "Encerrar contrato" (pending "Encerrando…"). Success: toast "Contrato encerrado." and the list reloads. (The contract's page, which knows the links, adds the count; `service-contract.md`.)
+**Encerrar confirmation (`simple`):** title "Encerrar o contrato de serviço 001/2026 com Prado Cereais?"; text "Ele não recebe mais tickets nem medições. Os tickets vinculados que ainda não foram cobrados ficam sem cobrança. As medições já feitas continuam e podem ser estornadas. Para cobrar de novo, reabra o contrato."; buttons "Cancelar" and "Encerrar contrato" (pending "Encerrando…"). Success: toast "Contrato encerrado." and the list reloads. (The contract's page, which knows the links, adds the count; `service-contract.md`.)
 
-**Reabrir confirmation (`simple`):** the same as on the contract's page ("Reabrir o contrato de serviço 001/2026 com Porto Cereais?", `service-contract.md`). Success: toast "Contrato reaberto." and the list reloads.
+**Reabrir confirmation (`simple`):** the same as on the contract's page ("Reabrir o contrato de serviço 001/2026 com Prado Cereais?", `service-contract.md`). Success: toast "Contrato reaberto." and the list reloads.
 
-**Remover confirmation (`simple`):** title "Remover o contrato de serviço 001/2026 com Porto Cereais?"; text "Ele sai da lista, com as vias assinadas. Só é possível sem tickets vinculados e sem medições. Esta ação não pode ser desfeita."; buttons "Cancelar" and "Remover" (pending "Removendo…"). Success: toast "Contrato removido." If the API refuses with `service_contract_in_use`, its message shows in an `Alert` inside the dialog and the dialog stays open (the text is in `service-contract-messages.md`).
+**Remover confirmation (`simple`):** title "Remover o contrato de serviço 001/2026 com Prado Cereais?"; text "Ele sai da lista, com as vias assinadas. Só é possível sem tickets vinculados e sem medições. Esta ação não pode ser desfeita."; buttons "Cancelar" and "Remover" (pending "Removendo…"). Success: toast "Contrato removido." If the API refuses with `service_contract_in_use`, its message shows in an `Alert` inside the dialog and the dialog stays open (the text is in `service-contract-messages.md`).
 
 ## Actions
 
@@ -187,7 +187,7 @@ The menu button is named "Ações do contrato de serviço {número}". Each item 
 
 ## Accessibility
 
-- Table `caption` "Lista de contratos de prestação de serviço". The first column's link is named with the full form ("Contrato de serviço 001/2026 · Porto Cereais"), so a screen reader never hears the number alone.
+- Table `caption` "Lista de contratos de prestação de serviço". The first column's link is named with the full form ("Contrato de serviço 001/2026 · Prado Cereais"), so a screen reader never hears the number alone.
 - The situation and the signed mark are words in badges with icons. The `Progress` bar is `aria-hidden`: the numbers beside it are the content.
 - The result count is announced politely after a filter changes. Focus after "Encerrar" or "Remover" goes to the page heading.
 - `SectionNav` is a `nav` named "Contratos"; the current tab has `aria-current="page"`.

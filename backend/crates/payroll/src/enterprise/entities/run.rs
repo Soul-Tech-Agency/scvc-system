@@ -767,17 +767,17 @@ mod tests {
         let rubric = Uuid::now_v7();
         let worker = employee(vec![
             line(rubric, RubricNature::Earning, 290_000),
-            line(Uuid::now_v7(), RubricNature::Earning, 47_455),
+            line(Uuid::now_v7(), RubricNature::Earning, 67_455),
             line(Uuid::now_v7(), RubricNature::Informative, 1_000_000),
-            line(Uuid::now_v7(), RubricNature::Deduction, 32_045),
+            line(Uuid::now_v7(), RubricNature::Deduction, 34_045),
         ]);
 
         assert_eq!(
             worker.totals(),
             Totals {
-                earnings: 337_455,
-                deductions: 32_045,
-                net: 305_410
+                earnings: 357_455,
+                deductions: 34_045,
+                net: 323_410
             }
         );
         assert_eq!(worker.job_title(), "Tratorista");

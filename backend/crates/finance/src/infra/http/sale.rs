@@ -85,7 +85,7 @@ pub struct SaleAllocationData {
     #[schema(required = true, example = "open")]
     contract_status: Option<String>,
     over_contract: bool,
-    #[schema(example = 19_819_800)]
+    #[schema(example = 19_219_800)]
     quantity: i64,
     #[schema(example = 1)]
     position: i16,
@@ -462,7 +462,7 @@ mod tests {
             ticket_id: None,
             buyer_id: Some(Uuid::now_v7()),
             product_id: Uuid::now_v7(),
-            quantity: 78_720_000,
+            quantity: 76_500_000,
             occurred_at: Utc::now(),
             harvest_id: None,
         }
@@ -482,7 +482,7 @@ mod tests {
         let allocations = data["allocations"].as_array().unwrap();
         assert_eq!(allocations.len(), 1);
         assert_eq!(allocations[0]["contract_id"], contract_id.to_string());
-        assert_eq!(allocations[0]["quantity"], 78_720_000);
+        assert_eq!(allocations[0]["quantity"], 76_500_000);
         assert_eq!(allocations[0]["position"], 1);
         assert_eq!(allocations[0]["value"], sale.value().unwrap());
         assert_eq!(allocations[0]["unpriced_quantity"], 0);
@@ -579,7 +579,7 @@ mod tests {
             harvest_id: None,
             price_per_sack: None,
             contract_id: None,
-            allocations: vec![share(second, 58_900_200, 2), share(first, 19_000_000, 1)],
+            allocations: vec![share(second, 57_280_200, 2), share(first, 19_000_000, 1)],
             items: vec![SaleItem::restore(base.quantity, None, None, None, None).unwrap()],
             status: CommercialStatus::Pending,
             version: 3,
@@ -593,14 +593,14 @@ mod tests {
         assert!(data["contract_id"].is_null());
         assert_eq!(
             data["unallocated_quantity"],
-            78_720_000 - 19_000_000 - 58_900_200
+            76_500_000 - 19_000_000 - 57_280_200
         );
         let allocations = data["allocations"].as_array().unwrap();
         assert_eq!(allocations.len(), 2);
         assert_eq!(allocations[0]["contract_id"], first.to_string());
         assert_eq!(allocations[0]["quantity"], 19_000_000);
         assert_eq!(allocations[1]["contract_id"], second.to_string());
-        assert_eq!(allocations[1]["quantity"], 58_900_200);
+        assert_eq!(allocations[1]["quantity"], 57_280_200);
         assert!(allocations[1]["value"].is_null());
     }
 }

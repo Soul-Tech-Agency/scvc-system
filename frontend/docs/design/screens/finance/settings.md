@@ -40,8 +40,8 @@ The page says what each setting does and what saving it will cause, because sett
 | O grão guardado para os sócios é da casa, como o da própria      |
 | companhia: não conta como de terceiros no fechamento de safra.   |
 |                                                                  |
-|   Marco Antonio Martins Ramos                       [ Remover ]  |
-|   Carlos Ribeiro da Silva Neto                      [ Remover ]  |
+|   Magno Antonio Moreira Lemos                       [ Remover ]  |
+|   Clovis Barbosa da Costa Neto                      [ Remover ]  |
 |                                                                  |
 | Adicionar sócio                                                  |
 | [ Buscar parceiro                                            v ] |

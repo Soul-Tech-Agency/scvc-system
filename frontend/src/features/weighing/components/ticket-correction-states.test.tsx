@@ -426,14 +426,14 @@ describe("TicketCorrectionPage codes and discounts", () => {
   it("changes the producer, summarizes it in words, and clears a role with null", async () => {
     open(free({ participants: [aTicketParticipant(), aTicketParticipant({ alias_id: "d41", partner_type: "driver", name: "Pedro", external_id: "41" })] }));
     serveParticipantAliases([
-      aParticipantAlias({ id: "a87", name: "Marco", external_id: "87", partner_id: null }),
+      aParticipantAlias({ id: "a87", name: "Magno", external_id: "87", partner_id: null }),
     ]);
     const bodies = capturePatch();
     await ready();
 
     await userEvent.click(screen.getByRole("combobox", { name: "Produtor" }));
-    await userEvent.click(await screen.findByRole("option", { name: /Marco/ }));
-    expect(await screen.findByText("Produtor: de João da Silva (código 15) para Marco (código 87).")).toBeInTheDocument();
+    await userEvent.click(await screen.findByRole("option", { name: /Magno/ }));
+    expect(await screen.findByText("Produtor: de João da Silva (código 15) para Magno (código 87).")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Limpar motorista" }));
     expect(await screen.findByText("Motorista: de Pedro (código 41) para —.")).toBeInTheDocument();
     await typeReason("Papéis errados");

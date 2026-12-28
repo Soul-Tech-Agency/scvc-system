@@ -35873,7 +35873,7 @@
             "schema": {
               "type": "string"
             },
-            "example": "marco antonio"
+            "example": "magno antonio"
           }
         ],
         "responses": {
@@ -75740,7 +75740,7 @@
               "string",
               "null"
             ],
-            "example": "Marco"
+            "example": "Magno"
           },
           "decision": {
             "type": "string",
@@ -76928,7 +76928,7 @@
               "string",
               "null"
             ],
-            "example": "Marco Antônio Martins Ramos"
+            "example": "Magno Antônio Moreira Lemos"
           },
           "title_id": {
             "type": "string",
@@ -77063,7 +77063,7 @@
         "properties": {
           "bought_by": {
             "type": "string",
-            "example": "Marquinho"
+            "example": "Marcelino"
           },
           "bought_on": {
             "type": "string",
@@ -77140,7 +77140,7 @@
               "string",
               "null"
             ],
-            "example": "Marquinho"
+            "example": "Marcelino"
           },
           "bought_on": {
             "type": [
@@ -79850,7 +79850,7 @@
               "string",
               "null"
             ],
-            "example": "Marco Antonio Martins Ramos"
+            "example": "Magno Antonio Moreira Lemos"
           },
           "product_id": {
             "type": "string",
@@ -79859,7 +79859,7 @@
           "quantity": {
             "type": "integer",
             "format": "int64",
-            "example": 1212600000
+            "example": 1105800000
           }
         }
       },
@@ -80046,7 +80046,7 @@
           "surplus_quantity": {
             "type": "integer",
             "format": "int64",
-            "example": 21399000
+            "example": 20799000
           },
           "surplus_rejection_code": {
             "type": [
@@ -80067,7 +80067,7 @@
               "null"
             ],
             "format": "int64",
-            "example": 4279800
+            "example": 4159800
           },
           "third_party_total": {
             "type": [
@@ -80187,7 +80187,7 @@
               "null"
             ],
             "format": "int64",
-            "example": 6179800
+            "example": 6059800
           }
         }
       },
@@ -81623,7 +81623,7 @@
               "string",
               "null"
             ],
-            "example": "Frangos Pioneiro Filial 02"
+            "example": "Frangos Horizonte Filial 02"
           },
           "partner_id": {
             "type": "string",
@@ -86310,7 +86310,7 @@
         "properties": {
           "name": {
             "type": "string",
-            "example": "Marco"
+            "example": "Magno"
           },
           "partner_id": {
             "type": "string",
@@ -86977,7 +86977,7 @@
             ],
             "format": "int64",
             "description": "The balance before the line, in the product's smallest unit; `null` without\n`stock_balance:read`.",
-            "example": -139634940
+            "example": -131234940
           },
           "harvest_id": {
             "type": [
@@ -87019,7 +87019,7 @@
             ],
             "format": "int64",
             "description": "`current` plus the line's quantity; `null` without `stock_balance:read`.",
-            "example": -215560980
+            "example": -202460980
           },
           "unit": {
             "$ref": "#/components/schemas/ErrorBalanceUnit"
@@ -88647,7 +88647,7 @@
             "type": "integer",
             "format": "int64",
             "description": "The debt, positive",
-            "example": 180379800
+            "example": 170779800
           },
           "reference_price": {
             "oneOf": [
@@ -88666,7 +88666,7 @@
             ],
             "format": "int64",
             "description": "quantity_grams × price_per_sack / 60000, half up",
-            "example": 18037980
+            "example": 17077980
           }
         }
       },
@@ -88899,7 +88899,7 @@
           "amount": {
             "type": "integer",
             "format": "int64",
-            "example": 36691
+            "example": 40903
           },
           "revenue_code_id": {
             "type": "string",
@@ -89013,7 +89013,7 @@
               "string",
               "null"
             ],
-            "example": "Marco Antonio Martins Ramos"
+            "example": "Magno Antonio Moreira Lemos"
           },
           "harvest_ends_on": {
             "type": [
@@ -89089,7 +89089,7 @@
               "null"
             ],
             "format": "int64",
-            "example": 6179800
+            "example": 6059800
           },
           "totals": {
             "$ref": "#/components/schemas/ClosingTotals"
@@ -89178,7 +89178,7 @@
               "null"
             ],
             "format": "int64",
-            "example": 6179800
+            "example": 6059800
           },
           "totals": {
             "$ref": "#/components/schemas/ClosingTotals"
@@ -89976,7 +89976,7 @@
               "string",
               "null"
             ],
-            "example": "Marco"
+            "example": "Magno"
           },
           "partner_type": {
             "type": "string",
@@ -94720,12 +94720,12 @@
               "string",
               "null"
             ],
-            "example": "Marco Antonio Martins Ramos"
+            "example": "Magno Antonio Moreira Lemos"
           },
           "quantity": {
             "type": "integer",
             "format": "int64",
-            "example": 1212600000
+            "example": 1105800000
           }
         }
       },
@@ -95085,7 +95085,7 @@
               "string",
               "null"
             ],
-            "example": "MARCO ANTÔNIO"
+            "example": "MAGNO ANTÔNIO"
           },
           "own_stock": {
             "type": "boolean"
@@ -95102,7 +95102,7 @@
               "string",
               "null"
             ],
-            "example": "Marco Antonio da Silva"
+            "example": "Magno Antonio da Silva"
           },
           "partner_type": {
             "$ref": "#/components/schemas/PartnerType"
@@ -95614,7 +95614,7 @@
               "string",
               "null"
             ],
-            "example": "Marco"
+            "example": "Magno"
           },
           "status": {
             "type": "string",
@@ -95875,7 +95875,7 @@
               "string",
               "null"
             ],
-            "example": "Marco"
+            "example": "Magno"
           },
           "partner_id": {
             "type": "string",
@@ -97632,7 +97632,7 @@
           "amount": {
             "type": "integer",
             "format": "int64",
-            "example": -7037980
+            "example": -6077980
           },
           "grain_value_missing": {
             "type": "boolean"
@@ -97723,7 +97723,7 @@
             "type": "integer",
             "format": "int64",
             "description": "The balance before this line, after the earlier lines of the batch.",
-            "example": -139634940
+            "example": -131234940
           },
           "harvest_id": {
             "type": [
@@ -97756,7 +97756,7 @@
           "resulting": {
             "type": "integer",
             "format": "int64",
-            "example": -215560980
+            "example": -202460980
           },
           "unit": {
             "type": "string",
@@ -97927,7 +97927,7 @@
           "resulting": {
             "type": "integer",
             "format": "int64",
-            "example": 424073960
+            "example": 428773960
           },
           "unit": {
             "type": "string",
@@ -101217,7 +101217,7 @@
               "string",
               "null"
             ],
-            "example": "Marco Antônio Martins Ramos"
+            "example": "Magno Antônio Moreira Lemos"
           }
         }
       },
@@ -106761,7 +106761,7 @@
               "quantity": {
                 "type": "integer",
                 "format": "int64",
-                "example": 19819800
+                "example": 19219800
               },
               "unpriced_quantity": {
                 "type": "integer",
@@ -107980,7 +107980,7 @@
               "string",
               "null"
             ],
-            "example": "Porto Cereais"
+            "example": "Prado Cereais"
           },
           "product_id": {
             "type": "string",
@@ -108151,7 +108151,7 @@
               "string",
               "null"
             ],
-            "example": "Porto Cereais"
+            "example": "Prado Cereais"
           },
           "payment_due_on": {
             "type": [
@@ -109075,7 +109075,7 @@
               "string",
               "null"
             ],
-            "example": "RK"
+            "example": "TX"
           },
           "settled_on": {
             "type": "string",
@@ -109196,7 +109196,7 @@
               "string",
               "null"
             ],
-            "example": "Marco Antonio Martins Ramos"
+            "example": "Magno Antonio Moreira Lemos"
           }
         }
       },
@@ -109267,7 +109267,7 @@
               "string",
               "null"
             ],
-            "example": "Marco Antônio Martins Ramos"
+            "example": "Magno Antônio Moreira Lemos"
           },
           "shareholder_owes": {
             "$ref": "#/components/schemas/ShareholderOwesData"
@@ -109322,7 +109322,7 @@
             "type": "integer",
             "format": "int64",
             "description": "> 0 a favor do sócio; < 0 a favor da empresa; 0 zerado",
-            "example": -7037980
+            "example": -6077980
           },
           "partner_id": {
             "type": "string",
@@ -109333,12 +109333,12 @@
               "string",
               "null"
             ],
-            "example": "Marco Antônio Martins Ramos"
+            "example": "Magno Antônio Moreira Lemos"
           },
           "shareholder_owes_total": {
             "type": "integer",
             "format": "int64",
-            "example": 22037980
+            "example": 21077980
           }
         }
       },
@@ -110350,7 +110350,7 @@
           "amount_cents": {
             "type": "integer",
             "format": "int64",
-            "example": -5200
+            "example": -4700
           },
           "id": {
             "type": "string",
@@ -110947,7 +110947,7 @@
             "type": "integer",
             "format": "int64",
             "description": "Signed: in +, out -",
-            "example": -5200
+            "example": -4700
           },
           "category_name": {
             "type": [
@@ -112847,7 +112847,7 @@
               "string",
               "null"
             ],
-            "example": "Marco"
+            "example": "Magno"
           },
           "own_stock": {
             "type": "boolean"
@@ -112864,7 +112864,7 @@
               "string",
               "null"
             ],
-            "example": "Marco Antonio da Silva"
+            "example": "Magno Antonio da Silva"
           },
           "partner_type": {
             "$ref": "#/components/schemas/PartnerType"
@@ -113852,7 +113852,7 @@
               "string",
               "null"
             ],
-            "example": "RK"
+            "example": "TX"
           }
         }
       },
@@ -114132,7 +114132,7 @@
               "string",
               "null"
             ],
-            "example": "Marco Antônio Martins Ramos"
+            "example": "Magno Antônio Moreira Lemos"
           }
         }
       },
@@ -114506,17 +114506,17 @@
           "deductions": {
             "type": "integer",
             "format": "int64",
-            "example": 172449
+            "example": 195249
           },
           "earnings": {
             "type": "integer",
             "format": "int64",
-            "example": 1358970
+            "example": 1514970
           },
           "net": {
             "type": "integer",
             "format": "int64",
-            "example": 1186521
+            "example": 1319721
           }
         }
       },

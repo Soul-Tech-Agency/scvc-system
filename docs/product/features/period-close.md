@@ -26,7 +26,7 @@ The glossary is in [finance glossary](../../../backend/crates/finance/docs/gloss
 | 1 | **Close per account.** Once an account reconciles, the owner closes it for the month; this locks every movement of that account dated in that month. When **all** accounts of the company are closed for a month, the **month** becomes closed and also locks: fiscal documents and Funrural competence, inventory movements, and payroll. |
 | 2 | **Reopen**: only the company owner, mandatory reason, audit trail. Reopening any account of a closed month also reopens the month. |
 | 3 | **A late NF of a closed month**: reopen, launch, close again (keeps the Funrural competence correct). |
-| 4 | **Accounts without a bank statement** (physical cash, virtual "Sicredi - Marco Filho"): the owner confirms the counted balance by hand to close. |
+| 4 | **Accounts without a bank statement** (physical cash, virtual "Sicredi - Magno Filho"): the owner confirms the counted balance by hand to close. |
 | 5 | **Locking covers** finance, fiscal, inventory and payroll, as in decision 1. |
 | 6 | **Never delete or alter data of a closed period**; a correction after the close goes only through a reopen. |
 
@@ -42,7 +42,7 @@ The glossary is in [finance glossary](../../../backend/crates/finance/docs/gloss
 | Q-5 | 2 MB, 5.000 lines, one account per file, the bank, branch and account checked. **Sample (user, 2026-12-15): OFX only, no CSV.** Delivered: a full-month Sicredi OFX (August 2026, 55 entries, BANKID 748, OFX 1.02 SGML, CHARSET 1252), stored privately and never committed, because its memos carry third parties' names and CPFs; any sample in the repository is masked as in `docs/adr/0045-samples/`. |
 | Q-6 | To close: no difference in the lists **and** equal balances. |
 | Q-7 | In order: closing M needs M−1 closed; reopening M reopens the later months. |
-| Q-8 | The first month to close is chosen by the owner per account, after the corrections (ADR 0038, Dr. Marco, stock). |
+| Q-8 | The first month to close is chosen by the owner per account, after the corrections (ADR 0038, Dr. Magno, stock). |
 | Q-9 | Required accounts: active at the month's end, plus removed ones with movement in the month; a new account opening in a closed month is refused. |
 | Q-9b | "Reabrir mês" alone (fiscal, Funrural, stock, payroll) with a reason, and "Fechar mês" again, both by the owner. |
 | Q-10 | A SEFAZ cancellation of a note of a closed month is always recorded; the owner is told; the month is marked "alterado após o fechamento". |
@@ -138,7 +138,7 @@ Texts users read are pt-BR; texts marked *proposed* are drafted by the designer 
 - **AC-32 Audit and personal data.** Upload, replace, match, unmatch, close, reopen, month close and month reopen are audited; statement memos are personal data and never go to logs or to an audit's clear fields. Rule: Who does what, Audit; Statement, Personal data.
 - **AC-33 Export, retention and purge.** The company export carries the closes and reopens (with reasons) and the statements; the original file and lines are kept as the bank sent them for 5 years counted from 1 January of the year after M (Q-25) and then deleted by a daily job, audited; a company purge deletes them. A partner's LGPD purge doesn't change memos, and the partner name review lists a matching memo as "Guarda obrigatória por lei" (Q-27). Rule: Statement, Retention and Personal data; Who does what, Export.
 - **AC-34 The assistant.** The assistant reads only the state of months and accounts; its previews of a write into a closed period show the refusal; it never uploads, reads statement lines, closes or reopens. Rule: Who does what, The assistant.
-- **AC-35 "Sem extrato" setting.** Given the release, then `Cash` and `Card` accounts start "sem extrato" and `Bank` accounts "com extrato"; the owner changes the setting per account (e.g. "Sicredi - Marco Filho" to "sem extrato"); a statement is never uploaded to an account "sem extrato". Rule: Accounts without a statement.
+- **AC-35 "Sem extrato" setting.** Given the release, then `Cash` and `Card` accounts start "sem extrato" and `Bank` accounts "com extrato"; the owner changes the setting per account (e.g. "Sicredi - Magno Filho" to "sem extrato"); a statement is never uploaded to an account "sem extrato". Rule: Accounts without a statement.
 - **AC-36 Reopen notice.** Given any reopen (account or month), then every owner of the company receives an e-mail and a WhatsApp with who reopened, what, when and the reason, in the texts of [finance period close](../../../backend/crates/finance/docs/period-close.md), Reopen notice (approved by the Maestro under the user's delegation of 2026-12-19). For example, a month reopen by e-mail: subject "Mês 11/2026 reaberto — {companhia}", body "{nome} reabriu o mês 11/2026 no financeiro da companhia {companhia}, em 19/12/2026 às 14:30." / "Motivo: {motivo}" / "Até o mês ser fechado de novo, notas fiscais, Funrural, folha, encontros de contas e pagamentos entre companhias desse mês podem ser alterados. As contas continuam fechadas. Veja no {app}."; by WhatsApp: "Fechamento reaberto na companhia {companhia}: {nome} reabriu o mês 11/2026 no dia 19/12/2026 às 14:30. Motivo: {motivo}. Veja os detalhes no {app}.". Rule: Reopen, Told; Reopen notice.
 - **AC-44 Granting the statement permissions.** Given a member who is not an owner, when they try to grant "Enviar extrato" or "Conciliar extrato", then it is refused; an owner grants them; integration keys never hold them (Q-32). Rule: Who does what, Granting.
 
@@ -173,8 +173,8 @@ Texts users read are pt-BR; texts marked *proposed* are drafted by the designer 
 ## Rollout and production data
 
 - The release adds tables and checks only; no existing row changes ([production data](../../../backend/docs/production-data.md)).
-- Before the first close of a month, these must be applied in production, or later only through an authorized reopen: the ADR 0038 reclassification of contracts 015 and 006 and its settlement title; the Dr. Marco history in the sócio current account (#128, P-2: his old bills, the corn sale of 2026-09-23 included); the inventory fixes of [manual-movement-reversal](manual-movement-reversal.md) (the correction transfer of 75.926,04 kg **dated 29/09/2026** would be refused once 09/2026 is closed, from slice 2b on).
-- The scale tickets 1148 to 1156 (2026-12-04 to 12-10) enter before 12/2026 is closed.
+- Before the first close of a month, these must be applied in production, or later only through an authorized reopen: the ADR 0038 reclassification of contracts 045 and 036 and its settlement title; the Dr. Magno history in the sócio current account (#128, P-2: his old bills, the corn sale of 2026-09-23 included); the inventory fixes of [manual-movement-reversal](manual-movement-reversal.md) (the correction transfer of 71.226,04 kg **dated 29/09/2026** would be refused once 09/2026 is closed, from slice 2b on).
+- The scale tickets 2148 to 2156 (2026-12-04 to 12-10) enter before 12/2026 is closed.
 - Each account's first month to close is the owner's choice (Q-8).
 
 ## Out of scope

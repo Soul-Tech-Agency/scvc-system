@@ -32,8 +32,8 @@ mod tests {
     #[test]
     fn drops_accents_case_and_punctuation_and_collapses_spaces() {
         assert_eq!(
-            NormalizedName::new("  MARCO   ANTÔNIO, Jr. ").as_str(),
-            "marco antonio jr"
+            NormalizedName::new("  MAGNO   ANTÔNIO, Jr. ").as_str(),
+            "magno antonio jr"
         );
     }
 

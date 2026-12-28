@@ -212,7 +212,7 @@ pub(crate) mod testing {
                  WHERE scale_id = $1 AND partner_type = 'producer' AND external_id = '15'",
             )
             .bind(self.world.scale.id())
-            .bind(self.world.marco)
+            .bind(self.world.magno)
             .execute(&self.pool)
             .await
             .unwrap();
@@ -618,7 +618,7 @@ mod tests {
         let codes = [
             "PRD-087",
             "GRÃO-01",
-            "  Marco   ANTÔNIO, Jr. ",
+            "  Magno   ANTÔNIO, Jr. ",
             "ÀÁÂÃÄÅÈÉÊËÌÍÎÏÒÓÔÕÖÙÚÛÜÝ",
             "àáâãäåèéêëìíîïòóôõöùúûüýÿ",
             "ÇçÑñ",

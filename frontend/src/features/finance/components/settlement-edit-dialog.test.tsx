@@ -30,11 +30,11 @@ const nfeDate = aSettlement({
   settled_on: "2026-09-25",
 });
 
-function rk(overrides: Partial<TitleDetail> = {}): ReturnType<typeof aTitle> {
+function saleTitle(overrides: Partial<TitleDetail> = {}): ReturnType<typeof aTitle> {
   return aTitle({
     kind: "receivable",
-    description: "Venda soja RK",
-    partner_name: "RK",
+    description: "Venda soja TX",
+    partner_name: "TX",
     amount: 5_000_000,
     settled_amount: 4_800_000,
     open_amount: 200_000,
@@ -49,7 +49,7 @@ function rk(overrides: Partial<TitleDetail> = {}): ReturnType<typeof aTitle> {
   });
 }
 
-async function openTitle(title = rk(), options: Parameters<typeof renderPage>[1] = {}) {
+async function openTitle(title = saleTitle(), options: Parameters<typeof renderPage>[1] = {}) {
   serveAccounts([bb, sicredi]);
   const reads = serveTitle(() => title);
   renderPage(<TitlePage id={TITLE_ID} kind={title.kind === "receivable" ? "receivable" : "payable"} />, options);
@@ -90,7 +90,7 @@ describe("Editar a baixa (finance-entry-correction S2)", () => {
     }));
     const dialog = await openDialog();
 
-    expect(dialog).toHaveAccessibleDescription(/RK · Venda soja RK · conta a receber/);
+    expect(dialog).toHaveAccessibleDescription(/TX · Venda soja TX · conta a receber/);
     expect(dialog).toHaveAccessibleDescription(/Parcela 1 de 1 · vence 30\/09\/2026/);
     expect(within(dialog).getByText("Hoje: R$ 48.000,00 em 25/09/2026, na conta Banco do Brasil PF")).toBeInTheDocument();
     const value = within(dialog).getByRole("textbox", { name: "Valor recebido" });
@@ -153,7 +153,7 @@ describe("Editar a baixa (finance-entry-correction S2)", () => {
   });
 
   it("AC-13: refuses a net of zero or below and opens juros/desconto when they are saved above zero", async () => {
-    await openTitle(rk({ settlements: [{ ...nfeDate, interest: 10_000, net: 4_810_000 }] }));
+    await openTitle(saleTitle({ settlements: [{ ...nfeDate, interest: 10_000, net: 4_810_000 }] }));
     const served = serveSettlementUpdate(() => nfeDate);
     const dialog = await openDialog();
     const discount = within(dialog).getByRole("textbox", { name: "Desconto" });
@@ -185,7 +185,7 @@ describe("Editar a baixa (finance-entry-correction S2)", () => {
   });
 
   it("AC-19: a stale version shows the conflict Alert and Atualizar refills the dialog with the saved values", async () => {
-    let title = rk();
+    let title = saleTitle();
     serveAccounts([bb, sicredi]);
     serveTitle(() => title);
     renderPage(<TitlePage id={TITLE_ID} kind="receivable" />);
@@ -200,7 +200,7 @@ describe("Editar a baixa (finance-entry-correction S2)", () => {
     await waitFor(() => expect(alert).toHaveFocus());
     expect(value).toHaveValue("49.000,00");
 
-    title = rk({ version: 5, settlements: [{ ...nfeDate, amount: 4_700_000, net: 4_700_000 }] });
+    title = saleTitle({ version: 5, settlements: [{ ...nfeDate, amount: 4_700_000, net: 4_700_000 }] });
     await userEvent.click(within(alert).getByRole("button", { name: "Atualizar" }));
     await waitFor(() => expect(within(dialog).getByRole("textbox", { name: "Valor recebido" })).toHaveValue("47.000,00"));
     expect(within(dialog).queryByRole("alert")).not.toBeInTheDocument();
@@ -210,14 +210,14 @@ describe("Editar a baixa (finance-entry-correction S2)", () => {
   });
 
   it("AC-19: keeps the version the form was opened with", async () => {
-    let title = rk();
+    let title = saleTitle();
     serveAccounts([bb, sicredi]);
     serveTitle(() => title);
     const { queryClient } = renderPage(<TitlePage id={TITLE_ID} kind="receivable" />);
     const served = serveSettlementUpdate(() => ({ status: 409, code: "conflict", message: CONTRACT_MESSAGES.conflict }));
     const dialog = await openDialog();
     await retype(within(dialog).getByRole("textbox", { name: "Data da baixa" }), "03/10/2026");
-    title = rk({ version: 5, settlements: [{ ...nfeDate, amount: 4_700_000, net: 4_700_000 }] });
+    title = saleTitle({ version: 5, settlements: [{ ...nfeDate, amount: 4_700_000, net: 4_700_000 }] });
     await act(() => queryClient.invalidateQueries());
     await save(dialog);
 
@@ -265,12 +265,12 @@ describe("Editar a baixa (finance-entry-correction S2)", () => {
 
   it("a 404 with an account change closes when the baixa is gone too", async () => {
     const info = vi.spyOn(notify, "info");
-    let title = rk();
+    let title = saleTitle();
     serveAccounts([bb, sicredi]);
     serveTitle(() => title);
     renderPage(<TitlePage id={TITLE_ID} kind="receivable" />);
     serveSettlementUpdate(() => {
-      title = rk({ settlements: [] });
+      title = saleTitle({ settlements: [] });
       return { status: 404, code: "not_found", message: CONTRACT_MESSAGES.notFound };
     });
     const dialog = await openDialog();
@@ -316,7 +316,7 @@ describe("Editar a baixa (finance-entry-correction S2)", () => {
         counterpart_title_id: "01960000-0000-7000-8000-0000000001a2",
       } as never,
     });
-    await openTitle(rk({ settlements: [nfeDate, offset] }));
+    await openTitle(saleTitle({ settlements: [nfeDate, offset] }));
     expect(screen.queryByRole("button", { name: "Editar a baixa de 20/09/2026" })).not.toBeInTheDocument();
 
     serveSettlementUpdate(() => ({ status: 422, code: "settlement_is_offset", message: CONTRACT_MESSAGES.offset }));
@@ -343,19 +343,19 @@ describe("Editar a baixa (finance-entry-correction S2)", () => {
   });
 
   it("AC-22: only the owner or settlement:update see Editar; create and delete alone do not", async () => {
-    await openTitle(rk(), { membership: restrictedTo("title:read", "settlement:create", "settlement:delete", "account:read") });
+    await openTitle(saleTitle(), { membership: restrictedTo("title:read", "settlement:create", "settlement:delete", "account:read") });
     expect(screen.getByRole("button", { name: "Estornar a baixa de 25/09/2026" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Editar a baixa de 25/09/2026" })).not.toBeInTheDocument();
   });
 
   it("AC-22: a member granted settlement:update edits", async () => {
-    await openTitle(rk(), { membership: restrictedTo("title:read", "settlement:update", "account:read") });
+    await openTitle(saleTitle(), { membership: restrictedTo("title:read", "settlement:update", "account:read") });
     expect(await screen.findByRole("button", { name: "Editar a baixa de 25/09/2026" })).toBeInTheDocument();
   });
 
   it("AC-17 and AC-20: a generated conta's baixa is edited the same way and keeps its comprovantes", async () => {
     await openTitle(
-      rk({ origin: "sale", origin_id: "01960000-0000-7000-8000-0000000002b1", settlements: [{ ...nfeDate, documents_count: 2 }] }),
+      saleTitle({ origin: "sale", origin_id: "01960000-0000-7000-8000-0000000002b1", settlements: [{ ...nfeDate, documents_count: 2 }] }),
     );
     const dialog = await openDialog();
     expect(within(dialog).getByText("Os comprovantes continuam ligados a esta baixa.")).toBeInTheDocument();
@@ -364,7 +364,7 @@ describe("Editar a baixa (finance-entry-correction S2)", () => {
   it("names two baixas on the same date by their parcela", async () => {
     const second = aSettlement({ id: "01960000-0000-7000-8000-0000000001b3", installment_number: 2, settled_on: "2026-09-25" });
     await openTitle(
-      rk({
+      saleTitle({
         installments: [
           anInstallment({ number: 1, due_on: "2026-09-30", amount: 5_000_000, settled: 4_800_000, open: 200_000 }),
           anInstallment({ number: 2, due_on: "2026-10-30", amount: 1_098_000, settled: 1_098_000, open: 0 }),
@@ -396,7 +396,7 @@ describe("Editar a baixa (finance-entry-correction S2)", () => {
 
     async function openRemoved() {
       serveRemovedAccount();
-      serveTitle(() => rk({ settlements: [removed] }));
+      serveTitle(() => saleTitle({ settlements: [removed] }));
       ({ queryClient } = renderPage(<TitlePage id={TITLE_ID} kind="receivable" />));
       await userEvent.click(await screen.findByRole("button", { name: "Editar a baixa de 25/09/2026" }));
       const dialog = await screen.findByRole("dialog", { name: "Editar a baixa de 25/09/2026" });
@@ -434,7 +434,7 @@ describe("Editar a baixa (finance-entry-correction S2)", () => {
     it("keeps what was typed when the account is removed meanwhile, and says so", async () => {
       const served = serveSettlementUpdate(() => ({ status: 422, code: "invalid", field: "account_id", message }));
       serveAccounts([bb, sicredi]);
-      serveTitle(() => rk());
+      serveTitle(() => saleTitle());
       ({ queryClient } = renderPage(<TitlePage id={TITLE_ID} kind="receivable" />));
       const dialog = await openDialog();
       const date = within(dialog).getByRole("textbox", { name: "Data da baixa" });
@@ -484,7 +484,7 @@ describe("Editar a baixa (finance-entry-correction S2)", () => {
           ? { status: 422, code: "invalid", field: "account_id", message }
           : removed,
       );
-      serveTitle(() => rk({ settlements: [removed] }));
+      serveTitle(() => saleTitle({ settlements: [removed] }));
       renderPage(<TitlePage id={TITLE_ID} kind="receivable" />, {
         membership: restrictedTo("title:read", "settlement:update"),
       });
@@ -517,14 +517,14 @@ describe("Editar a baixa (finance-entry-correction S2)", () => {
 
   it("opens the dialog from ?baixa= (the extrato's Editar a baixa)", async () => {
     serveAccounts([bb, sicredi]);
-    serveTitle(() => rk());
+    serveTitle(() => saleTitle());
     renderPage(<TitlePage id={TITLE_ID} kind="receivable" />, { searchParams: `?baixa=${SETTLEMENT_ID}` });
     expect(await screen.findByRole("dialog", { name: "Editar a baixa de 25/09/2026" })).toBeInTheDocument();
   });
 
   it("says when ?baixa= names a baixa that is not in this conta", async () => {
     const info = vi.spyOn(notify, "info");
-    await openTitle(rk(), { searchParams: "?baixa=01960000-0000-7000-8000-00000000ffff" });
+    await openTitle(saleTitle(), { searchParams: "?baixa=01960000-0000-7000-8000-00000000ffff" });
     await waitFor(() => expect(info).toHaveBeenCalledWith("Essa baixa não está nesta conta."));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });

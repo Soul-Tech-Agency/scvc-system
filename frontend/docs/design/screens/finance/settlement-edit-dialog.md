@@ -35,7 +35,7 @@ Conta a receber, desktop:
 ```
 +--------------------------------------------------------------+
 | Editar a baixa de 25/09/2026                            [x]  |
-| RK · Venda soja RK · conta a receber                         |
+| TX · Venda soja TX · conta a receber                         |
 | Parcela 1 de 1 · vence 30/09/2026                            |
 |                                                              |
 | Hoje: R$ 48.000,00 em 25/09/2026, na conta Banco do Brasil PF|

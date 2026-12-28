@@ -62,11 +62,11 @@ paths:
                       resolved: "2026-10-01"
                       source: access_key
                       warnings: [{ code: notes_in_different_months, months: ["2026-10-01", "2026-11-01"], message: "Esta compra tem notas fiscais de meses diferentes (10/2026 e 11/2026). A competência usa a mais antiga." }]
-                      amounts: [{ tax_id: 03000000-0000-4000-8000-000000000001, tax_name: Funrural, amount: 19721 }]
+                      amounts: [{ tax_id: 03000000-0000-4000-8000-000000000001, tax_name: Funrural, amount: 18440 }]
                       outcome: held_leaving_settled
                   months:
                     - { tax_id: 03000000-0000-4000-8000-000000000001, tax_name: Funrural, month: "2026-08-01", payable_id: 04000000-0000-4000-8000-000000000008, withheld_before: 48900, withheld_after: 0, payable_before: 48900, payable_after: 0, settled: 0, overpaid_after: 0 }
-                    - { tax_id: 03000000-0000-4000-8000-000000000001, tax_name: Funrural, month: "2026-09-01", payable_id: 04000000-0000-4000-8000-000000000009, withheld_before: 2587715, withheld_after: 2587715, payable_before: 2587715, payable_after: 2587715, settled: 2587715, overpaid_after: 0 }
+                    - { tax_id: 03000000-0000-4000-8000-000000000001, tax_name: Funrural, month: "2026-09-01", payable_id: 04000000-0000-4000-8000-000000000009, withheld_before: 2341825, withheld_after: 2341825, payable_before: 2341825, payable_after: 2341825, settled: 2341825, overpaid_after: 0 }
                     - { tax_id: 03000000-0000-4000-8000-000000000001, tax_name: Funrural, month: "2026-10-01", payable_id: null, withheld_before: 0, withheld_after: 48900, payable_before: 0, payable_after: 48900, settled: 0, overpaid_after: 0 }
                   ignored_notes:
                     - { purchase_id: 01000000-0000-4000-8000-000000000003, document_id: 05000000-0000-4000-8000-000000000001, invoice_id: null, reason: check_digit }

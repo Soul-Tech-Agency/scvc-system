@@ -47,7 +47,7 @@ fn yyyy_mm(month: NaiveDate) -> String {
 pub struct StatementLineData {
     id: Uuid,
     posted_on: NaiveDate,
-    #[schema(example = -5200)]
+    #[schema(example = -4700)]
     amount_cents: i64,
     /// As received (only the safety cleaning, NFC, at most 255 characters); personal data
     memo: String,
@@ -79,7 +79,7 @@ pub struct SystemRowData {
     transaction_id: Uuid,
     occurred_on: NaiveDate,
     /// Signed: in +, out -
-    #[schema(example = -5200)]
+    #[schema(example = -4700)]
     amount_cents: i64,
     /// `manual`, `settlement`, `transfer`, `intercompany`, `card_bill` (the payment of a credit card's bill) or `card_refund` (a refund on a credit card)
     #[schema(example = "settlement")]
@@ -614,7 +614,7 @@ mod tests {
         let bench = Bench::new();
         let (company_id, account_id) = (bench.company_id, bench.account.id());
         bench.repository.with(|state| {
-            for (day, amount) in [(27, -5_200), (3, 900)] {
+            for (day, amount) in [(27, -4_700), (3, 900)] {
                 state.entries.push(FakeEntry {
                     company_id,
                     account_id,

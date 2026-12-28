@@ -56,8 +56,8 @@ Não tem o arquivo no formato? [ Baixar modelo (Excel) ] [ Baixar modelo (CSV) ]
 | codigo_rubrica | the accountant's code | 8781 | must exist in the catalog and be active |
 | referencia | days or hours | 30 | optional |
 | valor | amount of the line, positive | 3.100,00 | money, the sign comes from the rubric |
-| base_inss, base_fgts, valor_fgts, base_irrf | the accountant's bases for the employee | 13.589,70 | money, equal on the rows of the same employee |
-| total_proventos, total_descontos, total_liquido | the accountant's run totals (optional); fill on the first row only | 13.589,70 | money |
+| base_inss, base_fgts, valor_fgts, base_irrf | the accountant's bases for the employee | 15.149,70 | money, equal on the rows of the same employee |
+| total_proventos, total_descontos, total_liquido | the accountant's run totals (optional); fill on the first row only | 15.149,70 | money |
 
 Numbers in the Brazilian form ("1.234,56") or plain ("1234.56") are accepted; dates are not used. Names of columns are matched without case or accents in step 2. The helper link "Baixar modelo" is repeated in this sheet. The exact column set is the Architect's; this table is the screen's working proposal.
 
@@ -78,7 +78,7 @@ The file goes to the API now (`POST /payroll/imports`, a dry run that stores not
 ```
 Conferir                                                  Etapa 3 de 3
 O arquivo tem 5 funcionários e 31 linhas de rubrica.
-Calculado do arquivo:  Proventos R$ 13.589,70 · Descontos R$ 1.724,49 · Líquido R$ 11.865,21   [Confere]
+Calculado do arquivo:  Proventos R$ 15.149,70 · Descontos R$ 1.952,49 · Líquido R$ 13.197,21   [Confere]
 
 (x) 3 linhas com problema. Nada foi importado. Corrija o arquivo e escolha-o de novo.
 Linha  Campo           Problema

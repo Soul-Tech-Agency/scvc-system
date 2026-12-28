@@ -63,7 +63,7 @@ describe("ServiceContractPage", () => {
     setup();
     renderPage(<ServiceContractPage id={CONTRACT_ID} />);
 
-    expect(await screen.findByRole("heading", { level: 1, name: "Contrato de serviço 001/2026 · Porto Cereais" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 1, name: "Contrato de serviço 001/2026 · Prado Cereais" })).toBeInTheDocument();
     expect(screen.getByText("Limpeza · R$ 1,50 por saca")).toBeInTheDocument();
     expect(screen.getByText("Secagem · R$ 1,00 por saca por ponto acima de 14%")).toBeInTheDocument();
     expect(screen.getByText("Cada medição é cobrada 30 dias depois dela.")).toBeInTheDocument();

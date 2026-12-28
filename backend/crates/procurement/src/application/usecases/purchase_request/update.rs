@@ -179,7 +179,7 @@ mod tests {
                 UpdatePurchaseRequestRequest {
                     requested_by: Some("Zé".to_string()),
                     notes: Some(Some("Urgente".to_string())),
-                    bought_by: Some("Marco".to_string()),
+                    bought_by: Some("Magno".to_string()),
                     ..request(stored.id())
                 },
             )
@@ -189,7 +189,7 @@ mod tests {
 
         assert_eq!(updated.requested_by(), "Zé");
         assert_eq!(updated.notes(), Some("Urgente"));
-        assert_eq!(updated.bought().unwrap().bought_by(), "Marco");
+        assert_eq!(updated.bought().unwrap().bought_by(), "Magno");
         let action = &kit.store.actions()[0];
         assert!(
             action

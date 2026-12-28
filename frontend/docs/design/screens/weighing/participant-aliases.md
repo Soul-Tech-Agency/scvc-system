@@ -6,7 +6,7 @@ Rules: `backend/crates/weighing/docs/linking.md` (ParticipantAlias, Usecases: Pa
 
 ## Purpose
 
-The scale software has its own registry of people and companies: a producer "Marco" with code 15, a driver "Pedro" with code 41. The scale sends the name and the code with every ticket, and the system creates a *participant code* the first time it sees one. This list is where each code is told who it is in the system, by linking it to a partner (or, for a producer, to the company's own stock).
+The scale software has its own registry of people and companies: a producer "Magno" with code 15, a driver "Pedro" with code 41. The scale sends the name and the code with every ticket, and the system creates a *participant code* the first time it sees one. This list is where each code is told who it is in the system, by linking it to a partner (or, for a producer, to the company's own stock).
 
 It is the queue the clerk works down: the default view shows the codes **without a link**. A producer code without a link keeps its tickets out of the stock ("Aguardando vínculo") until it is linked. A customer, carrier, driver, or grain merchant code can stay without a link; the stock does not need it, but the link lets the clerk find every ticket of a partner.
 
@@ -19,8 +19,8 @@ The list does not create, rename, or remove a code: only the scale creates them,
 | Participantes da balança                                                     |
 | 9 códigos sem vínculo                                                        |
 | Cada pessoa ou empresa cadastrada na balança tem um código. Vincule cada     |
-| código ao parceiro do sistema. A mesma pessoa com dois códigos (Marco e      |
-| Marco Antonio) tem dois vínculos para o mesmo parceiro.                      |
+| código ao parceiro do sistema. A mesma pessoa com dois códigos (Magno e      |
+| Magno Antonio) tem dois vínculos para o mesmo parceiro.                      |
 |                                                                              |
 | Participantes | Produtos | Descontos                                         |
 |                                                                              |
@@ -29,7 +29,7 @@ The list does not create, rename, or remove a code: only the scale creates them,
 | +--------------------------------------------------------------------------+ |
 | | Na balança          Papel     Balança            Vínculo           [..]  | |
 | |--------------------------------------------------------------------------| |
-| | Marco               [Produtor] Balança da matriz [Sem vínculo]            | |
+| | Magno               [Produtor] Balança da matriz [Sem vínculo]            | |
 | | código 15                                        [ Vincular ]       [..]  | |
 | | Pedro               [Motorista] Balança da matriz [Sem vínculo]           | |
 | | código 41                                        [ Vincular ]       [..]  | |
@@ -55,7 +55,7 @@ The default view is the codes without a link, in the API's order, 20 per page. T
 
 | Control | Label / placeholder | Options | URL | API parameter |
 |---|---|---|---|---|
-| Search | placeholder "Buscar pelo nome ou código na balança"; hidden label "Buscar participantes"; matches part of the name or of the scale's code (`external_id`), without accents, capitals, or punctuation ("marco antonio" finds "MARCO ANTÔNIO"; "15" finds the code 15) (Q70) | free text, 300 ms debounce | `busca` | `search` |
+| Search | placeholder "Buscar pelo nome ou código na balança"; hidden label "Buscar participantes"; matches part of the name or of the scale's code (`external_id`), without accents, capitals, or punctuation ("magno antonio" finds "MAGNO ANTÔNIO"; "15" finds the code 15) (Q70) | free text, 300 ms debounce | `busca` | `search` |
 | Vínculo | "Vínculo: Sem vínculo" | Sem vínculo (`false`, the default); Só vinculados (`true`); Todos (`todos`: the filter is not sent). A producer linked to the company's own stock counts as linked (the API says so) | `vinculado` | `linked` |
 | Papel | "Papel: Todos" | Todos; Produtor (`producer`); Cliente (`customer`); Transportadora (`carrier`); Cerealista (`grain_merchant`); Motorista (`driver`). A scale sends only these five roles: the partner types Corretor and Funcionário are not roles of a participant (employees AC-1) | `papel` (the API's value) | `partner_type` |
 | Balança | "Balança: Todas" | Todas as balanças; the company's scales by name. **Shown only when the member may read scales and the company has two or more** | `balanca` (the id) | `scale_id` |
@@ -95,7 +95,7 @@ The inline buttons need `participant_alias:update`; without it the cell only sta
 | Ver tickets | owner or `ticket:read` | goes to `/balanca/tickets?participante={id}&periodo=todos` |
 | Ver histórico | owner or `change_record:read` | goes to `/auditoria/alteracoes?entidade=participant_alias&registro={id}` |
 
-The menu button is named "Ações de {nome} (código {código})", or "Ações do código {código}" when the scale sent no name. The inline button is named "Vincular o código 15, Marco" and, on a linked code, "Trocar vínculo do código 15, Marco" (without a name: "Vincular o código 15").
+The menu button is named "Ações de {nome} (código {código})", or "Ações do código {código}" when the scale sent no name. The inline button is named "Vincular o código 15, Magno" and, on a linked code, "Trocar vínculo do código 15, Magno" (without a name: "Vincular o código 15").
 
 ## Actions
 
@@ -129,7 +129,7 @@ There are no calls to create or remove a code.
 ## Accessibility
 
 - Table `caption` "Códigos de participantes da balança"; the actions column header is the hidden text "Ações"; the `SectionNav` is a `nav` with an `aria-label`.
-- The link status is a word in a badge with an icon; the inline button's name says which code ("Vincular o código 15, Marco").
+- The link status is a word in a badge with an icon; the inline button's name says which code ("Vincular o código 15, Magno").
 - The result count under the title is announced politely after a filter changes ("21 códigos encontrados"). Focus after "Desfazer vínculo" or a link that makes a row leave the list goes to the page heading.
 
 ## Acceptance criteria covered

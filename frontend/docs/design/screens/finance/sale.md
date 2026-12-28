@@ -126,9 +126,9 @@ The sale's active allocations (`allocations[]`, by `position`) and what is left.
 Contratos                                              [ Dividir entre contratos ]
 +-------------------------------------------------------------------------------+
 | Contrato                        Quantidade             Preço         Valor          Conta a receber                |
-| 007/2026 · Agro Comercial       19.819,8 kg (330,33 sc) R$ 120,00/sc  R$ 39.639,60   Vence 05/03/2026 [Em aberto]   |
-| 008/2026 · Agro Comercial       58.900,2 kg (981,67 sc) R$ 122,00/sc  R$ 119.763,74  Vence 04/04/2026 [Em aberto]   |
-|   Comissão do corretor R$ 98,17 · Ganha                                                                           |
+| 007/2026 · Agro Comercial       19.219,8 kg (320,33 sc) R$ 120,00/sc  R$ 38.439,60   Vence 05/03/2026 [Em aberto]   |
+| 008/2026 · Agro Comercial       57.280,2 kg (954,67 sc) R$ 122,00/sc  R$ 116.469,74  Vence 04/04/2026 [Em aberto]   |
+|   Comissão do corretor R$ 95,47 · Ganha                                                                           |
 | Não alocado                     0,0 kg (0,00 sc)        [Alocada]                                                  |
 +-------------------------------------------------------------------------------+
 ```

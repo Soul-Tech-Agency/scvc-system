@@ -4,7 +4,7 @@
 
 ## Context
 
-A sócio sells his own grain, kept in the company's warehouse, to a buyer. The contract is in his name: **Marco → Trading Y**. Today every `finance.contracts` row has the company on one side. Every read of contracts adds them up as the company's book:
+A sócio sells his own grain, kept in the company's warehouse, to a buyer. The contract is in his name: **Magno → Trading Y**. Today every `finance.contracts` row has the company on one side. Every read of contracts adds them up as the company's book:
 
 - contract totals (#70, ADR 0011);
 - coverage (#63);
@@ -252,7 +252,7 @@ The screen compares `available` with the typed quantity and shows the AC-6 text.
 - making `contract_attachments.contract_id` polymorphic (it loses the foreign key);
 - putting the note into ADR 0016's `finance.documents`. Those documents hang off titles and settlements, apply fiscal-note identity, and feed indicators. The sócio's note must stay out of all of these (AC-16).
 
-**Invoice import is unchanged (AC-16).** Nothing here calls `fiscal` or the NF-e reader. Dropping Marco's XML into "Importar notas" still answers "Esta nota não é desta empresa." ADR 0018 does not change.
+**Invoice import is unchanged (AC-16).** Nothing here calls `fiscal` or the NF-e reader. Dropping Magno's XML into "Importar notas" still answers "Esta nota não é desta empresa." ADR 0018 does not change.
 
 ## Decision 7: slice 3, the sócio's XML stored without parsing (ruling on AC-17)
 

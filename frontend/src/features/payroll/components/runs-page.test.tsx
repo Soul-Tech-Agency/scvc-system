@@ -22,7 +22,7 @@ const august = aRunSummary({
   competence: "2026-08-01",
   current_number: 2,
   totals_status: "differs",
-  reported: { earnings: 1_340_210, deductions: 169_002, net: 1_172_408 },
+  reported: { earnings: 1_490_210, deductions: 189_002, net: 1_302_408 },
 });
 const vacation = aRunSummary({
   id: "run-vac",
@@ -68,7 +68,7 @@ describe("RunsPage", () => {
     expect(within(rows[1]).getByText("Mensal")).toBeInTheDocument();
     expect(within(rows[1]).getByText("v1")).toBeInTheDocument();
     expect(within(rows[1]).getByText("Confere")).toBeInTheDocument();
-    expect(within(rows[1]).getByText(/13\.402,10/)).toBeInTheDocument();
+    expect(within(rows[1]).getByText(/14\.902,10/)).toBeInTheDocument();
     expect(within(rows[2]).getByText("Não confere")).toBeInTheDocument();
     expect(within(rows[2]).getByText(/Dif\. R\$\s12,00/)).toBeInTheDocument();
     expect(within(rows[3]).getByRole("link", { name: "08/2026 · Ana Souza" })).toBeInTheDocument();

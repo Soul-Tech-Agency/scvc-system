@@ -18,7 +18,7 @@ configure({ asyncUtilTimeout: 5_000 });
 
 const REVERSED = anEntry({
   offset_id: "01960000-0000-7000-8000-0000000001f2",
-  amount: 13_300,
+  amount: 11_800,
   reason: "Item pago pela Cerealista, acordado.",
   settled_on: "2026-12-10",
   created_at: "2026-12-10T12:00:00Z",
@@ -31,8 +31,8 @@ function waived(entries: NotChargedEntry[] = [REVERSED, anEntry()], overrides: P
       kind: "receivable",
       description: "Manutenção L200",
       amount: 300_000,
-      settled_amount: 140_500,
-      open_amount: 159_500,
+      settled_amount: 124_000,
+      open_amount: 176_000,
       status: "partial",
       has_settlements: true,
       settlements: [
@@ -44,8 +44,8 @@ function waived(entries: NotChargedEntry[] = [REVERSED, anEntry()], overrides: P
           offset_id: OFFSET_ID,
           offset_purpose: "not_charged",
           not_charged: true,
-          amount: 140_500,
-          net: 140_500,
+          amount: 124_000,
+          net: 124_000,
         }),
       ],
       ...overrides,
@@ -62,14 +62,14 @@ describe("the Não cobrado section", () => {
     const section = (await screen.findByRole("heading", { name: "Não cobrado", level: 2 })).closest("section");
     if (!section) throw new Error("section");
     const items = within(section).getAllByRole("listitem");
-    expect(items[0]).toHaveTextContent(`Não cobrado: R$ 1.405,00 · ${REASON} · Ana Souza, 14/12/2026`);
-    expect(items[1]).toHaveTextContent("Não cobrado: R$ 133,00 · Item pago pela Cerealista, acordado. · Ana Souza, 10/12/2026");
+    expect(items[0]).toHaveTextContent(`Não cobrado: R$ 1.240,00 · ${REASON} · Ana Souza, 14/12/2026`);
+    expect(items[1]).toHaveTextContent("Não cobrado: R$ 118,00 · Item pago pela Cerealista, acordado. · Ana Souza, 10/12/2026");
     expect(items[1]).toHaveTextContent("Estornado por Carlos Lima em 11/12/2026: Foi lançado na conta errada.");
     expect(within(items[1] as HTMLElement).getByText("Estornado")).toBeInTheDocument();
     expect(within(section).getAllByRole("button", { name: /Estornar o Não cobrado/ })).toHaveLength(1);
     expect(screen.getByText("Nenhuma baixa nesta conta.")).toBeInTheDocument();
-    expect(screen.getByText("Não cobrado: R$ 1.405,00", { selector: "[data-slot='badge']" })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: formatMoney(140_500) })).toHaveAttribute("href", "#nao-cobrado");
+    expect(screen.getByText("Não cobrado: R$ 1.240,00", { selector: "[data-slot='badge']" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: formatMoney(124_000) })).toHaveAttribute("href", "#nao-cobrado");
   });
 
   it("is read by every member who sees the conta, without Estornar", async () => {
@@ -108,7 +108,7 @@ describe("the Não cobrado section", () => {
 describe("Estornar o Não cobrado", () => {
   async function openReverse() {
     await userEvent.click(
-      await screen.findByRole("button", { name: `Estornar o Não cobrado de 14/12/2026, ${formatMoney(140_500)}` }),
+      await screen.findByRole("button", { name: `Estornar o Não cobrado de 14/12/2026, ${formatMoney(124_000)}` }),
     );
     return screen.findByRole("dialog", { name: "Estornar o Não cobrado?" });
   }
@@ -119,10 +119,10 @@ describe("Estornar o Não cobrado", () => {
     const served = serveNotCharged({ title: () => waived() });
     renderPage(<TitlePage id={TITLE_ID} kind="receivable" />);
     const dialog = await openReverse();
-    expect(within(dialog).getByText("Manutenção L200 · Não cobrado em 14/12/2026 · R$ 1.405,00")).toBeInTheDocument();
+    expect(within(dialog).getByText("Manutenção L200 · Não cobrado em 14/12/2026 · R$ 1.240,00")).toBeInTheDocument();
     expect(
       within(dialog).getByText(
-        "A conta volta a ficar em aberto em R$ 1.405,00. O Não cobrado continua no histórico, com o estorno.",
+        "A conta volta a ficar em aberto em R$ 1.240,00. O Não cobrado continua no histórico, com o estorno.",
       ),
     ).toBeInTheDocument();
     const reason = within(dialog).getByRole("textbox", { name: "Motivo do estorno" });
@@ -178,13 +178,13 @@ describe("Estornar o Não cobrado", () => {
     serveNotCharged({ title: forgiven });
     renderPage(<TitlePage id={TITLE_ID} kind="payable" />);
     await userEvent.click(
-      await screen.findByRole("button", { name: `Estornar a dívida perdoada de 14/12/2026, ${formatMoney(140_500)}` }),
+      await screen.findByRole("button", { name: `Estornar a dívida perdoada de 14/12/2026, ${formatMoney(124_000)}` }),
     );
     const dialog = await screen.findByRole("dialog", { name: "Estornar a dívida perdoada?" });
-    expect(within(dialog).getByText("Manutenção L200 · Perdoada em 14/12/2026 · R$ 1.405,00")).toBeInTheDocument();
+    expect(within(dialog).getByText("Manutenção L200 · Perdoada em 14/12/2026 · R$ 1.240,00")).toBeInTheDocument();
     expect(
       within(dialog).getByText(
-        "A conta volta a ficar em aberto em R$ 1.405,00. A dívida perdoada continua no histórico, com o estorno.",
+        "A conta volta a ficar em aberto em R$ 1.240,00. A dívida perdoada continua no histórico, com o estorno.",
       ),
     ).toBeInTheDocument();
     await userEvent.type(within(dialog).getByRole("textbox", { name: "Motivo do estorno" }), "Foi lançado na conta errada.");

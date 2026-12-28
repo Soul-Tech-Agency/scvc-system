@@ -682,17 +682,17 @@ async fn a_forced_apply_never_empties_a_paid_month_and_applies_the_rest(pool: Pg
 async fn the_reference_flow_forced_apply_keeps_september_at_what_was_paid_and_holds_both_purchases_leaving_it(
     pool: PgPool,
 ) {
-    const SEPTEMBER_PAID: i64 = 2_587_715;
-    const SEPTEMBER_KEPT: i64 = 2_567_994;
-    const OCTOBER_BEFORE: i64 = 1_856_939;
-    const FIRST_LEAVER: i64 = 11_410;
-    const SECOND_LEAVER: i64 = 8_311;
+    const SEPTEMBER_PAID: i64 = 2_341_825;
+    const SEPTEMBER_KEPT: i64 = 2_323_385;
+    const OCTOBER_BEFORE: i64 = 1_724_010;
+    const FIRST_LEAVER: i64 = 10_130;
+    const SECOND_LEAVER: i64 = 8_310;
     assert_eq!(
         SEPTEMBER_KEPT + FIRST_LEAVER + SECOND_LEAVER,
         SEPTEMBER_PAID
     );
-    assert_eq!(OCTOBER_BEFORE + FIRST_LEAVER + SECOND_LEAVER, 1_876_660);
-    assert_eq!(SEPTEMBER_PAID - SEPTEMBER_KEPT, 19_721);
+    assert_eq!(OCTOBER_BEFORE + FIRST_LEAVER + SECOND_LEAVER, 1_742_450);
+    assert_eq!(SEPTEMBER_PAID - SEPTEMBER_KEPT, 18_440);
 
     let case = Case::new(&pool).await;
     let kept = case

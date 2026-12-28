@@ -146,7 +146,7 @@ mod tests {
     fn request(kit: &Shareholders, price_per_sack: i64) -> SetShareholderReferencePriceRequest {
         SetShareholderReferencePriceRequest {
             retry: None,
-            partner_id: kit.marco,
+            partner_id: kit.magno,
             product_id: kit.kit.corn.id,
             price_per_sack,
         }
@@ -197,7 +197,7 @@ mod tests {
             action.after.as_ref().unwrap()["price_per_sack"],
             json!(6_000)
         );
-        assert_eq!(action.subject_ids, [kit.marco]);
+        assert_eq!(action.subject_ids, [kit.magno]);
         assert_eq!(action.personal_fields, ["/price_per_sack", "/partner_id"]);
         assert_eq!(
             action.read_permission.as_deref(),
@@ -208,7 +208,7 @@ mod tests {
     #[tokio::test]
     async fn a_new_price_keeps_the_old_one_and_audits_it_as_before() {
         let kit = Shareholders::new();
-        let old = kit.price(kit.marco, 5_000);
+        let old = kit.price(kit.magno, 5_000);
 
         set(&kit, &kit.kit.owner(), request(&kit, 6_000))
             .await
@@ -300,7 +300,7 @@ mod tests {
     #[tokio::test]
     async fn a_removed_partner_is_no_longer_a_shareholder() {
         let kit = Shareholders::new();
-        kit.kit.partners.remove(kit.kit.company_id, kit.marco);
+        kit.kit.partners.remove(kit.kit.company_id, kit.magno);
 
         assert_eq!(
             code(set(&kit, &kit.kit.owner(), request(&kit, 6_000)).await),

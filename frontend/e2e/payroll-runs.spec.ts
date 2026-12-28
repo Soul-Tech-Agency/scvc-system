@@ -17,7 +17,7 @@ const SEP = aRunSummary({
   id: "run-sep",
   competence: "2026-09-01",
   totals_status: "differs",
-  reported: { earnings: 1_340_210, deductions: 169_002, net: 1_170_008 },
+  reported: { earnings: 1_490_210, deductions: 189_002, net: 1_300_008 },
 });
 const VOID = aRunSummary({ id: "run-void", competence: "2026-08-01", void: true, totals_status: "void", reported: null });
 const list = (data = [OCT, SEP, VOID], meta = {}) =>

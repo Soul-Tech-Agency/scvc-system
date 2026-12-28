@@ -741,11 +741,11 @@ mod tests {
     fn targets_read_as_the_page_shows_them() {
         let settlement = json!({
             "net": 5_000_000, "settled_on": "2026-10-03", "installment_number": 2,
-            "title_description": "Venda soja RK", "partner_name": "RK",
+            "title_description": "Venda soja TX", "partner_name": "TX",
         });
         assert_eq!(
             target_text(Kind::Settlement, &settlement),
-            "Baixa de R$ 50.000,00 de 03/10/2026 · parcela 2 · Venda soja RK · RK"
+            "Baixa de R$ 50.000,00 de 03/10/2026 · parcela 2 · Venda soja TX · TX"
         );
         assert_eq!(
             target_text(
@@ -831,13 +831,13 @@ mod tests {
     #[test]
     fn the_document_line_leaves_out_a_repeated_name() {
         let line = document_line(&json!({
-            "type": "comprovante", "file_name": "comprovante-rk-2026-10-03.pdf",
-            "original_name": "pix-rk-0310.pdf",
+            "type": "comprovante", "file_name": "comprovante-tx-2026-10-03.pdf",
+            "original_name": "pix-tx-0310.pdf",
             "fields": { "paid_on": "2026-10-03", "amount": 5_000_000 },
         }));
         assert_eq!(
             line,
-            "Documento: Comprovante de pagamento · comprovante-rk-2026-10-03.pdf · pix-rk-0310.pdf · 03/10/2026 · R$ 50.000,00"
+            "Documento: Comprovante de pagamento · comprovante-tx-2026-10-03.pdf · pix-tx-0310.pdf · 03/10/2026 · R$ 50.000,00"
         );
         let line = document_line(&json!({
             "type": "outro", "file_name": "a.pdf", "original_name": "a.pdf", "fields": null,

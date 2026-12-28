@@ -136,24 +136,24 @@ mod tests {
     #[tokio::test]
     async fn the_example_of_ac_27_is_in_favour_of_the_company() {
         let kit = Shareholders::new();
-        kit.open_payable(kit.marco, 15_000_000);
+        kit.open_payable(kit.magno, 15_000_000);
         let bill = kit.paid_bill(4_000_000);
-        kit.mark(&bill, kit.marco);
-        kit.grain_debt(kit.marco, -180_379_800);
-        kit.price(kit.marco, 6_000);
+        kit.mark(&bill, kit.magno);
+        kit.grain_debt(kit.magno, -170_779_800);
+        kit.price(kit.magno, 6_000);
 
-        let position = position(&kit, kit.marco).await.unwrap();
+        let position = position(&kit, kit.magno).await.unwrap();
         let detail = &position.detail;
 
-        assert_eq!(position.partner_name, "Marco Antônio Martins Ramos");
+        assert_eq!(position.partner_name, "Magno Antônio Moreira Lemos");
         assert_eq!(detail.open_payables.total, 15_000_000);
         assert_eq!(detail.paid_bills.total, 4_000_000);
-        assert_eq!(detail.grain_debts.total, 18_037_980);
+        assert_eq!(detail.grain_debts.total, 17_077_980);
         assert_eq!(
             detail.grain_debts.items[0].reference_value,
-            Some(18_037_980)
+            Some(17_077_980)
         );
-        assert_eq!(detail.grain_debts.items[0].quantity_grams, 180_379_800);
+        assert_eq!(detail.grain_debts.items[0].quantity_grams, 170_779_800);
         assert_eq!(
             detail.grain_debts.items[0].product_name.as_deref(),
             Some("Milho")
@@ -170,25 +170,25 @@ mod tests {
             Some("Lauro")
         );
         assert_eq!(detail.totals.company_owes, 15_000_000);
-        assert_eq!(detail.totals.shareholder_owes, 22_037_980);
-        assert_eq!(detail.totals.net, -7_037_980);
+        assert_eq!(detail.totals.shareholder_owes, 21_077_980);
+        assert_eq!(detail.totals.net, -6_077_980);
         assert!(!detail.totals.grain_value_missing);
     }
 
     #[tokio::test]
     async fn the_net_is_in_favour_of_the_shareholder_or_zero() {
         let kit = Shareholders::new();
-        kit.open_payable(kit.marco, 5_000);
-        kit.open_receivable(kit.marco, 2_000);
-        kit.open_payable(kit.carlos, 3_000);
-        kit.open_receivable(kit.carlos, 3_000);
+        kit.open_payable(kit.magno, 5_000);
+        kit.open_receivable(kit.magno, 2_000);
+        kit.open_payable(kit.clovis, 3_000);
+        kit.open_receivable(kit.clovis, 3_000);
 
         assert_eq!(
-            position(&kit, kit.marco).await.unwrap().detail.totals.net,
+            position(&kit, kit.magno).await.unwrap().detail.totals.net,
             3_000
         );
         assert_eq!(
-            position(&kit, kit.carlos).await.unwrap().detail.totals.net,
+            position(&kit, kit.clovis).await.unwrap().detail.totals.net,
             0
         );
     }
@@ -196,9 +196,9 @@ mod tests {
     #[tokio::test]
     async fn without_a_price_the_grain_debt_has_no_value_and_the_net_says_so() {
         let kit = Shareholders::new();
-        kit.grain_debt(kit.marco, -60_000);
+        kit.grain_debt(kit.magno, -60_000);
 
-        let detail = position(&kit, kit.marco).await.unwrap().detail;
+        let detail = position(&kit, kit.magno).await.unwrap().detail;
 
         assert_eq!(detail.grain_debts.items[0].quantity_grams, 60_000);
         assert_eq!(detail.grain_debts.items[0].reference_price, None);
@@ -213,17 +213,17 @@ mod tests {
         let unknown = Uuid::now_v7();
         kit.kit
             .stock
-            .set(kit.kit.company_id, unknown, Some(kit.marco), None, -1_000);
+            .set(kit.kit.company_id, unknown, Some(kit.magno), None, -1_000);
         kit.kit.stock.set(
             kit.kit.company_id,
             kit.kit.corn.id,
-            Some(kit.marco),
+            Some(kit.magno),
             None,
             -2_000,
         );
-        kit.grain_debt(kit.marco, -3_000);
+        kit.grain_debt(kit.magno, -3_000);
 
-        let detail = position(&kit, kit.marco).await.unwrap().detail;
+        let detail = position(&kit, kit.magno).await.unwrap().detail;
 
         assert_eq!(
             detail
@@ -252,7 +252,7 @@ mod tests {
             };
         let line = crate::application::repositories::traits::shareholder_repository::TitleLine {
             title_id: Uuid::now_v7(),
-            partner_id: kit.marco,
+            partner_id: kit.magno,
             description: "Compra".to_string(),
             origin: TitleOriginKind::Purchase,
             category_name: None,
@@ -289,11 +289,11 @@ mod tests {
     #[tokio::test]
     async fn the_latest_reference_price_wins() {
         let kit = Shareholders::new();
-        kit.grain_debt(kit.marco, -60_000);
-        kit.price(kit.marco, 5_000);
-        kit.price(kit.marco, 6_000);
+        kit.grain_debt(kit.magno, -60_000);
+        kit.price(kit.magno, 5_000);
+        kit.price(kit.magno, 6_000);
 
-        let detail = position(&kit, kit.marco).await.unwrap().detail;
+        let detail = position(&kit, kit.magno).await.unwrap().detail;
 
         assert_eq!(detail.grain_debts.items[0].reference_value, Some(6_000));
         assert_eq!(kit.kit.store.state().shareholder_prices.len(), 2);
@@ -304,13 +304,13 @@ mod tests {
         let kit = Shareholders::new();
         kit.title(
             TitleKind::Payable,
-            Some(kit.marco),
+            Some(kit.magno),
             TitleOrigin::EmployeePayment(Uuid::now_v7()),
             9_000,
         );
-        let manual = kit.open_payable(kit.marco, 1_000);
+        let manual = kit.open_payable(kit.magno, 1_000);
 
-        let detail = position(&kit, kit.marco).await.unwrap().detail;
+        let detail = position(&kit, kit.magno).await.unwrap().detail;
 
         assert_eq!(
             detail
@@ -332,11 +332,11 @@ mod tests {
             TitleOrigin::ServiceStatement(Uuid::now_v7()),
             TitleOrigin::WaiverShortfallCharge(Uuid::now_v7()),
         ] {
-            kit.title(TitleKind::Receivable, Some(kit.marco), origin, 7_000);
+            kit.title(TitleKind::Receivable, Some(kit.magno), origin, 7_000);
         }
-        let quirera = kit.open_receivable(kit.marco, 2_500);
+        let quirera = kit.open_receivable(kit.magno, 2_500);
 
-        let detail = position(&kit, kit.marco).await.unwrap().detail;
+        let detail = position(&kit, kit.magno).await.unwrap().detail;
 
         assert_eq!(
             detail
@@ -353,12 +353,12 @@ mod tests {
     #[tokio::test]
     async fn a_payable_already_paid_to_him_is_left_out_and_a_partial_one_counts_its_open_part() {
         let kit = Shareholders::new();
-        let paid = kit.open_payable(kit.marco, 4_000);
+        let paid = kit.open_payable(kit.magno, 4_000);
         kit.settle(&paid, 4_000, 0, 0, "2026-10-01");
-        let partial = kit.open_payable(kit.marco, 10_000);
+        let partial = kit.open_payable(kit.magno, 10_000);
         kit.settle(&partial, 3_000, 0, 0, "2026-10-01");
 
-        let detail = position(&kit, kit.marco).await.unwrap().detail;
+        let detail = position(&kit, kit.magno).await.unwrap().detail;
 
         assert_eq!(detail.open_payables.items.len(), 1);
         let line = &detail.open_payables.items[0];
@@ -376,9 +376,9 @@ mod tests {
         let bill = kit.title(TitleKind::Payable, None, TitleOrigin::Manual, 10_000);
         kit.settle(&bill, 6_000, 500, 0, "2026-08-01");
         kit.settle(&bill, 4_000, 0, 200, "2026-08-10");
-        kit.mark(&bill, kit.marco);
+        kit.mark(&bill, kit.magno);
 
-        let detail = position(&kit, kit.marco).await.unwrap().detail;
+        let detail = position(&kit, kit.magno).await.unwrap().detail;
         let line = &detail.paid_bills.items[0];
 
         assert_eq!(line.paid_amount, 10_300);
@@ -397,7 +397,7 @@ mod tests {
         let bill = kit.title(TitleKind::Payable, None, TitleOrigin::Manual, 10_000);
         kit.settle(&bill, 6_000, 0, 0, "2026-08-01");
         let reversed = kit.settle(&bill, 4_000, 0, 0, "2026-08-10");
-        kit.mark(&bill, kit.marco);
+        kit.mark(&bill, kit.magno);
         kit.kit.store.seed(|state| {
             if let Some(settlement) = state
                 .settlements
@@ -408,7 +408,7 @@ mod tests {
             }
         });
 
-        let detail = position(&kit, kit.marco).await.unwrap().detail;
+        let detail = position(&kit, kit.magno).await.unwrap().detail;
 
         assert_eq!(detail.paid_bills.items[0].paid_amount, 6_000);
         assert_eq!(detail.totals.shareholder_owes, 6_000);
@@ -429,9 +429,9 @@ mod tests {
         )
         .unwrap();
         kit.kit.store.seed(|state| state.settlements.push(offset));
-        kit.mark(&bill, kit.marco);
+        kit.mark(&bill, kit.magno);
 
-        let detail = position(&kit, kit.marco).await.unwrap().detail;
+        let detail = position(&kit, kit.magno).await.unwrap().detail;
 
         assert_eq!(detail.paid_bills.items[0].paid_amount, 6_000);
     }
@@ -440,15 +440,15 @@ mod tests {
     async fn an_unmarked_bill_and_another_shareholders_bill_are_left_out() {
         let kit = Shareholders::new();
         let unmarked = kit.paid_bill(1_000);
-        let mut mark = kit.mark(&unmarked, kit.marco);
+        let mut mark = kit.mark(&unmarked, kit.magno);
         mark.unmark(kit.clerk, "Engano").unwrap();
         kit.kit
             .store
             .seed(|state| state.shareholder_marks = vec![mark]);
-        let carlos_bill = kit.paid_bill(2_000);
-        kit.mark(&carlos_bill, kit.carlos);
+        let clovis_bill = kit.paid_bill(2_000);
+        kit.mark(&clovis_bill, kit.clovis);
 
-        let detail = position(&kit, kit.marco).await.unwrap().detail;
+        let detail = position(&kit, kit.magno).await.unwrap().detail;
 
         assert!(detail.paid_bills.items.is_empty());
         assert_eq!(detail.totals.shareholder_owes, 0);
@@ -458,10 +458,10 @@ mod tests {
     async fn the_lists_stop_at_500_lines_and_the_totals_cover_every_line() {
         let kit = Shareholders::new();
         for _ in 0..501 {
-            kit.open_payable(kit.marco, 100);
+            kit.open_payable(kit.magno, 100);
         }
 
-        let detail = position(&kit, kit.marco).await.unwrap().detail;
+        let detail = position(&kit, kit.magno).await.unwrap().detail;
 
         assert_eq!(detail.open_payables.items.len(), 500);
         assert!(detail.open_payables.truncated);
@@ -473,11 +473,11 @@ mod tests {
     #[tokio::test]
     async fn a_sum_that_overflows_answers_invalid() {
         let kit = Shareholders::new();
-        kit.grain_debt(kit.marco, i64::MIN + 1);
-        kit.price(kit.marco, 10_000_000_000_000);
+        kit.grain_debt(kit.magno, i64::MIN + 1);
+        kit.price(kit.magno, 10_000_000_000_000);
 
         assert!(matches!(
-            position(&kit, kit.marco).await,
+            position(&kit, kit.magno).await,
             Err(UseCaseError::Domain(DomainError::Invalid {
                 field: "position",
                 ..
@@ -490,15 +490,15 @@ mod tests {
         let kit = Shareholders::new();
         let other = Shareholders::new();
 
-        for partner_id in [kit.kit.producer, other.marco, Uuid::now_v7()] {
+        for partner_id in [kit.kit.producer, other.magno, Uuid::now_v7()] {
             assert!(matches!(
                 position(&kit, partner_id).await,
                 Err(UseCaseError::NotFound("partner"))
             ));
         }
-        kit.kit.partners.remove(kit.kit.company_id, kit.carlos);
+        kit.kit.partners.remove(kit.kit.company_id, kit.clovis);
         assert!(matches!(
-            position(&kit, kit.carlos).await,
+            position(&kit, kit.clovis).await,
             Err(UseCaseError::NotFound("partner"))
         ));
     }
@@ -509,13 +509,13 @@ mod tests {
         kit.title_of(
             Uuid::now_v7(),
             TitleKind::Receivable,
-            Some(kit.marco),
+            Some(kit.magno),
             TitleOrigin::Manual,
             "2026-09-30",
             9_000,
         );
 
-        let detail = position(&kit, kit.marco).await.unwrap().detail;
+        let detail = position(&kit, kit.magno).await.unwrap().detail;
 
         assert!(detail.open_receivables.items.is_empty());
         assert_eq!(detail.totals.net, 0);
@@ -526,10 +526,10 @@ mod tests {
         let kit = Shareholders::new();
 
         assert!(matches!(
-            position_as(&kit, &kit.kit.member(&["title:read"]), kit.marco).await,
+            position_as(&kit, &kit.kit.member(&["title:read"]), kit.magno).await,
             Err(UseCaseError::Forbidden("shareholder_account:read"))
         ));
-        position_as(&kit, &kit.kit.owner(), kit.marco)
+        position_as(&kit, &kit.kit.owner(), kit.magno)
             .await
             .unwrap();
         assert_eq!(kit.kit.store.commits(), 0);

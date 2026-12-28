@@ -841,8 +841,8 @@ mod tests {
             .unwrap()
     }
 
-    /// The #82 case (01a1f139): a manual increase of 75.926,04 kg on a
-    /// partner whose balance is now 36.867,56 kg.
+    /// The #82 case (0196000c): a manual increase of 71.226,04 kg on a
+    /// partner whose balance is now 34.467,56 kg.
     struct Increase {
         movements: Arc<FakeMovementRepository>,
         product: Product,
@@ -860,7 +860,7 @@ mod tests {
             MovementKind::Adjustment,
             partner,
             harvest,
-            75_926_040,
+            71_226_040,
             0,
             None,
         );
@@ -868,7 +868,7 @@ mod tests {
         let movements = Arc::new(
             FakeMovementRepository::default()
                 .with_movement(increase.clone())
-                .with_balance(key, 36_867_560, 0),
+                .with_balance(key, 34_467_560, 0),
         );
         Increase {
             movements,
@@ -889,7 +889,7 @@ mod tests {
             None,
             None,
             -10_000,
-            -274_017,
+            -261_543,
             Some(harvest),
         );
         let own = (company_id, product.id(), None, None);
@@ -907,13 +907,13 @@ mod tests {
             .await
             .unwrap();
 
-        assert_eq!(movements.balance(own), (40_000, 1_174_017));
+        assert_eq!(movements.balance(own), (40_000, 1_161_543));
         let reversal = reversal_of(&movements, &exit);
         assert_eq!(reversed.data.reversed_by_id(), Some(reversal.id()));
         assert_eq!(reversal.kind(), MovementKind::Reversal);
         assert_eq!(reversal.used_in_harvest_id(), None);
         assert_eq!(reversal.lines()[0].quantity(), 10_000);
-        assert_eq!(reversal.lines()[0].cost(), LineCost::Known(274_017));
+        assert_eq!(reversal.lines()[0].cost(), LineCost::Known(261_543));
         assert!(reversed.negative_balances.is_empty());
         let event: MovementRegistered = decode(&movements.events()[0]);
         assert_eq!(event.reverses_id, Some(exit.id()));
@@ -972,21 +972,21 @@ mod tests {
                 assert_eq!(code, "negative_balance_unconfirmed");
                 assert_eq!(
                     (shortfall.current, shortfall.resulting),
-                    (36_867_560, -39_058_480)
+                    (34_467_560, -36_758_480)
                 );
                 assert_eq!(shortfall.owner_id, world.key.2);
                 assert_eq!(shortfall.harvest_id, world.key.3);
             }
             other => panic!("expected the unconfirmed balance, got {:?}", other.err()),
         }
-        assert_eq!(world.movements.balance(world.key), (36_867_560, 0));
+        assert_eq!(world.movements.balance(world.key), (34_467_560, 0));
         assert_eq!(world.movements.stored().len(), 1);
         assert!(world.movements.actions().is_empty());
         assert!(world.movements.events().is_empty());
     }
 
     #[tokio::test]
-    async fn ac6_the_confirmed_reversal_of_the_increase_takes_the_partner_to_minus_39_058_48_kg() {
+    async fn ac6_the_confirmed_reversal_of_the_increase_takes_the_partner_to_minus_36_758_48_kg() {
         let world = partner_increase();
 
         let reversed = usecase(world.movements.clone(), vec![world.product.clone()])
@@ -1001,9 +1001,9 @@ mod tests {
             .await
             .unwrap();
 
-        assert_eq!(world.movements.balance(world.key), (-39_058_480, 0));
+        assert_eq!(world.movements.balance(world.key), (-36_758_480, 0));
         assert_eq!(reversed.negative_balances.len(), 1);
-        assert_eq!(reversed.negative_balances[0].quantity, -39_058_480);
+        assert_eq!(reversed.negative_balances[0].quantity, -36_758_480);
         let reversal = reversal_of(&world.movements, &world.increase);
         assert_eq!(
             reversal.reason(),
@@ -1053,7 +1053,7 @@ mod tests {
                 "{:?}",
                 result.err()
             );
-            assert_eq!(world.movements.balance(world.key), (36_867_560, 0));
+            assert_eq!(world.movements.balance(world.key), (34_467_560, 0));
         }
     }
 

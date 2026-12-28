@@ -429,7 +429,7 @@ mod tests {
 
             delivery
                 .deliver(&PartnerPurged {
-                    partner_id: delivery.pg.world.marco,
+                    partner_id: delivery.pg.world.magno,
                     company_id,
                 })
                 .await;
@@ -551,7 +551,7 @@ mod tests {
                 [17_460_000, 18_460_000]
             );
             assert_eq!(requested[1].harvest_id, Some(delivery.pg.world.harvest));
-            assert_eq!(requested[1].owner_id, Some(delivery.pg.world.marco));
+            assert_eq!(requested[1].owner_id, Some(delivery.pg.world.magno));
             let asked = published::<TicketStockReversalRequested>(&pool).await;
             assert_eq!(asked.len(), 2);
             assert!(

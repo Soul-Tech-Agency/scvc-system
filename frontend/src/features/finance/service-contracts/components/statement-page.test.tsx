@@ -40,7 +40,7 @@ describe("StatementPage", () => {
     serveCategory();
     renderPage(<StatementPage contractId={CONTRACT_ID} id={STATEMENT_ID} />);
     expect(
-      await screen.findByRole("heading", { level: 1, name: "Medição de 24/11/2026 · Contrato de serviço 001/2026 · Porto Cereais" }),
+      await screen.findByRole("heading", { level: 1, name: "Medição de 24/11/2026 · Contrato de serviço 001/2026 · Prado Cereais" }),
     ).toBeInTheDocument();
     expect(screen.getByText("Confirmada")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Prestação de serviço de Soja em 24/11/2026" })).toHaveAttribute(

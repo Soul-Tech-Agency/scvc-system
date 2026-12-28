@@ -85,7 +85,7 @@ fn target(kind: &str, id: &str) -> Value {
         _ => json!({
             "net": 5_000_000, "settled_on": "2026-10-03", "installment_number": 2,
             "title_id": TITLE, "title_kind": "receivable",
-            "title_description": "Venda soja RK", "partner_name": "RK",
+            "title_description": "Venda soja TX", "partner_name": "TX",
         }),
     };
     let mut found = json!({
@@ -168,11 +168,11 @@ fn attach_targets(query: &str, company: Option<&str>) -> axum::response::Respons
 fn document(id: &str) -> Value {
     json!({ "data": {
         "id": id, "type": "comprovante",
-        "file_name": "comprovante-rk-2026-10-03.pdf", "original_name": "pix-rk-0310.pdf",
+        "file_name": "comprovante-tx-2026-10-03.pdf", "original_name": "pix-tx-0310.pdf",
         "fields": { "paid_on": "2026-10-03", "amount": 5_000_000, "bank": "X" },
         "current_version": { "uploaded_at": "2026-10-04T12:00:00Z" },
         "links": [
-            { "target": "settlement", "title_id": TITLE, "settlement_id": LINKED, "label": "Venda soja RK" },
+            { "target": "settlement", "title_id": TITLE, "settlement_id": LINKED, "label": "Venda soja TX" },
         ],
     } })
 }
@@ -338,7 +338,7 @@ async fn a_link_for_one_settlement_follows_15_2_and_registers_nothing() {
         answer["message"],
         format!(
             "Abra o link, escolha o arquivo e toque em Anexar. O arquivo não passa pelo chat.\n{url}\n\
-Empresa: Fazenda Boa\nOnde fica: Baixa de R$ 50.000,00 de 03/10/2026 · parcela 2 · Venda soja RK · RK\n\
+Empresa: Fazenda Boa\nOnde fica: Baixa de R$ 50.000,00 de 03/10/2026 · parcela 2 · Venda soja TX · TX\n\
 Tipo sugerido: Comprovante de pagamento"
         )
     );
@@ -577,11 +577,11 @@ async fn the_link_preview_lists_the_document_each_target_and_the_count() {
     )
     .await;
     assert!(enriched.blocked.is_none(), "{enriched:?}");
-    let target = "Baixa de R$ 50.000,00 de 03/10/2026 · parcela 2 · Venda soja RK · RK";
+    let target = "Baixa de R$ 50.000,00 de 03/10/2026 · parcela 2 · Venda soja TX · TX";
     assert_eq!(
         enriched.lines,
         vec![
-            "Documento: Comprovante de pagamento · comprovante-rk-2026-10-03.pdf · pix-rk-0310.pdf · 03/10/2026 · R$ 50.000,00".to_owned(),
+            "Documento: Comprovante de pagamento · comprovante-tx-2026-10-03.pdf · pix-tx-0310.pdf · 03/10/2026 · R$ 50.000,00".to_owned(),
             format!("{target} (já ligado; fica como está)"),
             target.to_owned(),
             target.to_owned(),

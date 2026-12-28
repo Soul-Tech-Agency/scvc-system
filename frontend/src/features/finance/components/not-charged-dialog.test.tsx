@@ -28,8 +28,8 @@ function receivable(overrides: Partial<TitleData> = {}): TitleData {
     kind: "receivable",
     description: "Manutenção L200",
     partner_name: "Parceiro A",
-    amount: 140_500,
-    open_amount: 140_500,
+    amount: 124_000,
+    open_amount: 124_000,
     ...overrides,
   });
 }
@@ -85,21 +85,21 @@ describe("Não cobrar: the two steps", () => {
 
     const dialog = await openDialog();
     expect(within(dialog).getByRole("heading", { name: "Não cobrar esta conta" })).toBeInTheDocument();
-    expect(within(dialog).getByText("Manutenção L200 · Parceiro A · em aberto R$ 1.405,00")).toBeInTheDocument();
+    expect(within(dialog).getByText("Manutenção L200 · Parceiro A · em aberto R$ 1.240,00")).toBeInTheDocument();
     const amount = within(dialog).getByRole("textbox", { name: "Valor que não será cobrado" });
-    expect(amount).toHaveValue("1.405,00");
+    expect(amount).toHaveValue("1.240,00");
     expect(amount).toHaveFocus();
     expect(within(dialog).getByRole("textbox", { name: "Data" })).toHaveValue("");
     expect(within(dialog).getByText("0/200")).toBeInTheDocument();
 
     await toReview(dialog);
     expect(served.previews).toEqual([
-      { amount: 140_500, settled_on: todayInBrasilia(), reason: REASON, version: 3 },
+      { amount: 124_000, settled_on: todayInBrasilia(), reason: REASON, version: 3 },
     ]);
     expect(within(dialog).getByText("Passo 2 de 2")).toBeInTheDocument();
     expect(within(dialog).getByRole("button", { name: "Voltar" })).toHaveFocus();
     expect(within(dialog).getByText("R$ 0,00 (a conta fica fechada)")).toBeInTheDocument();
-    expect(within(dialog).getByText("Parcela 1 · vence 30/11/2026 · fecha R$ 1.405,00")).toBeInTheDocument();
+    expect(within(dialog).getByText("Parcela 1 · vence 30/11/2026 · fecha R$ 1.240,00")).toBeInTheDocument();
     expect(within(dialog).getByText("Manutenção L200 · Parceiro A · 02/11/2026")).toBeInTheDocument();
     expect(
       within(dialog).getByText("Nenhuma conta do banco é mexida. Só um dono pode estornar, com um motivo."),
@@ -108,7 +108,7 @@ describe("Não cobrar: the two steps", () => {
     await userEvent.click(within(dialog).getByRole("button", { name: "Confirmar" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(served.registers).toEqual([
-      { amount: 140_500, settled_on: todayInBrasilia(), reason: REASON, version: 3, preview_token: "v1.token" },
+      { amount: 124_000, settled_on: todayInBrasilia(), reason: REASON, version: 3, preview_token: "v1.token" },
     ]);
     expect(success).toHaveBeenCalledWith("Não cobrado registrado.");
   });
@@ -144,7 +144,7 @@ describe("Não cobrar: the two steps", () => {
     expect(served.previews).toEqual([]);
 
     await userEvent.click(within(dialog).getByRole("button", { name: "Tudo" }));
-    expect(amount).toHaveValue("1.405,00");
+    expect(amount).toHaveValue("1.240,00");
   });
 
   it("keeps the reason in one paragraph", async () => {
@@ -350,7 +350,7 @@ describe("Não cobrar from the list", () => {
     await userEvent.click(menus[0] as HTMLElement);
     await userEvent.click(await screen.findByRole("menuitem", { name: "Não cobrar a conta Manutenção L200" }));
     const dialog = await screen.findByRole("dialog");
-    expect(await within(dialog).findByRole("textbox", { name: "Valor que não será cobrado" })).toHaveValue("1.405,00");
+    expect(await within(dialog).findByRole("textbox", { name: "Valor que não será cobrado" })).toHaveValue("1.240,00");
     expect(read.queries.length).toBeGreaterThan(0);
   });
 
@@ -438,7 +438,7 @@ describe("Não cobrar: retries", () => {
     await waitFor(() => expect(readsAfterSaving).toBeGreaterThan(0));
     await waitFor(() => expect(queryClient.isFetching()).toBe(0));
 
-    expect(within(dialog).getByText(/Parceiro A · em aberto R\$\s1\.405,00$/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/Parceiro A · em aberto R\$\s1\.240,00$/)).toBeInTheDocument();
   });
 
   it("tells the person their own register was saved when the new preview says the conta changed", async () => {

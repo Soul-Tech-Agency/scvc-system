@@ -97,7 +97,7 @@ async fn line(pool: &PgPool, company: &Company, statement_id: Uuid, memo: &str) 
     sqlx::query(
         "INSERT INTO finance.bank_statement_lines
            (id, company_id, statement_id, position, posted_on, amount, fitid, memo)
-         VALUES ($1, $2, $3, 4, DATE '2026-08-05', -5200, 'FIT-22948916623', $4)",
+         VALUES ($1, $2, $3, 4, DATE '2026-08-05', -4700, 'FIT-90000000017', $4)",
     )
     .bind(id)
     .bind(company.id)
@@ -147,10 +147,10 @@ async fn exports_the_lines_with_their_memos_through_the_formula_guard(pool: PgPo
             LINES_HEADER,
             &[
                 format!(
-                    "{plain};{statement_id};4;05/08/2026;-52,00;FIT-22948916623;PIX JOAO DA SILVA"
+                    "{plain};{statement_id};4;05/08/2026;-47,00;FIT-90000000017;PIX JOAO DA SILVA"
                 ),
                 format!(
-                    "{formula};{statement_id};4;05/08/2026;-52,00;FIT-22948916623;\"'=HYPERLINK(\"\"x\"\")\""
+                    "{formula};{statement_id};4;05/08/2026;-47,00;FIT-90000000017;\"'=HYPERLINK(\"\"x\"\")\""
                 ),
             ]
         )

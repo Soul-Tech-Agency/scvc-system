@@ -421,7 +421,7 @@ mod tests {
                 ParticipantDraft {
                     partner_type: PartnerType::Producer,
                     external_id: "15".to_string(),
-                    name: "Marco".to_string(),
+                    name: "Magno".to_string(),
                 },
                 ParticipantDraft {
                     partner_type: PartnerType::Driver,
@@ -599,7 +599,7 @@ mod tests {
         participants.participants.push(ParticipantDraft {
             partner_type: PartnerType::Producer,
             external_id: "87".to_string(),
-            name: "Marco Antonio".to_string(),
+            name: "Magno Antonio".to_string(),
         });
         let mut discounts = draft();
         discounts.discounts.push(DiscountDraft {
@@ -694,7 +694,7 @@ mod tests {
 
     #[test]
     fn a_whole_discount_weight_keeps_the_fingerprint_of_a_ticket_sent_before_decimals() {
-        let sent_before = "c3f625cf52f0c7a7037c5cc46115d47e4928404b922afe244b4f294220dd6965";
+        let sent_before = "eae2be448085ec490d9e0289cd9b900ed8630e74f20d83116a4e81bc04372068";
         let mut written_with_zeros = draft();
         written_with_zeros.discounts[0].weight_kg = Decimal::from_str("540.000").unwrap();
 

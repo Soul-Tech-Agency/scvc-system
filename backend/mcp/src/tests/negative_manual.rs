@@ -32,7 +32,7 @@ const UNREADABLE: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000d9";
 const UNKNOWN: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000ea";
 /// A product whose name read fails (Peneira N-1).
 const UNNAMED: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000e7";
-const QUANTITY: i64 = 75_926_040;
+const QUANTITY: i64 = 71_226_040;
 const CURRENT: i64 = -1_000_000;
 const REASON_TOO_LONG: &str = "O motivo deve ter no máximo 200 caracteres.";
 const CONTENTION: &str =
@@ -555,7 +555,7 @@ async fn ac22_the_preview_drops_the_models_flag_and_confirms_only_the_negatives_
         "{batch}"
     );
     assert!(
-        lines(&shown, 1).contains(&"Saldo negativo: este lançamento deixa o saldo de X em Milho, safra Milho safrinha, em -76.926,04 kg (hoje: -1.000,00 kg). Ao confirmar, ele é lançado mesmo assim.".to_owned()),
+        lines(&shown, 1).contains(&"Saldo negativo: este lançamento deixa o saldo de X em Milho, safra Milho safrinha, em -72.226,04 kg (hoje: -1.000,00 kg). Ao confirmar, ele é lançado mesmo assim.".to_owned()),
         "{shown}"
     );
     assert!(
@@ -805,7 +805,7 @@ async fn ac22_every_line_that_takes_from_a_balance_shows_current_and_resulting()
 
     assert!(
         lines(&shown, 0).contains(
-            &"Saldo de X em Milho, safra Milho safrinha: 100.000,00 kg → 24.073,96 kg.".to_owned()
+            &"Saldo de X em Milho, safra Milho safrinha: 100.000,00 kg → 28.773,96 kg.".to_owned()
         ),
         "{shown}"
     );
@@ -843,7 +843,7 @@ async fn n1_a_taking_line_whose_name_cannot_be_read_is_still_shown_with_its_id()
 
     assert!(
         lines(&shown, 0).contains(&format!(
-            "Saldo de X em {UNNAMED} (nome não disponível), safra Milho safrinha: 100.000,00 kg → 24.073,96 kg."
+            "Saldo de X em {UNNAMED} (nome não disponível), safra Milho safrinha: 100.000,00 kg → 28.773,96 kg."
         )),
         "{shown}"
     );

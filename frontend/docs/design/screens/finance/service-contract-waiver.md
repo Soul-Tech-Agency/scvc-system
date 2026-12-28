@@ -14,7 +14,7 @@ An `h2` section `id="isencao"`, right after "Andamento", for every service contr
 
 ```
 Isenção da taxa de retirada
-As retiradas de Soja de Porto Cereais não pagam a taxa de secagem e limpeza
+As retiradas de Soja de Prado Cereais não pagam a taxa de secagem e limpeza
 até as sacas medidas neste contrato, até 30/12/2026. O que passar paga a taxa.
 
   Sacas medidas                     1.500,00 sc   (90.000 kg)
@@ -104,7 +104,7 @@ Filter: a `Select` "Pendentes" / "Todas" next to the heading (`cobrancas=todas` 
 ```
 +--------------------------------------------------------------+
 | Aprovar a cobrança de 30,00 sc                          [x]  |
-| Porto Cereais · Soja · contrato 001/2026                     |
+| Prado Cereais · Soja · contrato 001/2026                     |
 |                                                              |
 | Taxa por saca                                                |
 | [ R$ 3,00 ] por saca                                         |
@@ -114,7 +114,7 @@ Filter: a `Select` "Pendentes" / "Todas" next to the heading (`cobrancas=todas` 
 | [ 09/12/2026 ]                                               |
 | Hoje mais 5 dias úteis, o prazo da configuração.             |
 |                                                              |
-| Será criada uma conta a receber de Porto Cereais de          |
+| Será criada uma conta a receber de Prado Cereais de          |
 | R$ 90,00, vencendo em 09/12/2026.                            |
 |                                                              |
 |                         [ Cancelar ] [ Aprovar cobrança ]    |

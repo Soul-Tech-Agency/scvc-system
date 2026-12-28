@@ -1156,7 +1156,7 @@ async fn choosing_buying_and_marking_bind_the_version_the_preview_read() {
         ("choose", json!({ "quote_id": QUOTE })),
         (
             "buy",
-            json!({ "quote_id": QUOTE, "bought_by": "Marquinho" }),
+            json!({ "quote_id": QUOTE, "bought_by": "Marcelino" }),
         ),
         ("mark", json!({ "quote_id": QUOTE })),
     ] {

@@ -49,7 +49,7 @@ pub fn request(kit: &Kit) -> RegisterServiceContractRequest {
         payment_due_on: None,
         delivery_from: date("2026-11-01"),
         delivery_until: date("2026-11-30"),
-        notes: Some("Serviço do Porto".to_string()),
+        notes: Some("Serviço do Prado".to_string()),
         lines: vec![cleaning_line(), drying_line()],
         trading_field: None,
     }

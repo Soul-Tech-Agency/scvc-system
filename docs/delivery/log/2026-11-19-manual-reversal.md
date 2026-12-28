@@ -9,7 +9,7 @@
 ## Gate verdicts
 - Software Architect Prancheta: Approved (049913fc; L-1 wording closed in 938b656e).
 - Code Reviewer: Peneira backend Approved (049913fc, 938b656e); Lente frontend Approved (1d5317b8, d4fd914e, a3157c31).
-- QA [Backend]: Calibre Approved (049913fc; acceptance tests incl. Score Flexi R$ 2.740,17, double reverse, closing, field application after reversal); Esteio updated #82 AC-10 test to the new rule (669a93c6).
+- QA [Backend]: Calibre Approved (049913fc; acceptance tests incl. Score Flexi R$ 2.615,43, double reverse, closing, field application after reversal); Esteio updated #82 AC-10 test to the new rule (669a93c6).
 - QA [Frontend] Compasso: Approved (QA-1, QA-2, QA-3 closed; mobile 360x800).
 - QA [Security] Ferrolho: Approved (0C/0H/0M/0L; I-1 closing check before the transaction = accepted race per ADR; isolation, audit, no privilege widening).
 - DevOps Trilho: fmt 0, clippy 0, cargo test --workspace 10,475/0, env_contract 0, typecheck 0, lint 0, build 0, Playwright 3 specs 9/9 desktop + 9/9 mobile, vitest shard 2 4,062/4,062, shard 1 3,832 + conventions/dialog 51/51.
@@ -18,4 +18,4 @@
 - Closing vs reversal race at the same instant (ADR 0032, accepted by the user, Q-8).
 - The assistant cannot confirm a negative reversal; it must be done on the screen (ADR D6).
 - S4 company setting "Defensivos só saem do estoque por aplicação" later (Q-5); seeds question recorded.
-- Production: after deploy, reverse adjustment 01a1f139-… and the correction transfer Marco Antônio → Marco Filho 75.926,04 kg (29/09) only on the user's "pode aplicar"; the manual "Uso na Soja 2026/27" exits are reversed before recording field applications.
+- Production: after deploy, reverse adjustment 0196000c-… and the correction transfer Magno Antônio → Magno Filho 71.226,04 kg (29/09) only on the user's "pode aplicar"; the manual "Uso na Soja 2026/27" exits are reversed before recording field applications.

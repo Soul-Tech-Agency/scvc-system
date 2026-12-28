@@ -40,7 +40,7 @@ The last two steps are on the closing's page (`harvest-closing.md`); the stock a
 
 ## Layout
 
-Desktop, a cerealista, Soja 2025/26, with the example of AC-1 (two refused loads, a sobra of 21.399 kg) and 300 sc sold without a price:
+Desktop, a cerealista, Soja 2025/26, with the example of AC-1 (two refused loads, a sobra of 20.799 kg) and 300 sc sold without a price:
 
 ```
 +------------------------------------------------------------------------------+
@@ -65,30 +65,30 @@ Desktop, a cerealista, Soja 2025/26, with the example of AC-1 (two refused loads
 | +--------------------------------------------------------------------------+ |
 | | [x]  Ticket   Pesado em          Comprador         Quantidade            | |
 | | [x]  1201     12/04/2026 08:12   Agro Comércio     250,00 sc  15.000 kg  | |
-| | [x]  1202     15/04/2026 10:40   Agro Comércio     106,65 sc   6.399 kg  | |
+| | [x]  1202     15/04/2026 10:40   Agro Comércio      96,65 sc   5.799 kg  | |
 | +--------------------------------------------------------------------------+ |
 | 2 de 2 cargas incluídas. As que você tirar continuam recusadas pelo estoque. |
 |                                                                              |
-|   Cargas incluídas                                  356,65 sc   21.399 kg    |
+|   Cargas incluídas                                  346,65 sc   20.799 kg    |
 |   Menos o estoque da companhia na safra               0,00 sc        0 kg    |
-|   Sobra técnica                                     356,65 sc   21.399 kg    |
+|   Sobra técnica                                     346,65 sc   20.799 kg    |
 |                                                                              |
 | Preço da sobra                                                               |
 | [ R$ 120,00 ] por saca                                                       |
 | Começa pela lousa de agora (R$ 120,00 / sc). Entra no resultado do           |
 | fechamento; o dinheiro de verdade vem das vendas das cargas.                 |
-| Valor da sobra                                              R$ 42.798,00     |
+| Valor da sobra                                              R$ 41.598,00     |
 |                                                                              |
 | Resultado total                                                              |
-| R$ 61.798,00                                                                 |
-| Resultado bruto R$ 19.000,00  +  Sobra técnica R$ 42.798,00                  |
+| R$ 60.598,00                                                                 |
+| Resultado bruto R$ 19.000,00  +  Sobra técnica R$ 41.598,00                  |
 |                                                                              |
 |------------------------------------------------------------------------------|
 |                                         [ Cancelar ] [ Fechar safra ]        |
 +------------------------------------------------------------------------------+
 ```
 
-`max-w-3xl`, the Form template (3.5): the sections stacked with `gap-8`, the `FormActions` bar sticky at the bottom. The three groups of `HarvestProductFigures` are those of the position page, in `preview` mode: the same words and the same layout, so the owner reads here what he read there. A harvest with several products repeats the product section (figures, then its sobra) for each one, in the API's order, and "Resultado total" comes once, at the end, as the sum of the products' gross result, their "Sobra já lançada" (slice 2, when there is one: "Resultado bruto R$ 19.000,00 + Sobra já lançada R$ 42.798,00 + Sobra técnica R$ 10.000,00"), and their new sobra's value; each part is written only when it exists.
+`max-w-3xl`, the Form template (3.5): the sections stacked with `gap-8`, the `FormActions` bar sticky at the bottom. The three groups of `HarvestProductFigures` are those of the position page, in `preview` mode: the same words and the same layout, so the owner reads here what he read there. A harvest with several products repeats the product section (figures, then its sobra) for each one, in the API's order, and "Resultado total" comes once, at the end, as the sum of the products' gross result, their "Sobra já lançada" (slice 2, when there is one: "Resultado bruto R$ 19.000,00 + Sobra já lançada R$ 41.598,00 + Sobra técnica R$ 10.000,00"), and their new sobra's value; each part is written only when it exists.
 
 A farm, or a cerealista with no refused load, has no table in "Sobra técnica":
 
@@ -111,7 +111,7 @@ Phone (360 px): one column at 44 px. The tickets become blocks: the checkbox and
 | Fechar a safra Soja 2025/26?                                 |
 | A posição de agora fica guardada e não muda mais.            |
 |                                                              |
-| • O estoque da companhia ganha 356,65 sc de Soja (sobra      |
+| • O estoque da companhia ganha 346,65 sc de Soja (sobra      |
 |   técnica).                                                  |
 | • Os tickets 1201 e 1202 voltam para o estoque e viram       |
 |   vendas para os compradores.                                |
@@ -133,7 +133,7 @@ Phone (360 px): one column at 44 px. The tickets become blocks: the checkbox and
 
 The list, with each line shown only when it applies:
 
-- **Sobra above 0, per product:** "O estoque da companhia ganha {356,65 sc} de {Soja} (sobra técnica)."
+- **Sobra above 0, per product:** "O estoque da companhia ganha {346,65 sc} de {Soja} (sobra técnica)."
 - **Tickets taken** (included, whatever the sobra): "Os tickets {1201 e 1202} voltam para o estoque e viram vendas para os compradores." (up to three codes, then "e mais {n}"; one ticket: "O ticket 1201 volta para o estoque e vira venda para o comprador."). With tickets and a sobra of 0 (the company's balance covers them): "Os tickets {1201 e 1202} são lançados de novo e viram vendas: o estoque da companhia já cobre essas cargas." (one ticket: "O ticket 1201 é lançado de novo e vira venda: o estoque da companhia já cobre essa carga."; same cut at three codes, then "e mais {n}") These lines are absent when no load is included.
 - **Unpriced** (AC-15): "O resultado fica parcial: há {300,00 sc} vendidas sem preço." and/or "…há {200,00 sc} compradas sem preço." When the closing has more than one product, each line names its product: "O resultado fica parcial: há {300,00 sc} de {Soja} vendidas sem preço." (one product: no name, the title already says it)
 - **Always:** "Compras, vendas, retiradas e tickets da safra continuam sendo aceitos depois."
@@ -160,13 +160,13 @@ The same sentences appear in the order of the products. The dialog does not repe
 | Incluir (a checkbox per load; the header checkbox "Incluir todas as cargas de {produto}" is three-state) | `Checkbox`; the accessible name of a row is "Incluir o ticket {código}" | no | checked: every proposed load is in | none | the unchecked ones go in `products[i].excluded_ticket_ids` (the ticket ids) |
 | Preço da sobra (por saca) | `MoneyInput` with the addon "por saca" (7.1); the price filled from the lousa is selected on the first click or tap, so what is typed replaces it (2026-12-24); shown only for a product whose sobra is above 0 | yes, while the sobra is above 0 | the lousa in effect now for the product (`price_per_sack` of the preview); empty when the product has no lousa | "Informe o preço da sobra por saca." · "Informe um valor maior que zero." | `products[i].surplus_price_per_sack` (cents); `i` is the product's position in the request |
 
-- **The sobra is computed, never typed.** Its sacas and kilos are displayed from the loads that are checked and the company's balance, as the module does: the sum of the checked loads' quantities minus the product's `company_stock`, when positive, otherwise 0 (AC-5, AC-6: 21.399 kg − 6.000 kg = 15.399 kg, 256,65 sc; leaving ticket 1202 out gives 15.000 kg, 250,00 sc). It is a preview of the API's number, and the line "Sobra técnica" is the one that changes when a box is ticked; a polite status says "Sobra de Soja: 250,00 sc." at most once per second. The closing's response has the figure the API computed, and the closing's page shows that one.
+- **The sobra is computed, never typed.** Its sacas and kilos are displayed from the loads that are checked and the company's balance, as the module does: the sum of the checked loads' quantities minus the product's `company_stock`, when positive, otherwise 0 (AC-5, AC-6: 20.799 kg − 6.000 kg = 14.799 kg, 246,65 sc; leaving ticket 1202 out gives 15.000 kg, 250,00 sc). It is a preview of the API's number, and the line "Sobra técnica" is the one that changes when a box is ticked; a polite status says "Sobra de Soja: 250,00 sc." at most once per second. The closing's response has the figure the API computed, and the closing's page shows that one.
 - **The value of the sobra** is `quantity in grams × price in cents ÷ 60.000`, half up, as `valueOf` does (7.1, "Value of a quantity"); a preview, replaced by the API's number after saving. It updates as the price is typed. **Without a valid price** (empty, invalid, or 0; #113, built in code, not verified) "Valor da sobra" and "Resultado total" show "—" with the hidden text "não calculado", and under the total, in `text-sm text-muted-foreground`, the page says "Falta o preço da sobra de {produto}." (several: "Falta o preço da sobra de {produto A} e {produto B}."). A price above 0 brings both values back at once. A product with no sobra (no load, every load left out, or loads the company's balance covers) asks for no price. The page computes this from the form, never from the preview's `surplus_value` or `total_result`.
 - **A price changed from the lousa** shows a `link` button under the field, "Voltar para a lousa (R$ 120,00)", that puts the lousa's price back. A product with no lousa in effect has the field empty and the helper "Não há lousa de {produto} em vigor. Digite o preço da sobra." (the field is required all the same).
 - **A product whose loads are all left out** has no sobra: the price field disappears, the sums read 0, and the line "Nenhuma carga incluída: não há sobra técnica." appears. The ids of its loads still go in `excluded_ticket_ids` (the closing takes no ticket of that product).
 - **Which loads are proposed** is the API's rule (AC-7: the company's own stock only; not a producer's or sócio's refused withdrawal; not a pesagem avulsa; not a removed ticket; not a ticket refused for another reason; not a ticket weighed before the harvest's start); the page says it in one sentence under the description, in `text-sm text-muted-foreground`: "Entram só cargas de saída do estoque da companhia, pesadas desde {01/09/2025} e recusadas por falta de saldo. Retiradas de produtores e de sócios, pesagens avulsas e tickets recusados por outro motivo não entram."
 - **The loads' columns**: "Ticket" (the `ticket_scale_code` as a link that opens the ticket in a new tab, `target="_blank"` with `rel="noopener"` and the hidden words "abre em outra aba", so the price and the checks typed here are not lost), "Pesado em" (`DateTime` of the second weighing), "Comprador" (the buyer's name, "—" when the ticket has none), "Quantidade" (`Quantity` in sc with the kilos beside it, right-aligned). They come from the preview's tickets: `ticket_scale_code`, `second_weighing_at`, `customer_name` (`null` without a buyer, and also when `party` no longer finds him), and `quantity`; the module sends them so the owner can tell a load of the next harvest from the sobra by its date and its buyer.
-- **The sobra already recorded** (slice 2, after a reopening): a product with `carried_surplus_quantity` above 0 shows, above its loads, the line "Sobra já lançada: {356,65 sc} (21.399 kg) · {R$ 42.798,00}" with the helper "Vem de um fechamento reaberto. Continua como está e não é lançada de novo; entra no resultado total." It is plain text (no field), and the proposal below it only holds loads refused since, because the module leaves out the loads of the reopened closings (those whose sobra was `Não lançada no estoque` are proposed again). The product's own sobra, price, and value are those of the new loads; "Resultado total" adds the bruto, "Sobra já lançada", and the new "Sobra técnica".
+- **The sobra already recorded** (slice 2, after a reopening): a product with `carried_surplus_quantity` above 0 shows, above its loads, the line "Sobra já lançada: {346,65 sc} (20.799 kg) · {R$ 41.598,00}" with the helper "Vem de um fechamento reaberto. Continua como está e não é lançada de novo; entra no resultado total." It is plain text (no field), and the proposal below it only holds loads refused since, because the module leaves out the loads of the reopened closings (those whose sobra was `Não lançada no estoque` are proposed again). The product's own sobra, price, and value are those of the new loads; "Resultado total" adds the bruto, "Sobra já lançada", and the new "Sobra técnica".
 - The page keeps the checks and the prices in the form's state only (no draft in `sessionStorage`: the whole page is redone in a minute, and the loads can change by the next visit).
 
 ## Actions
@@ -212,7 +212,7 @@ The closing does not stop at the click: the stock and the scale answer a moment 
 ## Accessibility
 
 - `h1` "Fechar safra Soja 2025/26"; each product is an `h2` and its "Sobra técnica de Soja" an `h3`; the loads are in a real table with the hidden caption "Cargas recusadas por falta de saldo, de {produto}" and `th scope`; the header checkbox is named "Incluir todas as cargas de {produto}" and exposes `mixed` state.
-- The sums are plain text; "Valor da sobra" and "Resultado total" update politely, at most once per second, with a hidden status that names the figure ("Resultado total: R$ 61.798,00."; while a price is missing, "Resultado total: não calculado. Falta o preço da sobra de Soja.").
+- The sums are plain text; "Valor da sobra" and "Resultado total" update politely, at most once per second, with a hidden status that names the figure ("Resultado total: R$ 60.598,00."; while a price is missing, "Resultado total: não calculado. Falta o preço da sobra de Soja.").
 - The dialog has a title and a description, focus goes to "Cancelar" (an `AlertDialog`) and returns to "Fechar safra" on close; the list inside is a real `ul`.
 - The links that open another tab say so ("abre em outra aba"); the unpriced warning is `role="status"`.
 - Errors tied to the price by `aria-describedby`, with an icon and words; the first invalid control takes focus.
@@ -224,7 +224,7 @@ From `docs/product/features/harvest-close.md`:
 
 | AC | Where |
 |---|---|
-| AC-1 (the preview proposes tickets 1201 and 1202, a sobra of 21.399 kg (356,65 sc), and the lousa as the price) | the loads table, the sums, and the price field with the lousa |
+| AC-1 (the preview proposes tickets 1201 and 1202, a sobra of 20.799 kg (346,65 sc), and the lousa as the price) | the loads table, the sums, and the price field with the lousa |
 | AC-2, AC-3 (what the closing keeps, "Resultado total") | the figures in `preview` and "Resultado total"; the closing's page shows what was kept |
 | AC-4 (the adjustment and the reposts) | the confirmation's lines; the result is on the closing's page |
 | AC-5 (the company's own balance is discounted) | the line "Menos o estoque da companhia na safra" |

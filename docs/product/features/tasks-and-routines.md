@@ -13,7 +13,7 @@ Today it lives in two spreadsheets and a photo folder:
 | Sheet | What it holds | What hurts |
 |---|---|---|
 | Tarefas (one per company; imported from Trello) | number, date, task, area, who asked, responsibles, priority, deadline, status, concluded on, an automatic situation and days late, notes; never deleted, only canceled; a monthly summary per responsible and per area. Open today: 5 at the farm (4 A fazer, 1 Em andamento; 52 concluded) and 1 at the cerealista ("Construção do canil") | employees can't update it from the field; the responsible learns of a task by WhatsApp; the summary depends on formulas someone keeps |
-| Vistoria diária | sectors in groups, each with up to 3 caretakers, what to look at, and how often; a daily round; each observation with date, sector, point, what was seen, situation (OK, FEITO, LEVE, MÉDIA, GRAVE), action, responsible, deadline, status, and a photo link; a sector score; "falta visitar"; a report per day sent to Marco Antonio or the team | photos live in a folder (day > group > sector > point) linked by hand; the score and the report are assembled by hand; an action found in the round isn't followed like a task |
+| Vistoria diária | sectors in groups, each with up to 3 caretakers, what to look at, and how often; a daily round; each observation with date, sector, point, what was seen, situation (OK, FEITO, LEVE, MÉDIA, GRAVE), action, responsible, deadline, status, and a photo link; a sector score; "falta visitar"; a report per day sent to Magno Antonio or the team | photos live in a folder (day > group > sector > point) linked by hand; the score and the report are assembled by hand; an action found in the round isn't followed like a task |
 
 ## Goals
 
@@ -63,7 +63,7 @@ Refinements made while writing the module's docs (no new business rule): reading
 
 ## User stories
 
-**Owner or manager (Marco Antonio)**
+**Owner or manager (Magno Antonio)**
 - As a manager, I want to give a task to one or more people with a priority and a deadline, so that everyone knows who does what by when.
 - As a manager, I want to see what is overdue and due today, and the month's summary per person and per area, so that I follow up without a spreadsheet.
 - As a manager, I want the day's inspection report, by sector, with its score and what wasn't visited, on screen and by message, so that I know the state of the farm without walking it.
@@ -129,7 +129,7 @@ Today is 17/10/2026 in the examples.
 
 **Slice 5: the report by message**
 
-- **AC-29** Given the owner chose Marco Antonio and Ana (both owners or with `observation:read`), then at 18:00 each gets "Vistoria de 17/10/2026 — {companhia}" by WhatsApp and e-mail, in plain text: who inspected, each area's visited sectors with their score, the Grave and Média findings with the task they opened, falta visitar, the routines not done, the overdue tasks, and "Veja o relatório completo no {app_name}."; never photos. On a day with nothing recorded, it says "Nenhuma vistoria registrada hoje."; a recipient who left the company gets nothing; choosing a member without `observation:read` gets 422 `invalid_recipient` ([the day's report](../../../backend/crates/tasks/docs/daily-report.md), [notification, Templates](../../../backend/crates/notification/CLAUDE.md#templates)).
+- **AC-29** Given the owner chose Magno Antonio and Ana (both owners or with `observation:read`), then at 18:00 each gets "Vistoria de 17/10/2026 — {companhia}" by WhatsApp and e-mail, in plain text: who inspected, each area's visited sectors with their score, the Grave and Média findings with the task they opened, falta visitar, the routines not done, the overdue tasks, and "Veja o relatório completo no {app_name}."; never photos. On a day with nothing recorded, it says "Nenhuma vistoria registrada hoje."; a recipient who left the company gets nothing; choosing a member without `observation:read` gets 422 `invalid_recipient` ([the day's report](../../../backend/crates/tasks/docs/daily-report.md), [notification, Templates](../../../backend/crates/notification/CLAUDE.md#templates)).
 
 ## Out of scope
 

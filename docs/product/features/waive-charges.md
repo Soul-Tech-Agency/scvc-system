@@ -28,20 +28,20 @@ The read-only report (`docs/ops/checks/waive-s0-intercompany.sql`, `agent/waive-
 | Shape | What it is | The user's examples | Here |
 |---|---|---|---|
 | (a) #78 inter-company titles | "Acerto entre companhias": a receivable in the paying company, a payable in the other | — | waived in both companies at once (N2) |
-| (b) manual titles between the companies | a receivable or payable naming the other side's partner record. The Cerealista's record of S1 is linked to the Fazenda; the user confirmed the link stays (D-15) | the L200 maintenance (R$ 1.405,00) and the São Luiz item (R$ 133,00): may be waived | waived per item where recorded (N1) |
-| (c) expenses one company paid for the other | four Fazenda payables described "pago pela Cerealista" (R$ 533,50 in total), open in the Fazenda: the Fazenda's debts to the Cerealista, not the other way round (D-16) | — | converted into #78 inter-company payments after a preview, then waived or charged per item (N3) |
-| — | the loan (R$ 170.570,45) and the corn purchase of 2026-09-23 (R$ 120.011,40) | stay **charged**; both become entries in S1's sócio current account, which holds the R$ 50.559,05 balance (D-18) | not a waiver and not an encontro; outside #140 (see "The loan and the corn purchase") |
-| — | input-purchase title `01a26515-…` (R$ 2.212,20, "NF … Ticket 1096"), apparently on the wrong partner | check it and preview a correction; apply nothing | see "The input purchase on the wrong partner" |
-| quirera | charged **in grain only**, never in money: 299 sc in 7 negative balances of the corn residue product, 192 sc of them S1's (D-17) | — | the other partners' balances (about 107 sc) may be waived per balance with a reason (N5), after the items between the companies; S1's 192 sc go to his sócio account (D-21), outside #140 |
+| (b) manual titles between the companies | a receivable or payable naming the other side's partner record. The Cerealista's record of S1 is linked to the Fazenda; the user confirmed the link stays (D-15) | the L200 maintenance (R$ 1.240,00) and the São Bento item (R$ 118,00): may be waived | waived per item where recorded (N1) |
+| (c) expenses one company paid for the other | four Fazenda payables described "pago pela Cerealista" (R$ 486,50 in total), open in the Fazenda: the Fazenda's debts to the Cerealista, not the other way round (D-16) | — | converted into #78 inter-company payments after a preview, then waived or charged per item (N3) |
+| — | the loan (R$ 164.300,25) and the corn purchase of 2026-09-23 (R$ 118.040,10) | stay **charged**; both become entries in S1's sócio current account, which holds the R$ 46.260,15 balance (D-18) | not a waiver and not an encontro; outside #140 (see "The loan and the corn purchase") |
+| — | input-purchase title `0196000b-…` (R$ 2.061,00, "NF … Ticket 2096"), apparently on the wrong partner | check it and preview a correction; apply nothing | see "The input purchase on the wrong partner" |
+| quirera | charged **in grain only**, never in money: 284 sc in 7 negative balances of the corn residue product, 177 sc of them S1's (D-17) | — | the other partners' balances (about 107 sc) may be waived per balance with a reason (N5), after the items between the companies; S1's 177 sc go to his sócio account (D-21), outside #140 |
 
-The search term "Bandeirantes" leaves S0: it is the city in the bank statements, not the Fazenda.
+The search term "Palmeirinhas" leaves S0: it is the city in the bank statements, not the Fazenda.
 
 **Production check (2026-12-15):** the inter-company records in production are only three:
-- São Luiz, R$ 133,00;
-- L200, R$ 1.405,00;
+- São Bento, R$ 118,00;
+- L200, R$ 1.240,00;
 - an NFS-e of R$ 2.000,00, already reversed, so there is nothing to waive.
 
-The four "pago pela Cerealista" bills of W-10 are **not** among them: they exist only as manual Fazenda payables, so their conversion (N3) creates their inter-company records. Whether São Luiz and L200 are #78 titles (AC-11) or manual titles (AC-9, AC-10) is in the check's shape column; the screens follow that, and the owner waives each one on screen.
+The four "pago pela Cerealista" bills of W-10 are **not** among them: they exist only as manual Fazenda payables, so their conversion (N3) creates their inter-company records. Whether São Bento and L200 are #78 titles (AC-11) or manual titles (AC-9, AC-10) is in the check's shape column; the screens follow that, and the owner waives each one on screen.
 
 ## Decisions that apply (user)
 
@@ -64,8 +64,8 @@ The four "pago pela Cerealista" bills of W-10 are **not** among them: they exist
 | D-15 | The Fazenda belongs to S1 (his CPF); the link between S1's partner record and the Fazenda is correct and stays. | 2026-12-14 night |
 | D-16 | The direction of an item between the companies is never inferred only from the company where it is recorded. | 2026-12-14 night |
 | D-17 | Quirera is charged in grain, never in money; "Não cobrar" applies per balance, with a reason. | 2026-12-14 night (W-6 answered) |
-| D-18 | The corn purchase of 2026-09-23 (R$ 120.011,40) and the loan (R$ 170.570,45) are entries in S1's sócio current account (#128); the balance of R$ 50.559,05 stays in his account. There is **no** encontro de contas between the Cerealista and the Fazenda for this. (Replaces the first night's wording "offset in an encontro de contas".) | 2026-12-14 night, 2 |
-| D-19 | "Não cobrar" between the companies is only for the Fazenda ↔ Cerealista items (L200, São Luiz and others), chosen item by item with a reason. | 2026-12-14 night, 2 |
+| D-18 | The corn purchase of 2026-09-23 (R$ 118.040,10) and the loan (R$ 164.300,25) are entries in S1's sócio current account (#128); the balance of R$ 46.260,15 stays in his account. There is **no** encontro de contas between the Cerealista and the Fazenda for this. (Replaces the first night's wording "offset in an encontro de contas".) | 2026-12-14 night, 2 |
+| D-19 | "Não cobrar" between the companies is only for the Fazenda ↔ Cerealista items (L200, São Bento and others), chosen item by item with a reason. | 2026-12-14 night, 2 |
 | D-20 | Sócios never pay storage, cleaning or drying, whatever the #123 switch says; quirera may be charged to them. | 2026-12-14 night, 2 |
 | D-22 | Z-1: the Fazenda closes its mirror payable as "Perdoado pelo credor" (W-2 (a)). Z-2: only someone who owns both companies waives and reverses between them (W-3 (a)). Z-3: a fully waived title has its own status "Não cobrado" (W-8 (a)); the reason is 10 to 200 characters (W-9). | 2026-12-14 night, 4 |
 | D-23 | Z-4: the reason is visible to whoever can see the title, on screens and in the audit. Aligned 2026-12-15 (night) with the #140 amendment A12.3 and [gateways and audit](../../../backend/docs/gateways-and-audit.md) (every free text a user types is personal data): the reason and the reversal reason **are** personal fields of the audit, readable by whoever has `title:read` (their `read_permission`), with the partner as subject, so they are anonymized on his purge (D-32). The user's intent, no extra permission beyond seeing the title, is kept. | 2026-12-14 night, 4; aligned 2026-12-15 night |
@@ -79,7 +79,7 @@ The four "pago pela Cerealista" bills of W-10 are **not** among them: they exist
 | D-31 | Residues (quirera) may or may not be charged, case by case: nothing charges them automatically. | 2026-12-15 |
 | D-32 | Q-4 (não cobrar), [ADR 0048](../../adr/0048-encontro-de-contas.md): on a partner's data-deletion request (LGPD), the reasons of his "Não cobrado" (and "Perdoado pelo credor") and their reversal reasons become "Removido a pedido do titular", as decided for the encontro de contas (#126 Q-3 (encontro)); amounts, dates and who did it are kept (legal retention). Rejected: keep the reasons as the titles' descriptions are kept. | 2026-12-15 night |
 | D-33 | K-14 (não cobrar): on a partner's purge, the reason of a grain or quirera "Deixar de cobrar" (AC-24 to AC-26) also becomes "Removido a pedido do titular"; built in `inventory` by #127 ([inventory-reality](inventory-reality.md), ADR 0046), never through `finance`'s bypass. | 2026-12-15 night |
-| D-21 | S1's current account also receives his grain debt (about 3.006 sc of corn at R$ 60,00/saca, less the opening quantity the user will give, #127 Q-23) and his 192 sc of corn residue (quirera). | 2026-12-14 night, 2 |
+| D-21 | S1's current account also receives his grain debt (about 2.846 sc of corn at R$ 60,00/saca, less the opening quantity the user will give, #127 Q-23) and his 177 sc of corn residue (quirera). | 2026-12-14 night, 2 |
 
 ## User stories
 
@@ -131,12 +131,12 @@ Texts users read are pt-BR; texts marked (proposed) wait for the user's or the d
 
 ### 2. Between the companies, one item at a time (N1, N2: first priority, D-14)
 
-- **AC-9** [decided D-10, D-13] Given the Cerealista holding an open manual receivable "Manutenção L200" of R$ 1.405,00 on S1's partner record (the record linked to the Fazenda), when the owner chooses "Não cobrar", types R$ 1.405,00, the date and a reason, sees the preview and confirms, then:
+- **AC-9** [decided D-10, D-13] Given the Cerealista holding an open manual receivable "Manutenção L200" of R$ 1.240,00 on S1's partner record (the record linked to the Fazenda), when the owner chooses "Não cobrar", types R$ 1.240,00, the date and a reason, sees the preview and confirms, then:
   - nothing stays open on the receivable;
   - it shows its own status "Não cobrado" (D-22); a title paid in part and not charged for the rest shows "Quitado" with the seal "Não cobrado: R$ x";
-  - "A receber" falls by R$ 1.405,00.
+  - "A receber" falls by R$ 1.240,00.
 
-  The same applies to the São Luiz item (R$ 133,00). With a part only, the rest stays "Em aberto" and the title shows the waived part. If the production check shows these two as #78 titles, AC-11 applies to them instead.
+  The same applies to the São Bento item (R$ 118,00). With a part only, the rest stays "Em aberto" and the title shows the waived part. If the production check shows these two as #78 titles, AC-11 applies to them instead.
 - **AC-10** [decided D-22 (Z-1)] Given the Fazenda holding the mirror manual payable to the Cerealista's partner record, when the Fazenda's owner chooses "Perdoado pelo credor" on it (purpose `creditor_forgave`), with amount, date and reason, then it is closed for that amount with no account moving. It shows "Perdoado pelo credor: R$ {valor} · {motivo} · {quem}, {data}" (proposed), and AC-1 to AC-8b apply. The Fazenda's expense, category and plantio don't change (D-8).
 - **AC-11** [decided D-1, D-8; ADR D5] Given a #78 payment, for example the Cerealista paid R$ 8.000,00 of the Fazenda's diesel with its offered account, which created the Cerealista's receivable and the Fazenda's payable "Acerto entre companhias", linked [illustrative]. When an owner of both companies (D-22, Z-2) chooses "Não cobrar" on either title, types the amount, the date and the reason, sees the preview of both sides and confirms, then:
   - in **one** operation, with no account moving, both titles get a waiver of that amount (purpose `intercompany_not_charged`), linked;
@@ -150,7 +150,7 @@ Texts users read are pt-BR; texts marked (proposed) wait for the user's or the d
 
 ### 3. An expense one company paid for the other becomes an inter-company balance (N3)
 
-For the four Fazenda payables described "pago pela Cerealista" (R$ 533,50, D-16) and any other item the user confirms of this kind, in either direction.
+For the four Fazenda payables described "pago pela Cerealista" (R$ 486,50, D-16) and any other item the user confirms of this kind, in either direction.
 
 - **AC-16** [decided D-9, D-16] Given such an item, then a **read-only preview** shows, before any change:
   - the open payable (company, description, date, amount);
@@ -196,7 +196,7 @@ For the four Fazenda payables described "pago pela Cerealista" (R$ 533,50, D-16)
 - **AC-25a** [decided D-31] Given a partner's quirera balance, then nothing charges it automatically. Whether to charge it (the user's choice, as #127 decides) or not to charge it (AC-24) is the owner's decision, case by case.
 - **AC-26** [#127 AC-13] Given a grain or quirera waiver, then only an owner undoes it, by reversing its transfer with a reason, and the reversal stays in the history.
 - **AC-27** [decided D-17] Given "Dívidas de grão", then the list includes the residue product's negative balances.
-- **AC-27a** [decided D-21] Given S1's quirera (192 sc) and grain debt, then they are not waived through #140: they become entries in his sócio current account (#128). Their "Deixar de cobrar" stays available to the owner as for any balance (#128 AC-30), but the user's decision is to charge them into the account.
+- **AC-27a** [decided D-21] Given S1's quirera (177 sc) and grain debt, then they are not waived through #140: they become entries in his sócio current account (#128). Their "Deixar de cobrar" stays available to the owner as for any balance (#128 AC-30), but the user's decision is to charge them into the account.
 
 ### 6. Reports, balances and positions (N6)
 
@@ -228,17 +228,17 @@ For the four Fazenda payables described "pago pela Cerealista" (R$ 533,50, D-16)
 
 ## The loan and the corn purchase (D-18): decided, outside #140
 
-The user first spoke of an "encontro de contas" between the loan (R$ 170.570,45) and the corn purchase of 2026-09-23 (R$ 120.011,40). That wording met #126 Q-17 (a sócio's encontro only in his current account) and #128 P-2 (that purchase goes to his current account). On the second round the user chose the current-account reading (D-18), so the contradiction is gone:
+The user first spoke of an "encontro de contas" between the loan (R$ 164.300,25) and the corn purchase of 2026-09-23 (R$ 118.040,10). That wording met #126 Q-17 (a sócio's encontro only in his current account) and #128 P-2 (that purchase goes to his current account). On the second round the user chose the current-account reading (D-18), so the contradiction is gone:
 - both become entries in S1's sócio current account (#128; ADR 0042 D7 `ledger`, with no bank payment);
-- his account holds the R$ 50.559,05 balance, still charged;
+- his account holds the R$ 46.260,15 balance, still charged;
 - there is no encontro between the Cerealista and the Fazenda, no #126 encontro, and no waiver;
-- the same account receives his grain debt (about 3.006 sc at R$ 60,00/saca, less the opening quantity the user will give) and his 192 sc of quirera (D-21).
+- the same account receives his grain debt (about 2.846 sc at R$ 60,00/saca, less the opening quantity the user will give) and his 177 sc of quirera (D-21).
 
 So this item leaves #140. The #128 PO writes it into the current account's spec (P-2 confirmed, the loan as a debit, the quirera as an entry: its price per saca is open for #128). It waits for #128 S1+ and, in production, for the user's "pode aplicar". To confirm from S0 for #128: that both titles are the Cerealista's, on S1's partner record.
 
 ## The input purchase on the wrong partner (preview only)
 
-Title `01a26515-…` (R$ 2.212,20, "NF … Ticket 1096") looks attached to the wrong partner. The Maestro is writing a separate read-only query that shows:
+Title `0196000b-…` (R$ 2.061,00, "NF … Ticket 2096") looks attached to the wrong partner. The Maestro is writing a separate read-only query that shows:
 - the purchase, its items, its payable and its settlements;
 - the note and the ticket;
 - the partner it should have.
@@ -337,7 +337,7 @@ Answered 2026-12-15 (night): K-14 (não cobrar), sim (D-33; feito no estoque pel
 | K-6 | #126 Q-17 and #128 P-2 vs the first night's "encontro de contas" wording | a sócio's encontro only in his current account; the 2026-09-23 purchase goes there | **resolved** by D-18 (night, 2): both go into S1's current account, with no encontro. The #128 PO records it; the quirera's price per saca in that account is open for #128 |
 | K-10 | #123 (`shareholder-withdrawals-fee-free.md`): a per-company switch, off by default | the sócio fee-free rule applies only when the switch is on | D-20: sócios never pay storage, cleaning or drying, whatever the switch says. The #123 PO aligns it (keep the switch on everywhere, or remove it) |
 | K-7 | #127 Q-6 (a) (D-4) vs D-17 | a grain waiver needs the company's own stock | **resolved** by D-27: quirera enters own stock first (#127 S5); the #127 PO orders S5 before the quirera part of its S3 |
-| K-8 | ADR 0042 D8.6 `find_negative_grain_balances` | `Grain` products only | quirera is a residue product: "Dívidas de grão" must include it (AC-27), and the sócio's position too if S1's 192 sc are to show there: the Architect |
+| K-8 | ADR 0042 D8.6 `find_negative_grain_balances` | `Grain` products only | quirera is a residue product: "Dívidas de grão" must include it (AC-27), and the sócio's position too if S1's 177 sc are to show there: the Architect |
 | K-9 | ADR 0042 D2.4, D2.9, the audit's personal fields | the reason is a personal field, hidden from a reader who has only `change_record:read` | **settled** by Z-4 and the amendment #140 A12.3: the reason stays a personal field, with `read_permission` `title:read`, so whoever may see the title sees it on screen and in the audit, and the purge anonymizes it (aligned 2026-12-15 night; the earlier "drops it from `personal_fields`" is withdrawn) |
 | K-11 | ADR 0037 R2 Q-19 (a) (user, 2026-12-12): a commission follows its part's receivable; a part that loses its receivable has its commission undone | applies to a reversed receivable | a waiver keeps the receivable, closed "Não cobrado", so Q-19 does not apply; Z-5 decides it per action, with "Não" preselected (AC-8b); a waiver's reversal never restores it (D-29) |
 | K-13 | D-32 vs the audit copy of the reasons | the purge anonymizes the audit through `personal_fields` | **closed, an alignment** (not a user question): the amendment #140 A12.3 already keeps `/reason` and `/reversal_reason` in `personal_fields` (`read_permission` `title:read`, the partner as subject), and N1b1 writes exactly that, so the audit copy is anonymized on `PartnerPurged`. D-23, AC-34 and K-9 now say so; keeping them out would break [gateways and audit](../../../backend/docs/gateways-and-audit.md) (every free text a user types is personal data) |

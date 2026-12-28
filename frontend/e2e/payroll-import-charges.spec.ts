@@ -20,7 +20,7 @@ const validated = (problems: unknown[] = []) => ({
   },
   detected: { encoding: "utf-8", separator: ";", header: COLUMNS },
   employees: 5,
-  totals: { earnings: 1_358_970, deductions: 172_449, net: 1_186_521 },
+  totals: { earnings: 1_514_970, deductions: 195_249, net: 1_319_721 },
 });
 async function advance(page: import("@playwright/test").Page) {
   await page.getByRole("button", { name: "Continuar" }).click(); // step 1 -> 2 (mapping)
@@ -86,9 +86,9 @@ test.describe("Importar folha", () => {
     await chooseFile(page);
     await advance(page);
     const totals = page.getByRole("group", { name: "Totais do contador" }).getByRole("textbox");
-    await totals.nth(0).fill("13.589,70");
-    await totals.nth(1).fill("1.724,49");
-    await totals.nth(2).fill("11.865,21");
+    await totals.nth(0).fill("15.149,70");
+    await totals.nth(1).fill("1.952,49");
+    await totals.nth(2).fill("13.197,21");
     await page.getByRole("button", { name: "Importar folha" }).click();
     await expect(page.getByText("A importação expirou.")).toBeVisible();
     await expect(page.getByRole("button", { name: "Validar o arquivo de novo" })).toBeVisible();
@@ -104,17 +104,17 @@ const charges = (overrides: Record<string, unknown> = {}) => ({
   competence: "2026-10-01",
   profile_missing: false,
   profile_valid_from: "2026-01-01",
-  fgts: { estimated: 108_714, actual: null, difference: null, status: "no_guide", cost_basis: "estimate" },
+  fgts: { estimated: 121_194, actual: null, difference: null, status: "no_guide", cost_basis: "estimate" },
   social_security: {
-    estimated: 36_691,
+    estimated: 40_903,
     actual: null,
     difference: null,
     status: "no_guide",
     cost_basis: "estimate",
     employer_inss: 0,
     rat: 0,
-    third_parties: 36_691,
-    employee_inss: { run: 138_449, guide: null, divergent: false },
+    third_parties: 40_903,
+    employee_inss: { run: 161_249, guide: null, divergent: false },
     irrf: { run: 34_000, guide: null, divergent: false },
   },
   social_security_thirteenth: null,

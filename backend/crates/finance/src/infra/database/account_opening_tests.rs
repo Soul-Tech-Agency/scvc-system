@@ -135,8 +135,8 @@ fn change(id: Uuid) -> UpdateAccountRequest {
 #[sqlx::test(migrations = false)]
 async fn ac_25_the_opening_balance_shifts_every_balance_and_changes_no_row(pool: PgPool) {
     let pg = Pg::new(&pool).await;
-    let account = pg.account("Sicredi PJ", 94_500_000).await;
-    for day in 0..175 {
+    let account = pg.account("Sicredi PJ", 81_200_000).await;
+    for day in 0..168 {
         pg.spend(
             &account,
             100,
@@ -156,7 +156,7 @@ async fn ac_25_the_opening_balance_shifts_every_balance_and_changes_no_row(pool:
         .handle(
             &pg.owner(),
             UpdateAccountRequest {
-                opening_balance: Some(39_500),
+                opening_balance: Some(43_700),
                 ..change(account.id())
             },
         )
@@ -170,7 +170,7 @@ async fn ac_25_the_opening_balance_shifts_every_balance_and_changes_no_row(pool:
         .await
         .unwrap()
         .unwrap();
-    assert_eq!(view.balance, 39_500 - 17_500);
+    assert_eq!(view.balance, 43_700 - 16_800);
     let after: Vec<(Uuid, i64, chrono::NaiveDate)> = sqlx::query_as(
         "SELECT id, amount, occurred_on FROM finance.transactions WHERE account_id = $1 ORDER BY id",
     )

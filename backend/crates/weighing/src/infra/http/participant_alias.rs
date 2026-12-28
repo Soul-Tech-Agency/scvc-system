@@ -33,11 +33,11 @@ pub struct ParticipantAliasData {
     partner_type: PartnerType,
     #[schema(example = "15")]
     external_id: String,
-    #[schema(required = true, example = "MARCO ANTÔNIO")]
+    #[schema(required = true, example = "MAGNO ANTÔNIO")]
     name: Option<String>,
     #[schema(required = true)]
     partner_id: Option<Uuid>,
-    #[schema(required = true, example = "Marco Antonio da Silva")]
+    #[schema(required = true, example = "Magno Antonio da Silva")]
     partner_name: Option<String>,
     own_stock: bool,
     created_at: DateTime<Utc>,
@@ -86,7 +86,7 @@ pub struct ParticipantAliasListQuery {
     partner_type: Option<String>,
     linked: Option<bool>,
     partner_id: Option<Uuid>,
-    #[param(example = "marco antonio")]
+    #[param(example = "magno antonio")]
     search: Option<String>,
 }
 

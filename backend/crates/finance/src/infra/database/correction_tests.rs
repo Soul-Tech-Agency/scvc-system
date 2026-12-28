@@ -129,7 +129,7 @@ impl Pg {
             company_id: self.kit.company_id,
             kind: TitleKind::Receivable,
             partner_id: Some(self.kit.buyer),
-            description: "Venda soja RK",
+            description: "Venda soja TX",
             category_id: self.income.id(),
             origin: TitleOrigin::Manual,
             installments: vec![InstallmentDraft {
@@ -255,7 +255,7 @@ async fn a_settlement_correction_moves_its_transaction_and_the_title_follows(poo
         .unwrap()
         .unwrap();
     assert_eq!(transaction.occurred_on(), date("2026-10-03"));
-    assert_eq!(transaction.description(), "Venda soja RK");
+    assert_eq!(transaction.description(), "Venda soja TX");
     let title = pg
         .repositories
         .titles

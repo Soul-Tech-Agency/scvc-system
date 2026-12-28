@@ -77,7 +77,7 @@ describe("PurchaseRequestPage", () => {
     const bought = aRequest({
       status: "bought",
       choice: aChoice({ quote_id: null, store_name: "Agropecuária São José", amount: 38000, lowest: null, reason: null }),
-      bought: { bought_on: "2026-10-15", bought_by: "Marquinho" },
+      bought: { bought_on: "2026-10-15", bought_by: "Marcelino" },
       version: 4,
     });
     const recorded = servePost("buy", bought);
@@ -95,14 +95,14 @@ describe("PurchaseRequestPage", () => {
     await user.click(within(dialog).getByRole("button", { name: "Marcar compra" }));
 
     expect(await heading("Situação: Comprado: Agropecuária São José, R$ 380,00, em 15/10/2026 · sem cotação")).toBeInTheDocument();
-    expect(recorded.bodies[0]).toEqual({ store_name: "Agropecuária São José", amount: 38000, bought_by: "Marquinho", version: 3 });
+    expect(recorded.bodies[0]).toEqual({ store_name: "Agropecuária São José", amount: 38000, bought_by: "Marcelino", version: 3 });
     expect(screen.getByText("Este pedido não tem cotações: a loja e o valor foram digitados na compra.")).toBeInTheDocument();
   });
 
   it("asks why when the store is not the cheapest (AC-8)", async () => {
     serveSettings(false);
     serveRequest(quoting());
-    const recorded = servePost("buy", quoting({ status: "bought", choice: aChoice(), bought: { bought_on: "2026-10-14", bought_by: "Marquinho" } }));
+    const recorded = servePost("buy", quoting({ status: "bought", choice: aChoice(), bought: { bought_on: "2026-10-14", bought_by: "Marcelino" } }));
     const user = userEvent.setup();
     renderPage(<PurchaseRequestPage id="request-12" />, { membership: BUYER });
 
@@ -116,7 +116,7 @@ describe("PurchaseRequestPage", () => {
     await user.type(within(dialog).getByRole("textbox", { name: "Por que não escolheu o menor preço?" }), "Entrega no mesmo dia");
     await user.click(within(dialog).getByRole("button", { name: "Marcar compra" }));
     await waitFor(() =>
-      expect(recorded.bodies[0]).toEqual({ quote_id: "quote-c", reason: "Entrega no mesmo dia", bought_by: "Marquinho", version: 3 }),
+      expect(recorded.bodies[0]).toEqual({ quote_id: "quote-c", reason: "Entrega no mesmo dia", bought_by: "Marcelino", version: 3 }),
     );
   });
 
@@ -184,7 +184,7 @@ describe("PurchaseRequestPage", () => {
       status: "bought",
       choice: aChoice(),
       approval: anApproval(),
-      bought: { bought_on: "2026-10-14", bought_by: "Marquinho" },
+      bought: { bought_on: "2026-10-14", bought_by: "Marcelino" },
     });
     serveRequest(bought);
     const recorded = servePost("undo-buy", quoting({ status: "approved", choice: aChoice(), approval: anApproval(), version: 4 }));
@@ -192,7 +192,7 @@ describe("PurchaseRequestPage", () => {
     renderPage(<PurchaseRequestPage id="request-12" />);
 
     expect(await heading("Situação: Comprado: Loja C, R$ 445,00, em 14/10/2026")).toBeInTheDocument();
-    expect(screen.getByText("Comprado por Marquinho.")).toBeInTheDocument();
+    expect(screen.getByText("Comprado por Marcelino.")).toBeInTheDocument();
     expect(screen.getByText("O pedido foi comprado. Para mudar uma cotação, desfaça a compra.")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Mais ações do pedido 012/2026" }));
     expect(screen.getByRole("menuitem", { name: /Cancelar pedido/ })).toHaveAttribute("aria-disabled", "true");

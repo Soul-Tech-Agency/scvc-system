@@ -26,7 +26,7 @@ Desktop, a confirmed statement:
 +------------------------------------------------------------------------------+
 | Contratos de serviço / 001/2026 / Medição de 24/11/2026                      |
 |                                                                              |
-| Medição de 24/11/2026 · Contrato de serviço 001/2026 · Porto Cereais         |
+| Medição de 24/11/2026 · Contrato de serviço 001/2026 · Prado Cereais         |
 | [Confirmada]                                  [ Estornar medição ] [Mais v]  |
 | 30 tickets · 15.230,00 sc · R$ 22.845,00                                     |
 |                                                                              |
@@ -35,7 +35,7 @@ Desktop, a confirmed statement:
 |                                                                              |
 | A medição                                                                    |
 |   Data             24/11/2026                                                |
-|   Contrato         Contrato de serviço 001/2026 · Porto Cereais              |
+|   Contrato         Contrato de serviço 001/2026 · Prado Cereais              |
 |   Peso cobrado     Peso líquido, antes dos descontos                         |
 |   Categoria        Receita de limpeza                                        |
 |   Total            R$ 22.845,00                                              |
@@ -61,7 +61,7 @@ Desktop, a confirmed statement:
 An **estornada** statement, after the reverse:
 
 ```
-| Medição de 24/11/2026 · Contrato de serviço 001/2026 · Porto Cereais         |
+| Medição de 24/11/2026 · Contrato de serviço 001/2026 · Prado Cereais         |
 | [Estornada]                                                                  |
 |                                                                              |
 | (i) Esta medição foi estornada em 25/11/2026 14:05. Os 30 tickets estão livres |

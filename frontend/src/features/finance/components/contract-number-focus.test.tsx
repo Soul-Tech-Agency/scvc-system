@@ -52,7 +52,7 @@ const CASES: Case[] = [
     name: "a partner contract",
     page: <PartnerContractNewPage />,
     serve: () => {
-      partnerServe.serveEligibleSellers([{ partner_id: SELLER_ID, name: "Marco" }]);
+      partnerServe.serveEligibleSellers([{ partner_id: SELLER_ID, name: "Magno" }]);
       partnerServe.serveNextNumber("004/2026");
     },
     path: "*/partner-contracts/next-number",

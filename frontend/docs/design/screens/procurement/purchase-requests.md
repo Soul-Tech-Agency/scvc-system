@@ -42,7 +42,7 @@ Desktop, a buyer who is also the owner, with approval turned on:
 | | 014/2026              Óleo 15W40                [Aguardando aprovação]       R$ 270,00        —   [..] | |
 | | 14/10/2026 · Zé       2 Galão                                                Loja C, cotação          | |
 | | 013/2026              Solda do eixo da carreta  [Em cotação]            a partir de R$ 180,00  —  [..] | |
-| | 13/10/2026 · Marquinho  1 Serviço                                            2 lojas                  | |
+| | 13/10/2026 · Marcelino  1 Serviço                                            2 lojas                  | |
 | | 012/2026              Cimento CP-II 50 kg       [Comprado] [Falta lançar]    R$ 410,00        —   [..] | |
 | | 12/10/2026 · Zé       10 Saco                                                Loja B, cotação          | |
 | | 011/2026              Lâmpadas de LED           [Comprado] [Falta lançar]    R$ 85,00         —   [..] | |

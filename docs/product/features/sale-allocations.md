@@ -1,12 +1,12 @@
 # Sale allocated across several contracts (one ticket, several sale contracts)
 
-**Status:** **ready** for the rules the user decided on 2026-12-01 12:12 ([decisions](../../delivery/decisions.md), entries "sale allocated across several contracts" and "numbering note"); Q-9 (b), Q-10 (a), the screen texts, and Q-1 in part decided on 2026-12-01 17:40 (AC-6a, AC-31a, AC-32a, AC-34 to AC-39); contracts 015 and 006 decided 18:20 as partner-contract cases, reclassified out of the company contracts by [ADR 0038](../../adr/0038-producer-own-sales.md) (built later; AC-34); nothing open blocks B1 to B6 · **Backlog:** #121 · **Design:** [ADR 0037](../../adr/0037-sale-allocations.md) (the Software Architect; schema, migration, title and commission origins, API shape, slices) · **Track:** Full (money, titles, commissions, migration) · **Modules:** `finance` (sales, contracts, fixations, titles, commissions, barter offsets, reports, export, audit), `fiscal` (reads the sale and its receivables for the NF-e), `mcp` (assistant preview/apply), frontend (sale screen, contract screen, sales list) · **Company kinds:** both (sale contracts and sales are both kinds', see [company-kinds](../../../backend/crates/finance/docs/company-kinds.md)) · **Input:** the user's request of 2026-12-01 (points 1 to 10).
+**Status:** **ready** for the rules the user decided on 2026-12-01 12:12 ([decisions](../../delivery/decisions.md), entries "sale allocated across several contracts" and "numbering note"); Q-9 (b), Q-10 (a), the screen texts, and Q-1 in part decided on 2026-12-01 17:40 (AC-6a, AC-31a, AC-32a, AC-34 to AC-39); contracts 045 and 036 decided 18:20 as partner-contract cases, reclassified out of the company contracts by [ADR 0038](../../adr/0038-producer-own-sales.md) (built later; AC-34); nothing open blocks B1 to B6 · **Backlog:** #121 · **Design:** [ADR 0037](../../adr/0037-sale-allocations.md) (the Software Architect; schema, migration, title and commission origins, API shape, slices) · **Track:** Full (money, titles, commissions, migration) · **Modules:** `finance` (sales, contracts, fixations, titles, commissions, barter offsets, reports, export, audit), `fiscal` (reads the sale and its receivables for the NF-e), `mcp` (assistant preview/apply), frontend (sale screen, contract screen, sales list) · **Company kinds:** both (sale contracts and sales are both kinds', see [company-kinds](../../../backend/crates/finance/docs/company-kinds.md)) · **Input:** the user's request of 2026-12-01 (points 1 to 10).
 
 The rules live in [finance, Allocations](../../../backend/crates/finance/docs/purchases-sales-withdrawals.md#allocations-of-a-sale); this spec holds the stories, the acceptance criteria and the cases.
 
 ## Problem
 
-A sale (an exit of the company's own stock, usually one outbound ticket) is allocated to **one** sale contract through `sale.contract_id`. Real trucks are split between contracts: ticket 832 carried 78.720,0 kg, 19.819,8 kg for contract 007/2026 and 58.900,2 kg for 008/2026; ticket 876 carried 53.680,0 kg across 008/2026, 009/2026 and 010/2026. Today the clerk must put the whole truck on one contract, so one contract's `delivered` is too high and the others' too low, and every figure built on it (the remainder to deliver, the contracts totals, the harvest position's "a entregar", the receiving capacity, the commission, the receivable's price and due date) is wrong. The grain merchant's commercial and finance staff meet it on every split load.
+A sale (an exit of the company's own stock, usually one outbound ticket) is allocated to **one** sale contract through `sale.contract_id`. Real trucks are split between contracts: ticket 732 carried 76.500,0 kg, 19.219,8 kg for contract 037/2026 and 57.280,2 kg for 038/2026; ticket 776 carried 50.500,0 kg across 038/2026, 039/2026 and 040/2026. Today the clerk must put the whole truck on one contract, so one contract's `delivered` is too high and the others' too low, and every figure built on it (the remainder to deliver, the contracts totals, the harvest position's "a entregar", the receiving capacity, the commission, the receivable's price and due date) is wrong. The grain merchant's commercial and finance staff meet it on every split load.
 
 **Goal:** one sale allocated across several sale contracts by quantity, each contract's figures and money following only its own part.
 
@@ -67,7 +67,7 @@ Texts users read are pt-BR. Quantities are grams in the API; the screen types an
 
 ### Point 4: figures read the allocations
 
-- **AC-12** Given a contract, then `delivered` = the sum of its active allocations of sales not `Canceled` (`Pending`, `Priced`, `Reverted` count, as today), and a contract a fixar's `unpriced_delivered` = its allocations' unpriced items. Ticket 832: 007/2026 counts 19.819,8 kg and 008/2026 58.900,2 kg, never 78.720,0 kg on either.
+- **AC-12** Given a contract, then `delivered` = the sum of its active allocations of sales not `Canceled` (`Pending`, `Priced`, `Reverted` count, as today), and a contract a fixar's `unpriced_delivered` = its allocations' unpriced items. Ticket 732: 037/2026 counts 19.219,8 kg and 038/2026 57.280,2 kg, never 76.500,0 kg on either.
 - **AC-13** Given a contract with an active allocation, then its terms don't change (`contract_in_use`), it can't be removed, its quantity can't go below `delivered`, and an additional buyer named by a sale allocated to it can't be removed (`contract_buyer_in_use`).
 - **AC-14** Given split sales, then the contracts totals, the harvest position's `to_deliver` and the receiving capacity's `contracts_to_deliver` use the new `delivered` through `ContractRepository::aggregate`; an equivalence test proves that sales with one whole allocation give today's figures.
 - **AC-15** Given the harvest position, then `sold` and the average sale price don't change with a split: a sale's items are its allocations' items plus the remainder's.
@@ -117,44 +117,44 @@ Texts users read are pt-BR. Quantities are grams in the API; the screen types an
 
 Design: [ADR 0037, section 6](../../adr/0037-sale-allocations.md) (option (a), back-to-back). The rules of the conversion live in the module docs once the Architect's design is approved.
 
-- **AC-34** (the cases given, not option (a)) Given the outbound tickets delivered to Hiperagro under contract 015 and to Cevamix under contract 006, then they stay **withdrawals** of the producer (015: Marco; 006: Marco Filho), never converted, with no sale and no allocation; this feature changes neither them nor contracts 015 and 006. Facts given by the user: 015 was Marco's own sale (a sócio) to Hiperagro, his grain stored at the company, no fee charged to him (storage, cleaning, drying, withdrawal), not bought or sold by the company; 006 was sold in Marco Filho's name (contract and invoice) with the company's money, the company's name not being usable. (18:20) Marco and Marco Filho are both sócios in Settings, so both sales are **partner contracts** (ADR 0019): 015 and 006 will be reclassified out of the company's sale contracts by "Reclassificar como venda do produtor" ([ADR 0038](../../adr/0038-producer-own-sales.md), built later; the user approved changing these two production contracts through it; they are not closed meanwhile), their withdrawals linked to the partner contract; the Marco Filho / cerealista settlement for 006 is a manual title linked to that partner contract, its exact form waiting for the accountant ([fiscal Pending](../../../backend/crates/fiscal/docs/pending.md)).
+- **AC-34** (the cases given, not option (a)) Given the outbound tickets delivered to Exemplagro under contract 045 and to Nutrimel under contract 036, then they stay **withdrawals** of the producer (045: Magno; 036: Magno Filho), never converted, with no sale and no allocation; this feature changes neither them nor contracts 045 and 036. Facts given by the user: 045 was Magno's own sale (a sócio) to Exemplagro, his grain stored at the company, no fee charged to him (storage, cleaning, drying, withdrawal), not bought or sold by the company; 036 was sold in Magno Filho's name (contract and invoice) with the company's money, the company's name not being usable. (18:20) Magno and Magno Filho are both sócios in Settings, so both sales are **partner contracts** (ADR 0019): 045 and 036 will be reclassified out of the company's sale contracts by "Reclassificar como venda do produtor" ([ADR 0038](../../adr/0038-producer-own-sales.md), built later; the user approved changing these two production contracts through it; they are not closed meanwhile), their withdrawals linked to the partner contract; the Magno Filho / cerealista settlement for 036 is a manual title linked to that partner contract, its exact form waiting for the accountant ([fiscal Pending](../../../backend/crates/fiscal/docs/pending.md)).
 - **AC-35** (option (a), kept for future cases) Given a withdrawal out of a producer's balance whose grain the company really bought from him and sold to the buyer of a company sale contract, when a user converts it, then the withdrawal is canceled, a purchase from the producer and a sale to the buyer of the same quantity and harvest are registered, and the sale is allocated by this feature's rules (AC-1 to AC-33). The usecase, its permission, and the `inventory` movements: ADR 0037 section 6 (a), to be designed.
 - **AC-36** (QP-2) The purchase is priced as any purchase, chosen at conversion: the lousa of the load's day plus adicional, or the producer's purchase contract.
 - **AC-37** (QP-3 and its addition) The converted load pays no withdrawal fee (it is a purchase, not a withdrawal); any discount goes into the purchase price. Drying and cleaning fees already charged at receipt are neither refunded nor charged again.
 - **AC-38** (QP-4) The company issues the sale's NF-e to the buyer, as for any sale; direct sale or venda à ordem is the accountant's (see [fiscal Pending](../../../backend/crates/fiscal/docs/pending.md)).
-- **AC-39** (QP-5, QP-6) Past loads of option (a) are converted one by one by the conversion, after checking the withdrawal fee was not paid (015 and 006 are not such loads, AC-34). Until the conversion is built, the clerks register the purchase before weighing and post such tickets out of the company's stock (no code).
+- **AC-39** (QP-5, QP-6) Past loads of option (a) are converted one by one by the conversion, after checking the withdrawal fee was not paid (045 and 036 are not such loads, AC-34). Until the conversion is built, the clerks register the purchase before weighing and post such tickets out of the company's stock (no code).
 
 ## Acceptance cases (decision 16)
 
 Run as backend tests (domain and usecase) and as the frontend's split-screen tests. Prices and terms are the test's own data [illustrative]; the quantities are the user's.
 
-**Ticket 832, 78.720,0 kg (1.312,00 sc).** Contracts 007/2026 and 008/2026 of the same buyer, product and harvest. Illustrative terms: 007 `Fixed` R$ 120,00 `OnDelivery`; 008 `Fixed` R$ 122,00 `Term` 30 days, broker at R$ 0,10 per saca. Sold on 05/03/2026.
+**Ticket 732, 76.500,0 kg (1.275,00 sc).** Contracts 037/2026 and 038/2026 of the same buyer, product and harvest. Illustrative terms: 037 `Fixed` R$ 120,00 `OnDelivery`; 038 `Fixed` R$ 122,00 `Term` 30 days, broker at R$ 0,10 per saca. Sold on 05/03/2026.
 
 | Line | Contract | kg | sc | Value | Due | Commission |
 |---|---|---|---|---|---|---|
-| 1 | 007/2026 | 19.819,8 | 330,33 | R$ 39.639,60 | 05/03/2026 | – |
-| 2 | 008/2026 | 58.900,2 | 981,67 | R$ 119.763,74 | 04/04/2026 | R$ 98,17 |
+| 1 | 037/2026 | 19.219,8 | 320,33 | R$ 38.439,60 | 05/03/2026 | – |
+| 2 | 038/2026 | 57.280,2 | 954,67 | R$ 116.469,74 | 04/04/2026 | R$ 95,47 |
 | | Não alocado | 0,0 | 0,00 | | | |
 
-- 832-a: saved, 007 `delivered` +19.819,8 kg, 008 +58.900,2 kg; two receivables `Venda de Soja em 05/03/2026 · contrato 007/2026` and `… · contrato 008/2026`; the sale `Priced`; one NF-e with both items and both duplicatas.
-- 832-b: 007 = 19.819,8 and 008 = 60.000,0 → refused, `allocation_exceeds_sale` (79.819,8 > 78.720,0); the screen had **Salvar** disabled, "A soma passa do peso do ticket em 1.099,8 kg."
-- 832-c: only line 1 saved → "Não alocado: 58.900,2 kg (981,67 sc)", one receivable (007), the sale `Pending`, no NF-e (AC-8).
-- 832-d: after a settlement on 008's receivable, moving 1.000,0 kg from 008 to 007 → `title_has_settlements` until the estorno.
-- 832-e: before any note or settlement, moving 1.000,0 kg from 008 to 007 → 008's allocation ends and a new one of 57.900,2 kg starts, its receivable and commission redone (R$ 96,50), 007's likewise; audited.
+- 732-a: saved, 037 `delivered` +19.219,8 kg, 038 +57.280,2 kg; two receivables `Venda de Soja em 05/03/2026 · contrato 037/2026` and `… · contrato 038/2026`; the sale `Priced`; one NF-e with both items and both duplicatas.
+- 732-b: 037 = 19.219,8 and 038 = 60.000,0 → refused, `allocation_exceeds_sale` (79.219,8 > 76.500,0); the screen had **Salvar** disabled, "A soma passa do peso do ticket em 2.719,8 kg."
+- 732-c: only line 1 saved → "Não alocado: 57.280,2 kg (954,67 sc)", one receivable (037), the sale `Pending`, no NF-e (AC-8).
+- 732-d: after a settlement on 038's receivable, moving 1.000,0 kg from 038 to 037 → `title_has_settlements` until the estorno.
+- 732-e: before any note or settlement, moving 1.000,0 kg from 038 to 037 → 038's allocation ends and a new one of 56.280,2 kg starts, its receivable and commission redone (R$ 93,80), 037's likewise; audited.
 
-**Ticket 876, 53.680,0 kg (894,67 sc).** Contracts 008/2026, 009/2026 and 010/2026.
+**Ticket 776, 50.500,0 kg (841,67 sc).** Contracts 038/2026, 039/2026 and 040/2026.
 
 | Line | Contract | kg | sc |
 |---|---|---|---|
-| 1 | 008/2026 | 8.640,0 | 144,00 |
-| 2 | 009/2026 | 9.279,6 | 154,66 |
-| 3 | 010/2026 | 35.760,4 | 596,01 |
+| 1 | 038/2026 | 8.100,0 | 135,00 |
+| 2 | 039/2026 | 8.799,6 | 146,66 |
+| 3 | 040/2026 | 33.600,4 | 560,01 |
 | | Não alocado | 0,0 | 0,00 |
 
-- 876-a: saved in one PUT; each contract's `delivered` grows by its line; three allocations, positions 1 to 3.
-- 876-b: with 008/2026 already at its quantity (after 832), line 1 → the warning "acima da quantidade contratada", saved only after confirmation, 008 marked "Acima do contrato".
-- 876-c: line 3 typed as 35.760,5 kg → the sum passes by 0,1 kg: refused.
-- 876-d: if 010/2026 is `ToBeFixed` [illustrative] with 300 sc fixed and free, then 300 sc are priced by the fixation, 296,01 sc stay unpriced on that allocation, the sale stays `Pending` and the ticket can't be invoiced until 010's next fixation.
+- 776-a: saved in one PUT; each contract's `delivered` grows by its line; three allocations, positions 1 to 3.
+- 776-b: with 038/2026 already at its quantity (after 732), line 1 → the warning "acima da quantidade contratada", saved only after confirmation, 038 marked "Acima do contrato".
+- 776-c: line 3 typed as 33.600,5 kg → the sum passes by 0,1 kg: refused.
+- 776-d: if 040/2026 is `ToBeFixed` [illustrative] with 300 sc fixed and free, then 300 sc are priced by the fixation, 260,01 sc stay unpriced on that allocation, the sale stays `Pending` and the ticket can't be invoiced until 040's next fixation.
 
 ## Out of scope
 
@@ -180,9 +180,9 @@ As in ADR 0037, section 3 (B1 to B6 backend, F1 to F3 frontend, R3 only with the
 |---|---|---|
 | Q-9 | (b) A `ToBeFixed` allocation may change while its fixation receivable stays at or above what was settled on it; refused below (AC-31a) | (a) locked by any settlement |
 | Q-10 | (a) After an authorized NF-e the installments (due date, amount) must not change either: `sale_invoiced_terms_change` (AC-32a) | (b) receivables differing from the duplicatas |
-| QP-1 | Hiperagro 015 and Cevamix 006 are not option (a): their tickets stay the producers' withdrawals, not converted (AC-34) | converting them |
+| QP-1 | Exemplagro 045 and Nutrimel 036 are not option (a): their tickets stay the producers' withdrawals, not converted (AC-34) | converting them |
 | (a) | Option (a) stays for future cases where the company really buys from the producer and sells to the buyer; QP-2, QP-3 (plus: drying and cleaning fees charged at receipt neither refunded nor charged again), QP-5, QP-6 as recommended; QP-4 the company issues the NF-e, direct sale vs venda à ordem to the accountant (AC-35 to AC-39) | — |
-| 015/006 | (18:20) Partner-contract cases (Marco and Marco Filho are sócios); reclassification "Reclassificar como venda do produtor" approved, also for the two production contracts, built by ADR 0038; not closed meanwhile; the Cevamix settlement a manual title linked to the partner contract, its form with the accountant (AC-34). Widening the partner contract to any producer ("Venda do produtor") is backlog #122, not now | widening the partner contract now |
+| 045/036 | (18:20) Partner-contract cases (Magno and Magno Filho are sócios); reclassification "Reclassificar como venda do produtor" approved, also for the two production contracts, built by ADR 0038; not closed meanwhile; the Nutrimel settlement a manual title linked to the partner contract, its form with the accountant (AC-34). Widening the partner contract to any producer ("Venda do produtor") is backlog #122, not now | widening the partner contract now |
 | Texts | "Alocada", "Parcialmente alocada", "Não alocada", "Acima do contrato"; "Esta venda já tem recebimento. Estorne as baixas para mudar a divisão."; the rest as designed (AC-6a, AC-31) | — |
 
 ## Open questions

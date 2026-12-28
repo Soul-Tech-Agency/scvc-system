@@ -563,26 +563,26 @@ mod tests {
             .await
             .unwrap();
 
-        let (marco, joao) = (Uuid::now_v7(), Uuid::now_v7());
+        let (magno, joao) = (Uuid::now_v7(), Uuid::now_v7());
         let current = Some(seed.current.id());
         let previous = Some(seed.previous.id());
         for (product, owner_id, harvest_id, quantity) in [
             (&seed.soybean, None, current, 60_000_000),
             (&seed.soybean, None, previous, 1_000_000),
             (&seed.soybean, None, None, 70_000),
-            (&seed.soybean, Some(marco), current, 12_500_000),
+            (&seed.soybean, Some(magno), current, 12_500_000),
             (&seed.soybean, Some(joao), current, -500_000),
             (&seed.soybean, Some(joao), previous, -9_000),
-            (&seed.soybean, Some(marco), None, 0),
-            (&seed.corn, Some(marco), None, -6_000),
-            (&seed.quirera, Some(marco), None, -15_000),
+            (&seed.soybean, Some(magno), None, 0),
+            (&seed.corn, Some(magno), None, -6_000),
+            (&seed.quirera, Some(magno), None, -15_000),
             (&seed.diesel, None, None, 3_000_000),
             (&seed.diesel, Some(joao), None, -1_000),
             (&seed.removed, None, current, 40_000),
             (&seed.foreign, None, Some(seed.foreign_harvest.id()), 9_000),
             (
                 &seed.foreign,
-                Some(marco),
+                Some(magno),
                 Some(seed.foreign_harvest.id()),
                 -3_000,
             ),

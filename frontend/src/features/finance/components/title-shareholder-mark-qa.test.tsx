@@ -22,7 +22,7 @@ const MARKER = restrictedTo("shareholder_account:read", "shareholder_account:pos
 const MARK = {
   id: "0c000000-0000-4000-8000-000000000020",
   partner_id: PARTNER_ID,
-  partner_name: "Marco Antônio Martins Ramos",
+  partner_name: "Magno Antônio Moreira Lemos",
   marked_at: "2026-12-11T14:00:00Z",
 };
 
@@ -55,7 +55,7 @@ async function openMarkDialog() {
 
 describe("Pago em nome do sócio: API errors in the mark dialog", () => {
   it.each([
-    ["shareholder_bill_already_marked", 409, "Esta conta já está marcada para Carlos."],
+    ["shareholder_bill_already_marked", 409, "Esta conta já está marcada para Clovis."],
     ["shareholder_bill_salary", 422, "Salários não entram no acerto do sócio."],
     ["shareholder_bill_not_payable", 422, "Só contas a pagar podem ser marcadas como pagas em nome do sócio."],
     ["shareholder_bill_unpaid", 422, "Esta conta ainda não foi paga."],
@@ -65,7 +65,7 @@ describe("Pago em nome do sócio: API errors in the mark dialog", () => {
     const dialog = await openMarkDialog();
     await userEvent.click(within(dialog).getByRole("button", { name: "Marcar" }));
     expect(await within(dialog).findByRole("alert")).toHaveTextContent(message);
-    expect(within(dialog).getByRole("combobox", { name: "Sócio" })).toHaveTextContent("Marco Antônio Martins Ramos");
+    expect(within(dialog).getByRole("combobox", { name: "Sócio" })).toHaveTextContent("Magno Antônio Moreira Lemos");
     expect(screen.getByRole("dialog")).toBeInTheDocument();
   });
 
@@ -97,7 +97,7 @@ describe("Pago em nome do sócio: API errors in the mark dialog", () => {
       shareholderHttp.get("/shareholder-positions", ({ response }) => {
         lists += 1;
         return response(200).json({
-          data: [aSummary(), aSummary({ partner_id: "0c000000-0000-4000-8000-000000000099", partner_name: "Carlos" })],
+          data: [aSummary(), aSummary({ partner_id: "0c000000-0000-4000-8000-000000000099", partner_name: "Clovis" })],
         });
       }),
       shareholderHttp.post("/shareholder-bill-marks", ({ response }) =>
@@ -107,12 +107,12 @@ describe("Pago em nome do sócio: API errors in the mark dialog", () => {
     renderPage(<TitlePage id={TITLE_ID} kind="payable" />, { membership: MARKER });
     const dialog = await openMarkDialog();
     await userEvent.click(within(dialog).getByRole("combobox", { name: "Sócio" }));
-    await userEvent.click(await screen.findByRole("option", { name: "Carlos" }));
+    await userEvent.click(await screen.findByRole("option", { name: "Clovis" }));
     await userEvent.click(within(dialog).getByRole("button", { name: "Marcar" }));
     await within(dialog).findByRole("alert");
     await waitFor(() => expect(lists).toBeGreaterThan(1));
     await act(async () => {});
-    expect(within(screen.getByRole("dialog")).getByRole("combobox", { name: "Sócio" })).toHaveTextContent("Carlos");
+    expect(within(screen.getByRole("dialog")).getByRole("combobox", { name: "Sócio" })).toHaveTextContent("Clovis");
     expect(within(screen.getByRole("dialog")).getByRole("alert")).toBeInTheDocument();
   });
 
@@ -251,7 +251,7 @@ describe("Pago em nome do sócio: keyboard, focus and accessibility", () => {
   it("has no serious axe violation on the conta that already has a mark, and in its unmark dialog", async () => {
     serveTitle(() => paidTitle({}, MARK));
     const { container } = renderPage(<TitlePage id={TITLE_ID} kind="payable" />, { membership: MARKER });
-    await screen.findByText("Marco Antônio Martins Ramos, desde 11/12/2026");
+    await screen.findByText("Magno Antônio Moreira Lemos, desde 11/12/2026");
     expect(await seriousAxeViolations(container)).toEqual([]);
     await userEvent.click(screen.getByRole("button", { name: "Desmarcar a conta Energia de setembro" }));
     const dialog = await screen.findByRole("dialog", { name: "Desmarcar a conta?" });

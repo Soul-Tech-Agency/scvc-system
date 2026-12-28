@@ -9,7 +9,7 @@ Feature: `payroll.md` AC-17, AC-19, AC-20, AC-21, AC-22, AC-28, AC-30, AC-37. Fr
 **Custo do empregador do mês** (per employee, per cost center, per company) = **proventos** + **encargos reais** + **provisões**:
 
 - Proventos: from the latest version of the month's runs; descontos and informativa lines excluded. Employee INSS and IRRF are **not** employer cost (they are withheld from the pay).
-- Encargos reais: the **guide's value where a guide exists, else the estimate** (the guide prevails, AC-14/AC-28), **pro-rated by each employee's base** (the FGTS base, AC-17). The header of a report says how much of the charges is guide and how much is estimate: "Encargos: R$ 1.454,05 (guias R$ 1.087,14 · estimados R$ 366,91)".
+- Encargos reais: the **guide's value where a guide exists, else the estimate** (the guide prevails, AC-14/AC-28), **pro-rated by each employee's base** (the FGTS base, AC-17). The header of a report says how much of the charges is guide and how much is estimate: "Encargos: R$ 1.620,97 (guias R$ 1.211,94 · estimados R$ 409,03)".
 - Provisões: the month's accrual (`provisions.md`), with the profile's charges.
 
 Everything is derived at read time (principle); a report never stores a total. A figure that uses an unconfirmed profile carries the badge "Confirmar com o contador" in the report header; a figure that uses a split not yet confirmed carries "inclui rateio pendente de revisão".
@@ -36,10 +36,10 @@ The system has no chart guidance beyond `tokens-color.md` (`chart-1..5`, marks a
 ```
 Relatórios da folha:  [Resumo mensal]  Custo por funcionário  Custo por centro de custo  Fazenda × Cerealista
 [ Meses: Últimos 12 meses v ]                                       (the only filter; natural width)
-Custo total do empregador de 10/2026: R$ 16.717,06, 8,4% a mais que em 09/2026.     <- takeaway
+Custo total do empregador de 10/2026: R$ 18.443,98, 8,4% a mais que em 09/2026.     <- takeaway
 (stacked columns: Proventos / Encargos / Provisões per month)
 Mês      Proventos     Descontos    Líquido       Encargos est.  Encargos reais  Provisões    Custo total   Encargos % folha
-10/2026  R$ 13.589,70  R$ 1.724,49  R$ 11.865,21  R$ 1.454,05    R$ 1.487,14     R$ 1.640,22  R$ 16.717,06  10,9%   [Confirmar com o contador]
+10/2026  R$ 15.149,70  R$ 1.952,49  R$ 13.197,21  R$ 1.620,97    R$ 1.654,06     R$ 1.640,22  R$ 18.443,98  10,9%   [Confirmar com o contador]
 09/2026  ...
 Total do período
 ```
@@ -84,21 +84,21 @@ Side by side for the same months, to see the weight and the charge structure of 
 
 ```
 Fazenda × Cerealista
-[ Meses: Últimos 12 meses v ]  [ Fazenda: Fazenda Bandeirantes v ]  [ Cerealista: SCVC Cerealista v ]
+[ Meses: Últimos 12 meses v ]  [ Fazenda: Fazenda Palmeirinhas v ]  [ Cerealista: SCVC Cerealista v ]
 (grouped columns per month: Fazenda chart-1 solid · Cerealista chart-4 hatched)
-Custo total do empregador em 10/2026: Fazenda R$ 16.717,06 · Cerealista R$ 31.340,00.
+Custo total do empregador em 10/2026: Fazenda R$ 18.443,98 · Cerealista R$ 31.340,00.
 
-                        Fazenda Bandeirantes        SCVC Cerealista
+                        Fazenda Palmeirinhas        SCVC Cerealista
 Funcionários            5                           9
-Proventos               R$ 13.589,70                R$ 22.100,00
-Encargos (usados)       R$ 1.454,05  10,7%          R$ 6.250,00  28,3%
-  FGTS                  R$ 1.087,14                 R$ 1.768,00
+Proventos               R$ 15.149,70                R$ 22.100,00
+Encargos (usados)       R$ 1.620,97  10,7%          R$ 6.250,00  28,3%
+  FGTS                  R$ 1.211,94                 R$ 1.768,00
   INSS patronal         R$ 0,00                     R$ 4.420,00
   RAT × FAP             R$ 0,00                     R$ 0,00
-  Terceiros             R$ 366,91                   R$ 1.281,80
+  Terceiros             R$ 409,03                   R$ 1.281,80
 Provisões               R$ 1.640,22                 R$ 2.990,00
-Custo total             R$ 16.717,06                R$ 31.340,00
-Custo por funcionário   R$ 3.343,41                 R$ 3.482,22
+Custo total             R$ 18.443,98                R$ 31.340,00
+Custo por funcionário   R$ 3.688,80                 R$ 3.482,22
 ```
 
 (The numbers are illustrations.)

@@ -14,7 +14,7 @@
 - The farm took agrochemicals out of stock with manual exits that carry `used_in_harvest_id`, and that put their cost on the harvest.
 - Field applications now post their own exits (origin `field_application`) and move the cost to the planting. With both in place, every product counts twice: the stock goes negative and the harvest cost doubles.
 - `POST /movements/{id}/reverse` reverses only a purchase or sale transfer, or an input-purchase entry (`inventory/src/enterprise/entities/movement.rs:311-323`). A manual movement cannot be undone except by a hand-made opposite movement.
-- A second case: a manual increase adjustment was registered by mistake on a partner (01a1f139, #82). Reversing it leaves that partner at −39.058,48 kg. The user wants that to be possible, with explicit confirmation.
+- A second case: a manual increase adjustment was registered by mistake on a partner (0196000c, #82). Reversing it leaves that partner at −36.758,48 kg. The user wants that to be possible, with explicit confirmation.
 
 What already exists, verified in the plan (§1 there, with file:line):
 - `Movement::reversal` mirrors every line at its **known original cost** and keeps each line's `harvest_id`. It sets `reason` and `used_in_harvest_id` to `None` (`movement.rs:189-207`).
@@ -75,7 +75,7 @@ The user rejected "a reversal never goes negative". A **manual** reversal follow
   - The audit `after` carries `negative_balance_confirmed: true` (ADR 0031 D6).
   - For an exit, a loss or a decrease adjustment, the reversal **adds** stock and never asks.
 - **Company stock:** 422 `insufficient_stock` with `error.balance`, flag or not. This covers, for example, the reversal of an increase adjustment of company stock whose stock was consumed.
-- **The real case:** reversing 01a1f139 without the flag answers `negative_balance_unconfirmed` with `resulting` = −39.058,48 kg. With the flag, it registers and `negative_balances` shows −39.058,48 kg. Fixtures use synthetic data.
+- **The real case:** reversing 0196000c without the flag answers `negative_balance_unconfirmed` with `resulting` = −36.758,48 kg. With the flag, it registers and `negative_balances` shows −36.758,48 kg. Fixtures use synthetic data.
 - **The web flow** is the #82 S1 pattern:
   1. "Estornar" sends no flag.
   2. On `negative_balance_unconfirmed`, the dialog shows the #82 negative-confirm step with `current → resulting`.
@@ -100,7 +100,7 @@ The user rejected "a reversal never goes negative". A **manual** reversal follow
 - **The assistant (MCP):** `inventory_movement_reverse` stays `write` / `soft`, one atomic movement outside the #82 batch. The assistant's `confirm_negative_balance` is **not honoured**, as on the single `POST /movements` for the #82 flows (ADR 0031 S1 delta).
   - A reversal that needs confirmation answers the assistant with `negative_balance_unconfirmed` and the balance. The MCP text tells the user to confirm it on the movement screen.
   - Why not more: confirming through the assistant needs a validate-only reverse preview bound to the confirmation token, as `POST /movements/batch/preview` is. That is a follow-up if the user wants it.
-  - **This also covers the user's production step:** reverse 01a1f139 on the screen, after "pode aplicar".
+  - **This also covers the user's production step:** reverse 0196000c on the screen, after "pode aplicar".
 - **MCP texts:**
   - The description says that manual exits, losses and adjustments are reversible, with an optional `reason`, the closing refusal and the negative-balance refusal.
   - The enricher line "Desfaz a entrada no estoque" (`mcp/src/enrichers.rs:483`) becomes "Desfaz o movimento no estoque (lança o movimento inverso)".

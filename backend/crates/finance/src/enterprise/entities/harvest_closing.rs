@@ -386,10 +386,10 @@ pub(crate) mod tests {
 
     #[test]
     fn the_sobra_is_what_the_tickets_take_beyond_the_company_balance() {
-        assert_eq!(ClosingSurplus::quantity_of(21_399_000, 0), 21_399_000);
+        assert_eq!(ClosingSurplus::quantity_of(20_799_000, 0), 20_799_000);
         assert_eq!(
-            ClosingSurplus::quantity_of(21_399_000, 6_000_000),
-            15_399_000
+            ClosingSurplus::quantity_of(20_799_000, 6_000_000),
+            14_799_000
         );
         assert_eq!(ClosingSurplus::quantity_of(5_000_000, 6_000_000), 0);
         assert_eq!(ClosingSurplus::quantity_of(0, 0), 0);
@@ -397,11 +397,11 @@ pub(crate) mod tests {
 
     #[test]
     fn the_sobra_is_valued_at_its_price_per_sack() {
-        let surplus = ClosingSurplus::new(21_399_000, Some(12_000)).unwrap();
+        let surplus = ClosingSurplus::new(20_799_000, Some(12_000)).unwrap();
 
-        assert_eq!(surplus.value, 4_279_800);
+        assert_eq!(surplus.value, 4_159_800);
         assert_eq!(surplus.status, Some(SurplusStatus::Requested));
-        assert_eq!(surplus.quantity * 100 / SACK, 35_665);
+        assert_eq!(surplus.quantity * 100 / SACK, 34_665);
     }
 
     #[test]
@@ -429,12 +429,12 @@ pub(crate) mod tests {
     fn the_total_adds_the_results_and_the_sobras_over_the_parts_that_exist() {
         let mut first = product(
             Some(1_900_000),
-            ClosingSurplus::new(21_399_000, Some(12_000)).unwrap(),
+            ClosingSurplus::new(20_799_000, Some(12_000)).unwrap(),
         );
         first.carried_surplus_value = 100;
         let second = product(None, ClosingSurplus::default());
 
-        assert_eq!(closing(vec![first, second]).total_result(), Some(6_179_900));
+        assert_eq!(closing(vec![first, second]).total_result(), Some(6_059_900));
         assert_eq!(closing(Vec::new()).total_result(), Some(0));
         assert_eq!(
             closing(vec![
@@ -449,13 +449,13 @@ pub(crate) mod tests {
     #[test]
     fn a_sobra_without_a_price_has_no_value_and_leaves_no_total() {
         let unpriced = ClosingSurplus {
-            quantity: 21_399_000,
+            quantity: 20_799_000,
             ..ClosingSurplus::default()
         };
-        let priced = ClosingSurplus::new(21_399_000, Some(12_000)).unwrap();
+        let priced = ClosingSurplus::new(20_799_000, Some(12_000)).unwrap();
 
         assert_eq!(unpriced.known_value(), None);
-        assert_eq!(priced.known_value(), Some(4_279_800));
+        assert_eq!(priced.known_value(), Some(4_159_800));
         assert_eq!(ClosingSurplus::default().known_value(), Some(0));
         let products = vec![product(Some(1_900_000), priced), product(None, unpriced)];
         assert_eq!(closing(products).total_result(), None);

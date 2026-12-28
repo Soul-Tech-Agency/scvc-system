@@ -106,7 +106,7 @@ mod tests {
                 scale_name: "Entrada".to_string(),
                 responsible_user_id: ana.user_id,
                 ticket_id: Uuid::now_v7(),
-                scale_code: "1148".to_string(),
+                scale_code: "2148".to_string(),
                 kind: ScaleReviewKind::Removal,
             },
         );
@@ -145,7 +145,7 @@ mod tests {
                 scale_name: "Entrada".to_string(),
                 responsible_user_id: ana.user_id,
                 ticket_id: Uuid::now_v7(),
-                scale_code: "1148".to_string(),
+                scale_code: "2148".to_string(),
                 kind: ScaleReviewKind::Change,
             },
         );
@@ -156,7 +156,7 @@ mod tests {
         assert_eq!(sent.len(), 1);
         assert_eq!(
             sent[0].body,
-            "O ticket 1148 da balança Entrada foi alterado na balança e precisa de revisão em Balança: para revisar."
+            "O ticket 2148 da balança Entrada foi alterado na balança e precisa de revisão em Balança: para revisar."
         );
     }
 
@@ -176,7 +176,7 @@ mod tests {
                 scale_name: "Entrada".to_string(),
                 responsible_user_id: Uuid::now_v7(),
                 ticket_id: Uuid::now_v7(),
-                scale_code: "1148".to_string(),
+                scale_code: "2148".to_string(),
                 kind: ScaleReviewKind::Removal,
             },
         );

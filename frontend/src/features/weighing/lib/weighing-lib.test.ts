@@ -38,7 +38,7 @@ describe("labels", () => {
 
   it("names a code the scale left blank by its code", () => {
     expect(codeName(null, "15")).toBe("Código 15");
-    expect(codeName("Marco", "15")).toBe("Marco");
+    expect(codeName("Magno", "15")).toBe("Magno");
   });
 
   it("names the corrected fields, and keeps an unknown one as it came", () => {

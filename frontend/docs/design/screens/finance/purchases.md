@@ -38,7 +38,7 @@ Desktop:
 | | 10/03/2026                                        (12.000 kg)       Lousa R$ 120,00 + R$ 1,00 (contrato)    | |
 | | João da Silva              Milho · Milho 2025     360,00 sc         R$ 61,00 / sc   R$ 21.960,00 [Precificada] | |
 | | 09/03/2026                                        (21.600 kg)       Lousa R$ 59,00 + R$ 2,00                 | |
-| | Marco                      Soja · Sem safra       100,00 sc         —               —            [Sem preço] | |
+| | Magno                      Soja · Sem safra       100,00 sc         —               —            [Sem preço] | |
 | | 08/03/2026                                        (6.000 kg)                                                  | |
 | +--------------------------------------------------------------------------------------------------+ |
 | 1–20 de 23      Linhas por página [20 v]                          < Anterior 1 2 Próxima >           |

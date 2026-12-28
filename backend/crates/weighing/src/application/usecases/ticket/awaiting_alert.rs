@@ -175,7 +175,7 @@ mod tests {
         assert_eq!(events.len(), 1);
         assert_eq!(events[0].ticket_id, ticket.id());
         assert_eq!(events[0].scale_name, "Balança da matriz");
-        assert_eq!(events[0].producer_name.as_deref(), Some("Marco"));
+        assert_eq!(events[0].producer_name.as_deref(), Some("Magno"));
         assert_eq!(events[0].missing_product.as_ref().unwrap().code, "3");
         assert_eq!(
             events[0].missing_product.as_ref().unwrap().name.as_deref(),

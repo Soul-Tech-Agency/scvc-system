@@ -106,7 +106,7 @@ mod tests {
                 responsible_user_id: ana.user_id,
                 day: "2026-12-13".parse().unwrap(),
                 ticket_count: 2,
-                scale_codes: vec!["1148".to_string(), "1149".to_string()],
+                scale_codes: vec!["2148".to_string(), "2149".to_string()],
             },
         );
 
@@ -140,7 +140,7 @@ mod tests {
                 responsible_user_id: Uuid::now_v7(),
                 day: "2026-12-13".parse().unwrap(),
                 ticket_count: 2,
-                scale_codes: vec!["1148".to_string(), "1149".to_string()],
+                scale_codes: vec!["2148".to_string(), "2149".to_string()],
             },
         );
         event.payload = serde_json::json!({ "unexpected": true });

@@ -37,8 +37,8 @@ Registrar folha                                     (Nova versão da folha de 10
    ...
 
 3  Conferir
-   Calculado pelo que você digitou:   Proventos R$ 13.589,70  Descontos R$ 1.724,49  Líquido R$ 11.865,21
-   Totais do contador:                 R$ 13.589,70           R$ 1.724,49            R$ 11.865,21   [Confere]
+   Calculado pelo que você digitou:   Proventos R$ 15.149,70  Descontos R$ 1.952,49  Líquido R$ 13.197,21
+   Totais do contador:                 R$ 15.149,70           R$ 1.952,49            R$ 13.197,21   [Confere]
    [ Cancelar ]                                                  [ Registrar folha ]
 ```
 

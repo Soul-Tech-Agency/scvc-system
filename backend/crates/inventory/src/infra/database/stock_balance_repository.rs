@@ -463,9 +463,9 @@ mod tests {
                 .await
                 .unwrap();
         }
-        let (marco, joao) = (Uuid::now_v7(), Uuid::now_v7());
+        let (magno, joao) = (Uuid::now_v7(), Uuid::now_v7());
         enter(&pool, &soybean, None, Some(current.id()), 60_000, 0).await;
-        enter(&pool, &soybean, Some(marco), Some(current.id()), 120_000, 0).await;
+        enter(&pool, &soybean, Some(magno), Some(current.id()), 120_000, 0).await;
         enter(&pool, &soybean, Some(joao), Some(previous.id()), 30_000, 0).await;
         enter(&pool, &soybean, Some(joao), None, 6_000, 0).await;
         enter(&pool, &diesel, None, None, 1_000, 600).await;
@@ -502,7 +502,7 @@ mod tests {
             vec![
                 GrainBalanceSummary {
                     product_id: soybean.id(),
-                    owner_id: Some(marco),
+                    owner_id: Some(magno),
                     harvest_id: Some(current.id()),
                     quantity: 120_000,
                 },
@@ -520,7 +520,7 @@ mod tests {
             .collect();
         found.sort();
         let mut expected = vec![
-            (Some(marco), Some(current.id()), 120_000),
+            (Some(magno), Some(current.id()), 120_000),
             (Some(joao), Some(previous.id()), 30_000),
             (Some(joao), None, 6_000),
             (Some(ana), Some(current.id()), -5_000),
@@ -574,16 +574,16 @@ mod tests {
             .register(&harvest, &action(harvest.id()))
             .await
             .unwrap();
-        let (marco, carlos, joao) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+        let (magno, clovis, joao) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
         let current = Some(harvest.id());
-        insert_balance(&pool, company_id, soybean.id(), marco, current, -180_000).await;
-        insert_balance(&pool, company_id, soybean.id(), marco, None, -6_000).await;
-        insert_balance(&pool, company_id, soybean.id(), carlos, current, 60_000).await;
-        insert_balance(&pool, company_id, diesel.id(), marco, None, -1_000).await;
+        insert_balance(&pool, company_id, soybean.id(), magno, current, -180_000).await;
+        insert_balance(&pool, company_id, soybean.id(), magno, None, -6_000).await;
+        insert_balance(&pool, company_id, soybean.id(), clovis, current, 60_000).await;
+        insert_balance(&pool, company_id, diesel.id(), magno, None, -1_000).await;
         insert_balance(&pool, company_id, soybean.id(), joao, current, -9_000).await;
-        insert_balance(&pool, other.company_id(), other.id(), marco, None, -3_000).await;
+        insert_balance(&pool, other.company_id(), other.id(), magno, None, -3_000).await;
 
-        let found = find_negative_grain_balances(&pool, company_id, &[marco, carlos])
+        let found = find_negative_grain_balances(&pool, company_id, &[magno, clovis])
             .await
             .unwrap();
         let none = find_negative_grain_balances(&pool, company_id, &[])
@@ -595,13 +595,13 @@ mod tests {
             vec![
                 GrainBalanceSummary {
                     product_id: soybean.id(),
-                    owner_id: Some(marco),
+                    owner_id: Some(magno),
                     harvest_id: current,
                     quantity: -180_000,
                 },
                 GrainBalanceSummary {
                     product_id: soybean.id(),
-                    owner_id: Some(marco),
+                    owner_id: Some(magno),
                     harvest_id: None,
                     quantity: -6_000,
                 },
@@ -616,8 +616,8 @@ mod tests {
         cracked_corn: Product,
         diesel: Product,
         current: Option<Uuid>,
-        marco: Uuid,
-        carlos: Uuid,
+        magno: Uuid,
+        clovis: Uuid,
         joao: Uuid,
     }
 
@@ -646,23 +646,23 @@ mod tests {
             .register(&harvest, &action(harvest.id()))
             .await
             .unwrap();
-        let (marco, carlos, joao) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+        let (magno, clovis, joao) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
         let current = Some(harvest.id());
-        insert_balance(pool, company_id, soybean.id(), marco, None, -6_000).await;
-        insert_balance(pool, company_id, soybean.id(), marco, current, -180_000).await;
-        insert_balance(pool, company_id, soybean.id(), carlos, current, 60_000).await;
+        insert_balance(pool, company_id, soybean.id(), magno, None, -6_000).await;
+        insert_balance(pool, company_id, soybean.id(), magno, current, -180_000).await;
+        insert_balance(pool, company_id, soybean.id(), clovis, current, 60_000).await;
         insert_balance(pool, company_id, soybean.id(), joao, current, -9_000).await;
-        insert_balance(pool, company_id, cracked_corn.id(), marco, None, -15_000).await;
+        insert_balance(pool, company_id, cracked_corn.id(), magno, None, -15_000).await;
         insert_balance(pool, company_id, diesel.id(), joao, None, -1_000).await;
-        insert_balance(pool, other.company_id(), other.id(), marco, None, -3_000).await;
+        insert_balance(pool, other.company_id(), other.id(), magno, None, -3_000).await;
         PartnerDebts {
             company_id,
             soybean,
             cracked_corn,
             diesel,
             current,
-            marco,
-            carlos,
+            magno,
+            clovis,
             joao,
         }
     }
@@ -697,14 +697,14 @@ mod tests {
             debt(
                 &debts.soybean,
                 "grain",
-                debts.marco,
+                debts.magno,
                 debts.current,
                 -180_000,
             ),
             debt(&debts.soybean, "grain", debts.joao, debts.current, -9_000),
         ];
         soybean_current.sort_by_key(|balance| balance.owner_id);
-        soybean_current.push(debt(&debts.soybean, "grain", debts.marco, None, -6_000));
+        soybean_current.push(debt(&debts.soybean, "grain", debts.magno, None, -6_000));
 
         let found = find_negative_partner_balances(&pool, debts.company_id, None)
             .await
@@ -717,7 +717,7 @@ mod tests {
                 vec![debt(
                     &debts.cracked_corn,
                     "animal_feed",
-                    debts.marco,
+                    debts.magno,
                     None,
                     -15_000
                 )],
@@ -733,7 +733,7 @@ mod tests {
         let found = find_negative_partner_balances(
             &pool,
             debts.company_id,
-            Some(&[debts.marco, debts.carlos]),
+            Some(&[debts.magno, debts.clovis]),
         )
         .await
         .unwrap();
@@ -748,16 +748,16 @@ mod tests {
                     debt(
                         &debts.soybean,
                         "grain",
-                        debts.marco,
+                        debts.magno,
                         debts.current,
                         -180_000
                     ),
-                    debt(&debts.soybean, "grain", debts.marco, None, -6_000),
+                    debt(&debts.soybean, "grain", debts.magno, None, -6_000),
                 ],
                 vec![debt(
                     &debts.cracked_corn,
                     "animal_feed",
-                    debts.marco,
+                    debts.magno,
                     None,
                     -15_000
                 )],
@@ -771,7 +771,7 @@ mod tests {
         let debts = partner_debts(&pool).await;
 
         let found =
-            find_negative_grain_balances(&pool, debts.company_id, &[debts.marco, debts.joao])
+            find_negative_grain_balances(&pool, debts.company_id, &[debts.magno, debts.joao])
                 .await
                 .unwrap();
 
@@ -786,7 +786,7 @@ mod tests {
     #[sqlx::test(migrations = false)]
     async fn negative_grain_balances_equal_the_grain_rows_of_the_partner_balances(pool: PgPool) {
         let debts = partner_debts(&pool).await;
-        let owners = [debts.marco, debts.carlos, debts.joao];
+        let owners = [debts.magno, debts.clovis, debts.joao];
 
         let grain = find_negative_grain_balances(&pool, debts.company_id, &owners)
             .await
@@ -810,9 +810,9 @@ mod tests {
             vec![
                 GrainBalanceSummary {
                     product_id: debts.soybean.id(),
-                    owner_id: Some(debts.marco.min(debts.joao)),
+                    owner_id: Some(debts.magno.min(debts.joao)),
                     harvest_id: debts.current,
-                    quantity: if debts.marco < debts.joao {
+                    quantity: if debts.magno < debts.joao {
                         -180_000
                     } else {
                         -9_000
@@ -820,9 +820,9 @@ mod tests {
                 },
                 GrainBalanceSummary {
                     product_id: debts.soybean.id(),
-                    owner_id: Some(debts.marco.max(debts.joao)),
+                    owner_id: Some(debts.magno.max(debts.joao)),
                     harvest_id: debts.current,
-                    quantity: if debts.marco < debts.joao {
+                    quantity: if debts.magno < debts.joao {
                         -9_000
                     } else {
                         -180_000
@@ -830,7 +830,7 @@ mod tests {
                 },
                 GrainBalanceSummary {
                     product_id: debts.soybean.id(),
-                    owner_id: Some(debts.marco),
+                    owner_id: Some(debts.magno),
                     harvest_id: None,
                     quantity: -6_000,
                 },
@@ -854,14 +854,14 @@ mod tests {
             .await
             .unwrap();
 
-        let found = find_negative_partner_balances(&pool, debts.company_id, Some(&[debts.marco]))
+        let found = find_negative_partner_balances(&pool, debts.company_id, Some(&[debts.magno]))
             .await
             .unwrap();
 
         assert!(found.contains(&debt(
             &debts.cracked_corn,
             "animal_feed",
-            debts.marco,
+            debts.magno,
             None,
             -15_000
         )));
@@ -874,7 +874,7 @@ mod tests {
         let found = find_negative_partner_balances(&pool, Uuid::now_v7(), None)
             .await
             .unwrap();
-        let asked = find_negative_partner_balances(&pool, Uuid::now_v7(), Some(&[debts.marco]))
+        let asked = find_negative_partner_balances(&pool, Uuid::now_v7(), Some(&[debts.magno]))
             .await
             .unwrap();
 

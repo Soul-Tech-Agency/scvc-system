@@ -43,7 +43,7 @@ On a phone the mark goes with the badges at the bottom ("[No estoque] [Manual] [
 | M-12          15/12/2026 09:12  Soja      João da Silva   ABC1D23  18.000 kg 18.000 kg [No estoque]   |
 | [Entrada]                                                                                              |
 | [Manual] Doc. 8841                                                                                     |
-| 48213         14/12/2026 09:12  Milho     Marco           DEF2G34  27.400 kg 27.400 kg [No estoque]   |
+| 48213         14/12/2026 09:12  Milho     Magno           DEF2G34  27.400 kg 27.400 kg [No estoque]   |
 | [Saída]                                                                                                |
 | Balança da matriz                                                                                      |
 ```
@@ -162,7 +162,7 @@ A manual ticket is corrected with the same page, the same reason, the same "Corr
 | Descontos | **section absent** in S1 (S2) |
 | Pesagem avulsa | **absent** (AC-11) |
 
-The pickers never say "código", "Sem vínculo", or "Vincular": they pick records (6.12), and the placeholders are "Escolha o produto", "Escolha o produtor", "Escolha o cliente", "Escolha a transportadora", "Escolha o motorista", "Escolha a cerealista". Without `product:read` or `partner:read` the picker is replaced by the current value and "Você não tem permissão para ver os produtos." (or "os parceiros."), as 6.12 says. The names in the summary of "O que vai mudar" are the registry's: "Produtor: de João da Silva para Marco." (no "código"). The field registry of `ticket.md` gains `source_document` = "Nº do documento de origem".
+The pickers never say "código", "Sem vínculo", or "Vincular": they pick records (6.12), and the placeholders are "Escolha o produto", "Escolha o produtor", "Escolha o cliente", "Escolha a transportadora", "Escolha o motorista", "Escolha a cerealista". Without `product:read` or `partner:read` the picker is replaced by the current value and "Você não tem permissão para ver os produtos." (or "os parceiros."), as 6.12 says. The names in the summary of "O que vai mudar" are the registry's: "Produtor: de João da Silva para Magno." (no "código"). The field registry of `ticket.md` gains `source_document` = "Nº do documento de origem".
 
 ### Limits and the date
 

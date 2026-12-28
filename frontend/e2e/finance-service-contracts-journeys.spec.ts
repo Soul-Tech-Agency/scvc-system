@@ -73,7 +73,7 @@ test.describe("Contratos de serviço: jornadas", () => {
 
     await expect(page.getByText("Contrato de serviço 001/2026 cadastrado.")).toBeVisible();
     await expect(page).toHaveURL(new RegExp(`${BASE}/${CONTRACT_ID}$`));
-    await expect(page.getByRole("heading", { level: 1, name: "Contrato de serviço 001/2026 · Porto Cereais" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "Contrato de serviço 001/2026 · Prado Cereais" })).toBeVisible();
 
     const body = (state.bodies.register ?? [])[0] as Record<string, unknown>;
     expect(body).not.toHaveProperty("number");
@@ -138,7 +138,7 @@ test.describe("Contratos de serviço: jornadas", () => {
 
     await expect(page.getByText("Medição confirmada.")).toBeVisible();
     await expect(page).toHaveURL(new RegExp(`${BASE}/${CONTRACT_ID}/medicoes/${STATEMENT_ID}$`));
-    await expect(page.getByRole("heading", { level: 1, name: /^Medição de .* · Contrato de serviço 001\/2026 · Porto Cereais$/ })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: /^Medição de .* · Contrato de serviço 001\/2026 · Prado Cereais$/ })).toBeVisible();
 
     const preview = (state.bodies.preview ?? [])[0] as Record<string, unknown>;
     expect(preview).toMatchObject({ service_contract_id: CONTRACT_ID, from: "2026-11-01" });
@@ -156,7 +156,7 @@ test.describe("Contratos de serviço: jornadas", () => {
   test("reverses a statement after the confirmation and frees its tickets", { tag: "@visual" }, async ({ page }) => {
     const state = serviceState({ links: billedLinks(), statements: [aStatement()] });
     await openService(page, `${BASE}/${CONTRACT_ID}/medicoes/${STATEMENT_ID}`, state);
-    await expect(page.getByRole("heading", { level: 1, name: "Medição de 24/11/2026 · Contrato de serviço 001/2026 · Porto Cereais" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "Medição de 24/11/2026 · Contrato de serviço 001/2026 · Prado Cereais" })).toBeVisible();
     await expect(page.getByText("Prestação de serviço de Soja em 24/11/2026")).toBeVisible();
     await expectAccessible(page);
 
@@ -183,7 +183,7 @@ test.describe("Contratos de serviço: jornadas", () => {
     await openService(page, `${BASE}/${CONTRACT_ID}`, state);
     await page.getByRole("button", { name: "Mais ações" }).click();
     await page.getByRole("menuitem", { name: "Encerrar contrato" }).click();
-    const close = page.getByRole("alertdialog", { name: "Encerrar o contrato de serviço 001/2026 com Porto Cereais?" });
+    const close = page.getByRole("alertdialog", { name: "Encerrar o contrato de serviço 001/2026 com Prado Cereais?" });
     await expect(close).toContainText("Ele não recebe mais tickets nem medições.");
     await close.getByRole("button", { name: "Encerrar contrato" }).click();
     await expect(page.getByText("Contrato encerrado.")).toBeVisible();
@@ -192,7 +192,7 @@ test.describe("Contratos de serviço: jornadas", () => {
     await expectAccessible(page);
 
     await page.getByRole("button", { name: "Reabrir contrato" }).first().click();
-    const reopen = page.getByRole("alertdialog", { name: "Reabrir o contrato de serviço 001/2026 com Porto Cereais?" });
+    const reopen = page.getByRole("alertdialog", { name: "Reabrir o contrato de serviço 001/2026 com Prado Cereais?" });
     await reopen.getByRole("button", { name: "Reabrir contrato" }).click();
     await expect(page.getByText("Contrato reaberto.")).toBeVisible();
     expect(state.bodies.reopen).toEqual([{ version: 4 }]);
@@ -237,7 +237,7 @@ test.describe("Contratos de serviço: a aba e a lista", () => {
       "aria-current",
       "page",
     );
-    await expect(page.getByRole("link", { name: "Contrato de serviço 001/2026 · Porto Cereais" })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Contrato de serviço 001/2026 · Prado Cereais" })).toBeVisible();
     await expectAccessible(page);
   });
 

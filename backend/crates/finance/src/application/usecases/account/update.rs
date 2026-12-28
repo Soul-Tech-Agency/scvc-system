@@ -241,8 +241,8 @@ mod tests {
     #[tokio::test]
     async fn ac_25_the_owner_corrects_the_opening_balance_and_every_balance_follows() {
         let kit = Kit::new();
-        let account = kit.account("Sicredi PJ", 94_500_000);
-        for day in 1..=175 {
+        let account = kit.account("Sicredi PJ", 81_200_000);
+        for day in 1..=168 {
             kit.manual_transaction(
                 &account,
                 CashDirection::Out,
@@ -256,23 +256,23 @@ mod tests {
             .handle(
                 &kit.owner(),
                 UpdateAccountRequest {
-                    opening_balance: Some(39_500),
+                    opening_balance: Some(43_700),
                     ..request(account.id())
                 },
             )
             .await
             .unwrap();
 
-        assert_eq!(response.data.balance, 39_500 - 17_500);
+        assert_eq!(response.data.balance, 43_700 - 16_800);
         assert_eq!(response.first_transaction_on, Some(date("2026-01-01")));
         assert_eq!(kit.store.state().transactions, before);
         let action = &kit.store.actions()[0];
         assert_eq!(action.action, "finance.account.update");
         assert_eq!(
             action.before.as_ref().unwrap()["opening_balance"],
-            94_500_000
+            81_200_000
         );
-        assert_eq!(action.after.as_ref().unwrap()["opening_balance"], 39_500);
+        assert_eq!(action.after.as_ref().unwrap()["opening_balance"], 43_700);
     }
 
     #[tokio::test]

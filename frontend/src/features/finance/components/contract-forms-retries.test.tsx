@@ -96,7 +96,7 @@ const partnerContract: RegisterCase = {
   refreshed: [partnerContractKeys.lists(), partnerContractKeys.nextNumber(), partnerContractKeys.sellers()],
   serve: () => {
     const { SELLER_ID, BUYER_ID, PRODUCT_ID, HARVEST_ID } = partnerContracts;
-    partnerServe.serveEligibleSellers([{ partner_id: SELLER_ID, name: "Marco" }]);
+    partnerServe.serveEligibleSellers([{ partner_id: SELLER_ID, name: "Magno" }]);
     partnerServe.serveNextNumber("004/2026");
     partnerServe.serveSellerBalance(null);
     servePartners([aPartner({ id: BUYER_ID, name: "Empresa B", types: ["customer"] })]);
@@ -143,7 +143,7 @@ const serviceContract: RegisterCase = {
   steps: true,
   refreshed: [serviceContractKeys.lists(), serviceContractKeys.nextNumber()],
   serve: () => {
-    servePartners([aPartner({ id: services.PARTNER_ID, name: "Porto Cereais" })]);
+    servePartners([aPartner({ id: services.PARTNER_ID, name: "Prado Cereais" })]);
     serveProducts([aProduct({ id: services.PRODUCT_ID, name: "Soja" })]);
     serveHarvests([
       aHarvest({
@@ -179,7 +179,7 @@ function PriceDialog({ product = MILHO_ID }: { product?: string }) {
       open={shown}
       onOpenChange={setShown}
       partnerId={PARTNER_ID}
-      partnerName="Marco"
+      partnerName="Magno"
       line={line}
       lines={[line]}
     />
@@ -289,7 +289,7 @@ describe("a reference price sent again", () => {
       shareholderHttp.get("/shareholder-positions/{partner_id}", ({ response }) => {
         const base = aPosition();
         const line = aGrainLine({
-          reference_price: { price_per_sack: price, set_at: "2026-12-11T15:00:00Z", set_by_name: "Marco" },
+          reference_price: { price_per_sack: price, set_at: "2026-12-11T15:00:00Z", set_by_name: "Magno" },
         });
         return response(200).json({
           data: {

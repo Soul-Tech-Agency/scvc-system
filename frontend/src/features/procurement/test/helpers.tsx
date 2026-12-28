@@ -47,7 +47,7 @@ export function renderPage(
   );
 }
 
-export function serveMe(name = "Marquinho") {
+export function serveMe(name = "Marcelino") {
   server.use(http.get("/me", ({ response }) => response(200).json({ data: aUser({ id: ME_ID, name }) })));
 }
 
@@ -68,7 +68,7 @@ export function serveSettings(approvalRequired: boolean | "error" = false): Reco
   return recorded;
 }
 
-export function serveNames(names: string[] = ["Casa do Construtor", "Marquinho"]) {
+export function serveNames(names: string[] = ["Casa do Construtor", "Marcelino"]) {
   server.use(
     http.get("/purchase-requests/store-names", ({ response }) => response(200).json({ data: names })),
     http.get("/purchase-requests/person-names", ({ response }) => response(200).json({ data: names })),

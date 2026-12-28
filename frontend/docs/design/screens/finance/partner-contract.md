@@ -34,17 +34,17 @@ Desktop, open, with two loads and one note:
 +------------------------------------------------------------------------------+
 | Contratos de sócios / 004/2026                                               |
 |                                                                              |
-| Contrato de sócio 004/2026 · Marco para Trading Y   [Contrato de sócio] [Aberto]|
+| Contrato de sócio 004/2026 · Magno para Trading Y   [Contrato de sócio] [Aberto]|
 |                                              [ Editar ] [Mais ações v]       |
 | Soja · Soja 2025/26 · 5.000,00 sc                                            |
 |                                                                              |
 | (i) Este contrato é do sócio. A venda e o dinheiro são dele: nada entra nas  |
 |     vendas, nas contas nem no resultado da empresa. Cada carga é uma         |
-|     retirada de Marco, com a taxa de secagem e limpeza, como sempre.         |
+|     retirada de Magno, com a taxa de secagem e limpeza, como sempre.         |
 |                                                                              |
 | O contrato                                                                   |
 |   Número           004/2026                                                  |
-|   Vendedor (sócio) Marco Antonio Martins Ramos                               |
+|   Vendedor (sócio) Magno Antonio Moreira Lemos                               |
 |   Comprador        Trading Y                                                 |
 |   Produto          Soja                                                      |
 |   Safra            Soja 2025/26                                              |
@@ -65,8 +65,8 @@ Desktop, open, with two loads and one note:
 | | 14/11/2026  Ticket 48240   600,00 sc     Soja 2024/25                [..] | |
 | |             Carga lançada na safra Soja 2024/25.                          | |
 | +--------------------------------------------------------------------------+ |
-| As cargas são ligadas na retirada ou no ticket de saída de Marco.            |
-| Ver retiradas de Marco                                                       |
+| As cargas são ligadas na retirada ou no ticket de saída de Magno.            |
+| Ver retiradas de Magno                                                       |
 |                                                                              |
 | Notas do sócio (1)                                    [ + Adicionar notas ]  |
 | A nota do sócio fica guardada aqui, no contrato. Ela não entra nas notas da  |
@@ -91,7 +91,7 @@ Desktop, open, with two loads and one note:
 | Part | Content |
 |---|---|
 | Breadcrumb | "Contratos de sócios / {número}"; below 640 px a single link "Contratos de sócios" |
-| Title | the full form: "Contrato de sócio 004/2026 · Marco para Trading Y" |
+| Title | the full form: "Contrato de sócio 004/2026 · Magno para Trading Y" |
 | Badges | **Contrato de sócio** and the situation (**Aberto** / **Encerrado**) |
 | Description | "{produto} · {safra} · {quantidade} sc" |
 | Button "Editar" | `outline`; owner or `partner_contract:update`; open only |
@@ -173,19 +173,19 @@ The section of `contract-signed-copies.md` ("The section", "Open and download", 
 ## Confirmations
 
 **Encerrar** (`simple`):
-- **Title:** "Encerrar o contrato de sócio 004/2026, de Marco para Trading Y?"
+- **Title:** "Encerrar o contrato de sócio 004/2026, de Magno para Trading Y?"
 - **Text:** "Ele não recebe novas cargas. As cargas ligadas e as notas continuam. Você pode reabri-lo depois."
 - **Buttons:** "Cancelar" and "Encerrar contrato" (pending "Encerrando…").
 - **Success:** toast "Contrato encerrado."
 
 **Reabrir** (`simple`):
-- **Title:** "Reabrir o contrato de sócio 004/2026, de Marco para Trading Y?"
+- **Title:** "Reabrir o contrato de sócio 004/2026, de Magno para Trading Y?"
 - **Text:** "Ele volta a receber cargas e pode ser alterado."
 - **Buttons:** "Cancelar" and "Reabrir contrato" (pending "Reabrindo…").
 - **Success:** toast "Contrato reaberto." (AC-4)
 
 **Remover** (`simple`; only without loads):
-- **Title:** "Remover o contrato de sócio 004/2026, de Marco para Trading Y?"
+- **Title:** "Remover o contrato de sócio 004/2026, de Magno para Trading Y?"
 - **Text:** "Ele sai da lista de contratos de sócios, com as notas anexadas. Esta ação não pode ser desfeita."
 - **Buttons:** "Cancelar" and "Remover" (pending "Removendo…").
 - **Success:** toast "Contrato removido.", and the page goes to the list.

@@ -67,7 +67,7 @@ async fn mirror(pool: &PgPool, kit: &Shareholders) -> Repositories {
             assert!(repositories.unit_of_work.commit(unmarked).await.unwrap());
         }
     }
-    for partner in [kit.marco, kit.carlos] {
+    for partner in [kit.magno, kit.clovis] {
         sqlx::query(
             "INSERT INTO finance.settings_shareholders (company_id, partner_id) VALUES ($1, $2)",
         )
@@ -89,7 +89,7 @@ async fn purchase(pool: &PgPool, kit: &Shareholders) -> Uuid {
     )
     .bind(id)
     .bind(kit.kit.company_id)
-    .bind(kit.marco)
+    .bind(kit.magno)
     .bind(kit.kit.corn.id)
     .execute(pool)
     .await
@@ -150,26 +150,26 @@ async fn the_position_reads_the_lines_the_totals_and_the_purchase_breakdown(pool
     let purchase_id = Uuid::now_v7();
     let corn_payable = kit.title(
         TitleKind::Payable,
-        Some(kit.marco),
+        Some(kit.magno),
         TitleOrigin::Purchase(purchase_id),
         15_000_000,
     );
     kit.title(
         TitleKind::Payable,
-        Some(kit.marco),
+        Some(kit.magno),
         TitleOrigin::EmployeePayment(Uuid::now_v7()),
         9_000,
     );
-    let paid_to_him = kit.open_payable(kit.marco, 4_000);
+    let paid_to_him = kit.open_payable(kit.magno, 4_000);
     kit.settle(&paid_to_him, 4_000, 0, 0, "2026-10-01");
     for origin in [
         TitleOrigin::Withdrawal(Uuid::now_v7()),
         TitleOrigin::ServiceStatement(Uuid::now_v7()),
         TitleOrigin::WaiverShortfallCharge(Uuid::now_v7()),
     ] {
-        kit.title(TitleKind::Receivable, Some(kit.marco), origin, 7_000);
+        kit.title(TitleKind::Receivable, Some(kit.magno), origin, 7_000);
     }
-    let quirera = kit.open_receivable(kit.marco, 2_500);
+    let quirera = kit.open_receivable(kit.magno, 2_500);
     let bill = kit.title(
         TitleKind::Payable,
         Some(kit.kit.supplier),
@@ -180,9 +180,9 @@ async fn the_position_reads_the_lines_the_totals_and_the_purchase_breakdown(pool
     kit.settle(&bill, 3_000, 0, 200, "2026-08-10");
     let reversed = reversed_settlement(&kit, &bill, 1_000);
     kit.kit.store.seed(|state| state.settlements.push(reversed));
-    let mark = kit.mark(&bill, kit.marco);
+    let mark = kit.mark(&bill, kit.magno);
     let unmarked_bill = kit.paid_bill(7_000);
-    let mut unmarked = kit.mark(&unmarked_bill, kit.marco);
+    let mut unmarked = kit.mark(&unmarked_bill, kit.magno);
     unmarked.unmark(kit.clerk, "Engano").unwrap();
     kit.kit.store.seed(|state| {
         state
@@ -190,8 +190,8 @@ async fn the_position_reads_the_lines_the_totals_and_the_purchase_breakdown(pool
             .retain(|stored| stored.id() != unmarked.id());
         state.shareholder_marks.push(unmarked.clone());
     });
-    kit.price(kit.marco, 5_000);
-    let current = kit.price(kit.marco, 6_000);
+    kit.price(kit.magno, 5_000);
+    let current = kit.price(kit.magno, 6_000);
     let other_company = Uuid::now_v7();
     let repositories = mirror(&pool, &kit).await;
     sqlx::query("UPDATE finance.titles SET origin_id = $2 WHERE id = $1")
@@ -204,19 +204,19 @@ async fn the_position_reads_the_lines_the_totals_and_the_purchase_breakdown(pool
         "INSERT INTO finance.settings_shareholders (company_id, partner_id) VALUES ($1, $2)",
     )
     .bind(other_company)
-    .bind(kit.marco)
+    .bind(kit.magno)
     .execute(&pool)
     .await
     .unwrap();
 
     let snapshot = repositories
         .shareholders
-        .position(kit.kit.company_id, Some(kit.marco), 500)
+        .position(kit.kit.company_id, Some(kit.magno), 500)
         .await
         .unwrap();
 
-    assert_eq!(snapshot.shareholder_ids, [kit.marco]);
-    let lines = snapshot.lines_of(kit.marco);
+    assert_eq!(snapshot.shareholder_ids, [kit.magno]);
+    let lines = snapshot.lines_of(kit.magno);
     assert_eq!(lines.open_payables.count, 1);
     assert_eq!(lines.open_payables.total, 15_000_000);
     let payable = &lines.open_payables.items[0];
@@ -261,7 +261,7 @@ async fn each_list_stops_at_its_limit_and_its_total_covers_every_line(pool: PgPo
     migrate(&pool).await;
     let kit = Shareholders::new();
     for amount in [100, 200, 300] {
-        kit.open_payable(kit.marco, amount);
+        kit.open_payable(kit.magno, amount);
     }
     let repositories = mirror(&pool, &kit).await;
 
@@ -276,12 +276,12 @@ async fn each_list_stops_at_its_limit_and_its_total_covers_every_line(pool: PgPo
         .await
         .unwrap();
 
-    let lines = limited.lines_of(kit.marco);
+    let lines = limited.lines_of(kit.magno);
     assert_eq!(lines.open_payables.items.len(), 2);
     assert_eq!(lines.open_payables.count, 3);
     assert_eq!(lines.open_payables.total, 600);
     assert!(lines.open_payables.truncated());
-    let totals = totals_only.lines_of(kit.marco);
+    let totals = totals_only.lines_of(kit.magno);
     assert!(totals.open_payables.items.is_empty());
     assert_eq!(totals.open_payables.total, 600);
     assert_eq!(limited.shareholder_ids.len(), 2);
@@ -291,10 +291,10 @@ async fn each_list_stops_at_its_limit_and_its_total_covers_every_line(pool: PgPo
 async fn the_postgres_answer_matches_the_fakes(pool: PgPool) {
     migrate(&pool).await;
     let kit = Shareholders::new();
-    kit.open_payable(kit.marco, 1_500);
-    kit.open_receivable(kit.carlos, 700);
+    kit.open_payable(kit.magno, 1_500);
+    kit.open_receivable(kit.clovis, 700);
     let bill = kit.paid_bill(2_000);
-    kit.mark(&bill, kit.carlos);
+    kit.mark(&bill, kit.clovis);
     let repositories = mirror(&pool, &kit).await;
 
     let fake = kit
@@ -310,7 +310,7 @@ async fn the_postgres_answer_matches_the_fakes(pool: PgPool) {
         .await
         .unwrap();
 
-    for partner in [kit.marco, kit.carlos] {
+    for partner in [kit.magno, kit.clovis] {
         let (fake, postgres) = (fake.lines_of(partner), postgres.lines_of(partner));
         assert_eq!(fake.open_payables, postgres.open_payables);
         assert_eq!(fake.open_receivables, postgres.open_receivables);
@@ -324,20 +324,20 @@ async fn another_companys_title_or_mark_never_shows(pool: PgPool) {
     migrate(&pool).await;
     let kit = Shareholders::new();
     let other = Shareholders::new();
-    other.open_payable(kit.marco, 5_000);
+    other.open_payable(kit.magno, 5_000);
     let other_bill = other.paid_bill(1_000);
-    other.mark(&other_bill, kit.marco);
-    other.price(kit.marco, 7_000);
+    other.mark(&other_bill, kit.magno);
+    other.price(kit.magno, 7_000);
     mirror(&pool, &other).await;
     let repositories = mirror(&pool, &kit).await;
 
     let snapshot = repositories
         .shareholders
-        .position(kit.kit.company_id, Some(kit.marco), 500)
+        .position(kit.kit.company_id, Some(kit.magno), 500)
         .await
         .unwrap();
 
-    let lines = snapshot.lines_of(kit.marco);
+    let lines = snapshot.lines_of(kit.magno);
     assert!(lines.open_payables.items.is_empty());
     assert!(lines.paid_bills.items.is_empty());
     assert!(snapshot.prices.is_empty());
@@ -367,7 +367,7 @@ async fn a_mark_cannot_name_another_companys_title(pool: PgPool) {
     .bind(Uuid::now_v7())
     .bind(kit.kit.company_id)
     .bind(foreign.id())
-    .bind(kit.marco)
+    .bind(kit.magno)
     .bind(kit.clerk)
     .execute(&pool)
     .await;
@@ -385,7 +385,7 @@ async fn a_mark_cannot_name_another_companys_title(pool: PgPool) {
 async fn a_reference_price_is_never_updated(pool: PgPool) {
     migrate(&pool).await;
     let kit = Shareholders::new();
-    let price = kit.price(kit.marco, 6_000);
+    let price = kit.price(kit.magno, 6_000);
     mirror(&pool, &kit).await;
 
     let updated = sqlx::query(
@@ -436,7 +436,7 @@ async fn two_marks_of_one_title_at_the_same_time_leave_one(pool: PgPool) {
         }
     };
 
-    let (one, other) = tokio::join!(commit(kit.marco), commit(kit.carlos));
+    let (one, other) = tokio::join!(commit(kit.magno), commit(kit.clovis));
 
     let results = [one, other];
     assert_eq!(results.iter().filter(|result| result.is_ok()).count(), 1);
@@ -458,7 +458,7 @@ async fn an_unmark_writes_once_and_keeps_the_row(pool: PgPool) {
     migrate(&pool).await;
     let kit = Shareholders::new();
     let bill = kit.paid_bill(1_000);
-    let mut mark = kit.mark(&bill, kit.marco);
+    let mut mark = kit.mark(&bill, kit.magno);
     let repositories = mirror(&pool, &kit).await;
     mark.unmark(kit.clerk, "Conta era da empresa").unwrap();
     let unmark = || {
@@ -500,8 +500,8 @@ async fn the_company_purge_takes_the_prices_and_the_marks_before_the_titles(pool
     migrate(&pool).await;
     let kit = Shareholders::new();
     let bill = kit.paid_bill(1_000);
-    kit.mark(&bill, kit.marco);
-    kit.price(kit.marco, 6_000);
+    kit.mark(&bill, kit.magno);
+    kit.price(kit.magno, 6_000);
     mirror(&pool, &kit).await;
     let purge = PgCompanyDataRepository::new(pool.clone());
 
@@ -535,15 +535,15 @@ async fn the_export_carries_every_price_and_every_mark(pool: PgPool) {
     migrate(&pool).await;
     let kit = Shareholders::new();
     let bill = kit.paid_bill(1_000);
-    let mut mark = kit.mark(&bill, kit.marco);
+    let mut mark = kit.mark(&bill, kit.magno);
     mark.unmark(kit.clerk, "Engano").unwrap();
     kit.kit
         .store
         .seed(|state| state.shareholder_marks = vec![mark.clone()]);
-    let old = kit.price(kit.marco, 5_000);
+    let old = kit.price(kit.magno, 5_000);
     let new = ShareholderReferencePrice::new(
         kit.kit.company_id,
-        kit.marco,
+        kit.magno,
         kit.kit.corn.id,
         6_000,
         kit.clerk,
@@ -603,7 +603,7 @@ async fn a_live_mark_refuses_the_title_purge_with_nothing_written(pool: PgPool) 
     migrate(&pool).await;
     let kit = Shareholders::new();
     let title = kit.open_payable(kit.kit.supplier, 1_000);
-    kit.mark(&title, kit.marco);
+    kit.mark(&title, kit.magno);
     let repositories = mirror(&pool, &kit).await;
 
     let refused = purge(&repositories, &kit, &title).await;
@@ -633,7 +633,7 @@ async fn a_mark_made_live_after_the_check_still_refuses_the_purge_as_a_rule(pool
         .push(Stored::New(ShareholderBillMark::new(
             kit.kit.company_id,
             title.id(),
-            kit.marco,
+            kit.magno,
             kit.clerk,
         )));
     repositories.unit_of_work.commit(late).await.unwrap();
@@ -655,7 +655,7 @@ async fn unmarked_marks_go_with_the_purged_title_never_as_a_conflict(pool: PgPoo
     migrate(&pool).await;
     let kit = Shareholders::new();
     let title = kit.open_payable(kit.kit.supplier, 1_000);
-    for partner in [kit.marco, kit.carlos] {
+    for partner in [kit.magno, kit.clovis] {
         let mut mark = kit.mark(&title, partner);
         mark.unmark(kit.clerk, "Engano").unwrap();
         kit.kit.store.seed(|state| {
@@ -686,7 +686,7 @@ async fn a_live_mark_on_a_removed_title_is_unmarked(pool: PgPool) {
     migrate(&pool).await;
     let kit = Shareholders::new();
     let mut title = kit.paid_bill(1_000);
-    let mut mark = kit.mark(&title, kit.marco);
+    let mut mark = kit.mark(&title, kit.magno);
     title.remove();
     kit.kit.store_title(&title);
     let repositories = mirror(&pool, &kit).await;
@@ -741,7 +741,7 @@ async fn a_purge_that_waits_for_an_uncommitted_mark_is_refused_and_deletes_nothi
         .bind(Uuid::now_v7())
         .bind(kit.kit.company_id)
         .bind(title.id())
-        .bind(kit.marco)
+        .bind(kit.magno)
         .bind(kit.clerk)
         .execute(&mut *marking)
         .await
@@ -781,7 +781,7 @@ async fn a_mark_that_loses_to_a_committed_purge_is_refused_by_the_foreign_key(po
     let marking = tokio::spawn({
         let pool = pool.clone();
         let (company, partner, clerk, title) =
-            (kit.kit.company_id, kit.marco, kit.clerk, title.id());
+            (kit.kit.company_id, kit.magno, kit.clerk, title.id());
         async move {
             sqlx::query(RAW_MARK)
                 .bind(Uuid::now_v7())

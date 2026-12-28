@@ -31,7 +31,7 @@ function setup() {
   return { wrapper, invalidate };
 }
 
-const BODY = { amount: 140_500, settled_on: "2026-12-14", reason: REASON, version: 3 };
+const BODY = { amount: 124_000, settled_on: "2026-12-14", reason: REASON, version: 3 };
 
 describe("Não cobrar hooks", () => {
   it("previews without invalidating anything", async () => {

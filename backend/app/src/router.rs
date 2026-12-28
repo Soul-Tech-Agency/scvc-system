@@ -2090,7 +2090,7 @@ mod tests {
         let (status, _, partner) = call(
             "POST",
             "/partners",
-            json!({ "name": "Marco Antônio", "document": "529.982.247-25", "types": ["producer"] }),
+            json!({ "name": "Magno Antônio", "document": "529.982.247-25", "types": ["producer"] }),
         )
         .await;
         assert_eq!(status, StatusCode::CREATED, "{partner}");

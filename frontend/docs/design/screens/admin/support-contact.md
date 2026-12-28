@@ -25,7 +25,7 @@ In the **user menu** (3.3), after "Minhas sessões" (and "Dados exportados" when
 | (14) 3333-4444                             |
 |                                            |
 | E-mail                                     |
-| suporte@scvc.com.br        [ Copiar ]      |  mailto link + copy
+| suporte@exemplo.com.br     [ Copiar ]      |  mailto link + copy
 |                                            |
 |                          [ Fechar ]        |
 +--------------------------------------------+

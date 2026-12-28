@@ -19,20 +19,20 @@ PDF do contador
 [ PDF ] folha-outubro.pdf  (212 KB)   [ Abrir ] [ Baixar PDF ]         <- RunDocuments, or the empty line
 
 (!) Os totais calculados não batem com os do contador.                  <- Alert warning, only when it applies
-    Líquido: calculado R$ 11.865,21 · contador R$ 11.853,21 · diferença R$ 12,00.
+    Líquido: calculado R$ 13.197,21 · contador R$ 13.185,21 · diferença R$ 12,00.
 
 Totais                          Calculado      Contador       Diferença
-Proventos                       R$ 13.589,70   R$ 13.589,70   R$ 0,00       [Confere]
-Descontos                       R$  1.724,49   R$  1.724,49   R$ 0,00       [Confere]
-Líquido                         R$ 11.865,21   R$ 11.865,21   R$ 0,00       [Confere]
-Bases do contador   Base INSS R$ 13.589,70 · Base FGTS R$ 13.589,70 · FGTS R$ 1.087,14 · Base IRRF R$ 12.040,00
+Proventos                       R$ 15.149,70   R$ 15.149,70   R$ 0,00       [Confere]
+Descontos                       R$  1.952,49   R$  1.952,49   R$ 0,00       [Confere]
+Líquido                         R$ 13.197,21   R$ 13.197,21   R$ 0,00       [Confere]
+Bases do contador   Base INSS R$ 15.149,70 · Base FGTS R$ 15.149,70 · FGTS R$ 1.211,94 · Base IRRF R$ 12.040,00
 
 [Funcionários]  Rubricas  Versões
 +----------------------------------------------------------------------------------------------+
 | Funcionário      Cargo          Centro de custo   Proventos     Descontos    Líquido    FGTS |
-| Ana Souza        Tratorista     Máquina: Trator 1 R$ 3.100,00   R$ 340,00    R$ 2.760,00 R$ 280,66 |
+| Ana Souza        Tratorista     Máquina: Trator 1 R$ 3.100,00   R$ 340,00    R$ 2.760,00 R$ 296,66 |
 | ...                                                                                          |
-| Total (5)                                         R$ 13.589,70  R$ 1.724,49  R$ 11.865,21 R$ 1.087,14 |
+| Total (5)                                         R$ 15.149,70  R$ 1.952,49  R$ 13.197,21 R$ 1.211,94 |
 +----------------------------------------------------------------------------------------------+
 ```
 
@@ -55,7 +55,7 @@ A table (`dl` on phones), rows Proventos, Descontos, Líquido; columns **Calcula
 - Differences compare to the cent; any difference above zero is "Não confere" (the API decides; Q-PF3 asks the Architect whether a rounding tolerance of R$ 0,01 applies).
 - When the accountant's totals were not informed: the column "Contador" shows "—" and each row "Sem totais do contador"; a line explains "Informe os totais do contador ao corrigir a folha para conferir." (with `payroll:create`).
 - The warning `Alert` (`warning`, `role="status"`) is above the table, once, names the rows that differ and the difference in reais. It never blocks anything and never offers to "fix" a figure.
-- **Bases do contador** under the table: Base INSS, Base FGTS, Valor FGTS (sum of the per-employee values: "280,66 + 288,58 + …"), Base IRRF; each is the sum of what the accountant reported per employee (AC-7). They are **reported**, not recalculated. The estimated charges built on them are in `charges.md` ("Ver encargos" link).
+- **Bases do contador** under the table: Base INSS, Base FGTS, Valor FGTS (sum of the per-employee values: "296,66 + 312,58 + …"), Base IRRF; each is the sum of what the accountant reported per employee (AC-7). They are **reported**, not recalculated. The estimated charges built on them are in `charges.md` ("Ver encargos" link).
 
 ## Tab "Funcionários"
 
@@ -85,7 +85,7 @@ Cód.  Descrição               Ref.      Natureza     Valor
 998   INSS                    —         Desconto     R$   340,00
 
 Proventos R$ 3.268,75 · Descontos R$ 340,00 · Líquido R$ 2.928,75
-Base INSS R$ 3.268,75 · Base FGTS R$ 3.268,75 · FGTS R$ 280,66 · Base IRRF R$ 2.928,75
+Base INSS R$ 3.268,75 · Base FGTS R$ 3.268,75 · FGTS R$ 296,66 · Base IRRF R$ 2.928,75
 ```
 
 Lines are in the order recorded; an informativa line shows "Informativa" and is excluded from the sums. The sheet has a "Fechar" button, focus returns to the row. From it, with `payroll:read`, "Ver conciliação deste mês" (→ `reconciliation.md`) and "Ver custo do funcionário" (→ `relatorios.md` 2).
@@ -136,7 +136,7 @@ A small `Table`, newest first, with a reason line when the member gave one ("Mot
 
 ## Acceptance criteria covered
 
-AC-6 (header, PDF), AC-7 (employees, rubric lines, bases), AC-8 (totals vs the accountant's, warning not block), AC-9 (versions, reversal, the latest used by reports), AC-22/AC-30 (only with Folha), AC-24 (history link), AC-25 (the fixture: 13.589,70 / 1.724,49 / 11.865,21 / FGTS 1.087,14 are what this page shows for the farm's 10/2026 run), AC-39 (the PDF follows the permission).
+AC-6 (header, PDF), AC-7 (employees, rubric lines, bases), AC-8 (totals vs the accountant's, warning not block), AC-9 (versions, reversal, the latest used by reports), AC-22/AC-30 (only with Folha), AC-24 (history link), AC-25 (the fixture: 15.149,70 / 1.952,49 / 13.197,21 / FGTS 1.211,94 are what this page shows for the farm's 10/2026 run), AC-39 (the PDF follows the permission).
 
 ## API needs
 

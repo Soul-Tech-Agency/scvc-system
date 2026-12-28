@@ -51,7 +51,7 @@ Checks while building (the e2e asserts them):
 | Field | Typed or chosen |
 |---|---|
 | TALHÃO | search "A", choose "A" |
-| TRATORISTA | search "Jef…": the free text "Jeferson" (or the registered employee) |
+| TRATORISTA | search "Jef…": the free text "Januário" (or the registered employee) |
 | Q/BOMBA | `10` (the field shows the suffix "alq") |
 | MANHÃ | das `06:00` às `10:00` |
 | TARDE | das `15:00` às `19:00` |

@@ -43,7 +43,7 @@ describe("TicketSuggestionsPage", () => {
 
     expect(
       await screen.findByText(
-        "Entradas de Soja de Porto Cereais, já lançadas no estoque, pesadas de 01/11/2026 a 31/12/2026 e que ainda não estão em nenhum contrato de serviço.",
+        "Entradas de Soja de Prado Cereais, já lançadas no estoque, pesadas de 01/11/2026 a 31/12/2026 e que ainda não estão em nenhum contrato de serviço.",
       ),
     ).toBeInTheDocument();
     const [box] = await screen.findAllByRole("checkbox", { name: "Selecionar o ticket 48213" });

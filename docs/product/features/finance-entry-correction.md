@@ -12,8 +12,8 @@ Real cases given by the user [fact]:
 
 1. Receivable settlements entered with the NF-e date instead of the PIX date (see "Finding: the NF-e date" below).
 2. A settlement put on the PF account when the money left the PJ account.
-3. A R$ 2.000,00 difference in the amount of a receipt from RK.
-4. An account's opening balance typed as R$ 945 mil when it was R$ 395; fixing it took reversing and relaunching 175 settlements (the opening balance locks after the first lançamento).
+3. A R$ 2.000,00 difference in the amount of a receipt from TX.
+4. An account's opening balance typed as R$ 812 mil when it was R$ 437; fixing it took reversing and relaunching 168 settlements (the opening balance locks after the first lançamento).
 
 ## Users and outcome
 
@@ -71,7 +71,7 @@ Example: account "Sicredi PJ" (opened 01/01/2026, opening balance R$ 1.000,00) a
 
 ### S2 — Settlement
 
-Example: receivable "Venda soja RK", partner RK, installment 1 of R$ 50.000,00 due 30/09/2026; a settlement of R$ 48.000,00 on 25/09/2026 (the NF-e date) on account "Banco do Brasil PF"; the PIX actually came on 03/10/2026 into "Sicredi PJ".
+Example: receivable "Venda soja TX", partner TX, installment 1 of R$ 50.000,00 due 30/09/2026; a settlement of R$ 48.000,00 on 25/09/2026 (the NF-e date) on account "Banco do Brasil PF"; the PIX actually came on 03/10/2026 into "Sicredi PJ".
 
 - **AC-12** Given the example, when a member with `settlement:update` corrects the settlement to R$ 50.000,00 on 03/10/2026 on "Sicredi PJ", then the same settlement (same id) holds those values, and in the same commit its lançamento moves with it: In of R$ 50.000,00 on 03/10/2026 on "Sicredi PJ"; "Banco do Brasil PF" no longer has it; the installment is "Paga" (open R$ 0,00) and the title's status, `open_amount`, overdue mark, and totals follow ([Titles, installments, and settlements](../../../backend/crates/finance/docs/titles-and-settlements.md)). Covers real cases 1, 2, and 3.
 - **AC-13** The lançamento's amount is `amount + interest − discount` after the correction, which must stay greater than 0 (422 `invalid`, existing rule); interest and discount can be corrected (greater than or equal to 0).
@@ -92,13 +92,13 @@ Example: receivable "Venda soja RK", partner RK, installment 1 of R$ 50.000,00 d
 
 Decision Q-A (a).
 
-- **AC-25** Given account "Sicredi PJ" with opening balance R$ 945.000,00 and 175 lançamentos, when the owner corrects it to R$ 395,00, then the account's balance and every `balance_after` fall by R$ 944.605,00, and no lançamento or settlement changes (real case 4).
+- **AC-25** Given account "Sicredi PJ" with opening balance R$ 812.000,00 and 168 lançamentos, when the owner corrects it to R$ 437,00, then the account's balance and every `balance_after` fall by R$ 811.563,00, and no lançamento or settlement changes (real case 4).
 - **AC-26** The opening date can be corrected to a date not after the account's first lançamento; a later date answers 422 `account_has_transactions` with "A data de abertura não pode ficar depois do primeiro lançamento ({data})." The kind (banco/caixa) still can't change after the first lançamento.
 - **AC-27** Only the owner corrects the opening balance or date once the account has lançamentos (403 otherwise); before the first lançamento, `account:update` as today. The audit record has before and after.
 
 ### S4 — Many settlements at once, through the assistant
 
-Decisions Q-B (a) and the date warning. Example: 30 receivable settlements of RK registered on "Banco do Brasil PF" with each note's date; the member gives the assistant the bank statement of "Sicredi PJ" with the PIX dates.
+Decisions Q-B (a) and the date warning. Example: 30 receivable settlements of TX registered on "Banco do Brasil PF" with each note's date; the member gives the assistant the bank statement of "Sicredi PJ" with the PIX dates.
 
 - **AC-28** Given the example, when the member asks the assistant to correct them, then the assistant prepares one preview listing, per settlement: the partner, the title, the installment, before → after of each changed field (date, account, amount, interest, discount), and the installment's open amount after; plus the number of settlements and, per account, how its balance changes. Nothing changes until the member confirms; each settlement has its own date and account, never one value forced on all ([mcp-assistant](mcp-assistant.md) P-6, AC-35).
 - **AC-29** A batch has at most 100 settlements, and each counts as a write in the assistant's limits; more than 100 are split into several previews ([mcp-assistant](mcp-assistant.md) AC-42).

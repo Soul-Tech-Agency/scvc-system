@@ -21,15 +21,15 @@ A folha que o contador calculou, registrada mês a mês. O sistema não recalcul
 [ Competência: Últimos 12 meses v ] [ Tipo: Todos v ] [ Totais: Todos v ] [ (sliders) Mais filtros ]
 +----------------------------------------------------------------------------------------------+
 | Competência  Tipo        Funcion.  Proventos      Descontos     Líquido        Situação  PDF |
-| 09/2026      [Mensal]    5         R$ 13.402,10   R$ 1.690,02   R$ 11.712,08   [Confere]  PDF |
+| 09/2026      [Mensal]    5         R$ 14.902,10   R$ 1.890,02   R$ 13.012,08   [Confere]  PDF |
 |              Manual · v1                                                                      |
-| 08/2026      [Mensal]    5         R$ 13.402,10   R$ 1.690,02   R$ 11.712,08   [Não confere]  — |
+| 08/2026      [Mensal]    5         R$ 14.902,10   R$ 1.890,02   R$ 13.012,08   [Não confere]  — |
 |              Importada · v2 (atual)                                                           |
 +----------------------------------------------------------------------------------------------+
 1–12 de 12
 ```
 
-Phone (360 px): "Competência" inline, "Filtros (n)" sheet; each run is a list item: competência as the link and the badges at the end; second line "Mensal · Importada · v2"; third "Líquido R$ 11.712,08"; fourth the totals badge and, when present, "PDF do contador". "Importar" and "Nova folha" go under the title, full width, 44 px.
+Phone (360 px): "Competência" inline, "Filtros (n)" sheet; each run is a list item: competência as the link and the badges at the end; second line "Mensal · Importada · v2"; third "Líquido R$ 13.012,08"; fourth the totals badge and, when present, "PDF do contador". "Importar" and "Nova folha" go under the title, full width, 44 px.
 
 ## Components
 

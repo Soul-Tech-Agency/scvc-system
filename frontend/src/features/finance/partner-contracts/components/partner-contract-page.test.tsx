@@ -25,7 +25,7 @@ describe("PartnerContractPage", () => {
   it("shows the full name, the always-on notice and the progress", async () => {
     servePartnerContract(aPartnerContract());
     renderPage();
-    expect(await screen.findByRole("heading", { level: 1, name: /Contrato de sócio 004\/2026 · Marco para Trading Y/ })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 1, name: /Contrato de sócio 004\/2026 · Magno para Trading Y/ })).toBeInTheDocument();
     expect(screen.getByText(/nada entra nas vendas, nas contas nem no resultado da empresa/)).toBeInTheDocument();
     const progress = screen.getByRole("region", { name: "Andamento" });
     expect(within(progress).getByText("1.200,00 sc")).toBeInTheDocument();
@@ -47,7 +47,7 @@ describe("PartnerContractPage", () => {
     renderPage();
     expect(await screen.findByText("Entregue acima do contrato: 50,00 sc.")).toBeInTheDocument();
     expect(screen.getByText(/Este contrato foi encerrado em 20\/11\/2026/)).toBeInTheDocument();
-    expect(screen.getByText(/Marco não é mais sócio nas configurações/)).toBeInTheDocument();
+    expect(screen.getByText(/Magno não é mais sócio nas configurações/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Reabrir contrato" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Editar" })).not.toBeInTheDocument();
   });

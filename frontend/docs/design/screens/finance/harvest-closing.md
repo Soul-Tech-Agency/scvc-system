@@ -27,24 +27,24 @@ Desktop, the closing of the feature's example (AC-2), the sobra recorded:
 |     safra continue recebendo compras, vendas e tickets.                      |
 |                                                                              |
 | Resultado total                                                              |
-| R$ 61.798,00                                                                 |
-| Resultado bruto R$ 19.000,00  +  Sobra técnica R$ 42.798,00                  |
+| R$ 60.598,00                                                                 |
+| Resultado bruto R$ 19.000,00  +  Sobra técnica R$ 41.598,00                  |
 |                                                                              |
 | Soja                                                                         |
 | [ the result, the coverage and the owners of the position page, with the     |
 |   numbers of AC-2: Comprado 4.000,00 sc a R$ 115,50 / sc, Vendido 4.000,00   |
 |   sc a R$ 120,25 / sc, Ganho por saca R$ 4,75 / sc, Resultado bruto         |
 |   R$ 19.000,00, A entregar 1.000,00 sc, A receber 500,00 sc, Faltam 500,00   |
-|   sc para cobrir as vendas, Da casa 35.561,00 sc (Marco, Carlito),           |
-|   Terceiros 2.000,00 sc (João, Pedro), Total no silo 37.561,00 sc ]          |
+|   sc para cobrir as vendas, Da casa 31.705,00 sc (Magno, Clovito),           |
+|   Terceiros 2.000,00 sc (João, Pedro), Total no silo 33.705,00 sc ]          |
 |                                                                              |
 | Sobra técnica de Soja                      [Lançada no estoque]              |
-| 356,65 sc (21.399 kg) × R$ 120,00 / sc = R$ 42.798,00                        |
+| 346,65 sc (20.799 kg) × R$ 120,00 / sc = R$ 41.598,00                        |
 | Ver o ajuste no estoque                                                      |
 | +--------------------------------------------------------------------------+ |
 | | Ticket    Quantidade                                                     | |
 | | 1201      250,00 sc   15.000 kg     Ver o ticket                         | |
-| | 1202      106,65 sc    6.399 kg     Ver o ticket                         | |
+| | 1202       96,65 sc    5.799 kg     Ver o ticket                         | |
 | +--------------------------------------------------------------------------+ |
 | As cargas voltam para o estoque logo depois do ajuste e viram vendas aos     |
 | compradores. Veja a situação de cada uma no ticket.                          |
@@ -76,7 +76,7 @@ stateDiagram-v2
 | `surplus_status` | Badge | The block says |
 |---|---|---|
 | `Requested` | **Aguardando o estoque** (`info`, `Hourglass`) | "O estoque está registrando a sobra. Costuma levar poucos segundos." plus the wait of 6.13 |
-| `Recorded` | **Lançada no estoque** (`success`, `CheckCircle2`) | "O estoque da companhia ganhou {356,65 sc} de {Soja}." with the link "Ver o ajuste" (`/estoque/movimentos/{surplus_movement_id}`, owner or `movement:read`) and the sentence about the loads (below) |
+| `Recorded` | **Lançada no estoque** (`success`, `CheckCircle2`) | "O estoque da companhia ganhou {346,65 sc} de {Soja}." with the link "Ver o ajuste" (`/estoque/movimentos/{surplus_movement_id}`, owner or `movement:read`) and the sentence about the loads (below) |
 | `Rejected` | **Não lançada no estoque** (`destructive`, `XCircle`) | the cause and what to do, below |
 | none (no sobra) | no badge | "Sem sobra técnica nesta safra." (when the closing took loads and the company's balance covered them: "Sem sobra técnica: o estoque da companhia já cobria as cargas.") |
 
@@ -152,7 +152,7 @@ The limits are the API's: 3 to 500 characters after trimming, line breaks allowe
 
 **The harvest's closings (history).** When the harvest has two or more closings, a section "Fechamentos desta safra" ends the page: a real table with the hidden caption "Fechamentos da safra {nome}" and the columns Fechada em (`DateTime`), Por, Situação (`status` `closed` is `Em vigor`, `success`, `CheckCircle2`; `reopened` is `Reaberto`, `secondary`, `Undo2`), Resultado total (`Money`, right-aligned), and the link "Ver" to each closing (the page's own row is plain text with `aria-current="page"`). The newest is first. It is the history the user asked to keep: no closing is ever overwritten or removed.
 
-**A new closing after a reopening** is the same page as any (`harvest-closing-form.md`): it keeps the numbers of its own day. Its preview proposes only the loads refused since, and the sobra the reopened closings already recorded comes in as **"Sobra já lançada"** (`carried_surplus_quantity`, `carried_surplus_value`): it is never recorded again, and it **counts in the new closing's "Resultado total"**, because its sales enter "Vendido" but the gross result counts only the sacas both bought and sold, so the harvest's result in force would otherwise lose the sobra's value. On the new closing's page the product's sobra block shows two lines: "Sobra já lançada: {356,65 sc} (21.399 kg) · {R$ 42.798,00}" (with the helper "Vem de um fechamento reaberto.") and, below it, the new "Sobra técnica" as any closing shows it.
+**A new closing after a reopening** is the same page as any (`harvest-closing-form.md`): it keeps the numbers of its own day. Its preview proposes only the loads refused since, and the sobra the reopened closings already recorded comes in as **"Sobra já lançada"** (`carried_surplus_quantity`, `carried_surplus_value`): it is never recorded again, and it **counts in the new closing's "Resultado total"**, because its sales enter "Vendido" but the gross result counts only the sacas both bought and sold, so the harvest's result in force would otherwise lose the sobra's value. On the new closing's page the product's sobra block shows two lines: "Sobra já lançada: {346,65 sc} (20.799 kg) · {R$ 41.598,00}" (with the helper "Vem de um fechamento reaberto.") and, below it, the new "Sobra técnica" as any closing shows it.
 
 **The API (settled in the module's docs).**
 
@@ -190,7 +190,7 @@ A closing is never removed. In slice 1 (until reopening ships) the page has no m
 | Block | Content | API field |
 |---|---|---|
 | The notice | `Alert` `info`: "Estes números ficaram guardados em {30/04/2026} e não mudam, mesmo que a safra continue recebendo compras, vendas e tickets." | `closed_at` |
-| Resultado total | `Money` in `text-3xl`; below, "Resultado bruto {R$ 19.000,00} + Sobra já lançada {R$ 42.798,00} + Sobra técnica {R$ 10.000,00}", each part shown only when it exists (a closing with no sobra shows only the bruto; "Sobra já lançada" only after a reopening; with no result, only the sobras); "—" with the hidden text "não calculado" when none exists | `total_result`, and the products' `gross_result`, `carried_surplus_value`, `surplus_value` |
+| Resultado total | `Money` in `text-3xl`; below, "Resultado bruto {R$ 19.000,00} + Sobra já lançada {R$ 41.598,00} + Sobra técnica {R$ 10.000,00}", each part shown only when it exists (a closing with no sobra shows only the bruto; "Sobra já lançada" only after a reopening; with no result, only the sobras); "—" with the hidden text "não calculado" when none exists | `total_result`, and the products' `gross_result`, `carried_surplus_value`, `surplus_value` |
 | Per product (an `h2` with its name) | the figures (`kept`), then the sobra block | `products[]` and `owners[]` filtered by `product_id` |
 | Parcial explanation | when `partial`, under the notice: "Havia {n} sc sem preço quando a safra foi fechada: o resultado é parcial." per product with `bought_unpriced` or `sold_unpriced` above 0 (the figures show them too) | `bought_unpriced`, `sold_unpriced` |
 | The sobra | after a reopening, first the line "Sobra já lançada: {quantity} · {value}" (the sobra the reopened closings recorded); then the quantity in sc and kg, the price per saca, the value; the status; the loads | `carried_surplus_quantity`, `carried_surplus_value`, `surplus_quantity`, `surplus_price_per_sack`, `surplus_value`, `surplus_status`, `surplus_movement_id`, `surplus_rejection_code`, `tickets[]` |
@@ -236,7 +236,7 @@ The balances (owners) of a closing are kept "as before the sobra", and the sobra
 ## Accessibility
 
 - `h1` "Fechamento da safra Soja 2025/26"; "Resultado total" and each product are `h2`; the sobra block is an `h3`; `<title>` "Fechamento da safra Soja 2025/26 · {APP_NAME}".
-- Real tables with hidden captions; the sobra's equation ("356,65 sc (21.399 kg) × R$ 120,00 / sc = R$ 42.798,00") is one line of text; the status is a word with an icon, never color alone; the badge `Parcial` carries its explanation in `title` and, as text, in the "Parcial explanation" line, because a `title` alone does not reach everyone.
+- Real tables with hidden captions; the sobra's equation ("346,65 sc (20.799 kg) × R$ 120,00 / sc = R$ 41.598,00") is one line of text; the status is a word with an icon, never color alone; the badge `Parcial` carries its explanation in `title` and, as text, in the "Parcial explanation" line, because a `title` alone does not reach everyone.
 - The wait follows 6.13: hidden polite statuses when a status settles, `aria-busy` while reading again, no focus moved.
 - A link's name says where it goes ("Ver o ticket 1201", "Ver o ajuste no estoque").
 - Reopening (slice 2): the dialog has a title and a description, focus starts in the reason, the error under the reason is tied by `aria-describedby`, and the counter is `aria-hidden`; the disabled menu item keeps its reason as visible text ("Espere o estoque responder."); after "Safra reaberta." a hidden polite status says "Fechamento reaberto. Você pode fechar a safra de novo."; the badge `Reaberto` is a word with an icon; the history is a real table with `aria-current="page"` on the page's own row.

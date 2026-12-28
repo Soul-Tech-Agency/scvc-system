@@ -109,7 +109,7 @@ Desktop, the same request after the purchase and with its expense recorded (AC-8
 |                                                                              |
 | +--------------------------------------------------------------------------+ |
 | | (v) Comprado: Loja B, R$ 410,00, em 14/10/2026                           | |
-| |     Comprado por Marquinho.                                              | |
+| |     Comprado por Marcelino.                                              | |
 | +--------------------------------------------------------------------------+ |
 |                                                                              |
 | A despesa                                                                    |
@@ -144,7 +144,7 @@ Desktop, bought without a quote and still missing its expense (AC-8a, AC-20):
 | +--------------------------------------------------------------------------+ |
 | | (v) Comprado: Agropecuária São José, R$ 380,00, em 15/10/2026 ·          | |
 | |     sem cotação                                                          | |
-| |     Comprado por Marquinho.                                              | |
+| |     Comprado por Marcelino.                                              | |
 | +--------------------------------------------------------------------------+ |
 | +--------------------------------------------------------------------------+ |
 | | (!) Falta lançar                                                         | |

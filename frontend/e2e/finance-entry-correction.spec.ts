@@ -36,10 +36,10 @@ const settlement = aSettlement({
   net: 4_800_000,
   settled_on: "2026-09-25",
 });
-const rk = aTitle({
+const saleTitle = aTitle({
   kind: "receivable",
-  description: "Venda soja RK",
-  partner_name: "RK",
+  description: "Venda soja TX",
+  partner_name: "TX",
   amount: 5_000_000,
   settled_amount: 4_800_000,
   open_amount: 200_000,
@@ -95,7 +95,7 @@ function handlers(extra: Handlers = {}): Handlers {
       return { status: 200, body: pageOf(kind === "income" ? [] : rows) };
     },
     "GET /categories/*": () => ({ status: 200, body: { data: aCategory({ name: "Energia" }) } }),
-    "GET /titles/*": () => ({ status: 200, body: { data: rk } }),
+    "GET /titles/*": () => ({ status: 200, body: { data: saleTitle } }),
     "GET /transactions": () => ({ status: 200, body: pageOf([manual, transferIn], 20) }),
     "GET /transactions/*": (_request, [id]) => ({
       status: 200,
@@ -186,13 +186,13 @@ test.describe("Editar a baixa (S2)", () => {
     },
   ]) {
     test(`AC-19: Atualizar leaves the focus in ${field} when the account is ${state}`, async ({ page }) => {
-      let title = rk;
+      let title = saleTitle;
       await open(page, `/financeiro/contas-a-receber/${TITLE_ID}?baixa=${SETTLEMENT_ID}`, {
         "GET /accounts": () => ({ status: 200, body: pageOf(listed) }),
         "GET /accounts/*": () => ({ status: 200, body: { data: account } }),
         "GET /titles/*": () => ({ status: 200, body: { data: title } }),
         "PATCH /settlements/*": () => {
-          title = { ...rk, version: 5, settlements: [{ ...settlement, amount: 4_700_000, net: 4_700_000, settled_on: "2026-09-28" }] };
+          title = { ...saleTitle, version: 5, settlements: [{ ...settlement, amount: 4_700_000, net: 4_700_000, settled_on: "2026-09-28" }] };
           return {
             status: 409,
             body: { error: { code: "conflict", message: "Esta conta foi alterada por outra pessoa. Atualize e tente de novo." } },
@@ -228,7 +228,7 @@ test.describe("Corrigir a abertura (S3)", () => {
     test.skip(!["desktop", "mobile"].includes(info.project.name), "desktop and phone");
     const used = {
       ...sicredi,
-      opening_balance: 94_500_000,
+      opening_balance: 81_200_000,
       balance: 95_123_000,
       has_transactions: true,
       first_transaction_on: "2026-10-10",
@@ -238,22 +238,22 @@ test.describe("Corrigir a abertura (S3)", () => {
       "GET /accounts/*": () => ({ status: 200, body: { data: used } }),
       "PATCH /accounts/*": async (request) => {
         body = request.postDataJSON();
-        return { status: 200, body: { data: { ...used, opening_balance: 39_500 } } };
+        return { status: 200, body: { data: { ...used, opening_balance: 43_700 } } };
       },
     });
     await expect(page.getByText("Pode ir até 10/10/2026, a data do primeiro lançamento.")).toBeVisible();
     await expectAccessible(page);
     const balance = page.getByRole("textbox", { name: "Saldo inicial", exact: true });
     await balance.fill("");
-    await balance.pressSequentially("39500");
+    await balance.pressSequentially("43700");
     await page.getByRole("button", { name: "Salvar" }).click();
     const confirm = page.getByRole("alertdialog", { name: "Corrigir a abertura de Sicredi PJ?" });
-    await expect(confirm.getByText("O saldo depois de cada lançamento cai R$ 944.605,00.")).toBeVisible();
+    await expect(confirm.getByText("O saldo depois de cada lançamento cai R$ 811.563,00.")).toBeVisible();
     await expect(confirm.getByRole("button", { name: "Cancelar" })).toBeFocused();
     await expectAccessible(page);
     await confirm.getByRole("button", { name: "Corrigir abertura" }).click();
     await expect(page.getByText("Abertura da conta corrigida.")).toBeVisible();
-    expect(body).toEqual({ opening_balance: 39_500 });
+    expect(body).toEqual({ opening_balance: 43_700 });
   });
 });
 

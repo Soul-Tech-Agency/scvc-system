@@ -55,7 +55,7 @@ function fullPosition(): ShareholderPosition {
     shareholder_owes: {
       ...base.shareholder_owes,
       grain_debts: {
-        total_value: 18037980,
+        total_value: 17077980,
         truncated: true,
         items: [
           aGrainLine(),
@@ -70,7 +70,7 @@ function fullPosition(): ShareholderPosition {
         ],
       },
     },
-    net: { amount: -7037980, grain_value_missing: true },
+    net: { amount: -6077980, grain_value_missing: true },
     not_charged: [
       {
         kind: "grain_debt",
@@ -99,7 +99,7 @@ describe("Posição do sócio: permissions matrix (spec section 10)", () => {
     serve(fullPosition);
     renderInCompany(<ShareholderPositionPage partnerId={PARTNER_ID} />, { membership: READER_TITLES });
 
-    expect(await screen.findByRole("heading", { level: 1, name: /Posição de Marco/ })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 1, name: /Posição de Magno/ })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Desmarcar/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /preço/i })).not.toBeInTheDocument();
     expect(screen.getAllByText("Peça a um dono para definir o preço.").length).toBeGreaterThan(0);
@@ -119,7 +119,7 @@ describe("Posição do sócio: permissions matrix (spec section 10)", () => {
     serve(fullPosition);
     renderInCompany(<ShareholderPositionPage partnerId={PARTNER_ID} />, { membership: POST_NO_TITLES });
 
-    await screen.findByRole("heading", { level: 1, name: /Posição de Marco/ });
+    await screen.findByRole("heading", { level: 1, name: /Posição de Magno/ });
     expect(screen.queryByRole("button", { name: /Desmarcar/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Energia fazenda" })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Compra de milho 23/09/2026" })).not.toBeInTheDocument();
@@ -131,7 +131,7 @@ describe("Posição do sócio: permissions matrix (spec section 10)", () => {
   it("read only without title:read: the truncated notice carries no link", async () => {
     serve(fullPosition);
     renderInCompany(<ShareholderPositionPage partnerId={PARTNER_ID} />, { membership: READER });
-    await screen.findByRole("heading", { level: 1, name: /Posição de Marco/ });
+    await screen.findByRole("heading", { level: 1, name: /Posição de Magno/ });
     expect(screen.getAllByText("Lista cortada").length).toBe(3);
     expect(screen.queryByRole("link", { name: /Ver todas/ })).not.toBeInTheDocument();
   });
@@ -165,15 +165,15 @@ describe("Posição do sócio: states and texts", () => {
   it("names the grain line of a harvest-less product and prints the running line and the notice as plain text", async () => {
     serve(fullPosition);
     renderInCompany(<ShareholderPositionPage partnerId={PARTNER_ID} />);
-    await screen.findByRole("heading", { level: 1, name: /Posição de Marco/ });
+    await screen.findByRole("heading", { level: 1, name: /Posição de Magno/ });
 
     expect(screen.getByText(/^Grão devido: Soja \(sem safra\): /)).toBeInTheDocument();
-    expect(screen.getByText("Grão devido: Milho safrinha 2026: 3.006,33 sc")).toBeInTheDocument();
-    expect(screen.getAllByText("180.379,8 kg").length).toBeGreaterThan(0);
-    const running = screen.getAllByText(/Posição de Marco Antônio Martins Ramos em 11\/12\/2026 · /);
+    expect(screen.getByText("Grão devido: Milho safrinha 2026: 2.846,33 sc")).toBeInTheDocument();
+    expect(screen.getAllByText("170.779,8 kg").length).toBeGreaterThan(0);
+    const running = screen.getAllByText(/Posição de Magno Antônio Moreira Lemos em 11\/12\/2026 · /);
     expect(running.length).toBeGreaterThan(0);
     expect(screen.getAllByText("Posição para conferência: nada foi lançado.")).toHaveLength(2);
-    expect(screen.getByText("Preço definido por Marco Antônio Martins Ramos em 11/12/2026")).toBeInTheDocument();
+    expect(screen.getByText("Preço definido por Magno Antônio Moreira Lemos em 11/12/2026")).toBeInTheDocument();
     expect(
       screen.getByText("O valor de referência é só para conferir. O grão continua devido em sacas e nada foi cobrado."),
     ).toBeInTheDocument();
@@ -191,7 +191,7 @@ describe("Posição do sócio: states and texts", () => {
   it("posts nothing: has no Lançar, Acertar or Cobrar action", async () => {
     serve(fullPosition);
     renderInCompany(<ShareholderPositionPage partnerId={PARTNER_ID} />);
-    await screen.findByRole("heading", { level: 1, name: /Posição de Marco/ });
+    await screen.findByRole("heading", { level: 1, name: /Posição de Magno/ });
     for (const word of [/lançar/i, /acertar/i, /cobrar/i]) {
       expect(screen.queryByRole("button", { name: word })).not.toBeInTheDocument();
       expect(screen.queryByRole("link", { name: word })).not.toBeInTheDocument();
@@ -223,7 +223,7 @@ describe("Posição do sócio: states and texts", () => {
     let fail = false;
     serve(() => (fail ? failure(500, "internal", "Erro interno.") : aPosition()));
     renderInCompany(<ShareholderPositionPage partnerId={PARTNER_ID} />);
-    await screen.findByRole("heading", { level: 1, name: /Posição de Marco/ });
+    await screen.findByRole("heading", { level: 1, name: /Posição de Magno/ });
 
     fail = true;
     await userEvent.click(screen.getByRole("button", { name: "Atualizar a posição" }));
@@ -235,7 +235,7 @@ describe("Posição do sócio: states and texts", () => {
     let fail = false;
     serve(() => (fail ? failure(500, "internal", "Erro interno.") : aPosition()));
     renderInCompany(<ShareholderPositionPage partnerId={PARTNER_ID} />);
-    await screen.findByRole("heading", { level: 1, name: /Posição de Marco/ });
+    await screen.findByRole("heading", { level: 1, name: /Posição de Magno/ });
 
     fail = true;
     await userEvent.click(screen.getByRole("button", { name: "Atualizar a posição" }));
@@ -250,7 +250,7 @@ describe("Posição do sócio: refresh failure retry", () => {
     let fail = false;
     serve(() => (fail ? failure(500, "internal", "Erro interno.") : aPosition()));
     renderInCompany(<ShareholderPositionPage partnerId={PARTNER_ID} />);
-    await screen.findByRole("heading", { level: 1, name: /Posição de Marco/ });
+    await screen.findByRole("heading", { level: 1, name: /Posição de Magno/ });
     fail = true;
     await userEvent.click(screen.getByRole("button", { name: "Atualizar a posição" }));
     expect(await screen.findByText("Erro interno.")).toBeInTheDocument();
@@ -282,7 +282,7 @@ describe("Posição do sócio: the price dialog", () => {
     await waitFor(() => expect(status).toHaveTextContent("Digite o preço para ver o valor."));
     await userEvent.clear(field);
     await userEvent.type(field, "6150");
-    await waitFor(() => expect(status).toHaveTextContent("Valor de referência: R$ 184.889,30"));
+    await waitFor(() => expect(status).toHaveTextContent("Valor de referência: R$ 175.049,30"));
   });
 
   it("refuses a value above the cap with the project's message", async () => {
@@ -318,7 +318,7 @@ describe("Posição do sócio: the price dialog", () => {
     const field = within(dialog).getByRole("textbox", { name: "Preço de referência" });
     await userEvent.clear(field);
     await userEvent.type(field, "6000");
-    expect(await within(dialog).findByText("Milho safrinha 2026: 3.006,33 sc → R$ 180.379,80")).toBeInTheDocument();
+    expect(await within(dialog).findByText("Milho safrinha 2026: 2.846,33 sc → R$ 170.779,80")).toBeInTheDocument();
     expect(within(dialog).getByText("Milho verão 2026: 1.000,00 sc → R$ 60.000,00")).toBeInTheDocument();
   });
 
@@ -474,7 +474,7 @@ describe("Posição do sócio: accessibility", () => {
   it("has no serious axe violation on the full page (owner), on a phone and with the dialogs open", async () => {
     serve(fullPosition);
     const { container } = renderInCompany(<ShareholderPositionPage partnerId={PARTNER_ID} />);
-    await screen.findByRole("heading", { level: 1, name: /Posição de Marco/ });
+    await screen.findByRole("heading", { level: 1, name: /Posição de Magno/ });
     expect(await seriousAxeViolations(container)).toEqual([]);
 
     await userEvent.click(screen.getByRole("button", { name: "Alterar preço de referência do Milho" }));
@@ -495,7 +495,7 @@ describe("Posição do sócio: accessibility", () => {
     setViewportWidth(360);
     serve(fullPosition);
     const { container } = renderInCompany(<ShareholderPositionPage partnerId={PARTNER_ID} />);
-    await screen.findByRole("heading", { level: 1, name: /Posição de Marco/ });
+    await screen.findByRole("heading", { level: 1, name: /Posição de Magno/ });
     expect(screen.queryByRole("table")).not.toBeInTheDocument();
     expect(await seriousAxeViolations(container)).toEqual([]);
   });
@@ -503,7 +503,7 @@ describe("Posição do sócio: accessibility", () => {
   it("has named tables with column headers on a desktop and one h1, h2 and h3 structure", async () => {
     serve(fullPosition);
     renderInCompany(<ShareholderPositionPage partnerId={PARTNER_ID} />);
-    await screen.findByRole("heading", { level: 1, name: /Posição de Marco/ });
+    await screen.findByRole("heading", { level: 1, name: /Posição de Magno/ });
     expect(screen.getByRole("table", { name: "Contas a pagar em aberto ao sócio" })).toBeInTheDocument();
     expect(screen.getByRole("table", { name: "Contas pagas em nome do sócio" })).toBeInTheDocument();
     const h2 = screen.getAllByRole("heading", { level: 2 }).map((heading) => heading.textContent);
@@ -520,8 +520,8 @@ describe("Posição do sócio: accessibility", () => {
     serve(() => aPosition());
     renderInCompany(<ShareholderPositionPage partnerId={PARTNER_ID} />);
     const net = await screen.findByRole("region", { name: "Saldo após o encontro" });
-    expect(plain(net)).toContain("A favor da Cerealista: R$ 70.379,80");
-    expect(plain(net)).toContain("A Cerealista deve R$ 150.000,00− o sócio deve R$ 220.379,80");
+    expect(plain(net)).toContain("A favor da Cerealista: R$ 60.779,80");
+    expect(plain(net)).toContain("A Cerealista deve R$ 150.000,00− o sócio deve R$ 210.779,80");
   });
 });
 
@@ -603,8 +603,8 @@ describe("the position CSV: escaping and time zone", () => {
   it("keeps the amount cells numeric: a plain comma decimal, no R$, no thousands dot", () => {
     const csv = positionCsv(aPosition());
     expect(csv).toContain(";150000,00");
-    expect(csv).toContain(";180379,80");
-    expect(csv).toContain(";3006,33;");
+    expect(csv).toContain(";170779,80");
+    expect(csv).toContain(";2846,33;");
     expect(csv).not.toMatch(/;R\$/);
   });
 });

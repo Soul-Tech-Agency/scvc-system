@@ -330,7 +330,7 @@ mod tests {
             "Sicredi PJ",
             AccountKind::Cash,
             None,
-            94_500_000,
+            81_200_000,
             date("2026-01-01"),
         )
         .unwrap();
@@ -341,7 +341,7 @@ mod tests {
             account
         };
 
-        let balance = reshaped(AccountKind::Cash, None, 39_500, date("2026-01-01"));
+        let balance = reshaped(AccountKind::Cash, None, 43_700, date("2026-01-01"));
         assert!(balance.check_opening_before(&before, first).is_ok());
         assert!(
             reshaped(AccountKind::Cash, None, -1, date("2026-10-10"))

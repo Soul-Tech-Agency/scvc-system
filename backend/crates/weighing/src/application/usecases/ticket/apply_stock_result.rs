@@ -647,7 +647,7 @@ mod tests {
         assert!(removal.reasons().contains(&ReviewReason::InsufficientStock));
         let to_review = &world.store.actions()[1];
         assert_eq!(to_review.action, "weighing.ticket.scale_removal_to_review");
-        assert_eq!(to_review.subject_ids, [world.marco]);
+        assert_eq!(to_review.subject_ids, [world.magno]);
         assert!(
             refused
                 .pending_scale_removal()

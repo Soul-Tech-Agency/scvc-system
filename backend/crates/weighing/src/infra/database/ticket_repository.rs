@@ -2887,8 +2887,8 @@ mod tests {
                 ),
                 (
                     "producer".to_string(),
-                    Some("Marco".to_string()),
-                    "marco".to_string()
+                    Some("Magno".to_string()),
+                    "magno".to_string()
                 ),
                 (
                     "product".to_string(),
@@ -2944,7 +2944,7 @@ mod tests {
         pg.import(pg.request()).await;
         let mut renamed = pg.request();
         renamed.external_id = "9002".to_string();
-        renamed.participants[0].name = "Marco Antônio".to_string();
+        renamed.participants[0].name = "Magno Antônio".to_string();
         let mut updating = pg.request();
         updating.participants[0].name = "Outro Nome".to_string();
 
@@ -3011,7 +3011,7 @@ mod tests {
             (
                 TicketFilter {
                     partner: Some(PartnerFilter {
-                        partner_id: pg.world.marco,
+                        partner_id: pg.world.magno,
                         partner_type: Some(PartnerType::Producer),
                     }),
                     ..TicketFilter::default()
@@ -3021,7 +3021,7 @@ mod tests {
             (
                 TicketFilter {
                     partner: Some(PartnerFilter {
-                        partner_id: pg.world.marco,
+                        partner_id: pg.world.magno,
                         partner_type: Some(PartnerType::Driver),
                     }),
                     ..TicketFilter::default()
@@ -3757,7 +3757,7 @@ mod race_tests {
                     let mut request = pg.request();
                     request.external_id = format!("{}", 9100 + index);
                     request.product.as_mut().unwrap().name = format!("SOJA {index}");
-                    request.participants[0].name = format!("Marco {index}");
+                    request.participants[0].name = format!("Magno {index}");
                     request.discounts[0].name = format!("Umidade {index}");
                     RegisterTicketUseCase::new(pg.tickets(), pg.sources())
                         .handle(&integration(pg.company_id(), &["ticket:create"]), request)
@@ -3844,7 +3844,7 @@ mod race_tests {
             tasks.push(tokio::spawn(async move {
                 let mut request = importing.request();
                 request.external_id = format!("{}", 4000 + index);
-                request.participants[0].name = format!("Marco {index}");
+                request.participants[0].name = format!("Magno {index}");
                 RegisterTicketUseCase::new(importing.tickets(), importing.sources())
                     .handle(
                         &integration(importing.company_id(), &["ticket:create"]),
@@ -4029,7 +4029,7 @@ mod race_tests {
         assert_eq!(stored.corrections()[0].fields(), ["scale_code"]);
         let (fingerprint, name, products, by_scale) = scale_trail(&pool, ticket.id()).await;
         assert!(fingerprint.is_some());
-        assert_eq!(name, "Marco");
+        assert_eq!(name, "Magno");
         assert_eq!((products, by_scale), (1, 1));
         assert_eq!(actions(&pool, "weighing.ticket.update").await.len(), 1);
     }

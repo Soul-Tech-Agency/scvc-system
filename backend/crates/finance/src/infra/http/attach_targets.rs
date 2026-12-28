@@ -49,7 +49,7 @@ pub struct TitleLabelData {
     #[schema(example = "receivable")]
     kind: String,
     description: String,
-    #[schema(required = true, example = "RK")]
+    #[schema(required = true, example = "TX")]
     partner_name: Option<String>,
 }
 
@@ -64,7 +64,7 @@ pub struct SettlementLabelData {
     #[schema(example = "receivable")]
     title_kind: String,
     title_description: String,
-    #[schema(required = true, example = "RK")]
+    #[schema(required = true, example = "TX")]
     partner_name: Option<String>,
 }
 

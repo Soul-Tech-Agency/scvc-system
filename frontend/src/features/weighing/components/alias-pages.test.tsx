@@ -31,7 +31,7 @@ vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextN
 vi.setConfig({ testTimeout: 30_000 });
 configure({ asyncUtilTimeout: 5_000 });
 
-const marco = aParticipantAlias();
+const magno = aParticipantAlias();
 const pedro = aParticipantAlias({ id: "a41", partner_type: "driver", external_id: "41", name: "Pedro" });
 const joao = aParticipantAlias({
   id: "a8",
@@ -50,7 +50,7 @@ describe("ParticipantAliasesPage", () => {
   });
 
   it("starts on the codes without a link and shows each link", async () => {
-    const served = serveParticipantAliases([marco, pedro, joao, unnamed], 9);
+    const served = serveParticipantAliases([magno, pedro, joao, unnamed], 9);
     renderPage(<ParticipantAliasesPage />);
 
     const table = await screen.findByRole("table", { name: "Códigos de participantes da balança" });
@@ -63,11 +63,11 @@ describe("ParticipantAliasesPage", () => {
       screen.getByText("Um produtor sem vínculo impede os tickets dele de entrar no estoque. Os outros papéis podem ficar sem vínculo."),
     ).toBeInTheDocument();
     const rows = within(table).getAllByRole("row");
-    expect(rows[1]).toHaveTextContent("Marco");
+    expect(rows[1]).toHaveTextContent("Magno");
     expect(rows[1]).toHaveTextContent("código 15");
     expect(rows[1]).toHaveTextContent("Produtor");
     expect(rows[1]).toHaveTextContent("Sem vínculo");
-    expect(within(rows[1]).getByRole("button", { name: "Vincular o código 15, Marco" })).toBeInTheDocument();
+    expect(within(rows[1]).getByRole("button", { name: "Vincular o código 15, Magno" })).toBeInTheDocument();
     expect(within(rows[3]).getByRole("link", { name: "João da Silva" })).toHaveAttribute("href", "/parceiros/p1");
     expect(within(rows[3]).getByRole("button", { name: "Trocar vínculo do código 8, João da Silva" })).toBeInTheDocument();
     expect(rows[4]).toHaveTextContent("Código 99");
@@ -76,7 +76,7 @@ describe("ParticipantAliasesPage", () => {
   it("sends the filters and shows everything with Vínculo: Todos", async () => {
     const served = serveParticipantAliases([joao], 134);
     renderPage(<ParticipantAliasesPage />, {
-      searchParams: "?vinculado=todos&papel=driver&balanca=s2&busca=marco",
+      searchParams: "?vinculado=todos&papel=driver&balanca=s2&busca=magno",
     });
 
     await screen.findByRole("table");
@@ -84,7 +84,7 @@ describe("ParticipantAliasesPage", () => {
     expect(query.get("linked")).toBeNull();
     expect(query.get("partner_type")).toBe("driver");
     expect(query.get("scale_id")).toBe("s2");
-    expect(query.get("search")).toBe("marco");
+    expect(query.get("search")).toBe("magno");
     expect(screen.getByText("134 códigos")).toBeInTheDocument();
   });
 
@@ -151,16 +151,16 @@ describe("ParticipantAliasesPage", () => {
   });
 
   it("only states the link for a member who may not change it", async () => {
-    serveParticipantAliases([marco]);
+    serveParticipantAliases([magno]);
     renderPage(<ParticipantAliasesPage />, { membership: restrictedTo("participant_alias:read", "ticket:read") });
 
     await screen.findByRole("table");
     expect(screen.queryByRole("button", { name: /Vincular/ })).not.toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Ações de Marco (código 15)" }));
+    await userEvent.click(screen.getByRole("button", { name: "Ações de Magno (código 15)" }));
     const menu = await screen.findByRole("menu");
     expect(within(menu).getByRole("menuitem", { name: "Ver tickets" })).toHaveAttribute(
       "href",
-      `/balanca/tickets?participante=${marco.id}&periodo=todos`,
+      `/balanca/tickets?participante=${magno.id}&periodo=todos`,
     );
     expect(screen.queryByRole("link", { name: "Produtos" })).not.toBeInTheDocument();
   });

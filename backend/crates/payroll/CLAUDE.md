@@ -2,7 +2,7 @@
 
 ## Responsibility
 
-Records each employer's payroll as the accountant (Contábil Gelamo) reports it, per company and competência, and derives management figures from it: totals, estimated charges, provisions, employer cost and allocation to cost centers. It never recalculates the payroll.
+Records each employer's payroll as the accountant (Contábil Exemplo) reports it, per company and competência, and derives management figures from it: totals, estimated charges, provisions, employer cost and allocation to cost centers. It never recalculates the payroll.
 
 **Not this module's responsibility:** the employment record and the time clock (`staff`), the scheduled salary payable (#74, `staff` + `finance`), guides as payables (`finance`), talhões and plantios (`farming`).
 

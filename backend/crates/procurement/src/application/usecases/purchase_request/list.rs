@@ -352,7 +352,7 @@ mod tests {
                 &Purchase {
                     selection: pick(quote_id, None),
                     bought_on: None,
-                    bought_by: Some("Marquinho".to_string()),
+                    bought_by: Some("Marcelino".to_string()),
                 },
                 false,
                 None,

@@ -75,7 +75,7 @@ fn bought_with_everything(kit: &Kit) -> PurchaseRequest {
             &Purchase {
                 selection: Default::default(),
                 bought_on: Some(today()),
-                bought_by: Some("Marquinho".to_string()),
+                bought_by: Some("Marcelino".to_string()),
             },
             true,
             None,
@@ -418,7 +418,7 @@ async fn the_export_writes_the_requests_quotes_and_settings(pool: PgPool) {
         row.contains(";Loja C;111,25;Entrega no mesmo dia;Aprovado;Loja C;111,25;Pode comprar;"),
         "{row}"
     );
-    assert!(row.contains(";Marquinho;;;Compra de insumos;"), "{row}");
+    assert!(row.contains(";Marcelino;;;Compra de insumos;"), "{row}");
     assert!(row.ends_with(";110,00;Lançada;;;;;"), "{row}");
     let quotes = file(&entries, "compras_internas/cotacoes.csv");
     assert_eq!(quotes.lines().count(), 4);
@@ -457,7 +457,7 @@ fn typed_purchase(store: &str, amount: i64) -> Purchase {
             ..Default::default()
         },
         bought_on: None,
-        bought_by: Some("Marquinho".to_string()),
+        bought_by: Some("Marcelino".to_string()),
     }
 }
 
@@ -785,7 +785,7 @@ async fn the_name_suggestions_come_from_sql_without_case_or_accents(pool: PgPool
     assert_eq!(typed, ["Agropecuária São José"]);
     assert!(vizinho.is_empty());
     assert_eq!(people, ["José Marques"]);
-    assert_eq!(everyone, ["José Marques", "Marquinho", "Zé (oficina)"]);
+    assert_eq!(everyone, ["José Marques", "Marcelino", "Zé (oficina)"]);
 }
 
 #[sqlx::test(migrations = false)]

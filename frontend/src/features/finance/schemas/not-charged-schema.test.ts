@@ -9,7 +9,7 @@ import {
   reverseNotChargedSchema,
 } from "./not-charged-schema";
 
-const schema = notChargedSchema({ openAmount: 140_500, today: "2026-12-15" });
+const schema = notChargedSchema({ openAmount: 124_000, today: "2026-12-15" });
 const REASON = "Combinado com o dono.";
 
 function issues(input: Parameters<typeof schema.safeParse>[0]) {
@@ -19,8 +19,8 @@ function issues(input: Parameters<typeof schema.safeParse>[0]) {
 
 describe("notChargedSchema", () => {
   it("accepts a valid amount, date and reason, trimming the reason", () => {
-    expect(schema.parse({ amount: 140_500, date: "2026-12-15", reason: `  ${REASON}  ` })).toEqual({
-      amount: 140_500,
+    expect(schema.parse({ amount: 124_000, date: "2026-12-15", reason: `  ${REASON}  ` })).toEqual({
+      amount: 124_000,
       settled_on: "2026-12-15",
       reason: REASON,
     });
@@ -40,7 +40,7 @@ describe("notChargedSchema", () => {
       date: NOT_CHARGED_MESSAGES.dateInvalid,
       reason: NOT_CHARGED_MESSAGES.reason,
     });
-    expect(issues({ amount: 140_501, date: "2026-12-16", reason: REASON })).toEqual({
+    expect(issues({ amount: 124_001, date: "2026-12-16", reason: REASON })).toEqual({
       amount: NOT_CHARGED_MESSAGES.exceeds,
       date: NOT_CHARGED_MESSAGES.future,
     });

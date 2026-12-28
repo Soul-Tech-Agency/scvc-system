@@ -237,9 +237,9 @@ mod tests {
     async fn shows_the_live_shareholder_mark_only_with_shareholder_account_read() {
         let kit = Kit::new();
         let title = title(&kit);
-        let marco = Uuid::now_v7();
-        kit.partners.set(kit.company_id, marco, "Marco");
-        let mark = ShareholderBillMark::new(kit.company_id, title.id(), marco, Uuid::now_v7());
+        let magno = Uuid::now_v7();
+        kit.partners.set(kit.company_id, magno, "Magno");
+        let mark = ShareholderBillMark::new(kit.company_id, title.id(), magno, Uuid::now_v7());
         kit.store
             .seed(|state| state.shareholder_marks.push(mark.clone()));
 
@@ -254,7 +254,7 @@ mod tests {
 
         let expected = Some(TitleShareholderMark {
             mark,
-            partner_name: Some("Marco".to_string()),
+            partner_name: Some("Magno".to_string()),
         });
         assert_eq!(reader.shareholder_mark, expected);
         assert_eq!(owner.shareholder_mark, expected);

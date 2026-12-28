@@ -18,7 +18,7 @@ vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextN
 vi.setConfig({ testTimeout: 30_000 });
 configure({ asyncUtilTimeout: 5_000 });
 
-const MARCO = { partner_id: "01960000-0000-7000-8000-0000000004a1", partner_name: "Marco Antonio Martins Ramos" };
+const MAGNO = { partner_id: "01960000-0000-7000-8000-0000000004a1", partner_name: "Magno Antonio Moreira Lemos" };
 const SWITCH = "Retiradas de sócios sem taxa";
 const HELP =
   "Quando ligado, as retiradas dos sócios não pagam a taxa de secagem e limpeza. Vale só para as retiradas registradas depois.";
@@ -38,8 +38,8 @@ function capturePatch(reply: () => Response | ReturnType<typeof someSettings>) {
 
 describe("FinanceSettingsPage: Retiradas de sócios sem taxa", () => {
   it("turns the switch on at once, sending only its field", async () => {
-    serveSettings(someSettings({ shareholders: [MARCO] }));
-    const bodies = capturePatch(() => someSettings({ shareholders: [MARCO], shareholder_withdrawals_fee_free: true }));
+    serveSettings(someSettings({ shareholders: [MAGNO] }));
+    const bodies = capturePatch(() => someSettings({ shareholders: [MAGNO], shareholder_withdrawals_fee_free: true }));
     const success = vi.spyOn(notify, "success");
     renderPage(<FinanceSettingsPage />);
     const toggle = await screen.findByRole("switch", { name: SWITCH });
@@ -54,8 +54,8 @@ describe("FinanceSettingsPage: Retiradas de sócios sem taxa", () => {
   });
 
   it("turns it off with its own toast", async () => {
-    serveSettings(someSettings({ shareholders: [MARCO], shareholder_withdrawals_fee_free: true }));
-    capturePatch(() => someSettings({ shareholders: [MARCO], shareholder_withdrawals_fee_free: false }));
+    serveSettings(someSettings({ shareholders: [MAGNO], shareholder_withdrawals_fee_free: true }));
+    capturePatch(() => someSettings({ shareholders: [MAGNO], shareholder_withdrawals_fee_free: false }));
     const success = vi.spyOn(notify, "success");
     renderPage(<FinanceSettingsPage />);
     await userEvent.click(await screen.findByRole("switch", { name: SWITCH }));
@@ -64,7 +64,7 @@ describe("FinanceSettingsPage: Retiradas de sócios sem taxa", () => {
   });
 
   it("goes back to the stored value and shows the API's message on an error", async () => {
-    serveSettings(someSettings({ shareholders: [MARCO] }));
+    serveSettings(someSettings({ shareholders: [MAGNO] }));
     capturePatch(() => new Response(JSON.stringify(errorBody("forbidden", "Você não tem permissão para esta ação.")), {
       status: 403,
       headers: { "Content-Type": "application/json" },
@@ -77,7 +77,7 @@ describe("FinanceSettingsPage: Retiradas de sócios sem taxa", () => {
   });
 
   it("shows the pending state and ignores a second click while the PATCH is in flight", async () => {
-    serveSettings(someSettings({ shareholders: [MARCO] }));
+    serveSettings(someSettings({ shareholders: [MAGNO] }));
     let release: () => void = () => undefined;
     const gate = new Promise<void>((resolve) => {
       release = resolve;
@@ -88,7 +88,7 @@ describe("FinanceSettingsPage: Retiradas de sócios sem taxa", () => {
         bodies.push(await request.json());
         await gate;
         return response(200).json({
-          data: someSettings({ shareholders: [MARCO], shareholder_withdrawals_fee_free: true }),
+          data: someSettings({ shareholders: [MAGNO], shareholder_withdrawals_fee_free: true }),
         });
       }),
     );
@@ -113,7 +113,7 @@ describe("FinanceSettingsPage: Retiradas de sócios sem taxa", () => {
   });
 
   it("is read-only for who is not an owner", async () => {
-    serveSettings(someSettings({ shareholders: [MARCO], shareholder_withdrawals_fee_free: true }));
+    serveSettings(someSettings({ shareholders: [MAGNO], shareholder_withdrawals_fee_free: true }));
     renderPage(<FinanceSettingsPage />, { membership: restrictedTo("partner:read") });
     expect(await screen.findByText("Ligado")).toBeInTheDocument();
     expect(screen.getByText(SWITCH)).toBeInTheDocument();
@@ -122,7 +122,7 @@ describe("FinanceSettingsPage: Retiradas de sócios sem taxa", () => {
   });
 
   it("is not shown to a company that is not a grain merchant", async () => {
-    serveSettings(someSettings({ shareholders: [MARCO] }));
+    serveSettings(someSettings({ shareholders: [MAGNO] }));
     renderPage(<FinanceSettingsPage />, { company: aCompany({ kind: "farm" }) });
     expect(await screen.findByRole("heading", { level: 2, name: "Sócios" })).toBeInTheDocument();
     expect(screen.queryByRole("switch", { name: SWITCH })).not.toBeInTheDocument();

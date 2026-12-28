@@ -34,7 +34,7 @@ pub const TEMPLATE_HEADER: [&str; 14] = [
 
 pub fn template_csv() -> String {
     format!(
-        "{}\r\n10/2026;mensal;000.000.000-00;Nome do funcionário;Tratorista;2900,00;220,00;8781;30,000;2900,00;3508,37;3508,37;280,66;3187,92\r\n",
+        "{}\r\n10/2026;mensal;000.000.000-00;Nome do funcionário;Tratorista;2900,00;220,00;8781;30,000;2900,00;3708,37;3708,37;296,66;3367,92\r\n",
         TEMPLATE_HEADER.join(";")
     )
 }

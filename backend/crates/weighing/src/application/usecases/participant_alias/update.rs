@@ -166,7 +166,7 @@ mod tests {
         world.import(&owner(world.company_id)).await;
         let alias = world.alias_of(PartnerType::Producer, "15");
 
-        let linked = relink(&world, &alias, Some(Some(world.marco)), None)
+        let linked = relink(&world, &alias, Some(Some(world.magno)), None)
             .await
             .unwrap();
         let own = relink(&world, &alias, None, Some(true)).await.unwrap();
@@ -174,7 +174,7 @@ mod tests {
             .await
             .unwrap();
 
-        assert_eq!(linked.link(), ParticipantLink::Partner(world.marco));
+        assert_eq!(linked.link(), ParticipantLink::Partner(world.magno));
         assert_eq!(own.link(), ParticipantLink::OwnStock);
         assert_eq!(unlinked.link(), ParticipantLink::Unlinked);
         assert_eq!(unlinked.name(), alias.name());
@@ -183,11 +183,11 @@ mod tests {
             .iter()
             .find(|action| action.action == "weighing.participant_alias.update")
             .unwrap();
-        assert_eq!(first.subject_ids, [world.marco]);
+        assert_eq!(first.subject_ids, [world.magno]);
         assert_eq!(first.personal_fields, ["/external_id", "/name"]);
         assert_eq!(
             first.after.as_ref().unwrap()["partner_id"],
-            world.marco.to_string()
+            world.magno.to_string()
         );
     }
 
@@ -203,7 +203,7 @@ mod tests {
 
         let actions = world.store.actions();
         assert_eq!(actions.len(), 2);
-        assert_eq!(actions[0].subject_ids, unique([world.marco, world.joao]));
+        assert_eq!(actions[0].subject_ids, unique([world.magno, world.joao]));
         assert_eq!(actions[1].subject_ids, [world.joao]);
         for action in &actions {
             assert_eq!(action.action, "weighing.participant_alias.update");
@@ -211,12 +211,12 @@ mod tests {
             assert_eq!(action.entity_id, alias.id());
             assert_eq!(action.personal_fields, ["/external_id", "/name"]);
             for state in [&action.before, &action.after] {
-                assert_eq!(state.as_ref().unwrap()["name"], "Marco");
+                assert_eq!(state.as_ref().unwrap()["name"], "Magno");
             }
         }
         assert_eq!(
             actions[0].before.as_ref().unwrap()["partner_id"],
-            world.marco.to_string()
+            world.magno.to_string()
         );
         assert_eq!(
             actions[0].after.as_ref().unwrap()["partner_id"],
@@ -233,12 +233,12 @@ mod tests {
             world.scale.id(),
             PartnerType::Producer,
             "123.456.789-09",
-            Some("Marco"),
+            Some("Magno"),
         )
         .unwrap();
         world.store.add_participant_alias(alias.clone());
 
-        relink(&world, &alias, Some(Some(world.marco)), None)
+        relink(&world, &alias, Some(Some(world.magno)), None)
             .await
             .unwrap();
 
@@ -300,7 +300,7 @@ mod tests {
         let ticket = world.import(&owner(world.company_id)).await;
         let alias = world.alias_of(PartnerType::Producer, "15");
 
-        relink(&world, &alias, Some(Some(world.marco)), None)
+        relink(&world, &alias, Some(Some(world.magno)), None)
             .await
             .unwrap();
 
@@ -338,7 +338,7 @@ mod tests {
             }))
         ));
         assert!(matches!(
-            relink(&world, &producer, Some(Some(world.marco)), Some(true)).await,
+            relink(&world, &producer, Some(Some(world.magno)), Some(true)).await,
             Err(UseCaseError::Domain(DomainError::Invalid {
                 field: "own_stock",
                 ..
@@ -351,7 +351,7 @@ mod tests {
         let world = World::new().linked();
         let alias = world.alias_of(PartnerType::Producer, "15");
 
-        relink(&world, &alias, Some(Some(world.marco)), Some(false))
+        relink(&world, &alias, Some(Some(world.magno)), Some(false))
             .await
             .unwrap();
 

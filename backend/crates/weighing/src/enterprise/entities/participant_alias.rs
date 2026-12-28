@@ -160,7 +160,7 @@ mod tests {
             Uuid::now_v7(),
             partner_type,
             " 15 ",
-            Some("MARCO ANTÔNIO"),
+            Some("MAGNO ANTÔNIO"),
         )
         .unwrap()
     }
@@ -170,7 +170,7 @@ mod tests {
         let alias = alias(PartnerType::Producer);
 
         assert_eq!(alias.external_id(), "15");
-        assert_eq!(alias.normalized_name().as_str(), "marco antonio");
+        assert_eq!(alias.normalized_name().as_str(), "magno antonio");
         assert_eq!(alias.link(), ParticipantLink::Unlinked);
     }
 
@@ -218,7 +218,7 @@ mod tests {
                 scale_id: stored.scale_id(),
                 partner_type: PartnerType::Producer,
                 external_id: "15".to_string(),
-                name: Some("Marco".to_string()),
+                name: Some("Magno".to_string()),
                 partner_id: Some(Uuid::now_v7()),
                 own_stock: true,
                 created_at: stored.created_at(),

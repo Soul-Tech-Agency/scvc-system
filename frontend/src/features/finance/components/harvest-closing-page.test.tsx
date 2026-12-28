@@ -47,10 +47,10 @@ describe("HarvestClosingPage", () => {
       ),
     ).toBeInTheDocument();
     const total = screen.getByRole("heading", { name: "Resultado total" }).parentElement;
-    expect(text(total)).toContain("R$ 61.798,00");
-    expect(text(total)).toContain("Resultado bruto R$ 19.000,00  +  Sobra técnica R$ 42.798,00");
+    expect(text(total)).toContain("R$ 60.598,00");
+    expect(text(total)).toContain("Resultado bruto R$ 19.000,00  +  Sobra técnica R$ 41.598,00");
     expect(screen.getByText("Lançada no estoque")).toBeInTheDocument();
-    expect(text(screen.getByText(/× R\$ 120,00 \/ sc/))).toBe("356,65 sc (21.399 kg) × R$ 120,00 / sc = R$ 42.798,00");
+    expect(text(screen.getByText(/× R\$ 120,00 \/ sc/))).toBe("346,65 sc (20.799 kg) × R$ 120,00 / sc = R$ 41.598,00");
     expect(screen.getByRole("link", { name: "Ver o ajuste no estoque" })).toHaveAttribute("href", `/estoque/movimentos/${MOVEMENT_ID}`);
     const loads = screen.getByRole("table", { name: "Cargas que formaram a sobra de Soja" });
     expect(within(loads).getByRole("link", { name: "Ver o ticket 1201" })).toHaveAttribute("href", `/balanca/tickets/${TICKET_1201}`);

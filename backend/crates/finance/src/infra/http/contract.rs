@@ -233,7 +233,7 @@ impl ContractBrokerageData {
 #[derive(Debug, Serialize, ToSchema)]
 pub struct ContractBuyerData {
     partner_id: Uuid,
-    #[schema(required = true, example = "Frangos Pioneiro Filial 02")]
+    #[schema(required = true, example = "Frangos Horizonte Filial 02")]
     name: Option<String>,
     #[schema(required = true, example = "11222333000181")]
     document: Option<String>,

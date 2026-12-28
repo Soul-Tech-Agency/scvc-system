@@ -36,8 +36,8 @@ function receivable(overrides: Partial<TitleData> = {}): TitleData {
     kind: "receivable",
     description: "Manutenção L200",
     partner_name: "Parceiro A",
-    amount: 140_500,
-    open_amount: 140_500,
+    amount: 124_000,
+    open_amount: 124_000,
     ...overrides,
   });
 }
@@ -48,12 +48,12 @@ function waived(entries: NotChargedEntry[] = [anEntry()], overrides: Partial<Tit
       kind,
       description: "Manutenção L200",
       amount: 300_000,
-      settled_amount: 140_500,
-      open_amount: 159_500,
+      settled_amount: 124_000,
+      open_amount: 176_000,
       status: "partial",
       has_settlements: true,
       settlements: [
-        aSettlement({ kind: "offset", account_id: null, account_name: null, offset: null, amount: 140_500, net: 140_500 }),
+        aSettlement({ kind: "offset", account_id: null, account_name: null, offset: null, amount: 124_000, net: 124_000 }),
       ],
       ...overrides,
     }),
@@ -163,7 +163,7 @@ describe("Não cobrar: step 1 validation", () => {
     await userEvent.click(within(dialog).getByRole("button", { name: "Conferir" }));
     await within(dialog).findByRole("heading", { name: "Confira antes de confirmar" });
     expect(served.previews).toEqual([
-      { amount: 140_500, settled_on: todayInBrasilia(), reason: "1234567890", version: 3 },
+      { amount: 124_000, settled_on: todayInBrasilia(), reason: "1234567890", version: 3 },
     ]);
   });
 
@@ -215,9 +215,9 @@ describe("Não cobrar: step 1 validation", () => {
       title: () => receivable(),
       previews: [
         aPreview({
-          amount: 40_500,
+          amount: 24_000,
           open_after: 100_000,
-          installments: [{ number: 1, due_on: "2026-11-30", open_amount: 140_500, closes: 40_500 }],
+          installments: [{ number: 1, due_on: "2026-11-30", open_amount: 124_000, closes: 24_000 }],
         }),
       ],
     });
@@ -225,21 +225,21 @@ describe("Não cobrar: step 1 validation", () => {
     const dialog = await openDialog();
     const amount = within(dialog).getByRole("textbox", { name: "Valor que não será cobrado" });
     await userEvent.clear(amount);
-    await userEvent.type(amount, "40500");
+    await userEvent.type(amount, "24000");
     await fill(dialog);
     await userEvent.click(within(dialog).getByRole("button", { name: "Conferir" }));
     await within(dialog).findByRole("heading", { name: "Confira antes de confirmar" });
-    expect((served.previews[0] as { amount: number }).amount).toBe(40_500);
+    expect((served.previews[0] as { amount: number }).amount).toBe(24_000);
     expect(within(dialog).getByText("R$ 1.000,00")).toBeInTheDocument();
     expect(within(dialog).queryByText(/a conta fica fechada/)).not.toBeInTheDocument();
-    expect(within(dialog).getByText("Parcela 1 · vence 30/11/2026 · fecha R$ 405,00")).toBeInTheDocument();
+    expect(within(dialog).getByText("Parcela 1 · vence 30/11/2026 · fecha R$ 240,00")).toBeInTheDocument();
   });
 
   it("states the helper with the open amount and the reason helper", async () => {
     serveTitle(() => receivable());
     renderPage(<TitlePage id={TITLE_ID} kind="receivable" />);
     const dialog = await openDialog();
-    expect(within(dialog).getByText("Em aberto: R$ 1.405,00.")).toBeInTheDocument();
+    expect(within(dialog).getByText("Em aberto: R$ 1.240,00.")).toBeInTheDocument();
     expect(
       within(dialog).getByText(
         "Obrigatório. Escreva com as suas palavras, pelo menos 10 caracteres. Fica registrado com o seu nome.",
@@ -508,9 +508,9 @@ describe("the Não cobrado section: more", () => {
     const section = (await screen.findByRole("heading", { name: "Não cobrado", level: 2 })).closest("section");
     if (!section) throw new Error("section");
     expect(within(section).getAllByRole("listitem")[0]).toHaveTextContent(
-      `Perdoado pelo credor: R$ 1.405,00 · ${REASON} · Ana Souza, 14/12/2026`,
+      `Perdoado pelo credor: R$ 1.240,00 · ${REASON} · Ana Souza, 14/12/2026`,
     );
-    expect(screen.getByText("Perdoado pelo credor: R$ 1.405,00", { selector: "[data-slot='badge']" })).toBeInTheDocument();
+    expect(screen.getByText("Perdoado pelo credor: R$ 1.240,00", { selector: "[data-slot='badge']" })).toBeInTheDocument();
   });
 
   it("draws no selo, no row and a normal status when every line is reversed", async () => {
@@ -547,11 +547,11 @@ describe("the Não cobrado section: more", () => {
   it("offers Estornar on an inter-company line only to the owner", async () => {
     serveTitle(() => waived([anEntry({ purpose: "intercompany_not_charged", intercompany_settlement_id: "x" })]));
     const { unmount } = renderPage(<TitlePage id={TITLE_ID} kind="receivable" />);
-    expect(await screen.findByText(/^Não cobrado entre companhias: R\$ 1\.405,00/)).toBeInTheDocument();
+    expect(await screen.findByText(/^Não cobrado entre companhias: R\$ 1\.240,00/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Estornar o Não cobrado entre companhias/ })).toBeInTheDocument();
     unmount();
     renderPage(<TitlePage id={TITLE_ID} kind="receivable" />, { membership: restrictedTo("title:read") });
-    expect(await screen.findByText(/^Não cobrado entre companhias: R\$ 1\.405,00/)).toBeInTheDocument();
+    expect(await screen.findByText(/^Não cobrado entre companhias: R\$ 1\.240,00/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Estornar o Não cobrado/ })).not.toBeInTheDocument();
   });
 
@@ -559,7 +559,7 @@ describe("the Não cobrado section: more", () => {
     serveTitle(() =>
       waived([anEntry()], {
         settlements: [
-          aSettlement({ kind: "offset", account_id: null, account_name: null, offset: null, amount: 140_500, net: 140_500 }),
+          aSettlement({ kind: "offset", account_id: null, account_name: null, offset: null, amount: 124_000, net: 124_000 }),
           aSettlement({ id: "01960000-0000-7000-8000-0000000001b2", amount: 50_000, net: 50_000 }),
         ],
       }),
@@ -696,7 +696,7 @@ describe("Não cobrar: accessibility", () => {
     const dialog = await openDialog();
     await within(dialog).findByRole("textbox", { name: "Motivo" });
     expect(screen.getByRole("dialog", { name: "Não cobrar esta conta" })).toHaveAccessibleDescription(
-      `Manutenção L200 · Parceiro A · em aberto ${formatMoney(140_500)}`,
+      `Manutenção L200 · Parceiro A · em aberto ${formatMoney(124_000)}`,
     );
   });
 

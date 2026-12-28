@@ -57,7 +57,7 @@ impl Http {
         let body = |gross: i32| {
             json!({
                 "direction": "inbound", "product_id": self.world.soybean,
-                "partners": { "producer": self.world.marco, "carrier": self.world.joao },
+                "partners": { "producer": self.world.magno, "carrier": self.world.joao },
                 "gross_weight_kg": gross, "tare_weight_kg": 15_000,
                 "second_weighing_at": "2026-10-13T09:20:00-03:00", "tractor_plate": "ABC1D23",
                 "harvest_id": self.world.harvest, "reason": "paper_ticket"

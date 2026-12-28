@@ -41,7 +41,7 @@ fn setup() -> Setup {
     world.directories = world
         .directories
         .clone()
-        .title(world.company_id, title(personnel, 36_691, true))
+        .title(world.company_id, title(personnel, 40_903, true))
         .title(world.company_id, title(funrural, 50_000, false))
         .title(world.company_id, title(wrong, 10_000, true));
     let terceiros = RevenueCode::new(
@@ -97,7 +97,7 @@ fn darf(setup: &Setup, titles: Vec<(Uuid, &str)>) -> RecordGuideRequest {
         lines: vec![
             LineRequest {
                 revenue_code_id: setup.terceiros,
-                amount: 36_691,
+                amount: 40_903,
             },
             LineRequest {
                 revenue_code_id: setup.funrural_code,
@@ -239,7 +239,7 @@ async fn an_update_bumps_the_version_and_removing_releases_the_titles() {
                 titles: None,
                 lines: Some(vec![LineRequest {
                     revenue_code_id: setup.terceiros,
-                    amount: 36_692,
+                    amount: 40_904,
                 }]),
             },
         )
@@ -247,7 +247,7 @@ async fn an_update_bumps_the_version_and_removing_releases_the_titles() {
         .unwrap()
         .data;
     assert_eq!(updated.version(), 2);
-    assert_eq!(updated.lines()[0].amount, 36_692);
+    assert_eq!(updated.lines()[0].amount, 40_904);
     assert_eq!(
         conflict_code(
             update

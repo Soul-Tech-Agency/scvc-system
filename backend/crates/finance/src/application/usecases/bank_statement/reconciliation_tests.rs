@@ -97,8 +97,8 @@ impl Bench {
                     month: date(month),
                     closed_by: Uuid::now_v7(),
                     closed_at: Utc::now(),
-                    system_balance: 39_500,
-                    compared_balance: 39_500,
+                    system_balance: 43_700,
+                    compared_balance: 43_700,
                     compared_source: "ledger".to_string(),
                     reopened,
                 },
@@ -179,7 +179,7 @@ async fn with_sample() -> Bench {
 #[tokio::test]
 async fn matches_the_only_transaction_within_three_days_and_lists_the_rest() {
     let bench = with_sample().await;
-    let fee = bench.add_entry(entry("2026-07-25", -5_200));
+    let fee = bench.add_entry(entry("2026-07-25", -4_700));
     let deposit = bench.add_entry(entry("2026-07-10", 100_000));
     bench.add_entry(entry("2026-08-02", -900));
 
@@ -189,7 +189,7 @@ async fn matches_the_only_transaction_within_three_days_and_lists_the_rest() {
     assert_eq!(view.matched[0].kind, MatchKind::Automatic);
     assert_eq!(view.matched[0].id, bench.line_id());
     assert_eq!(view.matched[0].transactions[0].entry.id, fee);
-    assert_eq!(view.matched_total.total, -5_200);
+    assert_eq!(view.matched_total.total, -4_700);
     assert!(view.missing_in_system.is_empty());
     assert_eq!(view.missing_in_statement.len(), 1);
     assert_eq!(view.missing_in_statement[0].entry.id, deposit);
@@ -201,22 +201,22 @@ async fn matches_the_only_transaction_within_three_days_and_lists_the_rest() {
 async fn gives_the_balances_of_the_month_last_day() {
     let bench = with_sample().await;
     bench.add_entry(entry("2026-06-30", 40_000));
-    bench.add_entry(entry("2026-07-27", -5_200));
+    bench.add_entry(entry("2026-07-27", -4_700));
     bench.add_entry(entry("2026-08-01", -1_000));
 
     let view = bench.read(&bench.owner()).await.unwrap().data;
 
     assert_eq!(view.balances.as_of, date("2026-07-31"));
-    assert_eq!(view.balances.statement, Some(39_500));
-    assert_eq!(view.balances.system, 34_800);
-    assert_eq!(view.balances.difference, Some(4_700));
+    assert_eq!(view.balances.statement, Some(43_700));
+    assert_eq!(view.balances.system, 35_300);
+    assert_eq!(view.balances.difference, Some(8_400));
 }
 
 #[tokio::test]
 async fn suggests_two_candidates_and_matches_neither() {
     let bench = with_sample().await;
-    let one = bench.add_entry(entry("2026-07-26", -5_200));
-    let other = bench.add_entry(entry("2026-07-28", -5_200));
+    let one = bench.add_entry(entry("2026-07-26", -4_700));
+    let other = bench.add_entry(entry("2026-07-28", -4_700));
 
     let view = bench.read(&bench.owner()).await.unwrap().data;
 
@@ -328,8 +328,8 @@ async fn refuses_more_than_ten_thousand_system_rows() {
 async fn a_reconciled_first_month_may_close() {
     let bench = with_sample().await;
     bench.first_month(JULY);
-    bench.add_entry(entry("2026-06-30", 44_700));
-    bench.add_entry(entry("2026-07-27", -5_200));
+    bench.add_entry(entry("2026-06-30", 48_400));
+    bench.add_entry(entry("2026-07-27", -4_700));
 
     let view = bench.read(&bench.owner()).await.unwrap().data;
 
@@ -352,7 +352,7 @@ async fn an_open_month_with_differences_says_how_many() {
         view.can_close,
         Err(CloseBlock::PeriodNotReconciled {
             differences: 2,
-            difference: 38_600
+            difference: 42_800
         })
     );
 }
@@ -387,7 +387,7 @@ async fn a_reopened_month_reads_as_reopened() {
 async fn matches_one_line_to_several_transactions_recording_who_and_when() {
     let bench = with_sample().await;
     let first = bench.add_entry(entry("2026-07-20", -3_000));
-    let second = bench.add_entry(entry("2026-07-20", -2_200));
+    let second = bench.add_entry(entry("2026-07-20", -1_700));
     let actor = bench.reconciler(&[]);
     bench
         .members
@@ -425,7 +425,7 @@ async fn matches_several_lines_to_one_transaction() {
         .unwrap();
     let lines: Vec<Uuid> = bench.stored().lines().iter().map(|line| line.id).collect();
     assert_eq!(lines.len(), 2);
-    let total = bench.add_entry(entry("2026-07-28", -10_000));
+    let total = bench.add_entry(entry("2026-07-28", -9_500));
 
     let view = bench
         .create_match(&bench.owner(), lines, vec![total])
@@ -442,7 +442,7 @@ async fn matches_several_lines_to_one_transaction() {
 async fn a_match_sums_signed_values_of_both_directions() {
     let bench = with_sample().await;
     let refund = bench.add_entry(entry("2026-07-20", 1_000));
-    let charge = bench.add_entry(entry("2026-07-20", -6_200));
+    let charge = bench.add_entry(entry("2026-07-20", -5_700));
     assert!(
         bench
             .create_match(&bench.owner(), vec![bench.line_id()], vec![refund, charge])
@@ -462,7 +462,7 @@ async fn refuses_unequal_totals_naming_both() {
     assert_eq!(code(&refused), "match_totals_differ");
     assert_eq!(
         message(&refused),
-        "Os valores não batem: extrato -R$ 52,00, sistema -R$ 50,00."
+        "Os valores não batem: extrato -R$ 47,00, sistema -R$ 50,00."
     );
     assert!(bench.matches().is_empty());
 }
@@ -493,7 +493,7 @@ async fn refuses_an_empty_side_more_than_fifty_or_many_to_many() {
 #[tokio::test]
 async fn a_foreign_and_a_missing_id_answer_the_same_invalid() {
     let bench = with_sample().await;
-    let other_month = bench.add_entry(entry("2026-08-03", -5_200));
+    let other_month = bench.add_entry(entry("2026-08-03", -4_700));
     let other_account = Uuid::now_v7();
     bench.repository.with(|state| {
         state.entries.push(FakeEntry {
@@ -501,7 +501,7 @@ async fn a_foreign_and_a_missing_id_answer_the_same_invalid() {
             account_id: Uuid::now_v7(),
             entry: SystemEntry {
                 id: other_account,
-                ..entry("2026-07-27", -5_200)
+                ..entry("2026-07-27", -4_700)
             },
         })
     });
@@ -515,7 +515,7 @@ async fn a_foreign_and_a_missing_id_answer_the_same_invalid() {
         assert_eq!(code(&refused), "invalid");
         messages.push(message(&refused));
     }
-    let fee = bench.add_entry(entry("2026-07-27", -5_200));
+    let fee = bench.add_entry(entry("2026-07-27", -4_700));
     let refused = bench
         .create_match(&bench.owner(), vec![Uuid::now_v7()], vec![fee])
         .await
@@ -532,8 +532,8 @@ async fn a_foreign_and_a_missing_id_answer_the_same_invalid() {
 #[tokio::test]
 async fn a_resent_match_answers_already_matched_and_writes_nothing() {
     let bench = with_sample().await;
-    let fee = bench.add_entry(entry("2026-07-01", -5_200));
-    bench.add_entry(entry("2026-07-01", -5_200));
+    let fee = bench.add_entry(entry("2026-07-01", -4_700));
+    bench.add_entry(entry("2026-07-01", -4_700));
     bench
         .create_match(&bench.owner(), vec![bench.line_id()], vec![fee])
         .await
@@ -556,7 +556,7 @@ async fn a_resent_match_answers_already_matched_and_writes_nothing() {
 #[tokio::test]
 async fn refuses_a_match_in_a_closed_period() {
     let bench = with_sample().await;
-    let fee = bench.add_entry(entry("2026-07-27", -5_200));
+    let fee = bench.add_entry(entry("2026-07-27", -4_700));
     bench.live_close("2026-08-01", false);
     let writes = bench.writes();
     let refused = bench
@@ -570,7 +570,7 @@ async fn refuses_a_match_in_a_closed_period() {
 #[tokio::test]
 async fn refuses_a_match_without_the_reconcile_permission_or_the_reads() {
     let bench = with_sample().await;
-    let fee = bench.add_entry(entry("2026-07-27", -5_200));
+    let fee = bench.add_entry(entry("2026-07-27", -4_700));
     for actor in [
         bench.member(&[UPLOAD, TRANSACTION_READ, ACCOUNT_READ]),
         bench.member(&[RECONCILE, ACCOUNT_READ]),
@@ -593,7 +593,7 @@ async fn refuses_a_match_without_the_reconcile_permission_or_the_reads() {
 #[tokio::test]
 async fn another_company_cannot_match_the_account() {
     let bench = with_sample().await;
-    let fee = bench.add_entry(entry("2026-07-27", -5_200));
+    let fee = bench.add_entry(entry("2026-07-27", -4_700));
     let refused = bench
         .create_match(&owner(Uuid::now_v7()), vec![bench.line_id()], vec![fee])
         .await
@@ -605,16 +605,16 @@ async fn another_company_cannot_match_the_account() {
 #[tokio::test]
 async fn audits_match_and_undo_without_memo_or_fitid() {
     let bench = with_sample().await;
-    let fee = bench.add_entry(entry("2026-07-01", -5_200));
-    bench.add_entry(entry("2026-07-02", -5_200));
+    let fee = bench.add_entry(entry("2026-07-01", -4_700));
+    bench.add_entry(entry("2026-07-02", -4_700));
     bench
         .create_match(&bench.owner(), vec![bench.line_id()], vec![fee])
         .await
         .unwrap();
     let created = bench.last_action();
     assert_eq!(created.action, "finance.statement_match.create");
-    assert_eq!(created.after.as_ref().unwrap()["total"], -5_200);
-    assert_text_is_absent(&created, &["CESTA", "22948916623", "101234567"]);
+    assert_eq!(created.after.as_ref().unwrap()["total"], -4_700);
+    assert_text_is_absent(&created, &["CESTA", "90000000017", "101234567"]);
     assert!(created.personal_fields.is_empty());
 
     let match_id = bench.matches()[0].id;
@@ -623,13 +623,13 @@ async fn audits_match_and_undo_without_memo_or_fitid() {
     assert_eq!(removed.action, "finance.statement_match.remove");
     assert_eq!(removed.entity_id, match_id);
     assert_eq!(removed.before.as_ref().unwrap()["kind"], "manual");
-    assert_text_is_absent(&removed, &["CESTA", "22948916623", "101234567"]);
+    assert_text_is_absent(&removed, &["CESTA", "90000000017", "101234567"]);
 }
 
 #[tokio::test]
 async fn undoing_a_manual_match_returns_both_sides_to_the_lists() {
     let bench = with_sample().await;
-    let fee = bench.add_entry(entry("2026-07-01", -5_200));
+    let fee = bench.add_entry(entry("2026-07-01", -4_700));
     bench
         .create_match(&bench.owner(), vec![bench.line_id()], vec![fee])
         .await
@@ -651,7 +651,7 @@ async fn undoing_a_manual_match_returns_both_sides_to_the_lists() {
 #[tokio::test]
 async fn undoing_an_automatic_match_excludes_the_pair_for_good() {
     let bench = with_sample().await;
-    let fee = bench.add_entry(entry("2026-07-27", -5_200));
+    let fee = bench.add_entry(entry("2026-07-27", -4_700));
     let line = bench.line_id();
 
     let view = bench
@@ -695,7 +695,7 @@ async fn undoing_an_unknown_match_answers_not_found() {
 #[tokio::test]
 async fn refuses_an_undo_in_a_closed_period_or_by_another_company() {
     let bench = with_sample().await;
-    bench.add_entry(entry("2026-07-27", -5_200));
+    bench.add_entry(entry("2026-07-27", -4_700));
     let line = bench.line_id();
     let refused = bench
         .remove_match(&owner(Uuid::now_v7()), line)
@@ -711,7 +711,7 @@ async fn refuses_an_undo_in_a_closed_period_or_by_another_company() {
 #[tokio::test]
 async fn refuses_an_undo_without_the_reconcile_permission() {
     let bench = with_sample().await;
-    bench.add_entry(entry("2026-07-27", -5_200));
+    bench.add_entry(entry("2026-07-27", -4_700));
     let refused = bench
         .remove_match(
             &bench.member(&[UPLOAD, TRANSACTION_READ, ACCOUNT_READ]),
@@ -726,7 +726,7 @@ async fn refuses_an_undo_without_the_reconcile_permission() {
 #[tokio::test]
 async fn the_upload_answers_the_reconciliation_to_a_caller_who_reads_it() {
     let bench = Bench::new();
-    bench.add_entry(entry("2026-07-27", -5_200));
+    bench.add_entry(entry("2026-07-27", -4_700));
     let response = bench.upload_sample(&bench.owner()).await.unwrap();
     assert_eq!(response.data.auto_matched, 1);
     let view = response.data.reconciliation.unwrap();
@@ -736,7 +736,7 @@ async fn the_upload_answers_the_reconciliation_to_a_caller_who_reads_it() {
 #[tokio::test]
 async fn the_upload_answers_only_counts_to_a_caller_without_the_reads() {
     let bench = Bench::new();
-    bench.add_entry(entry("2026-07-27", -5_200));
+    bench.add_entry(entry("2026-07-27", -4_700));
     let response = bench.upload_sample(&bench.member(&[UPLOAD])).await.unwrap();
     assert_eq!(response.data.auto_matched, 1);
     assert!(response.data.reconciliation.is_none());
@@ -746,9 +746,9 @@ async fn the_upload_answers_only_counts_to_a_caller_without_the_reads() {
 async fn the_typed_balance_answers_the_reconciliation_only_with_the_reads() {
     let bench = Bench::new();
     bench.stored_without_ledger().await;
-    let full = bench.set_balance(&bench.owner(), 39_500).await.unwrap();
+    let full = bench.set_balance(&bench.owner(), 43_700).await.unwrap();
     let view = full.data.unwrap();
-    assert_eq!(view.balances.statement, Some(39_500));
+    assert_eq!(view.balances.statement, Some(43_700));
     let counts = bench
         .set_balance(&bench.member(&[UPLOAD]), 1)
         .await
@@ -812,7 +812,7 @@ async fn an_account_without_statement_reads_without_one_and_may_close_after_the_
 #[tokio::test]
 async fn a_match_with_a_repeated_id_counts_the_item_once() {
     let bench = with_sample().await;
-    let fee = bench.add_entry(entry("2026-07-01", -5_200));
+    let fee = bench.add_entry(entry("2026-07-01", -4_700));
     let line = bench.line_id();
     bench
         .create_match(&bench.owner(), vec![line, line], vec![fee, fee])
@@ -825,7 +825,7 @@ async fn a_match_with_a_repeated_id_counts_the_item_once() {
 #[tokio::test]
 async fn undoing_an_automatic_match_audits_the_pair_without_content() {
     let bench = with_sample().await;
-    bench.add_entry(entry("2026-07-27", -5_200));
+    bench.add_entry(entry("2026-07-27", -4_700));
     bench
         .remove_match(&bench.owner(), bench.line_id())
         .await
@@ -834,8 +834,8 @@ async fn undoing_an_automatic_match_audits_the_pair_without_content() {
     assert_eq!(action.action, "finance.statement_match.remove");
     assert_eq!(action.entity_id, bench.line_id());
     assert_eq!(action.after.as_ref().unwrap()["excluded"], true);
-    assert_eq!(action.after.as_ref().unwrap()["total"], -5_200);
-    assert_text_is_absent(&action, &["CESTA", "22948916623", "101234567"]);
+    assert_eq!(action.after.as_ref().unwrap()["total"], -4_700);
+    assert_text_is_absent(&action, &["CESTA", "90000000017", "101234567"]);
     assert!(action.personal_fields.is_empty());
 }
 
@@ -843,8 +843,8 @@ async fn undoing_an_automatic_match_audits_the_pair_without_content() {
 async fn a_reconciled_account_reopened_earlier_reads_as_reopened_and_may_close() {
     let bench = with_sample().await;
     bench.first_month(JULY);
-    bench.add_entry(entry("2026-06-30", 44_700));
-    bench.add_entry(entry("2026-07-27", -5_200));
+    bench.add_entry(entry("2026-06-30", 48_400));
+    bench.add_entry(entry("2026-07-27", -4_700));
     bench.live_close(JULY, true);
     let view = bench.read(&bench.owner()).await.unwrap().data;
     assert_eq!(view.state, AccountState::Reopened);
@@ -959,7 +959,7 @@ mod gate {
     #[tokio::test(start_paused = true)]
     async fn the_read_match_and_undo_wait_for_the_gate_then_give_up() {
         let bench = with_sample().await;
-        let fee = bench.add_entry(entry("2026-07-27", -5_200));
+        let fee = bench.add_entry(entry("2026-07-27", -4_700));
         let (reader, _permits) = full(&bench).await;
         let read = GetReconciliationUseCase::new(reader.clone())
             .handle(&bench.owner(), request(&bench))
@@ -1017,7 +1017,7 @@ mod gate {
     #[tokio::test(start_paused = true)]
     async fn a_match_whose_read_after_write_waits_too_long_answers_no_data() {
         let bench = with_sample().await;
-        let fee = bench.add_entry(entry("2026-07-27", -5_200));
+        let fee = bench.add_entry(entry("2026-07-27", -4_700));
         let reader = bench.reader();
         let usecase = CreateMatchUseCase::new(reader.clone());
         let (owner, request) = (
@@ -1042,7 +1042,7 @@ mod gate {
     #[tokio::test(start_paused = true)]
     async fn an_undo_whose_read_after_write_waits_too_long_answers_no_data() {
         let bench = with_sample().await;
-        let fee = bench.add_entry(entry("2026-07-27", -5_200));
+        let fee = bench.add_entry(entry("2026-07-27", -4_700));
         let reader = bench.reader();
         let usecase = RemoveMatchUseCase::new(reader.clone());
         let (owner, request) = (
@@ -1072,7 +1072,7 @@ mod gate {
     #[tokio::test(start_paused = true)]
     async fn an_upload_whose_read_after_write_fails_answers_the_stored_statement_without_data() {
         let bench = Bench::new();
-        bench.add_entry(entry("2026-07-27", -5_200));
+        bench.add_entry(entry("2026-07-27", -4_700));
         let (reader, _permits) = full(&bench).await;
         let usecase = UploadStatementUseCase::new(reader);
         let permit = usecase
@@ -1105,12 +1105,12 @@ mod gate {
                 SetStatementBalanceRequest {
                     account_id: bench.account.id(),
                     month: date(JULY),
-                    balance_cents: 39_500,
+                    balance_cents: 43_700,
                 },
             )
             .await
             .unwrap();
         assert!(response.data.is_none());
-        assert_eq!(bench.stored().typed().unwrap().amount, 39_500);
+        assert_eq!(bench.stored().typed().unwrap().amount, 43_700);
     }
 }

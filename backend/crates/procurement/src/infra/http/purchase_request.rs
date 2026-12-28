@@ -161,7 +161,7 @@ pub struct BuyBody {
     reason: Option<String>,
     #[schema(example = "2026-10-15")]
     bought_on: Option<NaiveDate>,
-    #[schema(example = "Marquinho")]
+    #[schema(example = "Marcelino")]
     bought_by: Option<String>,
 }
 

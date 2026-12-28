@@ -31,7 +31,7 @@ fn charge(id: &str) -> Value {
     json!({ "data": {
         "id": id, "service_contract_id": "0190a8a8-7b1c-7c3e-8f00-0000000000d2",
         "service_contract_number": "005/2026", "partner_id": "0190a8a8-7b1c-7c3e-8f00-0000000000d3",
-        "partner_name": "Porto Cereais", "product_id": "0190a8a8-7b1c-7c3e-8f00-0000000000d4",
+        "partner_name": "Prado Cereais", "product_id": "0190a8a8-7b1c-7c3e-8f00-0000000000d4",
         "product_name": "Soja", "quantity": 600_000, "original_quantity": 600_000, "reduced": false,
         "origin": "ticket_unlinked", "ticket_id": null, "ticket_scale_code": "7001",
         "fee_per_sack": 350, "value": null, "status": "pending", "due_on": null,

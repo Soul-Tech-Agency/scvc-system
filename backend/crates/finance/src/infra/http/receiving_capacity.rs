@@ -65,7 +65,7 @@ impl From<ThirdPartyGrain> for ThirdPartyGrainData {
 #[derive(Debug, Serialize, ToSchema)]
 pub struct ServiceClientData {
     partner_id: Uuid,
-    #[schema(required = true, example = "Porto Cereais")]
+    #[schema(required = true, example = "Prado Cereais")]
     partner_name: Option<String>,
     product_id: Uuid,
     #[schema(required = true, example = "Soja")]
@@ -293,7 +293,7 @@ mod tests {
         let body = ReceivingCapacityBody {
             data: figures(vec![ServiceClientGrain {
                 partner_id,
-                partner_name: Some("Porto Cereais".to_string()),
+                partner_name: Some("Prado Cereais".to_string()),
                 product_id,
                 product_name: None,
                 quantity: 300_000_000,
@@ -307,7 +307,7 @@ mod tests {
             value["data"]["service_clients"],
             json!([{
                 "partner_id": partner_id,
-                "partner_name": "Porto Cereais",
+                "partner_name": "Prado Cereais",
                 "product_id": product_id,
                 "product_name": null,
                 "quantity": 300_000_000,

@@ -50,11 +50,11 @@ The pattern is in `patterns-not-charged.md` section 3; this is the screen's use.
 ```
 +--------------------------------------------------------------+
 | Não cobrar esta conta                                   [x]  |
-| Manutenção L200 · Parceiro A · em aberto R$ 1.405,00         |
+| Manutenção L200 · Parceiro A · em aberto R$ 1.240,00         |
 |                                                              |
 | Valor que não será cobrado                                   |
-| [ R$ 1.405,00 ]                              [ Tudo ]        |
-| Em aberto: R$ 1.405,00.                                      |
+| [ R$ 1.240,00 ]                              [ Tudo ]        |
+| Em aberto: R$ 1.240,00.                                      |
 |                                                              |
 | Data                                                         |
 | [ __/__/____ ] [cal]                         [ Hoje ]        |
@@ -93,17 +93,17 @@ A payable (decided): title "Dívida perdoada pelo credor", the amount label "Val
 ```
 +--------------------------------------------------------------+
 | Confira antes de confirmar                              [x]  |
-| Manutenção L200 · Parceiro A · em aberto R$ 1.405,00         |
+| Manutenção L200 · Parceiro A · em aberto R$ 1.240,00         |
 |                                                              |
 |   Não cobrado                                                |
-|   R$ 1.405,00                                                |
+|   R$ 1.240,00                                                |
 |                                                              |
 | Conta              Manutenção L200 · Parceiro A · 02/11/2026 |
-| Valor da conta     R$ 1.405,00                               |
-| Em aberto agora    R$ 1.405,00                               |
+| Valor da conta     R$ 1.240,00                               |
+| Em aberto agora    R$ 1.240,00                               |
 | Fica em aberto     R$ 0,00                                   |
 | Parcelas que fecham                                          |
-|   Parcela 1 · vence 30/11/2026 · fecha R$ 1.405,00           |
+|   Parcela 1 · vence 30/11/2026 · fecha R$ 1.240,00           |
 | Data               14/12/2026                                |
 | Motivo             Combinado com o dono: não será cobrado.   |
 | Comissão do corretor (only with "Sim"):                      |
@@ -167,10 +167,10 @@ Right after "Baixas" and before "Documentos". Drawn only when the conta has at l
 ```
 Não cobrado
 +--------------------------------------------------------------------------+
-| Não cobrado: R$ 1.405,00 · Combinado com o dono: não será cobrado. ·      |
+| Não cobrado: R$ 1.240,00 · Combinado com o dono: não será cobrado. ·      |
 | Ana Souza, 14/12/2026                                     [ Estornar ]    |
 +--------------------------------------------------------------------------+
-| Não cobrado: R$ 133,00 · Item pago pela Cerealista, acordado. ·           |
+| Não cobrado: R$ 118,00 · Item pago pela Cerealista, acordado. ·           |
 | Ana Souza, 10/12/2026                                     [Estornado]     |
 | Estornado por Carlos Lima em 11/12/2026: Foi lançado na conta errada.     |
 +--------------------------------------------------------------------------+
@@ -178,7 +178,7 @@ Ver o histórico desta conta
 ```
 
 - One `NotChargedLine` per entry of `not_charged[]` (`patterns-not-charged.md` section 4). The API sends them **oldest first**; the screen shows them newest first by reading the array backwards (no new sort). Fields: `offset_id`, `purpose`, `amount`, `reason`, `created_by_name`, `settled_on` (the date shown is the typed date; `created_at` is the audit's), `reversed` (`null` when live) with `reversed.by_name`, `reversed.at`, `reversed.reason`.
-- **A name that came `null`** (`created_by_name` or `reversed.by_name`: the member is no longer found) never leaves a hole: the name is replaced by the mark "(não é mais membro)" (proposed, P-100 style; rule in `patterns-not-charged.md` section 4). Live: "Não cobrado: R$ 1.405,00 · Combinado com o dono. · (não é mais membro), 14/12/2026". Reversed, second line: "Estornado por (não é mais membro) em 15/12/2026: Foi lançado na conta errada." The same text is the accessible name's part, so the button "Estornar o Não cobrado de 14/12/2026, R$ 1.405,00" does not change.
+- **A name that came `null`** (`created_by_name` or `reversed.by_name`: the member is no longer found) never leaves a hole: the name is replaced by the mark "(não é mais membro)" (proposed, P-100 style; rule in `patterns-not-charged.md` section 4). Live: "Não cobrado: R$ 1.240,00 · Combinado com o dono. · (não é mais membro), 14/12/2026". Reversed, second line: "Estornado por (não é mais membro) em 15/12/2026: Foi lançado na conta errada." The same text is the accessible name's part, so the button "Estornar o Não cobrado de 14/12/2026, R$ 1.240,00" does not change.
 - `reversed.at` is a date and time (`DateTime`); the line shows its date only. `reversed.reason` can be `null`: the line then ends after the date ("Estornado por Carlos Lima em 15/12/2026.").
 - **Which lines** the screen leaves to other specs: a `purpose` of `intercompany_not_charged` (the pair, `not-charged-pair.md`).
 - "Estornar" (`outline`, `sm`; owner only; live lines only) opens the estorno dialog (`patterns-not-charged.md` section 6, which holds its title, description, field, button and toast, receivable and payable; `POST /offsets/{offset_id}/reverse`). A payable's button reads "Estornar a dívida perdoada de {data}, {R$}" as its accessible name.
@@ -227,7 +227,7 @@ Checked against the list items (`GET /titles`, the same `TitleData` as the get, 
 
 ## 6. Responsive
 
-- 360 px: dialog full width at the bottom, with rounded top corners, footer stacked with "Conferir"/"Confirmar" on top; the "Tudo" and "Hoje" links go under their fields at 44 px; the step-2 `dl` stacks (label over value) and the display figure stays one line (`R$ 1.405,00`, `text-2xl`; a value too large to show follows 7.12).
+- 360 px: dialog full width at the bottom, with rounded top corners, footer stacked with "Conferir"/"Confirmar" on top; the "Tudo" and "Hoje" links go under their fields at 44 px; the step-2 `dl` stacks (label over value) and the display figure stays one line (`R$ 1.240,00`, `text-2xl`; a value too large to show follows 7.12).
 - The section's lines are blocks; "Estornar" is full width.
 - The list's selo wraps under the status badge on a phone item.
 
@@ -236,8 +236,8 @@ Checked against the list items (`GET /titles`, the same `TitleData` as the get, 
 - Focus: opening the dialog focuses "Valor"; step 2 focuses "Voltar"; closing returns to the menu button (or, when the row changed, to the section heading).
 - The step is announced ("Passo 2 de 2"); the preview is inside the described region; errors use `role="alert"`; the 409 `preview_stale` `Alert` is `role="alert"` and moves focus to "Conferir de novo".
 - Status, selo and "Estornado" are words with icons; the destructive red of the buttons is never the only signal.
-- The section has a real heading; the lines are a list (`ul`), each with the full sentence as its text, so a screen reader hears "Não cobrado: R$ 1.405,00 · motivo · quem, data".
-- Every row button names its target ("Estornar o Não cobrado de 14/12/2026, R$ 1.405,00").
+- The section has a real heading; the lines are a list (`ul`), each with the full sentence as its text, so a screen reader hears "Não cobrado: R$ 1.240,00 · motivo · quem, data".
+- Every row button names its target ("Estornar o Não cobrado de 14/12/2026, R$ 1.240,00").
 
 ## 8. Acceptance criteria covered
 

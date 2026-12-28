@@ -198,8 +198,8 @@ mod tests {
         let kit = Kit::new();
         kit.require_approval();
         let (stored, [_, _, c]) = kit.quoted();
-        let (marco, marquinho, ana) = (kit.owner_id, Uuid::now_v7(), Uuid::now_v7());
-        for approver in [marco, marquinho, ana] {
+        let (magno, marcelino, ana) = (kit.owner_id, Uuid::now_v7(), Uuid::now_v7());
+        for approver in [magno, marcelino, ana] {
             kit.members.approver(kit.company_id, approver);
         }
 
@@ -215,7 +215,7 @@ mod tests {
         assert_eq!(events.len(), 1);
         assert_eq!(events[0].event_type, PurchaseApprovalRequested::TYPE);
         let notice: PurchaseApprovalRequested = events[0].decode().unwrap();
-        let mut expected = vec![marco, marquinho];
+        let mut expected = vec![magno, marcelino];
         expected.sort();
         assert_eq!(notice.recipient_ids, expected);
         assert_eq!(notice.company_name, "Fazenda Boa Vista");
@@ -576,9 +576,9 @@ mod tests {
     async fn a_caller_without_a_user_chooses_and_tells_every_approver() {
         let kit = Kit::new();
         kit.require_approval();
-        let (marco, marquinho) = (kit.owner_id, Uuid::now_v7());
-        kit.members.approver(kit.company_id, marco);
-        kit.members.approver(kit.company_id, marquinho);
+        let (magno, marcelino) = (kit.owner_id, Uuid::now_v7());
+        kit.members.approver(kit.company_id, magno);
+        kit.members.approver(kit.company_id, marcelino);
         let (stored, [_, b, _]) = kit.quoted();
 
         let chosen = usecase(&kit)
@@ -592,7 +592,7 @@ mod tests {
 
         assert_eq!(chosen.choice().unwrap().chosen_by(), None);
         let notice: PurchaseApprovalRequested = kit.store.events()[0].decode().unwrap();
-        let mut expected = vec![marco, marquinho];
+        let mut expected = vec![magno, marcelino];
         expected.sort();
         assert_eq!(notice.recipient_ids, expected);
         assert_eq!(notice.chosen_by, None);

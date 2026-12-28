@@ -90,7 +90,7 @@ describe("the conta's page split (N1c)", () => {
     const entries = [
       anEntry({
         offset_id: "01960000-0000-7000-8000-0000000001f2",
-        amount: 13_300,
+        amount: 11_800,
         settled_on: "2026-12-10",
         created_by_name: null,
         reversed: { by_name: null, at: "2026-12-15T15:00:00Z", reason: null },
@@ -123,9 +123,9 @@ describe("the list's Não cobrado filter (N1c)", () => {
   });
 
   it("shows the selo beside another status", async () => {
-    serveTitles(() => [Object.assign(aTitle({ kind: "receivable", status: "partial" }), { not_charged_amount: 13_300 })]);
+    serveTitles(() => [Object.assign(aTitle({ kind: "receivable", status: "partial" }), { not_charged_amount: 11_800 })]);
     renderPage(<TitlesPage kind="receivable" />);
-    expect(await screen.findByText("Não cobrado: R$ 133,00", { normalizer: (v) => v.replace(/ /g, " ") })).toBeInTheDocument();
+    expect(await screen.findByText("Não cobrado: R$ 118,00", { normalizer: (v) => v.replace(/ /g, " ") })).toBeInTheDocument();
   });
 
   it("has its own empty state when it is the only filter, in the creditor's words for a payable", async () => {

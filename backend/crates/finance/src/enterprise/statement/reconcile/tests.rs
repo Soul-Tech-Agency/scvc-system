@@ -42,8 +42,8 @@ fn manual(seed: u128, line_ids: &[u128], transaction_ids: &[u128]) -> ManualMatc
 #[test]
 fn matches_the_only_candidate_with_the_same_amount_within_three_days() {
     let result = reconcile(
-        &[line(1, 10, -5_200)],
-        &[transaction(101, 13, -5_200)],
+        &[line(1, 10, -4_700)],
+        &[transaction(101, 13, -4_700)],
         &[],
         &[],
     )
@@ -60,8 +60,8 @@ fn matches_the_only_candidate_with_the_same_amount_within_three_days() {
 #[test]
 fn leaves_a_candidate_four_days_away_or_of_the_other_direction_unmatched() {
     let result = reconcile(
-        &[line(1, 10, -5_200), line(2, 10, 700)],
-        &[transaction(101, 14, -5_200), transaction(102, 10, -700)],
+        &[line(1, 10, -4_700), line(2, 10, 700)],
+        &[transaction(101, 14, -4_700), transaction(102, 10, -700)],
         &[],
         &[],
     )
@@ -79,8 +79,8 @@ fn leaves_a_candidate_four_days_away_or_of_the_other_direction_unmatched() {
 #[test]
 fn two_candidate_transactions_match_nothing_and_are_suggested() {
     let result = reconcile(
-        &[line(1, 10, -5_200)],
-        &[transaction(101, 9, -5_200), transaction(102, 11, -5_200)],
+        &[line(1, 10, -4_700)],
+        &[transaction(101, 9, -4_700), transaction(102, 11, -4_700)],
         &[],
         &[],
     )
@@ -96,8 +96,8 @@ fn two_candidate_transactions_match_nothing_and_are_suggested() {
 #[test]
 fn a_transaction_wanted_by_two_lines_matches_neither() {
     let result = reconcile(
-        &[line(1, 10, -5_200), line(2, 12, -5_200)],
-        &[transaction(101, 11, -5_200)],
+        &[line(1, 10, -4_700), line(2, 12, -4_700)],
+        &[transaction(101, 11, -4_700)],
         &[],
         &[],
     )
@@ -126,8 +126,8 @@ fn suggests_the_closest_ten_and_says_there_are_more() {
 #[test]
 fn an_excluded_pair_is_not_proposed_again() {
     let result = reconcile(
-        &[line(1, 10, -5_200)],
-        &[transaction(101, 10, -5_200)],
+        &[line(1, 10, -4_700)],
+        &[transaction(101, 10, -4_700)],
         &[],
         &[Exclusion {
             line_id: id(1),
@@ -143,8 +143,8 @@ fn an_excluded_pair_is_not_proposed_again() {
 #[test]
 fn an_exclusion_leaves_the_other_candidate_alone_to_match() {
     let result = reconcile(
-        &[line(1, 10, -5_200)],
-        &[transaction(101, 10, -5_200), transaction(102, 11, -5_200)],
+        &[line(1, 10, -4_700)],
+        &[transaction(101, 10, -4_700), transaction(102, 11, -4_700)],
         &[],
         &[Exclusion {
             line_id: id(1),
@@ -158,11 +158,11 @@ fn an_exclusion_leaves_the_other_candidate_alone_to_match() {
 #[test]
 fn a_manual_match_takes_its_sides_out_of_the_pool_first() {
     let result = reconcile(
-        &[line(1, 10, -10_000), line(2, 10, -5_200)],
+        &[line(1, 10, -10_000), line(2, 10, -4_700)],
         &[
             transaction(101, 10, -6_000),
             transaction(102, 10, -4_000),
-            transaction(103, 10, -5_200),
+            transaction(103, 10, -4_700),
         ],
         &[manual(500, &[1], &[101, 102])],
         &[],
@@ -182,7 +182,7 @@ fn a_manual_match_takes_its_sides_out_of_the_pool_first() {
         result.matched_total,
         ListTotal {
             count: 2,
-            total: -15_200
+            total: -14_700
         }
     );
 }
@@ -244,7 +244,7 @@ impl Generator {
     }
 }
 
-const AMOUNTS: [i64; 6] = [-5_200, -1_000, 300, 1_000, 2_500, 5_200];
+const AMOUNTS: [i64; 6] = [-4_700, -1_000, 300, 1_000, 2_500, 4_700];
 
 struct Case {
     lines: Vec<PoolLine>,

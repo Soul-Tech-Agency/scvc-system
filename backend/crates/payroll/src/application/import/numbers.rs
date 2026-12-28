@@ -104,7 +104,7 @@ mod tests {
         assert_eq!(decimal("1234,5", 2, false), Some(123_450));
         assert_eq!(decimal("1,234.56", 2, false), Some(123_456));
         assert_eq!(decimal("1234.56", 2, false), Some(123_456));
-        assert_eq!(decimal("R$ 13.589,70", 2, false), Some(1_358_970));
+        assert_eq!(decimal("R$ 15.149,70", 2, false), Some(1_514_970));
         assert_eq!(decimal("2900", 2, false), Some(290_000));
         assert_eq!(decimal("1.234", 2, false), Some(123_400));
         assert_eq!(decimal("1.234.567", 2, false), Some(123_456_700));

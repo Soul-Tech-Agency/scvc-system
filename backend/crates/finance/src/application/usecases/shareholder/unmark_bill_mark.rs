@@ -113,7 +113,7 @@ mod tests {
 
     fn marked(kit: &Shareholders) -> ShareholderBillMark {
         let bill = kit.paid_bill(1_000);
-        kit.mark(&bill, kit.marco)
+        kit.mark(&bill, kit.magno)
     }
 
     #[tokio::test]
@@ -148,7 +148,7 @@ mod tests {
             action.after.as_ref().unwrap()["unmark_reason"],
             json!("Conta era da empresa")
         );
-        assert_eq!(action.subject_ids, [kit.marco]);
+        assert_eq!(action.subject_ids, [kit.magno]);
         assert_eq!(
             action.read_permission.as_deref(),
             Some("shareholder_account:read")
@@ -159,7 +159,7 @@ mod tests {
     async fn a_live_mark_is_unmarked_even_when_its_title_was_removed() {
         let kit = Shareholders::new();
         let mut bill = kit.paid_bill(1_000);
-        let mark = kit.mark(&bill, kit.marco);
+        let mark = kit.mark(&bill, kit.magno);
         bill.remove();
         kit.kit.store_title(&bill);
 
@@ -209,7 +209,7 @@ mod tests {
     async fn another_companys_mark_is_not_found() {
         let kit = Shareholders::new();
         let foreign =
-            ShareholderBillMark::new(Uuid::now_v7(), Uuid::now_v7(), kit.marco, kit.clerk);
+            ShareholderBillMark::new(Uuid::now_v7(), Uuid::now_v7(), kit.magno, kit.clerk);
         kit.kit
             .store
             .seed(|state| state.shareholder_marks.push(foreign.clone()));

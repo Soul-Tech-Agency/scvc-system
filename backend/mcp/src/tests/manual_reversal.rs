@@ -30,7 +30,7 @@ fn movement(id: &str) -> Value {
         "id": id, "kind": if id == EXIT { "exit" } else { "adjustment" }, "origin": "manual",
         "reason": null, "reversed_by_id": null,
         "lines": [{ "product_id": PRODUCT, "product_name": "Score Flexi", "owner_id": if id == EXIT { Value::Null } else { json!(PARTNER) },
-                    "quantity": if id == EXIT { -10_000 } else { 75_926_040 }, "cost": if id == EXIT { -274_017 } else { 0 } }],
+                    "quantity": if id == EXIT { -10_000 } else { 71_226_040 }, "cost": if id == EXIT { -261_543 } else { 0 } }],
     } })
 }
 
@@ -41,7 +41,7 @@ fn reversed(id: &str, body: &Value) -> Response {
             Json(json!({ "error": {
                 "code": "negative_balance_unconfirmed", "message": NEGATIVE, "field": "lines.0.quantity",
                 "balance": { "index": 0, "line": 0, "product_id": PRODUCT, "owner_id": PARTNER, "harvest_id": null,
-                             "unit": "kilogram", "current": 36_867_560, "resulting": -39_058_480 },
+                             "unit": "kilogram", "current": 34_467_560, "resulting": -36_758_480 },
             } })),
         )
             .into_response();

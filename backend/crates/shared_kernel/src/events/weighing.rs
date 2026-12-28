@@ -236,7 +236,7 @@ mod tests {
             "scale_name": "Balança 1",
             "responsible_user_id": Uuid::now_v7(),
             "ticket_id": Uuid::now_v7(),
-            "scale_code": "1148",
+            "scale_code": "2148",
         }))
         .unwrap();
 
@@ -279,7 +279,7 @@ mod tests {
             scale_name: "Balança 1".to_string(),
             responsible_user_id: id(),
             ticket_id: id(),
-            scale_code: "1148".to_string(),
+            scale_code: "2148".to_string(),
             kind: ScaleReviewKind::Change,
         });
         assert_round_trip(ScaleAutoReversalCapReached {
@@ -295,7 +295,7 @@ mod tests {
             responsible_user_id: id(),
             day: NaiveDate::from_ymd_opt(2026, 12, 13).unwrap(),
             ticket_count: 2,
-            scale_codes: vec!["1148".to_string(), "1149".to_string()],
+            scale_codes: vec!["2148".to_string(), "2149".to_string()],
         });
         assert_round_trip(TicketAwaitingLinkDetected {
             producer_name: None,

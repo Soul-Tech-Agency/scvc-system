@@ -26,9 +26,9 @@ Desktop (≥ 1024 px): the form on the left (`max-w-xl`, scrolls), the page on t
 | [ A — Fazenda Boa Vista          v ]       |  +--------------------------------------+ |
 |                                           |  | [logo]            FICHA DE APLICAÇÃO | |
 | TRATORISTA (nome de quem aplicou)         |  |                   Preencher no ...   | |
-| [ Jeferson                       v ]       |  |                           Nº ____    | |
+| [ Januário                       v ]       |  |                           Nº ____    | |
 | Q/BOMBA (alqueires por bomba) (obrigatório)|  | TALHÃO: A                            | |
-| [ 10,00 ] alq                             |  | TRATORISTA: Jeferson   Q/BOMBA: 10 alq| |
+| [ 10,00 ] alq                             |  | TRATORISTA: Januário   Q/BOMBA: 10 alq| |
 |                                           |  | ...                                  | |
 | HORÁRIOS BONS PARA APLICAR                |  +--------------------------------------+ |
 | MANHÃ  das [06:00] às [10:00]             |                                            |

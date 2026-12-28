@@ -27,11 +27,11 @@ No production data and no production call is used in this spec or its tests.
 
 1. **A manual movement cannot take from a partner who is already negative.**
    - A `Correction` transfer and a decrease adjustment are refused with `insufficient_stock` ("Saldo insuficiente"), even with `confirm_negative_balance: true`. This happens through the API, the assistant and the form.
-   - The form shows "Disponível: −139.634,94 kg" and blocks.
+   - The form shows "Disponível: −131.234,94 kg" and blocks.
    - **Real case:** a corn swap between two partners, recorded in the operational spreadsheet. The source partner had loaded out more than he had.
 2. **An assistant batch was applied in part.**
    - Two adjustments formed one logical swap: a decrease on A and an increase on B.
-   - Only the increase was written, so the stock grew by 75.926,04 kg with no counterpart.
+   - Only the increase was written, so the stock grew by 71.226,04 kg with no counterpart.
 3. **The preview accepted what the write refused.**
    - It accepted a `reason` over 200 characters.
    - It accepted an adjustment that then failed with `insufficient_stock`.
@@ -71,9 +71,9 @@ No production data and no production call is used in this spec or its tests.
 ## Acceptance criteria
 
 Examples use the user's case:
-- **partner A:** Milho, harvest "Milho safrinha 2026", balance −139.634,94 kg;
+- **partner A:** Milho, harvest "Milho safrinha 2026", balance −131.234,94 kg;
 - **partner B:** any balance;
-- **movement:** 75.926,04 kg, occurred_at 2026-09-29.
+- **movement:** 71.226,04 kg, occurred_at 2026-09-29.
 
 Numbers show in pt-BR, in the product's unit (kg in the movement form, as today).
 
@@ -81,7 +81,7 @@ Numbers show in pt-BR, in the product's unit (kg in the movement form, as today)
 
 - **AC-1. Correction transfer from a partner.** *[confirmed]*
   - Given a `Transfer` with purpose `Correction` whose origin is a partner's balance, and the quantity is above that balance (whether the balance is positive, zero or already negative), when it is sent with `confirm_negative_balance: true`, then it is registered in full.
-  - The origin balance becomes `current − quantity`; in the example, A goes from −139.634,94 kg to −215.560,98 kg, and B gains 75.926,04 kg.
+  - The origin balance becomes `current − quantity`; in the example, A goes from −131.234,94 kg to −202.460,98 kg, and B gains 71.226,04 kg.
   - This holds for a correction between two partners, between two harvests of the same partner (or to/from "sem safra"), or both.
 - **AC-2. Decrease adjustment of a partner.** *[confirmed]*
   - Given an `Adjustment` with direction `decrease` on a partner's balance, above that balance, when it is sent with the flag, then it is registered and the balance goes below zero, or further below.
@@ -143,7 +143,7 @@ Numbers show in pt-BR, in the product's unit (kg in the movement form, as today)
     - the **current** balance;
     - the quantity moved;
     - the **resulting** balance.
-    - Example: "Saldo de {parceiro} em Milho, safra Milho safrinha 2026: hoje −139.634,94 kg; depois deste lançamento, −215.560,98 kg."
+    - Example: "Saldo de {parceiro} em Milho, safra Milho safrinha 2026: hoje −131.234,94 kg; depois deste lançamento, −202.460,98 kg."
   - For a transfer it also names the destination and its resulting balance.
   - When the balance is already negative, the title says it **fica mais negativo**. The exact words are the Product Designer's; the meaning is binding.
   - "Lançar assim" resends with the flag. "Voltar" returns to the form with everything kept.
@@ -252,8 +252,8 @@ Numbers show in pt-BR, in the product's unit (kg in the movement form, as today)
 
 The plan after the deploy (user, 2026-11-19 ~02:15) is applied in production **only after the user's explicit "pode aplicar"**, on a preview shown to them:
 
-1. **Undo the increase on the receiving partner (B)** with a decrease adjustment of 75.926,04 kg on B, with the same product and harvest. Its reason cites the id of the wrong increase movement (AC-10).
-2. **Register the correction transfer** from the source partner (A) to B: 75.926,04 kg, 2026-09-29, purpose correction. If A's balance does not cover it, this needs the confirmation of AC-1.
+1. **Undo the increase on the receiving partner (B)** with a decrease adjustment of 71.226,04 kg on B, with the same product and harvest. Its reason cites the id of the wrong increase movement (AC-10).
+2. **Register the correction transfer** from the source partner (A) to B: 71.226,04 kg, 2026-09-29, purpose correction. If A's balance does not cover it, this needs the confirmation of AC-1.
 
 Steps 1 and 2 are two separate operations. Each is one movement, so each is whole by itself.
 

@@ -59,7 +59,7 @@ async fn api(pool: &PgPool) -> Api {
             .with(company_id, soybean, "Soja", "grain"),
     );
     let members = Arc::new(FakeMemberDirectory::default());
-    members.named(owner_id, "Marco");
+    members.named(owner_id, "Magno");
     let companies = Arc::new(FakeCompanyDirectory::default());
     companies.named(company_id, "Fazenda Boa Vista");
     let tasks = Arc::new(FakeTaskDirectory::default());
@@ -384,7 +384,7 @@ async fn without_approval_the_buyer_marks_the_purchase(pool: PgPool) {
         .owner_call(
             Method::POST,
             &buy,
-            Some(json!({ "quote_id": c, "bought_by": "Marquinho" })),
+            Some(json!({ "quote_id": c, "bought_by": "Marcelino" })),
         )
         .await;
     let (choose_status, choose) = api
@@ -401,7 +401,7 @@ async fn without_approval_the_buyer_marks_the_purchase(pool: PgPool) {
             Some(json!({
                 "quote_id": b,
                 "bought_on": today().to_string(),
-                "bought_by": "Marquinho",
+                "bought_by": "Marcelino",
             })),
         )
         .await;
@@ -414,8 +414,8 @@ async fn without_approval_the_buyer_marks_the_purchase(pool: PgPool) {
     assert_eq!(bought["choice"]["store_name"], "Loja B");
     assert_eq!(bought["choice"]["amount"], 41_000);
     assert_eq!(bought["choice"]["lowest"], true);
-    assert_eq!(bought["choice"]["chosen_by_name"], "Marco");
-    assert_eq!(bought["bought"]["bought_by"], "Marquinho");
+    assert_eq!(bought["choice"]["chosen_by_name"], "Magno");
+    assert_eq!(bought["bought"]["bought_by"], "Marcelino");
     assert_eq!(bought["pending_expense"], true);
 }
 
@@ -431,7 +431,7 @@ async fn a_dearer_store_is_bought_with_a_reason(pool: PgPool) {
             Some(json!({
                 "quote_id": c,
                 "reason": "Entrega no mesmo dia",
-                "bought_by": "Marquinho",
+                "bought_by": "Marcelino",
             })),
         )
         .await;
@@ -450,14 +450,14 @@ async fn a_purchase_without_quotes_takes_the_store_and_value(pool: PgPool) {
         .owner_call(
             Method::POST,
             &buy,
-            Some(json!({ "amount": 38_000, "bought_by": "Marquinho" })),
+            Some(json!({ "amount": 38_000, "bought_by": "Marcelino" })),
         )
         .await;
     let (_, no_amount) = api
         .owner_call(
             Method::POST,
             &buy,
-            Some(json!({ "store_name": "Agropecuária São José", "bought_by": "Marquinho" })),
+            Some(json!({ "store_name": "Agropecuária São José", "bought_by": "Marcelino" })),
         )
         .await;
     let bought = api
@@ -467,7 +467,7 @@ async fn a_purchase_without_quotes_takes_the_store_and_value(pool: PgPool) {
             Some(json!({
                 "store_name": "Agropecuária São José",
                 "amount": 38_000,
-                "bought_by": "Marquinho",
+                "bought_by": "Marcelino",
             })),
         )
         .await;
@@ -487,7 +487,7 @@ async fn a_purchase_amount_takes_up_to_one_hundred_billion_reais(pool: PgPool) {
     let request = api.register("Trator").await;
     let buy = format!("/purchase-requests/{}/buy", request["id"].as_str().unwrap());
     let cap: i64 = 10_000_000_000_000;
-    let body = |amount: i64| json!({ "store_name": "Concessionária", "amount": amount, "bought_by": "Marquinho" });
+    let body = |amount: i64| json!({ "store_name": "Concessionária", "amount": amount, "bought_by": "Marcelino" });
 
     let (status, above) = api
         .owner_call(Method::POST, &buy, Some(body(cap + 1)))
@@ -512,14 +512,14 @@ async fn with_quotes_a_store_not_quoted_is_refused(pool: PgPool) {
         .owner_call(
             Method::POST,
             &format!("/purchase-requests/{id}/buy"),
-            Some(json!({ "store_name": "Loja Z", "amount": 30_000, "bought_by": "Marquinho" })),
+            Some(json!({ "store_name": "Loja Z", "amount": 30_000, "bought_by": "Marcelino" })),
         )
         .await;
     let (unknown_status, _) = api
         .owner_call(
             Method::POST,
             &format!("/purchase-requests/{id}/buy"),
-            Some(json!({ "quote_id": Uuid::now_v7(), "bought_by": "Marquinho" })),
+            Some(json!({ "quote_id": Uuid::now_v7(), "bought_by": "Marcelino" })),
         )
         .await;
 
@@ -584,7 +584,7 @@ async fn with_approval_the_choice_waits_for_the_approver(pool: PgPool) {
     let ana = Uuid::now_v7();
     let approver = Uuid::now_v7();
     api.members.named(ana, "Ana");
-    api.members.named(approver, "Marquinho");
+    api.members.named(approver, "Marcelino");
     api.members.approver(api.company_id, api.owner_id);
     api.members.approver(api.company_id, approver);
     let buyer = api.member(ana, &["quote:update", "quote:read"]);
@@ -638,7 +638,7 @@ async fn with_approval_the_choice_waits_for_the_approver(pool: PgPool) {
     );
     assert_eq!(approved["data"]["status"], "approved");
     assert_eq!(approved["data"]["approval"]["decision"], "approved");
-    assert_eq!(approved["data"]["approval"]["decided_by_name"], "Marquinho");
+    assert_eq!(approved["data"]["approval"]["decided_by_name"], "Marcelino");
     assert_eq!(error(&other_store), ("choice_not_approved", None));
     assert_eq!(bought["data"]["status"], "bought");
     assert_eq!(bought["data"]["choice"]["store_name"], "Loja C");
@@ -657,7 +657,7 @@ async fn buying_from_quoting_while_approval_is_required_is_refused(pool: PgPool)
         .owner_call(
             Method::POST,
             &format!("/purchase-requests/{id}/buy"),
-            Some(json!({ "quote_id": b, "bought_by": "Marquinho" })),
+            Some(json!({ "quote_id": b, "bought_by": "Marcelino" })),
         )
         .await;
 
@@ -705,7 +705,7 @@ async fn a_rejected_choice_keeps_the_decision_until_a_new_choice(pool: PgPool) {
     assert_eq!(rejected["approval"]["store_name"], "Loja C");
     assert_eq!(rejected["approval"]["amount"], 44_500);
     assert_eq!(rejected["approval"]["note"], "Compre na Loja B");
-    assert_eq!(rejected["approval"]["decided_by_name"], "Marco");
+    assert_eq!(rejected["approval"]["decided_by_name"], "Magno");
     assert_eq!(fixed["quotes"][0]["product_unit_price"], 3_900);
     assert_eq!(chosen_again["status"], "awaiting_approval");
     assert_eq!(chosen_again["approval"], Value::Null);
@@ -747,7 +747,7 @@ async fn turning_approval_off_keeps_a_request_awaiting_it(pool: PgPool) {
             Some(json!({
                 "store_name": "Agropecuária São José",
                 "amount": 38_000,
-                "bought_by": "Marquinho",
+                "bought_by": "Marcelino",
             })),
         )
         .await;
@@ -803,7 +803,7 @@ async fn undoing_a_purchase_and_fixing_a_bought_request(pool: PgPool) {
     api.ok(
         Method::POST,
         &format!("/purchase-requests/{id}/buy"),
-        Some(json!({ "quote_id": b, "bought_by": "Marquinho" })),
+        Some(json!({ "quote_id": b, "bought_by": "Marcelino" })),
     )
     .await;
 
@@ -821,7 +821,7 @@ async fn undoing_a_purchase_and_fixing_a_bought_request(pool: PgPool) {
             Some(json!({
                 "requested_by": "Zé",
                 "notes": "Urgente",
-                "bought_by": "Marco",
+                "bought_by": "Magno",
             })),
         )
         .await;
@@ -843,7 +843,7 @@ async fn undoing_a_purchase_and_fixing_a_bought_request(pool: PgPool) {
     assert_eq!(error(&quote), ("purchase_request_bought", None));
     assert_eq!(fixed["requested_by"], "Zé");
     assert_eq!(fixed["notes"], "Urgente");
-    assert_eq!(fixed["bought"]["bought_by"], "Marco");
+    assert_eq!(fixed["bought"]["bought_by"], "Magno");
     assert_eq!(undone["status"], "quoting");
     assert_eq!(undone["choice"], Value::Null);
     assert_eq!(undone["bought"], Value::Null);
@@ -950,7 +950,7 @@ async fn a_bought_request_is_not_canceled(pool: PgPool) {
     api.ok(
         Method::POST,
         &format!("/purchase-requests/{id}/buy"),
-        Some(json!({ "quote_id": b, "bought_by": "Marquinho" })),
+        Some(json!({ "quote_id": b, "bought_by": "Marcelino" })),
     )
     .await;
 
@@ -980,7 +980,7 @@ async fn the_list_is_ordered_by_number_and_filtered(pool: PgPool) {
     api.ok(
         Method::POST,
         &format!("/purchase-requests/{quoted_id}/buy"),
-        Some(json!({ "quote_id": b, "bought_by": "Marquinho" })),
+        Some(json!({ "quote_id": b, "bought_by": "Marcelino" })),
     )
     .await;
 
@@ -1121,7 +1121,7 @@ async fn a_member_without_quote_read_sees_no_prices(pool: PgPool) {
     api.ok(
         Method::POST,
         &format!("/purchase-requests/{id}/buy"),
-        Some(json!({ "quote_id": b, "bought_by": "Marquinho" })),
+        Some(json!({ "quote_id": b, "bought_by": "Marcelino" })),
     )
     .await;
     let asker = api.member(
@@ -1190,7 +1190,7 @@ async fn a_member_without_quote_read_sees_no_prices(pool: PgPool) {
     }
     assert_eq!(list["data"][1]["mark"], Value::Null);
     assert_eq!(data["status"], "bought");
-    assert_eq!(data["bought"]["bought_by"], "Marquinho");
+    assert_eq!(data["bought"]["bought_by"], "Marcelino");
     assert_eq!(list["data"][1]["quotes_count"], Value::Null);
     assert_eq!(quote_status, StatusCode::FORBIDDEN);
     assert_eq!(buy_status, StatusCode::FORBIDDEN);
@@ -1282,7 +1282,7 @@ async fn the_expense_from_finance_shows_on_the_request(pool: PgPool) {
     api.ok(
         Method::POST,
         &format!("/purchase-requests/{id}/buy"),
-        Some(json!({ "quote_id": b, "bought_by": "Marquinho" })),
+        Some(json!({ "quote_id": b, "bought_by": "Marcelino" })),
     )
     .await;
     let title = Uuid::now_v7();
@@ -1364,7 +1364,7 @@ async fn the_company_purge_deletes_everything_of_the_company(pool: PgPool) {
     api.ok(
         Method::POST,
         &format!("/purchase-requests/{id}/buy"),
-        Some(json!({ "quote_id": b, "bought_by": "Marquinho" })),
+        Some(json!({ "quote_id": b, "bought_by": "Marcelino" })),
     )
     .await;
     api.require_approval().await;
@@ -1603,7 +1603,7 @@ async fn another_company_finds_nothing_to_change_on_any_route(pool: PgPool) {
         (
             Method::POST,
             format!("/purchase-requests/{id}/buy"),
-            Some(json!({ "quote_id": b, "bought_by": "Marquinho" })),
+            Some(json!({ "quote_id": b, "bought_by": "Marcelino" })),
         ),
         (
             Method::POST,
@@ -1738,7 +1738,7 @@ async fn every_action_answers_the_whole_request_and_bumps_its_version(pool: PgPo
         .ok(
             Method::POST,
             &format!("{base}/buy"),
-            Some(json!({ "bought_by": "Marquinho", "version": 7 })),
+            Some(json!({ "bought_by": "Marcelino", "version": 7 })),
         )
         .await;
     let back = api
@@ -2219,7 +2219,7 @@ async fn a_quote_is_marked_moved_and_unmarked(pool: PgPool) {
     assert_eq!(marked["mark"]["quote_id"], a.as_str());
     assert_eq!(marked["mark"]["reason"], "Entrega");
     assert_eq!(marked["mark"]["marked_by"], api.owner_id.to_string());
-    assert_eq!(marked["mark"]["marked_by_name"], "Marco");
+    assert_eq!(marked["mark"]["marked_by_name"], "Magno");
     assert!(marked["mark"]["marked_at"].is_string());
 
     let moved = api
@@ -2587,7 +2587,7 @@ async fn a_purchase_of_a_task_request_without_the_version_is_refused(pool: PgPoo
     let uri = format!("/purchase-requests/{}", request["id"].as_str().unwrap());
     let mut purchase = json!({
         "quote_id": request["quotes"][0]["id"],
-        "bought_by": "Marquinho",
+        "bought_by": "Marcelino",
     });
 
     for action in ["choose", "buy"] {

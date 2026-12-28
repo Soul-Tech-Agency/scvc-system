@@ -172,10 +172,10 @@ async fn qa_mr_ac19_a_field_application_after_the_reversal_costs_the_planting_an
         .await,
     );
 
-    post("/movements", json!({ "kind": "entry", "lines": [{ "product_id": diesel, "quantity": 10_000, "cost": 274_017 }] })).await;
+    post("/movements", json!({ "kind": "entry", "lines": [{ "product_id": diesel, "quantity": 10_000, "cost": 261_543 }] })).await;
     let exit = qa_id(&post("/movements", json!({ "kind": "exit", "used_in_harvest_id": harvest, "lines": [{ "product_id": diesel, "quantity": 10_000 }] })).await);
     let costs = get(format!("/harvests/{harvest}/costs")).await;
-    assert_eq!(qa_cost_of(&costs, &diesel), (10_000, 274_017), "{costs}");
+    assert_eq!(qa_cost_of(&costs, &diesel), (10_000, 261_543), "{costs}");
 
     let (status, reversed) = qa_call(
         &api,
@@ -189,7 +189,7 @@ async fn qa_mr_ac19_a_field_application_after_the_reversal_costs_the_planting_an
     assert_eq!(status, StatusCode::OK, "{reversed}");
     assert_eq!(
         qa_balance(&api.pool, &diesel, None, None).await,
-        (10_000, 274_017)
+        (10_000, 261_543)
     );
     let costs = get(format!("/harvests/{harvest}/costs")).await;
     assert_eq!(qa_cost_of(&costs, &diesel), (0, 0), "{costs}");
@@ -208,16 +208,16 @@ async fn qa_mr_ac19_a_field_application_after_the_reversal_costs_the_planting_an
         "{application}"
     );
     assert_eq!(
-        application["data"]["items"][0]["cost"], 274_017,
+        application["data"]["items"][0]["cost"], 261_543,
         "{application}"
     );
 
     assert_eq!(qa_balance(&api.pool, &diesel, None, None).await, (0, 0));
     let planted = get(format!("/plantings/{planting}/costs")).await;
-    assert_eq!(planted["data"]["applications_total"], 274_017, "{planted}");
+    assert_eq!(planted["data"]["applications_total"], 261_543, "{planted}");
     let costs = get(format!("/harvests/{harvest}/costs")).await;
-    assert_eq!(qa_cost_of(&costs, &diesel), (10_000, 274_017), "{costs}");
-    assert_eq!(costs["data"]["total"], 274_017, "{costs}");
+    assert_eq!(qa_cost_of(&costs, &diesel), (10_000, 261_543), "{costs}");
+    assert_eq!(costs["data"]["total"], 261_543, "{costs}");
 
     let applied = application["data"]["items"][0]["movement_id"]
         .as_str()
@@ -488,7 +488,7 @@ async fn qa_mr_ac16_ac5_isolation_permission_and_a_member_who_does_not_see_balan
     let api = Running::start(pool).await;
     let world = NegativeStockWorld::new(&api).await;
     let a = world
-        .producer("Marco Filho", "(14) 98888-7001", "529.982.247-25")
+        .producer("Magno Filho", "(14) 98888-7001", "529.982.247-25")
         .await;
     let line = |quantity: i64| json!({ "product_id": world.soy, "owner_id": a, "harvest_id": world.harvest, "quantity": quantity });
     let increase = world

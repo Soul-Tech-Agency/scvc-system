@@ -475,7 +475,7 @@ describe("TicketPage", () => {
   it("links the producer to the company's own stock from the status block", async () => {
     let ticket: Ticket = aTicket({
       stock_status: "awaiting_links",
-      participants: [aTicketParticipant({ name: "Marco", partner_id: null, partner_name: null })],
+      participants: [aTicketParticipant({ name: "Magno", partner_id: null, partner_name: null })],
     });
     serveTicket(() => ticket);
     server.use(
@@ -495,7 +495,7 @@ describe("TicketPage", () => {
             scale_name: ticket.scale_name,
             partner_type: "producer",
             external_id: "15",
-            name: "Marco",
+            name: "Magno",
             partner_id: null,
             partner_name: null,
             own_stock: true,
@@ -506,8 +506,8 @@ describe("TicketPage", () => {
     );
     renderPage(<TicketPage id={TICKET_ID} />);
 
-    await userEvent.click(within(await findStatus("Aguardando vínculo")).getByRole("button", { name: "Vincular produtor Marco" }));
-    const dialog = await screen.findByRole("dialog", { name: "Vincular «Marco»" });
+    await userEvent.click(within(await findStatus("Aguardando vínculo")).getByRole("button", { name: "Vincular produtor Magno" }));
+    const dialog = await screen.findByRole("dialog", { name: "Vincular «Magno»" });
     expect(dialog).toHaveTextContent("Escolha «Estoque da companhia» se este produtor é a própria companhia");
     await userEvent.click(within(dialog).getByRole("combobox", { name: "Parceiro" }));
     await userEvent.click(await screen.findByRole("option", { name: "Estoque da companhia" }));

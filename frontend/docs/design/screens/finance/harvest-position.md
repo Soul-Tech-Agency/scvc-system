@@ -56,15 +56,15 @@ Desktop, the harvest of the feature's example (Soja 2025/26, one product, not cl
 | +--------------------------------------------------------------------------+ |
 | | Da casa                                                                  | |
 | |   Estoque da companhia                                  1.000,00 sc      | |
-| |   Marco Antonio Martins Ramos                          20.210,00 sc      | |
-| |   Carlos Ribeiro da Silva Neto                         15.351,00 sc      | |
-| |   Total da casa                                        36.561,00 sc      | |
+| |   Magno Antonio Moreira Lemos                          18.430,00 sc      | |
+| |   Clovis Barbosa da Costa Neto                         13.275,00 sc      | |
+| |   Total da casa                                        32.705,00 sc      | |
 | | Terceiros                                                                | |
 | |   João da Silva                                           800,00 sc      | |
 | |   Pedro                                                 1.200,00 sc      | |
 | |   Total de terceiros                                    2.000,00 sc      | |
 | |--------------------------------------------------------------------------| |
-| | Total no silo                                          38.561,00 sc      | |
+| | Total no silo                                          34.705,00 sc      | |
 | +--------------------------------------------------------------------------+ |
 | Da casa: a companhia e os sócios. Mudar os sócios                            |
 |                                                                              |
@@ -173,7 +173,7 @@ The sum is written so the owner can check it against his own sheet; it uses the 
 
 - **Owners who owe (#72):** a third group "Devendo" with "Total devendo", and a net "Total no silo": see `inventory/negative-balance.md`, section 5.
 - The order is the API's: the house first, the company first inside it, then by name. A group with no owner is left out with its total.
-- **Under the table:** "Da casa: a companhia e os sócios." and, for an owner of the company, the link "Mudar os sócios" (`/financeiro/configuracoes#socios`). The sócios are a setting (`Settings.shareholder_ids`), so this line is where the person learns why Marco is "da casa" and João is "terceiros". When `house` has only the company's own balance and the member is an owner, the line adds "Nenhum sócio informado." with the same link, because a harvest whose sócios were never told shows their grain as third parties' (the settings are empty for every company until the owner fills them).
+- **Under the table:** "Da casa: a companhia e os sócios." and, for an owner of the company, the link "Mudar os sócios" (`/financeiro/configuracoes#socios`). The sócios are a setting (`Settings.shareholder_ids`), so this line is where the person learns why Magno is "da casa" and João is "terceiros". When `house` has only the company's own balance and the member is an owner, the line adds "Nenhum sócio informado." with the same link, because a harvest whose sócios were never told shows their grain as third parties' (the settings are empty for every company until the owner fills them).
 - **Without `stock_balance:read`** (AC-13) the group is absent (the API sends `owners` and the three totals as `null`), and in its place a single line in `text-muted-foreground`: "Quem tem grão no silo aparece para quem pode ver os saldos do estoque." The summary row of two products leaves "No silo" out. "Estoque da companhia na safra", which finance reads by itself, stays.
 - Each owner's name is a link to `/estoque/saldos?produto={product_id}&dono={owner_id}&safra={id}` (`dono=companhia` for the company) in `live` and `preview`, with `stock_balance:read`.
 
@@ -191,9 +191,9 @@ A section of its own **after everything of the company's**, including the price 
 | +--------------------------------------------------------------------------+ |
 | | Contrato                    Contratado   Entregue    A entregar  Preço   | |
 | | [Contrato de sócio] 004/2026  5.000,00 sc  1.200,00 sc  3.800,00 sc  R$ 121,00 / sc | |
-| | Marco para Trading Y                                                     | |
+| | Magno para Trading Y                                                     | |
 | | [Contrato de sócio] 006/2026  1.000,00 sc  0,00 sc     —            R$ 119,50 / sc | |
-| | Carlos para Trading Z  [Encerrado]                                       | |
+| | Clovis para Trading Z  [Encerrado]                                       | |
 | |--------------------------------------------------------------------------| |
 | | Total de Soja               6.000,00 sc  1.200,00 sc  3.800,00 sc        | |
 | +--------------------------------------------------------------------------+ |

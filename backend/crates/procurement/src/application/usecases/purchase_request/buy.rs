@@ -112,7 +112,7 @@ mod tests {
             amount: None,
             reason: None,
             bought_on: None,
-            bought_by: Some("Marquinho".to_string()),
+            bought_by: Some("Marcelino".to_string()),
         }
     }
 
@@ -502,7 +502,7 @@ mod tests {
         assert_eq!(before["status"], "quoting");
         assert!(before["bought"].is_null());
         assert_eq!(after["status"], "bought");
-        assert_eq!(after["bought"]["bought_by"], "Marquinho");
+        assert_eq!(after["bought"]["bought_by"], "Marcelino");
         assert_eq!(after["choice"]["amount"], 41_000);
         assert!(
             action

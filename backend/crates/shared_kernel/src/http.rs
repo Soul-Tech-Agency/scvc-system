@@ -122,10 +122,10 @@ pub struct ErrorBalance {
     pub unit: String,
     /// The balance before the line, in the product's smallest unit; `null` without
     /// `stock_balance:read`.
-    #[schema(required = true, example = -139634940)]
+    #[schema(required = true, example = -131234940)]
     pub current: Option<i64>,
     /// `current` plus the line's quantity; `null` without `stock_balance:read`.
-    #[schema(required = true, example = -215560980)]
+    #[schema(required = true, example = -202460980)]
     pub resulting: Option<i64>,
 }
 

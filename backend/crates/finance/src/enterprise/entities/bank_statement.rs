@@ -422,16 +422,16 @@ mod tests {
     fn compares_the_ledger_balance_only_when_dated_the_last_day() {
         let on_last_day = BankStatement::read(
             upload("2026-07-01"),
-            ofx("2026-07-01", "2026-07-31", Some((39_500, "2026-07-31"))),
+            ofx("2026-07-01", "2026-07-31", Some((43_700, "2026-07-31"))),
         )
         .unwrap();
         assert_eq!(
             on_last_day.compared_balance(),
-            Some((39_500, BalanceSource::File))
+            Some((43_700, BalanceSource::File))
         );
         let earlier = BankStatement::read(
             upload("2026-07-01"),
-            ofx("2026-07-01", "2026-07-31", Some((39_500, "2026-07-30"))),
+            ofx("2026-07-01", "2026-07-31", Some((43_700, "2026-07-30"))),
         )
         .unwrap();
         assert_eq!(earlier.compared_balance(), None);

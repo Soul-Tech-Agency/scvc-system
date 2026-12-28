@@ -81,13 +81,13 @@ One component, used on the conta's page, in the history, and by the statements o
 Live:
 
 ```
-Não cobrado: R$ 1.405,00 · Combinado com o dono: não será cobrado. · Ana Souza, 14/12/2026   [ Estornar ]
+Não cobrado: R$ 1.240,00 · Combinado com o dono: não será cobrado. · Ana Souza, 14/12/2026   [ Estornar ]
 ```
 
 Reversed (the line keeps its text, gains the badge and a second line; never struck through):
 
 ```
-Não cobrado: R$ 1.405,00 · Combinado com o dono: não será cobrado. · Ana Souza, 14/12/2026   [Estornado]
+Não cobrado: R$ 1.240,00 · Combinado com o dono: não será cobrado. · Ana Souza, 14/12/2026   [Estornado]
 Estornado por Carlos Lima em 15/12/2026: Foi lançado na conta errada.
 ```
 
@@ -118,14 +118,14 @@ The **selo** is a `secondary` `Badge` with `CircleSlash`, text "Não cobrado: {R
 
 ## 6. The estorno of a Não cobrado
 
-A `Dialog` (it has a field), `sm:max-w-md`. Opened by "Estornar" in the line (owner only; the button name carries the date and the amount: "Estornar o Não cobrado de 14/12/2026, R$ 1.405,00").
+A `Dialog` (it has a field), `sm:max-w-md`. Opened by "Estornar" in the line (owner only; the button name carries the date and the amount: "Estornar o Não cobrado de 14/12/2026, R$ 1.240,00").
 
 ```
 +--------------------------------------------------------------+
 | Estornar o Não cobrado?                                 [x]  |
-| Manutenção L200 · Não cobrado em 14/12/2026 · R$ 1.405,00    |
+| Manutenção L200 · Não cobrado em 14/12/2026 · R$ 1.240,00    |
 |                                                              |
-| A conta volta a ficar em aberto em R$ 1.405,00. O Não       |
+| A conta volta a ficar em aberto em R$ 1.240,00. O Não       |
 | cobrado continua no histórico, com o estorno.                |
 |                                                              |
 | Motivo do estorno                                            |

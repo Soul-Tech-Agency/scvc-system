@@ -101,7 +101,7 @@ mod tests {
                 &crate::enterprise::entities::purchase_request::Purchase {
                     selection: crate::application::usecases::fixtures::pick(quote_id, None),
                     bought_on: None,
-                    bought_by: Some("Marquinho".to_string()),
+                    bought_by: Some("Marcelino".to_string()),
                 },
                 false,
                 None,
@@ -223,7 +223,7 @@ mod tests {
                 &crate::enterprise::entities::purchase_request::Purchase {
                     selection: Default::default(),
                     bought_on: None,
-                    bought_by: Some("Marquinho".to_string()),
+                    bought_by: Some("Marcelino".to_string()),
                 },
                 true,
                 None,
@@ -262,7 +262,7 @@ mod tests {
                         ..Default::default()
                     },
                     bought_on: None,
-                    bought_by: Some("Marquinho".to_string()),
+                    bought_by: Some("Marcelino".to_string()),
                 },
                 false,
                 None,

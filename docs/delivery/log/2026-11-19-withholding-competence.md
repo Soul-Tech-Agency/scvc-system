@@ -6,7 +6,7 @@
 
 ## Gate verdicts (on 8bf0d96d)
 - Code Reviewer (Régua): Approved after delta 4 (H1, H2, M1-M6 closed).
-- QA [Backend] (Esteio): Approved; reference flow reaches 09/2026 = R$ 25.679,94 (overpaid R$ 197,21) and 10/2026 = R$ 18.766,60.
+- QA [Backend] (Esteio): Approved; reference flow reaches 09/2026 = R$ 23.233,85 (overpaid R$ 184,40) and 10/2026 = R$ 17.424,50.
 - QA [Security] (Ferrolho): Approved; Low/Info findings closed, one optional Info (forced-mode audit flag) open.
 - Software Architect (Prancheta): Approved (R-1, R-2 closed).
 - Database Architect (Alicerce): Approved (M-1, M-2, L-1, L-2 closed).

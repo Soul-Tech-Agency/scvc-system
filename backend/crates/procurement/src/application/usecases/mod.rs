@@ -786,7 +786,7 @@ mod tests {
                     product_id: None,
                     quantity: None,
                     unit: None,
-                    requested_by: Some("Marquinho".to_string()),
+                    requested_by: Some("Marcelino".to_string()),
                     notes: None,
                     bought_on: None,
                     bought_by: None,

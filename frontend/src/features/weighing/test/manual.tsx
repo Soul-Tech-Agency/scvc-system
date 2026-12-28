@@ -40,7 +40,7 @@ export const diesel = aProduct({
   unit: "liter",
 });
 export const joao = aPartner({ id: "01960000-0000-7000-8000-000000000a91", name: "João da Silva" });
-export const marco = aPartner({ id: "01960000-0000-7000-8000-000000000a92", name: "Marco Antonio" });
+export const magno = aPartner({ id: "01960000-0000-7000-8000-000000000a92", name: "Magno Antonio" });
 export const safra = aHarvest({ id: "01960000-0000-7000-8000-0000000000f1", name: "Soja 2026/27", starts_on: "2026-09-01", ends_on: "2027-04-30" });
 
 export function aManualInfo(overrides: Partial<ManualInfo> = {}): ManualInfo {
@@ -99,7 +99,7 @@ export type ManualServed = {
 
 export function serveRecords({
   products = [soja, adubo, diesel],
-  partners = [joao, marco],
+  partners = [joao, magno],
   harvests = [safra],
 }: { products?: ProductData[]; partners?: PartnerData[]; harvests?: HarvestData[] } = {}) {
   server.use(

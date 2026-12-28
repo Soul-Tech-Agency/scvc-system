@@ -242,10 +242,10 @@ mod tests {
     fn proration_rounds_half_up_and_the_last_part_absorbs_the_remainder() {
         assert_eq!(prorate(100, &[1, 1, 1]), [33, 33, 34]);
         assert_eq!(
-            prorate(110_000, &[28_066, 28_858, 5_052, 17_880, 28_858])
+            prorate(122_000, &[29_666, 31_258, 5_852, 19_160, 35_258])
                 .iter()
                 .sum::<i64>(),
-            110_000
+            122_000
         );
         assert_eq!(prorate(10, &[0, 0]), [0, 0]);
         assert_eq!(prorate(10, &[]), Vec::<i64>::new());

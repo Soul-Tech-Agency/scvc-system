@@ -43,7 +43,7 @@ const exit = aMovement({
       harvest_id: null,
       harvest_name: null,
       quantity: -10_000,
-      cost: -274_017,
+      cost: -261_543,
     }),
   ],
 });
@@ -54,13 +54,13 @@ const grainWithoutHarvest = aMovement({
   origin: "manual",
   origin_id: null,
   transfer_purpose: null,
-  lines: [aMovementLine({ owner_id: PARTNER, owner_name: "Marco Filho", harvest_id: null, harvest_name: null, quantity: 75_926_040 })],
+  lines: [aMovementLine({ owner_id: PARTNER, owner_name: "Magno Filho", harvest_id: null, harvest_name: null, quantity: 71_226_040 })],
 });
 
 const partnerIncrease = aMovement({
   ...grainWithoutHarvest,
   id: "q3",
-  lines: [aMovementLine({ owner_id: PARTNER, owner_name: "Marco Filho", harvest_id: HARVEST, harvest_name: "Soja 2025/26", quantity: 75_926_040 })],
+  lines: [aMovementLine({ owner_id: PARTNER, owner_name: "Magno Filho", harvest_id: HARVEST, harvest_name: "Soja 2025/26", quantity: 71_226_040 })],
 });
 
 function serveMovement(movement = exit) {
@@ -82,11 +82,11 @@ const ok = (movement = exit) => HttpResponse.json({ data: { ...movement, reverse
 const refusal = (status: number, error: Record<string, unknown>) =>
   HttpResponse.json({ error: { field: null, ...error } }, { status });
 
-const unconfirmed = (resulting: number | null = -39_058_480) =>
+const unconfirmed = (resulting: number | null = -36_758_480) =>
   refusal(422, {
     code: "negative_balance_unconfirmed",
     field: "lines.0.quantity",
-    message: "O saldo de Marco Filho fica negativo.",
+    message: "O saldo de Magno Filho fica negativo.",
     balance: {
       index: 0,
       line: 0,
@@ -94,7 +94,7 @@ const unconfirmed = (resulting: number | null = -39_058_480) =>
       owner_id: PARTNER,
       harvest_id: HARVEST,
       unit: "kilogram",
-      current: resulting === null ? null : 36_867_560,
+      current: resulting === null ? null : 34_467_560,
       resulting,
     },
   });
@@ -205,7 +205,7 @@ describe("QA: manual reversal, negative step", () => {
 
     const step = await toNegativeStep("Estornar o ajuste de Soja?");
     expect(step).toHaveAccessibleDescription(
-      nb("O saldo de Marco Filho em Soja sem safra vai ficar em −650,97 sc (−39.058,48 kg). Estornar assim? Depois, faça uma transferência para ele."),
+      nb("O saldo de Magno Filho em Soja sem safra vai ficar em −612,64 sc (−36.758,48 kg). Estornar assim? Depois, faça uma transferência para ele."),
     );
   });
 

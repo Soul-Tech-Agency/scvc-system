@@ -833,7 +833,7 @@ mod tests {
         let fields = personal_fields(&[&ticket]);
 
         assert_eq!(json["tractor_plate"], "ABC1D23");
-        assert_eq!(json["participants"][0]["name"], "Marco");
+        assert_eq!(json["participants"][0]["name"], "Magno");
         assert_eq!(json["discounts"][0]["measured_value"], "18");
         assert_eq!(
             fields,
@@ -867,8 +867,8 @@ mod tests {
             Some("Soja")
         );
         assert_eq!(
-            labels.partner_name(world.marco),
-            Some("Marco Antonio da Silva")
+            labels.partner_name(world.magno),
+            Some("Magno Antonio da Silva")
         );
         assert_eq!(
             labels.scale(world.scale.id()).unwrap().name(),
@@ -883,7 +883,7 @@ mod tests {
             .await
             .unwrap();
         assert!(elsewhere.scale(world.scale.id()).is_none());
-        assert!(elsewhere.partner_name(world.marco).is_none());
+        assert!(elsewhere.partner_name(world.magno).is_none());
     }
 
     fn values_at(value: &Value, pointer: &str, secrets: &[&str], found: &mut Vec<String>) {
@@ -924,7 +924,7 @@ mod tests {
             "GHI7J89",
             "JKL1M23",
             "XYZ9A87",
-            "Marco",
+            "Magno",
             "José",
             "Transportes Alfa",
             "Dados conferidos",
@@ -1029,7 +1029,7 @@ mod tests {
                     action.action
                 );
             }
-            assert_eq!(action.subject_ids, [world.marco], "{}", action.action);
+            assert_eq!(action.subject_ids, [world.magno], "{}", action.action);
         }
         assert!(actions[0].before.is_none());
         assert!(actions[3].after.is_none());
@@ -1152,8 +1152,8 @@ mod tests {
             .await
             .unwrap();
 
-        let everyone = unique([world.marco, world.joao, carrier]);
-        let without_driver = unique([world.marco, carrier]);
+        let everyone = unique([world.magno, world.joao, carrier]);
+        let without_driver = unique([world.magno, carrier]);
         let subjects: Vec<(String, Vec<Uuid>)> = world
             .store
             .actions()
@@ -1507,7 +1507,7 @@ mod tests {
         correct_plate(&world, ticket.id(), "XYZ9A87", "Placa digitada errada").await;
         remove_and_purge(&world, ticket.id()).await;
 
-        let everyone = unique([world.marco, driver, carrier, customer, merchant]);
+        let everyone = unique([world.magno, driver, carrier, customer, merchant]);
         let subjects: Vec<(String, Vec<Uuid>)> = world
             .store
             .actions()
@@ -1592,7 +1592,7 @@ mod tests {
         assert_eq!(
             actions[0].subject_ids,
             unique([
-                world.marco,
+                world.magno,
                 old_carrier,
                 new_carrier,
                 old_merchant,
@@ -1613,7 +1613,7 @@ mod tests {
             own_stock.scale.id(),
             PartnerType::Producer,
             "15",
-            Some("Marco"),
+            Some("Magno"),
         )
         .unwrap();
         producer.relink(ParticipantLink::OwnStock).unwrap();
@@ -1622,9 +1622,9 @@ mod tests {
         assert!(own_stock.store.actions()[0].subject_ids.is_empty());
 
         let twice = World::new().linked();
-        linked_alias(&twice, PartnerType::Driver, "7", "José", twice.marco);
+        linked_alias(&twice, PartnerType::Driver, "7", "José", twice.magno);
         twice.import(&owner(twice.company_id)).await;
-        assert_eq!(twice.store.actions()[0].subject_ids, [twice.marco]);
+        assert_eq!(twice.store.actions()[0].subject_ids, [twice.magno]);
     }
 
     #[tokio::test]

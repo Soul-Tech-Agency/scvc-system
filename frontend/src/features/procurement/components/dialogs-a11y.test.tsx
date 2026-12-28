@@ -81,7 +81,7 @@ describe("procurement dialogs, accessibility", () => {
   it("face Marcar compra, loja aprovada has no serious axe violation", async () => {
     await openOnPage(quoting({ status: "approved", choice: aChoice(), approval: anApproval() }), true, "Marcar compra");
     const dialog = await expectDialogClean("Marcar compra (Loja C)?");
-    expect(within(dialog).getByText(/Aprovada por Marco em/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/Aprovada por Magno em/)).toBeInTheDocument();
     expect(within(dialog).queryByRole("textbox", { name: /menor preço/ })).not.toBeInTheDocument();
   });
 
@@ -135,7 +135,7 @@ describe("procurement dialogs, accessibility", () => {
 
   it("undo purchase and remove quote confirmations have no serious axe violation", async () => {
     const user = await openOnPage(
-      quoting({ status: "bought", choice: aChoice(), bought: { bought_on: "2026-10-14", bought_by: "Marquinho" } }),
+      quoting({ status: "bought", choice: aChoice(), bought: { bought_on: "2026-10-14", bought_by: "Marcelino" } }),
       false,
       "Mais ações do pedido 012/2026",
     );

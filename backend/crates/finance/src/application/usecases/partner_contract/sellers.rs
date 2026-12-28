@@ -87,7 +87,7 @@ mod tests {
     async fn every_seller_of_a_contract_not_removed_with_former_and_purged_ones() {
         let kit = ready();
         let ghost = Uuid::now_v7();
-        kit.partners.set(kit.company_id, ghost, "Carlito");
+        kit.partners.set(kit.company_id, ghost, "Clovito");
         shareholders(&kit, &[kit.producer, ghost]);
         registered(&kit).await;
         let mut by_ghost = request(&kit);

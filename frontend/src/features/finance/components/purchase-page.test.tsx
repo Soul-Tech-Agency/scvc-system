@@ -62,7 +62,7 @@ const fixation = aPurchase({
 
 const pending = aPurchase({
   status: "pending",
-  producer_name: "Marco",
+  producer_name: "Magno",
   contract_id: null,
   contract_kind: null,
   contract_partner_name: null,
@@ -158,7 +158,7 @@ describe("PurchasePage", () => {
     const status = screen.getByRole("heading", { level: 2, name: "Situação: Sem preço" }).closest("[role='status']");
     await userEvent.click(within(status as HTMLElement).getByRole("button", { name: "Definir preço" }));
     const dialog = await screen.findByRole("dialog", { name: "Definir o preço da compra de Soja" });
-    expect(dialog).toHaveAccessibleDescription(expect.stringMatching(/Marco · 100,00\ssc · 08\/03\/2026/));
+    expect(dialog).toHaveAccessibleDescription(expect.stringMatching(/Magno · 100,00\ssc · 08\/03\/2026/));
     expect(await within(dialog).findByText(/^Lousa usada: R\$/)).toBeInTheDocument();
     await waitFor(() => expect(plain(within(dialog).getByText(/^Preço:.*00$/))).toBe("Preço: R$ 120,00 / sc · Valor: R$ 12.000,00"));
     expect(
@@ -194,11 +194,11 @@ describe("PurchasePage", () => {
       }),
     );
     renderPage(<PurchasePage id={PURCHASE_ID} />);
-    expect(await screen.findByText("Marco · 08/03/2026 às 11:00")).toBeInTheDocument();
+    expect(await screen.findByText("Magno · 08/03/2026 às 11:00")).toBeInTheDocument();
     expect(screen.getByText("08/03/2026 às 11:00")).toBeInTheDocument();
 
     const dialog = await openPriceDialog();
-    expect(dialog).toHaveAccessibleDescription(expect.stringMatching(/Marco · 100,00\ssc · 08\/03\/2026 às 11:00/));
+    expect(dialog).toHaveAccessibleDescription(expect.stringMatching(/Magno · 100,00\ssc · 08\/03\/2026 às 11:00/));
     expect(plain(await within(dialog).findByText(/^Lousa usada: R\$/))).toBe(
       "Lousa usada: R$ 120,00 · em vigor às 11:00 de 08/03/2026",
     );
@@ -225,7 +225,7 @@ describe("PurchasePage", () => {
     servePurchase(() => pending);
     serveBoardPrices(() => dayPrices);
     renderPage(<PurchasePage id={PURCHASE_ID} />);
-    expect(await screen.findByText("Marco · 08/03/2026")).toBeInTheDocument();
+    expect(await screen.findByText("Magno · 08/03/2026")).toBeInTheDocument();
     expect(screen.queryByText(/08\/03\/2026 às/)).not.toBeInTheDocument();
     const dialog = await openPriceDialog();
     expect(await within(dialog).findByRole("combobox", { name: "Lousa usada" })).toHaveTextContent(/R\$\s121,50/);

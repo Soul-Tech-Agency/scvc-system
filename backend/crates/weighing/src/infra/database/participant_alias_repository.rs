@@ -436,7 +436,7 @@ mod tests {
         request.participants = vec![ImportedParticipantRequest {
             partner_type: "producer".to_string(),
             external_id: "87".to_string(),
-            name: "MARCO ANTÔNIO".to_string(),
+            name: "MAGNO ANTÔNIO".to_string(),
         }];
         request.discounts = vec![ImportedDiscountRequest {
             external_id: "9".to_string(),
@@ -493,7 +493,7 @@ mod tests {
         );
         assert_eq!(
             participant_codes(ParticipantAliasFilter {
-                partner_id: Some(pg.world.marco),
+                partner_id: Some(pg.world.magno),
                 partner_type: Some(PartnerType::Producer),
                 ..ParticipantAliasFilter::default()
             })
@@ -502,7 +502,7 @@ mod tests {
         );
         assert_eq!(
             participant_codes(ParticipantAliasFilter {
-                search: Some(NormalizedName::new("marco antonio")),
+                search: Some(NormalizedName::new("magno antonio")),
                 ..ParticipantAliasFilter::default()
             })
             .await,
@@ -795,7 +795,7 @@ mod tests {
         assert_eq!(
             participant_codes(ParticipantAliasFilter {
                 search: search("15"),
-                partner_id: Some(pg.world.marco),
+                partner_id: Some(pg.world.magno),
                 ..ParticipantAliasFilter::default()
             })
             .await,

@@ -87,7 +87,7 @@ mod tests {
         let world = World::new().linked();
         let entry = inbox("weighing.PartnerPurged");
         let request = || UnlinkPurgedPartnerRequest {
-            partner_id: world.marco,
+            partner_id: world.magno,
             inbox: entry,
         };
 
@@ -120,7 +120,7 @@ mod tests {
             .handle(
                 &system(world.company_id),
                 UnlinkPurgedPartnerRequest {
-                    partner_id: world.marco,
+                    partner_id: world.magno,
                     inbox: inbox("weighing.PartnerPurged"),
                 },
             )
@@ -130,8 +130,8 @@ mod tests {
         let actions = world.store.actions();
         assert_eq!(actions.len(), 1);
         assert_eq!(actions[0].entity, "partner");
-        assert_eq!(actions[0].entity_id, world.marco);
-        assert_eq!(actions[0].subject_ids, [world.marco]);
+        assert_eq!(actions[0].entity_id, world.magno);
+        assert_eq!(actions[0].subject_ids, [world.magno]);
         assert!(actions[0].before.is_none());
         assert_eq!(
             actions[0].after.as_ref().unwrap(),
@@ -148,7 +148,7 @@ mod tests {
             .handle(
                 &system(Uuid::now_v7()),
                 UnlinkPurgedPartnerRequest {
-                    partner_id: world.marco,
+                    partner_id: world.magno,
                     inbox: inbox("weighing.PartnerPurged"),
                 },
             )
@@ -158,7 +158,7 @@ mod tests {
         assert_eq!(response.data, None);
         assert_eq!(
             world.alias_of(PartnerType::Producer, "15").partner_id(),
-            Some(world.marco)
+            Some(world.magno)
         );
     }
 
@@ -171,7 +171,7 @@ mod tests {
                 .handle(
                     &owner(world.company_id),
                     UnlinkPurgedPartnerRequest {
-                        partner_id: world.marco,
+                        partner_id: world.magno,
                         inbox: inbox("weighing.PartnerPurged"),
                     }
                 )

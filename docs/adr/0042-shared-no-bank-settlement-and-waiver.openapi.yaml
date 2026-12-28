@@ -24,7 +24,7 @@ paths:
                   data: { type: array, items: { $ref: '#/components/schemas/ShareholderPositionSummary' } }
               example:
                 data:
-                  - { partner_id: "0c000000-0000-4000-8000-000000000001", partner_name: "Marco Antônio Martins Ramos", company_owes_total: 15000000, shareholder_owes_total: 22037980, net: -7037980, grain_value_missing: false }
+                  - { partner_id: "0c000000-0000-4000-8000-000000000001", partner_name: "Magno Antônio Moreira Lemos", company_owes_total: 15000000, shareholder_owes_total: 21077980, net: -6077980, grain_value_missing: false }
         '401': { $ref: '#/components/responses/Error' }
         '403': { $ref: '#/components/responses/Error' }
         '422': { $ref: '#/components/responses/Error' }
@@ -50,7 +50,7 @@ paths:
               example:
                 data:
                   partner_id: "0c000000-0000-4000-8000-000000000001"
-                  partner_name: "Marco Antônio Martins Ramos"
+                  partner_name: "Magno Antônio Moreira Lemos"
                   as_of: "2026-12-11"
                   company_owes:
                     total: 15000000
@@ -67,7 +67,7 @@ paths:
                         open_amount: 15000000
                         purchase: { purchase_id: "0c000000-0000-4000-8000-000000000011", occurred_on: "2026-09-23", gross_value: 15248550, withheld: 248550, net_value: 15000000 }
                   shareholder_owes:
-                    total: 22037980
+                    total: 21077980
                     paid_bills:
                       total: 4000000
                       truncated: false
@@ -75,17 +75,17 @@ paths:
                         - { mark_id: "0c000000-0000-4000-8000-000000000020", title_id: "0c000000-0000-4000-8000-000000000021", payee_name: "Copel", description: "Energia fazenda", last_settled_on: "2026-08-10", paid_amount: 4000000, marked_by_name: "Lauro", marked_at: "2026-12-11T14:00:00Z" }
                     open_receivables: { total: 0, truncated: false, items: [] }
                     grain_debts:
-                      total_value: 18037980
+                      total_value: 17077980
                       truncated: false
                       items:
                         - product_id: "0c000000-0000-4000-8000-000000000030"
                           product_name: "Milho"
                           harvest_id: "0c000000-0000-4000-8000-000000000031"
                           harvest_name: "Milho safrinha 2026"
-                          quantity_grams: 180379800
-                          reference_price: { price_per_sack: 6000, set_by_name: "Marco Antônio Martins Ramos", set_at: "2026-12-11T13:00:00Z" }
-                          reference_value: 18037980
-                  net: { amount: -7037980, grain_value_missing: false }
+                          quantity_grams: 170779800
+                          reference_price: { price_per_sack: 6000, set_by_name: "Magno Antônio Moreira Lemos", set_at: "2026-12-11T13:00:00Z" }
+                          reference_value: 17077980
+                  net: { amount: -6077980, grain_value_missing: false }
                   not_charged: []
                   not_charged_truncated: false
         '401': { $ref: '#/components/responses/Error' }
@@ -156,7 +156,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ErrorBody' }
-              example: { error: { code: shareholder_bill_already_marked, message: "Esta conta já está marcada para Marco Antônio Martins Ramos." } }
+              example: { error: { code: shareholder_bill_already_marked, message: "Esta conta já está marcada para Magno Antônio Moreira Lemos." } }
         '422':
           description: not_a_shareholder, shareholder_bill_not_payable, shareholder_bill_salary, shareholder_bill_own_payable, shareholder_bill_unpaid.
           content:

@@ -108,7 +108,7 @@ pub struct ApprovalData {
     #[schema(required = true, example = "Compre na Loja B")]
     note: Option<String>,
     decided_by: Uuid,
-    #[schema(required = true, example = "Marco")]
+    #[schema(required = true, example = "Magno")]
     decided_by_name: Option<String>,
     decided_at: DateTime<Utc>,
 }
@@ -116,7 +116,7 @@ pub struct ApprovalData {
 #[derive(Debug, Serialize, ToSchema)]
 pub struct BoughtData {
     bought_on: NaiveDate,
-    #[schema(example = "Marquinho")]
+    #[schema(example = "Marcelino")]
     bought_by: String,
 }
 

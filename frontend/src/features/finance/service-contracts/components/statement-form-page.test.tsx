@@ -199,10 +199,10 @@ describe("StatementFormPage", () => {
     const contract = aServiceContract();
     const echo = (...args: Parameters<typeof echoLine>) => echoLine(...args).replace(/\u00a0/g, " ");
     expect(echo(contract, 75_300, "2026-11-24")).toBe(
-      "A conta a receber de Porto Cereais, de R$ 753,00, vence em 24/12/2026.",
+      "A conta a receber de Prado Cereais, de R$ 753,00, vence em 24/12/2026.",
     );
     expect(echo(aServiceContract({ payment_modality: "term", payment_term_days: null, payment_due_on: "2026-11-01" }), 100, "2026-11-24")).toBe(
-      "A conta a receber de Porto Cereais, de R$ 1,00, vence em 24/11/2026.",
+      "A conta a receber de Prado Cereais, de R$ 1,00, vence em 24/11/2026.",
     );
     expect(echo(contract, 0, "2026-11-24")).toBe("Com total de R$ 0,00 não é criada conta a receber.");
   });

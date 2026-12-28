@@ -171,8 +171,8 @@ mod tests {
             previous_closed: false,
             next_to_close: None,
             has_statement: true,
-            statement_balance: Some(39_500),
-            system_balance: 39_500,
+            statement_balance: Some(43_700),
+            system_balance: 43_700,
             differences: 0,
         }
     }
@@ -275,7 +275,7 @@ mod tests {
     #[test]
     fn differences_or_a_balance_gap_are_not_reconciled() {
         let gap = CloseFacts {
-            system_balance: 39_000,
+            system_balance: 43_200,
             ..reconciled_july()
         };
         assert_eq!(

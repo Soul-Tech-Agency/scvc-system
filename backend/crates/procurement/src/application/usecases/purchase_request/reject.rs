@@ -107,7 +107,7 @@ mod tests {
         assert_eq!(approval.amount(), 44_500);
         assert_eq!(approval.note(), Some("Compre na Loja B"));
         assert_eq!(approval.decided_by(), kit.owner_id);
-        assert_eq!(response.labels.user(kit.owner_id), Some("Marco"));
+        assert_eq!(response.labels.user(kit.owner_id), Some("Magno"));
         let notice: PurchaseApprovalDecided = kit.store.events()[0].decode().unwrap();
         assert_eq!(notice.decision, "rejected");
         assert_eq!(notice.recipient_id, ana);

@@ -199,7 +199,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/AccountDetailBody' }
               example:
-                data: { id: "0192f3a0-0000-7000-8000-00000000a001", name: "Sicredi PJ", kind: bank, bank: { bank_code: "748", branch: "0101", number: "12345-6" }, opening_balance: 94500000, opening_on: "2026-01-01", balance: 120000000, has_transactions: true, first_transaction_on: "2026-01-05", created_at: "2026-01-01T12:00:00Z", deleted_at: null }
+                data: { id: "0192f3a0-0000-7000-8000-00000000a001", name: "Sicredi PJ", kind: bank, bank: { bank_code: "748", branch: "0101", number: "12345-6" }, opening_balance: 81200000, opening_on: "2026-01-01", balance: 120000000, has_transactions: true, first_transaction_on: "2026-01-05", created_at: "2026-01-01T12:00:00Z", deleted_at: null }
     patch:
       operationId: finance_account_update
       tags: [finance]
@@ -215,7 +215,7 @@ paths:
           application/json:
             schema: { $ref: '#/components/schemas/UpdateAccountBody' }
             examples:
-              ac25: { summary: "AC-25, owner fixes the opening balance", value: { opening_balance: 39500 } }
+              ac25: { summary: "AC-25, owner fixes the opening balance", value: { opening_balance: 43700 } }
       responses:
         '200': { description: "The account with its new balance and first_transaction_on (AccountDetailBody, Delta 4, as implemented)", content: { application/json: { schema: { $ref: '#/components/schemas/AccountDetailBody' } } } }
         '403':

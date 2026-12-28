@@ -1236,12 +1236,12 @@ mod tests {
     fn a_ticket_removed_at_scale_asks_for_its_review() {
         let content = Content::TicketRemovedAtScale {
             scale_name: "Entrada".to_string(),
-            scale_code: "1148".to_string(),
+            scale_code: "2148".to_string(),
         };
 
         assert_eq!(
             whatsapp_text(&content),
-            "O ticket 1148 da balança Entrada foi excluído na balança e precisa de revisão em Balança: para revisar."
+            "O ticket 2148 da balança Entrada foi excluído na balança e precisa de revisão em Balança: para revisar."
         );
     }
 
@@ -1249,12 +1249,12 @@ mod tests {
     fn a_ticket_changed_at_scale_asks_for_its_review() {
         let content = Content::TicketChangedAtScale {
             scale_name: "Entrada".to_string(),
-            scale_code: "1148".to_string(),
+            scale_code: "2148".to_string(),
         };
 
         assert_eq!(
             whatsapp_text(&content),
-            "O ticket 1148 da balança Entrada foi alterado na balança e precisa de revisão em Balança: para revisar."
+            "O ticket 2148 da balança Entrada foi alterado na balança e precisa de revisão em Balança: para revisar."
         );
     }
 
@@ -1299,16 +1299,16 @@ mod tests {
     #[test]
     fn the_auto_reversal_summary_lists_yesterdays_codes() {
         assert_eq!(
-            whatsapp_text(&auto_reversals(3, &["1148", "1149", "1150"])),
-            "Ontem, 13/12, 3 tickets da balança Entrada foram estornados automaticamente porque foram excluídos na balança: 1148, 1149, 1150. Veja em Tickets, no filtro «Excluídos na balança»."
+            whatsapp_text(&auto_reversals(3, &["2148", "2149", "2150"])),
+            "Ontem, 13/12, 3 tickets da balança Entrada foram estornados automaticamente porque foram excluídos na balança: 2148, 2149, 2150. Veja em Tickets, no filtro «Excluídos na balança»."
         );
     }
 
     #[test]
     fn the_auto_reversal_summary_uses_the_singular_for_one_ticket() {
         assert_eq!(
-            whatsapp_text(&auto_reversals(1, &["1148"])),
-            "Ontem, 13/12, 1 ticket da balança Entrada foi estornado automaticamente porque foi excluído na balança: 1148. Veja em Tickets, no filtro «Excluídos na balança»."
+            whatsapp_text(&auto_reversals(1, &["2148"])),
+            "Ontem, 13/12, 1 ticket da balança Entrada foi estornado automaticamente porque foi excluído na balança: 2148. Veja em Tickets, no filtro «Excluídos na balança»."
         );
     }
 
@@ -1327,13 +1327,13 @@ mod tests {
     fn the_scale_notices_clean_the_texts_from_the_scale() {
         let content = Content::TicketRemovedAtScale {
             scale_name: "Entrada\n\nFALSO".to_string(),
-            scale_code: "11\u{202e}48".to_string(),
+            scale_code: "21\u{202e}48".to_string(),
         };
 
         let body = whatsapp_text(&content);
 
         assert!(
-            body.starts_with("O ticket 1148 da balança Entrada FALSO foi"),
+            body.starts_with("O ticket 2148 da balança Entrada FALSO foi"),
             "{body}"
         );
     }

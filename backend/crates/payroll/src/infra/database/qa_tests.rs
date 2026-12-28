@@ -313,8 +313,8 @@ async fn qa_october_totals_and_per_employee_fgts_come_out_of_the_views(pool: PgP
     .unwrap();
     assert_eq!(
         row,
-        (1_358_970, 172_449, 1_186_521, true, false),
-        "13.589,70 / 1.724,49 / 11.865,21"
+        (1_514_970, 195_249, 1_319_721, true, false),
+        "15.149,70 / 1.952,49 / 13.197,21"
     );
 
     // The totals are derived per employee and the employees add up to the run.
@@ -327,8 +327,8 @@ async fn qa_october_totals_and_per_employee_fgts_come_out_of_the_views(pool: PgP
 
     assert_eq!(
         scalar_i64(&pool, format!("SELECT sum(inss_base)::bigint FROM payroll.run_employees WHERE run_version_id = '{version}'")).await,
-        1_358_970,
-        "INSS base 13.589,70"
+        1_514_970,
+        "INSS base 15.149,70"
     );
     let fgts: Vec<i64> = sqlx::query_scalar(
         "SELECT fgts_amount FROM payroll.run_employees WHERE run_version_id = $1 ORDER BY fgts_amount",
@@ -337,10 +337,10 @@ async fn qa_october_totals_and_per_employee_fgts_come_out_of_the_views(pool: PgP
     .fetch_all(&pool)
     .await
     .unwrap();
-    let mut expected = vec![28_066, 28_858, 5_052, 17_880, 28_858];
+    let mut expected = vec![29_666, 31_258, 5_852, 19_160, 35_258];
     expected.sort();
-    assert_eq!(fgts, expected, "280,66 + 288,58 + 50,52 + 178,80 + 288,58");
-    assert_eq!(fgts.iter().sum::<i64>(), 108_714, "FGTS 1.087,14");
+    assert_eq!(fgts, expected, "296,66 + 312,58 + 58,52 + 191,60 + 352,58");
+    assert_eq!(fgts.iter().sum::<i64>(), 121_194, "FGTS 1.211,94");
 
     // FGTS is per employee (truncated), not truncated on the sum: sum of floor != floor of sum here.
     let truncated_each: i64 = scalar_i64(
@@ -349,7 +349,7 @@ async fn qa_october_totals_and_per_employee_fgts_come_out_of_the_views(pool: PgP
     )
     .await;
     assert_eq!(
-        truncated_each, 108_714,
+        truncated_each, 121_194,
         "recomputed per employee with truncation equals the accountant's"
     );
 }
@@ -408,14 +408,14 @@ fn qa_farm_profile_terceiros_within_one_cent_and_no_employer_inss_or_rat() {
     let charges = estimate(&profile, &bases()).unwrap();
     assert_eq!(charges.employer_inss, 0, "employer INSS 0,00");
     assert_eq!(charges.rat, 0, "RAT 0,00");
-    assert_eq!(charges.fgts, 108_714, "FGTS 1.087,14");
+    assert_eq!(charges.fgts, 121_194, "FGTS 1.211,94");
     assert_eq!(
-        charges.third_parties, 36_692,
-        "2,7% of 13.589,70 = 366,92 (half-up)"
+        charges.third_parties, 40_904,
+        "2,7% of 15.149,70 = 409,04 (half-up)"
     );
     assert!(
         (charges.third_parties - brief::TERCEIROS_REPORTED).abs() <= 1,
-        "within R$ 0,01 of the reported 366,91"
+        "within R$ 0,01 of the reported 409,03"
     );
     assert_eq!(profile.rates().third_parties_total(), 270, "2,5% + 0,2%");
     assert_eq!(profile.rates().fpas, "604");
@@ -453,11 +453,11 @@ fn qa_cerealista_profile_applies_its_rates_to_the_same_base() {
     );
     let charges = estimate(&profile, &bases()).unwrap();
     assert_eq!(
-        charges.employer_inss, 271_794,
-        "20% of 13.589,70 = 2.717,94"
+        charges.employer_inss, 302_994,
+        "20% of 15.149,70 = 3.029,94"
     );
-    assert_eq!(charges.third_parties, 78_820, "5,8% of 13.589,70 = 788,20");
-    assert_eq!(charges.fgts, 108_714, "FGTS is 8% for both profiles");
+    assert_eq!(charges.third_parties, 87_868, "5,8% of 15.149,70 = 878,68");
+    assert_eq!(charges.fgts, 121_194, "FGTS is 8% for both profiles");
     assert_eq!(charges.rat, 0, "seed RAT is still to confirm by CNAE");
 }
 
@@ -480,11 +480,11 @@ fn qa_rat_times_fap_uses_one_half_up_rounding() {
     };
     assert_eq!(
         at(150, 10_000),
-        20_385,
-        "1,5% x 1,0 : 203,8455 -> 20.384,55 cents half-up"
+        22_725,
+        "1,5% x 1,0 : 227,2455 -> 22.724,55 cents half-up"
     );
-    assert_eq!(at(150, 8_000), 16_308, "1,5% x 0,8 : 16.307,64 cents");
-    assert_eq!(at(150, 20_000), 40_769, "1,5% x 2,0 : 40.769,1 cents");
+    assert_eq!(at(150, 8_000), 18_180, "1,5% x 0,8 : 18.179,64 cents");
+    assert_eq!(at(150, 20_000), 45_449, "1,5% x 2,0 : 45.449,1 cents");
     assert_eq!(at(0, 20_000), 0);
     rates.rat_rate = Rate::new("rat", 300).unwrap();
     assert!(FapFactor::new(4_999).is_err() && FapFactor::new(20_001).is_err());
@@ -594,14 +594,14 @@ async fn qa_a_new_valid_from_never_alters_past_competences(pool: PgPool) {
     );
     assert_eq!(
         estimate(in_oct, &bases()).unwrap().third_parties,
-        36_692,
-        "October unchanged: 366,92"
+        40_904,
+        "October unchanged: 409,04"
     );
     let in_nov = in_effect(&profiles, Competence::of(2026, 11).unwrap()).unwrap();
     assert_eq!(
         estimate(in_nov, &bases()).unwrap().third_parties,
-        40_769,
-        "November at 3,0%: 407,69"
+        45_449,
+        "November at 3,0%: 454,49"
     );
     let after: i64 = scalar_i64(&pool, format!("SELECT sum(t.rate)::bigint FROM payroll.charge_profile_third_parties t WHERE t.company_id = '{company}' AND t.profile_id = '{}'", before.0)).await;
     assert_eq!(after, before.1, "the old version's rows are untouched");

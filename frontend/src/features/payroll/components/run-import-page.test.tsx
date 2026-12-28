@@ -107,20 +107,20 @@ describe("RunImportPage", () => {
     expect(screen.getByRole("textbox", { name: "Proventos" })).toHaveFocus();
     expect(served.commits).toEqual([]);
 
-    await userEvent.type(screen.getByRole("textbox", { name: "Proventos" }), "1358970");
+    await userEvent.type(screen.getByRole("textbox", { name: "Proventos" }), "1514970");
     await userEvent.click(screen.getByRole("button", { name: "Importar folha" }));
     await waitFor(() => expect(screen.getByRole("textbox", { name: "Descontos" })).toHaveFocus());
     expect(screen.getAllByText("Informe os três totais do contador.")).toHaveLength(1);
     expect(screen.getByRole("textbox", { name: "Proventos" })).not.toHaveAttribute("aria-invalid");
     expect(served.commits).toEqual([]);
 
-    await userEvent.type(screen.getByRole("textbox", { name: "Descontos" }), "172449");
-    await userEvent.type(screen.getByRole("textbox", { name: "Líquido" }), "1186521");
+    await userEvent.type(screen.getByRole("textbox", { name: "Descontos" }), "195249");
+    await userEvent.type(screen.getByRole("textbox", { name: "Líquido" }), "1319721");
     expect(await screen.findByText("Confere")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Importar folha" }));
 
     await waitFor(() => expect(served.commits).toHaveLength(1));
-    expect(served.commits[0].body).toEqual({ reported: { earnings: 1_358_970, deductions: 172_449, net: 1_186_521 } });
+    expect(served.commits[0].body).toEqual({ reported: { earnings: 1_514_970, deductions: 195_249, net: 1_319_721 } });
     await waitFor(() => expect(success).toHaveBeenCalledWith("Folha de 10/2026 importada."));
     expect(router.push).toHaveBeenCalledWith("/folha/run-imported");
   });
@@ -181,9 +181,9 @@ describe("RunImportPage", () => {
     await chooseFile(csvFile(CSV.replace("Mês;Tipo;CPF do funcionário", "competencia;tipo_folha;cpf")));
     await screen.findByText("Etapa 2 de 3");
     await userEvent.click(screen.getByRole("button", { name: "Continuar" }));
-    await userEvent.type(await screen.findByRole("textbox", { name: "Proventos" }), "1358970");
-    await userEvent.type(screen.getByRole("textbox", { name: "Descontos" }), "172449");
-    await userEvent.type(screen.getByRole("textbox", { name: "Líquido" }), "1186520");
+    await userEvent.type(await screen.findByRole("textbox", { name: "Proventos" }), "1514970");
+    await userEvent.type(screen.getByRole("textbox", { name: "Descontos" }), "195249");
+    await userEvent.type(screen.getByRole("textbox", { name: "Líquido" }), "1319720");
     expect(
       await screen.findByText(
         "Os totais que você digitou não batem com os do arquivo. Você pode importar assim; a diferença fica marcada na folha.",

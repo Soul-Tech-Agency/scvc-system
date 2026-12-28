@@ -39,7 +39,7 @@ pub struct UpdateSettingsBody {
 #[derive(Debug, Serialize, ToSchema)]
 pub struct ShareholderData {
     partner_id: Uuid,
-    #[schema(required = true, example = "Marco Antonio Martins Ramos")]
+    #[schema(required = true, example = "Magno Antonio Moreira Lemos")]
     partner_name: Option<String>,
 }
 

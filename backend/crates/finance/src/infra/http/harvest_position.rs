@@ -17,9 +17,9 @@ use crate::enterprise::entities::partner_contract::LABEL;
 pub struct OwnerBalanceData {
     #[schema(required = true)]
     owner_id: Option<Uuid>,
-    #[schema(required = true, example = "Marco Antonio Martins Ramos")]
+    #[schema(required = true, example = "Magno Antonio Moreira Lemos")]
     owner_name: Option<String>,
-    #[schema(example = 1_212_600_000)]
+    #[schema(example = 1_105_800_000)]
     quantity: i64,
     #[schema(example = "house")]
     group: String,

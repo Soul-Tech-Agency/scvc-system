@@ -25,7 +25,7 @@ const scoreExit = aMovement({
       harvest_id: null,
       harvest_name: null,
       quantity: -10_000,
-      cost: -274_017,
+      cost: -261_543,
     }),
   ],
 });
@@ -41,9 +41,9 @@ const partnerIncrease = aMovement({
     aMovementLine({
       company_id: owner.id,
       owner_id: "pm",
-      owner_name: "Marco Filho",
+      owner_name: "Magno Filho",
       harvest_name: "Soja 2025/26",
-      quantity: 75_926_040,
+      quantity: 71_226_040,
     }),
   ],
 });
@@ -73,7 +73,7 @@ test.describe("Estorno de um movimento manual", () => {
 
     const dialog = await openManualDialog(page, "Estornar a saída de Score Flexi?");
     await expect(dialog.getByText("10 L voltam ao estoque")).toBeVisible();
-    await expect(dialog.getByText("R$ 2.740,17")).toBeVisible();
+    await expect(dialog.getByText("R$ 2.615,43")).toBeVisible();
     const reason = dialog.getByRole("textbox", { name: /Motivo do estorno/ });
     await expect(reason).toBeFocused();
     await expectAccessible(page);
@@ -103,7 +103,7 @@ test.describe("Estorno de um movimento manual", () => {
               error: {
                 code: "negative_balance_unconfirmed",
                 field: "lines.0.quantity",
-                message: "O saldo de Marco Filho fica negativo.",
+                message: "O saldo de Magno Filho fica negativo.",
                 balance: {
                   index: 0,
                   line: 0,
@@ -111,8 +111,8 @@ test.describe("Estorno de um movimento manual", () => {
                   owner_id: "pm",
                   harvest_id: "h1",
                   unit: "kilogram",
-                  current: 36_867_560,
-                  resulting: -39_058_480,
+                  current: 34_467_560,
+                  resulting: -36_758_480,
                 },
               },
             },
@@ -122,7 +122,7 @@ test.describe("Estorno de um movimento manual", () => {
         reversed = true;
         return reply({
           data: reversedOf(partnerIncrease),
-          negative_balances: [{ product_id: "p1", owner_id: "pm", harvest_id: "h1", quantity: -39_058_480 }],
+          negative_balances: [{ product_id: "p1", owner_id: "pm", harvest_id: "h1", quantity: -36_758_480 }],
         });
       },
     });
@@ -131,13 +131,13 @@ test.describe("Estorno de um movimento manual", () => {
     await dialog.getByRole("button", { name: "Estornar" }).click();
 
     const step = page.getByRole("dialog", { name: "O saldo do produtor vai ficar negativo" });
-    await expect(step).toContainText("−650,97 sc (−39.058,48 kg)");
+    await expect(step).toContainText("−612,64 sc (−36.758,48 kg)");
     await expect(step.getByRole("button", { name: "Voltar" })).toBeFocused();
     await waitForAnimations(page);
     await expectAccessible(page);
 
     await step.getByRole("button", { name: "Estornar assim" }).click();
-    await expect(page.getByText("Ajuste estornado. O saldo de Marco Filho ficou em −650,97 sc.")).toBeVisible();
+    await expect(page.getByText("Ajuste estornado. O saldo de Magno Filho ficou em −612,64 sc.")).toBeVisible();
     expect(bodies).toEqual([{}, { confirm_negative_balance: true }]);
   });
 });

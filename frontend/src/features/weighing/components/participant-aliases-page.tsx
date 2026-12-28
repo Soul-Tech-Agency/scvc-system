@@ -65,7 +65,7 @@ import { NotLinkedBadge } from "./ticket-badges";
 import { TextLink } from "@/components/shared/text-link";
 
 export const PARTICIPANTS_DESCRIPTION =
-  "Cada pessoa ou empresa cadastrada na balança tem um código. Vincule cada código ao parceiro do sistema. A mesma pessoa com dois códigos (Marco e Marco Antonio) tem dois vínculos para o mesmo parceiro.";
+  "Cada pessoa ou empresa cadastrada na balança tem um código. Vincule cada código ao parceiro do sistema. A mesma pessoa com dois códigos (Magno e Magno Antonio) tem dois vínculos para o mesmo parceiro.";
 export const PRODUCER_NOTE =
   "Um produtor sem vínculo impede os tickets dele de entrar no estoque. Os outros papéis podem ficar sem vínculo.";
 

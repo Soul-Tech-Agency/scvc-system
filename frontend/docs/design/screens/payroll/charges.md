@@ -8,7 +8,7 @@ Feature: `payroll.md` AC-12, AC-13, AC-14, AC-17, AC-25, AC-26, AC-28, AC-38, AC
 
 For one competência, show what the employer charges **should** cost (estimated from the run and the profile in effect, never stored, AC-12) next to what the **guides actually paid** (payables recorded in finance, AC-13), and flag a difference above R$ 1,00 (AC-14). **The guide always prevails for cost** (AC-14, AC-28): every report uses the guide's value where there is one and the estimate where the guide is still missing; the screen says which one each line uses.
 
-R$ 1,00 absorbs the accountant's truncation (terceiros 366,92 computed vs 366,91 reported, AC-38). FGTS is estimated per employee and then summed (the accountant rounds per employee, AC-12): the screen shows that in the FGTS drill-down.
+R$ 1,00 absorbs the accountant's truncation (terceiros 409,04 computed vs 409,03 reported, AC-38). FGTS is estimated per employee and then summed (the accountant rounds per employee, AC-12): the screen shows that in the FGTS drill-down.
 
 ## Layout
 
@@ -17,18 +17,18 @@ Encargos                                 Competência  < 10/2026 >  (CompetenceS
 Estimativa pela folha mensal de 10/2026 (versão 2) e pelo perfil de 01/2026   [Confirmar com o contador]
 
 Guia           Estimado        Guia paga       Diferença     Situação                  Custo usado
-FGTS           R$ 1.087,14     R$ 1.087,14     R$ 0,00       [Confere]                 Guia
-Previdência    R$   366,91     R$   400,00     +R$ 33,09     [Diverge]                 Guia
+FGTS           R$ 1.211,94     R$ 1.211,94     R$ 0,00       [Confere]                 Guia
+Previdência    R$   409,03     R$   442,12     +R$ 33,09     [Diverge]                 Guia
   INSS patronal    R$ 0,00
   RAT × FAP        R$ 0,00
-  Terceiros (2,70%) R$ 366,91
-Total          R$ 1.454,05     R$ 1.487,14     +R$ 33,09
+  Terceiros (2,70%) R$ 409,03
+Total          R$ 1.620,97     R$ 1.654,06     +R$ 33,09
                [ Registrar guia ]
 
 Guias do mês
 Guia                      Vencimento  Valor        Situação da conta   Arquivo       
-FGTS Digital 10/2026      20/11/2026  R$ 1.087,14  [Em aberto]         guia-fgts.pdf   Ver a conta
-DARF DCTFWeb 10/2026      20/11/2026  R$ 400,00    [Em aberto]         darf.pdf        Ver a conta
+FGTS Digital 10/2026      20/11/2026  R$ 1.211,94  [Em aberto]         guia-fgts.pdf   Ver a conta
+DARF DCTFWeb 10/2026      20/11/2026  R$ 442,12    [Em aberto]         darf.pdf        Ver a conta
 ```
 
 The groups of the table follow the **guides**, not the charges, because that is what is paid: the FGTS guide (FGTS Digital) is compared with the estimated FGTS; the previdenciário guide (DARF of the DCTFWeb) is compared with the sum of the estimated INSS patronal + RAT × FAP + terceiros. The row "Previdência" expands (a `Collapsible` row, closed by default) to show its three components. **Q-PF6** asks the owner what the accountant's previdenciário guide contains, because the real DARF may also include the INSS withheld from the employees; until the answer, the screen compares the employer part only and the Diferença can show the withheld INSS as a divergence (the line under the table says "A guia previdenciária pode incluir o INSS descontado dos funcionários.").
@@ -103,7 +103,7 @@ Table `caption` "Encargos estimados e guias pagas de {mm/aaaa}"; the difference 
 
 ## Acceptance criteria covered
 
-AC-12 (estimated, derived, FGTS per employee), AC-13 (guides as payables linked to company + competência with the file), AC-14 and AC-28 (divergence above R$ 1,00, the guide prevails, "Custo usado"), AC-25/AC-26 (the estimate under the farm's and the grain merchant's profile, e.g. terceiros 366,91; INSS 2.717,94 on 13.589,70), AC-38 (R$ 1,00 tolerance), AC-39.
+AC-12 (estimated, derived, FGTS per employee), AC-13 (guides as payables linked to company + competência with the file), AC-14 and AC-28 (divergence above R$ 1,00, the guide prevails, "Custo usado"), AC-25/AC-26 (the estimate under the farm's and the grain merchant's profile, e.g. terceiros 409,03; INSS 3.029,94 on 15.149,70), AC-38 (R$ 1,00 tolerance), AC-39.
 
 ## Open points
 

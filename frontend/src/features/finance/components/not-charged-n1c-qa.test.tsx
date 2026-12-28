@@ -181,7 +181,7 @@ describe("title.md: the parcelas and the figures (N1c)", () => {
   });
 
   it("lists the lines newest first by reading the API's oldest-first array backwards", async () => {
-    const older = anEntry({ offset_id: "01960000-0000-7000-8000-0000000001f2", amount: 13_300, settled_on: "2026-12-01", reason: "Primeiro motivo registrado." });
+    const older = anEntry({ offset_id: "01960000-0000-7000-8000-0000000001f2", amount: 11_800, settled_on: "2026-12-01", reason: "Primeiro motivo registrado." });
     const newer = anEntry({ offset_id: "01960000-0000-7000-8000-0000000001f3", amount: 20_000, settled_on: "2026-12-09", reason: "Segundo motivo registrado." });
     serveTitle(() => splitTitle("receivable", [older, newer]));
     renderPage(<TitlePage id={TITLE_ID} kind="receivable" />);
@@ -273,12 +273,12 @@ describe("titles.md: the Não cobrado filter (N1c)", () => {
 
   it("shows the Não cobrado amount as a line of the first column and as a column", async () => {
     serveTitles(() => [
-      Object.assign(aTitle({ kind: "receivable", description: "Manutenção L200", status: "partial" }), { not_charged_amount: 13_300 }),
+      Object.assign(aTitle({ kind: "receivable", description: "Manutenção L200", status: "partial" }), { not_charged_amount: 11_800 }),
     ]);
     renderPage(<TitlesPage kind="receivable" />, { searchParams: "?nao-cobrado=sim" });
     const table = await screen.findByRole("table");
-    expect(text(table)).toContain("Não cobrado R$ 133,00");
-    expect(within(table).getAllByText("R$ 133,00").length).toBeGreaterThan(0);
+    expect(text(table)).toContain("Não cobrado R$ 118,00");
+    expect(within(table).getAllByText("R$ 118,00").length).toBeGreaterThan(0);
   });
 
   it("offers no Não cobrar item on a row of an inter-company conta", async () => {
@@ -291,8 +291,8 @@ describe("titles.md: the Não cobrado filter (N1c)", () => {
   });
 
   it("shows only a warning with Fechar when the conta read says can_not_charge is false (not-charged-dialog.md section 1, lists)", async () => {
-    serveTitles(() => [aTitle({ kind: "receivable", description: "Manutenção L200", amount: 140_500, open_amount: 140_500 })]);
-    serveTitle(() => ({ ...aTitle({ kind: "receivable", description: "Manutenção L200", amount: 140_500, open_amount: 140_500 }), can_not_charge: false }));
+    serveTitles(() => [aTitle({ kind: "receivable", description: "Manutenção L200", amount: 124_000, open_amount: 124_000 })]);
+    serveTitle(() => ({ ...aTitle({ kind: "receivable", description: "Manutenção L200", amount: 124_000, open_amount: 124_000 }), can_not_charge: false }));
     renderPage(<TitlesPage kind="receivable" />);
     const menus = await screen.findAllByRole("button", { name: "Ações da conta Manutenção L200" });
     await userEvent.click(menus[0] as HTMLElement);
@@ -324,7 +324,7 @@ describe("N1c accessibility", () => {
 
   it("has no serious axe violation on the list with the filter on", async () => {
     serveTitles(() => [
-      Object.assign(aTitle({ kind: "receivable", description: "Manutenção L200", status: "partial" }), { not_charged_amount: 13_300 }),
+      Object.assign(aTitle({ kind: "receivable", description: "Manutenção L200", status: "partial" }), { not_charged_amount: 11_800 }),
     ]);
     const { container } = renderPage(<TitlesPage kind="receivable" />, { searchParams: "?nao-cobrado=sim" });
     await screen.findByRole("table");

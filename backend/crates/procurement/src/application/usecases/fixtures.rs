@@ -78,7 +78,7 @@ impl Kit {
                 .with(company_id, soybean, "Soja", "grain"),
         );
         let members = Arc::new(FakeMemberDirectory::default());
-        members.named(owner_id, "Marco");
+        members.named(owner_id, "Magno");
         let companies = Arc::new(FakeCompanyDirectory::default());
         companies.named(company_id, "Fazenda Boa Vista");
         let tasks = Arc::new(FakeTaskDirectory::default());
@@ -275,7 +275,7 @@ impl Kit {
                 &Purchase {
                     selection: pick(ids[1], None),
                     bought_on: None,
-                    bought_by: Some("Marquinho".to_string()),
+                    bought_by: Some("Marcelino".to_string()),
                 },
                 false,
                 Some(self.owner_id),
@@ -312,7 +312,7 @@ impl Kit {
                 &Purchase {
                     selection: pick(chosen, Some("Entrega no mesmo dia")),
                     bought_on: None,
-                    bought_by: Some("Marquinho".to_string()),
+                    bought_by: Some("Marcelino".to_string()),
                 },
                 false,
                 Some(self.owner_id),

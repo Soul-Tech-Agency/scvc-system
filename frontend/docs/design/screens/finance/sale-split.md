@@ -23,55 +23,55 @@ flowchart LR
 
 ## Layout
 
-Desktop, ticket 832 (78.720,0 kg, 1.312,00 sc), both lines typed (case 832-a):
+Desktop, ticket 732 (76.500,0 kg, 1.275,00 sc), both lines typed (case 732-a):
 
 ```
 +--------------------------------------------------------------------------------------+
 | Vendas / Venda de Soja / Dividir entre contratos                                     |
 |                                                                                      |
 | Dividir a venda entre contratos                                                      |
-| Ticket 832 · Agro Comercial Ltda · Soja 2025/26 · 05/03/2026                          |
+| Ticket 732 · Agro Comercial Ltda · Soja 2025/26 · 05/03/2026                          |
 |                                                                                      |
-| Peso do ticket  78.720,0 kg (1.312,00 sc)                                            |
+| Peso do ticket  76.500,0 kg (1.275,00 sc)                                            |
 |                                                                                      |
 | +----------------------------------------------------------------------------------+ |
 | | #  Contrato                                   Quantidade        Preço      Valor  | |
-| | 1  [Contrato de venda 007/2026 · Agro C.. v]  [ 19.819,8 kg ]   R$ 120,00  R$ 39.639,60 [x] |
-| |    Falta entregar 2.000,00 sc · Na entrega    330,33 sc         / sc       vence 05/03/2026 |
-| | 2  [Contrato de venda 008/2026 · Agro C.. v]  [ 58.900,2 kg ]   R$ 122,00  R$ 119.763,74 [x] |
-| |    Falta entregar 1.000,00 sc · A prazo 30 d  981,67 sc         / sc       vence 04/04/2026 |
+| | 1  [Contrato de venda 037/2026 · Agro C.. v]  [ 19.219,8 kg ]   R$ 120,00  R$ 38.439,60 [x] |
+| |    Falta entregar 2.000,00 sc · Na entrega    320,33 sc         / sc       vence 05/03/2026 |
+| | 2  [Contrato de venda 038/2026 · Agro C.. v]  [ 57.280,2 kg ]   R$ 122,00  R$ 116.469,74 [x] |
+| |    Falta entregar 1.000,00 sc · A prazo 30 d  954,67 sc         / sc       vence 04/04/2026 |
 | +----------------------------------------------------------------------------------+ |
 | [ + Adicionar contrato ]                                                             |
 |                                                                                      |
 | +----------------------------------------------------------------------------------+ |
-| | Alocado 78.720,0 kg (1.312,00 sc) de 78.720,0 kg · Alocada                        | |
+| | Alocado 76.500,0 kg (1.275,00 sc) de 76.500,0 kg · Alocada                        | |
 | +----------------------------------------------------------------------------------+ |
 |                                                                                      |
 | O que muda ao salvar                                                                 |
 |   • Duas contas a receber: uma por contrato, cada uma com o preço e o vencimento    |
 |     do seu contrato.                                                                 |
-|   • Comissão do corretor do contrato 008/2026 sobre 981,67 sc.                       |
+|   • Comissão do corretor do contrato 038/2026 sobre 954,67 sc.                       |
 |                                                                                      |
 |                                   [ Cancelar ]  [ Salvar divisão ]                   |
 +--------------------------------------------------------------------------------------+
 ```
 
-Ticket 832 with the second line over the ticket (case 832-b): the summary turns `destructive`, **Salvar divisão** is disabled.
+Ticket 732 with the second line over the ticket (case 732-b): the summary turns `destructive`, **Salvar divisão** is disabled.
 
 ```
 | +----------------------------------------------------------------------------------+ |
-| | (x) A soma passa do peso do ticket em 1.099,8 kg.                                | |
-| |     Alocado 79.819,8 kg (1.330,33 sc) de 78.720,0 kg                             | |
+| | (x) A soma passa do peso do ticket em 2.719,8 kg.                                | |
+| |     Alocado 79.219,8 kg (1.320,33 sc) de 76.500,0 kg                             | |
 | +----------------------------------------------------------------------------------+ |
 |                                   [ Cancelar ]  [ Salvar divisão ] (desabilitado)    |
 ```
 
-Ticket 832 with only line 1 (case 832-c): the summary is `warning`, and the remainder block opens.
+Ticket 732 with only line 1 (case 732-c): the summary is `warning`, and the remainder block opens.
 
 ```
 | +----------------------------------------------------------------------------------+ |
-| | (!) Alocado 19.819,8 kg (330,33 sc) de 78.720,0 kg                               | |
-| |     Não alocado 58.900,2 kg (981,67 sc)                                          | |
+| | (!) Alocado 19.219,8 kg (320,33 sc) de 76.500,0 kg                               | |
+| |     Não alocado 57.280,2 kg (954,67 sc)                                          | |
 | +----------------------------------------------------------------------------------+ |
 |                                                                                      |
 | A parte sem contrato                                                                 |
@@ -81,21 +81,21 @@ Ticket 832 with only line 1 (case 832-c): the summary is `warning`, and the rema
 |   contrato e sem preço: a nota só sai com todo o peso precificado.                  |
 ```
 
-Ticket 876 (53.680,0 kg, 894,67 sc), three lines, 008/2026 already at its quantity after ticket 832 (case 876-b):
+Ticket 776 (50.500,0 kg, 841,67 sc), three lines, 038/2026 already at its quantity after ticket 732 (case 776-b):
 
 ```
-| | 1  [Contrato de venda 008/2026 · …  v]  [  8.640,0 kg ]   R$ 122,00  R$ 17.568,00 [x] |
-| |    (!) O contrato 008/2026 fica 8.640,0 kg (144,00 sc) acima da quantidade        |
+| | 1  [Contrato de venda 038/2026 · …  v]  [  8.100,0 kg ]   R$ 122,00  R$ 16.470,00 [x] |
+| |    (!) O contrato 038/2026 fica 8.100,0 kg (135,00 sc) acima da quantidade        |
 | |        contratada.                                                                |
-| | 2  [Contrato de venda 009/2026 · …  v]  [  9.279,6 kg ]   …                       |
-| | 3  [Contrato de venda 010/2026 · …  v]  [ 35.760,4 kg ]   A fixar   300,00 sc pela fixação |
-| |                                                                   296,01 sc sem preço |
-| Alocado 53.680,0 kg (894,67 sc) de 53.680,0 kg · Alocada                             |
+| | 2  [Contrato de venda 039/2026 · …  v]  [  8.799,6 kg ]   …                       |
+| | 3  [Contrato de venda 040/2026 · …  v]  [ 33.600,4 kg ]   A fixar   300,00 sc pela fixação |
+| |                                                                   260,01 sc sem preço |
+| Alocado 50.500,0 kg (841,67 sc) de 50.500,0 kg · Alocada                             |
 ```
 
 `max-w-4xl` (the table needs the width). Prices and values of the wireframes are the illustrative ones of the feature spec; the screen shows the contract's own.
 
-Phone (360 px): each line is a bordered block: "Contrato 1" as its heading with the remove button (`ghost` icon, 44 px) on the right, the contract picker full width (opens as a bottom sheet, 6.12), then the quantity field full width with the sacas under it, then "R$ 122,00 / sc · R$ 119.763,74 · vence 04/04/2026" in one muted line. The summary is **sticky at the bottom** above the footer (the sticky bar of 6.22, used here because the figure must stay in view while typing), and the footer stacks with **Salvar divisão** on top.
+Phone (360 px): each line is a bordered block: "Contrato 1" as its heading with the remove button (`ghost` icon, 44 px) on the right, the contract picker full width (opens as a bottom sheet, 6.12), then the quantity field full width with the sacas under it, then "R$ 122,00 / sc · R$ 116.469,74 · vence 04/04/2026" in one muted line. The summary is **sticky at the bottom** above the footer (the sticky bar of 6.22, used here because the figure must stay in view while typing), and the footer stacks with **Salvar divisão** on top.
 
 ## Components
 
@@ -128,9 +128,9 @@ A `useFieldArray`, opened with the sale's active `allocations[]` in `position` o
 |---|---|---|---|---|---|
 | # | the line's number (1, 2, …) | — | — | — | `position` (from the order) |
 | Contrato | `ContractSelect`, `kind=sale`, `partner_id` = the sale's buyer (finds the principal **or an additional** buyer), `product_id`, `harvest_id` = the sale's, `status=open`. The option shows the full name, "Soja 2025/26 · 2.000,00 sc · R$ 120,00 / sc ou A fixar" and "Falta entregar {sc} sc" where **this sale's current part is added back** (the remaining without this sale, AC-11). A contract already chosen in another line is shown disabled with "Já está na linha {n}." (AC-2: one line per contract). A line kept from before whose contract was closed since keeps its name with the badge **Encerrado** and is accepted unchanged (AC-9) | yes | empty | "Escolha o contrato." | `allocations[i].contract_id` |
-| Quantidade | `QuantityInput` fixed to `kg` (no unit `Select`: decision 9 of the feature, the ticket's unit; an exception to 7.2 "finance trades in sacas", written in `inputs-numbers-dates.md`), up to 3 decimals, decimal comma; under it the sacas in `text-muted-foreground` ("981,67 sc") | yes | empty; in "Dividir ticket", what is still unallocated (below) | "Informe uma quantidade maior que zero." (AC-3) | `allocations[i].quantity` (grams) |
+| Quantidade | `QuantityInput` fixed to `kg` (no unit `Select`: decision 9 of the feature, the ticket's unit; an exception to 7.2 "finance trades in sacas", written in `inputs-numbers-dates.md`), up to 3 decimals, decimal comma; under it the sacas in `text-muted-foreground` ("954,67 sc") | yes | empty; in "Dividir ticket", what is still unallocated (below) | "Informe uma quantidade maior que zero." (AC-3) | `allocations[i].quantity` (grams) |
 | Preço | read-only: "R$ 122,00 / sc" (a `Fixed` contract); **A fixar** badge (`info`) for `ToBeFixed` | — | — | — | from the contract |
-| Valor | read-only preview: `Money` of `grams × price / 60.000` (7.1 `valueOf`, rounded once per line) and, under it, "vence {dd/mm/aaaa}" by the contract's modality (`OnDelivery`: the sale's date; `Term`: `payment_due_on`, or the date + `payment_term_days`). A `ToBeFixed` line reads "Preço pelas fixações do contrato" (the API prices it; the page does not guess how many sacas the fixations cover); after saving, the sale page shows "300,00 sc pela fixação · 296,01 sc sem preço" | — | — | — | preview only |
+| Valor | read-only preview: `Money` of `grams × price / 60.000` (7.1 `valueOf`, rounded once per line) and, under it, "vence {dd/mm/aaaa}" by the contract's modality (`OnDelivery`: the sale's date; `Term`: `payment_due_on`, or the date + `payment_term_days`). A `ToBeFixed` line reads "Preço pelas fixações do contrato" (the API prices it; the page does not guess how many sacas the fixations cover); after saving, the sale page shows "300,00 sc pela fixação · 260,01 sc sem preço" | — | — | — | preview only |
 | (remove) | `ghost` icon button `Trash2`, named "Remover a linha {n} ({contrato})" | — | — | — | — |
 
 - **Adicionar contrato** (`outline`, `Plus`): adds an empty line and focuses its picker. Disabled at 20 lines with the helper "A venda aceita no máximo 20 contratos." (AC-4).
@@ -145,7 +145,7 @@ When a line's quantity is more than its contract's remaining without this sale, 
 ```
 +------------------------------------------------------------+
 | Lançar acima do contrato?                                  |
-| O contrato 008/2026 fica 8.640,0 kg (144,00 sc) acima da   |
+| O contrato 038/2026 fica 8.100,0 kg (135,00 sc) acima da   |
 | quantidade contratada. Ele passa a aparecer como «Acima do |
 | contrato».                                                 |
 |                                                            |
@@ -163,9 +163,9 @@ An `Alert` under the table, `role="status"` `aria-live="polite"` (announced at m
 |---|---|---|---|
 | A = Q | `success` (`CheckCircle2`) | "Alocado {kg} kg ({sc} sc) de {kg} kg · Alocada" | enabled |
 | A < Q | `warning` (`TriangleAlert`) | "Alocado {kg} kg ({sc} sc) de {kg} kg · Parcialmente alocada · Não alocado {kg} kg ({sc} sc)" ("Não alocada" when A = 0) | enabled (a remainder is allowed, AC-6) |
-| A > Q | `destructive` (`XCircle`) | "A soma passa do peso do ticket em {kg} kg." then "Alocado {kg} kg ({sc} sc) de {kg} kg" (AC-27, case 832-b, 876-c) | **disabled**, with `aria-describedby` on the summary |
+| A > Q | `destructive` (`XCircle`) | "A soma passa do peso do ticket em {kg} kg." then "Alocado {kg} kg ({sc} sc) de {kg} kg" (AC-27, case 732-b, 776-c) | **disabled**, with `aria-describedby` on the summary |
 
-The comparison is on integer grams; the sacas are display only. 876-c: 35.760,5 kg on line 3 makes "A soma passa do peso do ticket em 0,1 kg."
+The comparison is on integer grams; the sacas are display only. 776-c: 33.600,5 kg on line 3 makes "A soma passa do peso do ticket em 0,1 kg."
 
 ## A parte sem contrato (shown while A < Q)
 
@@ -221,7 +221,7 @@ A sale with a payment but **no** note needs no reason: its locked lines simply c
 | 404 `not_found` (a contract removed) | the API's message | under that line, when `field` names it; otherwise `Alert` |
 | 422 `allocation_over_contract` | "Esta alocação passa a quantidade do contrato {número} em {kg} kg ({sacas} sc). Confirme para lançar assim." | opens "Lançar acima do contrato?" with the API's sentences (another sale took the contract's balance meanwhile) |
 | 422 `sale_allocation_locked` | "Esta venda já tem nota ou recebimento: corrija a alocação informando o motivo." | `Alert` destructive at the top; the reason field appears (the note was authorized meanwhile) and gets focus |
-| 422 `title_has_settlements` | "A conta já tem baixas. Estorne as baixas antes." | under the line when `field` names it (a fixation line, Q-9 (b)), otherwise `Alert` destructive with the link "Ver a conta" when the API names it; case 832-d |
+| 422 `title_has_settlements` | "A conta já tem baixas. Estorne as baixas antes." | under the line when `field` names it (a fixation line, Q-9 (b)), otherwise `Alert` destructive with the link "Ver a conta" when the API names it; case 732-d |
 | 422 `sale_invoiced_value_change` | "A nota desta venda já foi autorizada: cancele a nota ou faça a correção fiscal antes de mudar o valor." | `Alert` destructive above the footer |
 | 422 `sale_invoiced_terms_change` (Q-10 (a), decided) | "A nota desta venda já foi autorizada: as parcelas não podem mudar. Cancele a nota ou faça a correção fiscal antes." | `Alert` destructive above the footer |
 | 409 `conflict` | "Esta venda mudou desde que a página abriu." | `Alert` with "Atualizar" (reloads the sale and the contracts, keeps nothing typed: the answer of the reload is the new start) |
@@ -257,10 +257,10 @@ On the page of an **open sale contract** (`contract.md`), section "Entregas (ven
 | [ Agro Comercial Ltda (principal)                      v ] |
 | [x] Só vendas com peso não alocado                         |
 |                                                            |
-| ( ) Ticket 876 · 06/03/2026 · 53.680,0 kg                  |
-|     Não alocado 53.680,0 kg (894,67 sc)                    |
-| ( ) Ticket 832 · 05/03/2026 · 78.720,0 kg                  |
-|     Não alocado 58.900,2 kg (981,67 sc) · em 007/2026      |
+| ( ) Ticket 776 · 06/03/2026 · 50.500,0 kg                  |
+|     Não alocado 50.500,0 kg (841,67 sc)                    |
+| ( ) Ticket 732 · 05/03/2026 · 76.500,0 kg                  |
+|     Não alocado 57.280,2 kg (954,67 sc) · em 037/2026      |
 |                                                            |
 |                          [ Cancelar ] [ Continuar ]        |
 +------------------------------------------------------------+
@@ -302,7 +302,7 @@ On the page of an **open sale contract** (`contract.md`), section "Entregas (ven
 | AC-23 | one PUT with the whole list and `version`; 409 |
 | AC-28 | "Dividir ticket" |
 | AC-29 to AC-32 | locked lines, "Motivo da correção", and the errors |
-| Cases 832-a to 832-e, 876-a to 876-d | the wireframes and the error table |
+| Cases 732-a to 732-e, 776-a to 776-d | the wireframes and the error table |
 
 ## Open points
 

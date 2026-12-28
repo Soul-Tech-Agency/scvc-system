@@ -671,7 +671,7 @@ mod tests {
                 "trailer_plates": ["DEF4G56"],
                 "product": { "external_id": "3", "name": "SOJA" },
                 "participants": [
-                    { "partner_type": "producer", "external_id": "15", "name": "Marco" },
+                    { "partner_type": "producer", "external_id": "15", "name": "Magno" },
                     { "partner_type": "driver", "external_id": "7", "name": "José" }
                 ],
                 "discounts": [
@@ -725,11 +725,11 @@ mod tests {
                 .owner(
                     Method::PATCH,
                     &format!("/participant-aliases/{producer}"),
-                    Some(json!({ "partner_id": self.world.marco })),
+                    Some(json!({ "partner_id": self.world.magno })),
                 )
                 .await;
             assert_eq!(status, StatusCode::OK, "{body}");
-            assert_eq!(body["data"]["partner_name"], "Marco Antonio da Silva");
+            assert_eq!(body["data"]["partner_name"], "Magno Antonio da Silva");
         }
     }
 
@@ -1001,7 +1001,7 @@ mod tests {
         assert_eq!(ticket["data"]["product"]["external_id"], "3");
         assert_eq!(
             ticket["data"]["participants"][0]["partner_name"],
-            "Marco Antonio da Silva"
+            "Magno Antonio da Silva"
         );
         assert_eq!(again, StatusCode::OK);
         assert_eq!(resent["data"]["id"], ticket["data"]["id"]);
@@ -2471,7 +2471,7 @@ mod tests {
             ),
             (
                 "a name with a control character",
-                Box::new(|ticket| ticket["participants"][0]["name"] = json!("Marco\u{0}")),
+                Box::new(|ticket| ticket["participants"][0]["name"] = json!("Magno\u{0}")),
                 StatusCode::UNPROCESSABLE_ENTITY,
                 "invalid",
             ),
@@ -3495,7 +3495,7 @@ mod tests {
         json!({
             "direction": "inbound",
             "product_id": api.world.soybean,
-            "partners": { "producer": api.world.marco, "driver": api.world.joao },
+            "partners": { "producer": api.world.magno, "driver": api.world.joao },
             "gross_weight_kg": 45000,
             "tare_weight_kg": 15000,
             "second_weighing_at": "2026-10-13T14:55:00-03:00",
@@ -3543,7 +3543,7 @@ mod tests {
         assert!(data["participants"][0]["external_id"].is_null());
         assert_eq!(
             data["participants"][0]["partner_name"],
-            "Marco Antonio da Silva"
+            "Magno Antonio da Silva"
         );
         assert_eq!(
             data["manual"],
@@ -3710,7 +3710,7 @@ mod tests {
             ),
             (
                 format!("/participant-aliases/{producer}"),
-                json!({ "partner_id": api.world.marco }),
+                json!({ "partner_id": api.world.magno }),
             ),
         ] {
             let (status, _) = api.owner(Method::GET, &uri, None).await;

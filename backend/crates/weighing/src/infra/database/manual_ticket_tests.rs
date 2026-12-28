@@ -70,7 +70,7 @@ fn manual(pg: &PgWorld) -> RegisterManualTicketRequest {
         direction: "inbound".to_string(),
         product_id: pg.world.soybean,
         partners: vec![
-            (PartnerType::Producer, pg.world.marco),
+            (PartnerType::Producer, pg.world.magno),
             (PartnerType::Carrier, pg.world.joao),
         ],
         own_stock: false,
@@ -412,7 +412,7 @@ async fn companies_number_apart_a_failure_leaves_no_gap_and_a_purged_number_neve
                 company_id: pg.company_id(),
                 user_id: Uuid::now_v7(),
                 product_id: Some(pg.world.soybean),
-                partners: vec![(PartnerType::Producer, pg.world.marco)],
+                partners: vec![(PartnerType::Producer, pg.world.magno)],
                 own_stock: false,
             },
             None,
@@ -613,7 +613,7 @@ async fn manual_aliases_stay_out_of_the_alias_routes_but_the_ticket_reads_them(p
         .unwrap();
     let links = shown.labels.aliases().links(&shown.data);
     assert_eq!(links.product_id, Some(pg.world.soybean));
-    assert_eq!(links.producer.partner_id(), Some(pg.world.marco));
+    assert_eq!(links.producer.partner_id(), Some(pg.world.magno));
     assert!(shown.labels.scale(ticket.scale_id()).is_none());
     assert_eq!(
         shown
@@ -681,7 +681,7 @@ async fn the_public_readers_return_a_manual_ticket_as_a_scale_ticket(pool: PgPoo
     let service = find_service_tickets(&pool, company, &[ticket.id()])
         .await
         .unwrap();
-    assert_eq!(service[0].owner_id, Some(pg.world.marco));
+    assert_eq!(service[0].owner_id, Some(pg.world.magno));
     assert_eq!(service[0].product_id, Some(pg.world.soybean));
 
     let day = NaiveDate::from_ymd_opt(2026, 10, 13).unwrap();
@@ -813,7 +813,7 @@ async fn the_list_filters_by_origin_and_finds_a_manual_ticket_by_every_search(po
         ),
         (
             ListTicketsRequest {
-                partner_id: Some(pg.world.marco),
+                partner_id: Some(pg.world.magno),
                 partner_type: Some("producer".to_string()),
                 ..Default::default()
             },
@@ -1164,7 +1164,7 @@ async fn purges_unlink_manual_aliases_and_the_company_purge_leaves_no_manual_row
     participants
         .unlink_partner(
             pg.company_id(),
-            pg.world.marco,
+            pg.world.magno,
             &action(ticket.id()),
             &inbox(),
         )
@@ -1183,7 +1183,7 @@ async fn purges_unlink_manual_aliases_and_the_company_purge_leaves_no_manual_row
         "SELECT (SELECT count(*) FROM weighing.participant_aliases WHERE partner_id = $1)
               + (SELECT count(*) FROM weighing.product_aliases WHERE product_id = $2)",
     )
-    .bind(pg.world.marco)
+    .bind(pg.world.magno)
     .bind(pg.world.soybean)
     .fetch_one(&pool)
     .await
@@ -1195,7 +1195,7 @@ async fn purges_unlink_manual_aliases_and_the_company_purge_leaves_no_manual_row
          WHERE partner_type = 'producer' ORDER BY name NULLS LAST",
     )
     .await;
-    assert_eq!(names, ["Marco", ""]);
+    assert_eq!(names, ["Magno", ""]);
     assert_eq!(pg.stored(scale_ticket.id()).await.id(), scale_ticket.id());
 
     let again = usecase(&pg)

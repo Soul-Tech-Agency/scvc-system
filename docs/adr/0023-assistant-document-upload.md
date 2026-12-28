@@ -157,7 +157,7 @@ It is a dedicated tool, like `whoami` and `list_companies`. It is not an API ope
 **Output.** Two content blocks, as every tool: first "Empresa: {nome}", then the JSON:
 ```json
 { "company": { "id", "name" }, "url": "<attach_url>", "target": "settlement",
-  "targets": [ { "id", "text": "Baixa de R$ 50.000,00 de 03/10/2026 · parcela 2 · Venda soja RK · RK" } ],
+  "targets": [ { "id", "text": "Baixa de R$ 50.000,00 de 03/10/2026 · parcela 2 · Venda soja TX · TX" } ],
   "suggested_type": "comprovante" | null,
   "message": "<§15.2 text: 'Abra o link…' + link + Empresa + Onde fica + Tipo sugerido; several targets and S2 per §15.2>" }
 ```

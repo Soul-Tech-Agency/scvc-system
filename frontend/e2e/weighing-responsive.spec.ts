@@ -430,7 +430,7 @@ test.describe("Códigos da balança at every width", () => {
     if (isPhone(page)) {
       const list = page.getByRole("list", { name: "Códigos de participantes da balança" });
       await expect(list).toBeVisible();
-      const button = await box(list.getByRole("button", { name: "Vincular o código 15, Marco" }).first());
+      const button = await box(list.getByRole("button", { name: "Vincular o código 15, Magno" }).first());
       expect(button.height).toBeGreaterThanOrEqual(43.5);
       expect(button.width).toBeGreaterThan(200);
     } else {

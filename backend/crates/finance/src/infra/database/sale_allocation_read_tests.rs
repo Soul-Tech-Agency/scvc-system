@@ -368,17 +368,17 @@ async fn a_split_sale_delivers_each_share_to_its_own_contract(pool: PgPool) {
     let seven = pg.sale_contract(1_000).await;
     let eight = pg.sale_contract(1_000).await;
     let gone = pg.sale_contract(1_000).await;
-    let ticket = pg.sale(78_720_000, None, "pending").await;
+    let ticket = pg.sale(76_500_000, None, "pending").await;
     let to_seven = pg
-        .allocation(ticket, seven.id(), 19_819_800, 1, false)
+        .allocation(ticket, seven.id(), 19_219_800, 1, false)
         .await;
     let to_eight = pg
-        .allocation(ticket, eight.id(), 58_900_200, 2, false)
+        .allocation(ticket, eight.id(), 57_280_200, 2, false)
         .await;
-    pg.allocation(ticket, gone.id(), 19_819_800, 3, true).await;
-    pg.item(ticket, 1, 19_819_800, Some(13_000), Some(to_seven))
+    pg.allocation(ticket, gone.id(), 19_219_800, 3, true).await;
+    pg.item(ticket, 1, 19_219_800, Some(13_000), Some(to_seven))
         .await;
-    pg.item(ticket, 2, 58_900_200, None, Some(to_eight)).await;
+    pg.item(ticket, 2, 57_280_200, None, Some(to_eight)).await;
 
     let totals = pg
         .repositories
@@ -387,11 +387,11 @@ async fn a_split_sale_delivers_each_share_to_its_own_contract(pool: PgPool) {
         .await
         .unwrap();
 
-    assert_eq!(totals[&seven.id()].delivered, 19_819_800);
-    assert_eq!(totals[&seven.id()].priced_quantity, 19_819_800);
+    assert_eq!(totals[&seven.id()].delivered, 19_219_800);
+    assert_eq!(totals[&seven.id()].priced_quantity, 19_219_800);
     assert_eq!(totals[&seven.id()].unpriced_delivered, 0);
-    assert_eq!(totals[&eight.id()].delivered, 58_900_200);
-    assert_eq!(totals[&eight.id()].unpriced_delivered, 58_900_200);
+    assert_eq!(totals[&eight.id()].delivered, 57_280_200);
+    assert_eq!(totals[&eight.id()].unpriced_delivered, 57_280_200);
     assert_eq!(totals[&gone.id()].delivered, 0);
     for contract in [&seven, &eight] {
         assert!(

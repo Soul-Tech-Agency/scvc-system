@@ -95,8 +95,8 @@ impl Bench {
         let account_id = self.account.id();
         self.first_close(account_id, JULY);
         self.upload_sample(&self.owner()).await.unwrap();
-        self.entry(account_id, "2026-06-10", 44_700);
-        self.entry(account_id, "2026-07-27", -5_200);
+        self.entry(account_id, "2026-06-10", 48_400);
+        self.entry(account_id, "2026-07-27", -4_700);
     }
 
     fn cash(&self) -> Account {
@@ -229,7 +229,7 @@ async fn closes_a_reconciled_bank_month_with_the_statement_figures() {
     let actor = bench.owner();
     bench
         .members
-        .set(bench.company_id, actor.user_id().unwrap(), "Marco");
+        .set(bench.company_id, actor.user_id().unwrap(), "Magno");
 
     let closed = bench.close(&actor, JULY).await.unwrap().data;
 
@@ -240,9 +240,9 @@ async fn closes_a_reconciled_bank_month_with_the_statement_figures() {
             closed.record.compared_balance,
             closed.record.compared_source.as_str()
         ),
-        (39_500, 39_500, "ledger")
+        (43_700, 43_700, "ledger")
     );
-    assert_eq!(closed.closed_by_name.as_deref(), Some("Marco"));
+    assert_eq!(closed.closed_by_name.as_deref(), Some("Magno"));
     assert!(closed.month_closed);
     assert_eq!(bench.live_months(bench.account.id()), [date(JULY)]);
     let action = bench.account_close_action();
@@ -324,7 +324,7 @@ async fn refuses_a_counted_balance_on_an_account_with_statement() {
     bench.reconciled().await;
 
     let refused = bench
-        .close_account(&bench.owner(), bench.account.id(), JULY, Some(39_500))
+        .close_account(&bench.owner(), bench.account.id(), JULY, Some(43_700))
         .await
         .unwrap_err();
 
@@ -338,7 +338,7 @@ async fn refuses_a_month_with_a_line_missing_in_the_system() {
     let account_id = bench.account.id();
     bench.first_close(account_id, JULY);
     bench.upload_sample(&bench.owner()).await.unwrap();
-    bench.entry(account_id, "2026-06-10", 39_500);
+    bench.entry(account_id, "2026-06-10", 43_700);
 
     let refused = bench.close(&bench.owner(), JULY).await.unwrap_err();
 
@@ -355,8 +355,8 @@ async fn refuses_a_month_whose_balance_differs_from_the_statement() {
     let account_id = bench.account.id();
     bench.first_close(account_id, JULY);
     bench.upload_sample(&bench.owner()).await.unwrap();
-    bench.entry(account_id, "2026-06-10", 45_200);
-    bench.entry(account_id, "2026-07-27", -5_200);
+    bench.entry(account_id, "2026-06-10", 48_900);
+    bench.entry(account_id, "2026-07-27", -4_700);
 
     let refused = bench.close(&bench.owner(), JULY).await.unwrap_err();
 
@@ -661,7 +661,7 @@ async fn reopens_the_month_every_later_close_and_the_month_closes_that_needed_th
     assert_eq!(event.company_months, [date(JULY)]);
     assert_eq!(event.reason, REASON);
     assert_eq!(event.reopened_by, actor.user_id().unwrap());
-    assert_eq!(event.account_name.as_deref(), Some("Sicredi Marco"));
+    assert_eq!(event.account_name.as_deref(), Some("Sicredi Magno"));
     assert_eq!(month_audit.action, "finance.month_period.reopen");
     assert_eq!(month_audit.entity_id, july_month);
     assert_eq!(month_audit.personal_fields, ["/reason"]);

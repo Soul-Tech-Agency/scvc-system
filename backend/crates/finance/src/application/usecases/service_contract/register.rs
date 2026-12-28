@@ -397,7 +397,7 @@ mod tests {
             .find(|action| action.action == "finance.service_contract.register")
             .unwrap();
         assert_eq!(action.subject_ids, [kit.producer]);
-        assert_typed_text_sits_on_personal_paths(action, &["Serviço do Porto"]);
+        assert_typed_text_sits_on_personal_paths(action, &["Serviço do Prado"]);
         assert!(!action.personal_fields.iter().any(|path| path == "/number"));
     }
 

@@ -11,8 +11,8 @@ use crate::enterprise::value_objects::title_origin::TitleOrigin;
 
 pub struct Shareholders {
     pub kit: Kit,
-    pub marco: Uuid,
-    pub carlos: Uuid,
+    pub magno: Uuid,
+    pub clovis: Uuid,
     pub clerk: Uuid,
     pub account: Uuid,
 }
@@ -20,21 +20,21 @@ pub struct Shareholders {
 impl Shareholders {
     pub fn new() -> Self {
         let kit = Kit::new();
-        let marco = Uuid::now_v7();
-        let carlos = Uuid::now_v7();
+        let magno = Uuid::now_v7();
+        let clovis = Uuid::now_v7();
         let clerk = Uuid::now_v7();
         kit.partners
-            .set(kit.company_id, marco, "Marco Antônio Martins Ramos");
-        kit.partners.set(kit.company_id, carlos, "Carlos Ramos");
+            .set(kit.company_id, magno, "Magno Antônio Moreira Lemos");
+        kit.partners.set(kit.company_id, clovis, "Clovis Lemos");
         kit.members.set(kit.company_id, clerk, "Lauro");
         let mut settings = Settings::defaults(kit.company_id);
-        settings.set_shareholders(vec![marco, carlos]);
+        settings.set_shareholders(vec![magno, clovis]);
         kit.store.seed(|state| state.settings.push(settings));
         let account = kit.account("Caixa", 0).id();
         Self {
             kit,
-            marco,
-            carlos,
+            magno,
+            clovis,
             clerk,
             account,
         }

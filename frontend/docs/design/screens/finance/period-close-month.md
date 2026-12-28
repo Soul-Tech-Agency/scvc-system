@@ -34,7 +34,7 @@ One month, all accounts. The owner sees what is still open, goes to each account
 |  · Encontros de contas e pagamentos entre companhias                         |
 |                                                                              |
 | Histórico do fechamento                                                      |
-|  14/12/2026 10:32  Marco reabriu a conta Caixa em 10/2026 · "Nota de ..."    |
+|  14/12/2026 10:32  Magno reabriu a conta Caixa em 10/2026 · "Nota de ..."    |
 +------------------------------------------------------------------------------+
 ```
 

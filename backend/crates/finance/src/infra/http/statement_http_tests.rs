@@ -45,7 +45,7 @@ fn ofx_without_ledger() -> Vec<u8> {
     String::from_utf8(ofx())
         .unwrap()
         .replacen(
-            "<LEDGERBAL>\n<BALAMT>395</BALAMT>\n<DTASOF>20260731000000</DTASOF>\n</LEDGERBAL>\n",
+            "<LEDGERBAL>\n<BALAMT>437</BALAMT>\n<DTASOF>20260731000000</DTASOF>\n</LEDGERBAL>\n",
             "",
             1,
         )
@@ -292,7 +292,7 @@ async fn uploads_then_replays_then_replaces_with_the_contract_statuses(pool: PgP
     assert_eq!(api.rows("bank_statements").await, 1);
     let other = String::from_utf8(ofx())
         .unwrap()
-        .replace("-52.00", "-53.00")
+        .replace("-47.00", "-53.00")
         .into_bytes();
     let (replaced, second) = api.upload(&api.owner(), &other).await;
     assert_eq!(replaced, StatusCode::OK);
@@ -304,7 +304,7 @@ async fn uploads_then_replays_then_replaces_with_the_contract_statuses(pool: PgP
 #[sqlx::test(migrations = false)]
 async fn the_upload_answer_carries_the_reconciliation_only_with_both_reads(pool: PgPool) {
     let api = Api::new(&pool).await;
-    api.transaction(CashDirection::Out, 5_200, "2026-07-27")
+    api.transaction(CashDirection::Out, 4_700, "2026-07-27")
         .await;
     let (status, plain) = api.upload(&api.member(&[UPLOAD]), &ofx()).await;
     assert_eq!(status, StatusCode::CREATED);
@@ -450,7 +450,7 @@ async fn a_file_of_exactly_2_mb_is_read(pool: PgPool) {
 #[sqlx::test(migrations = false)]
 async fn reads_the_reconciliation_with_the_contract_statuses(pool: PgPool) {
     let api = Api::new(&pool).await;
-    api.transaction(CashDirection::Out, 5_200, "2026-07-27")
+    api.transaction(CashDirection::Out, 4_700, "2026-07-27")
         .await;
     api.transaction(CashDirection::In, 700, "2026-07-02").await;
     api.upload(&api.owner(), &ofx()).await;
@@ -459,12 +459,12 @@ async fn reads_the_reconciliation_with_the_contract_statuses(pool: PgPool) {
     let data = &body["data"];
     assert_eq!(
         data["matched_total"],
-        json!({"count": 1, "total_cents": -5200})
+        json!({"count": 1, "total_cents": -4700})
     );
     assert_eq!(data["missing_in_statement_total"]["count"], 1);
-    assert_eq!(data["balances"]["statement_cents"], 39_500);
-    assert_eq!(data["balances"]["system_cents"], -4_500);
-    assert_eq!(data["balances"]["difference_cents"], 44_000);
+    assert_eq!(data["balances"]["statement_cents"], 43_700);
+    assert_eq!(data["balances"]["system_cents"], -4_000);
+    assert_eq!(data["balances"]["difference_cents"], 47_700);
     assert_eq!(data["can_close"]["ok"], false);
     assert_eq!(data["can_close"]["reason"], "first_close_month_missing");
     assert!(data["close"].is_null() && data["reopen_preview"].is_null());
@@ -521,7 +521,7 @@ async fn matches_by_hand_resends_and_undoes_over_http(pool: PgPool) {
         .transaction(CashDirection::Out, 3_000, "2026-07-27")
         .await;
     let second = api
-        .transaction(CashDirection::Out, 2_200, "2026-07-27")
+        .transaction(CashDirection::Out, 1_700, "2026-07-27")
         .await;
     api.upload(&api.owner(), &ofx()).await;
     let (_, read) = api.read(&api.owner()).await;
@@ -581,7 +581,7 @@ async fn refuses_a_bad_match_with_its_status_and_code(pool: PgPool) {
     );
     assert_eq!(
         body["error"]["message"],
-        "Os valores não batem: extrato -R$ 52,00, sistema -R$ 30,00."
+        "Os valores não batem: extrato -R$ 47,00, sistema -R$ 30,00."
     );
     let (status, body) = api
         .matching(&owner, &[json!(Uuid::now_v7())], &[small.id()])
@@ -623,7 +623,7 @@ async fn refuses_a_bad_match_with_its_status_and_code(pool: PgPool) {
 #[sqlx::test(migrations = false)]
 async fn undoing_an_automatic_match_excludes_the_pair_over_http(pool: PgPool) {
     let api = Api::new(&pool).await;
-    api.transaction(CashDirection::Out, 5_200, "2026-07-27")
+    api.transaction(CashDirection::Out, 4_700, "2026-07-27")
         .await;
     api.upload(&api.owner(), &ofx()).await;
     let (_, read) = api.read(&api.owner()).await;
@@ -654,7 +654,7 @@ async fn undoing_an_automatic_match_excludes_the_pair_over_http(pool: PgPool) {
 async fn a_closed_period_refuses_match_undo_and_balance_over_http(pool: PgPool) {
     let api = Api::new(&pool).await;
     let tx = api
-        .transaction(CashDirection::Out, 5_200, "2026-07-27")
+        .transaction(CashDirection::Out, 4_700, "2026-07-27")
         .await;
     api.upload(&api.owner(), &ofx_without_ledger()).await;
     let (_, read) = api.read(&api.owner()).await;
@@ -1413,7 +1413,7 @@ async fn period_not_reconciled_carries_the_differences_and_the_balance_gap(pool:
     assert_eq!(code(&body), "period_not_reconciled");
     assert_eq!(body["error"]["message"], "Ainda há 1 diferença.");
     assert_eq!(body["error"]["differences"], json!(1));
-    assert_eq!(body["error"]["difference_cents"], json!(39_500));
+    assert_eq!(body["error"]["difference_cents"], json!(43_700));
     absent(&body, &["month", "scope", "account_id"]);
     assert_eq!(api.live_closes().await, 0);
 }
@@ -1424,7 +1424,7 @@ async fn period_not_reconciled_with_everything_matched_carries_zero_differences_
 ) {
     let api = Api::new(&pool).await;
     api.first_close_from_july().await;
-    api.transaction(CashDirection::Out, 5_200, "2026-07-27")
+    api.transaction(CashDirection::Out, 4_700, "2026-07-27")
         .await;
     let (status, _) = api.upload(&api.owner(), &ofx()).await;
     assert_eq!(status, StatusCode::CREATED);
@@ -1435,10 +1435,10 @@ async fn period_not_reconciled_with_everything_matched_carries_zero_differences_
     assert_eq!(code(&body), "period_not_reconciled");
     assert_eq!(
         body["error"]["message"],
-        "O saldo do sistema difere do extrato em R$ 447,00."
+        "O saldo do sistema difere do extrato em R$ 484,00."
     );
     assert_eq!(body["error"]["differences"], json!(0));
-    assert_eq!(body["error"]["difference_cents"], json!(44_700));
+    assert_eq!(body["error"]["difference_cents"], json!(48_400));
     absent(&body, &["month"]);
 }
 

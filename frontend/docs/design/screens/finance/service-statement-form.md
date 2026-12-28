@@ -37,7 +37,7 @@ Desktop, after the preview (period mode):
 +----------------------------------------------------------------------------------------+
 | Contratos de serviço / 001/2026 / Gerar medição                                        |
 |                                                                                        |
-| Gerar medição · Contrato de serviço 001/2026 · Porto Cereais                           |
+| Gerar medição · Contrato de serviço 001/2026 · Prado Cereais                           |
 | Soja · Soja 2025/26 · peso líquido, antes dos descontos                                |
 |                                                                                        |
 | 1. O que cobrar                                                                        |
@@ -60,7 +60,7 @@ Desktop, after the preview (period mode):
 |                                                                                        |
 | 3. Confirmar                                                                           |
 | Data da medição [ 24/11/2026 ] [cal]     Categoria da receita [ Receita de limpeza v ]|
-| A conta a receber de Porto Cereais, de R$ 22.845,00, vence em 24/12/2026.              |
+| A conta a receber de Prado Cereais, de R$ 22.845,00, vence em 24/12/2026.              |
 +----------------------------------------------------------------------------------------+
 | 30 tickets · R$ 22.845,00            [ Cancelar ] [ Confirmar medição ]                |  <- sticky
 +----------------------------------------------------------------------------------------+

@@ -74,7 +74,7 @@ fn purchase(selection: Selection) -> Purchase {
     Purchase {
         selection,
         bought_on: Some(today()),
-        bought_by: Some("Marquinho".to_string()),
+        bought_by: Some("Marcelino".to_string()),
     }
 }
 
@@ -250,7 +250,7 @@ fn buying_the_lowest_quote_needs_no_reason() {
     assert_eq!(choice.store_name(), "Loja B");
     assert_eq!(choice.amount(), 41_000);
     assert_eq!(request.choice_is_lowest(), Some(true));
-    assert_eq!(request.bought().unwrap().bought_by(), "Marquinho");
+    assert_eq!(request.bought().unwrap().bought_by(), "Marcelino");
     assert!(request.pending_expense());
 }
 
@@ -669,7 +669,7 @@ fn a_bought_request_refuses_quote_changes_but_takes_its_details() {
                 requested_by: Some("Zé".to_string()),
                 notes: Some(Some("Urgente".to_string())),
                 bought_on: Some(date("2026-10-13")),
-                bought_by: Some("Marco".to_string()),
+                bought_by: Some("Magno".to_string()),
                 ..RequestChanges::default()
             },
             today(),
@@ -679,7 +679,7 @@ fn a_bought_request_refuses_quote_changes_but_takes_its_details() {
     assert!(changed);
     assert_eq!(request.requested_by(), "Zé");
     assert_eq!(request.bought().unwrap().bought_on(), date("2026-10-13"));
-    assert_eq!(request.bought().unwrap().bought_by(), "Marco");
+    assert_eq!(request.bought().unwrap().bought_by(), "Magno");
 }
 
 #[test]
@@ -689,7 +689,7 @@ fn the_purchase_fields_change_only_on_a_bought_request() {
     let error = request
         .update(
             RequestChanges {
-                bought_by: Some("Marco".to_string()),
+                bought_by: Some("Magno".to_string()),
                 ..RequestChanges::default()
             },
             today(),
@@ -996,7 +996,7 @@ fn every_rule_answers_with_the_code_and_the_message_the_doc_fixes() {
                     request
                         .update(
                             RequestChanges {
-                                bought_by: Some("Marquinho".to_string()),
+                                bought_by: Some("Marcelino".to_string()),
                                 ..RequestChanges::default()
                             },
                             today(),
@@ -1260,7 +1260,7 @@ fn the_bought_fields_are_validated_when_fixing_a_purchase() {
         invalid_field(nobody),
         ("bought_by", "Informe quem comprou.".to_string())
     );
-    assert_eq!(request.bought().unwrap().bought_by(), "Marquinho");
+    assert_eq!(request.bought().unwrap().bought_by(), "Marcelino");
 }
 
 fn request_of(quantity: &str) -> PurchaseRequest {

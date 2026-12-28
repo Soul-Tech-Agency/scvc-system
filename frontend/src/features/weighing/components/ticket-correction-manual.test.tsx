@@ -62,11 +62,11 @@ describe("TicketCorrectionPage of a manual ticket", () => {
     renderPage(<TicketCorrectionPage id={MANUAL_TICKET_ID} />);
 
     await screen.findByRole("heading", { level: 1, name: "Corrigir ticket M-12" });
-    await pick("Produtor", /Marco Antonio/);
+    await pick("Produtor", /Magno Antonio/);
     const document = screen.getByRole("textbox", { name: /Nº do documento de origem/ });
     await userEvent.clear(document);
     await userEvent.type(document, "9001");
-    expect(await screen.findByText("Produtor: de João da Silva para Marco Antonio.")).toBeInTheDocument();
+    expect(await screen.findByText("Produtor: de João da Silva para Magno Antonio.")).toBeInTheDocument();
     await typeReason("Produtor trocado");
     await userEvent.click(screen.getByRole("button", { name: "Salvar correção" }));
 

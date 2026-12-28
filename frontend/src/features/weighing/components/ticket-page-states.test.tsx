@@ -454,14 +454,14 @@ describe("TicketPage awaiting links", () => {
     show(
       aTicket({
         stock_status: "awaiting_links",
-        participants: [aTicketParticipant({ name: "Marco", partner_id: null, partner_name: null })],
+        participants: [aTicketParticipant({ name: "Magno", partner_id: null, partner_name: null })],
       }),
     );
 
     const block = await findStatus("Aguardando vínculo");
     const items = within(within(block).getByRole("list")).getAllByRole("listitem");
-    expect(items.map((item) => item.textContent)).toEqual(["Vincular o produtor «Marco» (código 15)"]);
-    expect(within(block).getByRole("button", { name: "Vincular produtor Marco" })).toHaveAttribute("data-variant", "default");
+    expect(items.map((item) => item.textContent)).toEqual(["Vincular o produtor «Magno» (código 15)"]);
+    expect(within(block).getByRole("button", { name: "Vincular produtor Magno" })).toHaveAttribute("data-variant", "default");
   });
 
   it("sends a ticket with no producer to the correction", async () => {

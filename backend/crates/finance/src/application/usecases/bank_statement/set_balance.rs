@@ -214,7 +214,7 @@ mod tests {
         assert_eq!(action.before.as_ref().unwrap()["typed_balance"], 100);
         assert_eq!(action.after.as_ref().unwrap()["typed_balance"], 250);
         let json = serde_json::to_string(&action).unwrap();
-        for secret in ["CESTA", "22948916623", "101234567"] {
+        for secret in ["CESTA", "90000000017", "101234567"] {
             assert!(!json.contains(secret), "{secret}");
         }
         assert!(action.personal_fields.is_empty());

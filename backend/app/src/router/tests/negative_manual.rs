@@ -82,8 +82,8 @@ impl NegativeStockWorld<'_> {
     }
 }
 
-const BELOW: i64 = 139_634_940;
-const MOVED: i64 = 75_926_040;
+const BELOW: i64 = 131_234_940;
+const MOVED: i64 = 71_226_040;
 
 #[sqlx::test]
 async fn ac1_a_confirmed_correction_takes_a_negative_partner_further_below_zero(pool: PgPool) {

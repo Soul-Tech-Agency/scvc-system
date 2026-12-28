@@ -151,7 +151,7 @@ describe("LinkAliasDialog", () => {
   function serveOnePartner() {
     server.use(
       http.get("/partners", ({ response }) =>
-        response(200).json({ data: [aPartnerListItem({ id: "p1", name: "Marco Antonio" })], meta: { page: 1, per_page: 20, total: 1 } }),
+        response(200).json({ data: [aPartnerListItem({ id: "p1", name: "Magno Antonio" })], meta: { page: 1, per_page: 20, total: 1 } }),
       ),
     );
   }
@@ -166,9 +166,9 @@ describe("LinkAliasDialog", () => {
     );
     renderPage(<LinkAliasDialog code={code} open onOpenChange={vi.fn()} />);
 
-    const dialog = await screen.findByRole("dialog", { name: "Vincular «Marco»" });
+    const dialog = await screen.findByRole("dialog", { name: "Vincular «Magno»" });
     await userEvent.click(within(dialog).getByRole("combobox", { name: "Parceiro" }));
-    await userEvent.click(await screen.findByRole("option", { name: /Marco Antonio/ }));
+    await userEvent.click(await screen.findByRole("option", { name: /Magno Antonio/ }));
     await userEvent.click(within(dialog).getByRole("button", { name: "Vincular" }));
 
     expect(await within(dialog).findByText("Este parceiro não existe mais. Escolha outro.")).toBeInTheDocument();
@@ -221,7 +221,7 @@ describe("LinkAliasDialog", () => {
       />,
     );
 
-    const dialog = await screen.findByRole("dialog", { name: "Trocar o vínculo de «Marco»" });
+    const dialog = await screen.findByRole("dialog", { name: "Trocar o vínculo de «Magno»" });
     expect(dialog).toHaveTextContent(
       "Este código está vinculado a um parceiro removido. Os tickets que já estão no estoque continuam com um parceiro removido como dono.",
     );

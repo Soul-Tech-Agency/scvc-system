@@ -19,8 +19,8 @@ vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextN
 vi.setConfig({ testTimeout: 30_000 });
 configure({ asyncUtilTimeout: 5_000 });
 
-const MARCO = { partner_id: "01960000-0000-7000-8000-0000000004a1", partner_name: "Marco Antonio Martins Ramos" };
-const CARLITO = { partner_id: "01960000-0000-7000-8000-0000000004a2", partner_name: "Carlos Ribeiro da Silva Neto" };
+const MAGNO = { partner_id: "01960000-0000-7000-8000-0000000004a1", partner_name: "Magno Antonio Moreira Lemos" };
+const CLOVITO = { partner_id: "01960000-0000-7000-8000-0000000004a2", partner_name: "Clovis Barbosa da Costa Neto" };
 
 function capturePatch(reply: (body: Record<string, unknown>) => Response | ReturnType<typeof someSettings>) {
   const bodies: Record<string, unknown>[] = [];
@@ -37,54 +37,54 @@ function capturePatch(reply: (body: Record<string, unknown>) => Response | Retur
 
 describe("FinanceSettingsPage: sócios and prazos", () => {
   it("adds a sócio, confirms, and sends the whole list", async () => {
-    serveSettings(someSettings({ shareholders: [MARCO] }));
-    servePartners([aPartner({ id: CARLITO.partner_id, name: CARLITO.partner_name })]);
-    const bodies = capturePatch(() => someSettings({ shareholders: [CARLITO, MARCO] }));
+    serveSettings(someSettings({ shareholders: [MAGNO] }));
+    servePartners([aPartner({ id: CLOVITO.partner_id, name: CLOVITO.partner_name })]);
+    const bodies = capturePatch(() => someSettings({ shareholders: [CLOVITO, MAGNO] }));
     const success = vi.spyOn(notify, "success");
     renderPage(<FinanceSettingsPage />);
 
     expect(await screen.findByRole("heading", { level: 2, name: "Sócios" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Salvar sócios" })).toBeDisabled();
     await userEvent.click(screen.getByRole("combobox", { name: /^Adicionar sócio/ }));
-    await userEvent.click(await screen.findByRole("option", { name: /^Carlos Ribeiro/ }));
-    expect(screen.getByRole("button", { name: "Remover o sócio Carlos Ribeiro da Silva Neto" })).toBeInTheDocument();
+    await userEvent.click(await screen.findByRole("option", { name: /^Clovis Barbosa/ }));
+    expect(screen.getByRole("button", { name: "Remover o sócio Clovis Barbosa da Costa Neto" })).toBeInTheDocument();
     expect(screen.getByText("Mudanças ainda não salvas.")).toBeInTheDocument();
 
     await userEvent.click(screen.getByRole("button", { name: "Salvar sócios" }));
     const dialog = await screen.findByRole("alertdialog", { name: "Mudar os sócios?" });
-    expect(within(dialog).getByText("Entra: Carlos Ribeiro da Silva Neto.")).toBeInTheDocument();
+    expect(within(dialog).getByText("Entra: Clovis Barbosa da Costa Neto.")).toBeInTheDocument();
     await userEvent.click(within(dialog).getByRole("button", { name: "Mudar sócios" }));
 
     await waitFor(() => expect(success).toHaveBeenCalledWith("Alterações salvas."));
-    expect(bodies).toEqual([{ shareholder_ids: [MARCO.partner_id, CARLITO.partner_id] }]);
+    expect(bodies).toEqual([{ shareholder_ids: [MAGNO.partner_id, CLOVITO.partner_id] }]);
     await waitFor(() => expect(screen.getByRole("button", { name: "Salvar sócios" })).toBeDisabled());
     expect(await seriousAxeViolations(document.body)).toEqual([]);
   });
 
   it("removes a sócio, moves the focus, and names who leaves", async () => {
-    serveSettings(someSettings({ shareholders: [CARLITO, MARCO] }));
+    serveSettings(someSettings({ shareholders: [CLOVITO, MAGNO] }));
     renderPage(<FinanceSettingsPage />);
 
-    await userEvent.click(await screen.findByRole("button", { name: "Remover o sócio Carlos Ribeiro da Silva Neto" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Remover o sócio Clovis Barbosa da Costa Neto" }));
     await waitFor(() =>
-      expect(screen.getByRole("button", { name: "Remover o sócio Marco Antonio Martins Ramos" })).toHaveFocus(),
+      expect(screen.getByRole("button", { name: "Remover o sócio Magno Antonio Moreira Lemos" })).toHaveFocus(),
     );
-    expect(screen.getByText("Carlos Ribeiro da Silva Neto saiu da lista. Falta salvar.")).toBeInTheDocument();
+    expect(screen.getByText("Clovis Barbosa da Costa Neto saiu da lista. Falta salvar.")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Salvar sócios" }));
     const dialog = await screen.findByRole("alertdialog", { name: "Mudar os sócios?" });
-    expect(within(dialog).getByText("Sai: Carlos Ribeiro da Silva Neto.")).toBeInTheDocument();
+    expect(within(dialog).getByText("Sai: Clovis Barbosa da Costa Neto.")).toBeInTheDocument();
     expect(within(dialog).getByText(/aos produtores e na linha Terceiros do fechamento de safra/)).toBeInTheDocument();
   });
 
   it("shows a removed partner and the 404 with its hint", async () => {
-    serveSettings(someSettings({ shareholders: [{ partner_id: MARCO.partner_id, partner_name: null }, CARLITO] }));
+    serveSettings(someSettings({ shareholders: [{ partner_id: MAGNO.partner_id, partner_name: null }, CLOVITO] }));
     capturePatch(() =>
       Response.json(errorBody("not_found", "Parceiro não encontrado."), { status: 404 }),
     );
     renderPage(<FinanceSettingsPage />);
 
     expect(await screen.findByText("Parceiro removido")).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Remover o sócio Carlos Ribeiro da Silva Neto" }));
+    await userEvent.click(screen.getByRole("button", { name: "Remover o sócio Clovis Barbosa da Costa Neto" }));
     await userEvent.click(screen.getByRole("button", { name: "Salvar sócios" }));
     await userEvent.click(await screen.findByRole("button", { name: "Mudar sócios" }));
     expect(await screen.findByText("Parceiro não encontrado.")).toBeInTheDocument();
@@ -92,13 +92,13 @@ describe("FinanceSettingsPage: sócios and prazos", () => {
   });
 
   it("puts the API's limit of sócios under the field", async () => {
-    serveSettings(someSettings({ shareholders: [MARCO, CARLITO] }));
+    serveSettings(someSettings({ shareholders: [MAGNO, CLOVITO] }));
     capturePatch(() =>
       Response.json(errorBody("invalid", "Informe no máximo 50 sócios.", "shareholder_ids"), { status: 422 }),
     );
     renderPage(<FinanceSettingsPage />);
 
-    await userEvent.click(await screen.findByRole("button", { name: "Remover o sócio Marco Antonio Martins Ramos" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Remover o sócio Magno Antonio Moreira Lemos" }));
     await userEvent.click(screen.getByRole("button", { name: "Salvar sócios" }));
     await userEvent.click(await screen.findByRole("button", { name: "Mudar sócios" }));
     expect(await screen.findByText("Informe no máximo 50 sócios.")).toBeInTheDocument();
@@ -157,10 +157,10 @@ describe("FinanceSettingsPage: sócios and prazos", () => {
   });
 
   it("shows the sócios and the terms as text to a member who is not an owner", async () => {
-    serveSettings(someSettings({ shareholders: [MARCO], buyer_payment_business_days: 2 }));
+    serveSettings(someSettings({ shareholders: [MAGNO], buyer_payment_business_days: 2 }));
     renderPage(<FinanceSettingsPage />, { membership: restrictedTo("sale:read") });
 
-    expect(await screen.findByText("Marco Antonio Martins Ramos")).toBeInTheDocument();
+    expect(await screen.findByText("Magno Antonio Moreira Lemos")).toBeInTheDocument();
     expect(screen.getByText("Prazo do comprador: 2 dias úteis")).toBeInTheDocument();
     expect(screen.getByText("Prazo do produtor: Não informado")).toBeInTheDocument();
     expect(screen.getByText("Prazo da cobrança de isenção: Não informado")).toBeInTheDocument();
@@ -168,7 +168,7 @@ describe("FinanceSettingsPage: sócios and prazos", () => {
   });
 
   it("says the name is unavailable to a member who can not read partners", async () => {
-    serveSettings(someSettings({ shareholders: [{ partner_id: MARCO.partner_id, partner_name: null }] }));
+    serveSettings(someSettings({ shareholders: [{ partner_id: MAGNO.partner_id, partner_name: null }] }));
     renderPage(<FinanceSettingsPage />, { membership: restrictedTo("sale:read") });
 
     expect(await screen.findByText("Sócio (nome não disponível)")).toBeInTheDocument();
@@ -176,7 +176,7 @@ describe("FinanceSettingsPage: sócios and prazos", () => {
   });
 
   it("keeps Parceiro removido for a member who can read partners", async () => {
-    serveSettings(someSettings({ shareholders: [{ partner_id: MARCO.partner_id, partner_name: null }] }));
+    serveSettings(someSettings({ shareholders: [{ partner_id: MAGNO.partner_id, partner_name: null }] }));
     renderPage(<FinanceSettingsPage />, { membership: restrictedTo("sale:read", "partner:read") });
 
     expect(await screen.findByText("Parceiro removido")).toBeInTheDocument();
@@ -216,15 +216,15 @@ describe("FinanceSettingsPage: sócios and prazos", () => {
   });
 
   it("names the closing, and not the removed position, in the confirmation of a grain merchant", () => {
-    expect(shareholdersConfirmText([MARCO], [CARLITO], { grainMerchant: true }).at(-1)).toBe(
+    expect(shareholdersConfirmText([MAGNO], [CLOVITO], { grainMerchant: true }).at(-1)).toBe(
       "O grão de quem entra passa a contar como da casa. O grão de quem sai passa a contar como de terceiros: entra na conta do que a companhia deve aos produtores e na linha Terceiros do fechamento de safra. Os fechamentos de safra que já foram feitos não mudam.",
     );
   });
 
   it("writes the confirmation for a farm without the panel", () => {
-    expect(shareholdersConfirmText([MARCO], [CARLITO], { grainMerchant: false })).toEqual([
-      "Entra: Carlos Ribeiro da Silva Neto.",
-      "Sai: Marco Antonio Martins Ramos.",
+    expect(shareholdersConfirmText([MAGNO], [CLOVITO], { grainMerchant: false })).toEqual([
+      "Entra: Clovis Barbosa da Costa Neto.",
+      "Sai: Magno Antonio Moreira Lemos.",
       "O grão de quem entra passa a contar como da casa. O grão de quem sai passa a contar como de terceiros: entra na linha Terceiros da posição da safra. Os fechamentos de safra que já foram feitos não mudam.",
     ]);
   });

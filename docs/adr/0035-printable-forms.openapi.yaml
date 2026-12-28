@@ -456,7 +456,7 @@ paths:
               duplicated_from_id: null
               values:
                 f_talhaoxx: { id: 0193a000-0000-7000-8000-000000000201, label: A }
-                f_tratorix: { id: null, label: Jeferson }
+                f_tratorix: { id: null, label: Januário }
                 f_qbombaxx: "10"
                 f_manhaxxx: { from: "06:00", to: "10:00" }
                 f_tardexxx: { from: "15:00", to: "19:00" }

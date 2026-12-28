@@ -1,6 +1,6 @@
 # tasks: the day's report
 
-The inspection sheet's report per day: each area's sectors with their score and what was seen, the tasks the findings opened, what wasn't visited, and the routines not done. Seen on screen for any day, and sent every evening to the members an owner chose (Marco Antonio, or the team).
+The inspection sheet's report per day: each area's sectors with their score and what was seen, the tasks the findings opened, what wasn't visited, and the routines not done. Seen on screen for any day, and sent every evening to the members an owner chose (Magno Antonio, or the team).
 
 ## On screen
 
