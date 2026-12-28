@@ -319,7 +319,7 @@ describe("TicketPage", () => {
     });
     expect(dialog).toHaveTextContent("O estoque desfaz a saída de 17.460 kg");
     expect(dialog).toHaveTextContent(
-      "O financeiro cancela a venda ou a retirada que essa saída gerou",
+      "O valor da venda é estornado na conta a receber, que continua no histórico; a conta da retirada é removida.",
     );
     await userEvent.click(
       within(dialog).getByRole("button", { name: "Desfazer lançamento" }),

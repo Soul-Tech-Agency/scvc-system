@@ -184,7 +184,7 @@ A short list, worked out on the screen by comparing the form with the sale as lo
 - "{n} conta(s) a receber: uma por contrato com preço fixo, cada uma com o preço e o vencimento do seu contrato." (new or changed `Fixed` lines)
 - "As linhas a fixar entram nas contas das fixações do contrato." (a `ToBeFixed` line)
 - "A conta da linha do contrato {número} é refeita." (a kept contract whose quantity changed: it ends and starts again, D6)
-- "A conta do contrato {número} é removida." (a removed line with a receivable and no baixa)
+- "A conta do contrato {número} é estornada." (a removed line with a receivable and no baixa)
 - "A comissão do corretor segue cada parte." (any contract with a brokerage; shown to everyone, it names no value; the values are on the sale page for `commission:read`)
 - "A compensação na troca do contrato {número} segue só a parte dele." (a contract with a troca)
 - Nothing changed: the list says "Nada mudou." and **Salvar divisão** sends nothing (toast "Alterações salvas.", as the other forms).

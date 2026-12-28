@@ -88,7 +88,7 @@ One block, always first. Its title is the situation's word, with the hidden pref
 |---|---|---|
 | Pendente | "A venda ainda não gerou conta a receber." (or, when part is priced, "A venda ainda não tem preço em {x} sc, então essa parte não gerou conta a receber.") then "O que falta:" and a list with one item per missing thing (below) | "Definir comprador e preço" (`default`), and, for a missing price of a contract a fixar, "Registrar fixação no contrato" (`outline`, a link to the contract, with `contract:read`) |
 | Precificada | "A venda está registrada: {valor} a receber de {comprador}." and the link(s) to the conta(s): "Ver a conta a receber" for one; when several fixations made the contas, one link per conta, each worded "Fixação de {produto} em {data}"; when several allocations made them (#121), one link per conta, each worded "Contrato {número}" (below) | none |
-| Cancelada | "Esta venda foi cancelada e não gera conta a receber." | none |
+| Cancelada | "Esta venda foi cancelada e não gera cobrança." | none |
 | Desfeita | `warning`: "O estoque desfez o movimento desta venda, mas a conta a receber já tinha baixa e foi mantida. Estorne as baixas da conta para fechá-la." and the link "Ver a conta a receber" | none |
 
 **What is missing** (worked out from the sale: no buyer; an item with no price):
@@ -177,10 +177,10 @@ The block `OperationInvoices` (`components/shared`, specified in `screens/fiscal
 | Precificada, an allocation's conta has a baixa (#121 AC-31) | first line: "Esta venda já tem recebimento. Estorne as baixas para mudar a divisão." | the link "Ver a conta a receber" |
 | Precificada, with or without allocations, no note and no baixa (#121 AC-29) | first line: "A divisão entre contratos ainda pode mudar: as contas e as comissões são refeitas." | "Dividir entre contratos" |
 | Precificada, with a note Processando or Autorizada (#121 AC-30 to AC-32) | first line: "Esta venda já tem nota fiscal: a divisão só muda como correção, com o motivo, sem mudar o valor total nem as parcelas." (Q-10 (a), decided) | "Dividir entre contratos" |
-| Precificada, from a ticket | "Esta venda veio de um ticket da balança. Para desfazer, desfaça o lançamento no ticket: o financeiro cancela a venda e remove a conta a receber." | the link "Ver o ticket" (with `ticket:read`; without it the text stays and there is no link) |
-| Precificada, from a sale transfer | "Se esta venda foi registrada por engano, você pode estornar. O estoque volta ao que era e a conta a receber é removida." | "Estornar venda" |
+| Precificada, from a ticket | "Esta venda veio de um ticket da balança. Para desfazer, desfaça o lançamento no ticket: o financeiro cancela a venda e estorna o valor dela na conta a receber, que continua no histórico." | the link "Ver o ticket" (with `ticket:read`; without it the text stays and there is no link) |
+| Precificada, from a sale transfer | "Se esta venda foi registrada por engano, você pode estornar. O estoque volta ao que era, e o valor da venda é estornado na conta a receber, que continua no histórico." | "Estornar venda" |
 | Precificada, from a manual exit | "Esta saída foi registrada à mão e não pode ser estornada. O preço de uma venda já precificada também não muda. Para corrigir o estoque, registre um ajuste ou uma transferência de correção." | the links "Registrar ajuste" and "Registrar transferência" (with `movement:create`) |
-| Precificada, and a conta has a baixa | the text above and an `Alert` (warning): "A conta a receber desta venda tem baixa. Estorne a baixa antes, para a conta sair junto: senão a venda fica como «Desfeita» e a conta é mantida." | the same action stays available |
+| Precificada, and a conta has a baixa | the text above and an `Alert` (warning): "A conta a receber desta venda tem baixa. Estorne a baixa antes, para a conta ser estornada junto: senão a venda fica como «Desfeita» e a conta é mantida." | the same action stays available |
 | Cancelada | "Nada a corrigir: esta venda não vale." | none |
 | Desfeita | "Estorne as baixas da conta a receber." | the link "Ver a conta a receber" |
 
@@ -306,7 +306,7 @@ From `docs/product/features/contract-payment-modalities.md`:
 | AC-2 (a sale of one harvest allocated to a contract of another is `contract_harvest_mismatch`) | the contract picker offers only the sale's harvest; the note on how to fix the harvest |
 | AC-11 (the due date by the modality) | the due-date line of the dialog and the conta's page |
 
-From `docs/product/features/contract-broker.md`: AC-2 (a sale allocated to a contract with a broker earns a commission, R$ 50,00 for 500 sacas at R$ 0,10 per saca), AC-7 (a canceled sale cancels it), and AC-10 (a percentage commission is valued once the sale is priced) are the row "Comissão do corretor" and the list `commissions.md`.
+From `docs/product/features/contract-broker.md`: AC-2 (a sale allocated to a contract with a broker earns a commission, R$ 50,00 for 500 sacas at R$ 0,10 per saca), AC-7 (an undone sale reverses it: Estornada; one still without a value is canceled), and AC-10 (a percentage commission is valued once the sale is priced) are the row "Comissão do corretor" and the list `commissions.md`.
 
 Derived from the finance rules: a sale gets its price from a typed price, a sale contract, or (for a producer) the lousa plus the markup; it is Priced when it has a buyer and every item has a price; `update` and `cancel` only while Pending (`sale_not_pending`); a sale is undone by reversing its movement, and the conta is removed, or kept with the sale marked Reverted when it has a baixa.
 

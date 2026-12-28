@@ -99,7 +99,7 @@ export const SALE_TEXTS = {
     "Sem preço: falta a lousa do dia da saída. O preço entra sozinho quando ela for cadastrada.",
   registerFixation: "Registrar fixação no contrato",
   postBoardPrice: "Lançar lousa",
-  canceledText: "Esta venda foi cancelada e não gera conta a receber.",
+  canceledText: "Esta venda foi cancelada e não gera cobrança.",
   revertedText:
     "O estoque desfez o movimento desta venda, mas a conta a receber já tinha baixa e foi mantida. Estorne as baixas da conta para fechá-la.",
   seeTitle: "Ver a conta a receber",
@@ -118,13 +118,13 @@ export const SALE_TEXTS = {
   fixPending:
     "Defina o comprador e o preço para gerar a conta a receber. Se esta saída não foi uma venda (uma doação, um consumo), cancele a venda: ela não gera cobrança e o estoque não muda.",
   fixTicket:
-    "Esta venda veio de um ticket da balança. Para desfazer, desfaça o lançamento no ticket: o financeiro cancela a venda e remove a conta a receber.",
+    "Esta venda veio de um ticket da balança. Para desfazer, desfaça o lançamento no ticket: o financeiro cancela a venda e estorna o valor dela na conta a receber, que continua no histórico.",
   fixTransfer:
-    "Se esta venda foi registrada por engano, você pode estornar. O estoque volta ao que era e a conta a receber é removida.",
+    "Se esta venda foi registrada por engano, você pode estornar. O estoque volta ao que era, e o valor da venda é estornado na conta a receber, que continua no histórico.",
   fixManual:
     "Esta saída foi registrada à mão e não pode ser estornada. O preço de uma venda já precificada também não muda. Para corrigir o estoque, registre um ajuste ou uma transferência de correção.",
   fixSettled:
-    "A conta a receber desta venda tem baixa. Estorne a baixa antes, para a conta sair junto: senão a venda fica como «Desfeita» e a conta é mantida.",
+    "A conta a receber desta venda tem baixa. Estorne a baixa antes, para a conta ser estornada junto: senão a venda fica como «Desfeita» e a conta é mantida.",
   fixCanceled: "Nada a corrigir: esta venda não vale.",
   fixReverted: "Estorne as baixas da conta a receber.",
   seeTicket: "Ver o ticket",

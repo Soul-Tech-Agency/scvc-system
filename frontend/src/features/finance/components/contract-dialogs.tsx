@@ -31,8 +31,8 @@ export const CONTRACT_DIALOG_TEXTS = {
   brokerPaid: "A conta a pagar do corretor já tem pagamento. Estorne a baixa dela antes de remover o contrato.",
   seePayable: "Ver a conta a pagar",
   fixationText:
-    "Ela sai do contrato, e a conta a receber dela também. Só é possível enquanto nenhuma venda usa esta fixação. Esta ação não pode ser desfeita.",
-  fixationInUse: "Uma venda já usa esta fixação. Para removê-la, desfaça antes essa venda.",
+    "Ela sai do contrato, e a conta a receber dela também. Só é possível se nenhuma venda usou esta fixação. Esta ação não pode ser desfeita.",
+  fixationInUse: "Uma venda usa esta fixação. Mesmo se ela for desfeita, a fixação fica no contrato, porque o estorno fica no histórico da conta.",
   fixationSales: "Ver as vendas deste contrato",
   fixationRemoved: "Fixação removida.",
   linkText:
