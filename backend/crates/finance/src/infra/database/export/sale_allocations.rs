@@ -8,6 +8,7 @@ use super::{each_row, kilograms};
 use crate::infra::database::corrupt;
 
 const ALLOCATIONS: &str = "financeiro/alocacoes_das_vendas.csv";
+const LEGACY_LINKS: &str = "financeiro/vinculos_legados_alocacoes_das_vendas.csv";
 
 fn end_reason_label(text: &str) -> &'static str {
     match text {
@@ -85,4 +86,52 @@ pub async fn allocations(
     )
     .await?;
     csv.finish(ALLOCATIONS).map_err(corrupt)
+}
+
+#[derive(FromRow)]
+struct LegacyLinkRow {
+    id: Uuid,
+    allocation_id: Uuid,
+    sale_id: Uuid,
+    title_id: Option<Uuid>,
+    commission_id: Option<Uuid>,
+    created_at: DateTime<Utc>,
+}
+
+pub async fn legacy_links(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+) -> Result<ExportEntry, RepositoryError> {
+    let mut csv = CsvWriter::new([
+        "Id",
+        "Id da alocação",
+        "Id da venda",
+        "Id da conta",
+        "Id da comissão",
+        "Criado em",
+    ]);
+    each_row(
+        conn,
+        "SELECT id, allocation_id, sale_id, title_id, commission_id, created_at
+         FROM finance.sale_allocation_legacy_links
+         WHERE company_id = $1 AND id > $2
+         ORDER BY id
+         LIMIT $3",
+        company_id,
+        Uuid::nil(),
+        |row: &LegacyLinkRow| row.id,
+        |row: LegacyLinkRow| {
+            csv.row([
+                CsvField::uuid(row.id),
+                CsvField::uuid(row.allocation_id),
+                CsvField::uuid(row.sale_id),
+                uuid(row.title_id),
+                uuid(row.commission_id),
+                CsvField::date_time(row.created_at),
+            ]);
+            Ok(())
+        },
+    )
+    .await?;
+    csv.finish(LEGACY_LINKS).map_err(corrupt)
 }

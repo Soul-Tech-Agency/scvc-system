@@ -5,6 +5,7 @@ use uuid::Uuid;
 
 use super::commission_reversal_tests::{refused, rows, run};
 use super::company_data_repository::PgCompanyDataRepository;
+use super::export::export_company;
 use super::repositories as pg_repositories;
 use super::testing::{migrate, reapply_after, revert_after};
 use crate::application::usecases::company::purge::{
@@ -335,5 +336,128 @@ async fn the_company_purge_removes_its_links_and_keeps_another_ones(pool: PgPool
     );
     for table in MONEY {
         assert_eq!(rows(&pool, table).await.len(), 1, "{table}");
+    }
+}
+
+type Money = (Uuid, Uuid, Option<Uuid>, Option<Uuid>, bool);
+
+async fn allocation_money(pool: &PgPool) -> Vec<Money> {
+    sqlx::query_as(
+        "SELECT company_id, allocation_id, title_id, commission_id, reversed
+         FROM finance.sale_allocation_money ORDER BY commission_id NULLS FIRST, title_id",
+    )
+    .fetch_all(pool)
+    .await
+    .unwrap()
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_view_reads_only_the_money_of_the_allocation(pool: PgPool) {
+    migrate(&pool).await;
+    let split = Sold::new(&pool, Uuid::now_v7(), SOLD / 2).await;
+    let (title, commission) = (Uuid::now_v7(), Uuid::now_v7());
+    let part = [
+        split.receivable(title, "sale_allocation", split.allocation),
+        split.earn(commission, "sale_allocation", split.allocation),
+    ]
+    .concat();
+    run(&pool, part).await.unwrap();
+
+    let expected: [Money; 2] = [
+        (split.company, split.allocation, Some(title), None, false),
+        (
+            split.company,
+            split.allocation,
+            None,
+            Some(commission),
+            false,
+        ),
+    ];
+    assert_eq!(allocation_money(&pool).await, expected);
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_view_reads_linked_money_marks_what_was_reversed_and_leaves_removed_titles_out(
+    pool: PgPool,
+) {
+    migrate(&pool).await;
+    let sold = Sold::new(&pool, Uuid::now_v7(), SOLD).await;
+    assert!(allocation_money(&pool).await.is_empty());
+    sold.linked(&pool).await;
+    let row =
+        |title, commission, reversed| (sold.company, sold.allocation, title, commission, reversed);
+    let linked: [Money; 2] = [
+        row(Some(sold.title), None, false),
+        row(None, Some(sold.commission), false),
+    ];
+    assert_eq!(allocation_money(&pool).await, linked);
+    let removed = Sold::new(&pool, Uuid::now_v7(), SOLD).await;
+    let removal = [
+        removed.link(Some(removed.title), None),
+        format!(
+            "UPDATE finance.titles SET deleted_at = now() WHERE id = '{}';",
+            removed.title
+        ),
+    ]
+    .concat();
+    run(&pool, removal).await.unwrap();
+    assert_eq!(allocation_money(&pool).await, linked);
+    let offset = Uuid::now_v7();
+    let reversal = format!(
+        "INSERT INTO finance.offsets
+           (id, company_id, amount, settled_on, created_at, purpose, reason, reason_code)
+         VALUES ('{offset}', '{0}', 1000, '2026-04-02', now(), 'reversal', 'Venda cancelada',
+                 'sale_canceled');
+         INSERT INTO finance.settlements
+           (id, company_id, title_id, installment_number, amount, interest, discount,
+            settled_on, created_at, kind, offset_id)
+         VALUES (gen_random_uuid(), '{0}', '{1}', 1, 1000, 0, 0, '2026-04-02', now(), 'offset',
+                 '{offset}');
+         UPDATE finance.installments SET settled = amount WHERE title_id = '{1}';
+         UPDATE finance.titles SET reversed_by_offset_id = '{offset}' WHERE id = '{1}';
+         INSERT INTO finance.commission_reversals
+           (id, company_id, commission_id, amount, reason_code, reason, reversed_on, created_at)
+         VALUES (gen_random_uuid(), '{0}', '{2}', 100, 'sale_canceled', 'Venda cancelada',
+                 '2026-04-02', now());
+         UPDATE finance.commissions SET status = 'reversed' WHERE id = '{2}';",
+        sold.company, sold.title, sold.commission
+    );
+
+    run(&pool, reversal).await.unwrap();
+
+    assert_eq!(
+        allocation_money(&pool).await,
+        [
+            row(Some(sold.title), None, true),
+            row(None, Some(sold.commission), true),
+        ]
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_export_carries_the_links_of_the_company_only(pool: PgPool) {
+    migrate(&pool).await;
+    let sold = Sold::new(&pool, Uuid::now_v7(), SOLD).await;
+    sold.linked(&pool).await;
+    Sold::new(&pool, Uuid::now_v7(), SOLD)
+        .await
+        .linked(&pool)
+        .await;
+
+    let files = export_company(&pool, sold.company).await.unwrap();
+
+    let (_, bytes) = files
+        .into_iter()
+        .map(|entry| entry.into_parts())
+        .find(|(path, _)| path == "financeiro/vinculos_legados_alocacoes_das_vendas.csv")
+        .unwrap();
+    let text = String::from_utf8(bytes).unwrap();
+    assert_eq!(text.matches(&sold.allocation.to_string()).count(), 2);
+    assert_eq!(text.trim_end().lines().count(), 3, "{text}");
+    for money in [
+        format!(";{};{};{};;", sold.allocation, sold.sale, sold.title),
+        format!(";{};{};;{};", sold.allocation, sold.sale, sold.commission),
+    ] {
+        assert!(text.contains(&money), "{text}");
     }
 }
