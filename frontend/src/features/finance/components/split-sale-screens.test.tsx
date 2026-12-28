@@ -1,0 +1,360 @@
+import { configure, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import { notify } from "@/lib/notify";
+import { aPartner, anInvoice, errorBody, pageOf } from "@/test/factories";
+import { http } from "@/test/msw/http";
+import { server } from "@/test/msw/server";
+import { resetNavigation, router } from "@/test/navigation";
+import { restrictedTo } from "@/test/render";
+
+import type { Sale } from "../api/sales";
+import {
+  BUYER_ID,
+  SALE_ID,
+  SPLIT_CONTRACT_A,
+  TITLE_ID,
+  aSaleAllocation,
+  aSaleContract,
+  aTicketToSplit,
+  sacks,
+} from "../test/factories";
+import {
+  lastQuery,
+  renderPage,
+  serveContract,
+  serveContractLinks,
+  serveFixations,
+  serveNoInvoices,
+  servePartners,
+  serveSale,
+  serveSales,
+} from "../test/helpers";
+import { ContractPage } from "./contract-page";
+import { SalePage } from "./sale-page";
+import { SalesPage } from "./sales-page";
+
+vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
+vi.setConfig({ testTimeout: 60_000 });
+configure({ asyncUtilTimeout: 5_000 });
+
+const NEW_BUYER_ID = "01960000-0000-7000-8000-0000000000c7";
+
+function plain(element: Element | null): string {
+  return (element?.textContent ?? "").replace(/\s/g, " ");
+}
+
+const split = aTicketToSplit({
+  allocations: [
+    aSaleAllocation({
+      title_id: TITLE_ID,
+      title_description: "Venda de Soja em 05/03/2026 · contrato 037/2026",
+      title_amount: 3_843_960,
+      title_status: "open",
+      title_next_due_on: "2026-03-05",
+      title_has_settlements: false,
+      over_contract: true,
+    }),
+  ],
+  unallocated_quantity: 57_280_200,
+  unpriced_quantity: 57_280_200,
+});
+
+function servePatch(answers: { status: number; body: unknown }[], sale: () => Sale) {
+  const bodies: unknown[] = [];
+  server.use(
+    http.patch("/sales/{id}", async ({ request, response }) => {
+      bodies.push(await request.json());
+      const answer = answers.shift() ?? { status: 200, body: { data: sale() } };
+      return response.untyped(Response.json(answer.body, { status: answer.status }));
+    }),
+  );
+  return bodies;
+}
+
+async function openDialog(): Promise<HTMLElement> {
+  const status = (await screen.findByRole("heading", { level: 2, name: "Situação: Pendente" })).closest("[role='status']");
+  await userEvent.click(within(status as HTMLElement).getByRole("button", { name: "Definir comprador e preço" }));
+  return screen.findByRole("dialog", { name: "Definir o comprador e o preço" });
+}
+
+beforeEach(() => {
+  resetNavigation();
+  serveNoInvoices();
+  servePartners([aPartner({ id: BUYER_ID, name: "Empresa B" }), aPartner({ id: NEW_BUYER_ID, name: "Empresa C" })]);
+});
+
+describe("a split sale's page", () => {
+  it("shows each part, what is left, and where to divide", async () => {
+    serveSale(() => split);
+    renderPage(<SalePage id={SALE_ID} />);
+    const table = await screen.findByRole("table", { name: "Contratos desta venda" });
+    expect(within(table).getByRole("link", { name: "037/2026 · Empresa B" })).toHaveAttribute(
+      "href",
+      `/comercial/contratos/${SPLIT_CONTRACT_A}`,
+    );
+    expect(plain(table)).toContain("19.219,8 kg (320,33 sc)");
+    expect(plain(table)).toContain("57.280,2 kg (954,67 sc)");
+    expect(within(table).getByText("Sem contrato e sem preço")).toBeInTheDocument();
+    expect(within(table).getByText("Acima do contrato")).toBeInTheDocument();
+    expect(screen.getByText("Parcialmente alocada")).toBeInTheDocument();
+    expect(plain(screen.getByText(/do ticket sem contrato e sem preço: divida/))).toBe(
+      "954,67 sc (57.280,2 kg) do ticket sem contrato e sem preço: divida entre contratos ou dê um preço a essa parte.",
+    );
+    for (const link of screen.getAllByRole("link", { name: "Dividir entre contratos" })) {
+      expect(link).toHaveAttribute("href", `/comercial/vendas/${SALE_ID}/dividir`);
+    }
+    expect(screen.getByRole("link", { name: "Venda de Soja em 05/03/2026 · contrato 037/2026" })).toBeInTheDocument();
+  });
+
+  it("does not offer the division to who may not change the sale", async () => {
+    serveSale(() => split);
+    renderPage(<SalePage id={SALE_ID} />, { membership: restrictedTo("sale:read", "contract:read") });
+    expect(await screen.findByRole("table", { name: "Contratos desta venda" })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Dividir entre contratos" })).not.toBeInTheDocument();
+  });
+
+  it("changes the buyer only after saying what is made again, with the version and the confirmation", async () => {
+    const success = vi.spyOn(notify, "success");
+    serveSale(() => split);
+    const bodies = servePatch([], () => ({ ...split, buyer_id: NEW_BUYER_ID, buyer_name: "Empresa C" }));
+    renderPage(<SalePage id={SALE_ID} />);
+    const dialog = await openDialog();
+    expect(within(dialog).getByRole("radio", { name: "Manter a divisão entre contratos" })).toBeChecked();
+    await userEvent.click(within(dialog).getByRole("combobox", { name: "Comprador" }));
+    await userEvent.click(await screen.findByRole("option", { name: /^Empresa C/ }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Definir comprador e preço" }));
+
+    const question = await screen.findByRole("alertdialog", { name: "Trocar o comprador?" });
+    expect(
+      within(question).getByText(
+        "Trocar o comprador refaz as contas e as comissões das partes desta venda. Confirme para continuar.",
+      ),
+    ).toBeInTheDocument();
+    expect(plain(question)).toContain("Conta de R$ 38.439,60 do contrato 037/2026: estornada e feita de novo para Empresa C.");
+    expect(bodies).toEqual([]);
+    await userEvent.click(within(question).getByRole("button", { name: "Trocar o comprador" }));
+    await waitFor(() => expect(success).toHaveBeenCalledWith("Alterações salvas."));
+    expect(bodies).toEqual([{ buyer_id: NEW_BUYER_ID, version: 3, confirm_end_allocations: true }]);
+  });
+
+  it("ends the split with a typed price, and shows the account that blocks it", async () => {
+    serveSale(() => split);
+    const message = "A divisão desta venda não pode ser desfeita: uma conta já tem baixa.";
+    const bodies = servePatch(
+      [{ status: 422, body: { error: { ...errorBody("sale_split_locked", message, "price_per_sack").error, title_id: TITLE_ID } } }],
+      () => split,
+    );
+    renderPage(<SalePage id={SALE_ID} />);
+    const dialog = await openDialog();
+    await userEvent.click(within(dialog).getByRole("radio", { name: "Preço digitado" }));
+    await userEvent.type(within(dialog).getByRole("textbox", { name: "Preço por saca" }), "12000");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Definir comprador e preço" }));
+    const question = await screen.findByRole("alertdialog", { name: "Desfazer a divisão desta venda?" });
+    expect(plain(question)).toContain("a conta de R$ 38.439,60 é estornada");
+    await userEvent.click(within(question).getByRole("button", { name: "Desfazer a divisão" }));
+    expect(await screen.findByText(message)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Ver a conta" })).toHaveAttribute("href", `/financeiro/contas-a-receber/${TITLE_ID}`);
+    expect(bodies).toEqual([{ price_per_sack: 12_000, version: 3, confirm_end_allocations: true }]);
+  });
+
+  it("shows a refusal about the contracts in the alert while the split is kept", async () => {
+    serveSale(() => split);
+    const message = "O contrato não é deste comprador e deste produto, ou não é um contrato de venda.";
+    servePatch([{ status: 422, body: errorBody("contract_mismatch", message, "contract_id") }], () => split);
+    renderPage(<SalePage id={SALE_ID} />);
+    const dialog = await openDialog();
+    await userEvent.click(within(dialog).getByRole("combobox", { name: "Comprador" }));
+    await userEvent.click(await screen.findByRole("option", { name: /^Empresa C/ }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Definir comprador e preço" }));
+    const question = await screen.findByRole("alertdialog", { name: "Trocar o comprador?" });
+    await userEvent.click(within(question).getByRole("button", { name: "Trocar o comprador" }));
+    expect((await screen.findByText(message)).closest("[role='alert']")).not.toBeNull();
+  });
+
+  it("reads the sale again after a conflict, and asks with the new version", async () => {
+    let current = split;
+    const reads = serveSale(() => current);
+    const bodies = servePatch(
+      [{ status: 409, body: errorBody("conflict", "Esta venda mudou desde que a página abriu.") }],
+      () => current,
+    );
+    renderPage(<SalePage id={SALE_ID} />);
+    const dialog = await openDialog();
+    await userEvent.click(within(dialog).getByRole("radio", { name: "Preço digitado" }));
+    await userEvent.type(within(dialog).getByRole("textbox", { name: "Preço por saca" }), "12000");
+    const confirm = async () => {
+      await userEvent.click(within(dialog).getByRole("button", { name: "Definir comprador e preço" }));
+      const question = await screen.findByRole("alertdialog", { name: "Desfazer a divisão desta venda?" });
+      await userEvent.click(within(question).getByRole("button", { name: "Desfazer a divisão" }));
+    };
+    await confirm();
+    expect(await screen.findByText("Esta venda mudou desde que a página abriu.")).toBeInTheDocument();
+    current = { ...split, version: 4 };
+    const before = reads.queries.length;
+    await userEvent.click(await screen.findByRole("button", { name: "Atualizar" }));
+    await waitFor(() => expect(reads.queries.length).toBeGreaterThanOrEqual(before + 2));
+    expect(screen.queryByText("Esta venda mudou desde que a página abriu.")).not.toBeInTheDocument();
+    await confirm();
+    await waitFor(() => expect(bodies).toHaveLength(2));
+    expect(bodies[1]).toEqual({ price_per_sack: 12_000, version: 4, confirm_end_allocations: true });
+  });
+
+  it("offers the division of a priced sale until one of its accounts has a settlement", async () => {
+    let current: Sale = { ...split, status: "priced" };
+    serveSale(() => current);
+    const first = renderPage(<SalePage id={SALE_ID} />);
+    expect(
+      await screen.findByText("A divisão entre contratos ainda pode mudar: as contas e as comissões são refeitas."),
+    ).toBeInTheDocument();
+    expect(screen.getAllByRole("link", { name: "Dividir entre contratos" }).length).toBeGreaterThan(1);
+    first.unmount();
+
+    current = { ...current, allocations: split.allocations.map((part) => ({ ...part, title_has_settlements: true })) };
+    const second = renderPage(<SalePage id={SALE_ID} />);
+    expect(
+      await screen.findByText("Uma parte desta venda já tem recebimento e só muda depois de você estornar as baixas."),
+    ).toBeInTheDocument();
+    expect(screen.getAllByRole("link", { name: "Dividir entre contratos" }).length).toBeGreaterThan(1);
+    second.unmount();
+
+    current = { ...current, unallocated_quantity: 0 };
+    renderPage(<SalePage id={SALE_ID} />);
+    expect(
+      await screen.findByText("Esta venda já tem recebimento. Estorne as baixas para mudar a divisão."),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Dividir entre contratos" })).not.toBeInTheDocument();
+    expect(screen.getAllByRole("link", { name: "Contrato 037/2026" }).at(-1)).toHaveAttribute(
+      "href",
+      `/financeiro/contas-a-receber/${TITLE_ID}`,
+    );
+  });
+
+  it("does not promise a free change to a sale with a note, or when the notes can not be read", async () => {
+    server.use(http.get("/invoices", ({ response }) => response(200).json(pageOf([anInvoice()]))));
+    serveSale(() => ({ ...split, status: "priced" }));
+    const first = renderPage(<SalePage id={SALE_ID} />);
+    expect(await screen.findByText(/^Esta venda já tem nota fiscal: a divisão só muda como correção/)).toBeInTheDocument();
+    expect(screen.queryByText(/as comissões são refeitas\.$/)).not.toBeInTheDocument();
+    first.unmount();
+
+    renderPage(<SalePage id={SALE_ID} />, { membership: restrictedTo("sale:read", "sale:update", "contract:read") });
+    expect(await screen.findByText(/Se a venda já tiver nota fiscal, só como correção, com o motivo\.$/)).toBeInTheDocument();
+  });
+
+  it("goes back from the question without sending anything", async () => {
+    serveSale(() => split);
+    const bodies = servePatch([], () => split);
+    renderPage(<SalePage id={SALE_ID} />);
+    const dialog = await openDialog();
+    await userEvent.click(within(dialog).getByRole("radio", { name: "Preço digitado" }));
+    await userEvent.type(within(dialog).getByRole("textbox", { name: "Preço por saca" }), "12000");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Definir comprador e preço" }));
+    const question = await screen.findByRole("alertdialog", { name: "Desfazer a divisão desta venda?" });
+    await userEvent.click(within(question).getByRole("button", { name: "Voltar" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    await waitFor(() => expect(within(dialog).getByRole("combobox", { name: "Comprador" })).toHaveFocus());
+    expect(within(dialog).getByRole("textbox", { name: "Preço por saca" })).toHaveDisplayValue(/120,00/);
+    expect(bodies).toEqual([]);
+  });
+
+  it("asks with the sale read again when it was split meanwhile", async () => {
+    let current = aTicketToSplit();
+    serveSale(() => current);
+    const bodies = servePatch(
+      [
+        {
+          status: 422,
+          body: errorBody(
+            "sale_split_confirmation_required",
+            "Esta mudança desfaz a divisão desta venda entre contratos. Confirme para continuar.",
+            "confirm_end_allocations",
+          ),
+        },
+      ],
+      () => split,
+    );
+    renderPage(<SalePage id={SALE_ID} />);
+    const dialog = await openDialog();
+    await userEvent.type(within(dialog).getByRole("textbox", { name: "Preço por saca" }), "12000");
+    current = { ...split, version: 7 };
+    await userEvent.click(within(dialog).getByRole("button", { name: "Definir comprador e preço" }));
+    const question = await screen.findByRole("alertdialog", { name: "Desfazer a divisão desta venda?" });
+    await userEvent.click(within(question).getByRole("button", { name: "Desfazer a divisão" }));
+    await waitFor(() => expect(bodies).toHaveLength(2));
+    expect(bodies[1]).toEqual({ price_per_sack: 12_000, version: 7, confirm_end_allocations: true });
+  });
+});
+
+describe("a split sale in the lists", () => {
+  it("shows the state and the contracts, offers the division, and filters what is left", async () => {
+    const sales = serveSales((query) => (query.get("per_page") === "1" ? [] : [split]));
+    renderPage(<SalesPage />, { searchParams: "?nao_alocado=1" });
+    const table = await screen.findByRole("table", { name: "Lista de vendas" });
+    expect(within(table).getAllByText("Parcialmente alocada").length).toBeGreaterThan(0);
+    expect(within(table).getAllByText("037/2026").length).toBeGreaterThan(0);
+    expect(within(table).getAllByText(/^954,67\ssc fora de contrato$/).length).toBeGreaterThan(0);
+    expect(screen.getByRole("button", { name: "Com saldo não alocado (remover filtro)" })).toBeInTheDocument();
+    expect(sales.queries.some((query) => query.get("unallocated") === "true")).toBe(true);
+    await userEvent.click(within(table).getByRole("button", { name: /^Ações da venda de/ }));
+    expect(await screen.findByRole("menuitem", { name: "Dividir entre contratos" })).toHaveAttribute(
+      "href",
+      `/comercial/vendas/${SALE_ID}/dividir`,
+    );
+  });
+
+  it("shows only the contract's part, and opens the division of the ticket chosen", async () => {
+    const contract = aSaleContract({
+      id: SPLIT_CONTRACT_A,
+      number: "037/2026",
+      pricing: "fixed",
+      price_per_sack: 12_000,
+      payment_modality: "on_delivery",
+      quantity: sacks(2_000),
+    });
+    serveContract(() => contract);
+    serveFixations(() => []);
+    serveContractLinks(() => []);
+    const free = aTicketToSplit({ id: "01960000-0000-7000-8000-0000000002f9", ticket_scale_code: "776" });
+    const sales = serveSales((query) => (query.get("contract_id") ? [split] : [free]));
+    renderPage(<ContractPage id={SPLIT_CONTRACT_A} />);
+    const table = await screen.findByRole("table", { name: "Entregas do contrato" });
+    expect(plain(table)).toContain("320,33 sc");
+    expect(plain(table)).toContain("de 76.500,0 kg do ticket 732");
+    expect(plain(table)).toContain("R$ 38.439,60");
+
+    await userEvent.click(screen.getByRole("button", { name: "Dividir ticket" }));
+    const dialog = await screen.findByRole("dialog", { name: "Dividir ticket" });
+    await within(dialog).findByRole("radio", { name: /^Ticket 776/ });
+    const asked = lastQuery(sales);
+    expect(asked.get("status")).toBeNull();
+    expect(asked.get("movement_kind")).toBe("exit");
+    expect(asked.get("unallocated")).toBe("true");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Continuar" }));
+    expect(within(dialog).getByText("Escolha a venda.")).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole("radio", { name: /^Ticket 776/ }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Continuar" }));
+    expect(router.push).toHaveBeenCalledWith(
+      `/comercial/vendas/${free.id}/dividir?contrato=${SPLIT_CONTRACT_A}&voltar=contrato`,
+    );
+  });
+
+  it("reads the next pages when the newest sales can not be divided", async () => {
+    serveContract(() => aSaleContract({ id: SPLIT_CONTRACT_A, number: "037/2026", quantity: sacks(2_000) }));
+    serveFixations(() => []);
+    serveContractLinks(() => []);
+    const canceled = Array.from({ length: 20 }, (_, index) => aTicketToSplit({ id: `canceled-${index}`, status: "canceled" }));
+    const free = aTicketToSplit({ ticket_scale_code: "776" });
+    const sales = serveSales(
+      (query) => (query.get("contract_id") ? [] : query.get("page") === "2" ? [free] : canceled),
+      (query) => (query.get("contract_id") ? 0 : 21),
+    );
+    renderPage(<ContractPage id={SPLIT_CONTRACT_A} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Dividir ticket" }));
+    const dialog = await screen.findByRole("dialog", { name: "Dividir ticket" });
+    expect(await within(dialog).findByRole("radio", { name: /^Ticket 776/ })).toBeInTheDocument();
+    expect(within(dialog).getAllByRole("radio")).toHaveLength(1);
+    expect(lastQuery(sales).get("page")).toBe("2");
+  });
+});

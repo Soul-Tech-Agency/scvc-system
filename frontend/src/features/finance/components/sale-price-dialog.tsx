@@ -23,7 +23,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { useCan } from "@/lib/account/active-company-context";
-import { isApiError } from "@/lib/api/api-error";
+import { isApiError, type ApiError } from "@/lib/api/api-error";
 import { formatCalendarDate, formatMoney } from "@/lib/formatters";
 import type { ApiErrorOptions } from "@/lib/form-errors";
 import { notify } from "@/lib/notify";
@@ -37,6 +37,8 @@ import { contractDueSentence, productAndHarvest, sacksText, spotDueSentence } fr
 import { termsOf } from "../lib/contracts";
 import { loadPriceText } from "../lib/contracts-by-value";
 import { REMOVED_PARTNER_LABEL } from "../lib/labels";
+import { saleSplitPath, titleHref } from "../lib/paths";
+import { canSplitSale, errorTitleId, isSplitSale, splitEndingQuestion } from "../lib/sale-split";
 import { usePoliteText } from "../lib/use-polite-text";
 import {
   changedSaleBody,
@@ -46,10 +48,12 @@ import {
   type SalePriceInput,
   type SalePriceValues,
 } from "../schemas/sale-price-schema";
+import { UNCONFIRMED_CODE, useConfirmInForm } from "./confirm-in-form";
 import { selectableContracts, ContractSelect } from "./contract-select";
 import { RefreshAlert } from "./detail-parts";
 import { useChosenContract } from "./purchase-price-fields";
 import { RadioField } from "@/components/shared/radio-field";
+import { TextLink } from "@/components/shared/text-link";
 import { valueOf } from "@/lib/grain-value";
 
 export const SALE_PRICE_TEXTS = {
@@ -71,6 +75,12 @@ export const SALE_PRICE_TEXTS = {
   saved: "Alterações salvas.",
   typedShown: "Campos do preço digitado mostrados",
   contractShown: "Campos do contrato mostrados",
+  keep: "Manter a divisão entre contratos",
+  keepShown: "Divisão entre contratos mantida",
+  split: "Esta venda está dividida entre contratos. Mude a divisão em",
+  whole: "Para dividir o ticket entre contratos, use",
+  divide: "Dividir entre contratos",
+  seeTitle: "Ver a conta",
 };
 
 export function noContractText(buyer: string | null, harvest: string | null): string {
@@ -90,36 +100,62 @@ export function currentBuyerText(sale: Pick<Sale, "buyer_id" | "buyer_name">): s
 }
 
 export function currentPricingText(
-  sale: Pick<Sale, "price_per_sack" | "contract_id" | "contract_number">,
+  sale: Pick<Sale, "price_per_sack" | "contract_id" | "contract_number"> & { allocations?: readonly unknown[] },
 ): string | null {
+  if (isSplitSale(sale)) return "Hoje: dividida entre contratos";
   if (sale.contract_id !== null) return sale.contract_number ? `Hoje: contrato ${sale.contract_number}` : "Hoje: contrato de venda";
   return sale.price_per_sack === null ? null : `Hoje: ${formatMoney(sale.price_per_sack)} por saca`;
 }
 
 function sameSalePricing(sale: Sale, values: Pick<SalePriceInput, "mode" | "price" | "contract">): boolean {
+  if (isSplitSale(sale)) return values.mode === "keep";
   if (sale.contract_id !== null) return values.mode === "contract" && values.contract === sale.contract_id;
   return values.mode === "typed" && values.price === sale.price_per_sack;
 }
 
-const API_ERRORS: ApiErrorOptions<SalePriceInput> = {
-  codes: {
-    contract_harvest_mismatch: "contract",
-    contract_mismatch: "contract",
-    contract_closed: "contract",
-    sale_not_pending: "none",
-    title_has_settlements: "none",
-    conflict: "none",
-    not_found: "alert",
-    forbidden: "alert",
-  },
-  fields: { buyer_id: "buyer", price_per_sack: "price", contract_id: "contract" },
-};
+function apiErrorsFor(shown: "price" | "contract" | null): ApiErrorOptions<SalePriceInput> {
+  const contract = shown === "contract" ? "contract" : "alert";
+  return {
+    codes: {
+      contract_harvest_mismatch: contract,
+      contract_mismatch: contract,
+      contract_closed: contract,
+      sale_not_pending: "none",
+      title_has_settlements: "none",
+      sale_split_locked: "none",
+      allocation_over_contract: "none",
+      sale_split_confirmation_required: "alert",
+      [UNCONFIRMED_CODE]: "none",
+      conflict: "none",
+      not_found: "alert",
+      forbidden: "alert",
+    },
+    fields:
+      shown === "contract"
+        ? { buyer_id: "buyer", contract_id: "contract" }
+        : shown === "price"
+          ? { buyer_id: "buyer", price_per_sack: "price" }
+          : { buyer_id: "buyer" },
+  };
+}
 
 function stopOuterSubmit(event: FormEvent) {
   event.stopPropagation();
 }
 
-type Blocking = { message: string; refresh: "close" | "stay" | null };
+type Blocking = { message: string; refresh: "close" | "stay" | null; titleId?: string | null; divide?: boolean };
+
+const SETTLED_CODES: readonly string[] = ["title_has_settlements", "sale_split_locked"];
+
+function blockingOf(error: ApiError): Blocking | null {
+  if (error.code === "sale_not_pending") return { message: error.message, refresh: "close" };
+  if (error.code === "conflict") return { message: error.message, refresh: "stay" };
+  if (SETTLED_CODES.includes(error.code)) {
+    return { message: error.message, refresh: null, titleId: errorTitleId(error) };
+  }
+  if (error.code === "allocation_over_contract") return { message: error.message, refresh: null, divide: true };
+  return null;
+}
 
 function SalePriceForm({
   sale,
@@ -145,6 +181,8 @@ function SalePriceForm({
   const [announcement, setAnnouncement] = useState("");
   const [buyerName, setBuyerName] = useState<string | null>(sale.buyer_name);
   const canReadContracts = useCan("contract:read");
+  const canSeeTitles = useCan("title:read");
+  const seesCommissions = useCan("commission:read");
   const withoutHarvest = sale.harvest_id === null;
   const candidates = useContractCandidates(
     { kind: "sale", partnerId: buyer, productId: sale.product_id, harvestId: sale.harvest_id },
@@ -153,6 +191,15 @@ function SalePriceForm({
   const noCandidates = candidates.data !== undefined && selectableContracts(candidates.data.data).length === 0;
   const chosen = useChosenContract(mode === "contract" ? contract : null).data ?? null;
   const terms = chosen ? termsOf(chosen) : null;
+
+  const current = reread ?? sale;
+  const split = isSplitSale(current);
+  const splitHref = canSplitSale(current) && canReadContracts ? saleSplitPath(sale.id) : null;
+  const confirmation = useConfirmInForm({
+    onBack: () => {
+      window.setTimeout(() => form.setFocus("buyer"), 0);
+    },
+  });
 
   useEffect(() => {
     form.setFocus("buyer");
@@ -164,8 +211,10 @@ function SalePriceForm({
       if (
         before.buyer_id === fresh.buyer_id &&
         before.price_per_sack === fresh.price_per_sack &&
-        before.contract_id === fresh.contract_id
+        before.contract_id === fresh.contract_id &&
+        isSplitSale(before) === isSplitSale(fresh)
       ) {
+        seen.current = fresh;
         return;
       }
       const values = form.getValues();
@@ -219,20 +268,46 @@ function SalePriceForm({
 
   const onSubmit = async (body: SalePriceValues) => {
     setBlocking(null);
-    const changed = changedSaleBody(body, seen.current);
+    const read = seen.current;
+    const changed = changedSaleBody(body, read);
     if (!changed) {
       notify.success(SALE_PRICE_TEXTS.saved);
       onDone();
       return;
     }
-    let updated: Sale;
+    const saved = (updated: Sale) => {
+      const priced = updated.buyer_id === body.buyer_id ? SALE_PRICE_TEXTS.priced : pricedForText(updated.buyer_name);
+      notify.success(updated.status === "priced" ? priced : SALE_PRICE_TEXTS.saved);
+      onDone();
+    };
+    const askFirst = (fresh: Sale) =>
+      confirmation.ask(
+        splitEndingQuestion(fresh, {
+          buyer: buyerName,
+          seesCommissions,
+          price: changed.price_per_sack,
+          contract: changed.contract_id,
+        }),
+        async () =>
+          saved(
+            await update.mutateAsync({ ...changed, version: fresh.version, confirm_end_allocations: true }),
+          ),
+      );
     try {
-      updated = await update.mutateAsync(changed);
+      if (isSplitSale(read)) {
+        await askFirst(read);
+        return;
+      }
+      try {
+        saved(await update.mutateAsync(changed));
+      } catch (error) {
+        if (!isApiError(error) || error.code !== "sale_split_confirmation_required") throw error;
+        await askFirst(await queryClient.fetchQuery({ ...saleQueryOptions(sale.id), staleTime: 0 }));
+      }
     } catch (error) {
       if (isApiError(error)) {
-        if (error.code === "sale_not_pending") setBlocking({ message: error.message, refresh: "close" });
-        else if (error.code === "conflict") setBlocking({ message: error.message, refresh: "stay" });
-        else if (error.code === "title_has_settlements") setBlocking({ message: error.message, refresh: null });
+        const shown = blockingOf(error);
+        if (shown) setBlocking(shown);
         if (error.code.startsWith("contract_")) void queryClient.invalidateQueries({ queryKey: contractKeys.all });
         if (error.status === 404) {
           void queryClient.invalidateQueries({ queryKey: partnerKeys.all });
@@ -241,9 +316,6 @@ function SalePriceForm({
       }
       throw error;
     }
-    const priced = updated.buyer_id === body.buyer_id ? SALE_PRICE_TEXTS.priced : pricedForText(updated.buyer_name);
-    notify.success(updated.status === "priced" ? priced : SALE_PRICE_TEXTS.saved);
-    onDone();
   };
 
   const buyerNow = reread && reread.buyer_id !== buyer ? currentBuyerText(reread) : null;
@@ -260,15 +332,29 @@ function SalePriceForm({
       </span>
     ) : undefined;
 
+  const shownField = mode === "typed" ? "price" : mode === "contract" && !withoutHarvest ? "contract" : null;
+
   return (
-    <Form form={form} onSubmit={onSubmit} apiErrors={API_ERRORS} warnOnLeave={false} className="gap-4">
+    <Form form={form} onSubmit={onSubmit} apiErrors={apiErrorsFor(shownField)} warnOnLeave={false} className="gap-4">
       {blocking ? (
         blocking.refresh ? (
           <RefreshAlert message={blocking.message} onRefresh={() => void refresh()} />
         ) : (
           <Alert variant="destructive" role="alert">
             <CircleAlert aria-hidden="true" />
-            <AlertDescription>{blocking.message}</AlertDescription>
+            <AlertDescription className="flex flex-col items-start gap-1">
+              <p>{blocking.message}</p>
+              {blocking.titleId && canSeeTitles ? (
+                <TextLink href={titleHref(blocking.titleId, "receivable")} className="text-current">
+                  {SALE_PRICE_TEXTS.seeTitle}
+                </TextLink>
+              ) : null}
+              {blocking.divide && splitHref ? (
+                <TextLink href={splitHref} className="text-current">
+                  {SALE_PRICE_TEXTS.divide}
+                </TextLink>
+              ) : null}
+            </AlertDescription>
           </Alert>
         )
       ) : null}
@@ -297,15 +383,28 @@ function SalePriceForm({
         name="mode"
         legend={SALE_PRICE_TEXTS.mode}
         options={[
+          ...(split ? [{ value: "keep", label: SALE_PRICE_TEXTS.keep }] : []),
           { value: "typed", label: SALE_PRICE_TEXTS.typed },
           { value: "contract", label: SALE_PRICE_TEXTS.contract, disabled: withoutHarvest },
         ]}
         note={withoutHarvest ? contractNote : pricingNow}
         onValueChange={(next) =>
-          setAnnouncement(next === "contract" ? SALE_PRICE_TEXTS.contractShown : SALE_PRICE_TEXTS.typedShown)
+          setAnnouncement(
+            next === "contract"
+              ? SALE_PRICE_TEXTS.contractShown
+              : next === "keep"
+                ? SALE_PRICE_TEXTS.keepShown
+                : SALE_PRICE_TEXTS.typedShown,
+          )
         }
         className="sm:grid-cols-2"
       />
+      {split || splitHref ? (
+        <p className="text-sm text-muted-foreground">
+          {split ? SALE_PRICE_TEXTS.split : SALE_PRICE_TEXTS.whole} «
+          {splitHref ? <TextLink href={splitHref}>{SALE_PRICE_TEXTS.divide}</TextLink> : SALE_PRICE_TEXTS.divide}».
+        </p>
+      ) : null}
       {mode === "typed" ? (
         <FormField
           control={form.control}
@@ -366,6 +465,7 @@ function SalePriceForm({
           {SALE_PRICE_TEXTS.submit}
         </SubmitButton>
       </DialogFooter>
+      {confirmation.dialog}
     </Form>
   );
 }
