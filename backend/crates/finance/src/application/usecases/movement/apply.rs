@@ -2289,7 +2289,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_reversal_of_an_ordinary_sale_still_cancels_it_and_removes_its_receivable() {
+    async fn the_reversal_of_an_ordinary_sale_still_cancels_it_and_reverses_its_receivable() {
         let kit = Kit::new();
         kit.board_price(kit.soybean.id, "2026-03-10T11:00:00Z", 12_000);
         let sale = movement(
@@ -2305,7 +2305,9 @@ mod tests {
 
         apply(&kit, reversal_of(&sale)).await.unwrap();
 
-        assert!(kit.store.live_titles().is_empty());
+        let titles = kit.store.live_titles();
+        assert_eq!(titles.len(), 1);
+        assert!(titles[0].is_reversed());
         assert_eq!(
             kit.store.state().sales[0].status(),
             CommercialStatus::Canceled
