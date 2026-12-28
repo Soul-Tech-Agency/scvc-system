@@ -878,6 +878,7 @@ impl Sale {
             self.items.push(SaleItem::unpriced(ended.quantity()));
         }
         if !remainder_kept {
+            self.price_per_sack = None;
             for item in &mut self.items {
                 if item.allocation_id.is_none() {
                     *item = SaleItem::unpriced(item.quantity);
@@ -1245,8 +1246,17 @@ mod tests {
         assert_eq!(remainder_reversed.unallocated_quantity(), 0);
         assert_eq!(remainder_reversed.allocation_value(share), Some(12_000_000));
         assert_eq!(remainder_reversed.remainder_value(), None);
+        assert_eq!(remainder_reversed.price_per_sack(), None);
+        assert_eq!(share_reversed.price_per_sack(), Some(6_000));
         assert_eq!(share_reversed.unallocated_quantity(), 30_000_000);
         assert_eq!(share_reversed.unpriced_quantity(), 60_000_000);
+
+        let once = remainder_reversed.clone();
+        remainder_reversed
+            .end_undone_shares(&[share], false, None)
+            .unwrap();
+        remainder_reversed.undo(true);
+        assert_eq!(remainder_reversed, once);
     }
 
     #[test]
