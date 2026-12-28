@@ -79,14 +79,20 @@ fn request(sale: &Sale, allocations: Vec<LineRequest>) -> SetSaleAllocationsRequ
         allocations,
         remainder_price_per_sack: None,
         confirm_over_contract: false,
+        confirm_end_allocations: false,
+        correction: None,
     }
 }
 
 async fn set(kit: &Kit, request: SetSaleAllocationsRequest) -> Result<Sale, UseCaseError> {
-    SetSaleAllocationsUseCase::new(kit.repositories.clone(), kit.ports.clone())
-        .handle(&kit.owner(), request)
-        .await
-        .map(|response| response.data)
+    SetSaleAllocationsUseCase::new(
+        kit.repositories.clone(),
+        kit.ports.clone(),
+        kit.fiscal_notes.clone(),
+    )
+    .handle(&kit.owner(), request)
+    .await
+    .map(|response| response.data)
 }
 
 async fn suggested(kit: &Kit, sale: &Sale) -> Vec<AllocationLine> {

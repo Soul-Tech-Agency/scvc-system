@@ -55,6 +55,8 @@ pub const HOMOLOGATION_RECIPIENT: &str =
 
 const ALREADY_INVOICED: &str = "Esta venda já tem uma nota emitida em processamento ou autorizada.";
 
+const SALE_CHANGED: &str = "A venda mudou enquanto a nota era montada. Monte a nota de novo.";
+
 pub struct IssuingDeps {
     pub profiles: Arc<dyn FiscalProfileRepository>,
     pub invoices: Arc<dyn InvoiceRepository>,
@@ -180,6 +182,23 @@ pub async fn priced_sale(
         ));
     }
     Ok(sale)
+}
+
+/// Reads the sale again just before its note becomes `processing`: a priced sale can be split
+/// meanwhile (ADR 0037 D11).
+pub async fn sale_unchanged(
+    deps: &IssuingDeps,
+    company_id: Uuid,
+    read: &SaleInfo,
+) -> Result<(), UseCaseError> {
+    let sales = deps.finance.sales(company_id, &[read.id]).await?;
+    if sales.first() == Some(read) {
+        return Ok(());
+    }
+    Err(UseCaseError::Conflict {
+        code: "sale_changed",
+        message: SALE_CHANGED.to_string(),
+    })
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

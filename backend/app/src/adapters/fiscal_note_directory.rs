@@ -36,6 +36,12 @@ impl finance::FiscalNoteDirectory for FiscalNoteDirectory {
             content_digest: note.signed_digest.as_deref().and_then(ContentDigest::parse),
         }))
     }
+
+    async fn sale_has_note(&self, company_id: Uuid, sale_id: Uuid) -> Result<bool, UseCaseError> {
+        let notes =
+            fiscal::active_issued_invoices_for_sales(&self.pool, company_id, &[sale_id]).await?;
+        Ok(!notes.is_empty())
+    }
 }
 
 #[cfg(test)]

@@ -8,7 +8,7 @@ use super::issuing::{
     Fingerprinted, IssuingDeps, PREVIEW_CHANGED, PrepareInput, PrepareMode, PreviewOperation,
     VehicleInput, VehicleSource, already_invoiced, check_plates, note_vehicles, prepare,
     preview_document, priced_sale, read_fingerprint, ready_profile, registered_action,
-    sale_conflict, same_as_preview, sign_and_send_detached, today, typed_vehicles,
+    sale_conflict, sale_unchanged, same_as_preview, sign_and_send_detached, today, typed_vehicles,
 };
 use crate::application::repositories::traits::invoice_repository::{
     ACTIVE_SALE_CONFLICT, RULE_CHANGED_CONFLICT,
@@ -56,6 +56,7 @@ impl IssueInvoiceUseCase {
         let sale = priced_sale(deps, company_id, request.sale_id).await?;
         already_invoiced(deps, company_id, sale.id, None).await?;
         let total = sale.value;
+        let sale_read = sale.clone();
         let mut prepared = prepare(
             deps,
             actor,
@@ -95,6 +96,7 @@ impl IssueInvoiceUseCase {
             .ok_or(UseCaseError::NotFound("tax_rule_version"))?;
         let mut attempt = 1;
         loop {
+            sale_unchanged(deps, company_id, &sale_read).await?;
             let number = prepared
                 .profile
                 .clone()
@@ -1015,6 +1017,26 @@ pub(crate) mod tests {
         let world = world(ids(), |_| Options::default());
         world.issue().await.unwrap();
         assert_eq!(rule_code(world.issue().await), "sale_already_invoiced");
+    }
+
+    #[tokio::test]
+    async fn a_sale_changed_while_its_note_was_built_is_refused() {
+        let (company_id, sale_id, buyer_id, product_id) = ids();
+        let world = world((company_id, sale_id, buyer_id, product_id), |_| {
+            Options::default()
+        });
+        let read = sale(sale_id, buyer_id, product_id);
+        let mut before_the_split = read.clone();
+        before_the_split.value += 1;
+
+        assert!(sale_unchanged(&world.deps, company_id, &read).await.is_ok());
+        assert!(matches!(
+            sale_unchanged(&world.deps, company_id, &before_the_split).await,
+            Err(UseCaseError::Conflict {
+                code: "sale_changed",
+                ..
+            })
+        ));
     }
 
     #[tokio::test]

@@ -19,6 +19,7 @@ use crate::application::usecases::{
 };
 use crate::enterprise::entities::sale::{RemainderPricing, Sale};
 use crate::enterprise::entities::title::Title;
+use crate::enterprise::value_objects::allocation::AllocationChange;
 
 pub struct UpdateSaleRequest {
     pub id: Uuid,
@@ -153,6 +154,7 @@ impl UpdateSaleUseCase {
                 remainder,
                 confirm_over_contract: ends_split.then_some(false),
                 paths: false,
+                change: AllocationChange::replaced(actor.user_id()),
             },
         )
         .await?
@@ -627,26 +629,32 @@ mod tests {
             SetSaleAllocationsRequest, SetSaleAllocationsUseCase,
         };
 
-        SetSaleAllocationsUseCase::new(kit.repositories.clone(), kit.ports.clone())
-            .handle(
-                &kit.owner(),
-                SetSaleAllocationsRequest {
-                    id: sale.id(),
-                    version: sale.version(),
-                    allocations: lines
-                        .iter()
-                        .map(|(contract, quantity)| LineRequest {
-                            contract_id: contract.id(),
-                            quantity: *quantity,
-                        })
-                        .collect(),
-                    remainder_price_per_sack: None,
-                    confirm_over_contract: false,
-                },
-            )
-            .await
-            .unwrap()
-            .data
+        SetSaleAllocationsUseCase::new(
+            kit.repositories.clone(),
+            kit.ports.clone(),
+            kit.fiscal_notes.clone(),
+        )
+        .handle(
+            &kit.owner(),
+            SetSaleAllocationsRequest {
+                id: sale.id(),
+                version: sale.version(),
+                allocations: lines
+                    .iter()
+                    .map(|(contract, quantity)| LineRequest {
+                        contract_id: contract.id(),
+                        quantity: *quantity,
+                    })
+                    .collect(),
+                remainder_price_per_sack: None,
+                confirm_over_contract: false,
+                confirm_end_allocations: false,
+                correction: None,
+            },
+        )
+        .await
+        .unwrap()
+        .data
     }
 
     #[tokio::test]
@@ -1928,23 +1936,29 @@ mod tests {
             let contract = sale_contract(&kit, Pricing::Fixed(13_000));
             kit.brokerage(&contract, CommissionRate::PerSack(10), Some("2026-06-30"));
             let sale = sale_of_grams(&kit, 6_000_000, "2026-03-10T15:00:00Z");
-            let typed = SetSaleAllocationsUseCase::new(kit.repositories.clone(), kit.ports.clone())
-                .handle(
-                    &kit.owner(),
-                    SetSaleAllocationsRequest {
-                        id: sale.id(),
-                        version: sale.version(),
-                        allocations: vec![LineRequest {
-                            contract_id: waiting.id(),
-                            quantity: sacks(40),
-                        }],
-                        remainder_price_per_sack: Some(6_000),
-                        confirm_over_contract: false,
-                    },
-                )
-                .await
-                .unwrap()
-                .data;
+            let typed = SetSaleAllocationsUseCase::new(
+                kit.repositories.clone(),
+                kit.ports.clone(),
+                kit.fiscal_notes.clone(),
+            )
+            .handle(
+                &kit.owner(),
+                SetSaleAllocationsRequest {
+                    id: sale.id(),
+                    version: sale.version(),
+                    allocations: vec![LineRequest {
+                        contract_id: waiting.id(),
+                        quantity: sacks(40),
+                    }],
+                    remainder_price_per_sack: Some(6_000),
+                    confirm_over_contract: false,
+                    confirm_end_allocations: false,
+                    correction: None,
+                },
+            )
+            .await
+            .unwrap()
+            .data;
             assert!(
                 kit.store
                     .live_titles()

@@ -8,7 +8,7 @@ use super::invoice_json;
 use super::issuing::{
     Fingerprinted, IssuingDeps, PrepareInput, PrepareMode, PreviewOperation, VehicleSource,
     already_invoiced, changed_action, check_plates, note_vehicles, prepare, preview_document,
-    priced_sale, read_fingerprint, ready_profile, sale_conflict, same_as_preview,
+    priced_sale, read_fingerprint, ready_profile, sale_conflict, sale_unchanged, same_as_preview,
     sign_and_send_detached, today,
 };
 use crate::application::usecases::rule;
@@ -119,6 +119,7 @@ impl RetryInvoiceUseCase {
         let now = Utc::now();
         let profile = ready_profile(deps, company_id, now).await?;
         let sale = priced_sale(deps, company_id, sale_id).await?;
+        let sale_read = sale.clone();
         already_invoiced(deps, company_id, sale_id, Some(invoice.id())).await?;
         let prepared = prepare(
             deps,
@@ -152,6 +153,7 @@ impl RetryInvoiceUseCase {
             },
         )?;
 
+        sale_unchanged(deps, company_id, &sale_read).await?;
         let previous = invoice.status();
         let before = invoice_json(&invoice);
         let version_id = prepared

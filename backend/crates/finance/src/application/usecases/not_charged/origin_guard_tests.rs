@@ -665,25 +665,31 @@ mod b_int {
     }
 
     async fn set(kit: &Kit, sale: &Sale, lines: &[(&Contract, i64)]) -> Result<Sale, UseCaseError> {
-        SetSaleAllocationsUseCase::new(kit.repositories.clone(), kit.ports.clone())
-            .handle(
-                &kit.owner(),
-                SetSaleAllocationsRequest {
-                    id: sale.id(),
-                    version: sale.version(),
-                    allocations: lines
-                        .iter()
-                        .map(|(contract, quantity)| LineRequest {
-                            contract_id: contract.id(),
-                            quantity: *quantity,
-                        })
-                        .collect(),
-                    remainder_price_per_sack: None,
-                    confirm_over_contract: false,
-                },
-            )
-            .await
-            .map(|response| response.data)
+        SetSaleAllocationsUseCase::new(
+            kit.repositories.clone(),
+            kit.ports.clone(),
+            kit.fiscal_notes.clone(),
+        )
+        .handle(
+            &kit.owner(),
+            SetSaleAllocationsRequest {
+                id: sale.id(),
+                version: sale.version(),
+                allocations: lines
+                    .iter()
+                    .map(|(contract, quantity)| LineRequest {
+                        contract_id: contract.id(),
+                        quantity: *quantity,
+                    })
+                    .collect(),
+                remainder_price_per_sack: None,
+                confirm_over_contract: false,
+                confirm_end_allocations: false,
+                correction: None,
+            },
+        )
+        .await
+        .map(|response| response.data)
     }
 
     async fn patch(kit: &Kit, request: UpdateSaleRequest) -> Result<Sale, UseCaseError> {

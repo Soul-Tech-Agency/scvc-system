@@ -1277,29 +1277,35 @@ mod tests {
         let (first, first_purchase) = with_barter(&kit).await;
         let (second, second_purchase) = with_barter(&kit).await;
         let sale = kit.sale(kit.buyer, 100, "2026-03-20T15:00:00Z");
-        let split = SetSaleAllocationsUseCase::new(kit.repositories.clone(), kit.ports.clone())
-            .handle(
-                &kit.owner(),
-                SetSaleAllocationsRequest {
-                    id: sale.id(),
-                    version: sale.version(),
-                    allocations: vec![
-                        LineRequest {
-                            contract_id: first.id(),
-                            quantity: sacks(50),
-                        },
-                        LineRequest {
-                            contract_id: second.id(),
-                            quantity: sacks(50),
-                        },
-                    ],
-                    remainder_price_per_sack: None,
-                    confirm_over_contract: false,
-                },
-            )
-            .await
-            .unwrap()
-            .data;
+        let split = SetSaleAllocationsUseCase::new(
+            kit.repositories.clone(),
+            kit.ports.clone(),
+            kit.fiscal_notes.clone(),
+        )
+        .handle(
+            &kit.owner(),
+            SetSaleAllocationsRequest {
+                id: sale.id(),
+                version: sale.version(),
+                allocations: vec![
+                    LineRequest {
+                        contract_id: first.id(),
+                        quantity: sacks(50),
+                    },
+                    LineRequest {
+                        contract_id: second.id(),
+                        quantity: sacks(50),
+                    },
+                ],
+                remainder_price_per_sack: None,
+                confirm_over_contract: false,
+                confirm_end_allocations: false,
+                correction: None,
+            },
+        )
+        .await
+        .unwrap()
+        .data;
         let mut offered: Vec<Uuid> = kit
             .store
             .state()

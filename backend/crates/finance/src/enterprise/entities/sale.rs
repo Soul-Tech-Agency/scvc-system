@@ -548,6 +548,18 @@ impl Sale {
         })
     }
 
+    /// A priced sale may still be split again; one canceled or undone never.
+    pub fn check_divisible(&self) -> Result<(), DomainError> {
+        match self.status {
+            CommercialStatus::Pending | CommercialStatus::Priced => Ok(()),
+            CommercialStatus::Canceled | CommercialStatus::Reverted => Err(DomainError::Rule {
+                code: "sale_not_pending",
+                message: "Esta venda foi cancelada ou desfeita: a divisão não muda mais."
+                    .to_string(),
+            }),
+        }
+    }
+
     pub fn set_buyer(&mut self, buyer_id: Uuid) -> Result<(), DomainError> {
         self.check_pending()?;
         self.buyer_id = Some(buyer_id);

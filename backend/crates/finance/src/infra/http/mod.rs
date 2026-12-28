@@ -81,6 +81,7 @@ use shared_kernel::storage::{UploadPrecheck, UploadPurpose};
 pub use attach_targets::attach_targets_router;
 pub use card_preview::card_preview_router;
 pub use intercompany_not_charged::{intercompany_not_charged_router, with_owner_directory};
+pub use sale::with_fiscal_notes;
 pub use sharing::sharing_router;
 #[cfg(test)]
 use sharing::sharing_router_offering_credit;

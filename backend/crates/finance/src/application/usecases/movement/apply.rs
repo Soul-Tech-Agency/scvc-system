@@ -3338,29 +3338,35 @@ mod tests {
             };
             apply(kit, exit.clone()).await.unwrap();
             let sale = kit.store.state().sales[0].clone();
-            let saved = SetSaleAllocationsUseCase::new(kit.repositories.clone(), kit.ports.clone())
-                .handle(
-                    &kit.owner(),
-                    SetSaleAllocationsRequest {
-                        id: sale.id(),
-                        version: sale.version(),
-                        allocations: vec![
-                            LineRequest {
-                                contract_id: plain.id(),
-                                quantity: sacks(60),
-                            },
-                            LineRequest {
-                                contract_id: brokered.id(),
-                                quantity: sacks(40),
-                            },
-                        ],
-                        remainder_price_per_sack: None,
-                        confirm_over_contract: false,
-                    },
-                )
-                .await
-                .unwrap()
-                .data;
+            let saved = SetSaleAllocationsUseCase::new(
+                kit.repositories.clone(),
+                kit.ports.clone(),
+                kit.fiscal_notes.clone(),
+            )
+            .handle(
+                &kit.owner(),
+                SetSaleAllocationsRequest {
+                    id: sale.id(),
+                    version: sale.version(),
+                    allocations: vec![
+                        LineRequest {
+                            contract_id: plain.id(),
+                            quantity: sacks(60),
+                        },
+                        LineRequest {
+                            contract_id: brokered.id(),
+                            quantity: sacks(40),
+                        },
+                    ],
+                    remainder_price_per_sack: None,
+                    confirm_over_contract: false,
+                    confirm_end_allocations: false,
+                    correction: None,
+                },
+            )
+            .await
+            .unwrap()
+            .data;
             Split {
                 exit,
                 sale_id: saved.id(),

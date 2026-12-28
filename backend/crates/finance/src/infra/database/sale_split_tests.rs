@@ -138,25 +138,31 @@ impl Pg {
         lines: &[(&Contract, i64)],
         remainder_price_per_sack: Option<i64>,
     ) -> Result<Sale, UseCaseError> {
-        SetSaleAllocationsUseCase::new(self.repositories.clone(), self.kit.ports.clone())
-            .handle(
-                &self.owner,
-                SetSaleAllocationsRequest {
-                    id: sale.id(),
-                    version: sale.version(),
-                    allocations: lines
-                        .iter()
-                        .map(|(contract, quantity)| LineRequest {
-                            contract_id: contract.id(),
-                            quantity: *quantity,
-                        })
-                        .collect(),
-                    remainder_price_per_sack,
-                    confirm_over_contract: false,
-                },
-            )
-            .await
-            .map(|response| response.data)
+        SetSaleAllocationsUseCase::new(
+            self.repositories.clone(),
+            self.kit.ports.clone(),
+            self.kit.fiscal_notes.clone(),
+        )
+        .handle(
+            &self.owner,
+            SetSaleAllocationsRequest {
+                id: sale.id(),
+                version: sale.version(),
+                allocations: lines
+                    .iter()
+                    .map(|(contract, quantity)| LineRequest {
+                        contract_id: contract.id(),
+                        quantity: *quantity,
+                    })
+                    .collect(),
+                remainder_price_per_sack,
+                confirm_over_contract: false,
+                confirm_end_allocations: false,
+                correction: None,
+            },
+        )
+        .await
+        .map(|response| response.data)
     }
 
     async fn fixation(&self, contract: &Contract, sacks_count: i64, price: i64) -> Fixation {
@@ -765,13 +771,7 @@ async fn a_legacy_whole_sale_keeps_its_rows_on_the_same_list_and_is_undone_throu
         .try_split(&loaded, &[(&contract, sacks(100))], None)
         .await;
 
-    assert!(matches!(
-        same,
-        Err(UseCaseError::Domain(shared_kernel::DomainError::Rule {
-            code: "sale_not_pending",
-            ..
-        }))
-    ));
+    assert_eq!(same.unwrap().version(), loaded.version());
     assert_eq!(pg.find_sale(saved.id()).await.version(), loaded.version());
     assert_eq!(
         live_receivables(&pg, saved.id()).await,
@@ -851,21 +851,27 @@ async fn the_unallocated_filter_and_the_split_never_cross_companies(pool: PgPool
         true,
         Default::default(),
     );
-    let refused = SetSaleAllocationsUseCase::new(pg.repositories.clone(), pg.kit.ports.clone())
-        .handle(
-            &foreign,
-            SetSaleAllocationsRequest {
-                id: sale.id(),
-                version: sale.version(),
-                allocations: vec![LineRequest {
-                    contract_id: contract.id(),
-                    quantity: sacks(10),
-                }],
-                remainder_price_per_sack: None,
-                confirm_over_contract: false,
-            },
-        )
-        .await;
+    let refused = SetSaleAllocationsUseCase::new(
+        pg.repositories.clone(),
+        pg.kit.ports.clone(),
+        pg.kit.fiscal_notes.clone(),
+    )
+    .handle(
+        &foreign,
+        SetSaleAllocationsRequest {
+            id: sale.id(),
+            version: sale.version(),
+            allocations: vec![LineRequest {
+                contract_id: contract.id(),
+                quantity: sacks(10),
+            }],
+            remainder_price_per_sack: None,
+            confirm_over_contract: false,
+            confirm_end_allocations: false,
+            correction: None,
+        },
+    )
+    .await;
 
     assert!(found.is_none());
     assert!(listed.items.is_empty());

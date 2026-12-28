@@ -42,6 +42,7 @@ pub struct Target<'a> {
     pub remainder: RemainderPricing,
     pub confirm_over_contract: Option<bool>,
     pub paths: bool,
+    pub change: AllocationChange,
 }
 
 pub struct Reallocated {
@@ -309,7 +310,7 @@ pub async fn reallocate(
         target.remainder,
         AllocationChange {
             renew,
-            ..AllocationChange::replaced(actor.user_id())
+            ..target.change
         },
     )?;
     if sale == *stored {

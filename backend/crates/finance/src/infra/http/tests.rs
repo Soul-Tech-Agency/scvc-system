@@ -13,6 +13,7 @@ use tower::ServiceExt;
 use uuid::Uuid;
 
 use super::*;
+use crate::application::ports::fakes::fiscal_note_directory::FakeFiscalNoteDirectory;
 use crate::application::ports::fakes::harvest_catalog::FakeHarvestCatalog;
 use crate::application::ports::fakes::member_directory::FakeMemberDirectory;
 use crate::application::ports::fakes::owner_directory::FakeOwnerDirectory;
@@ -154,17 +155,20 @@ async fn api(pool: &PgPool) -> Api {
     let storage = Arc::new(InMemoryFileStorage::default());
     Api {
         pool: pool.clone(),
-        router: router(
-            pool.clone(),
-            partners.clone(),
-            products.clone(),
-            harvests.clone(),
-            tickets.clone(),
-            stock.clone(),
-            members.clone(),
-            plantings.clone(),
-            purchase_requests.clone(),
-            storage.clone(),
+        router: super::with_fiscal_notes(
+            router(
+                pool.clone(),
+                partners.clone(),
+                products.clone(),
+                harvests.clone(),
+                tickets.clone(),
+                stock.clone(),
+                members.clone(),
+                plantings.clone(),
+                purchase_requests.clone(),
+                storage.clone(),
+            ),
+            Arc::new(FakeFiscalNoteDirectory::default()),
         )
         .merge(sharing_router(
             pool.clone(),

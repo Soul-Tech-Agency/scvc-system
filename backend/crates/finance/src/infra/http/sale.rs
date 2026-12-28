@@ -1,5 +1,7 @@
-use axum::Json;
+use std::sync::Arc;
+
 use axum::extract::State;
+use axum::{Extension, Json, Router};
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 use shared_kernel::http::{ApiJson, ApiPath, ApiQuery, ErrorBody};
@@ -11,6 +13,7 @@ use super::common::{
     ContractSummaryData, DeliveryCommissionData, FinanceState, TitleSummaryData,
     fixation_title_status,
 };
+use crate::application::ports::fiscal_note_directory::FiscalNoteDirectory;
 use crate::application::usecases::Labels;
 use crate::application::usecases::sale::cancel::{CancelSaleRequest, CancelSaleUseCase};
 use crate::application::usecases::sale::get::{GetSaleRequest, GetSaleUseCase};
@@ -46,6 +49,22 @@ pub struct AllocationLineBody {
     quantity: i64,
 }
 
+#[derive(Clone)]
+pub struct SaleNotes(Arc<dyn FiscalNoteDirectory>);
+
+/// `app` hands in the port the split reads a sale's NF-e through; without it the route answers an
+/// error, never a split that ignores the note.
+pub fn with_fiscal_notes(router: Router, notes: Arc<dyn FiscalNoteDirectory>) -> Router {
+    router.layer(Extension(SaleNotes(notes)))
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SaleCorrectionBody {
+    #[schema(example = "Contrato trocado na digitação")]
+    note: String,
+}
+
 #[derive(Debug, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SetSaleAllocationsBody {
@@ -55,6 +74,8 @@ pub struct SetSaleAllocationsBody {
     #[schema(example = 6_500)]
     remainder_price_per_sack: Option<i64>,
     confirm_over_contract: Option<bool>,
+    confirm_end_allocations: Option<bool>,
+    correction: Option<SaleCorrectionBody>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -563,7 +584,7 @@ pub async fn update(
     params(("id" = Uuid, Path, description = "The sale's id")),
     request_body(
         content = SetSaleAllocationsBody,
-        description = "Replaces the sale's whole list of allocations, under its `version`: each line a sale contract and a quantity in grams above 0, at most 20 lines, each contract on one line only; `[]` removes every allocation. A line unchanged (same contract and quantity) keeps its allocation, receivable and commission; a changed or removed one is ended and its receivable and commission reversed (\"Estornado\"), a new one is priced by its contract (a `fixed` contract's price, or that contract's fixations, oldest first) and gets its own receivable (a `fixed` contract, due by its terms) and its broker's commission. `remainder_price_per_sack` prices what no contract takes (\"venda avulsa\", one receivable due on `sold_on`); without it that remainder stays unpriced, with no receivable. `confirm_over_contract: true` saves lines that take a contract past its quantity"
+        description = "Replaces the sale's whole list of allocations, under its `version`: each line a sale contract and a quantity in grams above 0, at most 20 lines, each contract on one line only; `[]` removes every allocation. A line unchanged (same contract and quantity) keeps its allocation, receivable and commission; a changed or removed one is ended and its receivable and commission reversed (\"Estornado\"), a new one is priced by its contract (a `fixed` contract's price, or that contract's fixations, oldest first) and gets its own receivable (a `fixed` contract, due by its terms) and its broker's commission. `remainder_price_per_sack` prices what no contract takes (\"venda avulsa\", one receivable due on `sold_on`); without it that remainder stays unpriced, with no receivable. `confirm_over_contract: true` saves lines that take a contract past its quantity. A priced sale changes too, with `confirm_end_allocations: true`; a part whose receivable has a settlement never does. While the sale has an NF-e processing or authorized, a change is a correction: `correction.note` gives the reason (at most 500 characters), and neither the sale's value nor the installments may change"
     ),
     responses(
         (status = 200, description = "The sale with its new `allocations`, `unallocated_quantity` and `version`, as in `finance_sale_get`; a list equal to the saved one changes nothing", body = SaleBody),
@@ -572,18 +593,19 @@ pub async fn update(
         (status = 403, description = "Missing `sale:update` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such sale, or a contract not found in the company or removed (`not_found`)", body = ErrorBody),
         (status = 409, description = "The sale's `version` is not the current one, or it, a contract, or a receivable it would undo changed at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "More than 20 lines (`invalid` on `allocations`); a quantity of 0 or less (`invalid` on `allocations[i].quantity`); a contract the sale's buyer is not a buyer of, of another product or kind (`contract_mismatch`), of another harvest (`contract_harvest_mismatch`), or closed (`contract_closed`; a line kept unchanged is not re-checked for it), on `allocations[i].contract_id`; a contract repeated on a later line (`invalid` on that line's `allocations[i].contract_id`, with `contract_id`); lines above the sale's quantity (`allocation_exceeds_sale`); a sale to a producer, which is never allocated (`invalid` on `allocations`); a remainder price with nothing left without contract, or of 0 or less (`invalid` on `remainder_price_per_sack`); lines that take contracts past their quantity without `confirm_over_contract: true` (`allocation_over_contract`, with `over_contract`: `[{ contract_id, number, excess }]`, `excess` in grams, and `field` on the first such line's `allocations[i].quantity`; without `contract:read`, `over_contract` is omitted and the first contract is in `contract_id`); a receivable that would be reversed and has a settlement or an offset, a fixation receivable with less open than what leaves it, or a commission already paid (`title_has_settlements`, with `title_id`, the allocation's `contract_id`, and `field` on its line's `allocations[i].quantity`, or `allocations` when the line was removed, or `remainder_price_per_sack` for the remainder's receivable); a sale that is not pending (`sale_not_pending`: until the locks after a note exist, only a pending sale is split)", body = ErrorBody),
+        (status = 422, description = "More than 20 lines (`invalid` on `allocations`); a quantity of 0 or less (`invalid` on `allocations[i].quantity`); a contract the sale's buyer is not a buyer of, of another product or kind (`contract_mismatch`), of another harvest (`contract_harvest_mismatch`), or closed (`contract_closed`; a line kept unchanged is not re-checked for it), on `allocations[i].contract_id`; a contract repeated on a later line (`invalid` on that line's `allocations[i].contract_id`, with `contract_id`); lines above the sale's quantity (`allocation_exceeds_sale`); a sale to a producer, which is never allocated (`invalid` on `allocations`); a remainder price with nothing left without contract, or of 0 or less (`invalid` on `remainder_price_per_sack`); lines that take contracts past their quantity without `confirm_over_contract: true` (`allocation_over_contract`, with `over_contract`: `[{ contract_id, number, excess }]`, `excess` in grams, and `field` on the first such line's `allocations[i].quantity`; without `contract:read`, `over_contract` is omitted and the first contract is in `contract_id`); a receivable that would be reversed and has a settlement or an offset, a fixation receivable with less open than what leaves it, or a commission already paid (`title_has_settlements`, with `title_id`, the allocation's `contract_id`, and `field` on its line's `allocations[i].quantity`, or `allocations` when the line was removed, or `remainder_price_per_sack` for the remainder's receivable); a change of a priced sale without `confirm_end_allocations: true` (`sale_split_confirmation_required` on `confirm_end_allocations`); a change of a sale with an NF-e processing or authorized without `correction` (`sale_allocation_locked`), of its value (`sale_invoiced_value_change`), or of its receivables' installments (`sale_invoiced_terms_change`); a `correction` without a note, empty, or too long (`invalid` on `correction`); a canceled or undone sale (`sale_not_pending`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
 pub async fn set_allocations(
     State(finance): FinanceState,
+    Extension(SaleNotes(notes)): Extension<SaleNotes>,
     actor: Actor,
     ApiPath(id): ApiPath<Uuid>,
     ApiJson(body): ApiJson<SetSaleAllocationsBody>,
 ) -> Result<Json<SaleBody>, UseCaseError> {
     let response =
-        SetSaleAllocationsUseCase::new(finance.repositories.clone(), finance.ports.clone())
+        SetSaleAllocationsUseCase::new(finance.repositories.clone(), finance.ports.clone(), notes)
             .handle(
                 &actor,
                 SetSaleAllocationsRequest {
@@ -599,6 +621,8 @@ pub async fn set_allocations(
                         .collect(),
                     remainder_price_per_sack: body.remainder_price_per_sack,
                     confirm_over_contract: body.confirm_over_contract.unwrap_or(false),
+                    confirm_end_allocations: body.confirm_end_allocations.unwrap_or(false),
+                    correction: body.correction.map(|correction| correction.note),
                 },
             )
             .await?;
@@ -974,26 +998,32 @@ mod tests {
             })
             .collect();
         let sale = kit.sale(kit.buyer, 100, "2026-03-10T15:00:00Z");
-        let split = SetSaleAllocationsUseCase::new(kit.repositories.clone(), kit.ports.clone())
-            .handle(
-                &kit.owner(),
-                SetSaleAllocationsRequest {
-                    id: sale.id(),
-                    version: sale.version(),
-                    allocations: contracts
-                        .iter()
-                        .map(|contract| LineRequest {
-                            contract_id: contract.id(),
-                            quantity: sacks(40),
-                        })
-                        .collect(),
-                    remainder_price_per_sack: None,
-                    confirm_over_contract: false,
-                },
-            )
-            .await
-            .unwrap()
-            .data;
+        let split = SetSaleAllocationsUseCase::new(
+            kit.repositories.clone(),
+            kit.ports.clone(),
+            kit.fiscal_notes.clone(),
+        )
+        .handle(
+            &kit.owner(),
+            SetSaleAllocationsRequest {
+                id: sale.id(),
+                version: sale.version(),
+                allocations: contracts
+                    .iter()
+                    .map(|contract| LineRequest {
+                        contract_id: contract.id(),
+                        quantity: sacks(40),
+                    })
+                    .collect(),
+                remainder_price_per_sack: None,
+                confirm_over_contract: false,
+                confirm_end_allocations: false,
+                correction: None,
+            },
+        )
+        .await
+        .unwrap()
+        .data;
         let forgiven_id = split.allocation_of(contracts[0].id()).unwrap().id();
         let forgiven = kit
             .store

@@ -1,3 +1,6 @@
+use std::sync::Arc;
+
+use chrono::NaiveDate;
 use serde_json::json;
 use shared_kernel::events::ActionPerformed;
 use shared_kernel::value_objects::capped_money;
@@ -5,12 +8,16 @@ use shared_kernel::{Actor, RepositoryError, UseCaseError};
 use uuid::Uuid;
 
 use super::lousa::price_if_left_behind;
-use super::reallocation::{LineRequest, MAX_LINES, Target, reallocate};
+use super::reallocation::{LineRequest, MAX_LINES, Reallocated, Target, reallocate};
 use super::{label_ids, sale_json};
+use crate::application::ports::fiscal_note_directory::FiscalNoteDirectory;
+use crate::application::repositories::traits::unit_of_work::Stored;
 use crate::application::usecases::brokerage::{books_json, brokers, write_books};
 use crate::application::usecases::reversal::reversals_json;
-use crate::application::usecases::{Labels, Ports, Repositories, invalid, load_labels};
+use crate::application::usecases::{Labels, Ports, Repositories, invalid, load_labels, rule};
 use crate::enterprise::entities::sale::{RemainderPricing, Sale};
+use crate::enterprise::value_objects::allocation::{AllocationChange, EndReason};
+use crate::enterprise::value_objects::commercial_status::CommercialStatus;
 use shared_kernel::value_objects::MovementKind;
 
 pub struct SetSaleAllocationsRequest {
@@ -19,6 +26,10 @@ pub struct SetSaleAllocationsRequest {
     pub allocations: Vec<LineRequest>,
     pub remainder_price_per_sack: Option<i64>,
     pub confirm_over_contract: bool,
+    /// Needed to change a priced sale: its receivables and commissions are redone.
+    pub confirm_end_allocations: bool,
+    /// The reason of a correction, taken only while the sale has a live NF-e.
+    pub correction: Option<String>,
 }
 
 pub struct SetSaleAllocationsResponse {
@@ -29,13 +40,73 @@ pub struct SetSaleAllocationsResponse {
 pub struct SetSaleAllocationsUseCase {
     repositories: Repositories,
     ports: Ports,
+    fiscal_notes: Arc<dyn FiscalNoteDirectory>,
+}
+
+/// The installments of the given titles, as the note's duplicatas list them.
+fn installments(done: &Reallocated, title_ids: &[Uuid]) -> Vec<(NaiveDate, i64)> {
+    let mut found: Vec<(NaiveDate, i64)> = done
+        .changes
+        .titles
+        .iter()
+        .map(Stored::entity)
+        .filter(|title| title_ids.contains(&title.id()))
+        .flat_map(|title| title.installments())
+        .map(|installment| (installment.due_on(), installment.amount()))
+        .collect();
+    found.sort();
+    found
+}
+
+fn fixation_values(sale: &Sale) -> Vec<(Option<Uuid>, Option<i64>)> {
+    let mut found: Vec<(Option<Uuid>, Option<i64>)> = sale
+        .fixation_items()
+        .map(|item| (item.fixation_id(), item.value()))
+        .collect();
+    found.sort();
+    found
+}
+
+/// ADR 0037 D7.f: a sale with a live NF-e changes only as a correction that keeps the note's
+/// total and installments. Fixation shares are compared by fixation, which is stricter.
+fn check_correction(
+    stored: &Sale,
+    done: &Reallocated,
+    correction: Option<&str>,
+) -> Result<(), UseCaseError> {
+    if correction.is_none() {
+        return Err(rule(
+            "sale_allocation_locked",
+            "Esta venda já tem nota ou recebimento: corrija a alocação informando o motivo.",
+        ));
+    }
+    if stored.value() != done.sale.value() {
+        return Err(rule(
+            "sale_invoiced_value_change",
+            "A nota desta venda já foi autorizada: cancele a nota ou faça a correção fiscal antes de mudar o valor.",
+        ));
+    }
+    if installments(done, &done.reversed_title_ids) != installments(done, &done.created_title_ids)
+        || fixation_values(stored) != fixation_values(&done.sale)
+    {
+        return Err(rule(
+            "sale_invoiced_terms_change",
+            "A nota desta venda já foi autorizada: as parcelas não podem mudar. Cancele a nota ou faça a correção fiscal antes.",
+        ));
+    }
+    Ok(())
 }
 
 impl SetSaleAllocationsUseCase {
-    pub fn new(repositories: Repositories, ports: Ports) -> Self {
+    pub fn new(
+        repositories: Repositories,
+        ports: Ports,
+        fiscal_notes: Arc<dyn FiscalNoteDirectory>,
+    ) -> Self {
         Self {
             repositories,
             ports,
+            fiscal_notes,
         }
     }
 
@@ -62,7 +133,7 @@ impl SetSaleAllocationsUseCase {
             .find(actor.company_id(), request.id)
             .await?
             .ok_or(UseCaseError::NotFound("sale"))?;
-        stored.check_pending()?;
+        stored.check_divisible()?;
         if request.version != stored.version() {
             return Err(UseCaseError::Repository(RepositoryError::Conflict(
                 "finance.sales".to_string(),
@@ -78,6 +149,14 @@ impl SetSaleAllocationsUseCase {
             Some(price) => RemainderPricing::Typed(price),
             None => RemainderPricing::Unpriced,
         };
+        let has_note = self
+            .fiscal_notes
+            .sale_has_note(actor.company_id(), stored.id())
+            .await?;
+        let reason = match request.correction {
+            Some(_) if has_note => EndReason::Corrected,
+            _ => EndReason::Replaced,
+        };
         let Some(done) = reallocate(
             &self.repositories,
             &self.ports,
@@ -89,12 +168,27 @@ impl SetSaleAllocationsUseCase {
                 remainder,
                 confirm_over_contract: Some(request.confirm_over_contract),
                 paths: true,
+                change: AllocationChange {
+                    reason,
+                    note: request.correction.clone(),
+                    ..AllocationChange::replaced(actor.user_id())
+                },
             },
         )
         .await?
         else {
             return self.respond(actor, stored).await;
         };
+        if has_note {
+            check_correction(&stored, &done, request.correction.as_deref())?;
+        }
+        if stored.status() == CommercialStatus::Priced && !request.confirm_end_allocations {
+            return Err(UseCaseError::FieldRule {
+                code: "sale_split_confirmation_required",
+                message: "Esta venda já tem preço. Mudar a divisão estorna e refaz as contas e as comissões das partes que mudam. Confirme para continuar.".to_string(),
+                field: "confirm_end_allocations",
+            });
+        }
 
         let sale = done.sale;
         let mut changes = done.changes;
@@ -121,18 +215,25 @@ impl SetSaleAllocationsUseCase {
                 })
             })
             .collect();
+        let (action, personal) = match reason {
+            EndReason::Corrected => ("finance.sale.allocations.correct", Some("/correction/note")),
+            EndReason::Replaced => ("finance.sale.allocations.set", None),
+        };
         changes.actions.push(
-            ActionPerformed::new(actor, "finance.sale.allocations.set", "sale", sale.id())
+            ActionPerformed::new(actor, action, "sale", sale.id())
                 .before(sale_json(&stored))
                 .after(json!({
                     "sale": sale_json(&sale),
                     "confirm_over_contract": request.confirm_over_contract,
+                    "confirm_end_allocations": request.confirm_end_allocations,
+                    "correction": request.correction.as_ref().map(|note| json!({ "note": note })),
                     "over_contract": over_contract,
                     "created_title_ids": done.created_title_ids,
                     "reversed_title_ids": done.reversed_title_ids,
                     "commissions": books_json(&books),
                     "reversals": reversals_json(&changes),
                 }))
+                .personal_fields(personal)
                 .subject_ids(subjects),
         );
         write_books(&books, &mut changes);
@@ -172,7 +273,6 @@ mod tests {
     use crate::application::usecases::fixtures::{Kit, date, sacks};
     use crate::enterprise::entities::contract::Contract;
     use crate::enterprise::entities::title::Title;
-    use crate::enterprise::value_objects::commercial_status::CommercialStatus;
     use crate::enterprise::value_objects::commission_origin::CommissionOrigin;
     use crate::enterprise::value_objects::commission_rate::CommissionRate;
     use crate::enterprise::value_objects::commission_status::CommissionStatus;
@@ -233,14 +333,20 @@ mod tests {
             allocations,
             remainder_price_per_sack: None,
             confirm_over_contract: false,
+            confirm_end_allocations: false,
+            correction: None,
         }
     }
 
     async fn set(kit: &Kit, request: SetSaleAllocationsRequest) -> Result<Sale, UseCaseError> {
-        SetSaleAllocationsUseCase::new(kit.repositories.clone(), kit.ports.clone())
-            .handle(&kit.owner(), request)
-            .await
-            .map(|response| response.data)
+        SetSaleAllocationsUseCase::new(
+            kit.repositories.clone(),
+            kit.ports.clone(),
+            kit.fiscal_notes.clone(),
+        )
+        .handle(&kit.owner(), request)
+        .await
+        .map(|response| response.data)
     }
 
     fn receivable_of(kit: &Kit, origin: TitleOrigin) -> Option<Title> {
@@ -463,37 +569,185 @@ mod tests {
         assert_eq!(detailed.contract_id, Some(t.c032.id()));
     }
 
+    fn priced_change(sale: &Sale, allocations: Vec<LineRequest>) -> SetSaleAllocationsRequest {
+        SetSaleAllocationsRequest {
+            confirm_end_allocations: true,
+            ..request(sale, allocations)
+        }
+    }
+
+    async fn priced_in_two(t: &TwoPartLoad) -> Sale {
+        let lines = vec![line(&t.c031, 17_219_400), line(&t.c032, 57_780_600)];
+        let sale = set(&t.kit, request(&t.sale, lines)).await.unwrap();
+        assert_eq!(sale.status(), CommercialStatus::Priced);
+        sale
+    }
+
+    fn code_of(result: Result<Sale, UseCaseError>) -> &'static str {
+        match result {
+            Err(UseCaseError::Domain(DomainError::Rule { code, .. })) => code,
+            Err(UseCaseError::FieldRule { code, .. }) => code,
+            Err(UseCaseError::Detailed(detailed)) => detailed.code,
+            other => panic!("expected a refusal with a code, got {other:?}"),
+        }
+    }
+
     #[tokio::test]
-    async fn a_priced_sale_is_not_split_again_until_the_note_locks_exist() {
+    async fn a_priced_sale_changes_a_part_once_confirmed_and_keeps_the_others() {
         let t = two_part_load();
-        let priced = set(
+        let priced = priced_in_two(&t).await;
+        let (changed, untouched) = (share(&priced, &t.c031), share(&priced, &t.c032));
+        let kept = receivable_of(&t.kit, TitleOrigin::SaleAllocation(untouched)).unwrap();
+        let commits = t.kit.store.commits();
+        let lines = vec![line(&t.c031, 10_000_000), line(&t.c032, 57_780_600)];
+
+        let unconfirmed = set(&t.kit, request(&priced, lines.clone())).await;
+        assert_eq!(code_of(unconfirmed), "sale_split_confirmation_required");
+        assert_eq!(t.kit.store.commits(), commits);
+        let sale = set(&t.kit, priced_change(&priced, lines)).await.unwrap();
+
+        assert_eq!(sale.status(), CommercialStatus::Pending);
+        assert_eq!(sale.unallocated_quantity(), 7_219_400);
+        assert_eq!(share(&sale, &t.c032), untouched);
+        assert_eq!(
+            receivable_of(&t.kit, TitleOrigin::SaleAllocation(untouched)),
+            Some(kept)
+        );
+        assert!(receivable_of(&t.kit, TitleOrigin::SaleAllocation(changed)).is_none());
+        let reversed: Vec<TitleOrigin> = t
+            .kit
+            .store
+            .live_titles()
+            .iter()
+            .filter(|title| title.is_reversed())
+            .map(Title::origin)
+            .collect();
+        assert_eq!(reversed, [TitleOrigin::SaleAllocation(changed)]);
+        assert_eq!(t.kit.commissions()[0].status(), CommissionStatus::Earned);
+        assert_eq!(delivered(&t.kit, &t.c031).await, 10_000_000);
+    }
+
+    #[tokio::test]
+    async fn a_whole_priced_sale_loses_its_contract_and_its_price() {
+        let t = two_part_load();
+        let whole = vec![line(&t.c032, t.sale.quantity())];
+        let priced = set(&t.kit, request(&t.sale, whole)).await.unwrap();
+        assert_eq!(priced.status(), CommercialStatus::Priced);
+
+        let sale = set(&t.kit, priced_change(&priced, vec![])).await.unwrap();
+
+        assert_eq!(sale.status(), CommercialStatus::Pending);
+        assert_eq!(sale.contract_id(), None);
+        assert_eq!(sale.value(), None);
+        assert!(t.kit.store.active_titles().is_empty());
+        assert_eq!(t.kit.commissions()[0].status(), CommissionStatus::Reversed);
+        assert_eq!(delivered(&t.kit, &t.c032).await, 0);
+    }
+
+    #[tokio::test]
+    async fn a_settled_part_of_a_priced_sale_asks_for_the_settlement_reversal_first() {
+        let t = two_part_load();
+        let priced = priced_in_two(&t).await;
+        let settled = share(&priced, &t.c031);
+        let title = receivable_of(&t.kit, TitleOrigin::SaleAllocation(settled)).unwrap();
+        t.kit.pay(&title, 1_000);
+
+        let refused = set(
             &t.kit,
-            request(
-                &t.sale,
-                vec![line(&t.c031, 17_219_400), line(&t.c032, 57_780_600)],
-            ),
+            priced_change(&priced, vec![line(&t.c032, 57_780_600)]),
+        )
+        .await;
+        let Err(UseCaseError::Detailed(refused)) = refused else {
+            panic!("expected title_has_settlements, got {refused:?}");
+        };
+        assert_eq!(refused.code, "title_has_settlements");
+        assert_eq!(refused.contract_id, Some(t.c031.id()));
+        assert_eq!(
+            refused.message,
+            "A conta já tem baixas. Estorne as baixas antes."
+        );
+
+        let other = set(
+            &t.kit,
+            priced_change(&priced, vec![line(&t.c031, 17_219_400)]),
         )
         .await
         .unwrap();
-        assert_eq!(priced.status(), CommercialStatus::Priced);
+        assert_eq!(share(&other, &t.c031), settled);
+    }
 
-        let result = set(
-            &t.kit,
-            request(
-                &priced,
-                vec![line(&t.c031, 18_219_400), line(&t.c032, 56_780_600)],
-            ),
-        )
-        .await;
-
+    #[tokio::test]
+    async fn a_sale_with_a_note_changes_only_as_a_correction_that_keeps_value_and_installments() {
+        let kit = Kit::new();
+        let contract = |price, modality, days| {
+            kit.contract(
+                ContractKind::Sale,
+                1_000,
+                Pricing::Fixed(price),
+                modality,
+                days,
+                None,
+            )
+        };
+        let first = contract(12_000, PaymentModality::OnDelivery, None);
+        let twin = contract(12_000, PaymentModality::OnDelivery, None);
+        let dearer = contract(12_500, PaymentModality::OnDelivery, None);
+        let later = contract(12_000, PaymentModality::Term, Some(30));
+        let sale = kit.sale(kit.buyer, 100, "2026-03-05T15:00:00Z");
+        let whole = |contract: &Contract| vec![line(contract, sacks(100))];
+        let priced = set(&kit, request(&sale, whole(&first))).await.unwrap();
+        let reason = || Some("Contrato trocado na digitação".to_string());
+        let corrected = |contract: &Contract| SetSaleAllocationsRequest {
+            correction: reason(),
+            ..priced_change(&priced, whole(contract))
+        };
         assert!(matches!(
-            result,
-            Err(UseCaseError::Domain(DomainError::Rule {
-                code: "sale_not_pending",
+            set(&kit, corrected(&twin)).await,
+            Err(UseCaseError::Domain(DomainError::Invalid {
+                field: "correction",
                 ..
             }))
         ));
-        assert_eq!(t.kit.store.live_titles().len(), 3);
+        kit.fiscal_notes.issue_for_sale(kit.company_id, sale.id());
+        let commits = kit.store.commits();
+
+        let no_reason = set(&kit, priced_change(&priced, whole(&twin))).await;
+        assert_eq!(code_of(no_reason), "sale_allocation_locked");
+        let value = set(&kit, corrected(&dearer)).await;
+        assert_eq!(code_of(value), "sale_invoiced_value_change");
+        let terms = set(&kit, corrected(&later)).await;
+        assert_eq!(code_of(terms), "sale_invoiced_terms_change");
+        assert_eq!(kit.store.commits(), commits);
+
+        let moved = set(&kit, corrected(&twin)).await.unwrap();
+
+        assert_eq!(moved.contract_id(), Some(twin.id()));
+        assert_eq!(moved.status(), CommercialStatus::Priced);
+        assert_eq!(moved.value(), priced.value());
+        assert_eq!(kit.store.active_titles().len(), 1);
+        let actions = kit.store.actions();
+        let action = actions.last().unwrap();
+        assert_eq!(action.action, "finance.sale.allocations.correct");
+        assert_eq!(action.personal_fields, ["/correction/note"]);
+        assert_eq!(
+            action.after.as_ref().unwrap()["correction"]["note"],
+            "Contrato trocado na digitação"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_canceled_sale_is_never_split() {
+        let kit = Kit::new();
+        let mut sale = kit.sale(kit.buyer, 100, "2026-03-05T15:00:00Z");
+        sale.cancel().unwrap();
+        kit.store.seed(|state| {
+            state.sales.retain(|stored| stored.id() != sale.id());
+            state.sales.push(sale.clone());
+        });
+
+        let result = set(&kit, priced_change(&sale, vec![])).await;
+
+        assert_eq!(code_of(result), "sale_not_pending");
     }
 
     #[tokio::test]
@@ -628,6 +882,7 @@ mod tests {
                     remainder: RemainderPricing::Unpriced,
                     confirm_over_contract: Some(false),
                     paths: true,
+                    change: AllocationChange::replaced(None),
                 },
             )
             .await
@@ -700,10 +955,13 @@ mod tests {
             "Esta alocação passa a quantidade do contrato 032/2026 em 8.160 kg (136,00 sc). Confirme para lançar assim."
         );
 
-        let without_contracts =
-            SetSaleAllocationsUseCase::new(kit.repositories.clone(), kit.ports.clone())
-                .handle(&kit.member(&["sale:update"]), request(&sale, lines.clone()))
-                .await;
+        let without_contracts = SetSaleAllocationsUseCase::new(
+            kit.repositories.clone(),
+            kit.ports.clone(),
+            kit.fiscal_notes.clone(),
+        )
+        .handle(&kit.member(&["sale:update"]), request(&sale, lines.clone()))
+        .await;
         let Err(UseCaseError::Detailed(hidden)) = without_contracts.map(|_| ()) else {
             panic!("expected allocation_over_contract");
         };
@@ -929,13 +1187,16 @@ mod tests {
             },
         )
         .await;
-        let reader =
-            SetSaleAllocationsUseCase::new(t.kit.repositories.clone(), t.kit.ports.clone())
-                .handle(
-                    &t.kit.member(&["sale:read"]),
-                    request(&t.sale, vec![line(&t.c031, 1)]),
-                )
-                .await;
+        let reader = SetSaleAllocationsUseCase::new(
+            t.kit.repositories.clone(),
+            t.kit.ports.clone(),
+            t.kit.fiscal_notes.clone(),
+        )
+        .handle(
+            &t.kit.member(&["sale:read"]),
+            request(&t.sale, vec![line(&t.c031, 1)]),
+        )
+        .await;
 
         assert!(matches!(
             stale,
@@ -951,13 +1212,16 @@ mod tests {
     async fn another_companys_sale_is_not_found() {
         let t = two_part_load();
 
-        let result =
-            SetSaleAllocationsUseCase::new(t.kit.repositories.clone(), t.kit.ports.clone())
-                .handle(
-                    &crate::application::usecases::fixtures::owner(Uuid::now_v7()),
-                    request(&t.sale, vec![]),
-                )
-                .await;
+        let result = SetSaleAllocationsUseCase::new(
+            t.kit.repositories.clone(),
+            t.kit.ports.clone(),
+            t.kit.fiscal_notes.clone(),
+        )
+        .handle(
+            &crate::application::usecases::fixtures::owner(Uuid::now_v7()),
+            request(&t.sale, vec![]),
+        )
+        .await;
 
         assert!(matches!(result, Err(UseCaseError::NotFound("sale"))));
     }
