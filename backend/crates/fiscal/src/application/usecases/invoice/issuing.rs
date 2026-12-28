@@ -203,7 +203,9 @@ pub async fn priced_sale(
 }
 
 /// Reads the sale again just before its note becomes `processing`: a priced sale can be split
-/// meanwhile (ADR 0037 D11).
+/// meanwhile (ADR 0037 D11). Sending a note moves the sale's version too, always after that note was
+/// saved, so a sale that moved is first checked for a live note: a second request at the same time
+/// hears that the note exists, not that the sale changed.
 pub async fn sale_unchanged(
     deps: &IssuingDeps,
     company_id: Uuid,
@@ -213,6 +215,7 @@ pub async fn sale_unchanged(
     if sales.first() == Some(read) {
         return Ok(());
     }
+    already_invoiced(deps, company_id, read.id, None).await?;
     Err(UseCaseError::Conflict {
         code: "sale_changed",
         message: SALE_CHANGED.to_string(),

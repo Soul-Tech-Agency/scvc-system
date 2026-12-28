@@ -395,6 +395,34 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_second_retry_that_read_the_sale_before_the_first_was_sent_finds_its_note() {
+        let world = world(ids(), |_| Options {
+            gateway: FakeNfeGateway::default()
+                .transmitting(reply(IssueStatus::Rejected, "539", None))
+                .transmitting(authorized())
+                .yielding(),
+            ..Options::default()
+        });
+        let rejected = issue(&world).await;
+        let mut second = Box::pin(retry(&world, rejected.id()));
+        let mut context = std::task::Context::from_waker(std::task::Waker::noop());
+        assert!(second.as_mut().poll(&mut context).is_pending());
+
+        let first = retry(&world, rejected.id()).await.unwrap();
+        assert_eq!(first.status(), Some(IssueStatus::Authorized));
+
+        assert!(matches!(
+            second.await,
+            Err(UseCaseError::Domain(DomainError::Rule {
+                code: "sale_already_invoiced",
+                ..
+            }))
+        ));
+        assert_eq!(world.invoices.all().len(), 1);
+        assert_eq!(calls_of(&world, |call| matches!(call, Call::Transmit)), 2);
+    }
+
+    #[tokio::test]
     async fn a_second_retry_while_the_first_is_with_sefaz_is_refused_and_sends_nothing() {
         let world = world(ids(), |_| Options {
             gateway: FakeNfeGateway::default()

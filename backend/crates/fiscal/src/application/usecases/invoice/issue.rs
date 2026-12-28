@@ -1045,6 +1045,25 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
+    async fn a_second_issue_that_read_the_sale_before_the_first_was_sent_finds_its_note() {
+        let world = world(ids(), |_| Options {
+            gateway: FakeNfeGateway::authorizing().yielding(),
+            ..Options::default()
+        });
+        let mut second = Box::pin(world.issue());
+        let mut context = std::task::Context::from_waker(std::task::Waker::noop());
+        assert!(second.as_mut().poll(&mut context).is_pending());
+
+        let first = world.issue().await.unwrap();
+        assert_eq!(first.status(), Some(IssueStatus::Authorized));
+        assert_eq!(world.finance.sale_version(world.sale_id), 1);
+
+        assert_eq!(rule_code(second.await), "sale_already_invoiced");
+        assert_eq!(world.invoices.all().len(), 1);
+        assert_eq!(calls_of(&world, |call| matches!(call, Call::Transmit)), 1);
+    }
+
+    #[tokio::test]
     async fn an_issue_whose_sale_changed_before_the_numbering_takes_no_number() {
         let world = world(ids(), |_| Options::default());
         world.finance.change_sales_after(1, 6_500_000);
