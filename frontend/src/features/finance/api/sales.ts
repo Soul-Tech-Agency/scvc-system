@@ -81,13 +81,19 @@ export function useSales(params: SaleListParams, { enabled = true }: { enabled?:
   return useQuery({ ...saleListQueryOptions(params), placeholderData: keepPreviousData, enabled });
 }
 
+const SEARCHED_PAGE = 100;
+const SEARCHED_PAGES = 5;
+export const SEARCHED_SALES = SEARCHED_PAGE * SEARCHED_PAGES;
+
 async function fetchSplittableSales(params: SaleListParams, count: number, signal: AbortSignal) {
   const rows: Sale[] = [];
   for (let page = 1; ; page += 1) {
-    const { data, meta } = await fetchSales({ ...params, page, per_page: count }, signal);
+    const { data, meta } = await fetchSales({ ...params, page, per_page: SEARCHED_PAGE }, signal);
     rows.push(...data.filter(canSplitSale));
-    const last = data.length === 0 || page * count >= meta.total;
-    if (last || rows.length >= count) return { rows: rows.slice(0, count), more: !last || rows.length > count };
+    const last = data.length === 0 || page * SEARCHED_PAGE >= meta.total;
+    if (last || rows.length >= count || page === SEARCHED_PAGES) {
+      return { rows: rows.slice(0, count), more: !last || rows.length > count };
+    }
   }
 }
 

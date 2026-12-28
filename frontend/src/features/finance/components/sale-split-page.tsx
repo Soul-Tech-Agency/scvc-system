@@ -65,6 +65,7 @@ import {
   kgText,
   lineDueDate,
   overContractText,
+  remainderPriceOf,
   overContractTexts,
   partName,
   restFor,
@@ -155,6 +156,7 @@ const API_ERRORS: ApiErrorOptions<SaleSplitInput> = {
     sale_allocation_locked: "none",
     sale_invoiced_value_change: "none",
     sale_invoiced_terms_change: "none",
+    sale_split_mismatch: "none",
     allocation_over_contract: "alert",
     contract_mismatch: "alert",
     contract_harvest_mismatch: "alert",
@@ -167,7 +169,11 @@ const API_ERRORS: ApiErrorOptions<SaleSplitInput> = {
 
 const SETTLED_CODES: readonly string[] = ["title_has_settlements", "sale_split_locked"];
 
-const INVOICED_CODES: readonly string[] = ["sale_invoiced_value_change", "sale_invoiced_terms_change"];
+const FOOTER_CODES: readonly string[] = [
+  "sale_invoiced_value_change",
+  "sale_invoiced_terms_change",
+  "sale_split_mismatch",
+];
 
 const REFRESH_CODES: readonly string[] = ["conflict", "sale_not_pending", "allocation_exceeds_sale"];
 
@@ -396,7 +402,7 @@ function SplitEditor({
   const lines = watchedLines ?? [];
   const sum = splitSum(lines);
   const rest = sale.quantity - sum;
-  const remainderPrice = gramsOf(remainder ?? keptPrice(sale));
+  const remainderPrice = remainderPriceOf({ lines, remainder }, sale);
   const hasLocked = hasSettledPart(sale);
   const backToLine = useRef<number | null>(null);
   const saveButton = useRef<HTMLButtonElement>(null);
@@ -454,9 +460,8 @@ function SplitEditor({
     }
     const confirmed = { end: false, over: [] as string[] };
     const hasRemainder = splitSum(typed.lines) < sale.quantity;
-    const sent = { lines: values.lines, remainder: hasRemainder ? (values.remainder ?? keptPrice(sale)) : null };
     const put = (over: boolean) =>
-      save.mutateAsync(splitBody(sent, sale.version, { over, end: confirmed.end, note: values.reason }));
+      save.mutateAsync(splitBody(values, sale.version, { over, end: confirmed.end, note: values.reason }));
     const send = async () => {
       const saved = await put(false).catch((error: unknown) => {
         if (!isApiError(error) || error.code !== "allocation_over_contract") throw error;
@@ -517,7 +522,7 @@ function SplitEditor({
       } else if (placed) throw placed;
       else if (SETTLED_CODES.includes(error.code)) {
         setBlocking({ message, refresh: false, titleId });
-      } else if (INVOICED_CODES.includes(error.code)) {
+      } else if (FOOTER_CODES.includes(error.code)) {
         setBlocking({ message: error.message, refresh: false, titleId: null, atFooter: true });
       } else if (error.code === "sale_allocation_locked") {
         setReasonAsked(true);

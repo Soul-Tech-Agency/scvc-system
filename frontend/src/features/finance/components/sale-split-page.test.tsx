@@ -432,6 +432,18 @@ describe("SaleSplitPage", () => {
     expect(reason).toHaveValue("Contrato trocado");
   });
 
+  it("shows above the footer that the sale's stored items do not match its parts", async () => {
+    const message =
+      "Os itens gravados desta venda não somam as partes dos contratos. A divisão não pode ser mudada até a venda ser corrigida.";
+    serveSplit(() => aTicketToSplit(), [refusal("sale_split_mismatch", message)]);
+    renderPage(<SaleSplitPage id={SALE_ID} />);
+    await userEvent.click(await save());
+    const alert = (await screen.findByText(message)).closest("[role='alert']");
+    const changes = screen.getByRole("heading", { name: "O que muda ao salvar" });
+    expect(alert).not.toBeNull();
+    expect(changes.compareDocumentPosition(alert!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
   it("stops asking for the reason when the note is no longer valid", async () => {
     server.use(http.get("/invoices", ({ response }) => response(200).json(pageOf([anInvoice()]))));
     const message = "O motivo só acompanha uma correção.";
@@ -504,7 +516,7 @@ describe("SaleSplitPage", () => {
     });
   });
 
-  it("keeps the price of the part without contract when its field is left empty", async () => {
+  it("keeps an empty price while the weight is the same, and says it is lost when the weight changes", async () => {
     const bodies = serveSplit(() =>
       aTicketToSplit({
         allocations: [aSaleAllocation()],
@@ -521,13 +533,16 @@ describe("SaleSplitPage", () => {
     const first = await quantity(1);
     await userEvent.clear(first);
     await userEvent.type(first, "0,001");
+    expect(
+      screen.getByText(/^O peso da parte sem contrato mudou: o preço dela, de R\$\s120,00 por saca, se perde\.$/),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/^Em branco, fica o preço de hoje/)).not.toBeInTheDocument();
     await userEvent.click(await save());
     await waitFor(() =>
       expect(bodies).toEqual([
         {
           version: 3,
           allocations: [{ contract_id: SPLIT_CONTRACT_A, quantity: 1 }],
-          remainder_price_per_sack: 12_000,
         },
       ]),
     );
