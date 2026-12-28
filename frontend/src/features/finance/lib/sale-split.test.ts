@@ -166,6 +166,27 @@ describe("what a split sends and says", () => {
     ]);
   });
 
+  it("says a saved price left empty is lost when the weight without contract changes", () => {
+    const sale = aTicketToSplit({
+      status: "priced",
+      allocations: [partA],
+      unallocated_quantity: 57_280_200,
+      price_per_sack: 12_000,
+      title_id: "remainder-title",
+      title_amount: 11_456_040,
+    });
+    const candidates = [aSplitCandidate()];
+    const draft = { lines: [{ contract: SPLIT_CONTRACT_A, quantity: 20_000_000 }], remainder: null };
+    expect(splitChanges(draft, sale, candidates).map(plain)).toEqual([
+      "1 conta a receber, com o preço e o vencimento do contrato.",
+      "A conta da linha do contrato 037/2026 é refeita.",
+      "A conta da parte sem contrato, de R$ 114.560,40, é estornada.",
+      "O peso da parte sem contrato mudou: o preço dela, de R$ 120,00 por saca, se perde.",
+      "A venda volta a ficar Pendente, até essa parte ter contrato ou preço.",
+    ]);
+    expect(splitChanges({ ...draft, remainder: 12_000 }, sale, candidates).join()).not.toMatch(/se perde|Pendente/);
+  });
+
   it("lists a removed line a fixar, and its broker's commission even without seeing it", () => {
     const toBeFixed = { ...partB, contract_pricing: "to_be_fixed" as const, contract_price_per_sack: null, value: 500_000 };
     const sale = aTicketToSplit({ allocations: [partA, toBeFixed], unallocated_quantity: 0 });

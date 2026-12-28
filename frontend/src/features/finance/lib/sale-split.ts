@@ -208,6 +208,14 @@ export function keptPrice(sale: Pick<Sale, "contract_id" | "price_per_sack">): n
   return sale.contract_id === null ? sale.price_per_sack : null;
 }
 
+export function remainderPriceOf(
+  draft: SplitDraft,
+  sale: Pick<Sale, "quantity" | "unallocated_quantity" | "contract_id" | "price_per_sack">,
+): number {
+  const sameWeight = sale.quantity - splitSum(draft.lines) === sale.unallocated_quantity;
+  return gramsOf(draft.remainder ?? (sameWeight ? keptPrice(sale) : null));
+}
+
 export function splitChanged(
   draft: SplitDraft,
   sale: Pick<Sale, "allocations" | "quantity" | "price_per_sack" | "contract_id">,
@@ -256,15 +264,25 @@ function removedText(part: SaleAllocation): string {
 
 function remainderChange(draft: SplitDraft, sale: Sale): string[] {
   const rest = Math.max(0, sale.quantity - splitSum(draft.lines));
-  const price = gramsOf(draft.remainder ?? keptPrice(sale));
+  const price = remainderPriceOf(draft, sale);
+  const kept = keptPrice(sale);
   const next = rest > 0 && price > 0 ? formatMoney(valueOf(rest, price)) : null;
   const titled = sale.contract_id === null && sale.title_id !== null;
   if (titled && rest === sale.unallocated_quantity && price === (sale.price_per_sack ?? 0)) return [];
+  const lost =
+    rest > 0 && price === 0
+      ? [
+          ...(kept === null
+            ? []
+            : [`O peso da parte sem contrato mudou: o preço dela, de ${formatMoney(kept)} por saca, se perde.`]),
+          ...(sale.status === "priced" ? ["A venda volta a ficar Pendente, até essa parte ter contrato ou preço."] : []),
+        ]
+      : [];
   if (titled) {
     const before = `A conta da parte sem contrato, de ${formatMoney(sale.title_amount)}, é estornada`;
-    return [next === null ? `${before}.` : `${before} e feita de novo, de ${next}.`];
+    return [next === null ? `${before}.` : `${before} e feita de novo, de ${next}.`, ...lost];
   }
-  return next === null ? [] : [`1 conta a receber da parte sem contrato, de ${next}.`];
+  return next === null ? lost : [`1 conta a receber da parte sem contrato, de ${next}.`];
 }
 
 export function splitChanges(draft: SplitDraft, sale: Sale, candidates: readonly SplitCandidate[]): string[] {

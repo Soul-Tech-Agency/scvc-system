@@ -18,7 +18,7 @@ import {
 } from "@/components/ui/table";
 import { useCan } from "@/lib/account/active-company-context";
 import { formatCalendarDate } from "@/lib/formatters";
-import { INVOICE_STATUSES, downloadInvoiceFile, type Invoice } from "@/lib/records/invoices";
+import { INVOICE_STATUSES, SALE_CHANGED_CODE, downloadInvoiceFile, type Invoice } from "@/lib/records/invoices";
 import { useMediaQuery } from "@/lib/use-media-query";
 
 import { answersOf, type SefazAnswer } from "../lib/invoice-answers";
@@ -256,7 +256,9 @@ export function SefazAnswers({ invoice }: { invoice: Invoice }) {
                   <TableCell className="whitespace-normal">
                     <ResultBadge result={answer.result} />
                   </TableCell>
-                  <TableCell className="text-right tabular-nums">{answer.code}</TableCell>
+                  <TableCell className="text-right tabular-nums">
+                    {answer.code === SALE_CHANGED_CODE ? <EmptyValue /> : answer.code}
+                  </TableCell>
                   <TableCell className="whitespace-normal wrap-anywhere">{answer.message}</TableCell>
                   <TableCell className="whitespace-normal tabular-nums wrap-anywhere">
                     {answer.reference ?? <EmptyValue />}
@@ -275,7 +277,9 @@ export function SefazAnswers({ invoice }: { invoice: Invoice }) {
                 <span>{stepLabel(answer.step)}</span>
               </span>
               <ResultBadge result={answer.result} />
-              <span className="tabular-nums">{`${answer.code} · ${answer.message}`}</span>
+              <span className="tabular-nums">
+                {answer.code === SALE_CHANGED_CODE ? answer.message : `${answer.code} · ${answer.message}`}
+              </span>
               {answer.reference ? <span className="tabular-nums text-muted-foreground">{answer.reference}</span> : null}
             </li>
           ))}

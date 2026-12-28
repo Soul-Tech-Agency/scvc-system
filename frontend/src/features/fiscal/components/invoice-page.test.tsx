@@ -172,6 +172,30 @@ describe("InvoicePage", () => {
     expect(screen.getByText("Os arquivos ficam disponíveis quando a SEFAZ autorizar a nota.")).toBeInTheDocument();
   });
 
+  it("says a note stopped by a change of its sale was never sent, and where to check it", async () => {
+    const message =
+      "A venda mudou antes do envio, e a nota não foi enviada à SEFAZ. Confira a venda e envie a nota de novo.";
+    const unsent = anInvoice({
+      id: ID,
+      issue: anIssue({ status: "rejected", answers: [{ ...rejectedAnswer, code: "sale_changed", message }] }),
+    });
+    serveInvoice(unsent);
+    server.use(
+      http.get("/sales/{id}", ({ response }) => response(200).json({ data: aSale({ buyer_id: "p1" }) })),
+      http.post("/invoices/{id}/retry", ({ response }) => response(200).json({ data: unsent })),
+    );
+    renderPage(<InvoicePage id={ID} />);
+
+    const status = await screen.findByRole("region", { name: "Situação: Rejeitada" });
+    expect(status).toHaveTextContent(
+      "A venda mudou antes do envio, e a nota 12 não foi enviada à SEFAZ. Confira a venda e envie a nota de novo: o número continua reservado para ela.",
+    );
+    expect(within(status).getByRole("link", { name: "Ver a venda" })).toBeInTheDocument();
+    expect(screen.queryByText(/A SEFAZ recusou|o que a SEFAZ apontou|sale_changed/)).not.toBeInTheDocument();
+    await userEvent.click(within(status).getByRole("button", { name: "Reenviar nota" }));
+    expect(await screen.findByText("A venda mudou de novo, e a nota não foi enviada.")).toBeInTheDocument();
+  });
+
   it("sends a rejected note again and follows it", async () => {
     const success = vi.spyOn(notify, "success");
     const processing = anInvoice({ id: ID, issue: anIssue({ status: "processing", answers: [sent] }) });
