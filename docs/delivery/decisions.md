@@ -1655,3 +1655,10 @@ The whole request, with rules and acceptance examples, is in [improvement-round-
 - **Also stays (user, 2026-12-27), because each one is about money, a document or a load still pending:** open grain debts; purchases and a partner's grain without a price; contracts without the signed copy; contracts sold or delivered above the agreed; tickets more than 24 hours out of the stock; the "Saldo negativo" badge on a balance's row. "Faltam X para cobrir as vendas" keeps the number without the warning colour.
 - **How.** Derived from the closing in force at each reading; nothing is stored and no data changes. `GET /stock-balances` answers as before without the new `exclude_closed_harvests=true`.
 - Canonical docs: `backend/crates/inventory/docs/stock-balances.md` (Negative balances) and `frontend/docs/design/screens/inventory/negative-balance.md`.
+
+## 2026-12-28: reversed receivables and the broker's debit (user)
+
+- **"Estornado" is its own situation and filter,** outside "Recebidas": the money of a reversed receivable did not stay with the company. Confirms the coordinator's choice of 2026-12-27.
+- **A "Débito do corretor" counts in the sócio's position** when the broker is also a sócio, like any other receivable he owes.
+- **Open, no answer yet:** whether the charge of a contract closed short enters "Capacidade de recebimento". Until the user decides, it stays out, as today.
+- Canonical docs: `backend/crates/finance/docs/titles-and-settlements.md` and `backend/crates/finance/docs/shareholder-position.md`.
