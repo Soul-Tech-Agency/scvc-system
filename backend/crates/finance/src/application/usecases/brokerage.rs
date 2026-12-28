@@ -287,9 +287,9 @@ impl Book {
     }
 
     fn live_index(&self, origin: CommissionOrigin) -> Option<usize> {
-        self.commissions.iter().position(|commission| {
-            commission.origin() == origin && commission.status() != CommissionStatus::Canceled
-        })
+        self.commissions
+            .iter()
+            .position(|commission| commission.origin() == origin && commission.status().is_active())
     }
 
     pub fn earn(&mut self, delivery: &Delivery) -> Result<Option<Commission>, UseCaseError> {
@@ -360,11 +360,11 @@ impl Book {
     }
 
     fn drop_live(&mut self) {
-        let (canceled, live): (Vec<Commission>, Vec<Commission>) =
+        let (live, ended): (Vec<Commission>, Vec<Commission>) =
             std::mem::take(&mut self.commissions)
                 .into_iter()
-                .partition(|commission| commission.status() == CommissionStatus::Canceled);
-        self.commissions = canceled;
+                .partition(|commission| commission.status().is_active());
+        self.commissions = ended;
         for commission in live {
             self.changed.remove(&commission.id());
             if self.stored.contains(&commission.id()) {
@@ -418,7 +418,7 @@ impl Book {
         };
         for index in 0..self.commissions.len() {
             let commission = &self.commissions[index];
-            if commission.status() == CommissionStatus::Canceled {
+            if !commission.status().is_active() {
                 continue;
             }
             let delivery = match commission.origin() {
@@ -721,7 +721,7 @@ async fn uncovered_deliveries(
             .of_brokerages(company_id, &others)
             .await?
             .iter()
-            .filter(|commission| commission.status() != CommissionStatus::Canceled)
+            .filter(|commission| commission.status().is_active())
             .map(Commission::origin)
             .collect()
     };
@@ -779,7 +779,7 @@ async fn books_of_deliveries(
         .of_deliveries(company_id, origins)
         .await?
         .iter()
-        .filter(|commission| commission.status() != CommissionStatus::Canceled)
+        .filter(|commission| commission.status().is_active())
         .map(Commission::brokerage_id)
         .collect();
     brokerage_ids.sort();

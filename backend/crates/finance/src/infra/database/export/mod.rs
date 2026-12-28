@@ -1,3 +1,4 @@
+mod commission_reversals;
 mod contract_attachments;
 mod credit_cards;
 mod documents;
@@ -136,6 +137,8 @@ pub async fn export_company(
         monthly_withholdings(&mut tx, company_id).await?,
         brokerages(&mut tx, company_id).await?,
         commissions(&mut tx, company_id).await?,
+        commission_reversals::reversals(&mut tx, company_id).await?,
+        commission_reversals::broker_debits(&mut tx, company_id).await?,
         quality_items(&mut tx, company_id, QualityTable::Standards).await?,
         quality_items(&mut tx, company_id, QualityTable::Contracts).await?,
         employee_payments(&mut tx, company_id).await?,
@@ -2357,6 +2360,8 @@ struct CommissionRow {
     rate_value: i64,
     value: Option<i64>,
     status: String,
+    reversed_on: Option<NaiveDate>,
+    reversal_reason: Option<String>,
 }
 
 async fn commissions(
@@ -2373,14 +2378,18 @@ async fn commissions(
         "Comissão",
         "Valor",
         "Situação",
+        "Estornada em",
+        "Motivo do estorno",
     ]);
     each_row(
         conn,
-        "SELECT id, brokerage_id, origin, origin_id, earned_on, rate_kind, rate_value, value,
-                status
-         FROM finance.commissions
-         WHERE company_id = $1 AND id > $2
-         ORDER BY id
+        "SELECT c.id, c.brokerage_id, c.origin, c.origin_id, c.earned_on, c.rate_kind,
+                c.rate_value, c.value, c.status, r.reversed_on, r.reason AS reversal_reason
+         FROM finance.commissions c
+         LEFT JOIN finance.commission_reversals r
+           ON r.commission_id = c.id AND r.company_id = c.company_id
+         WHERE c.company_id = $1 AND c.id > $2
+         ORDER BY c.id
          LIMIT $3",
         company_id,
         Uuid::nil(),
@@ -2399,6 +2408,8 @@ async fn commissions(
                 rate_value,
                 row.value.map(CsvField::money).unwrap_or_default(),
                 CsvField::text(labels::commission_status(status)),
+                row.reversed_on.map(CsvField::date).unwrap_or_default(),
+                row.reversal_reason.map(CsvField::text).unwrap_or_default(),
             ]);
             Ok(())
         },

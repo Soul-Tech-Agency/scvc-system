@@ -32,14 +32,14 @@ What the broker earns: one per delivery (a purchase or sale allocated to the con
 | earned_on | `NaiveDate` | the purchase's `purchased_on` or the sale's `sold_on`; for `Fixed`, the date the brokerage started |
 | rate | `CommissionRate` | the rate it was valued with |
 | value | `Option<i64>` | cents; `None` while a `Percentage` commission waits for its delivery's price |
-| status | `CommissionStatus` | `Pending` (waiting for the price), `Earned`, `Canceled`, or `Reverted` |
+| status | `CommissionStatus` | `Pending` (waiting for the price), `Earned`, `Canceled`, `Reverted`, or `Reversed` |
 | created_at | `DateTime<Utc>` | set in `new` |
 
 ### Value objects
 
 - `CommissionRate`: `PerSack`, `Percentage`, or `Fixed`, with its value. Stored as two columns: `rate_kind` (`per_sack` / `percentage` / `fixed`) and `rate_value`.
 - `CommissionOrigin`: `Purchase(id)`, `Sale(id)`, `SaleAllocation(id)`, or `Fixed`. Stored as `origin` (`purchase` / `sale` / `sale_allocation` / `fixed`) and `origin_id` (`NULL` for `fixed`). A commission answers `origin_sale_id`, the sale of a `sale_allocation` one, `null` otherwise. The commission of a sale given whole to a contract may be under either origin, for good (ADR 0037 R2 moves no row): `Delivery.alternate` names the other one, and pricing, a new rate, a new brokerage, and undoing the sale look at both.
-- `CommissionStatus`: stored as `pending` / `earned` / `canceled` / `reverted`.
+- `CommissionStatus`: stored as `pending` / `earned` / `canceled` / `reverted` / `reversed`. `Reversed` ("Estornada", ADR 0037 R2 §12.2) is a commission taken back by its `finance.commission_reversals` row: it keeps its value, counts in no payable or total, never changes again, and is not its delivery's commission any more. Only read: nothing writes one yet.
 
 ## Commissions
 
@@ -104,4 +104,6 @@ A broker without a rate is `invalid` on `rate` ("Informe a comissão do corretor
 | Table | Description |
 |---|---|
 | `finance.brokerages` | brokerages; index on `contract_id`; unique `contract_id` where `ended_at` is `NULL` |
-| `finance.commissions` | commissions; index on `brokerage_id`; unique `(origin, origin_id)` among those not `canceled` where `origin_id` is set |
+| `finance.commissions` | commissions; index on `brokerage_id`; unique `(origin, origin_id)` among those not `canceled` where `origin_id` is set (`commissions_origin_key`), and among those neither `canceled` nor `reversed` (`commissions_origin_active_key`): the first one goes in the release that writes the first reversal. A `reversed` row never changes, is deleted only by the company purge, and needs its reversal at commit |
+| `finance.commission_reversals` | one per reversed commission: amount, `reason_code`, reason, `reversed_on`, `created_by`; insert-only (deleted only by the company purge). Read by the purge and the export; nothing writes it yet |
+| `finance.broker_debit_proposals` | the part of a reversed commission already paid to the broker (ADR 0037 R2 §12.3); insert-only, one per reversal, all of one company and brokerage. Read by the purge and the export; nothing writes it yet |

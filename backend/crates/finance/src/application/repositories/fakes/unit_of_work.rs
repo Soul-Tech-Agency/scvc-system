@@ -34,7 +34,6 @@ use crate::enterprise::entities::monthly_withholding::MonthlyWithholding;
 use crate::enterprise::entities::settings::Settings;
 use crate::enterprise::entities::title::{InstallmentDraft, Title, TitleDraft};
 use crate::enterprise::value_objects::account_kind::AccountKind;
-use crate::enterprise::value_objects::commission_status::CommissionStatus;
 use crate::enterprise::value_objects::contract_number::ContractNumber;
 use crate::enterprise::value_objects::employee_payment_status::EmployeePaymentStatus;
 use crate::enterprise::value_objects::period_touch::{ClosedPeriod, PeriodTouch};
@@ -1104,14 +1103,13 @@ fn check(state: &State, changes: &Changes) -> Result<(), RepositoryError> {
     for change in &changes.commissions {
         let commission = change.entity();
         if commission.origin().id().is_some()
-            && commission.status() != CommissionStatus::Canceled
+            && commission.status().is_active()
             && state.commissions.iter().any(|stored| {
                 stored.id() != commission.id()
                     && stored.origin() == commission.origin()
-                    && stored.status() != CommissionStatus::Canceled
+                    && stored.status().is_active()
                     && !changes.commissions.iter().any(|other| {
-                        other.entity().id() == stored.id()
-                            && other.entity().status() == CommissionStatus::Canceled
+                        other.entity().id() == stored.id() && !other.entity().status().is_active()
                     })
             })
         {

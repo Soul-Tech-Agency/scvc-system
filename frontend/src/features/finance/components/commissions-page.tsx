@@ -202,7 +202,7 @@ export function NoDateMark() {
 }
 
 function PaymentLine({ commission, today }: { commission: Commission; today: string }) {
-  if (commission.status === "canceled") return null;
+  if (commission.status === "canceled" || commission.status === "reversed") return null;
   if (commission.title_status === "settled") return <span className="text-sm">{COMMISSIONS_TEXTS.paid}</span>;
   if (!commission.due_on) return <NoDateMark />;
   const overdue = commission.due_on < today && commission.title_status !== null;

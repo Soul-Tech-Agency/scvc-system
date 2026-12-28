@@ -1,0 +1,423 @@
+use std::sync::Arc;
+
+use shared_kernel::PageRequest;
+use sqlx::{AssertSqlSafe, PgPool};
+use uuid::Uuid;
+
+use super::company_data_repository::PgCompanyDataRepository;
+use super::export::export_company;
+use super::repositories as pg_repositories;
+use super::testing::{migrate, reapply_after, revert_after};
+use crate::application::repositories::traits::commission_repository::{
+    CommissionFilter, CommissionPage,
+};
+use crate::application::usecases::Repositories;
+use crate::application::usecases::company::purge::{
+    PurgeCompanyFinanceRequest, PurgeCompanyFinanceUseCase,
+};
+use crate::application::usecases::fixtures::{Kit, inbox};
+use crate::enterprise::value_objects::commission_origin::CommissionOrigin;
+use crate::enterprise::value_objects::commission_status::CommissionStatus;
+use crate::enterprise::value_objects::title_origin::TitleOrigin;
+
+const BEFORE: &str = "20270108140100";
+const UP: &str = include_str!("../../../migrations/20270109120000_add_commission_reversals.up.sql");
+const DOWN: &str =
+    include_str!("../../../migrations/20270109120000_add_commission_reversals.down.sql");
+
+async fn run(pool: &PgPool, sql: String) -> Result<(), String> {
+    sqlx::raw_sql(AssertSqlSafe(sql))
+        .execute(pool)
+        .await
+        .map(|_| ())
+        .map_err(|error| error.to_string())
+}
+
+async fn refused(pool: &PgPool, sql: String, with: &str) {
+    let error = run(pool, sql.clone()).await.unwrap_err();
+    assert!(error.contains(with), "{sql}: {error}");
+}
+
+/// One brokerage with an earned commission of 5,000 cents, as SQL: no code writes a reversal yet.
+struct Broker {
+    company: Uuid,
+    broker: Uuid,
+    brokerage: Uuid,
+    commission: Uuid,
+    sale: Uuid,
+}
+
+impl Broker {
+    async fn new(pool: &PgPool, company: Uuid) -> Self {
+        let broker = Self {
+            company,
+            broker: Uuid::now_v7(),
+            brokerage: Uuid::now_v7(),
+            commission: Uuid::now_v7(),
+            sale: Uuid::now_v7(),
+        };
+        let contract = Uuid::now_v7();
+        run(
+            pool,
+            format!(
+                "INSERT INTO finance.contracts
+                   (id, company_id, kind, partner_id, product_id, harvest_id, quantity, pricing,
+                    price_per_sack, payment_modality, delivery_from, delivery_until, created_at)
+                 VALUES ('{contract}', '{company}', 'sale', gen_random_uuid(), gen_random_uuid(),
+                         gen_random_uuid(), 60000000, 'fixed', 11000, 'on_delivery', '2026-01-01',
+                         '2026-06-30', now());
+                 INSERT INTO finance.brokerages
+                   (id, company_id, contract_id, broker_id, rate_kind, rate_value, created_at)
+                 VALUES ('{}', '{company}', '{contract}', '{}', 'per_sack', 10, now());",
+                broker.brokerage, broker.broker
+            ),
+        )
+        .await
+        .unwrap();
+        run(pool, broker.earn(broker.commission)).await.unwrap();
+        broker
+    }
+
+    fn earn(&self, id: Uuid) -> String {
+        format!(
+            "INSERT INTO finance.commissions
+               (id, company_id, brokerage_id, origin, origin_id, earned_on, rate_kind, rate_value,
+                value, status, created_at)
+             VALUES ('{id}', '{}', '{}', 'sale', '{}', '2026-03-11', 'per_sack', 10, 5000,
+                     'earned', now());",
+            self.company, self.brokerage, self.sale
+        )
+    }
+
+    fn reversal(&self, id: Uuid, company: Uuid) -> String {
+        format!(
+            "INSERT INTO finance.commission_reversals
+               (id, company_id, commission_id, amount, reason_code, reason, reversed_on, created_at)
+             VALUES ('{id}', '{company}', '{}', 5000, 'ticket_reversed', 'Ticket estornado',
+                     '2026-04-02', now());",
+            self.commission
+        )
+    }
+
+    fn mark(&self) -> String {
+        format!(
+            "UPDATE finance.commissions SET status = 'reversed' WHERE id = '{}';",
+            self.commission
+        )
+    }
+
+    fn proposal(&self, id: Uuid, reversal: Uuid, broker: Uuid) -> String {
+        format!(
+            "INSERT INTO finance.broker_debit_proposals
+               (id, company_id, broker_id, brokerage_id, commission_id, commission_reversal_id,
+                amount, created_at)
+             VALUES ('{id}', '{}', '{broker}', '{}', '{}', '{reversal}', 3000, now());",
+            self.company, self.brokerage, self.commission
+        )
+    }
+
+    fn debit(&self, proposal: Uuid) -> String {
+        let (category, title) = (Uuid::now_v7(), Uuid::now_v7());
+        format!(
+            "INSERT INTO finance.categories (id, company_id, name, kind, created_at)
+             VALUES ('{category}', '{0}', 'Categoria Exemplo', 'income', now());
+             INSERT INTO finance.titles
+               (id, company_id, kind, partner_id, description, category_id, origin, origin_id,
+                created_at)
+             VALUES ('{title}', '{0}', 'receivable', '{1}', 'Débito do corretor', '{category}',
+                     'broker_debit', '{proposal}', now());
+             INSERT INTO finance.installments
+               (title_id, company_id, number, due_on, amount, settled)
+             VALUES ('{title}', '{0}', 1, '2026-05-10', 3000, 0);",
+            self.company, self.broker
+        )
+    }
+
+    /// The reversal, its proposal and the receivable, in the one transaction of a simple query.
+    async fn reverse(&self, pool: &PgPool) -> (Uuid, Uuid) {
+        let (reversal, proposal) = (Uuid::now_v7(), Uuid::now_v7());
+        let sql = [
+            self.reversal(reversal, self.company),
+            self.mark(),
+            self.proposal(proposal, reversal, self.broker),
+            self.debit(proposal),
+        ]
+        .concat();
+        run(pool, sql).await.unwrap();
+        (reversal, proposal)
+    }
+}
+
+async fn list(
+    repositories: &Repositories,
+    company_id: Uuid,
+    status: Option<CommissionStatus>,
+) -> CommissionPage {
+    let filter = CommissionFilter {
+        status,
+        ..CommissionFilter::default()
+    };
+    repositories
+        .commissions
+        .list(company_id, &filter, &PageRequest::new(None, None).unwrap())
+        .await
+        .unwrap()
+}
+
+async fn rows(pool: &PgPool, table: &str) -> Vec<String> {
+    sqlx::query_scalar(AssertSqlSafe(format!(
+        "SELECT t::text FROM finance.{table} t ORDER BY 1"
+    )))
+    .fetch_all(pool)
+    .await
+    .unwrap()
+}
+
+async fn checks(pool: &PgPool) -> Vec<(String, String, bool)> {
+    sqlx::query_as(
+        "SELECT conname::text, pg_get_constraintdef(oid), convalidated FROM pg_constraint
+         WHERE conname IN ('titles_origin_check', 'commissions_status_check') ORDER BY conname",
+    )
+    .fetch_all(pool)
+    .await
+    .unwrap()
+}
+
+#[sqlx::test(migrations = false)]
+async fn up_down_up_keeps_every_commission_and_its_checks(pool: PgPool) {
+    migrate(&pool).await;
+    Broker::new(&pool, Uuid::now_v7()).await;
+    let stored = rows(&pool, "commissions").await;
+    let after = checks(&pool).await;
+    assert_eq!(after.len(), 2);
+    assert!(after.iter().all(|(_, _, validated)| *validated));
+
+    revert_after(&pool, BEFORE).await;
+
+    let before = checks(&pool).await;
+    assert!(!before[0].1.contains("'reversed'"), "{before:?}");
+    assert!(!before[1].1.contains("broker_debit"), "{before:?}");
+    assert_eq!(rows(&pool, "commissions").await, stored);
+
+    reapply_after(&pool, BEFORE).await;
+
+    assert_eq!(checks(&pool).await, after);
+    assert_eq!(rows(&pool, "commissions").await, stored);
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_up_refuses_a_status_check_it_does_not_know_and_changes_nothing(pool: PgPool) {
+    migrate(&pool).await;
+    revert_after(&pool, BEFORE).await;
+    run(
+        &pool,
+        "ALTER TABLE finance.commissions DROP CONSTRAINT commissions_status_check;
+         ALTER TABLE finance.commissions ADD CONSTRAINT commissions_status_check
+           CHECK (status IN ('earned', 'gift'));"
+            .to_string(),
+    )
+    .await
+    .unwrap();
+    let before = checks(&pool).await;
+
+    refused(&pool, UP.to_string(), "is not in a known shape").await;
+
+    assert_eq!(checks(&pool).await, before);
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_down_refuses_while_a_reversal_exists(pool: PgPool) {
+    migrate(&pool).await;
+    Broker::new(&pool, Uuid::now_v7())
+        .await
+        .reverse(&pool)
+        .await;
+
+    refused(&pool, DOWN.to_string(), "does not go back").await;
+
+    assert_eq!(rows(&pool, "commission_reversals").await.len(), 1);
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_reads_know_a_reversed_commission_and_a_broker_debit(pool: PgPool) {
+    migrate(&pool).await;
+    let kit = Kit::new();
+    let repositories = pg_repositories(&pool);
+    let broker = Broker::new(&pool, kit.company_id).await;
+    assert_eq!(
+        list(&repositories, kit.company_id, None)
+            .await
+            .totals
+            .earned,
+        5_000
+    );
+
+    let (_, proposal) = broker.reverse(&pool).await;
+
+    let reversed = list(
+        &repositories,
+        kit.company_id,
+        Some(CommissionStatus::Reversed),
+    )
+    .await;
+    assert_eq!(reversed.items.len(), 1);
+    assert_eq!(reversed.items[0].status(), CommissionStatus::Reversed);
+    assert_eq!(reversed.items[0].value(), Some(5_000));
+    assert_eq!(reversed.items[0].counted(), 0);
+    assert_eq!(
+        list(&repositories, kit.company_id, None)
+            .await
+            .totals
+            .earned,
+        0
+    );
+    let of_delivery = repositories
+        .commissions
+        .of_deliveries(kit.company_id, &[CommissionOrigin::Sale(broker.sale)])
+        .await
+        .unwrap();
+    assert_eq!(of_delivery.len(), 1);
+    assert_eq!(of_delivery[0].id(), broker.commission);
+
+    let origin = TitleOrigin::BrokerDebit(proposal);
+    let titles = repositories
+        .titles
+        .by_origins(kit.company_id, &[origin])
+        .await
+        .unwrap();
+    assert_eq!(titles.len(), 1);
+    assert_eq!(titles[0].origin(), origin);
+    assert_eq!(titles[0].open_amount(), 3_000);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_reversal_and_its_proposal_are_insert_only(pool: PgPool) {
+    migrate(&pool).await;
+    let broker = Broker::new(&pool, Uuid::now_v7()).await;
+    broker.reverse(&pool).await;
+
+    for table in ["commission_reversals", "broker_debit_proposals"] {
+        for sql in [
+            format!("UPDATE finance.{table} SET amount = amount + 1"),
+            format!("DELETE FROM finance.{table}"),
+            format!("TRUNCATE finance.{table} CASCADE"),
+        ] {
+            refused(&pool, sql, "is not allowed").await;
+        }
+    }
+    let again = broker.reversal(Uuid::now_v7(), broker.company);
+    refused(&pool, again, "commission_reversals_commission_key").await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_reversed_commission_never_changes_and_needs_its_reversal(pool: PgPool) {
+    migrate(&pool).await;
+    let broker = Broker::new(&pool, Uuid::now_v7()).await;
+    refused(&pool, broker.mark(), "has no reversal").await;
+    broker.reverse(&pool).await;
+
+    for sql in [
+        "UPDATE finance.commissions SET status = 'earned'",
+        "UPDATE finance.commissions SET value = 1",
+        "DELETE FROM finance.commissions",
+    ] {
+        refused(&pool, sql.to_string(), "of the reversed commission").await;
+    }
+    run(&pool, broker.mark()).await.unwrap();
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_reversal_and_a_proposal_stay_inside_their_company_and_brokerage(pool: PgPool) {
+    migrate(&pool).await;
+    let broker = Broker::new(&pool, Uuid::now_v7()).await;
+    let reversal = Uuid::now_v7();
+    let foreign = broker.reversal(reversal, Uuid::now_v7());
+    refused(&pool, foreign, "is not of the company").await;
+    let own = [broker.reversal(reversal, broker.company), broker.mark()].concat();
+    run(&pool, own).await.unwrap();
+
+    let other_broker = broker.proposal(Uuid::now_v7(), reversal, Uuid::now_v7());
+
+    refused(&pool, other_broker, "belong together").await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_company_purge_removes_reversals_and_proposals_and_keeps_another_ones(pool: PgPool) {
+    migrate(&pool).await;
+    let kit = Kit::new();
+    Broker::new(&pool, kit.company_id)
+        .await
+        .reverse(&pool)
+        .await;
+    let kept = Broker::new(&pool, Uuid::now_v7()).await;
+    kept.reverse(&pool).await;
+
+    PurgeCompanyFinanceUseCase::new(
+        Arc::new(PgCompanyDataRepository::new(pool.clone())),
+        pg_repositories(&pool).unit_of_work.clone(),
+        kit.storage.clone(),
+    )
+    .handle(
+        &kit.system(),
+        PurgeCompanyFinanceRequest {
+            inbox: inbox("finance.CompanyPurged"),
+        },
+    )
+    .await
+    .unwrap();
+
+    for table in [
+        "broker_debit_proposals",
+        "commission_reversals",
+        "commissions",
+        "titles",
+    ] {
+        let left = rows(&pool, table).await;
+        assert_eq!(left.len(), 1, "{table}");
+        assert!(left[0].contains(&kept.company.to_string()), "{table}");
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_export_carries_the_reversal_and_the_proposal(pool: PgPool) {
+    migrate(&pool).await;
+    let company = Uuid::now_v7();
+    let broker = Broker::new(&pool, company).await;
+    let (reversal, proposal) = broker.reverse(&pool).await;
+
+    let files = export_company(&pool, company).await.unwrap();
+
+    let texts: Vec<(String, String)> = files
+        .into_iter()
+        .map(|entry| entry.into_parts())
+        .filter(|(path, _)| path.ends_with(".csv"))
+        .map(|(path, bytes)| (path, String::from_utf8(bytes).unwrap()))
+        .collect();
+    for (file, id, expected) in [
+        (
+            "financeiro/comissoes.csv",
+            broker.commission,
+            ";50,00;Estornada;02/04/2026;Ticket estornado".to_string(),
+        ),
+        (
+            "financeiro/estornos_das_comissoes.csv",
+            reversal,
+            format!(
+                ";{};50,00;ticket_reversed;Ticket estornado;02/04/2026;;",
+                broker.commission
+            ),
+        ),
+        (
+            "financeiro/debitos_dos_corretores.csv",
+            proposal,
+            format!(";{};{reversal};30,00;", broker.commission),
+        ),
+    ] {
+        let (_, text) = texts.iter().find(|(path, _)| path == file).unwrap();
+        let line = text
+            .split("\r\n")
+            .find(|line| line.starts_with(&id.to_string()))
+            .unwrap_or_else(|| panic!("{file}: {text}"));
+        assert!(line.contains(&expected), "{file}: {line}");
+    }
+}

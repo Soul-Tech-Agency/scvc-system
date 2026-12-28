@@ -257,6 +257,7 @@ async fn what_exists_is_not_rewritten_and_the_checks_only_gain_the_new_values(po
             let definition = definition
                 .replace(", 'contract_shortfall'::text", "")
                 .replace(", 'sale_allocation'::text", "")
+                .replace(", 'broker_debit'::text", "")
                 .replace(", 'contract_shortfall_receivable'::text", "")
                 .replace(", 'contract_shortfall_payable'::text", "");
             (name.clone(), definition, *validated)

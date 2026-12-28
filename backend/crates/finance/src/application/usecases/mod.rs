@@ -135,7 +135,6 @@ use crate::enterprise::entities::settlement::Settlement;
 use crate::enterprise::entities::title::Title;
 use crate::enterprise::value_objects::card_kind::CardKind;
 use crate::enterprise::value_objects::commission_origin::CommissionOrigin;
-use crate::enterprise::value_objects::commission_status::CommissionStatus;
 use crate::enterprise::value_objects::offset_purpose::OffsetPurpose;
 use crate::enterprise::value_objects::system_category::SystemCategory;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
@@ -983,7 +982,7 @@ pub async fn load_labels(
             .await?;
         found.sort_by_key(|commission| {
             (
-                commission.status() != CommissionStatus::Canceled,
+                commission.status().is_active(),
                 commission.created_at(),
                 commission.id(),
             )

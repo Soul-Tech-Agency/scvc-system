@@ -197,6 +197,8 @@ mod card_label_migration_tests;
 #[cfg(test)]
 mod card_tests;
 #[cfg(test)]
+mod commission_reversal_tests;
+#[cfg(test)]
 mod competence_tests;
 #[cfg(test)]
 mod contract_attachment_tests;
@@ -301,7 +303,7 @@ pub(crate) mod testing {
         crate::migrate(pool).await.unwrap();
     }
 
-    const LATEST: [(&str, &str, &str); 33] = [
+    const LATEST: [(&str, &str, &str); 35] = [
         (
             "20261202100000",
             include_str!(
@@ -538,6 +540,18 @@ pub(crate) mod testing {
             "20270108140100",
             include_str!("../../../migrations/20270108140100_drop_titles_origin_key.up.sql"),
             include_str!("../../../migrations/20270108140100_drop_titles_origin_key.down.sql"),
+        ),
+        (
+            "20270109120000",
+            include_str!("../../../migrations/20270109120000_add_commission_reversals.up.sql"),
+            include_str!("../../../migrations/20270109120000_add_commission_reversals.down.sql"),
+        ),
+        (
+            "20270109120100",
+            include_str!("../../../migrations/20270109120100_validate_commission_reversals.up.sql"),
+            include_str!(
+                "../../../migrations/20270109120100_validate_commission_reversals.down.sql"
+            ),
         ),
     ];
 
