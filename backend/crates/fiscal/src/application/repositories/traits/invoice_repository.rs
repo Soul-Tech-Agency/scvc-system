@@ -181,6 +181,16 @@ pub trait InvoiceRepository: Send + Sync {
         action: &ActionPerformed,
     ) -> Result<(), RepositoryError>;
 
+    /// Saves a `processing` note not sent yet: `invoice` is `read` signed, or rejected unsent. It is
+    /// a conflict once the note left `processing`, was signed, or was sent anew since `read`.
+    async fn save_unsent(
+        &self,
+        read: &Invoice,
+        invoice: &Invoice,
+        files: &[NewFile],
+        action: &ActionPerformed,
+    ) -> Result<(), RepositoryError>;
+
     async fn save_with_mark(
         &self,
         invoice: &Invoice,

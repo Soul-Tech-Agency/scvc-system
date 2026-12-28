@@ -26,7 +26,8 @@ pub struct SetSaleAllocationsRequest {
     pub allocations: Vec<LineRequest>,
     pub remainder_price_per_sack: Option<i64>,
     pub confirm_over_contract: bool,
-    /// Needed to change a priced sale: its receivables and commissions are redone.
+    /// Needed to change a priced sale, whose receivables and commissions are redone, and to leave the
+    /// remainder without its typed price.
     pub confirm_end_allocations: bool,
     /// The reason of a correction, taken only while the sale has a live NF-e or the change touches a
     /// part whose fixation receivable has money received.
@@ -66,6 +67,14 @@ fn fixation_values(sale: &Sale) -> Vec<(Option<Uuid>, Option<i64>)> {
         .collect();
     found.sort();
     found
+}
+
+/// The remainder is still there, with other grams, and its typed price wasn't sent again.
+fn loses_remainder_price(stored: &Sale, sale: &Sale) -> bool {
+    stored.unallocated_quantity() > 0
+        && stored.price_per_sack().is_some()
+        && sale.unallocated_quantity() > 0
+        && sale.price_per_sack().is_none()
 }
 
 /// ADR 0037 D7.f: a sale with a live NF-e changes only as a correction that keeps the note's
@@ -186,10 +195,20 @@ impl SetSaleAllocationsUseCase {
         if has_note {
             check_invoiced(&stored, &done)?;
         }
-        if stored.status() == CommercialStatus::Priced && !request.confirm_end_allocations {
+        let priced = stored.status() == CommercialStatus::Priced;
+        let price_lost = loses_remainder_price(&stored, &done.sale);
+        if (priced || price_lost) && !request.confirm_end_allocations {
+            let mut message = String::new();
+            if priced {
+                message.push_str("Esta venda já tem preço. Mudar a divisão estorna e refaz as contas e as comissões das partes que mudam. ");
+            }
+            if price_lost {
+                message.push_str("A parte sem contrato perde o preço digitado, e a conta a receber dela, se houver, é estornada: para manter um preço, informe-o de novo. ");
+            }
+            message.push_str("Confirme para continuar.");
             return Err(UseCaseError::FieldRule {
                 code: "sale_split_confirmation_required",
-                message: "Esta venda já tem preço. Mudar a divisão estorna e refaz as contas e as comissões das partes que mudam. Confirme para continuar.".to_string(),
+                message,
                 field: "confirm_end_allocations",
             });
         }
@@ -292,6 +311,8 @@ mod tests {
     use crate::enterprise::value_objects::pricing::Pricing;
     use crate::enterprise::value_objects::reversal_reason::ReversalReason;
     use crate::enterprise::value_objects::title_origin::TitleOrigin;
+
+    const PRICE_LOST: &str = "A parte sem contrato perde o preço digitado";
 
     struct TwoPartLoad {
         kit: Kit,
@@ -1409,16 +1430,61 @@ mod tests {
             Some(receivable)
         );
 
-        let resized = set(
-            &t.kit,
-            priced_change(&moved, vec![line(&t.c032, 20_000_000)]),
-        )
-        .await
-        .unwrap();
+        let lines = vec![line(&t.c032, 20_000_000)];
+        let unconfirmed = set(&t.kit, request(&moved, lines.clone())).await;
+        let Err(UseCaseError::FieldRule { code, message, .. }) = unconfirmed else {
+            panic!("expected the confirmation, got {unconfirmed:?}");
+        };
+        assert_eq!(code, "sale_split_confirmation_required");
+        assert!(message.starts_with("Esta venda já tem preço."));
+        assert!(message.contains(PRICE_LOST), "{message}");
+        let resized = set(&t.kit, priced_change(&moved, lines)).await.unwrap();
 
         assert_eq!(resized.status(), CommercialStatus::Pending);
         assert_eq!(resized.price_per_sack(), None);
         assert!(receivable_of(&t.kit, TitleOrigin::Sale(priced.id())).is_none());
+    }
+
+    #[tokio::test]
+    async fn a_pending_sale_loses_its_remainder_price_only_once_confirmed() {
+        let kit = Kit::new();
+        let to_be_fixed = kit.contract(
+            ContractKind::Sale,
+            1_000,
+            Pricing::ToBeFixed,
+            PaymentModality::OnFixation,
+            Some(0),
+            None,
+        );
+        let sale = kit.sale(kit.buyer, 600, "2026-03-05T15:00:00Z");
+        let first = set(
+            &kit,
+            SetSaleAllocationsRequest {
+                remainder_price_per_sack: Some(6_000),
+                ..request(&sale, vec![line(&to_be_fixed, sacks(400))])
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(first.status(), CommercialStatus::Pending);
+        let receivable = receivable_of(&kit, TitleOrigin::Sale(sale.id()));
+        assert!(receivable.is_some());
+        let lines = vec![line(&to_be_fixed, sacks(300))];
+
+        let unconfirmed = set(&kit, request(&first, lines.clone())).await;
+
+        let Err(UseCaseError::FieldRule { code, message, .. }) = unconfirmed else {
+            panic!("expected the confirmation, got {unconfirmed:?}");
+        };
+        assert_eq!(code, "sale_split_confirmation_required");
+        assert!(message.starts_with(PRICE_LOST), "{message}");
+        assert_eq!(
+            receivable_of(&kit, TitleOrigin::Sale(sale.id())),
+            receivable
+        );
+        let confirmed = set(&kit, priced_change(&first, lines)).await.unwrap();
+        assert_eq!(confirmed.price_per_sack(), None);
+        assert!(receivable_of(&kit, TitleOrigin::Sale(sale.id())).is_none());
     }
 
     #[tokio::test]

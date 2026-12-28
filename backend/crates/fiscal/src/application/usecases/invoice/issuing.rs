@@ -725,11 +725,13 @@ pub async fn transmit(
 /// Signs and sends a `processing` note. The sale is claimed at the version the note was built from
 /// just before: a split that didn't see the note then loses to it, and a sale already changed
 /// leaves the note `rejected` here, unsent, to be sent again with its own number (ADR 0037 D11).
+/// Both saves are refused when the note is no longer as read here, and nothing is sent: the check
+/// and a stalled sender may hold the same note.
 pub async fn sign_and_send(
     deps: &IssuingDeps,
     actor: &Actor,
     action_name: &str,
-    mut invoice: Invoice,
+    read: Invoice,
     sale: ReadSale,
     profile: &FiscalProfile,
     document: &NfeDocument,
@@ -739,44 +741,35 @@ pub async fn sign_and_send(
         .gateway
         .sign(&certificate, document.environment, document)
         .await?;
-    if !deps
+    let claimed = deps
         .finance
-        .claim_sale(invoice.company_id(), sale.id, sale.version)
-        .await?
-    {
-        let unsent = SefazReply {
+        .claim_sale(read.company_id(), sale.id, sale.version)
+        .await?;
+    let mut invoice = read.clone();
+    let mut files = Vec::new();
+    if claimed {
+        invoice.sign(signed.access_key)?;
+        files.push(NewFile {
+            kind: FileKind::SignedXml,
+            bytes: signed.xml.clone().into_bytes(),
+        });
+    } else {
+        invoice.record_answer(SefazAnswer {
+            step: SefazStep::Transmission,
             result: IssueStatus::Rejected,
             code: "sale_changed".to_string(),
             message: SALE_CHANGED_UNSENT.to_string(),
             reference: None,
             answered_at: Utc::now(),
-            authorized_xml: None,
-        };
-        return record_reply(
-            deps,
-            actor,
-            action_name,
-            invoice,
-            unsent,
-            SefazStep::Transmission,
-        )
-        .await;
+        })?;
     }
-    let previous = invoice.status();
-    let before = invoice_json(&invoice);
-    invoice.sign(signed.access_key)?;
-    let action = action(actor, action_name, Some(before), &invoice);
+    let action = action(actor, action_name, Some(invoice_json(&read)), &invoice);
     deps.invoices
-        .save(
-            &invoice,
-            previous,
-            &[NewFile {
-                kind: FileKind::SignedXml,
-                bytes: signed.xml.clone().into_bytes(),
-            }],
-            &action,
-        )
+        .save_unsent(&read, &invoice, &files, &action)
         .await?;
+    if !claimed {
+        return Ok(invoice);
+    }
     transmit(deps, actor, action_name, invoice, &certificate, &signed.xml).await
 }
 
