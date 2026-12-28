@@ -272,6 +272,7 @@ pub struct PositionTitleLine {
     pub next_due_on: Option<chrono::NaiveDate>,
     pub amount: i64,
     pub settled_amount: i64,
+    pub reversed_amount: i64,
     pub open_amount: i64,
     pub purchase: Option<PositionPurchase>,
 }
@@ -297,6 +298,7 @@ fn title_line(line: TitleLine) -> Result<PositionTitleLine, UseCaseError> {
         next_due_on: line.next_due_on,
         amount: to_cents(line.amount)?,
         settled_amount: to_cents(line.settled_amount)?,
+        reversed_amount: to_cents(line.reversed_amount)?,
         open_amount: to_cents(line.open_amount)?,
         purchase,
     })

@@ -7,7 +7,10 @@ use shared_kernel::{Actor, PageMeta, UseCaseError};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
-use super::common::{ContractSummaryData, DeliveryCommissionData, FinanceState, TitleSummaryData};
+use super::common::{
+    ContractSummaryData, DeliveryCommissionData, FinanceState, TitleSummaryData,
+    fixation_title_status,
+};
 use crate::application::usecases::Labels;
 use crate::application::usecases::sale::cancel::{CancelSaleRequest, CancelSaleUseCase};
 use crate::application::usecases::sale::get::{GetSaleRequest, GetSaleUseCase};
@@ -62,7 +65,8 @@ impl SaleItemData {
             fixation_fixed_on: fixation.map(|fixation| fixation.fixed_on()),
             fixation_receivable_id: receivable.map(|title| title.id()),
             fixation_receivable_amount: receivable.map(|title| title.amount()),
-            fixation_receivable_status: receivable.map(|title| title.status().as_str().to_string()),
+            fixation_receivable_status: receivable
+                .map(|title| fixation_title_status(title, labels).to_string()),
             board_price_id: item.board_price_id(),
             board_price: entry.map(|entry| entry.price_per_sack()),
             board_price_effective_at: entry.map(|entry| entry.effective_at()),
@@ -201,7 +205,7 @@ fn allocation_title(sale: &Sale, allocation_id: Uuid, labels: &Labels) -> TitleS
     money_ids(sale, allocation_id)
         .find(|id| labels.title_of(*id).is_some())
         .map_or_else(
-            || TitleSummaryData::of(None, 0),
+            || TitleSummaryData::of(None, 0, 0),
             |id| TitleSummaryData::from_labels(labels, id),
         )
 }

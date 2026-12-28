@@ -8252,7 +8252,7 @@ mod barter {
             barter.contract.id(),
             delivered.id()
         )));
-        assert!(row.ends_with(";Compensação na troca;;;;"));
+        assert!(row.ends_with(";Compensação na troca;;;;;"));
         let settlements = file("financeiro/baixas.csv");
         let rows: Vec<&str> = settlements
             .lines()

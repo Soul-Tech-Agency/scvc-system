@@ -105,7 +105,8 @@ export function TitleStatusBadge({ status, kind, origin }: { status: string; kin
     );
   }
   if (status === "reversed") return <StatusBadge variant="secondary" icon={Undo2} label="Estornado" />;
-  return <StatusBadge variant="outline" icon={CircleDashed} label="Em aberto" />;
+  if (status === "open") return <StatusBadge variant="outline" icon={CircleDashed} label="Em aberto" />;
+  return <StatusBadge variant="outline" icon={CircleHelp} label={status} />;
 }
 
 export function CommissionStatusBadge({ status }: { status: string }) {

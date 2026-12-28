@@ -239,7 +239,7 @@ async fn a_full_reversal_reads_back_retired_with_its_offset_and_reason_code(pool
     let (title, offset) = reversed(&repositories, &kit, TitleOrigin::Sale(Uuid::now_v7())).await;
 
     assert_eq!(title.reversed_by_offset_id(), Some(offset.id()));
-    assert_eq!(title_status(&title, 0), "reversed");
+    assert_eq!(title_status(&title, 0, 0), "reversed");
     assert_eq!(title.open_amount(), 0);
     let stored = repositories
         .settlements
@@ -378,6 +378,7 @@ async fn the_compensacoes_export_labels_a_reversal_and_carries_its_reason(pool: 
     let columns: Vec<&str> = line.split(';').collect();
     assert_eq!(columns[7], "Estorno");
     assert_eq!(columns[8], "Venda cancelada");
+    assert_eq!(columns[12], "sale_canceled");
 }
 
 fn plain(kit: &Kit, purpose: OffsetPurpose) -> OffsetRecord {

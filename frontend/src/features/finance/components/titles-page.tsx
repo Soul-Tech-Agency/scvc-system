@@ -66,7 +66,7 @@ import { TitleOrigin, useOriginHref } from "./title-origin";
 export const DEFAULT_TITLE_PERIOD = "todos";
 
 const PARTNER_FILTER_NOTE_ID = "titles-partner-filter-note";
-const STATUSES = ["open", "overdue", "settled", "todas"] as const;
+const STATUSES = ["open", "overdue", "settled", "reversed", "todas"] as const;
 type StatusFilter = (typeof STATUSES)[number];
 
 const ORIGINS: Readonly<Record<TitleKind, readonly string[]>> = {
@@ -612,6 +612,7 @@ function TitlesList({ kind, onSettle }: { kind: TitleKind; onSettle: (title: Tit
   const statusOptions = [
     { value: "overdue", label: "Vencidas" },
     { value: "settled", label: kindTexts.settledPlural },
+    ...(kind === "receivable" ? [{ value: "reversed", label: "Estornadas" }] : []),
     { value: "todas", label: "Todas" },
   ];
   const originOptions = ORIGINS[kind].map((origin) => ({ value: origin, label: titleOriginLabel(origin) }));
@@ -810,7 +811,7 @@ function TitlesList({ kind, onSettle }: { kind: TitleKind; onSettle: (title: Tit
       <div className="mb-2 flex flex-col gap-3">
         {filterArea}
       </div>
-      {totals && total !== undefined && status !== "settled" ? (
+      {totals && total !== undefined && status !== "settled" && status !== "reversed" ? (
         <p
           className={cn("mb-4 text-sm tabular-nums", titles.isPlaceholderData && "opacity-60")}
           aria-busy={titles.isPlaceholderData || undefined}

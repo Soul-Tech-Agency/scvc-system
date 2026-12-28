@@ -17,6 +17,8 @@ pub enum TitleStatusFilter {
     Settled,
     /// Closed only by "Não cobrar" (#140 W-8 (a)); `Settled` leaves these out.
     NotCharged,
+    /// "Estornado": closed only by a reversal; `Settled` leaves these out too.
+    Reversed,
 }
 
 impl std::str::FromStr for TitleStatusFilter {
@@ -28,9 +30,10 @@ impl std::str::FromStr for TitleStatusFilter {
             "overdue" => Ok(TitleStatusFilter::Overdue),
             "settled" => Ok(TitleStatusFilter::Settled),
             "not_charged" => Ok(TitleStatusFilter::NotCharged),
+            "reversed" => Ok(TitleStatusFilter::Reversed),
             _ => Err(DomainError::Invalid {
                 field: "status",
-                message: "Situação inválida: use open, overdue, settled ou not_charged."
+                message: "Situação inválida: use open, overdue, settled, not_charged ou reversed."
                     .to_string(),
             }),
         }

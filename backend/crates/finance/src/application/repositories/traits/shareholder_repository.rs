@@ -39,7 +39,9 @@ pub struct TitleLine {
     pub payroll: bool,
     pub next_due_on: Option<NaiveDate>,
     pub amount: i128,
+    /// Without what a reversal took back, which is `reversed_amount`.
     pub settled_amount: i128,
+    pub reversed_amount: i128,
     pub open_amount: i128,
     pub purchase: Option<PurchaseBreakdown>,
 }

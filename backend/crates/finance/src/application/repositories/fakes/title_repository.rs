@@ -9,12 +9,18 @@ use super::{FakeFinance, paginate};
 use crate::application::repositories::traits::title_repository::{
     TitleFilter, TitlePage, TitleRepository, TitleStatusFilter,
 };
-use crate::enterprise::entities::title::Title;
+use crate::enterprise::entities::title::{Title, title_status};
+use crate::enterprise::value_objects::offset_purpose::OffsetPurpose;
 use crate::enterprise::value_objects::title_origin::{TitleOrigin, TitleOriginKind};
 
-fn matches(title: &Title, filter: &TitleFilter, today: NaiveDate, not_charged: i64) -> bool {
-    let only_not_charged =
-        title.open_amount() == 0 && not_charged > 0 && not_charged == title.settled();
+fn matches(
+    title: &Title,
+    filter: &TitleFilter,
+    today: NaiveDate,
+    not_charged: i64,
+    reversed: i64,
+) -> bool {
+    let status = title_status(title, not_charged, reversed);
     filter.kind.is_none_or(|kind| title.kind() == kind)
         && filter.partner_id.is_none_or(|id| {
             title.partner_id() == Some(id)
@@ -41,8 +47,9 @@ fn matches(title: &Title, filter: &TitleFilter, today: NaiveDate, not_charged: i
         && filter.status.is_none_or(|status| match status {
             TitleStatusFilter::Open => title.open_amount() > 0,
             TitleStatusFilter::Overdue => title.is_overdue(today),
-            TitleStatusFilter::Settled => title.open_amount() == 0 && !only_not_charged,
-            TitleStatusFilter::NotCharged => only_not_charged,
+            TitleStatusFilter::Settled => status == "settled",
+            TitleStatusFilter::NotCharged => status == "not_charged",
+            TitleStatusFilter::Reversed => status == "reversed",
         })
         && (!filter.not_charged || not_charged > 0)
         && (filter.due == Default::default()
@@ -137,7 +144,7 @@ impl TitleRepository for FakeFinance {
         page: &PageRequest,
     ) -> Result<TitlePage, RepositoryError> {
         let state = self.state();
-        let not_charged = |title: &Title| -> i64 {
+        let settled_by = |title: &Title, purposes: &[OffsetPurpose]| -> i64 {
             state
                 .settlements
                 .iter()
@@ -148,12 +155,7 @@ impl TitleRepository for FakeFinance {
                             state.offsets.iter().any(|offset| {
                                 offset.id() == offset_id
                                     && !offset.is_removed()
-                                    && matches!(
-                                        offset.purpose(),
-                                        crate::enterprise::value_objects::offset_purpose::OffsetPurpose::NotCharged
-                                            | crate::enterprise::value_objects::offset_purpose::OffsetPurpose::CreditorForgave
-                                            | crate::enterprise::value_objects::offset_purpose::OffsetPurpose::IntercompanyNotCharged
-                                    )
+                                    && purposes.contains(&offset.purpose())
                             })
                         })
                 })
@@ -164,7 +166,18 @@ impl TitleRepository for FakeFinance {
             .titles
             .iter()
             .filter(|title| title.company_id() == company_id && !title.is_removed())
-            .filter(|title| matches(title, filter, today, not_charged(title)))
+            .filter(|title| {
+                let not_charged = settled_by(
+                    title,
+                    &[
+                        OffsetPurpose::NotCharged,
+                        OffsetPurpose::CreditorForgave,
+                        OffsetPurpose::IntercompanyNotCharged,
+                    ],
+                );
+                let reversed = settled_by(title, &[OffsetPurpose::Reversal]);
+                matches(title, filter, today, not_charged, reversed)
+            })
             .cloned()
             .collect();
         titles.sort_by(|a, b| {

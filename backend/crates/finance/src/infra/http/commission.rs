@@ -98,6 +98,7 @@ impl CommissionData {
                 crate::enterprise::entities::title::title_status(
                     title,
                     labels.not_charged_share(title.id(), None),
+                    labels.reversed_share(title.id(), None),
                 )
                 .to_string()
             }),

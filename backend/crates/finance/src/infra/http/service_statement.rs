@@ -157,7 +157,7 @@ impl StatementData {
             total: statement.total(),
             status: statement.status().as_str(),
             reversed_at: statement.reversed_at(),
-            title: TitleSummaryData::of(view.title.as_ref(), view.title_not_charged),
+            title: TitleSummaryData::of(view.title.as_ref(), view.title_not_charged, 0),
             received_amount: view.received_amount(),
             items: statement
                 .items()

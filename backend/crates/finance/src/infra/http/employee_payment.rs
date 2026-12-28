@@ -105,7 +105,7 @@ impl EmployeePaymentData {
             status: payment.status().as_str().to_string(),
             origin: payment.origin().kind().as_str().to_string(),
             open_amount: title.map(|title| title.open_amount()),
-            title: TitleSummaryData::of(title, 0),
+            title: TitleSummaryData::of(title, 0, 0),
             created_at: payment.created_at(),
         }
     }

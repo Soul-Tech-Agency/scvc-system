@@ -11,7 +11,7 @@ use super::queries::{find_category_expenses, find_sale_titles_by_movement, find_
 use super::repositories as pg_repositories;
 use super::testing::migrate;
 use super::ticket_links::ticket_commercial_links;
-use crate::application::repositories::traits::title_repository::TitleFilter;
+use crate::application::repositories::traits::title_repository::{TitleFilter, TitleStatusFilter};
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::Repositories;
 use crate::application::usecases::fixtures::{Kit, sacks};
@@ -291,6 +291,33 @@ async fn the_titles_list_keeps_the_reversed_ones_and_owes_only_the_active_one(po
     every.sort();
     assert_eq!(listed, every);
     assert_eq!(page.open_amount, 1_200);
+    for (status, mut expected) in [
+        (TitleStatusFilter::Settled, Vec::new()),
+        (TitleStatusFilter::Reversed, sale.ids()[..2].to_vec()),
+    ] {
+        let filter = TitleFilter {
+            status: Some(status),
+            ..TitleFilter::default()
+        };
+        let mut found: Vec<Uuid> = sale
+            .repositories
+            .titles
+            .list(
+                sale.company(),
+                &filter,
+                today(),
+                &PageRequest::new(None, None).unwrap(),
+            )
+            .await
+            .unwrap()
+            .items
+            .iter()
+            .map(Title::id)
+            .collect();
+        found.sort();
+        expected.sort();
+        assert_eq!(found, expected, "{status:?}");
+    }
     let missing: Vec<Uuid> = sqlx::query_scalar(
         "SELECT title_id FROM finance.titles_missing_invoice WHERE company_id = $1",
     )
@@ -326,7 +353,10 @@ async fn a_reversal_is_neither_owed_nor_received(pool: PgPool) {
         .iter()
         .find(|line| line.category_id == sale.kit.income().id())
         .unwrap();
-    assert_eq!((sales.done, sales.not_charged), (0, 0));
+    assert_eq!(
+        (sales.done, sales.not_charged, sales.reversed),
+        (0, 0, 2_100)
+    );
 }
 
 #[sqlx::test(migrations = false)]

@@ -28,7 +28,7 @@ use crate::application::usecases::title::update::{
     TitleUpdateWarning, UpdateTitleRequest, UpdateTitleUseCase,
 };
 use crate::application::usecases::title::{InstallmentInput, TitleView};
-use crate::enterprise::entities::title::Title;
+use crate::enterprise::entities::title::{Title, installment_status, title_status};
 use crate::enterprise::value_objects::calendar::today;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
 
@@ -99,7 +99,10 @@ pub struct InstallmentData {
     settled_money: i64,
     /// The live "Não cobrar" part of `settled` (display, #140)
     not_charged: i64,
+    /// The part of `settled` a reversal took back ("Estornado"): neither money nor "Não cobrado"
+    reversed: i64,
     open: i64,
+    /// `open`, `partial`, `settled`, or `reversed` (closed only by a reversal)
     #[schema(example = "open")]
     status: String,
     overdue: bool,
@@ -211,13 +214,16 @@ pub struct TitleData {
     purchase_request_number: Option<String>,
     amount: i64,
     /// What was settled with money (payments, inter-company, barter): every live settlement but
-    /// the "Não cobrar" ones
+    /// the "Não cobrar" ones and the reversed share
     settled_amount: i64,
     /// The live "Não cobrado" / "Perdoado pelo credor" (#140)
     not_charged_amount: i64,
+    /// "Estornado": what a reversal took back, in part or in full. `amount` = `settled_amount` +
+    /// `not_charged_amount` + `reversed_amount` + `open_amount`
+    reversed_amount: i64,
     open_amount: i64,
     /// `open`, `partial`, `settled`, `not_charged` (closed only by "Não cobrar", #140 W-8 (a)), or
-    /// `reversed` ("Estornado": closed for good by a reversal, ADR 0042 D2.R 1)
+    /// `reversed` ("Estornado": closed only by a reversal, ADR 0042 D2.R 1)
     #[schema(example = "partial")]
     status: String,
     overdue: bool,
@@ -244,7 +250,8 @@ impl TitleData {
         let today = today();
         let category = labels.category(title.category_id());
         let not_charged = labels.not_charged_share(title.id(), None);
-        let status = crate::enterprise::entities::title::title_status(title, not_charged);
+        let reversed = labels.reversed_share(title.id(), None);
+        let status = title_status(title, not_charged, reversed);
         Self {
             id: title.id(),
             kind: title.kind().as_str().to_string(),
@@ -280,8 +287,9 @@ impl TitleData {
                 .and_then(|id| labels.purchase_request_number(id))
                 .map(str::to_string),
             amount: title.amount(),
-            settled_amount: title.settled() - not_charged,
+            settled_amount: title.settled() - not_charged - reversed,
             not_charged_amount: not_charged,
+            reversed_amount: reversed,
             open_amount: title.open_amount(),
             status: status.to_string(),
             overdue: title.is_overdue(today),
@@ -294,15 +302,17 @@ impl TitleData {
                 .map(|installment| {
                     let not_charged =
                         labels.not_charged_share(title.id(), Some(installment.number()));
+                    let reversed = labels.reversed_share(title.id(), Some(installment.number()));
                     InstallmentData {
                         number: installment.number(),
                         due_on: installment.due_on(),
                         amount: installment.amount(),
                         settled: installment.settled(),
-                        settled_money: installment.settled() - not_charged,
+                        settled_money: installment.settled() - not_charged - reversed,
                         not_charged,
+                        reversed,
                         open: installment.open(),
-                        status: installment.status().as_str().to_string(),
+                        status: installment_status(installment, reversed).to_string(),
                         overdue: installment.is_overdue(today),
                         reimbursement: installment.reimbursement().map(|owed| {
                             InstallmentReimbursementData {
@@ -744,7 +754,7 @@ pub async fn register(
     security(("session" = []), ("integration_key" = [])),
     params(TitleListQuery),
     responses(
-        (status = 200, description = "The company's titles not removed, by the next open due date (settled ones last), then latest first. `status`: `open` (anything left to settle, partial and overdue included), `overdue` (an open installment past its due date), `settled`, or `not_charged` (closed only by \"Não cobrar\", never in `settled`); `not_charged=true` keeps the titles with a live \"Não cobrar\"; `from` and `to` keep the titles with an installment due in the period; `origin` is `manual`, `purchase`, `sale`, `fixation`, `withdrawal`, `freight`, `input_purchase`, `brokerage`, `monthly_withholding`, or another origin a title answers; `origin=sale` also keeps the receivables of a sale's shares (`sale_allocation`). Each title carries `origin_sale_id`, the sale of a `sale_allocation` title (`null` for every other origin). `meta.totals` sums what is left to settle in the whole filtered set, and the overdue part of it", body = TitleListBody),
+        (status = 200, description = "The company's titles not removed, by the next open due date (settled ones last), then latest first. `status`: `open` (anything left to settle, partial and overdue included), `overdue` (an open installment past its due date), `settled`, `not_charged` (closed only by \"Não cobrar\", never in `settled`), or `reversed` (\"Estornado\": closed only by a reversal, in neither of the two); `not_charged=true` keeps the titles with a live \"Não cobrar\"; `from` and `to` keep the titles with an installment due in the period; `origin` is `manual`, `purchase`, `sale`, `fixation`, `withdrawal`, `freight`, `input_purchase`, `brokerage`, `monthly_withholding`, or another origin a title answers; `origin=sale` also keeps the receivables of a sale's shares (`sale_allocation`). Each title carries `origin_sale_id`, the sale of a `sale_allocation` title (`null` for every other origin). `meta.totals` sums what is left to settle in the whole filtered set, and the overdue part of it", body = TitleListBody),
         (status = 400, description = "Malformed query (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `title:read` (`forbidden`)", body = ErrorBody),
