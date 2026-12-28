@@ -44,7 +44,7 @@ fn matches(
         && filter
             .planting_id
             .is_none_or(|id| title.planting_id() == Some(id))
-        && filter.status.is_none_or(|status| match status {
+        && filter.status.is_none_or(|wanted| match wanted {
             TitleStatusFilter::Open => title.open_amount() > 0,
             TitleStatusFilter::Overdue => title.is_overdue(today),
             TitleStatusFilter::Settled => status == "settled",
