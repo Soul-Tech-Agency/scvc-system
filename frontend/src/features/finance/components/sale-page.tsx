@@ -70,7 +70,6 @@ import {
   hasSettledPart,
   isOverContract,
   isSplitLocked,
-  isSplitPartlyLocked,
   isSplitSale,
   partName,
   remainderMissingText,
@@ -664,7 +663,7 @@ function FixSection({
       <>
         {origin !== "transfer" && sale.harvest_id !== null ? (
           <div className="flex flex-col items-start gap-1 text-sm">
-            {isSplitPartlyLocked(sale) ? (
+            {hasSettledPart(sale) ? (
               <>
                 <p className="max-w-prose">
                   {isSplitLocked(sale) ? SALE_TEXTS.fixSplitSettled : SALE_TEXTS.fixSplitPartly}

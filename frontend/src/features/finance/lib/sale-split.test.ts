@@ -19,7 +19,6 @@ import {
   canSplitSale,
   excessOf,
   isSplitLocked,
-  isSplitPartlyLocked,
   kgAndSacks,
   overContractTexts,
   partContractsText,
@@ -289,7 +288,7 @@ describe("a sale with settlements", () => {
 
   it("is locked only when nothing in it can change", () => {
     const partly = aTicketToSplit({ allocations: [settled, partB], unallocated_quantity: 0 });
-    expect([isSplitPartlyLocked(partly), isSplitLocked(partly), canSplitSale(partly)]).toEqual([true, false, true]);
+    expect([isSplitLocked(partly), canSplitSale(partly)]).toEqual([false, true]);
     const rest = aTicketToSplit({ allocations: [settled], unallocated_quantity: 57_280_200 });
     expect(isSplitLocked(rest)).toBe(false);
     const all = aTicketToSplit({ allocations: [settled, { ...partB, title_has_settlements: true }], unallocated_quantity: 0 });
@@ -298,11 +297,11 @@ describe("a sale with settlements", () => {
     expect(canSplitSale(typed)).toBe(false);
   });
 
-  it("counts a fixation's account partly received", () => {
+  it("is not locked by a fixation's account partly received", () => {
     const whole = aSale();
     expect(canSplitSale(whole)).toBe(true);
     const items = whole.items.map((item) => ({ ...item, fixation_receivable_status: "partial" }));
-    expect(canSplitSale({ ...whole, items })).toBe(false);
+    expect(canSplitSale({ ...whole, items })).toBe(true);
   });
 });
 

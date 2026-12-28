@@ -48,7 +48,7 @@ export function isSplitSale(sale: { contract_id: string | null; allocations?: re
   return sale.contract_id === null && (sale.allocations?.length ?? 0) > 0;
 }
 
-type SettledFields = PartFields & Pick<Sale, "title_has_settlements" | "items" | "contract_id" | "unallocated_quantity">;
+type SettledFields = PartFields & Pick<Sale, "title_has_settlements" | "contract_id" | "unallocated_quantity">;
 
 export function hasSettledFixation(sale: Pick<Sale, "items">): boolean {
   return sale.items.some(
@@ -56,12 +56,8 @@ export function hasSettledFixation(sale: Pick<Sale, "items">): boolean {
   );
 }
 
-export function isSplitPartlyLocked(sale: SettledFields): boolean {
-  return hasSettledPart(sale) || hasSettledFixation(sale);
-}
-
 export function isSplitLocked(sale: SettledFields): boolean {
-  if (sale.contract_id !== null || sale.allocations.length === 0) return isSplitPartlyLocked(sale);
+  if (sale.contract_id !== null || sale.allocations.length === 0) return hasSettledPart(sale);
   return sale.unallocated_quantity === 0 && sale.allocations.every((part) => part.title_has_settlements === true);
 }
 

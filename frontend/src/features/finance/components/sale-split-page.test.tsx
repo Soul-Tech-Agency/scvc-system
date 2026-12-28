@@ -15,6 +15,7 @@ import {
   SPLIT_CONTRACT_A,
   SPLIT_CONTRACT_B,
   TITLE_ID,
+  aSale,
   aSaleAllocation,
   aSplitCandidate,
   aTicketToSplit,
@@ -445,16 +446,62 @@ describe("SaleSplitPage", () => {
     await waitFor(() => expect(bodies.at(-1)).toEqual(plainBody));
   });
 
-  it("shows under its line that a fixation's account has a settlement", async () => {
-    const message = "A conta já tem baixas. Estorne as baixas antes.";
-    serveSplit(
-      () => aTicketToSplit(),
-      [refusal("title_has_settlements", message, { field: "allocations[1].quantity", title_id: TITLE_ID })],
+  it("asks for the reason, and explains the refusal, when a fixation's account is partly received", async () => {
+    const toBeFixed = { ...candidates[0]!, pricing: "to_be_fixed", price_per_sack: null };
+    const whole = aSale({ version: 3 });
+    const sale = {
+      ...whole,
+      contract_id: SPLIT_CONTRACT_A,
+      items: whole.items.map((item) => ({ ...item, fixation_receivable_status: "partial" })),
+      allocations: [
+        aSaleAllocation({
+          contract_pricing: "to_be_fixed",
+          contract_price_per_sack: null,
+          quantity: whole.quantity,
+          value: whole.value,
+        }),
+      ],
+    };
+    const locked = "Esta venda já tem nota ou recebimento: corrija a alocação informando o motivo.";
+    const bodies = serveSplit(
+      () => sale,
+      [
+        refusal("sale_allocation_locked", locked),
+        refusal("title_has_settlements", "A conta já tem baixas. Estorne as baixas antes.", {
+          field: "allocations[0].quantity",
+          title_id: TITLE_ID,
+        }),
+      ],
+      { candidates: [toBeFixed, candidates[1]!], lines: [] },
     );
     renderPage(<SaleSplitPage id={SALE_ID} />);
-    await userEvent.click(await save());
-    expect(await screen.findByText(message)).toBeInTheDocument();
-    expect(await quantity(2)).toHaveAccessibleDescription(expect.stringContaining(message));
+    const line = await quantity(1);
+    expect(screen.getByText("A conta da fixação já tem baixa: a parte paga não pode sair deste contrato.")).toBeInTheDocument();
+    await userEvent.clear(line);
+    await userEvent.type(line, "1000");
+    const confirm = async () => {
+      await waitFor(async () => expect(await save()).toBeEnabled());
+      await userEvent.click(await save());
+      const dialog = await screen.findByRole("alertdialog", { name: "Mudar a divisão desta venda?" });
+      await userEvent.click(within(dialog).getByRole("button", { name: "Mudar a divisão" }));
+    };
+    await confirm();
+    const reason = await screen.findByRole("textbox", { name: "Motivo da correção" });
+    expect(screen.getByText(locked)).toBeInTheDocument();
+    expect(screen.queryByText(/^Esta venda já tem nota fiscal/)).not.toBeInTheDocument();
+    await waitFor(() => expect(reason).toHaveFocus());
+    await userEvent.type(reason, "Peso trocado");
+    await confirm();
+    const below =
+      "A conta da fixação ficaria abaixo do que já foi recebido. Estorne as baixas antes ou deixe mais peso neste contrato.";
+    expect(await screen.findByText(below)).toBeInTheDocument();
+    expect(await quantity(1)).toHaveAccessibleDescription(expect.stringContaining(below));
+    expect(bodies.at(-1)).toEqual({
+      version: 3,
+      allocations: [{ contract_id: SPLIT_CONTRACT_A, quantity: 1_000_000 }],
+      confirm_end_allocations: true,
+      correction: { note: "Peso trocado" },
+    });
   });
 
   it("keeps the price of the part without contract when its field is left empty", async () => {

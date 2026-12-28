@@ -108,6 +108,8 @@ export const SALE_SPLIT_TEXTS = {
   settled: "Esta venda já tem recebimento. Estorne as baixas para mudar a divisão.",
   seeTitle: "Ver a conta",
   fixationPaid: "A conta da fixação já tem baixa: a parte paga não pode sair deste contrato.",
+  fixationBelow:
+    "A conta da fixação ficaria abaixo do que já foi recebido. Estorne as baixas antes ou deixe mais peso neste contrato.",
   noted:
     "Esta venda já tem nota fiscal. A divisão só muda como correção, com o motivo, e sem mudar o valor total nem as parcelas da nota.",
   reason: "Motivo da correção",
@@ -169,10 +171,10 @@ const INVOICED_CODES: readonly string[] = ["sale_invoiced_value_change", "sale_i
 
 const REFRESH_CODES: readonly string[] = ["conflict", "sale_not_pending", "allocation_exceeds_sale"];
 
-function atItsLine(error: ApiError, hasRemainder: boolean): ApiError | null {
+function atItsLine(error: ApiError, message: string, hasRemainder: boolean): ApiError | null {
   const path = error.field ? LINE_FIELDS[error.field] : undefined;
   if (!path || (path === "remainder" && !hasRemainder)) return null;
-  return new ApiError({ status: 422, code: "invalid", message: error.message, field: error.field });
+  return new ApiError({ status: 422, code: "invalid", message, field: error.field });
 }
 
 type Origin = { href: string; breadcrumb: PageBreadcrumbProps };
@@ -380,12 +382,12 @@ function SplitEditor({
     atFooter?: boolean;
   } | null>(null);
   const noteRead = useSaleHasNote(sale.id);
-  const [noteAsked, setNoteAsked] = useState<boolean | null>(null);
-  const noted = noteAsked ?? noteRead === true;
+  const [reasonAsked, setReasonAsked] = useState<boolean | null>(null);
+  const needsReason = reasonAsked ?? noteRead === true;
   const [announcement, setAnnouncement] = useState("");
   const addButton = useRef<HTMLButtonElement>(null);
   const form = useForm<SaleSplitInput, unknown, SaleSplitValues>({
-    resolver: zodResolver(saleSplitSchema(sale.quantity, (values) => noted && splitChanged(values, sale))),
+    resolver: zodResolver(saleSplitSchema(sale.quantity, (values) => needsReason && splitChanged(values, sale))),
     mode: "onTouched",
     defaultValues: { lines: start.lines, remainder: keptPrice(sale), reason: "" },
   });
@@ -504,19 +506,24 @@ function SplitEditor({
       }
     } catch (error) {
       if (!isApiError(error)) throw error;
-      const placed = atItsLine(error, hasRemainder);
+      const titleId = errorTitleId(error);
+      const message =
+        titleId !== null && sale.items.some((item) => item.fixation_receivable_id === titleId)
+          ? SALE_SPLIT_TEXTS.fixationBelow
+          : error.message;
+      const placed = atItsLine(error, message, hasRemainder);
       if (REFRESH_CODES.includes(error.code)) {
         setBlocking({ message: error.message, refresh: true, titleId: null });
       } else if (placed) throw placed;
       else if (SETTLED_CODES.includes(error.code)) {
-        setBlocking({ message: error.message, refresh: false, titleId: errorTitleId(error) });
+        setBlocking({ message, refresh: false, titleId });
       } else if (INVOICED_CODES.includes(error.code)) {
         setBlocking({ message: error.message, refresh: false, titleId: null, atFooter: true });
       } else if (error.code === "sale_allocation_locked") {
-        setNoteAsked(true);
+        setReasonAsked(true);
         setBlocking({ message: error.message, refresh: false, titleId: null });
         throw new ApiError({ status: 422, code: "invalid", message: SALE_SPLIT_MESSAGES.reason, field: "reason" });
-      } else if (error.code === "invalid" && error.field === "correction") setNoteAsked(false);
+      } else if (error.code === "invalid" && error.field === "correction") setReasonAsked(false);
       throw error;
     }
   };
@@ -732,7 +739,7 @@ function SplitEditor({
       <Form form={form} onSubmit={onSubmit} apiErrors={API_ERRORS} className="gap-6">
         {blocking?.refresh ? <RefreshAlert message={blocking.message} onRefresh={onRefresh} /> : null}
         {blocking?.atFooter ? null : blockingAlert}
-        {noted ? (
+        {needsReason && noteRead ? (
           <Alert variant="warning" role="status">
             <TriangleAlert aria-hidden="true" />
             <AlertDescription>{SALE_SPLIT_TEXTS.noted}</AlertDescription>
@@ -890,7 +897,7 @@ function SplitEditor({
         <p role="status" className="sr-only">
           {announcement}
         </p>
-        {noted ? (
+        {needsReason ? (
           <FormField
             control={form.control}
             name="reason"
