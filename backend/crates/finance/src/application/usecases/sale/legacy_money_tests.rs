@@ -57,6 +57,8 @@ async fn allocate(kit: &Kit, sale_id: Uuid, contract: &Contract) -> Sale {
                 buyer_id: None,
                 price_per_sack: None,
                 contract_id: Some(contract.id()),
+                version: None,
+                confirm_end_allocations: None,
             },
         )
         .await
@@ -198,7 +200,11 @@ async fn undoing_a_sale_reverses_its_receivable_wherever_it_is_stored() {
         .await
         .unwrap();
 
-        assert_eq!(undone.status(), CommercialStatus::Canceled, "{under:?}");
+        assert_eq!(
+            undone.sale.status(),
+            CommercialStatus::Canceled,
+            "{under:?}"
+        );
         assert!(
             matches!(changes.titles.as_slice(), [Stored::Changed(title)] if title.is_reversed()),
             "{under:?}"

@@ -390,26 +390,34 @@ pub async fn undo_offsets(
     repositories: &Repositories,
     actor: &Actor,
     sale: &Sale,
-    receivable: &mut Title,
+    receivables: &mut [Title],
     changes: &mut Changes,
 ) -> Result<bool, UseCaseError> {
     let offsets = repositories
         .settlements
         .offsets_of_sale(actor.company_id(), sale.id())
         .await?;
-    let mut titles = BTreeMap::from([(receivable.id(), receivable.clone())]);
+    let mut titles: BTreeMap<Uuid, Title> = receivables
+        .iter()
+        .map(|title| (title.id(), title.clone()))
+        .collect();
     if offsets.is_empty()
         || paid_a_marked_installment(repositories, actor.company_id(), &offsets, &mut titles)
             .await?
     {
         return Ok(false);
     }
-    if let Some(contract_id) = offsets[0].contract_id()
-        && !changes
+    let mut contract_ids: Vec<Uuid> = offsets.iter().filter_map(Offset::contract_id).collect();
+    contract_ids.sort();
+    contract_ids.dedup();
+    for contract_id in contract_ids {
+        if changes
             .touched_contracts
             .iter()
             .any(|touched| touched.id() == contract_id)
-    {
+        {
+            continue;
+        }
         let contract = repositories
             .contracts
             .find(actor.company_id(), contract_id)
@@ -419,8 +427,10 @@ pub async fn undo_offsets(
     for offset in offsets {
         reverse(repositories, None, actor, offset, &mut titles, changes).await?;
     }
-    if let Some(title) = titles.remove(&receivable.id()) {
-        *receivable = title;
+    for receivable in receivables.iter_mut() {
+        if let Some(title) = titles.remove(&receivable.id()) {
+            *receivable = title;
+        }
     }
     changes
         .titles
@@ -565,6 +575,8 @@ mod tests {
                     buyer_id: None,
                     price_per_sack: None,
                     contract_id: Some(contract.id()),
+                    version: None,
+                    confirm_end_allocations: None,
                 },
             )
             .await
@@ -1248,5 +1260,107 @@ mod tests {
             sacks(400)
         );
         assert!(of(plain.id()).barter.is_none());
+    }
+    #[tokio::test]
+    async fn undoing_a_sale_split_over_two_barter_contracts_reverses_each_offset_and_touches_each_contract_once()
+     {
+        use crate::application::repositories::traits::unit_of_work::Changes;
+        use crate::application::usecases::commercial::undo_sale;
+        use crate::application::usecases::reversal::asked_by;
+        use crate::application::usecases::sale::reallocation::LineRequest;
+        use crate::application::usecases::sale::set_allocations::{
+            SetSaleAllocationsRequest, SetSaleAllocationsUseCase,
+        };
+        use crate::enterprise::value_objects::reversal_reason::ReversalReason;
+
+        let kit = Kit::new();
+        let (first, first_purchase) = with_barter(&kit).await;
+        let (second, second_purchase) = with_barter(&kit).await;
+        let sale = kit.sale(kit.buyer, 100, "2026-03-20T15:00:00Z");
+        let split = SetSaleAllocationsUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(
+                &kit.owner(),
+                SetSaleAllocationsRequest {
+                    id: sale.id(),
+                    version: sale.version(),
+                    allocations: vec![
+                        LineRequest {
+                            contract_id: first.id(),
+                            quantity: sacks(50),
+                        },
+                        LineRequest {
+                            contract_id: second.id(),
+                            quantity: sacks(50),
+                        },
+                    ],
+                    remainder_price_per_sack: None,
+                    confirm_over_contract: false,
+                },
+            )
+            .await
+            .unwrap()
+            .data;
+        let mut offered: Vec<Uuid> = kit
+            .store
+            .state()
+            .offsets
+            .iter()
+            .filter_map(|offset| offset.contract_id())
+            .collect();
+        offered.sort();
+        let mut expected = vec![first.id(), second.id()];
+        expected.sort();
+        assert_eq!(offered, expected);
+        let mut changes = Changes::default();
+
+        let undone = undo_sale(
+            &kit.repositories,
+            &kit.owner(),
+            split,
+            asked_by(&kit.owner(), ReversalReason::TicketReversed),
+            &mut changes,
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(
+            undone.sale.status(),
+            crate::enterprise::value_objects::commercial_status::CommercialStatus::Canceled
+        );
+        let mut touched: Vec<Uuid> = changes
+            .touched_contracts
+            .iter()
+            .map(|contract| contract.id())
+            .collect();
+        touched.sort();
+        assert_eq!(touched, expected);
+        let (reversals, barters): (Vec<&Offset>, Vec<&Offset>) = changes
+            .offsets
+            .iter()
+            .map(|stored| stored.entity())
+            .partition(|offset| offset.is_reversal());
+        assert_eq!((reversals.len(), barters.len()), (2, 2));
+        assert!(barters.iter().all(|offset| offset.is_removed()));
+        for purchase in [&first_purchase, &second_purchase] {
+            let payable = changes
+                .titles
+                .iter()
+                .map(|stored| stored.entity())
+                .find(|title| title.origin() == TitleOrigin::InputPurchase(purchase.id()))
+                .unwrap();
+            assert_eq!(payable.open_amount(), 12_000_000);
+        }
+        let reversed = changes
+            .titles
+            .iter()
+            .filter(|stored| stored.entity().is_reversed())
+            .count();
+        assert_eq!(reversed, 2);
+        assert!(
+            changes
+                .titles
+                .iter()
+                .all(|stored| !stored.entity().is_removed())
+        );
     }
 }

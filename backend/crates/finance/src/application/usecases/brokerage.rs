@@ -139,7 +139,7 @@ pub fn sale_delivery(sale: &Sale) -> Delivery {
     }
 }
 
-fn contract_sale_delivery(sale: &Sale, contract_id: Uuid) -> Delivery {
+pub fn contract_sale_delivery(sale: &Sale, contract_id: Uuid) -> Delivery {
     sale.allocations()
         .active()
         .iter()
@@ -247,9 +247,8 @@ pub struct Book {
     /// What the payable keeps above its live commissions: the settled part of reversed ones, which
     /// it can never go below (ADR 0037 R2 12.3).
     carried: i64,
-    /// A commission reversed now had something settled. The payable is then written even when its
-    /// amount stays, so its version guards what the proposal was computed from.
-    overpaid: bool,
+    /// The commissions reversed now that had something settled.
+    overpaid: Vec<CommissionOrigin>,
     reversals: Vec<CommissionReversal>,
     proposals: Vec<BrokerDebitProposal>,
 }
@@ -269,7 +268,7 @@ impl Book {
             payable_before: None,
             removed_payable: None,
             carried: 0,
-            overpaid: false,
+            overpaid: Vec::new(),
             reversals: Vec::new(),
             proposals: Vec::new(),
         };
@@ -316,7 +315,7 @@ impl Book {
             payable,
             removed_payable: None,
             carried,
-            overpaid: false,
+            overpaid: Vec::new(),
             reversals: Vec::new(),
             proposals: Vec::new(),
         })
@@ -427,21 +426,21 @@ impl Book {
         origin: CommissionOrigin,
         cause: ReversalCause,
         forgiven: i64,
-    ) -> Result<bool, UseCaseError> {
+    ) -> Result<(), UseCaseError> {
         let Some(index) = self.live_index(origin) else {
-            return Ok(false);
+            return Ok(());
         };
         self.changed.insert(self.commissions[index].id());
         if self.commissions[index].counted() <= 0 {
             self.commissions[index].cancel();
-            return Ok(true);
+            return Ok(());
         }
         let reversal = self.commissions[index].reverse(cause)?;
         let (held, total) = (self.held(), self.total());
         let over = held - total - self.carried;
         if over > 0 {
             self.carried += over;
-            self.overpaid = true;
+            self.overpaid.push(origin);
             let paid = over.min(held - forgiven - total);
             if paid > 0 {
                 self.proposals
@@ -449,20 +448,25 @@ impl Book {
             }
         }
         self.reversals.push(reversal);
-        Ok(true)
+        Ok(())
     }
 
-    fn undo(&mut self, origin: CommissionOrigin) -> Option<Commission> {
-        let index = self.live_index(origin)?;
+    fn undo(&mut self, origin: CommissionOrigin) {
+        let Some(index) = self.live_index(origin) else {
+            return;
+        };
         let value = self.commissions[index].counted();
         if self.can_take_off(value) {
             self.commissions[index].cancel();
         } else {
             self.commissions[index].revert();
         }
-        let commission = self.commissions[index].clone();
-        self.changed.insert(commission.id());
-        Some(commission)
+        self.changed.insert(self.commissions[index].id());
+    }
+
+    /// Whether the delivery's commission, reversed now, had something settled.
+    pub fn overpaid_on(&self, origin: CommissionOrigin) -> bool {
+        self.overpaid.contains(&origin)
     }
 
     pub fn end(&mut self) {
@@ -730,7 +734,7 @@ impl Book {
             changes.titles.push(Stored::Changed(removed.clone()));
         }
         if let Some(payable) = &self.payable
-            && (self.overpaid || self.payable != self.payable_before)
+            && (!self.overpaid.is_empty() || self.payable != self.payable_before)
         {
             let known = self
                 .payable_before
@@ -1003,20 +1007,32 @@ pub async fn price(
     Ok(books)
 }
 
-/// Undoes the commission of one delivery, under any of the origins it may have. With a cause (a
-/// sale's) it is reversed; without one (a purchase's) it is canceled, or reverted when it was paid.
+/// Undoes the commissions of deliveries, under any of the origins each may have. With a cause (a
+/// sale's) they are reversed; without one (a purchase's) they are canceled, or reverted when paid.
 pub async fn undo(
     repositories: &Repositories,
     company_id: Uuid,
     origins: &[CommissionOrigin],
     cause: Option<ReversalCause>,
-) -> Result<Option<Book>, UseCaseError> {
-    let origins: Vec<CommissionOrigin> = origins
+) -> Result<Vec<Book>, UseCaseError> {
+    move_deliveries(repositories, company_id, origins, cause, &[]).await
+}
+
+/// [`undo`] for `ended`, and the commissions `earned` on each contract, in the same books.
+pub async fn move_deliveries(
+    repositories: &Repositories,
+    company_id: Uuid,
+    ended: &[CommissionOrigin],
+    cause: Option<ReversalCause>,
+    earned: &[(Contract, Delivery)],
+) -> Result<Vec<Book>, UseCaseError> {
+    let ended: Vec<CommissionOrigin> = ended
         .iter()
         .copied()
         .filter(|origin| origin.id().is_some())
         .collect();
-    for mut book in books_of_deliveries(repositories, company_id, &origins).await? {
+    let mut books = books_of_deliveries(repositories, company_id, &ended).await?;
+    for book in &mut books {
         let forgiven = match book.payable() {
             Some(payable) if cause.is_some() && payable.settled() > 0 => {
                 repositories
@@ -1026,33 +1042,40 @@ pub async fn undo(
             }
             _ => 0,
         };
-        let mut undone = false;
-        for origin in &origins {
-            undone |= match cause {
+        for origin in &ended {
+            match cause {
                 Some(cause) => book.reverse(*origin, cause, forgiven)?,
-                None => book.undo(*origin).is_some(),
-            };
-        }
-        if undone {
-            return Ok(Some(book));
+                None => book.undo(*origin),
+            }
         }
     }
-    Ok(None)
-}
-
-/// Reverses the commission of a sale that leaves its contract; refused once something was settled
-/// on it.
-pub async fn release(
-    repositories: &Repositories,
-    company_id: Uuid,
-    origins: &[CommissionOrigin],
-    cause: ReversalCause,
-) -> Result<Option<Book>, UseCaseError> {
-    let book = undo(repositories, company_id, origins, Some(cause)).await?;
-    if let Some(blocked) = book.as_ref().filter(|book| book.overpaid) {
-        return Err(payable_refusal(repositories, blocked).await);
+    for (contract, delivery) in earned {
+        let Some(brokerage) = repositories
+            .brokerages
+            .current_of(company_id, &[contract.id()])
+            .await?
+            .into_iter()
+            .next()
+        else {
+            continue;
+        };
+        match books
+            .iter_mut()
+            .find(|book| book.brokerage.id() == brokerage.id())
+        {
+            Some(book) => {
+                book.earn(delivery)?;
+            }
+            None => {
+                let mut book = Book::load(repositories, contract, brokerage).await?;
+                if book.earn(delivery)?.is_some() {
+                    books.push(book);
+                }
+            }
+        }
     }
-    Ok(book)
+    books.retain(Book::has_changes);
+    Ok(books)
 }
 
 pub async fn register_brokerage(

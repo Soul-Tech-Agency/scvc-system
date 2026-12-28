@@ -207,6 +207,8 @@ mod tests {
                     buyer_id: None,
                     price_per_sack: None,
                     contract_id: Some(contract.id()),
+                    version: None,
+                    confirm_end_allocations: None,
                 },
             )
             .await
@@ -222,6 +224,8 @@ mod tests {
                     buyer_id: None,
                     price_per_sack: Some(6_500),
                     contract_id: None,
+                    version: None,
+                    confirm_end_allocations: None,
                 },
             )
             .await
@@ -270,6 +274,13 @@ mod tests {
             (Pricing::Fixed(7_000), PaymentModality::OnDelivery, None),
         ] {
             let contract = kit.contract(ContractKind::Sale, 1_000, pricing, modality, days, None);
+            let version = kit
+                .repositories
+                .sales
+                .find(kit.company_id, sale.id())
+                .await
+                .unwrap()
+                .map(|stored| stored.version());
             let moved = UpdateSaleUseCase::new(kit.repositories.clone(), kit.ports.clone())
                 .handle(
                     &kit.owner(),
@@ -278,6 +289,8 @@ mod tests {
                         buyer_id: None,
                         price_per_sack: None,
                         contract_id: Some(contract.id()),
+                        version,
+                        confirm_end_allocations: Some(true),
                     },
                 )
                 .await

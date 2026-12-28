@@ -906,6 +906,7 @@ export function aSale(overrides: Partial<SaleData> = {}): SaleData {
     created_at: "2026-03-12T12:00:00Z",
     allocations: [],
     unallocated_quantity: 0,
+    version: 1,
     ...overrides,
   };
 }

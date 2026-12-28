@@ -228,6 +228,14 @@ impl FakeFinance {
             .filter(|title| !title.is_removed())
             .collect()
     }
+
+    /// Neither removed nor reversed.
+    pub fn active_titles(&self) -> Vec<Title> {
+        self.live_titles()
+            .into_iter()
+            .filter(|title| !title.is_reversed())
+            .collect()
+    }
 }
 
 pub fn paginate<T>(items: Vec<T>, page: &PageRequest) -> Page<T> {

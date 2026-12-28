@@ -604,6 +604,16 @@ async fn find_sales_answers_the_version_and_the_buyers_every_allocated_contract_
                 buyer_id: None,
                 price_per_sack: None,
                 contract_id: Some(second.id()),
+                version: Some(
+                    pg.repositories
+                        .sales
+                        .find(pg.company(), moved_sale)
+                        .await
+                        .unwrap()
+                        .unwrap()
+                        .version(),
+                ),
+                confirm_end_allocations: Some(true),
             },
         )
         .await
@@ -1381,6 +1391,8 @@ async fn a_sale_priced_by_a_fixed_contract_stores_the_receivable_and_commission_
                 buyer_id: None,
                 price_per_sack: None,
                 contract_id: Some(contract.id()),
+                version: None,
+                confirm_end_allocations: None,
             },
         )
         .await
@@ -1561,6 +1573,8 @@ async fn find_sales_gives_a_share_priced_by_fixations_only_its_fixation_installm
                 buyer_id: None,
                 price_per_sack: None,
                 contract_id: Some(contract.id()),
+                version: None,
+                confirm_end_allocations: None,
             },
         )
         .await
@@ -1757,6 +1771,8 @@ async fn a_brokered_allocation_earns_its_commission_and_cancel_keeps_the_cancele
                 buyer_id: None,
                 price_per_sack: None,
                 contract_id: Some(contract.id()),
+                version: None,
+                confirm_end_allocations: None,
             },
         )
         .await

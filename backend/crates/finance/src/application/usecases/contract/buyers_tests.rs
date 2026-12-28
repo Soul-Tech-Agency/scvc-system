@@ -423,6 +423,8 @@ async fn a_buyer_with_a_sale_of_the_contract_cannot_be_removed() {
                 buyer_id: None,
                 price_per_sack: None,
                 contract_id: Some(contract.id()),
+                version: None,
+                confirm_end_allocations: None,
             },
         )
         .await
@@ -523,6 +525,8 @@ async fn a_sale_of_any_buyer_of_the_contract_is_allocated_and_owes_its_own_buyer
                 buyer_id: None,
                 price_per_sack: None,
                 contract_id: Some(contract.id()),
+                version: None,
+                confirm_end_allocations: None,
             },
         )
         .await
@@ -548,6 +552,8 @@ async fn a_sale_of_any_buyer_of_the_contract_is_allocated_and_owes_its_own_buyer
                         buyer_id: None,
                         price_per_sack: None,
                         contract_id: Some(contract.id()),
+                        version: None,
+                        confirm_end_allocations: None,
                     },
                 )
                 .await
