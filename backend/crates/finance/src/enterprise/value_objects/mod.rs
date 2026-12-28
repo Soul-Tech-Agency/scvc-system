@@ -120,6 +120,7 @@ pub mod title_kind;
 pub mod title_origin;
 pub mod transaction_id;
 pub mod transaction_origin;
+pub mod value_left;
 pub mod waiver_shortfall;
 pub mod withholding_rate;
 pub mod withholding_status;

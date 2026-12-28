@@ -30,6 +30,7 @@ mod fiscal_note_directory;
 mod fiscal_pending_ports;
 mod inventory_company_data;
 mod inventory_harvest_catalog;
+mod inventory_manual_exits;
 mod inventory_product_catalog;
 mod inventory_stock_directory;
 mod monitoring_company_data;
@@ -60,6 +61,7 @@ mod tasks_task_directory;
 #[cfg(test)]
 pub(crate) mod testing;
 mod weighing_company_data;
+mod weighing_covered_tickets;
 mod weighing_ticket_directory;
 
 use std::sync::Arc;
@@ -97,6 +99,7 @@ pub use fiscal_company_data::FiscalCompanyData;
 pub use fiscal_note_directory::FiscalNoteDirectory;
 pub use inventory_company_data::InventoryCompanyData;
 pub use inventory_harvest_catalog::InventoryHarvestCatalog;
+pub use inventory_manual_exits::InventoryManualExits;
 pub use inventory_product_catalog::InventoryProductCatalog;
 pub use inventory_stock_directory::InventoryStockDirectory;
 pub use monitoring_company_data::MonitoringCompanyData;
@@ -125,6 +128,7 @@ pub use staff_payroll_employee_directory::StaffPayrollEmployeeDirectory;
 pub use tasks_company_data::TasksCompanyData;
 pub use tasks_task_directory::TasksTaskDirectory;
 pub use weighing_company_data::WeighingCompanyData;
+pub use weighing_covered_tickets::WeighingCoveredTickets;
 pub use weighing_ticket_directory::WeighingTicketDirectory;
 
 pub fn partner_purge_guard(pool: &PgPool) -> party::PartnerPurgeGuard {

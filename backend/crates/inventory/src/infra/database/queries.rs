@@ -4,13 +4,14 @@ use chrono::{DateTime, NaiveDate, Utc};
 use chrono_tz::America::Sao_Paulo;
 use shared_kernel::RepositoryError;
 use shared_kernel::text::normalize_for_search;
-use sqlx::{PgExecutor, PgPool};
+use sqlx::{PgConnection, PgExecutor, PgPool};
 use uuid::Uuid;
 
 use crate::application::queries::balance::{
     BalanceKey, GrainBalanceSummary, PartnerBalanceSummary,
 };
 use crate::application::queries::harvest::HarvestSummary;
+use crate::application::queries::manual_exit::ManualExitSummary;
 use crate::application::queries::product::ProductSummary;
 use crate::application::repositories::traits::harvest_repository::HarvestRepository;
 use crate::application::repositories::traits::product_repository::ProductRepository;
@@ -261,6 +262,102 @@ pub async fn find_negative_partner_balances(
             },
         )
         .collect())
+}
+
+macro_rules! select_manual_exits {
+    () => {
+        "SELECT m.id, l.product_id, m.counterparty_id, m.occurred_at, -l.quantity AS quantity
+         FROM inventory.movements m
+         JOIN inventory.movement_lines l ON l.movement_id = m.id
+         WHERE m.company_id = $1 AND l.company_id = $1
+           AND m.kind = 'exit' AND m.origin = 'manual' AND l.owner_id IS NULL
+           AND NOT EXISTS (
+             SELECT 1 FROM inventory.movements r
+             WHERE r.origin = 'reversal' AND r.origin_id = m.id)"
+    };
+}
+
+type ManualExitRow = (Uuid, Uuid, Option<Uuid>, DateTime<Utc>, i64);
+
+fn manual_exit(row: ManualExitRow) -> ManualExitSummary {
+    let (id, product_id, counterparty_id, occurred_at, quantity) = row;
+    ManualExitSummary {
+        id,
+        product_id,
+        counterparty_id,
+        occurred_at,
+        quantity,
+    }
+}
+
+/// The company's own manual exits of a product, not reversed, the nearest to
+/// `near` first.
+pub async fn find_manual_exits(
+    pool: &PgPool,
+    company_id: Uuid,
+    product_id: Uuid,
+    near: DateTime<Utc>,
+    limit: i64,
+) -> Result<Vec<ManualExitSummary>, RepositoryError> {
+    let rows: Vec<ManualExitRow> = sqlx::query_as(concat!(
+        select_manual_exits!(),
+        " AND l.product_id = $2
+          ORDER BY abs(extract(epoch FROM m.occurred_at - $3)), m.id
+          LIMIT $4"
+    ))
+    .bind(company_id)
+    .bind(product_id)
+    .bind(near)
+    .bind(limit)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows.into_iter().map(manual_exit).collect())
+}
+
+/// Those of `ids` that are the company's own manual exits, not reversed.
+pub async fn find_manual_exits_by_ids(
+    pool: &PgPool,
+    company_id: Uuid,
+    ids: &[Uuid],
+) -> Result<Vec<ManualExitSummary>, RepositoryError> {
+    let rows: Vec<ManualExitRow> =
+        sqlx::query_as(concat!(select_manual_exits!(), " AND m.id = ANY($2)"))
+            .bind(company_id)
+            .bind(ids)
+            .fetch_all(pool)
+            .await?;
+    Ok(rows.into_iter().map(manual_exit).collect())
+}
+
+/// #150 AC-10: holds the exit until the end of the caller's transaction, so it
+/// is not reversed meanwhile, then reads it; `None` when it can't cover a
+/// ticket. Call it inside a READ COMMITTED transaction.
+pub async fn hold_manual_exit(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+    id: Uuid,
+) -> Result<Option<ManualExitSummary>, RepositoryError> {
+    lock_manual_exit(conn, id).await?;
+    let row: Option<ManualExitRow> =
+        sqlx::query_as(concat!(select_manual_exits!(), " AND m.id = $2"))
+            .bind(company_id)
+            .bind(id)
+            .fetch_optional(conn)
+            .await?;
+    Ok(row.map(manual_exit))
+}
+
+/// The lock a reversal of a manual exit and the mark that names it both take
+/// first, in a statement of its own, so the next one sees what the other saved.
+pub(super) async fn lock_manual_exit(
+    conn: &mut PgConnection,
+    id: Uuid,
+) -> Result<(), RepositoryError> {
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('manual-exit:' || $1::text, 0))")
+        .bind(id)
+        .execute(conn)
+        .await?;
+    Ok(())
 }
 
 pub async fn has_partner_balance(

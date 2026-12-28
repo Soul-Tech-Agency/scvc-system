@@ -24,6 +24,7 @@ import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "
 import { useActiveCompany, useCan } from "@/lib/account/active-company-context";
 import { clearWithHarvest, useHarvestFilter } from "@/lib/harvest-filter";
 import { focusPageHeading } from "@/lib/focus-page-heading";
+import { formatMoney } from "@/lib/formatters";
 import { useListFilters, usePaginationParams } from "@/lib/list-params";
 import { SEARCH_MAX_LENGTH, cleanSearch } from "@/lib/normalize-search";
 import { usePageError } from "@/lib/page-hold";
@@ -67,6 +68,7 @@ import { ContractLinkDialog } from "./contract-link-dialog";
 import {
   ContractPrice,
   DeliveredText,
+  DeliveredValue,
   MARGIN_TEXTS,
   MarginCell,
   ProgressBar,
@@ -288,7 +290,8 @@ export function useContractActions() {
   ): RowAction[] => {
     const kind = kindOfContract(contract.kind);
     const open = contract.status === "open";
-    const toBeFixed = contract.pricing === "to_be_fixed";
+    const byValue = contract.agreed_value != null;
+    const toBeFixed = contract.pricing === "to_be_fixed" && !byValue;
     const actions: RowAction[] = [{ kind: "link", label: "Ver contrato", href: contractPath(contract.id) }];
     if (canFix && open && kind === "sale" && toBeFixed) {
       actions.push({ kind: "select", label: "Registrar fixação", onSelect: handlers.fix });
@@ -300,7 +303,7 @@ export function useContractActions() {
         href: contractPurchasePath(contract.id),
       });
     }
-    if (canLink && open) {
+    if (canLink && open && !byValue) {
       actions.push({
         kind: "select",
         label: `Ligar a contrato de ${CONTRACT_KIND_TEXTS[otherKind(kind)].word}`,
@@ -330,6 +333,14 @@ function PaymentShort({ contract, className }: { contract: Contract; className?:
 }
 
 function DeliveredCell({ contract, first }: { contract: Contract; first: boolean }) {
+  if (contract.agreed_value != null) {
+    return (
+      <span className="flex flex-col items-end gap-1">
+        <DeliveredValue contract={contract} />
+        <PaymentShort contract={contract} className="text-sm text-muted-foreground xl:hidden" />
+      </span>
+    );
+  }
   return (
     <span className="flex flex-col items-end gap-1">
       <DeliveredText contract={contract} abbr={first} />
@@ -775,13 +786,17 @@ function ContractsList() {
             </span>
             <BrokerLine contract={contract} />
             <span className="flex flex-wrap items-center gap-1.5 text-sm tabular-nums">
-              <span>{`${sacks(contract.quantity)} · `}</span>
+              <span>{`${contract.agreed_value != null ? formatMoney(contract.agreed_value) : sacks(contract.quantity)} · `}</span>
               <ContractPrice contract={contract} />
             </span>
             <PaymentShort contract={contract} className="text-sm text-muted-foreground" />
             <span className="text-sm tabular-nums">
               {"Entregue "}
-              <DeliveredText contract={contract} abbr={contract.id === contracts.data?.data[0]?.id} />
+              {contract.agreed_value != null ? (
+                <DeliveredValue contract={contract} align="start" />
+              ) : (
+                <DeliveredText contract={contract} abbr={contract.id === contracts.data?.data[0]?.id} />
+              )}
             </span>
             {isFarm ? null : (
               <>

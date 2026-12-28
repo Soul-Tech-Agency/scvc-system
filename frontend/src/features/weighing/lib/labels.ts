@@ -2,7 +2,7 @@ import { formatCount } from "@/lib/formatters";
 import { PARTNER_TYPE_LABELS, type PartnerType } from "@/lib/records/partners";
 
 import type { ManualReason, TicketOrigin } from "./manual-ticket";
-import type { Direction, StockStatus } from "../api/tickets";
+import type { Direction, StockStatus, Ticket, TicketListParams } from "../api/tickets";
 
 export { PARTNER_TYPE_LABELS };
 export type { PartnerType };
@@ -34,6 +34,37 @@ export const STOCK_STATUS_LABELS: Readonly<Record<StockStatus, string>> = {
   reversal_requested: "Desfazendo no estoque",
   reverted: "Lançamento desfeito",
 };
+
+export type Situation = StockStatus | "conferir_duplicado" | "nao_lancado";
+export type SituationTicket = Pick<Ticket, "stock_status" | "stock_rejection" | "do_not_post">;
+
+export const SITUATIONS: readonly Situation[] = [...STOCK_STATUSES, "conferir_duplicado", "nao_lancado"];
+
+export const SITUATION_LABELS: Readonly<Record<Situation, string>> = {
+  ...STOCK_STATUS_LABELS,
+  conferir_duplicado: "Conferir duplicado",
+  nao_lancado: "Não lançado",
+};
+
+export const SITUATION_PARAMS: Readonly<Record<Situation, TicketListParams>> = {
+  skipped: { stock_status: "skipped", do_not_post: false },
+  awaiting_links: { stock_status: "awaiting_links" },
+  requested: { stock_status: "requested" },
+  posted: { stock_status: "posted" },
+  rejected: { stock_status: "rejected", possible_duplicate: false },
+  reversal_requested: { stock_status: "reversal_requested" },
+  reverted: { stock_status: "reverted" },
+  conferir_duplicado: { possible_duplicate: true },
+  nao_lancado: { do_not_post: true },
+};
+
+export const POSSIBLE_DUPLICATE = "possible_duplicate";
+
+export function situationOf(ticket: SituationTicket): Situation {
+  if (ticket.do_not_post) return "nao_lancado";
+  if (ticket.stock_status === "rejected" && ticket.stock_rejection === POSSIBLE_DUPLICATE) return "conferir_duplicado";
+  return ticket.stock_status;
+}
 
 export const DIRECTIONS: readonly Direction[] = ["inbound", "outbound"];
 
@@ -83,7 +114,7 @@ export function manualReasonText(reason: ManualReason, text: string | null): str
 
 export const IN_STOCK_STATUSES: readonly StockStatus[] = ["requested", "posted", "reversal_requested"];
 export const WAITING_STATUSES: readonly StockStatus[] = ["requested", "reversal_requested"];
-export const REPOSTABLE_STATUSES: readonly StockStatus[] = ["rejected", "reverted"];
+export const REPOSTABLE_SITUATIONS: readonly Situation[] = ["rejected", "reverted"];
 
 export const UNDO_FIRST = "Desfaça o lançamento antes.";
 export const EX_MEMBER = "Ex-membro";
@@ -103,8 +134,8 @@ export function isWaiting(status: StockStatus): boolean {
   return WAITING_STATUSES.includes(status);
 }
 
-export function isRepostable(status: StockStatus): boolean {
-  return REPOSTABLE_STATUSES.includes(status);
+export function isRepostable(ticket: SituationTicket): boolean {
+  return REPOSTABLE_SITUATIONS.includes(situationOf(ticket));
 }
 
 function plural(count: number, one: string, many: string): string {
@@ -155,6 +186,12 @@ export function rejectedLine(count: number): string {
   return count === 1
     ? "1 ticket foi recusado pelo estoque."
     : `${formatCount(count)} tickets foram recusados pelo estoque.`;
+}
+
+export function possibleDuplicateLine(count: number): string {
+  return count === 1
+    ? "1 ticket pode ser duplicado. Confira antes de lançar."
+    : `${formatCount(count)} tickets podem ser duplicados. Confira antes de lançar.`;
 }
 
 export function codeName(name: string | null, code: string | null): string {

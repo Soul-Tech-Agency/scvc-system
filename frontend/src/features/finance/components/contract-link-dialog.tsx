@@ -206,7 +206,7 @@ function LinkForm({
     (links.data?.data ?? []).map((each) => (kind === "sale" ? each.purchase_contract_id : each.sale_contract_id)),
   );
   const include = (candidate: Contract) =>
-    candidate.uncovered > 0 &&
+    (candidate.uncovered ?? 0) > 0 &&
     candidate.id !== contract.id &&
     candidate.product_id === contract.product_id &&
     candidate.harvest_id === contract.harvest_id &&
@@ -487,7 +487,7 @@ export function ContractLinkDialog({
               <DialogDescription className="wrap-anywhere">{linkDescription(contract)}</DialogDescription>
               <p className="text-sm tabular-nums">
                 <SackAbbr
-                  text={`Livre neste contrato: ${leftOfText(contract.uncovered + (link?.quantity ?? 0), contract.quantity)}.`}
+                  text={`Livre neste contrato: ${leftOfText(freeOf(contract.uncovered, link?.quantity ?? 0), contract.quantity)}.`}
                 />
               </p>
             </DialogHeader>

@@ -9,8 +9,12 @@ pub enum ContractPrintKind {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ContractPrintPricing {
-    Fixed { price_per_sack: i64 },
+    Fixed {
+        price_per_sack: i64,
+    },
     ToBeFixed,
+    /// A contract by value whose loads take the lousa.
+    BoardPrice,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -41,7 +45,8 @@ pub struct ContractForPrint {
     pub partner_id: Uuid,
     pub product_id: Uuid,
     pub harvest_id: Uuid,
-    pub quantity_grams: i64,
+    /// `None` in a contract by value.
+    pub quantity_grams: Option<i64>,
     pub pricing: ContractPrintPricing,
     pub premium_per_sack: Option<i64>,
     pub total_value: Option<i64>,
@@ -64,7 +69,8 @@ pub struct ContractPrintPick {
     pub partner_id: Uuid,
     pub product_id: Uuid,
     pub harvest_id: Uuid,
-    pub quantity_grams: i64,
+    pub quantity_grams: Option<i64>,
+    pub agreed_value: Option<i64>,
     pub closed: bool,
     pub created_at: DateTime<Utc>,
 }

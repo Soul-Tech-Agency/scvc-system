@@ -35,6 +35,7 @@ import { contractKeys, saleKeys } from "../api/keys";
 import { saleQueryOptions, useUpdateSale, type Sale } from "../api/sales";
 import { contractDueSentence, productAndHarvest, sacksText, spotDueSentence } from "../lib/commercial";
 import { termsOf } from "../lib/contracts";
+import { loadPriceText } from "../lib/contracts-by-value";
 import { REMOVED_PARTNER_LABEL } from "../lib/labels";
 import { usePoliteText } from "../lib/use-polite-text";
 import {
@@ -190,9 +191,10 @@ function SalePriceForm({
   if (mode === "typed" && typeof price === "number" && price > 0) {
     line = `Valor: ${formatMoney(valueOf(sale.quantity, price))}. ${spotDueSentence(sale.sold_on, "receber")}`;
   } else if (mode === "contract" && chosen) {
+    const due = terms ? ` ${contractDueSentence(terms, sale.sold_on, "receber")}` : "";
     if (chosen.pricing === "to_be_fixed") line = SALE_PRICE_TEXTS.toBeFixed;
+    else if (chosen.pricing === "board_price") line = `Preço do contrato: ${loadPriceText(chosen)}.${due}`;
     else if (chosen.price_per_sack !== null) {
-      const due = terms ? ` ${contractDueSentence(terms, sale.sold_on, "receber")}` : "";
       line = `Preço do contrato: ${formatMoney(chosen.price_per_sack)} / sc. Valor: ${formatMoney(valueOf(sale.quantity, chosen.price_per_sack))}.${due}`;
     }
   }

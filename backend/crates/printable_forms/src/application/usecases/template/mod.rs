@@ -84,6 +84,13 @@ impl TemplateDetails {
             .map(|version| required_permissions(&version.definition))
             .unwrap_or_default()
     }
+
+    pub fn uses_quantity(&self) -> bool {
+        self.state
+            .published
+            .as_ref()
+            .is_some_and(|version| version.definition.uses_quantity())
+    }
 }
 
 pub fn not_found() -> UseCaseError {

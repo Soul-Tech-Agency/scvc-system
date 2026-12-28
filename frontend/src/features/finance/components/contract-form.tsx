@@ -37,7 +37,7 @@ import { getActiveCompanyId } from "@/lib/active-company";
 import { ApiError, errorMessage, isApiError } from "@/lib/api/api-error";
 import { REGISTER_KEY_ERRORS, RENEWED_CODE, isFirstAnswerLost, useRegisterKey } from "@/lib/api/register-key";
 import { sayReadError } from "@/lib/api/say-read-error";
-import { formatCalendarDate } from "@/lib/formatters";
+import { formatCalendarDate, formatMoney } from "@/lib/formatters";
 import type { ApiErrorOptions } from "@/lib/form-errors";
 import { notify } from "@/lib/notify";
 import { rateFromHundredths, rateHundredths } from "@/lib/percent";
@@ -85,6 +85,14 @@ import {
   type ContractKind,
   additionalBuyerIdsOf,
 } from "../lib/contracts";
+import {
+  BASIS_TEXTS,
+  BY_VALUE_TEXTS,
+  CONTRACTS_BY_VALUE_OFFERED,
+  CONTRACT_BASES,
+  LOAD_PRICES,
+  LOAD_PRICE_TEXTS,
+} from "../lib/contracts-by-value";
 import { useMissingHarvest, useMissingPartner, useMissingProduct } from "../lib/missing-records";
 import { REMOVED_PARTNER_LABEL, REMOVED_PRODUCT_LABEL } from "../lib/labels";
 import { brasiliaParts } from "../lib/moment";
@@ -99,6 +107,7 @@ import {
   needsDays,
   needsPremium,
   parseDays,
+  pricingOf,
   type BrokerageValues,
   type ContractFormInput,
   type ContractFormValues,
@@ -173,10 +182,18 @@ export const CONTRACT_FORM_TEXTS = {
   removeBrokerUnknown:
     "As comissões já ganhas neste contrato e a conta a pagar do corretor, se houver, saem junto. Se a conta já tem pagamento, o que foi pago e ganho fica. Esta ação não pode ser desfeita.",
   noStandard: "Este contrato não tem padrão de classificação.",
+  byValueLocked: "Contrato por valor ainda não pode ser registrado nem alterado.",
+  loadsLocked: "Já há cargas neste contrato.",
+  premiumByValue: "Adicional por saca",
+  farmLoadPrice: "Preço de cada carga: preço fixo.",
+  barterNeedsQuantity: "A troca precisa de contrato por quantidade.",
+  valueShown: "Campos do contrato por valor mostrados",
+  quantityShown: "Campos do contrato por quantidade mostrados",
+  priceShown: "Campo do preço por saca mostrado",
 };
 
 export const CONTRACT_FORM_ID = "contrato";
-export const CONTRACT_DRAFT_VERSION = 2;
+export const CONTRACT_DRAFT_VERSION = 3;
 
 export function registeredText(number: string | null): string {
   return number ? `Contrato ${number} cadastrado.` : CONTRACT_FORM_TEXTS.done;
@@ -193,14 +210,15 @@ function ratePathOf(kind: RateKind): "ratePerSack" | "ratePercent" | "rateFixed"
 
 const REMOVAL_KEPT = "broker_removal_kept";
 
-export function contractApiErrors(rateKind: RateKind): ApiErrorOptions<ContractFormInput> {
+export function contractApiErrors(rateKind: RateKind, byValue = false): ApiErrorOptions<ContractFormInput> {
   const ratePath = ratePathOf(rateKind);
   return {
     codes: {
       [REMOVAL_KEPT]: "none",
       harvest_crop_mismatch: "harvest",
       product_not_grain: "product",
-      contract_quantity_below_used: "quantity",
+      contract_quantity_below_used: byValue ? "agreedValue" : "quantity",
+      contract_by_value_unavailable: "alert",
       barter_supplier_not_buyer: "barter",
       barter_purchase_linked: "barter",
       contract_number_in_use: "number",
@@ -222,7 +240,8 @@ export function contractApiErrors(rateKind: RateKind): ApiErrorOptions<ContractF
       product_id: "product",
       harvest_id: "harvest",
       quantity: "quantity",
-      pricing: "pricing",
+      agreed_value: "agreedValue",
+      pricing: byValue ? "loadPrice" : "pricing",
       price_per_sack: "price",
       premium: "premium",
       payment_modality: "modality",
@@ -306,8 +325,11 @@ function defaultsOf(mode: Mode, today: string): ContractFormInput {
       partner: mode.prefill.partner,
       product: mode.prefill.product,
       harvest: mode.prefill.harvest,
+      basis: "quantity",
       quantity: null,
       unit: "sc",
+      agreedValue: null,
+      loadPrice: null,
       pricing: "fixed",
       price: null,
       premium: 0,
@@ -328,6 +350,7 @@ function defaultsOf(mode: Mode, today: string): ContractFormInput {
     };
   }
   const { contract } = mode;
+  const byValue = contract.agreed_value != null;
   return {
     kind: isContractKind(contract.kind) ? contract.kind : null,
     number: contract.number ?? "",
@@ -336,9 +359,12 @@ function defaultsOf(mode: Mode, today: string): ContractFormInput {
     partner: contract.partner_id,
     product: contract.product_id,
     harvest: contract.harvest_id,
+    basis: byValue ? "value" : "quantity",
     quantity: contract.quantity,
     unit: "sc",
-    pricing: isPricing(contract.pricing) ? contract.pricing : null,
+    agreedValue: contract.agreed_value,
+    loadPrice: byValue ? (contract.pricing === "fixed" ? "fixed" : "board_price") : null,
+    pricing: byValue ? "fixed" : isPricing(contract.pricing) ? contract.pricing : null,
     price: contract.price_per_sack,
     premium: contract.premium ?? 0,
     modality: isPaymentModality(contract.payment_modality) ? contract.payment_modality : null,
@@ -366,7 +392,8 @@ export function registerBody(values: ContractFormValues): RegisterContractBody {
     partner_id: values.partner_id,
     product_id: values.product_id,
     harvest_id: values.harvest_id,
-    quantity: values.quantity,
+    ...(values.quantity !== null ? { quantity: values.quantity } : {}),
+    ...(values.agreed_value !== null ? { agreed_value: values.agreed_value } : {}),
     pricing: values.pricing,
     ...(values.price_per_sack !== null ? { price_per_sack: values.price_per_sack } : {}),
     ...(values.premium !== null ? { premium: values.premium } : {}),
@@ -422,7 +449,8 @@ export function contractChanges(
 ): UpdateContractBody {
   const body: UpdateContractBody = {};
   if (values.number !== null && values.number !== contract.number) body.number = values.number;
-  if (values.quantity !== contract.quantity) body.quantity = values.quantity;
+  if (values.quantity !== null && values.quantity !== contract.quantity) body.quantity = values.quantity;
+  if (values.agreed_value !== null && values.agreed_value !== contract.agreed_value) body.agreed_value = values.agreed_value;
   if (!locks.harvest && values.harvest_id !== contract.harvest_id) body.harvest_id = values.harvest_id;
   if (!locks.terms) {
     if (values.pricing !== contract.pricing) body.pricing = values.pricing;
@@ -453,12 +481,15 @@ export function contractChanges(
   return body;
 }
 
-type SentenceInput = Partial<Pick<ContractFormInput, "kind" | "pricing" | "modality" | "term" | "days" | "dueOn">> & {
+type SentenceInput = Partial<
+  Pick<ContractFormInput, "kind" | "basis" | "loadPrice" | "pricing" | "modality" | "term" | "days" | "dueOn">
+> & {
   premium?: unknown;
 };
 
 export function formSentence(values: SentenceInput): string | null {
-  const { kind, pricing, modality, term } = values;
+  const { kind, modality, term } = values;
+  const pricing = pricingOf(values);
   if (!kind || !pricing || !modality) return null;
   const days = parseDays(values.days ?? "");
   const dueOn = values.dueOn && isCalendarDate(values.dueOn) ? values.dueOn : null;
@@ -473,6 +504,7 @@ export function formSentence(values: SentenceInput): string | null {
     days: typeof days === "number" ? days : null,
     dueOn: byDate ? dueOn : null,
     premium,
+    byValue: values.basis === "value",
   });
 }
 
@@ -516,8 +548,13 @@ function useContractFormModel(mode: Mode) {
   const current = mode.kind === "edit" ? mode.contract : null;
   const locks = useMemo(() => (current ? locksOf(current) : { terms: false, harvest: false, minQuantity: 0 }), [current]);
   const schema = useMemo(
-    () => contractFormSchema({ minQuantity: locks.minQuantity, numberRequired: current?.number != null }),
-    [locks.minQuantity, current?.number],
+    () =>
+      contractFormSchema({
+        minQuantity: locks.minQuantity,
+        minValue: current?.delivered_value ?? 0,
+        numberRequired: current?.number != null,
+      }),
+    [locks.minQuantity, current?.delivered_value, current?.number],
   );
   const form = useForm<ContractFormInput, unknown, ContractFormValues>({
     resolver: zodResolver(schema),
@@ -608,7 +645,8 @@ function useContractSteps({
   const isFarm = useActiveCompany()?.company.kind === "farm";
   const values = useWatch({ control: form.control });
   const kind = values.kind ?? null;
-  const pricing = values.pricing ?? null;
+  const byValue = values.basis === "value";
+  const pricing = pricingOf(values);
   const modality = values.modality ?? null;
   const term = values.term ?? null;
   const product = values.product ?? null;
@@ -683,10 +721,31 @@ function useContractSteps({
       form.setValue("number", "");
       form.setValue("numberSuggestion", "");
     }
-    if (needsPremium(next, form.getValues("pricing"))) onAnnounce(CONTRACT_FORM_TEXTS.premiumShown);
+    if (needsPremium(next, pricingOf({ ...form.getValues(), kind: next }))) onAnnounce(CONTRACT_FORM_TEXTS.premiumShown);
     if (before === "sale" && next === "purchase") onAnnounce(CONTRACT_QUALITY_TEXTS.hidden);
     if (before === "purchase" && next === "sale") onAnnounce(CONTRACT_QUALITY_TEXTS.shown);
   };
+
+  const changeBasis = (next: string) => {
+    if (next !== "value") {
+      onAnnounce(CONTRACT_FORM_TEXTS.quantityShown);
+      return;
+    }
+    const notices: string[] = [];
+    if (isFarm) form.setValue("loadPrice", "fixed");
+    if (form.getValues("barter").length > 0) {
+      form.setValue("barter", [], { shouldDirty: true });
+      notices.push(CONTRACT_FORM_TEXTS.barterNeedsQuantity);
+    }
+    if (form.getValues("modality") === "on_fixation") {
+      form.setValue("modality", null);
+      notices.push(CONTRACT_FORM_TEXTS.modalityCleared);
+    }
+    onAnnounce(notices.length > 0 ? notices.join(" ") : CONTRACT_FORM_TEXTS.valueShown);
+  };
+
+  const changeLoadPrice = (next: string) =>
+    onAnnounce(next === "fixed" ? CONTRACT_FORM_TEXTS.priceShown : CONTRACT_FORM_TEXTS.premiumShown);
 
   const changePricing = (next: string) => {
     if (!isPricing(next)) return;
@@ -784,7 +843,7 @@ function useContractSteps({
       )}
     />
   ) : current ? (
-    <Locked reason={CONTRACT_FORM_TEXTS.harvestLocked}>
+    <Locked reason={byValue ? CONTRACT_FORM_TEXTS.loadsLocked : CONTRACT_FORM_TEXTS.harvestLocked}>
       <LabeledValue label={CONTRACT_FORM_TEXTS.harvest} value={current.harvest_name} />
     </Locked>
   ) : null;
@@ -889,25 +948,71 @@ function useContractSteps({
     />
   );
 
+  const delivered = current?.delivered_value ?? 0;
+  const valueField = (
+    <FormField
+      control={form.control}
+      name="agreedValue"
+      label={BY_VALUE_TEXTS.value}
+      description={delivered > 0 ? `Pelo menos ${formatMoney(delivered)}: é o que já foi entregue.` : undefined}
+      render={({ field, controlProps }) => (
+        <MoneyInput
+          {...controlProps}
+          ref={field.ref}
+          name={field.name}
+          value={field.value}
+          onChange={field.onChange}
+          onBlur={field.onBlur}
+        />
+      )}
+    />
+  );
+
+  const priceChoice = !byValue ? (
+    <RadioField
+      control={form.control}
+      name="pricing"
+      legend={CONTRACT_FORM_TEXTS.price}
+      options={PRICINGS.map((each) => ({
+        value: each,
+        label: PRICING_TEXTS[each].label,
+        description: PRICING_TEXTS[each].line,
+      }))}
+      onValueChange={changePricing}
+      className="sm:grid-cols-2"
+    />
+  ) : isFarm ? (
+    <p className="text-sm">{CONTRACT_FORM_TEXTS.farmLoadPrice}</p>
+  ) : (
+    <RadioField
+      control={form.control}
+      name="loadPrice"
+      legend={BY_VALUE_TEXTS.loadPrice}
+      options={LOAD_PRICES.map((each) => ({
+        value: each,
+        label: LOAD_PRICE_TEXTS[each].label,
+        description: LOAD_PRICE_TEXTS[each].line,
+      }))}
+      onValueChange={changeLoadPrice}
+      className="sm:grid-cols-2"
+    />
+  );
+
   const priceSection =
     current && locks.terms ? (
-      <Locked reason={CONTRACT_FORM_TEXTS.termsLocked}>
-        <LabeledValue label={CONTRACT_FORM_TEXTS.price} value={<ContractPrice contract={current} />} />
-      </Locked>
+      byValue ? (
+        <Locked reason={CONTRACT_FORM_TEXTS.loadsLocked}>
+          <LabeledValue label={BY_VALUE_TEXTS.basis} value={BASIS_TEXTS.value} />
+          <LabeledValue label={BY_VALUE_TEXTS.loadPrice} value={<ContractPrice contract={current} />} />
+        </Locked>
+      ) : (
+        <Locked reason={CONTRACT_FORM_TEXTS.termsLocked}>
+          <LabeledValue label={CONTRACT_FORM_TEXTS.price} value={<ContractPrice contract={current} />} />
+        </Locked>
+      )
     ) : (
       <>
-        <RadioField
-          control={form.control}
-          name="pricing"
-          legend={CONTRACT_FORM_TEXTS.price}
-          options={PRICINGS.map((each) => ({
-            value: each,
-            label: PRICING_TEXTS[each].label,
-            description: PRICING_TEXTS[each].line,
-          }))}
-          onValueChange={changePricing}
-          className="sm:grid-cols-2"
-        />
+        {priceChoice}
         {pricing === "fixed" ? (
           <FormField
             control={form.control}
@@ -932,12 +1037,16 @@ function useContractSteps({
             control={form.control}
             name="premium"
             label={
-              <>
-                {CONTRACT_FORM_TEXTS.premium}
-                <span className="sr-only">{` (${CONTRACT_FORM_TEXTS.per})`}</span>
-              </>
+              byValue ? (
+                CONTRACT_FORM_TEXTS.premiumByValue
+              ) : (
+                <>
+                  {CONTRACT_FORM_TEXTS.premium}
+                  <span className="sr-only">{` (${CONTRACT_FORM_TEXTS.per})`}</span>
+                </>
+              )
             }
-            description={CONTRACT_FORM_TEXTS.premiumHelp}
+            description={byValue ? undefined : CONTRACT_FORM_TEXTS.premiumHelp}
             render={({ field, controlProps }) => (
               <MoneyInput
                 {...controlProps}
@@ -957,7 +1066,7 @@ function useContractSteps({
 
   const modalityField =
     current && locks.terms ? (
-      <Locked reason={CONTRACT_FORM_TEXTS.termsLocked}>
+      <Locked reason={byValue ? CONTRACT_FORM_TEXTS.loadsLocked : CONTRACT_FORM_TEXTS.termsLocked}>
         <LabeledValue
           label={CONTRACT_FORM_TEXTS.modality}
           value={
@@ -972,7 +1081,7 @@ function useContractSteps({
         control={form.control}
         name="modality"
         legend={CONTRACT_FORM_TEXTS.modality}
-        options={PAYMENT_MODALITIES.map((each) => {
+        options={PAYMENT_MODALITIES.filter((each) => !byValue || each !== "on_fixation").map((each) => {
           const unavailable = each === "on_fixation" && pricing === "fixed";
           return {
             value: each,
@@ -1126,10 +1235,20 @@ function useContractSteps({
     {
       id: "quantidade-e-preco",
       title: CONTRACT_FORM_TEXTS.quantityAndPrice,
-      fields: ["quantity", "pricing", "price", "premium"],
+      fields: ["basis", "quantity", "agreedValue", "pricing", "loadPrice", "price", "premium"],
       render: () => (
         <>
-          <div className="grid grid-cols-1 gap-4 *:min-w-0 md:grid-cols-2">{quantityField}</div>
+          {CONTRACTS_BY_VALUE_OFFERED && !locks.terms ? (
+            <RadioField
+              control={form.control}
+              name="basis"
+              legend={BY_VALUE_TEXTS.basis}
+              options={CONTRACT_BASES.map((each) => ({ value: each, label: BASIS_TEXTS[each] }))}
+              onValueChange={changeBasis}
+              className="sm:grid-cols-2"
+            />
+          ) : null}
+          <div className="grid grid-cols-1 gap-4 *:min-w-0 md:grid-cols-2">{byValue ? valueField : quantityField}</div>
           {priceSection}
         </>
       ),
@@ -1144,7 +1263,7 @@ function useContractSteps({
       id: "troca",
       title: BARTER_TEXTS.title,
       optional: true,
-      appliesWhen: (each) => each.kind === "sale",
+      appliesWhen: (each) => each.kind === "sale" && each.basis !== "value",
       fields: ["barter"],
       render: () => (
         <ContractBarterFields form={form} current={current} locked={barterLocked} choice={barterChoice} />
@@ -1220,6 +1339,7 @@ function ContractCreateForm({ prefill, hasPreset }: { prefill: Prefill; hasPrese
   const canReadHarvests = useCan("harvest:read");
   const { announcement, announce } = useAnnouncer();
   const rateKind = useWatch({ control: form.control, name: "rateKind" });
+  const basis = useWatch({ control: form.control, name: "basis" });
   const steps = useContractSteps({ form, current: null, locks, today, onAnnounce: announce }).map((step, index, all) =>
     index < all.length - 1
       ? step
@@ -1260,7 +1380,7 @@ function ContractCreateForm({ prefill, hasPreset }: { prefill: Prefill; hasPrese
         filledByForm={["number", "numberSuggestion", "harvest", "deliveryUntil"]}
         submitLabel={CONTRACT_FORM_TEXTS.submit}
         pendingLabel={CONTRACT_FORM_TEXTS.submitting}
-        apiErrors={contractApiErrors(isRateKind(rateKind) ? rateKind : "per_sack")}
+        apiErrors={contractApiErrors(isRateKind(rateKind) ? rateKind : "per_sack", basis === "value")}
         submitDisabled={blockers.length > 0}
         onCancel={() => router.push(leavePath)}
         onSubmit={async (values) => {
@@ -1308,6 +1428,7 @@ function ContractEditForm({ contract, onRefresh }: { contract: Contract; onRefre
   const canReadCommissions = useCan("commission:read");
   const { announcement, announce } = useAnnouncer();
   const rateKind = useWatch({ control: form.control, name: "rateKind" });
+  const basis = useWatch({ control: form.control, name: "basis" });
   const steps = useContractSteps({ form, current, locks, today, onAnnounce: announce });
   const [blocking, setBlocking] = useState<string | null>(null);
   const [removal, setRemoval] = useState<{ resolve: (confirmed: boolean) => void } | null>(null);
@@ -1366,7 +1487,7 @@ function ContractEditForm({ contract, onRefresh }: { contract: Contract; onRefre
         draftVersion={CONTRACT_DRAFT_VERSION}
         submitLabel={CONTRACT_FORM_TEXTS.save}
         pendingLabel={CONTRACT_FORM_TEXTS.saving}
-        apiErrors={contractApiErrors(isRateKind(rateKind) ? rateKind : "per_sack")}
+        apiErrors={contractApiErrors(isRateKind(rateKind) ? rateKind : "per_sack", basis === "value")}
         submitDisabled={blockers.length > 0}
         errorSummary
         className="flex flex-col gap-6"
@@ -1400,7 +1521,9 @@ function ContractReadOnly({ contract }: { contract: Contract }) {
   const message =
     contract.status === "closed" && contract.closed_at
       ? `Este contrato foi encerrado em ${formatCalendarDate(brasiliaParts(contract.closed_at).date)}. Ele não pode mais ser alterado.`
-      : READ_ONLY_TEXT;
+      : contract.quantity === null && !CONTRACTS_BY_VALUE_OFFERED
+        ? CONTRACT_FORM_TEXTS.byValueLocked
+        : READ_ONLY_TEXT;
   return (
     <div className="flex flex-col gap-4">
       <Alert variant="info" role="status">
@@ -1416,12 +1539,19 @@ function ContractReadOnly({ contract }: { contract: Contract }) {
         <LabeledValue label={CONTRACT_KIND_TEXTS[kind].partner} value={contract.partner_name ?? REMOVED_PARTNER_LABEL} />
         <LabeledValue label={CONTRACT_FORM_TEXTS.product} value={contract.product_name ?? REMOVED_PRODUCT_LABEL} />
         <LabeledValue label={CONTRACT_FORM_TEXTS.harvest} value={contract.harvest_name} />
+        {contract.agreed_value != null ? (
+          <LabeledValue label={BY_VALUE_TEXTS.value} value={<Money value={contract.agreed_value} />} />
+        ) : (
+          <LabeledValue
+            label={CONTRACT_FORM_TEXTS.quantity}
+            value={<Quantity value={contract.quantity} unit="sc" also="kg" layout="inline" />}
+          />
+        )}
         <LabeledValue
-          label={CONTRACT_FORM_TEXTS.quantity}
-          value={<Quantity value={contract.quantity} unit="sc" also="kg" layout="inline" />}
+          label={contract.agreed_value != null ? BY_VALUE_TEXTS.loadPrice : CONTRACT_FORM_TEXTS.price}
+          value={<ContractPrice contract={contract} />}
         />
-        <LabeledValue label={CONTRACT_FORM_TEXTS.price} value={<ContractPrice contract={contract} />} />
-        {contract.premium !== null && kind === "purchase" ? (
+        {contract.premium !== null && contract.agreed_value == null && kind === "purchase" ? (
           <LabeledValue label={CONTRACT_FORM_TEXTS.premium} value={<Money value={contract.premium} per="sc" />} />
         ) : null}
         <LabeledValue label={CONTRACT_FORM_TEXTS.payment} value={contractBarterSentence(contract)} />
@@ -1500,7 +1630,7 @@ function ContractEdit({ id }: { id: string }) {
   const data = contract.data;
   const title = contractTitle(data);
   const partner = data.partner_name ?? REMOVED_PARTNER_LABEL;
-  const editable = canUpdate && data.status === "open";
+  const editable = canUpdate && data.status === "open" && (data.quantity !== null || CONTRACTS_BY_VALUE_OFFERED);
   return (
     <div className="mx-auto w-full max-w-2xl">
       <DocumentTitle title={title} />

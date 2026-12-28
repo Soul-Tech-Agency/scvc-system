@@ -20,6 +20,7 @@ import {
   WITHOUT_QUANTITY,
   aBoardPrice,
   aContract,
+  aContractByValue,
   aPurchase,
   sacks,
 } from "../test/factories";
@@ -207,6 +208,25 @@ describe("PurchaseFormPage", () => {
     expect(screen.queryByText(/^Esta compra passa/)).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Registrar fixação" }));
     await waitFor(() => expect(bodies).toHaveLength(1));
+  });
+
+  it("tells what a load leaves of a contract by value, and takes the one that passes it (#149 AC-3c)", async () => {
+    const bodies = setup({ contracts: [aContractByValue({ partner_name: "Ana", premium: 0, payment_modality: "on_delivery" })] });
+    renderPage(<PurchaseFormPage />, { searchParams: `?contrato=${CONTRACT_ID}` });
+    const quantity = await screen.findByRole("textbox", { name: "Quantidade" });
+    await waitFor(() => expect(quantity).toHaveFocus());
+    expect(plain(await screen.findByText(/^Falta entregar/))).toBe("Falta entregar R$ 64.000,00");
+    expect(plain(screen.getByText(/^Preço do contrato/))).toBe("Preço do contrato: Lousa do dia.");
+    await userEvent.type(quantity, "300");
+    expect(plain(await screen.findByText(/^Esta carga: /))).toBe("Esta carga: R$ 36.000,00. Depois dela, falta R$ 28.000,00.");
+
+    await userEvent.clear(quantity);
+    await userEvent.type(quantity, "550");
+    expect(plain(await screen.findByText(/^Esta carga passa/))).toBe("Esta carga passa R$ 2.000,00 do contrato. Ela entra inteira.");
+    expect(screen.queryByRole("button", { name: "Registrar fixação" })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Registrar compra" }));
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
   });
 
   it("registers a fixation of a purchase contract a fixar opened from the contract", async () => {

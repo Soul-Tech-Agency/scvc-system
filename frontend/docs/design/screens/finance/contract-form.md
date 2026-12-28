@@ -32,6 +32,8 @@ flowchart TD
     L --> M["POST /contracts"]
 ```
 
+**Contract by value (#149):** "O contrato é por" and "Preço de cada carga" are in `contract-by-value.md`, section 1.
+
 ## Layout
 
 A new contract of sale a fixar, desktop:

@@ -1012,6 +1012,70 @@ async fn contracts_are_numbered_per_kind_and_renumbered_by_hand(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = false)]
+async fn a_purchase_contract_closes_short_with_its_charge_through_the_route(pool: PgPool) {
+    let api = api(&pool).await;
+    api.created(
+        "/board-prices",
+        json!({ "product_id": api.soybean, "effective_at": "2026-03-10T08:00:00-03:00", "price_per_sack": 12_500 }),
+    )
+    .await;
+    let contract = api
+        .contract(
+            "purchase",
+            300,
+            json!({ "pricing": "fixed", "price_per_sack": 11_000, "payment_modality": "on_delivery" }),
+        )
+        .await;
+    let uri = format!("/contracts/{}/close", id(&contract));
+    let due_on = crate::enterprise::value_objects::calendar::today().to_string();
+    let body = |amount: i64| json!({ "charge": { "amount": amount, "due_on": due_on } });
+
+    let (forbidden, _) = api
+        .call(
+            Some(&["contract:update"]),
+            Method::POST,
+            &uri,
+            Some(body(450_000)),
+        )
+        .await;
+    let (unknown, unknown_code) = api
+        .error(Method::POST, &uri, Some(json!({ "charges": body(1) })))
+        .await;
+    let (zero, zero_body) = api.owner(Method::POST, &uri, Some(body(0))).await;
+    let closed = api.ok(Method::POST, &uri, Some(body(450_000))).await;
+    let titles = api
+        .ok(Method::GET, "/titles?origin=contract_shortfall", None)
+        .await;
+
+    assert_eq!(contract["shortfall"], Value::Null);
+    assert_eq!(forbidden, StatusCode::FORBIDDEN);
+    assert_eq!(
+        (unknown, unknown_code.as_str()),
+        (StatusCode::BAD_REQUEST, "bad_request")
+    );
+    assert_eq!(zero, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(zero_body["error"]["field"], "charge.amount");
+    assert_eq!(titles["meta"]["total"], 1);
+    let title = &titles["data"][0];
+    assert_eq!(title["kind"], "receivable");
+    assert_eq!(title["origin_id"], contract["id"]);
+    assert_eq!(title["open_amount"], 450_000);
+    assert_eq!(closed["data"]["status"], "closed");
+    assert_eq!(
+        closed["data"]["shortfall"],
+        json!({
+            "owed_by": "partner",
+            "quantity": 300 * SACK,
+            "contract_price": 11_000,
+            "board_price": 12_500,
+            "suggested_amount": 450_000,
+            "amount": 450_000,
+            "title_id": title["id"],
+        })
+    );
+}
+
+#[sqlx::test(migrations = false)]
 async fn a_purchase_fixation_takes_the_lousa_of_its_moment_and_keeps_it(pool: PgPool) {
     let api = api(&pool).await;
     api.stock.set(
@@ -9401,6 +9465,9 @@ async fn a_contract_by_value_is_answered_and_never_registered_or_updated(pool: P
             json!({ "pricing": "fixed", "price_per_sack": 6_500, "payment_modality": "on_delivery" }),
         )
         .await;
+    for field in ["agreed_value", "delivered_value", "missing_value"] {
+        assert_eq!(contract.get(field), Some(&Value::Null), "{field}");
+    }
     let path = format!("/contracts/{}", id(&contract));
     sqlx::query(
         "UPDATE finance.contracts
@@ -9419,7 +9486,34 @@ async fn a_contract_by_value_is_answered_and_never_registered_or_updated(pool: P
         assert_eq!(data["pricing"], "board_price");
         assert_eq!(data["price_per_sack"], Value::Null);
         assert_eq!(data["premium"], 150);
+        assert_eq!(data["agreed_value"], 10_000_000);
+        assert_eq!(data["delivered_value"], 0);
+        assert_eq!(data["missing_value"], 10_000_000);
+        assert_eq!(data["unpriced_delivered"], 0);
     }
+    let left = json!({ "contracts": 1, "value": 10_000_000 });
+    let nothing = json!({ "contracts": 0, "value": 0 });
+    let grain_merchant = shared_kernel::value_objects::CompanyKind::GrainMerchant;
+    let (status, totals) = totals_call(&api, None, Some(grain_merchant), "").await;
+    assert_eq!(status, StatusCode::OK, "{totals}");
+    let open = &totals["groups"][0]["products"][0]["open"];
+    assert_eq!(open["sale"]["by_value"], left);
+    assert_eq!(open["sale"]["to_move"]["quantity"], 0);
+    assert_eq!(open["purchase"]["by_value"], nothing);
+    let position = api
+        .ok(
+            Method::GET,
+            &format!(
+                "/finance/reports/harvest-position?harvest_id={}",
+                api.harvest
+            ),
+            None,
+        )
+        .await;
+    let product = &position["data"]["products"][0];
+    assert_eq!(product["to_deliver_by_value"], left);
+    assert_eq!(product["to_receive_by_value"], nothing);
+    assert_eq!(product["to_deliver"], 0);
 
     let refused = api
         .error(Method::PATCH, &path, Some(json!({ "quantity": SACK })))
@@ -9431,9 +9525,23 @@ async fn a_contract_by_value_is_answered_and_never_registered_or_updated(pool: P
             "contract_by_value_unavailable".to_string()
         )
     );
-    for terms in [
-        json!({ "agreed_value": 10_000_000, "pricing": "fixed", "price_per_sack": 6_500 }),
-        json!({ "quantity": SACK, "pricing": "board_price", "premium": 150 }),
+    for (terms, code) in [
+        (
+            json!({ "agreed_value": 10_000_000, "pricing": "fixed", "price_per_sack": 6_500 }),
+            "contract_by_value_unavailable",
+        ),
+        (
+            json!({ "quantity": SACK, "agreed_value": 10_000_000, "pricing": "fixed", "price_per_sack": 6_500 }),
+            "contract_by_value_unavailable",
+        ),
+        (
+            json!({ "quantity": SACK, "pricing": "board_price", "premium": 150 }),
+            "invalid",
+        ),
+        (
+            json!({ "pricing": "fixed", "price_per_sack": 6_500 }),
+            "invalid",
+        ),
     ] {
         let mut body = json!({
             "kind": "sale", "partner_id": api.buyer, "product_id": api.soybean,
@@ -9443,8 +9551,12 @@ async fn a_contract_by_value_is_answered_and_never_registered_or_updated(pool: P
         for (key, value) in terms.as_object().unwrap() {
             body[key] = value.clone();
         }
-        let (status, answer) = api.owner(Method::POST, "/contracts", Some(body)).await;
-        assert!(status.is_client_error(), "{terms}: {status} {answer}");
+        let refused = api.error(Method::POST, "/contracts", Some(body)).await;
+        assert_eq!(
+            refused,
+            (StatusCode::UNPROCESSABLE_ENTITY, code.to_string()),
+            "{terms}"
+        );
     }
     assert_eq!(
         api.ok(Method::GET, &path, None).await["data"],

@@ -1,8 +1,10 @@
 import {
   ArrowDownToLine,
   ArrowUpFromLine,
+  Ban,
   CheckCircle2,
   CircleSlash,
+  Copy,
   Hourglass,
   Link2Off,
   PenLine,
@@ -16,12 +18,21 @@ import {
 import { StatusBadge, type StatusBadgeVariant } from "@/components/shared/status-badge";
 
 import { isManualTicket } from "../lib/manual-ticket";
-import type { Direction, StockStatus, Ticket } from "../api/tickets";
-import { DIRECTION_LABELS, MANUAL_MARK, MANUAL_MARK_TITLE, NOT_LINKED, STOCK_STATUS_LABELS } from "../lib/labels";
+import type { Direction, Ticket } from "../api/tickets";
+import {
+  DIRECTION_LABELS,
+  MANUAL_MARK,
+  MANUAL_MARK_TITLE,
+  NOT_LINKED,
+  SITUATION_LABELS,
+  situationOf,
+  type Situation,
+  type SituationTicket,
+} from "../lib/labels";
 import { RedoMarks, ScaleChangeBadge } from "./scale-change-parts";
 import { ScaleRemovalMarks } from "./scale-removal-parts";
 
-export const STATUS_LOOK: Readonly<Record<StockStatus, { variant: StatusBadgeVariant; icon: LucideIcon }>> = {
+export const SITUATION_LOOK: Readonly<Record<Situation, { variant: StatusBadgeVariant; icon: LucideIcon }>> = {
   skipped: { variant: "outline", icon: CircleSlash },
   awaiting_links: { variant: "warning", icon: Link2Off },
   requested: { variant: "info", icon: Hourglass },
@@ -29,6 +40,8 @@ export const STATUS_LOOK: Readonly<Record<StockStatus, { variant: StatusBadgeVar
   rejected: { variant: "destructive", icon: XCircle },
   reversal_requested: { variant: "info", icon: Hourglass },
   reverted: { variant: "secondary", icon: Undo2 },
+  conferir_duplicado: { variant: "warning", icon: Copy },
+  nao_lancado: { variant: "outline", icon: Ban },
 };
 
 export function DirectionBadge({ direction }: { direction: Direction }) {
@@ -41,9 +54,10 @@ export function DirectionBadge({ direction }: { direction: Direction }) {
   );
 }
 
-export function SituationBadge({ status }: { status: StockStatus }) {
-  const look = STATUS_LOOK[status];
-  return <StatusBadge variant={look.variant} icon={look.icon} label={STOCK_STATUS_LABELS[status]} />;
+export function SituationBadge({ ticket }: { ticket: SituationTicket }) {
+  const situation = situationOf(ticket);
+  const look = SITUATION_LOOK[situation];
+  return <StatusBadge variant={look.variant} icon={look.icon} label={SITUATION_LABELS[situation]} />;
 }
 
 export function ManualBadge() {
@@ -71,12 +85,13 @@ export function SituationWithMarks({
   manual = false,
 }: {
   manual?: boolean;
-  ticket: Pick<Ticket, "stock_status" | "corrected" | "third_party" | "corrections" | "origin" | "manual"> &
+  ticket: SituationTicket &
+    Pick<Ticket, "corrected" | "third_party" | "corrections" | "origin" | "manual"> &
     Partial<Pick<Ticket, "scale_removal">>;
 }) {
   return (
     <span className="flex flex-wrap items-center gap-1.5">
-      <SituationBadge status={ticket.stock_status} />
+      <SituationBadge ticket={ticket} />
       <TicketMarks ticket={ticket} manual={manual} />
       <ScaleRemovalMarks removal={ticket.scale_removal ?? null} short />
       <ScaleChangeBadge ticket={ticket} />

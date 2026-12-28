@@ -11,8 +11,7 @@ text_enum!(ShortfallDebtor, "shortfall_owed_by", "Quem deve a diferença é inv�
     Company => "company",
 });
 
-/// What was charged when a contract was closed short (#148), kept as it was at the closing. Only
-/// read: nothing charges yet.
+/// What was charged when a contract was closed short (#148), kept as it was at the closing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ContractShortfall {
     pub owed_by: ShortfallDebtor,

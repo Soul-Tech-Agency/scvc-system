@@ -151,6 +151,7 @@ async fn change_brokerage(kit: &Kit, contract: &Contract, patch: BrokeragePatch)
                 payment_term_days: None,
                 payment_due_on: None,
                 quantity: None,
+                agreed_value: None,
                 pricing: None,
                 price_per_sack: None,
                 premium: None,

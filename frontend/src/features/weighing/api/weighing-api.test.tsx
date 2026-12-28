@@ -60,6 +60,7 @@ describe("weighing api", () => {
     await result.current.mutateAsync({ id: TICKET_ID, body: { reason: "Placa", tractor_plate: "AAA1A11" } });
 
     expect(queryClient.getQueryData<{ corrected: boolean }>(ticketKeys.detail(TICKET_ID))?.corrected).toBe(true);
+    expect(queryClient.getQueryState(ticketKeys.detail(TICKET_ID))?.isInvalidated).toBe(true);
     expect(queryClient.getQueryState(ticketKeys.list({ page: 1 }))?.isInvalidated).toBe(true);
     expect(queryClient.getQueryState(ticketKeys.count("rejected"))?.isInvalidated).toBe(true);
   });

@@ -214,7 +214,8 @@ pub(super) async fn contract(pool: &PgPool, kit: &Kit) -> Uuid {
             partner_id: kit.buyer,
             product_id: kit.soybean.id,
             harvest_id: kit.harvest.id,
-            quantity: sacks(100),
+            quantity: Some(sacks(100)),
+            agreed_value: None,
             pricing: Pricing::ToBeFixed,
             premium: None,
             payment_modality: PaymentModality::OnFixation,
@@ -337,9 +338,9 @@ async fn accepted(pool: &PgPool, purpose: &str, reason: &str, reversal: Option<&
 #[sqlx::test(migrations = false)]
 async fn every_existing_offset_reads_barter_and_keeps_its_values(pool: PgPool) {
     migrate_all(&pool).await;
-    revert_after(&pool, BEFORE_N1A).await;
     let kit = Kit::new();
     let contract_id = contract(&pool, &kit).await;
+    revert_after(&pool, BEFORE_N1A).await;
     let sale_id = sale(&pool, &kit).await;
     let live = barter(&pool, &kit, contract_id, sale_id, false).await;
     barter(&pool, &kit, contract_id, sale_id, true).await;
@@ -807,10 +808,10 @@ async fn the_reason_rules_do_not_touch_barter_or_encontro(pool: PgPool) {
 #[sqlx::test(migrations = false)]
 async fn the_down_refuses_a_barter_that_carries_a_new_column_and_changes_nothing(pool: PgPool) {
     migrate_all(&pool).await;
+    let kit = Kit::new();
+    let contract_id = contract(&pool, &kit).await;
     revert_after(&pool, BEFORE_CARD_LABELS).await;
     for column in ["reason", "created_by", "reversed_by", "reversal_reason"] {
-        let kit = Kit::new();
-        let contract_id = contract(&pool, &kit).await;
         let sale_id = sale(&pool, &kit).await;
         let id = barter(&pool, &kit, contract_id, sale_id, true).await;
         let value = if column.ends_with("reason") {

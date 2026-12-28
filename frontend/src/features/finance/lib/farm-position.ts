@@ -9,6 +9,8 @@ export type FarmFigures = {
   delivered: number | null;
   toDeliver: number | null;
   closedShort: number;
+  closedShortValue: number;
+  leftByValue: { contracts: number; value: number };
   fixed: number | null;
   toSell: number | null;
   excess: number;
@@ -19,7 +21,7 @@ export function producedGrams(report: FarmHarvestComparison): number {
 }
 
 export function soldGrams(contracts: readonly FarmSaleContract[]): number {
-  return contracts.reduce((sum, contract) => sum + (contract.quantity ?? 0), 0);
+  return contracts.reduce((sum, contract) => sum + (contract.quantity ?? contract.delivered), 0);
 }
 
 export function isClosed(contract: Pick<FarmSaleContract, "status">): boolean {
@@ -39,10 +41,24 @@ export function closedShortGrams(contracts: readonly FarmSaleContract[]): number
 }
 
 export function fixedGrams(contracts: readonly FarmSaleContract[]): number {
-  return contracts.reduce(
-    (sum, contract) => sum + (contract.pricing === "fixed" ? (contract.quantity ?? 0) : contract.fixed),
-    0,
-  );
+  return contracts.reduce((sum, contract) => sum + fixedOf(contract), 0);
+}
+
+export function fixedOf(contract: FarmSaleContract): number {
+  if (contract.quantity === null) return contract.delivered - (contract.unpriced_delivered ?? 0);
+  return contract.pricing === "fixed" ? contract.quantity : contract.fixed;
+}
+
+export function closedShortValue(contracts: readonly FarmSaleContract[]): number {
+  return contracts.reduce((sum, contract) => sum + (isClosed(contract) ? (contract.missing_value ?? 0) : 0), 0);
+}
+
+export function leftByValue(contracts: readonly FarmSaleContract[]): { contracts: number; value: number } {
+  const lacking = contracts.filter((contract) => !isClosed(contract) && (contract.missing_value ?? 0) > 0);
+  return {
+    contracts: lacking.length,
+    value: lacking.reduce((sum, contract) => sum + (contract.missing_value ?? 0), 0),
+  };
 }
 
 export function farmFigures(
@@ -59,6 +75,8 @@ export function farmFigures(
     delivered: contracts ? deliveredGrams(contracts) : null,
     toDeliver: contracts ? toDeliverGrams(contracts) : null,
     closedShort: contracts ? closedShortGrams(contracts) : 0,
+    closedShortValue: closedShortValue(contracts ?? []),
+    leftByValue: leftByValue(contracts ?? []),
     fixed,
     toSell: left === null ? null : Math.max(left, 0),
     excess: left !== null && left < 0 ? -left : 0,

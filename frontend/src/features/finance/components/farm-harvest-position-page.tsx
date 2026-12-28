@@ -8,7 +8,7 @@ import { useState, type ReactNode } from "react";
 import { EmptyState } from "@/components/shared/empty-state";
 import { ErrorAlert } from "@/components/shared/error-state";
 import { ForbiddenState } from "@/components/shared/forbidden-state";
-import { Quantity } from "@/components/shared/formatted-values";
+import { Money, Quantity } from "@/components/shared/formatted-values";
 import { HarvestSelect } from "@/components/shared/harvest-select";
 import { PageHeader } from "@/components/shared/page-header";
 import { PendingButton } from "@/components/shared/pending-button";
@@ -18,7 +18,7 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useCan } from "@/lib/account/active-company-context";
-import { formatTime } from "@/lib/formatters";
+import { formatMoney, formatTime } from "@/lib/formatters";
 import { useDefaultHarvest } from "@/lib/harvest-filter";
 import { harvestListQueryOptions } from "@/lib/records/harvests";
 import { formatHundredths, gramsToSacaHundredths } from "@/lib/units";
@@ -26,7 +26,8 @@ import { useQuery } from "@tanstack/react-query";
 
 import { useFarmProduction, useFarmSaleContracts, type FarmSaleContract } from "../api/farm-position";
 import { toDeliverOf } from "../lib/contracts";
-import { farmFigures, isClosed } from "../lib/farm-position";
+import { BY_VALUE_TEXTS, valueLeftText } from "../lib/contracts-by-value";
+import { farmFigures, fixedOf, isClosed } from "../lib/farm-position";
 import { isForbidden } from "../lib/page-errors";
 import { COMMERCIAL_PATHS, contractPath } from "../lib/paths";
 import { ContractStatusBadge } from "./finance-badges";
@@ -62,16 +63,22 @@ export function closedShortText(closedShortGrams: number): string {
   return `Encerrado sem entregar: ${formatHundredths(gramsToSacaHundredths(closedShortGrams))} sacas`;
 }
 
+export function closedShortValueText(cents: number): string {
+  return `Encerrado sem entregar em contratos por valor: ${formatMoney(cents)}`;
+}
+
 const FIGURES_GRID = "grid gap-4 sm:grid-cols-2 lg:grid-cols-3";
 
 function Figure({
   label,
   note,
+  extra,
   value,
   unavailable,
 }: {
   label: string;
   note: string;
+  extra?: string | null;
   value: number | null;
   unavailable?: string;
 }) {
@@ -92,6 +99,7 @@ function Figure({
             <span className="sr-only"> sacas</span>
           </span>
           <span className="text-sm text-muted-foreground">{note}</span>
+          {extra ? <span className="text-sm text-muted-foreground tabular-nums">{extra}</span> : null}
         </>
       )}
     </div>
@@ -114,22 +122,33 @@ function ContractsTable({ contracts, canOpen }: { contracts: readonly FarmSaleCo
       {isClosed(contract) ? <ContractStatusBadge status="closed" /> : null}
     </span>
   );
-  const toDeliver = (contract: FarmSaleContract) => (
-    <Quantity
-      value={isClosed(contract) ? null : toDeliverOf(contract)}
-      unit="sc"
-      emptyText={isClosed(contract) ? FARM_POSITION_TEXTS.closedContract : undefined}
-      className="tabular-nums"
-    />
-  );
+  const quantity = (contract: FarmSaleContract) =>
+    contract.agreed_value != null ? (
+      <span className="flex flex-col items-end">
+        <Money value={contract.agreed_value} />
+        <span className="text-muted-foreground">por valor</span>
+      </span>
+    ) : (
+      <Quantity value={contract.quantity} unit="sc" className="tabular-nums" />
+    );
+  const toDeliver = (contract: FarmSaleContract) =>
+    contract.agreed_value != null && !isClosed(contract) ? (
+      <Money value={contract.missing_value} />
+    ) : (
+      <Quantity
+        value={isClosed(contract) ? null : toDeliverOf(contract)}
+        unit="sc"
+        emptyText={isClosed(contract) ? FARM_POSITION_TEXTS.closedContract : undefined}
+        className="tabular-nums"
+      />
+    );
   const fixedBadge = (contract: FarmSaleContract) => (
     <StatusBadge
       variant={contract.pricing === "fixed" ? "success" : "outline"}
       icon={Sprout}
-      label={contract.pricing === "fixed" ? "Fixo" : "A fixar"}
+      label={contract.pricing === "fixed" ? "Fixo" : contract.quantity === null ? BY_VALUE_TEXTS.boardPrice : "A fixar"}
     />
   );
-  const fixedQuantity = (contract: FarmSaleContract) => (contract.pricing === "fixed" ? contract.quantity : contract.fixed);
   return (
     <>
       <table className="w-full text-sm max-lg:hidden">
@@ -150,7 +169,7 @@ function ContractsTable({ contracts, canOpen }: { contracts: readonly FarmSaleCo
               <td className="py-2 pr-3">{buyer(contract)}</td>
               <td className="py-2 pr-3">{number(contract)}</td>
               <td className="py-2 pr-3 text-right tabular-nums">
-                <Quantity value={contract.quantity} unit="sc" />
+                {quantity(contract)}
               </td>
               <td className="py-2 pr-3 text-right tabular-nums">
                 <Quantity value={contract.delivered} unit="sc" />
@@ -158,7 +177,7 @@ function ContractsTable({ contracts, canOpen }: { contracts: readonly FarmSaleCo
               <td className="py-2 pr-3 text-right tabular-nums">{toDeliver(contract)}</td>
               <td className="py-2">
                 <span className="flex flex-wrap items-center justify-end gap-x-2 gap-y-1 tabular-nums">
-                  <Quantity value={fixedQuantity(contract)} unit="sc" />
+                  <Quantity value={fixedOf(contract)} unit="sc" />
                   {fixedBadge(contract)}
                 </span>
               </td>
@@ -176,7 +195,7 @@ function ContractsTable({ contracts, canOpen }: { contracts: readonly FarmSaleCo
             </span>
             <span className="flex justify-between gap-3 text-sm">
               <span className="text-muted-foreground">Quantidade</span>
-              <Quantity value={contract.quantity} unit="sc" className="tabular-nums" />
+              {quantity(contract)}
             </span>
             <span className="flex justify-between gap-3 text-sm">
               <span className="text-muted-foreground">Entregue</span>
@@ -189,7 +208,7 @@ function ContractsTable({ contracts, canOpen }: { contracts: readonly FarmSaleCo
             <span className="flex items-center justify-between gap-3 text-sm">
               <span className="text-muted-foreground">Fixado</span>
               <span className="flex items-center gap-2 tabular-nums">
-                <Quantity value={fixedQuantity(contract)} unit="sc" />
+                <Quantity value={fixedOf(contract)} unit="sc" />
                 {fixedBadge(contract)}
               </span>
             </span>
@@ -230,7 +249,7 @@ function FarmPosition() {
   const productionNote = !canReadProduction ? FARM_POSITION_TEXTS.noProductionPermission : undefined;
   const contractsNote = !canReadContracts ? FARM_POSITION_TEXTS.noContractsPermission : undefined;
   const count = contracts.data?.filter((contract) => contract.quantity !== null).length ?? 0;
-  const hasByValue = (contracts.data?.length ?? 0) > count;
+  const hasByValue = contracts.data?.some((contract) => contract.quantity === null && !isClosed(contract)) ?? false;
   const toSellShown = canReadProduction && canReadContracts && production.data !== undefined;
   const contractsNoteCount = contracts.data === undefined ? null : count === 1 ? "1 contrato" : `${count} contratos`;
 
@@ -275,6 +294,7 @@ function FarmPosition() {
                 <Figure
                   label="Vendido em contrato"
                   note={contractsNoteCount ?? ""}
+                  extra={valueLeftText(figures.leftByValue)}
                   value={figures.sold}
                   unavailable={contractsNote}
                 />
@@ -298,6 +318,9 @@ function FarmPosition() {
               {toSellShown && hasByValue ? <p className="text-sm">{FARM_POSITION_TEXTS.byValueNote}</p> : null}
               {gramsToSacaHundredths(figures.closedShort) > 0 ? (
                 <p className="text-sm">{closedShortText(figures.closedShort)}</p>
+              ) : null}
+              {figures.closedShortValue > 0 ? (
+                <p className="text-sm tabular-nums">{closedShortValueText(figures.closedShortValue)}</p>
               ) : null}
               {contracts.data ? (
                 <p className="text-sm text-muted-foreground">{FARM_POSITION_TEXTS.deliveredNote}</p>

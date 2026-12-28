@@ -45,6 +45,11 @@ const REJECTIONS: Readonly<Record<string, Omit<RejectionCause, "code">>> = {
     short: "o estoque não aceitou a quantidade deste ticket.",
     fix: "correct",
   },
+  possible_duplicate: {
+    text: "Possível duplicado de outro ticket, marcado «Não lançar». Confira antes de lançar.",
+    short: "possível duplicado de outro ticket, marcado «Não lançar».",
+    fix: null,
+  },
 };
 
 const OWN_STOCK_REFUSAL: Omit<RejectionCause, "code"> = {

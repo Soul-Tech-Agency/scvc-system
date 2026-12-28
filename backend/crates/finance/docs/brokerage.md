@@ -72,7 +72,7 @@ A contract's margin stays gross (see ContractLink in `docs/contracts.md`); the c
 
 | Figure | pt-BR | How |
 |---|---|---|
-| `commission_per_sack` | Comissão por saca | the contract's own commission per saca: the `PerSack` rate; the `Percentage` rate on its price for the margin; or the `Fixed` amount over its quantity in sacas; rounded half up; `null` without a broker |
+| `commission_per_sack` | Comissão por saca | the contract's own commission per saca: the `PerSack` rate; the `Percentage` rate on its price for the margin; or the `Fixed` amount over its quantity in sacas; rounded half up; `null` without a broker, and for a `Fixed` amount in a contract by value (#149), which is still owed whole |
 | `margin_after_commission_total` | Margem total após comissão | `margin_total` minus both sides' commission shares over the links |
 | `margin_after_commission_per_sack` | Margem por saca após comissão | `margin_after_commission_total` over the linked sacas, rounded half up |
 

@@ -621,6 +621,7 @@ async fn the_contract_quantities_equal_the_contracts_totals(pool: PgPool) {
             .await
             .unwrap();
         let moved = |side: Option<Side>| side.map_or(0, |side| side.to_move.quantity);
+        let left = |side: Option<Side>| side.map(|side| side.by_value).unwrap_or_default();
         let expected: HashMap<Uuid, ContractOpenQuantities> = listed.groups[0]
             .products
             .iter()
@@ -630,6 +631,8 @@ async fn the_contract_quantities_equal_the_contracts_totals(pool: PgPool) {
                     ContractOpenQuantities {
                         to_deliver: moved(product.open.sale),
                         to_receive: moved(product.open.purchase),
+                        to_deliver_by_value: left(product.open.sale),
+                        to_receive_by_value: left(product.open.purchase),
                     },
                 )
             })

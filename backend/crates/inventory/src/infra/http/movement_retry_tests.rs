@@ -23,6 +23,7 @@ use crate::application::usecases::company_stock::purge::{
 };
 use crate::application::usecases::fixtures::{inbox, owner, system};
 use crate::infra::database::company_stock_repository::PgCompanyStockRepository;
+use crate::infra::database::covered_tickets::fakes::FakeCoveredTickets;
 use crate::infra::database::testing::migrate;
 
 const VERSION: i64 = 20261225130000;
@@ -52,6 +53,7 @@ pub(super) fn router_of(
         Arc::new(memberships),
         Arc::new(companies),
         Arc::new(FakeHarvestClosingDirectory::default()),
+        Arc::new(FakeCoveredTickets::default()),
         BatchLimits::default(),
         GrainDebtDirectories {
             shareholders: Arc::new(FakeShareholderDirectory::default()),

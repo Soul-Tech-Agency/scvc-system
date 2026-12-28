@@ -14,7 +14,7 @@ import { useCan } from "@/lib/account/active-company-context";
 import { partnerQueryOptions } from "@/lib/records/partners";
 
 import type { Contract } from "../api/contracts";
-import type { ContractFormInput, ContractFormValues } from "../schemas/contract-schema";
+import { pricingOf, type ContractFormInput, type ContractFormValues } from "../schemas/contract-schema";
 import { BUYERS_TEXTS, ContractBuyersEditor, type BuyerInfo } from "./contract-buyers-editor";
 import { additionalBuyerIdsOf } from "../lib/contracts";
 
@@ -58,7 +58,8 @@ export function ContractBuyersSection({
   const errorId = `${id}-error`;
   const kind = useWatch({ control: form.control, name: "kind" });
   const partner = useWatch({ control: form.control, name: "partner" });
-  const pricing = useWatch({ control: form.control, name: "pricing" });
+  const [chosenPricing, basis, loadPrice] = useWatch({ control: form.control, name: ["pricing", "basis", "loadPrice"] });
+  const pricing = pricingOf({ kind, basis, loadPrice, pricing: chosenPricing });
   const barter = useWatch({ control: form.control, name: "barter" });
   const { field, fieldState } = useController({ control: form.control, name: "buyers" });
   const principal = usePrincipal(partner, current);
@@ -76,7 +77,13 @@ export function ContractBuyersSection({
   };
 
   const blockedText =
-    pricing === "to_be_fixed" ? BUYERS_TEXTS.needsFixedPrice : barter.length > 0 ? BUYERS_TEXTS.barterBlocks : null;
+    pricing === "board_price"
+      ? BUYERS_TEXTS.needsFixedLoadPrice
+      : pricing === "to_be_fixed"
+        ? BUYERS_TEXTS.needsFixedPrice
+        : barter.length > 0
+          ? BUYERS_TEXTS.barterBlocks
+          : null;
   const hasBuyers = field.value.length > 0;
 
   let body;

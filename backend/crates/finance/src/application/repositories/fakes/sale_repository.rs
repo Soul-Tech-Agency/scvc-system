@@ -9,6 +9,7 @@ use super::{FakeFinance, paginate};
 use crate::application::repositories::traits::sale_repository::{SaleFilter, SaleRepository};
 use crate::enterprise::entities::sale::Sale;
 use crate::enterprise::value_objects::commercial_status::CommercialStatus;
+use crate::enterprise::value_objects::pricing::Pricing;
 
 #[async_trait]
 impl SaleRepository for FakeFinance {
@@ -126,6 +127,63 @@ impl SaleRepository for FakeFinance {
             .cloned()
             .collect();
         sales.sort_by_key(|sale| (sale.occurred_at(), sale.id()));
+        Ok(sales)
+    }
+
+    async fn awaiting_contract_lousa(
+        &self,
+        company_id: Uuid,
+        product_id: Uuid,
+    ) -> Result<Vec<Sale>, RepositoryError> {
+        let state = self.state();
+        let mut sales: Vec<Sale> = state
+            .sales
+            .iter()
+            .filter(|sale| {
+                sale.company_id() == company_id
+                    && sale.product_id() == product_id
+                    && sale.status() == CommercialStatus::Pending
+                    && sale.unpriced_quantity() > 0
+                    && state.contracts.iter().any(|contract| {
+                        contract.company_id() == company_id
+                            && contract.pricing() == Pricing::BoardPrice
+                            && sale.is_allocated_to(contract.id())
+                    })
+            })
+            .cloned()
+            .collect();
+        sales.sort_by_key(|sale| (sale.occurred_at(), sale.id()));
+        Ok(sales)
+    }
+
+    async fn late_for_contract_lousa(
+        &self,
+        after: Option<(DateTime<Utc>, Uuid)>,
+        limit: i64,
+    ) -> Result<Vec<Sale>, RepositoryError> {
+        let state = self.state();
+        let mut sales: Vec<Sale> = state
+            .sales
+            .iter()
+            .filter(|sale| {
+                sale.status() == CommercialStatus::Pending
+                    && sale.unpriced_quantity() > 0
+                    && after.is_none_or(|after| (sale.occurred_at(), sale.id()) > after)
+                    && state.contracts.iter().any(|contract| {
+                        contract.company_id() == sale.company_id()
+                            && contract.pricing() == Pricing::BoardPrice
+                            && sale.is_allocated_to(contract.id())
+                    })
+                    && state.board_prices.iter().any(|entry| {
+                        entry.company_id() == sale.company_id()
+                            && entry.product_id() == sale.product_id()
+                            && entry.effective_at() <= sale.occurred_at()
+                    })
+            })
+            .cloned()
+            .collect();
+        sales.sort_by_key(|sale| (sale.occurred_at(), sale.id()));
+        sales.truncate(usize::try_from(limit).unwrap_or(0));
         Ok(sales)
     }
 

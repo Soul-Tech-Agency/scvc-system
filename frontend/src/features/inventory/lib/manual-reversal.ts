@@ -89,6 +89,23 @@ export function closingHarvestId(
   return movement.used_in_harvest_id ?? line?.harvest_id ?? null;
 }
 
+export type CoveredTicket = { id: string; code: string };
+
+export function coveredTicketOf(error: unknown): CoveredTicket | null {
+  const details = isApiError(error) ? error.details.details : null;
+  if (!Array.isArray(details)) return null;
+  const valueOf = (path: string): string | null => {
+    for (const item of details as unknown[]) {
+      if (typeof item !== "object" || item === null || !("path" in item) || !("message" in item)) continue;
+      if (item.path === path && typeof item.message === "string") return item.message;
+    }
+    return null;
+  };
+  const id = valueOf("ticket_id");
+  const code = valueOf("scale_code");
+  return id !== null && code !== null ? { id, code } : null;
+}
+
 function partnerName(line: MovementLine | null): string {
   return line?.owner_name ?? REMOVED_PARTNER_LABEL;
 }

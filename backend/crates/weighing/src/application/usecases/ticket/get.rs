@@ -4,7 +4,9 @@ use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
 use super::{TicketLabels, TicketSources};
-use crate::application::repositories::traits::ticket_repository::{RedoView, TicketRepository};
+use crate::application::repositories::traits::ticket_repository::{
+    PossibleDuplicate, RedoView, TicketRepository,
+};
 use crate::enterprise::entities::scale_redo::RedoCandidate;
 use crate::enterprise::entities::ticket::Ticket;
 
@@ -17,6 +19,7 @@ pub struct GetTicketResponse {
     pub labels: TicketLabels,
     pub redos: Vec<RedoView>,
     pub redo_candidates: Vec<RedoCandidate>,
+    pub possible_duplicates: Vec<PossibleDuplicate>,
 }
 
 pub struct GetTicketUseCase {
@@ -52,6 +55,14 @@ impl GetTicketUseCase {
         labels
             .load_redo_users(&self.sources, actor.company_id(), &redos)
             .await?;
+        labels
+            .load_exits(
+                &self.sources,
+                self.ticket_repository.as_ref(),
+                actor.company_id(),
+                &[&ticket],
+            )
+            .await?;
         let paired = redos
             .iter()
             .any(|view| view.redo.is_open() && view.redo.old_ticket_id() == ticket.id());
@@ -66,12 +77,17 @@ impl GetTicketUseCase {
             }
             _ => Vec::new(),
         };
+        let possible_duplicates = self
+            .ticket_repository
+            .possible_duplicates(actor.company_id(), &[ticket.id()])
+            .await?;
 
         Ok(GetTicketResponse {
             data: ticket,
             labels,
             redos,
             redo_candidates,
+            possible_duplicates,
         })
     }
 }

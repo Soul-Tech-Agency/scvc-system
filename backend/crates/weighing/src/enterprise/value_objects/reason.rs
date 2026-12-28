@@ -19,23 +19,32 @@ fn allowed(character: char) -> bool {
 
 impl Reason {
     pub fn new(input: &str) -> Result<Self, DomainError> {
+        Self::named(input, "motivo da correção")
+    }
+
+    /// The reason to mark a ticket "Não lançar" or to undo it (#150).
+    pub fn of_mark(input: &str) -> Result<Self, DomainError> {
+        Self::named(input, "motivo")
+    }
+
+    fn named(input: &str, name: &str) -> Result<Self, DomainError> {
         let text = input.trim();
         if text.is_empty() {
-            return Err(invalid("Informe o motivo da correção."));
+            return Err(invalid(&format!("Informe o {name}.")));
         }
         if !text.chars().all(allowed) {
-            return Err(invalid("O motivo da correção tem caracteres inválidos."));
+            return Err(invalid(&format!("O {name} tem caracteres inválidos.")));
         }
         let length = text.chars().count();
         if length < MIN_LENGTH {
-            return Err(invalid(
-                "O motivo da correção deve ter pelo menos 3 caracteres.",
-            ));
+            return Err(invalid(&format!(
+                "O {name} deve ter pelo menos 3 caracteres."
+            )));
         }
         if length > MAX_LENGTH {
-            return Err(invalid(
-                "O motivo da correção deve ter no máximo 500 caracteres.",
-            ));
+            return Err(invalid(&format!(
+                "O {name} deve ter no máximo 500 caracteres."
+            )));
         }
         Ok(Self(text.to_string()))
     }
