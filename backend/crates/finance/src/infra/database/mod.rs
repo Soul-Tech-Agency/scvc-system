@@ -235,6 +235,8 @@ mod intercompany_refund_migration_tests;
 #[cfg(test)]
 mod intercompany_settlement_migration_tests;
 #[cfg(test)]
+mod legacy_link_tests;
+#[cfg(test)]
 mod not_charged_tests;
 #[cfg(test)]
 mod offset_purpose_migration_tests;
@@ -305,7 +307,7 @@ pub(crate) mod testing {
         crate::migrate(pool).await.unwrap();
     }
 
-    const LATEST: [(&str, &str, &str); 36] = [
+    const LATEST: [(&str, &str, &str); 37] = [
         (
             "20261202100000",
             include_str!(
@@ -559,6 +561,15 @@ pub(crate) mod testing {
             "20270110120000",
             include_str!("../../../migrations/20270110120000_drop_commissions_origin_key.up.sql"),
             include_str!("../../../migrations/20270110120000_drop_commissions_origin_key.down.sql"),
+        ),
+        (
+            "20270111120000",
+            include_str!(
+                "../../../migrations/20270111120000_add_sale_allocation_legacy_links.up.sql"
+            ),
+            include_str!(
+                "../../../migrations/20270111120000_add_sale_allocation_legacy_links.down.sql"
+            ),
         ),
     ];
 

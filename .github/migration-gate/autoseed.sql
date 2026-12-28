@@ -13,7 +13,8 @@
 -- What could not be seeded is listed in ci_gate.seed_report (status <> 'seeded').
 -- Last, a few domain invariants production data always holds are applied to the generated rows, so the
 -- new migrations' guards see data like production's: every note with an issue record is an issued NF-e
--- with a series, and no production note exists yet (ADR 0050 N1, AC-22).
+-- with a series, and no production note exists yet (ADR 0050 N1, AC-22); a sale's contract is the one of
+-- its active whole allocation, or none (ADR 0037 D0).
 
 \set ON_ERROR_STOP on
 
@@ -407,5 +408,9 @@ BEGIN
   END IF;
 END
 $$;
+
+UPDATE finance.sales s
+SET contract_id = (SELECT a.contract_id FROM finance.sale_allocations a
+                   WHERE a.sale_id = s.id AND a.ended_at IS NULL AND a.quantity = s.quantity);
 
 COMMIT;
