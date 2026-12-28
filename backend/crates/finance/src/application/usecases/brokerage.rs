@@ -223,7 +223,8 @@ pub struct Book {
     /// What the payable keeps above its live commissions: the settled part of reversed ones, which
     /// it can never go below (ADR 0037 R2 12.3).
     carried: i64,
-    /// A commission reversed now had something settled.
+    /// A commission reversed now had something settled. The payable is then written even when its
+    /// amount stays, so its version guards what the proposal was computed from.
     overpaid: bool,
     reversals: Vec<CommissionReversal>,
     proposals: Vec<BrokerDebitProposal>,
@@ -705,7 +706,7 @@ impl Book {
             changes.titles.push(Stored::Changed(removed.clone()));
         }
         if let Some(payable) = &self.payable
-            && self.payable != self.payable_before
+            && (self.overpaid || self.payable != self.payable_before)
         {
             let known = self
                 .payable_before

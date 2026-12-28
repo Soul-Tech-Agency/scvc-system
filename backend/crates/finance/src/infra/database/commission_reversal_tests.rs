@@ -349,6 +349,40 @@ async fn the_reads_know_a_reversed_commission_and_a_broker_debit(pool: PgPool) {
     assert_eq!(titles[0].open_amount(), 3_000);
 }
 
+/// Of the 5,000 settled, 3,000 were paid and proposed as a debit; the broker forgave the rest.
+#[sqlx::test(migrations = false)]
+async fn a_forgiven_and_reversed_commission_never_shows_the_next_one_as_paid(pool: PgPool) {
+    migrate(&pool).await;
+    let kit = Kit::new();
+    let repositories = pg_repositories(&pool);
+    let broker = Broker::new(&pool, kit.company_id).await;
+    broker.reverse(&pool).await;
+    let (category, title) = (Uuid::now_v7(), Uuid::now_v7());
+    let payable = format!(
+        "UPDATE finance.brokerages SET due_on = '2026-06-30' WHERE id = '{1}';
+         INSERT INTO finance.categories (id, company_id, name, kind, created_at)
+         VALUES ('{category}', '{0}', 'Comissão Exemplo', 'expense', now());
+         INSERT INTO finance.titles
+           (id, company_id, kind, partner_id, description, category_id, origin, origin_id,
+            created_at)
+         VALUES ('{title}', '{0}', 'payable', '{2}', 'Corretagem', '{category}', 'brokerage',
+                 '{1}', now());
+         INSERT INTO finance.installments (title_id, company_id, number, due_on, amount, settled)
+         VALUES ('{title}', '{0}', 1, '2026-06-30', 10000, 5000);",
+        broker.company, broker.brokerage, broker.broker
+    );
+    run(&pool, [broker.earn(Uuid::now_v7()), payable].concat())
+        .await
+        .unwrap();
+
+    let totals = list(&repositories, kit.company_id, None).await.totals;
+
+    assert_eq!(
+        (totals.earned, totals.settled, totals.open),
+        (5_000, 0, 5_000)
+    );
+}
+
 #[sqlx::test(migrations = false)]
 async fn a_reversal_and_its_proposal_are_insert_only(pool: PgPool) {
     migrate(&pool).await;

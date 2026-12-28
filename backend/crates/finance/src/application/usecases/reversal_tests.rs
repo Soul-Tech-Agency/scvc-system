@@ -1,14 +1,18 @@
-use shared_kernel::{DomainError, UseCaseError};
+use shared_kernel::{DomainError, PageRequest, RepositoryError, UseCaseError};
 use uuid::Uuid;
 
-use super::brokerage::{BrokeragePatch, change_brokerage, write_books};
+use super::brokerage::{
+    Book, BrokeragePatch, change_brokerage, sale_commission_origins, undo, write_books,
+};
 use super::fixation::remove::{RemoveFixationRequest, RemoveFixationUseCase};
 use super::fixtures::{Kit, date};
 use super::not_charged::origin_guard::testing::not_charge;
 use super::reversal::{asked_by, caused_by_event, reverse_title};
 use super::sale::cancel::{CancelSaleRequest, CancelSaleUseCase};
 use super::sale::update::{UpdateSaleRequest, UpdateSaleUseCase};
+use crate::application::repositories::traits::commission_repository::CommissionFilter;
 use crate::application::repositories::traits::unit_of_work::Changes;
+use crate::enterprise::entities::commission_reversal::BrokerDebitProposal;
 use crate::enterprise::entities::contract::Contract;
 use crate::enterprise::entities::sale::Sale;
 use crate::enterprise::entities::title::{
@@ -331,6 +335,100 @@ async fn a_commission_the_broker_forgave_proposes_no_debit() {
     let state = kit.store.state();
     assert_eq!(state.commission_reversals.len(), 1);
     assert!(state.broker_debit_proposals.is_empty());
+}
+
+#[tokio::test]
+async fn a_forgiven_and_reversed_commission_never_shows_the_next_one_as_paid() {
+    let kit = Kit::new();
+    let contract = to_be_fixed(&kit);
+    let brokerage = kit.brokerage(&contract, CommissionRate::PerSack(10), Some("2026-06-30"));
+    let sale = delivered(&kit, &contract, 500).await;
+    not_charge(&kit, &kit.broker_payable(brokerage.id()).unwrap(), 3_000).await;
+    kit.pay(&kit.broker_payable(brokerage.id()).unwrap(), 2_000);
+    cancel(&kit, &sale).await.unwrap();
+    assert_eq!(kit.store.state().broker_debit_proposals[0].amount(), 2_000);
+
+    delivered(&kit, &contract, 300).await;
+
+    let payable = kit.broker_payable(brokerage.id()).unwrap();
+    assert_eq!((payable.amount(), payable.open_amount()), (8_000, 3_000));
+    let totals = kit
+        .repositories
+        .commissions
+        .list(
+            kit.company_id,
+            &CommissionFilter::default(),
+            &PageRequest::new(None, None).unwrap(),
+        )
+        .await
+        .unwrap()
+        .totals;
+    assert_eq!(
+        (totals.earned, totals.settled, totals.open),
+        (3_000, 0, 3_000)
+    );
+}
+
+async fn undoing(kit: &Kit, sale: &Sale) -> Changes {
+    let mut books: Vec<Book> = undo(
+        &kit.repositories,
+        kit.company_id,
+        &sale_commission_origins(sale),
+        Some(asked_by(&kit.owner(), ReversalReason::TicketReversed)),
+    )
+    .await
+    .unwrap()
+    .into_iter()
+    .collect();
+    for book in &mut books {
+        book.reconcile().unwrap();
+    }
+    let mut changes = Changes::audited(kit.store.actions()[0].clone());
+    write_books(&books, &mut changes);
+    changes
+}
+
+#[tokio::test]
+async fn two_reversals_at_once_propose_the_whole_debit_after_the_second_is_retried() {
+    let kit = Kit::new();
+    let contract = to_be_fixed(&kit);
+    let brokerage = kit.brokerage(&contract, CommissionRate::PerSack(10), Some("2026-06-30"));
+    let first = delivered(&kit, &contract, 500).await;
+    let second = delivered(&kit, &contract, 300).await;
+    not_charge(&kit, &kit.broker_payable(brokerage.id()).unwrap(), 1_000).await;
+    kit.pay(&kit.broker_payable(brokerage.id()).unwrap(), 7_000);
+    let (one, other) = (undoing(&kit, &first).await, undoing(&kit, &second).await);
+
+    kit.repositories.unit_of_work.commit(one).await.unwrap();
+    let refused = kit.repositories.unit_of_work.commit(other).await;
+
+    assert!(matches!(refused, Err(RepositoryError::Conflict(_))));
+    let retried = undoing(&kit, &second).await;
+    kit.repositories.unit_of_work.commit(retried).await.unwrap();
+    let proposed: Vec<i64> = kit
+        .store
+        .state()
+        .broker_debit_proposals
+        .iter()
+        .map(BrokerDebitProposal::amount)
+        .collect();
+    assert_eq!(proposed, [4_000, 3_000]);
+}
+
+#[tokio::test]
+async fn a_payable_that_changed_since_the_reversal_read_it_refuses_the_proposal() {
+    let kit = Kit::new();
+    let contract = to_be_fixed(&kit);
+    let brokerage = kit.brokerage(&contract, CommissionRate::PerSack(10), Some("2026-06-30"));
+    let sale = delivered(&kit, &contract, 500).await;
+    kit.pay(&kit.broker_payable(brokerage.id()).unwrap(), 5_000);
+    let changes = undoing(&kit, &sale).await;
+    kit.store_title(&kit.broker_payable(brokerage.id()).unwrap().next_version());
+
+    let refused = kit.repositories.unit_of_work.commit(changes).await;
+
+    assert!(matches!(refused, Err(RepositoryError::Conflict(_))));
+    assert!(kit.store.state().broker_debit_proposals.is_empty());
 }
 
 #[tokio::test]

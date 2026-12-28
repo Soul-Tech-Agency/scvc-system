@@ -198,10 +198,14 @@ impl CommissionRepository for PgCommissionRepository {
                    WHERE k.company_id = $1 AND k.status IN ('earned', 'reverted')
                  ), paid AS (
                    SELECT t.origin_id AS brokerage_id, SUM(i.settled - COALESCE(r.amount, 0))
-                            - COALESCE((SELECT SUM(d.amount)
-                                        FROM finance.broker_debit_proposals d
-                                        WHERE d.company_id = $1
-                                          AND d.brokerage_id = t.origin_id), 0) AS settled
+                            - CASE WHEN EXISTS (
+                                SELECT 1 FROM finance.commissions e
+                                WHERE e.company_id = $1 AND e.brokerage_id = t.origin_id
+                                  AND e.status = 'reversed')
+                              THEN GREATEST(SUM(i.amount) - COALESCE((
+                                SELECT SUM(e.value) FROM counted e
+                                WHERE e.brokerage_id = t.origin_id), 0), 0)
+                              ELSE 0 END AS settled
                    FROM finance.titles t
                    JOIN finance.installments i ON i.title_id = t.id
                    LEFT JOIN ",
