@@ -2,7 +2,7 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { parseAsString, parseAsStringLiteral, useQueryStates } from "nuqs";
-import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from "react";
 
 import { FilterBar } from "@/components/shared/filter-bar";
 import type { FilterChip } from "@/components/shared/filter-chips";
@@ -12,6 +12,8 @@ import { HarvestSelect } from "@/components/shared/harvest-select";
 import { PartnerCombobox } from "@/components/shared/partner-combobox";
 import { PeriodFilter } from "@/components/shared/period-filter";
 import { ProductCombobox } from "@/components/shared/product-combobox";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Label } from "@/components/ui/label";
 import { useActiveCompany, useCan } from "@/lib/account/active-company-context";
 import { clearWithHarvest, useHarvestFilter } from "@/lib/harvest-filter";
 import { useListFilters, usePaginationParams, type PaginationParams } from "@/lib/list-params";
@@ -58,6 +60,7 @@ const filterParsers = {
   ticket: parseAsString,
   movimento: parseAsString,
   socio: parseAsStringLiteral(SHAREHOLDER_FILTERS),
+  nao_alocado: parseAsStringLiteral(["1"] as const),
 };
 
 const periodKeys = { periodo: parseAsString, de: parseAsString, ate: parseAsString };
@@ -73,6 +76,7 @@ type RecordConfig = {
   chips: readonly CommercialChip[];
   statuses: readonly { value: CommercialStatus; label: string }[];
   shareholder: boolean;
+  unallocated?: boolean;
 };
 
 const CONFIG: Readonly<Record<CommercialRecord, RecordConfig>> = {
@@ -95,6 +99,7 @@ const CONFIG: Readonly<Record<CommercialRecord, RecordConfig>> = {
     partnerAll: "Todos os compradores",
     chips: ["contrato", "ticket", "movimento"],
     shareholder: false,
+    unallocated: true,
     statuses: [
       { value: "pending", label: "Pendentes" },
       { value: "priced", label: "Precificadas" },
@@ -124,6 +129,7 @@ type FilterValues = {
   safra: string | null;
   situacao: CommercialStatus | null;
   socio: ShareholderFilter | null;
+  nao_alocado: "1" | null;
 };
 
 export type CommercialListParams = {
@@ -140,6 +146,7 @@ export type CommercialListParams = {
   movement_id?: string;
   fee_exemption?: "shareholder";
   shareholder_with_fee?: boolean;
+  unallocated?: boolean;
 };
 
 export type ChipLabels = { contract?: string | null; ticket?: string | null };
@@ -174,6 +181,16 @@ function chipPatch(key: CommercialChip) {
   return { movimento: null };
 }
 
+function UnallocatedCheckbox({ checked, onChange }: { checked: boolean; onChange: (checked: boolean) => void }) {
+  const id = useId();
+  return (
+    <div className="flex min-h-11 items-center gap-2 md:min-h-9">
+      <Checkbox id={id} checked={checked} onCheckedChange={(next) => onChange(next === true)} />
+      <Label htmlFor={id}>Só com peso fora de contrato</Label>
+    </div>
+  );
+}
+
 export function useTicketLinks(): boolean {
   const kind = useActiveCompany()?.company.kind;
   return useCan("ticket:read") && kind === "grain_merchant";
@@ -201,6 +218,7 @@ export function useCommercialFilters(record: CommercialRecord): CommercialFilter
   const fromRecord = (contract !== null || ticket !== null || movement !== null) && rawPeriod.periodo === null;
   const periodValue: PeriodValue = fromRecord ? { preset: "todos", from: null, to: null } : period.value;
   const socio = config.shareholder ? filters.socio : null;
+  const naoAlocado = config.unallocated ? filters.nao_alocado : null;
   const worklist = socio === "com-taxa";
   const situacaoDropped =
     worklist && filters.situacao !== null && !WORKLIST_STATUSES.includes(filters.situacao);
@@ -212,6 +230,7 @@ export function useCommercialFilters(record: CommercialRecord): CommercialFilter
       key !== otherPartnerKey &&
       (!isChip(key) || config.chips.includes(key)) &&
       (key !== "socio" || config.shareholder) &&
+      (key !== "nao_alocado" || config.unallocated === true) &&
       (key !== "situacao" || situacao !== null),
   );
   const periodChanged = periodValue.preset !== DEFAULT_COMMERCIAL_PERIOD;
@@ -226,6 +245,7 @@ export function useCommercialFilters(record: CommercialRecord): CommercialFilter
     ...(situacao ? { status: situacao } : {}),
     ...(socio === "sem-taxa" ? { fee_exemption: "shareholder" as const } : {}),
     ...(worklist ? { shareholder_with_fee: true } : {}),
+    ...(naoAlocado ? { unallocated: true } : {}),
     ...(contract ? { contract_id: contract } : {}),
     ...(ticket ? { ticket_id: ticket } : {}),
     ...(movement ? { movement_id: movement } : {}),
@@ -256,6 +276,7 @@ export function useCommercialFilters(record: CommercialRecord): CommercialFilter
     safra: filters.safra,
     situacao,
     socio,
+    nao_alocado: naoAlocado,
   };
 
   const apply = ({ period: nextPeriod, partner: nextPartner, ...rest }: FilterValues) => {
@@ -274,7 +295,7 @@ export function useCommercialFilters(record: CommercialRecord): CommercialFilter
   const harvestChipName = useHarvestChipName(harvestId);
 
   const otherCount = known.filter((key) => key !== "situacao" && key !== "socio" && !isChip(key)).length;
-  const moreActiveCount = (filters.produto ? 1 : 0) + (harvestId ? 1 : 0);
+  const moreActiveCount = (filters.produto ? 1 : 0) + (harvestId ? 1 : 0) + (naoAlocado ? 1 : 0);
   const statusLabel = config.statuses.find((status) => status.value === situacao)?.label ?? null;
   const shareholderLabel = SHAREHOLDER_OPTIONS.find((option) => option.value === socio)?.label ?? null;
 
@@ -319,6 +340,13 @@ export function useCommercialFilters(record: CommercialRecord): CommercialFilter
     harvestChipName,
     { safra: harvest.clearedParam },
   );
+  if (naoAlocado) {
+    filterChips.push({
+      key: "nao_alocado",
+      label: "Com saldo não alocado",
+      onRemove: () => apply({ ...values, nao_alocado: null }),
+    });
+  }
 
   const linkChips = (labels: ChipLabels): FilterChip[] => [
     ...(contract
@@ -422,11 +450,19 @@ export function useCommercialFilters(record: CommercialRecord): CommercialFilter
                 onChange={(next) => change({ safra: harvest.toParam(next) })}
               />
             </FilterField>
+            {config.unallocated ? (
+              <FilterField kind="switch">
+                <UnallocatedCheckbox
+                  checked={draft.nao_alocado === "1"}
+                  onChange={(checked) => change({ nao_alocado: checked ? "1" : null })}
+                />
+              </FilterField>
+            ) : null}
           </>
         )}
         moreActiveCount={moreActiveCount}
         chips={[...linkChips(labels), ...filterChips]}
-        filterCount={config.shareholder ? 6 : 5}
+        filterCount={config.shareholder || config.unallocated ? 6 : 5}
         activeCount={otherCount + (situacao ? 1 : 0) + (socio ? 1 : 0) + (periodChanged ? 1 : 0)}
         isFiltered={isFiltered}
         onClear={clearAll}
