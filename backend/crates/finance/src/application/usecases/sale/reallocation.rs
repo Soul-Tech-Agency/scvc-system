@@ -227,6 +227,24 @@ fn sale_description(product: Option<&str>, sale: &Sale, contract: Option<&Contra
     }
 }
 
+/// The refusal of a member without `contract:read`: which contracts, as the sale's answer shows
+/// them, and never by how much, which would tell what each one still lacks.
+fn over_contract_without_excess(over: &[ErrorOverContract]) -> String {
+    match over {
+        [one] => format!(
+            "Esta alocação passa a quantidade do contrato {}. Confirme para lançar assim.",
+            one.number
+        ),
+        many => format!(
+            "Estas alocações passam a quantidade dos contratos {}. Confirme para lançar assim.",
+            many.iter()
+                .map(|entry| entry.number.as_str())
+                .collect::<Vec<_>>()
+                .join("; ")
+        ),
+    }
+}
+
 pub async fn reallocate(
     repositories: &Repositories,
     ports: &Ports,
@@ -317,7 +335,7 @@ pub async fn reallocate(
 
     let over_contract = check_over_contract(
         repositories,
-        company_id,
+        actor,
         stored,
         &diff.created,
         &contracts,
@@ -605,7 +623,7 @@ async fn pool_of<'a>(
 
 async fn check_over_contract(
     repositories: &Repositories,
-    company_id: Uuid,
+    actor: &Actor,
     stored: &Sale,
     created: &[Allocation],
     contracts: &BTreeMap<Uuid, Contract>,
@@ -619,7 +637,10 @@ async fn check_over_contract(
         return Ok(Vec::new());
     }
     let ids: Vec<Uuid> = created.iter().map(Allocation::target_id).collect();
-    let totals = repositories.contracts.totals(company_id, &ids).await?;
+    let totals = repositories
+        .contracts
+        .totals(actor.company_id(), &ids)
+        .await?;
     let mut over = Vec::new();
     for allocation in created {
         let Some(contract) = contracts.get(&allocation.target_id()) else {
@@ -650,6 +671,17 @@ async fn check_over_contract(
         return Ok(over);
     }
     let field = lines.field(over[0].contract_id, "quantity");
+    if !actor.has("contract:read") {
+        return Err(Detailed {
+            field,
+            contract_id: Some(over[0].contract_id),
+            ..refusal(
+                "allocation_over_contract",
+                over_contract_without_excess(&over),
+            )
+        }
+        .into());
+    }
     Err(Detailed {
         field,
         ..refusal("allocation_over_contract", over_contract_message(&over))

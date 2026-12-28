@@ -118,6 +118,16 @@ impl Pg {
         sale
     }
 
+    async fn delivered(&self, contract: &Contract) -> i64 {
+        self.repositories
+            .contracts
+            .totals(self.kit.company_id, &[contract.id()])
+            .await
+            .unwrap()
+            .get(&contract.id())
+            .map_or(0, |totals| totals.delivered)
+    }
+
     async fn split(&self, sale: &Sale, lines: &[(&Contract, i64)]) -> Sale {
         self.try_split(sale, lines, None).await.unwrap()
     }
@@ -495,7 +505,19 @@ async fn a_ticket_reversal_undoes_each_open_part_and_keeps_the_settled_one(pool:
         .used(pg.kit.company_id, &[fixation.id()])
         .await
         .unwrap();
-    assert_eq!(used[&fixation.id()], sacks(30));
+    assert!(!used.contains_key(&fixation.id()));
+    assert_eq!(pg.delivered(&fixed).await, sacks(40));
+    assert_eq!(pg.delivered(&to_be_fixed).await, 0);
+    let stored = pg
+        .repositories
+        .sales
+        .find(pg.kit.company_id, sale.id())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(stored.status(), CommercialStatus::Reverted);
+    assert_eq!(stored.allocations().active().len(), 1);
+    assert_eq!(stored.unpriced_quantity(), sacks(60));
     let kept = pg
         .receivable(TitleOrigin::SaleAllocation(share))
         .await
@@ -898,8 +920,8 @@ async fn a_new_buyer_reverses_a_shares_receivable_and_creates_the_share_again_in
                 buyer_id: Some(pg.kit.producer),
                 price_per_sack: None,
                 contract_id: None,
-                version: None,
-                confirm_end_allocations: None,
+                version: Some(saved.version()),
+                confirm_end_allocations: Some(true),
             },
         )
         .await
@@ -923,6 +945,40 @@ async fn a_new_buyer_reverses_a_shares_receivable_and_creates_the_share_again_in
             (renewed.id(), Some(pg.kit.producer), false),
         ]
     );
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_whole_reverted_load_still_counts_in_its_contract(pool: PgPool) {
+    let pg = Pg::new(&pool).await;
+    let contract = pg.contract(Pricing::Fixed(12_000)).await;
+    let sale = pg.sale(sacks(100)).await;
+    let saved = pg.split(&sale, &[(&contract, sacks(100))]).await;
+    let share = saved.allocation_of(contract.id()).unwrap().id();
+    let mut own = pg
+        .receivable(TitleOrigin::SaleAllocation(share))
+        .await
+        .unwrap();
+    own.settle(1, 1_000).unwrap();
+    pg.save(own.id(), |changes| {
+        changes.titles.push(Stored::Changed(own.clone()))
+    })
+    .await;
+    let mut changes = Changes::default();
+
+    let undone = undo_sale(
+        &pg.repositories,
+        &pg.owner,
+        saved,
+        asked_by(&pg.owner, ReversalReason::TicketReversed),
+        &mut changes,
+    )
+    .await
+    .unwrap();
+    pg.save(sale.id(), |all| all.sales.extend(changes.sales))
+        .await;
+
+    assert_eq!(undone.sale.status(), CommercialStatus::Reverted);
+    assert_eq!(pg.delivered(&contract).await, sacks(100));
 }
 
 async fn commissions_of_sales(pool: &PgPool) -> Vec<(String, String, Option<i64>)> {

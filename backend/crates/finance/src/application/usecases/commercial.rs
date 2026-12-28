@@ -425,7 +425,7 @@ pub struct UndoneSale {
 
 /// Undoes a sale whose exit was reversed, part by part: an open receivable is reversed, never
 /// removed, and a settled or partly settled one stays as it is, with the sale reverted (ADR 0037
-/// R2 9.4).
+/// R2 9.4). In a reverted sale only the parts kept still count in their contracts.
 pub async fn undo_sale(
     repositories: &Repositories,
     actor: &Actor,
@@ -455,7 +455,7 @@ pub async fn undo_sale(
             reverse_title(title, cause, sale.id(), None, changes)?;
         }
     }
-    let mut kept = false;
+    let mut standing = Vec::new();
     let mut commissions = Vec::new();
     for allocation in sale.allocations().active() {
         let paid = allocation_title_origins(&sale, allocation.id())
@@ -463,15 +463,18 @@ pub async fn undo_sale(
             .any(|origin| settled.contains(origin));
         let items = sale.allocation_items(allocation.id());
         if paid || release_fixation_items(items, sale.id(), &titles, cause, changes).is_err() {
-            kept = true;
+            standing.push(allocation.id());
         } else {
             commissions.extend(allocation_commission_origins(&sale, allocation.id()));
         }
     }
     let remainder = sale.remainder_items();
-    kept |= settled.contains(&TitleOrigin::Sale(sale.id()))
+    let remainder_kept = settled.contains(&TitleOrigin::Sale(sale.id()))
         || release_fixation_items(remainder, sale.id(), &titles, cause, changes).is_err();
-    if !kept {
+    let kept = remainder_kept || !standing.is_empty();
+    if kept {
+        sale.end_undone_shares(&standing, actor.user_id())?;
+    } else {
         commissions = sale_commission_origins(&sale);
     }
     sale.undo(kept);

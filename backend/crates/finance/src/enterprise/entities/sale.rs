@@ -816,6 +816,38 @@ impl Sale {
         Ok(())
     }
 
+    /// Ends the shares of an undone load whose money was reversed, so that only the `standing`
+    /// ones count in their contracts and fixations; what the others took is left with neither
+    /// contract nor price. A whole load on one contract is no split and stays as it is.
+    pub fn end_undone_shares(
+        &mut self,
+        standing: &[Uuid],
+        by: Option<Uuid>,
+    ) -> Result<(), DomainError> {
+        if self.whole_allocation().is_some() {
+            return Ok(());
+        }
+        let lines: Vec<AllocationLine> = self
+            .allocations
+            .active()
+            .iter()
+            .filter(|allocation| standing.contains(&allocation.id()))
+            .map(|allocation| AllocationLine {
+                target_id: allocation.target_id(),
+                quantity: allocation.quantity(),
+            })
+            .collect();
+        let diff =
+            self.allocations
+                .replace(&lines, self.quantity, AllocationChange::replaced(by))?;
+        for ended in &diff.ended {
+            self.items
+                .retain(|item| item.allocation_id != Some(ended.id()));
+            self.items.push(SaleItem::unpriced(ended.quantity()));
+        }
+        Ok(())
+    }
+
     pub fn undo(&mut self, title_kept: bool) {
         self.status = if title_kept {
             CommercialStatus::Reverted
@@ -1094,6 +1126,42 @@ mod tests {
         assert_eq!(sale.unpriced_quantity(), 57_780_600);
         assert_eq!(sale.contract_id(), None);
         assert_eq!(sale.status(), CommercialStatus::Pending);
+    }
+
+    #[test]
+    fn an_undone_share_of_a_split_ends_and_a_whole_load_never_does() {
+        let (kept, undone) = (Uuid::now_v7(), Uuid::now_v7());
+        let prices = HashMap::from([(kept, Some(12_000)), (undone, Some(12_500))]);
+        let mut split = sale(MovementKind::Exit, Some(Uuid::now_v7()), 90_000_000);
+        split
+            .reallocate(
+                &[line(undone, 30_000_000), line(kept, 50_000_000)],
+                &prices,
+                RemainderPricing::Unpriced,
+                AllocationChange::replaced(None),
+            )
+            .unwrap();
+        let standing = split.allocation_of(kept).unwrap().id();
+        let mut whole = sale(MovementKind::Exit, Some(Uuid::now_v7()), 90_000_000);
+        whole
+            .reallocate(
+                &[line(kept, 90_000_000)],
+                &prices,
+                RemainderPricing::Unpriced,
+                AllocationChange::replaced(None),
+            )
+            .unwrap();
+        let before = whole.clone();
+
+        split.end_undone_shares(&[standing], None).unwrap();
+        whole.end_undone_shares(&[], None).unwrap();
+
+        assert_eq!(split.allocations().active().len(), 1);
+        assert_eq!(split.allocation_of(kept).unwrap().id(), standing);
+        assert_eq!(split.allocation_value(standing), Some(10_000_000));
+        assert_eq!(split.unallocated_quantity(), 40_000_000);
+        assert_eq!(split.unpriced_quantity(), 40_000_000);
+        assert_eq!(whole, before);
     }
 
     #[test]

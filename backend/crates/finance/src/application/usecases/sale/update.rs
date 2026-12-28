@@ -39,6 +39,11 @@ fn ends_split(stored: &Sale, request: &UpdateSaleRequest) -> bool {
     is_split(stored) && (request.price_per_sack.is_some() || request.contract_id.is_some())
 }
 
+/// A new buyer redoes the receivables and the commissions of a split's parts.
+fn changes_split_buyer(stored: &Sale, request: &UpdateSaleRequest) -> bool {
+    is_split(stored) && request.buyer_id.is_some() && request.buyer_id != stored.buyer_id()
+}
+
 pub struct UpdateSaleResponse {
     pub data: Sale,
     pub labels: Labels,
@@ -93,10 +98,18 @@ impl UpdateSaleUseCase {
         let mut unsettled = None;
         if ends_split {
             unsettled = Some(self.check_not_locked(actor, &stored, &request).await?);
+        }
+        let redoes_split = ends_split || changes_split_buyer(&stored, &request);
+        if redoes_split {
             if request.confirm_end_allocations != Some(true) {
                 return Err(UseCaseError::FieldRule {
                     code: "sale_split_confirmation_required",
-                    message: "Esta mudança desfaz a divisão desta venda entre contratos. Confirme para continuar.".to_string(),
+                    message: if ends_split {
+                        "Esta mudança desfaz a divisão desta venda entre contratos. Confirme para continuar."
+                    } else {
+                        "Trocar o comprador refaz as contas e as comissões das partes desta venda. Confirme para continuar."
+                    }
+                    .to_string(),
                     field: "confirm_end_allocations",
                 });
             }
@@ -162,7 +175,7 @@ impl UpdateSaleUseCase {
                 .after(json!({
                     "sale": sale_json(&sale),
                     "title_id": done.created_title_ids.first(),
-                    "confirm_end_allocations": ends_split,
+                    "confirm_end_allocations": redoes_split,
                     "commissions": books_json(&books),
                     "reversals": reversals_json(&changes),
                 }))
@@ -677,6 +690,8 @@ mod tests {
                 &kit.owner(),
                 UpdateSaleRequest {
                     buyer_id: Some(kit.producer),
+                    version: Some(both.version()),
+                    confirm_end_allocations: Some(true),
                     ..request(sale.id())
                 },
             )
@@ -714,6 +729,8 @@ mod tests {
                 &kit.owner(),
                 UpdateSaleRequest {
                     buyer_id: Some(kit.producer),
+                    version: Some(one.version()),
+                    confirm_end_allocations: Some(true),
                     ..request(sale.id())
                 },
             )
@@ -925,6 +942,55 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_new_buyer_of_a_split_sale_needs_the_confirmation_and_the_version() {
+        let kit = Kit::new();
+        let contract = fixed_contract(&kit);
+        let sale = kit.sale(kit.buyer, 100, "2026-03-10T15:00:00Z");
+        let split = split(&kit, &sale, &[(&contract, sacks(40))]).await;
+        let titles = kit.store.titles();
+        let new_buyer = || UpdateSaleRequest {
+            buyer_id: Some(kit.producer),
+            ..request(split.id())
+        };
+
+        let unconfirmed = patch(&kit, new_buyer()).await;
+        let without_version = patch(
+            &kit,
+            UpdateSaleRequest {
+                confirm_end_allocations: Some(true),
+                ..new_buyer()
+            },
+        )
+        .await;
+        let same_buyer = patch(
+            &kit,
+            UpdateSaleRequest {
+                buyer_id: Some(kit.buyer),
+                ..request(split.id())
+            },
+        )
+        .await;
+
+        assert!(matches!(
+            unconfirmed,
+            Err(UseCaseError::FieldRule {
+                code: "sale_split_confirmation_required",
+                field: "confirm_end_allocations",
+                ..
+            })
+        ));
+        assert!(matches!(
+            without_version,
+            Err(UseCaseError::Domain(DomainError::Invalid {
+                field: "version",
+                ..
+            }))
+        ));
+        assert_eq!(same_buyer.unwrap().version(), split.version());
+        assert_eq!(kit.store.titles(), titles);
+    }
+
+    #[tokio::test]
     async fn a_new_buyer_is_refused_while_an_allocated_receivable_has_a_settlement() {
         let kit = Kit::new();
         let mut contract = kit.contract(
@@ -952,6 +1018,8 @@ mod tests {
                 &kit.owner(),
                 UpdateSaleRequest {
                     buyer_id: Some(kit.producer),
+                    version: Some(split.version()),
+                    confirm_end_allocations: Some(true),
                     ..request(split.id())
                 },
             )

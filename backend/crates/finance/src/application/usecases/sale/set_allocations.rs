@@ -603,6 +603,65 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn two_splits_at_once_never_pass_the_contract_together_unconfirmed() {
+        let kit = Kit::new();
+        let contract = kit.contract(
+            ContractKind::Sale,
+            100,
+            Pricing::Fixed(12_000),
+            PaymentModality::OnDelivery,
+            None,
+            None,
+        );
+        let first = kit.sale(kit.buyer, 100, "2026-03-05T15:00:00Z");
+        let second = kit.sale(kit.buyer, 100, "2026-03-05T16:00:00Z");
+        let mut read = Vec::new();
+        for sale in [&first, &second] {
+            let mut changes = reallocate(
+                &kit.repositories,
+                &kit.ports,
+                &kit.owner(),
+                sale,
+                sale.clone(),
+                Target {
+                    lines: &[line(&contract, sacks(60))],
+                    remainder: RemainderPricing::Unpriced,
+                    confirm_over_contract: Some(false),
+                    paths: true,
+                },
+            )
+            .await
+            .unwrap()
+            .unwrap()
+            .changes;
+            changes.actions.push(ActionPerformed::new(
+                &kit.owner(),
+                "finance.sale.allocations.set",
+                "sale",
+                sale.id(),
+            ));
+            read.push(changes);
+        }
+        let late = read.remove(1);
+
+        kit.repositories
+            .unit_of_work
+            .commit(read.remove(0))
+            .await
+            .unwrap();
+        let refused = kit.repositories.unit_of_work.commit(late).await;
+
+        assert!(matches!(refused, Err(RepositoryError::Conflict(_))));
+        assert_eq!(delivered(&kit, &contract).await, sacks(60));
+        let Err(UseCaseError::Detailed(again)) =
+            set(&kit, request(&second, vec![line(&contract, sacks(60))])).await
+        else {
+            panic!("expected allocation_over_contract");
+        };
+        assert_eq!(again.code, "allocation_over_contract");
+    }
+
+    #[tokio::test]
     async fn a_line_past_the_contract_needs_the_confirmation_and_is_then_saved() {
         let kit = Kit::new();
         let contract = kit.contract(
@@ -639,6 +698,22 @@ mod tests {
         assert_eq!(
             detailed.message,
             "Esta alocação passa a quantidade do contrato 032/2026 em 8.160 kg (136,00 sc). Confirme para lançar assim."
+        );
+
+        let without_contracts =
+            SetSaleAllocationsUseCase::new(kit.repositories.clone(), kit.ports.clone())
+                .handle(&kit.member(&["sale:update"]), request(&sale, lines.clone()))
+                .await;
+        let Err(UseCaseError::Detailed(hidden)) = without_contracts.map(|_| ()) else {
+            panic!("expected allocation_over_contract");
+        };
+        assert_eq!(hidden.code, "allocation_over_contract");
+        assert_eq!(hidden.field.as_deref(), Some("allocations[1].quantity"));
+        assert_eq!(hidden.contract_id, Some(contract.id()));
+        assert!(hidden.over_contract.is_empty());
+        assert_eq!(
+            hidden.message,
+            "Esta alocação passa a quantidade do contrato 032/2026. Confirme para lançar assim."
         );
 
         let saved = set(

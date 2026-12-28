@@ -3370,7 +3370,7 @@ mod tests {
         }
 
         #[tokio::test]
-        async fn reversing_a_split_ticket_removes_every_allocations_receivable_and_commission() {
+        async fn reversing_a_split_ticket_reverses_every_allocations_receivable_and_commission() {
             let kit = Kit::new();
             let split = split_sale(&kit).await;
             assert_eq!(kit.store.live_titles().len(), 3);
@@ -3382,14 +3382,32 @@ mod tests {
                 kit.store.state().sales[0].status(),
                 CommercialStatus::Canceled
             );
-            assert!(kit.store.live_titles().is_empty());
+            assert!(kit.store.active_titles().is_empty());
+            assert_eq!(
+                kit.store
+                    .live_titles()
+                    .iter()
+                    .filter(|title| title.is_reversed())
+                    .count(),
+                2
+            );
             assert_eq!(
                 kit.commissions()
                     .iter()
                     .map(Commission::status)
                     .collect::<Vec<_>>(),
-                [CommissionStatus::Canceled]
+                [CommissionStatus::Reversed]
             );
+        }
+
+        async fn delivered(kit: &Kit, contract_id: Uuid) -> i64 {
+            kit.repositories
+                .contracts
+                .totals(kit.company_id, &[contract_id])
+                .await
+                .unwrap()
+                .get(&contract_id)
+                .map_or(0, |totals| totals.delivered)
         }
 
         #[tokio::test]
@@ -3404,13 +3422,19 @@ mod tests {
                 .unwrap();
             kit.pay(&plain, 1_000);
 
+            let contracts: Vec<Uuid> = kit.store.state().sales[0]
+                .allocated_contract_ids()
+                .collect();
+
             apply(&kit, reversal_of(&split.exit)).await.unwrap();
 
-            assert_eq!(
-                kit.store.state().sales[0].status(),
-                CommercialStatus::Reverted
-            );
-            let live = kit.store.live_titles();
+            let sale = kit.store.state().sales[0].clone();
+            assert_eq!(sale.status(), CommercialStatus::Reverted);
+            assert_eq!(delivered(&kit, contracts[0]).await, sacks(60));
+            assert_eq!(delivered(&kit, contracts[1]).await, 0);
+            assert_eq!(sale.unallocated_quantity(), sacks(40));
+            assert_eq!(sale.allocations().active()[0].id(), split.plain);
+            let live = kit.store.active_titles();
             assert!(
                 live.iter()
                     .any(|title| title.origin() == TitleOrigin::SaleAllocation(split.plain))

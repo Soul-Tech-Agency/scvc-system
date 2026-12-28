@@ -9959,7 +9959,7 @@ async fn a_settled_share_refuses_the_move_with_its_title_contract_and_line_and_t
 }
 
 #[sqlx::test(migrations = false)]
-async fn reversing_a_split_ticket_removes_every_receivable_and_leaves_the_unallocated_list(
+async fn reversing_a_split_ticket_reverses_every_receivable_and_leaves_the_unallocated_list(
     pool: PgPool,
 ) {
     let api = api(&pool).await;
@@ -10007,7 +10007,9 @@ async fn reversing_a_split_ticket_removes_every_receivable_and_leaves_the_unallo
         .await;
     assert_eq!(after["data"]["status"], "canceled");
     let titles = api.ok(Method::GET, "/titles?origin=sale", None).await;
-    assert_eq!(titles["data"].as_array().unwrap().len(), 0);
+    let titles = titles["data"].as_array().unwrap();
+    assert_eq!(titles.len(), 2);
+    assert!(titles.iter().all(|title| title["status"] == "reversed"));
     assert_eq!(
         api.ok(Method::GET, "/sales?unallocated=true", None).await["meta"]["total"],
         0
