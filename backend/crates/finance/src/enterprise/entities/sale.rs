@@ -438,14 +438,25 @@ impl Sale {
             .sum()
     }
 
+    /// What no contract takes. In a reverted sale the part whose money was reversed is left without
+    /// a price and does not count: only what the reversal kept does.
     pub fn unallocated_quantity(&self) -> i64 {
-        self.quantity
+        let free = self.quantity
             - self
                 .allocations
                 .active()
                 .iter()
                 .map(Allocation::quantity)
-                .sum::<i64>()
+                .sum::<i64>();
+        if self.status != CommercialStatus::Reverted {
+            return free;
+        }
+        let kept: i64 = self
+            .remainder_items()
+            .filter(|item| item.is_priced())
+            .map(SaleItem::quantity)
+            .sum();
+        free.min(kept)
     }
 
     pub fn items(&self) -> &[SaleItem] {
@@ -836,11 +847,13 @@ impl Sale {
     }
 
     /// Ends the shares of an undone load whose money was reversed, so that only the `standing`
-    /// ones count in their contracts and fixations; what the others took is left with neither
-    /// contract nor price. A whole load on one contract is no split and stays as it is.
+    /// ones count in their contracts and fixations; what the others took, and the remainder unless
+    /// `remainder_kept`, is left with neither contract nor price. A whole load on one contract is
+    /// no split and stays as it is.
     pub fn end_undone_shares(
         &mut self,
         standing: &[Uuid],
+        remainder_kept: bool,
         by: Option<Uuid>,
     ) -> Result<(), DomainError> {
         if self.whole_allocation().is_some() {
@@ -863,6 +876,13 @@ impl Sale {
             self.items
                 .retain(|item| item.allocation_id != Some(ended.id()));
             self.items.push(SaleItem::unpriced(ended.quantity()));
+        }
+        if !remainder_kept {
+            for item in &mut self.items {
+                if item.allocation_id.is_none() {
+                    *item = SaleItem::unpriced(item.quantity);
+                }
+            }
         }
         Ok(())
     }
@@ -1188,8 +1208,8 @@ mod tests {
             .unwrap();
         let before = whole.clone();
 
-        split.end_undone_shares(&[standing], None).unwrap();
-        whole.end_undone_shares(&[], None).unwrap();
+        split.end_undone_shares(&[standing], false, None).unwrap();
+        whole.end_undone_shares(&[], false, None).unwrap();
 
         assert_eq!(split.allocations().active().len(), 1);
         assert_eq!(split.allocation_of(kept).unwrap().id(), standing);
@@ -1197,6 +1217,36 @@ mod tests {
         assert_eq!(split.unallocated_quantity(), 40_000_000);
         assert_eq!(split.unpriced_quantity(), 40_000_000);
         assert_eq!(whole, before);
+    }
+
+    #[test]
+    fn a_reverted_sale_leaves_unallocated_only_the_remainder_its_reversal_kept() {
+        let contract = Uuid::now_v7();
+        let mut split = sale(MovementKind::Exit, Some(Uuid::now_v7()), 90_000_000);
+        split
+            .reallocate(
+                &[line(contract, 60_000_000)],
+                &HashMap::from([(contract, Some(12_000))]),
+                RemainderPricing::Typed(6_000),
+                AllocationChange::replaced(None),
+            )
+            .unwrap();
+        let share = split.allocation_of(contract).unwrap().id();
+        let mut remainder_reversed = split.clone();
+        let mut share_reversed = split;
+
+        remainder_reversed
+            .end_undone_shares(&[share], false, None)
+            .unwrap();
+        remainder_reversed.undo(true);
+        share_reversed.end_undone_shares(&[], true, None).unwrap();
+        share_reversed.undo(true);
+
+        assert_eq!(remainder_reversed.unallocated_quantity(), 0);
+        assert_eq!(remainder_reversed.allocation_value(share), Some(12_000_000));
+        assert_eq!(remainder_reversed.remainder_value(), None);
+        assert_eq!(share_reversed.unallocated_quantity(), 30_000_000);
+        assert_eq!(share_reversed.unpriced_quantity(), 60_000_000);
     }
 
     #[test]

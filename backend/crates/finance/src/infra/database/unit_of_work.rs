@@ -2762,7 +2762,8 @@ async fn write_brokerages(
         sqlx::query("DELETE FROM finance.commissions WHERE id = ANY($1)")
             .bind(&ids)
             .execute(&mut *conn)
-            .await?;
+            .await
+            .map_err(write_error)?;
     }
     let ids: Vec<Uuid> = changes
         .deleted_brokerages

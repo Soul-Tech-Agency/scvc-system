@@ -2,7 +2,7 @@ use std::collections::{HashMap, HashSet};
 
 use chrono::NaiveDate;
 use serde_json::json;
-use shared_kernel::{Actor, UseCaseError};
+use shared_kernel::{Actor, RepositoryError, UseCaseError};
 use uuid::Uuid;
 
 use super::commercial::{GeneratedTitle, generated, title_of};
@@ -28,6 +28,8 @@ use crate::enterprise::value_objects::title_origin::TitleOrigin;
 
 pub const COMMISSION_BELOW_PAID: &str =
     "O valor da comissão não pode ficar abaixo do que já foi pago ao corretor.";
+const COMMISSION_LINK_KEY: &str = "sale_allocation_legacy_links_commission_fkey";
+const COMMISSION_LINKED: &str = "Este contrato tem comissão de uma venda antiga, que fica no histórico. Por enquanto não dá para tirar o corretor, trocar entre valor fixo e comissão por entrega, nem excluir o contrato. Você pode trocar por outro corretor, corrigir o valor da comissão sem mudar o tipo ou encerrar o contrato.";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RateValueInput {
@@ -1185,6 +1187,17 @@ async fn below_paid(repositories: &Repositories, book: &Book, amount: i64) -> Us
         COMMISSION_BELOW_PAID
     };
     rule("commission_below_paid", message)
+}
+
+/// A commit that would delete a commission linked to a sale's allocation (ADR 0037 R2 8.1) answers
+/// why; the whole change is undone.
+pub fn linked_refusal(error: RepositoryError) -> UseCaseError {
+    match error {
+        RepositoryError::Conflict(name) if name == COMMISSION_LINK_KEY => {
+            rule("contract_in_use", COMMISSION_LINKED)
+        }
+        other => other.into(),
+    }
 }
 
 pub async fn remove_brokerages(

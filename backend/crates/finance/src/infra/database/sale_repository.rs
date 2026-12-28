@@ -42,7 +42,11 @@ macro_rules! filter_sales {
               AND s.quantity > COALESCE((
                 SELECT SUM(a.quantity) FROM finance.sale_allocations a
                 WHERE a.sale_id = s.id AND a.company_id = s.company_id
-                  AND a.ended_at IS NULL), 0)))
+                  AND a.ended_at IS NULL), 0)
+              AND (s.status <> 'reverted' OR EXISTS (
+                SELECT 1 FROM finance.sale_items i
+                WHERE i.sale_id = s.id AND i.allocation_id IS NULL
+                  AND i.price_per_sack IS NOT NULL))))
             AND ($12::text IS NULL OR s.movement_kind = $12)"
     };
 }

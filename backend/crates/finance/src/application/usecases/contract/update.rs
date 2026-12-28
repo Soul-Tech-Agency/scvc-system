@@ -13,7 +13,8 @@ use super::{
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::barter::{barter_value, check_barter};
 use crate::application::usecases::brokerage::{
-    Book, BrokeragePatch, books_json, brokers, change_brokerage, with_brokerage, write_books,
+    Book, BrokeragePatch, books_json, brokers, change_brokerage, linked_refusal, with_brokerage,
+    write_books,
 };
 use crate::application::usecases::quality_standard::{
     QualityItemInput, items_json, personal_paths, quality_items,
@@ -378,7 +379,11 @@ impl UpdateContractUseCase {
             }
             changes.contract_qualities.extend(quality);
             write_books(&books, &mut changes);
-            self.repositories.unit_of_work.commit(changes).await?;
+            self.repositories
+                .unit_of_work
+                .commit(changes)
+                .await
+                .map_err(linked_refusal)?;
             let saved = self
                 .repositories
                 .contracts

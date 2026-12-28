@@ -3438,7 +3438,7 @@ mod tests {
             assert_eq!(sale.status(), CommercialStatus::Reverted);
             assert_eq!(delivered(&kit, contracts[0]).await, sacks(60));
             assert_eq!(delivered(&kit, contracts[1]).await, 0);
-            assert_eq!(sale.unallocated_quantity(), sacks(40));
+            assert_eq!(sale.unallocated_quantity(), 0);
             assert_eq!(sale.allocations().active()[0].id(), split.plain);
             let live = kit.store.active_titles();
             assert!(

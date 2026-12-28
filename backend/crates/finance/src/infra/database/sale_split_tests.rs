@@ -1,6 +1,6 @@
 use shared_kernel::events::ActionPerformed;
 use shared_kernel::value_objects::MovementKind;
-use shared_kernel::{Actor, Caller, PageRequest, RepositoryError, UseCaseError};
+use shared_kernel::{Actor, Caller, DomainError, PageRequest, RepositoryError, UseCaseError};
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -425,6 +425,74 @@ async fn the_unallocated_filter_runs_in_sql_and_leaves_canceled_and_producer_sal
     let mut expected = vec![whole.id(), canceled.id(), transfer.id()];
     expected.sort();
     assert_eq!(others, expected);
+}
+
+async fn reverse_ticket(pg: &Pg, sale: Sale) -> Sale {
+    let mut changes = Changes::default();
+    let undone = undo_sale(
+        &pg.repositories,
+        &pg.owner,
+        sale,
+        asked_by(&pg.owner, ReversalReason::TicketReversed),
+        &mut changes,
+    )
+    .await
+    .unwrap();
+    pg.save(undone.sale.id(), |all| {
+        all.periods.extend(changes.periods);
+        all.offsets.extend(changes.offsets);
+        all.settlements.extend(changes.settlements);
+        all.titles.extend(changes.titles);
+        all.sales.extend(changes.sales);
+    })
+    .await;
+    pg.find_sale(undone.sale.id()).await
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_unallocated_list_hides_only_the_part_a_reversal_undid(pool: PgPool) {
+    let pg = Pg::new(&pool).await;
+    let contract = pg.contract(Pricing::Fixed(12_000)).await;
+    let mut undone = Vec::new();
+    for (lines, share_paid) in [
+        (vec![(&contract, sacks(60))], false),
+        (vec![(&contract, sacks(60))], true),
+        (Vec::new(), false),
+    ] {
+        let sale = pg.sale(sacks(100)).await;
+        let saved = pg.try_split(&sale, &lines, Some(6_000)).await.unwrap();
+        let paid = if share_paid {
+            TitleOrigin::SaleAllocation(saved.allocation_of(contract.id()).unwrap().id())
+        } else {
+            TitleOrigin::Sale(sale.id())
+        };
+        let mut receivable = pg.receivable(paid).await.unwrap();
+        receivable.settle(1, 1_000).unwrap();
+        pg.save(receivable.id(), |changes| {
+            changes.titles.push(Stored::Changed(receivable.clone()))
+        })
+        .await;
+        undone.push(reverse_ticket(&pg, saved).await);
+    }
+
+    assert!(
+        undone
+            .iter()
+            .all(|sale| sale.status() == CommercialStatus::Reverted)
+    );
+    assert_eq!(
+        undone
+            .iter()
+            .map(Sale::unallocated_quantity)
+            .collect::<Vec<_>>(),
+        [sacks(40), 0, sacks(100)]
+    );
+    let mut listed = pg.listed(true).await;
+    listed.sort();
+    let mut expected = vec![undone[0].id(), undone[2].id()];
+    expected.sort();
+    assert_eq!(listed, expected);
+    assert_eq!(pg.listed(false).await, [undone[1].id()]);
 }
 
 #[sqlx::test(migrations = false)]
@@ -1239,5 +1307,96 @@ async fn a_new_brokerage_never_earns_again_a_sale_whose_commission_is_under_orig
     assert_eq!(
         commissions_of_sales(&pool).await,
         [("sale".to_string(), "earned".to_string(), Some(1_000))]
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_change_that_would_delete_a_linked_commission_is_refused_and_writes_nothing(
+    pool: PgPool,
+) {
+    use crate::application::usecases::brokerage::{BrokerageInput, BrokeragePatch};
+    use crate::application::usecases::contract::update::{
+        UpdateContractRequest, UpdateContractUseCase,
+    };
+
+    let pg = Pg::new(&pool).await;
+    let (contract, _) = legacy_whole_sale(&pg).await;
+    sqlx::query(
+        "INSERT INTO finance.sale_allocation_legacy_links
+           (id, company_id, allocation_id, sale_id, commission_id, created_at)
+         SELECT gen_random_uuid(), a.company_id, a.id, a.sale_id, c.id, now()
+         FROM finance.sale_allocations a
+         JOIN finance.commissions c ON c.origin = 'sale' AND c.origin_id = a.sale_id",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let to_fixed = BrokerageInput {
+        rate: rate("fixed", 50_000),
+        ..BrokerageInput::default()
+    };
+
+    for patch in [BrokeragePatch::Remove, BrokeragePatch::Set(to_fixed)] {
+        let refused = UpdateContractUseCase::new(pg.repositories.clone(), pg.kit.ports.clone())
+            .handle(
+                &pg.owner,
+                UpdateContractRequest {
+                    id: contract.id(),
+                    number: None,
+                    notes: None,
+                    delivery_from: None,
+                    delivery_until: None,
+                    payment_term_days: None,
+                    payment_due_on: None,
+                    quantity: None,
+                    agreed_value: None,
+                    pricing: None,
+                    price_per_sack: None,
+                    premium: None,
+                    payment_modality: None,
+                    harvest_id: None,
+                    quality_items: None,
+                    brokerage: Some(patch),
+                    barter_purchase_ids: None,
+                    additional_buyer_ids: None,
+                },
+            )
+            .await;
+
+        assert!(matches!(
+            refused,
+            Err(UseCaseError::Domain(DomainError::Rule {
+                code: "contract_in_use",
+                ..
+            }))
+        ));
+        assert_eq!(
+            commissions_of_sales(&pool).await,
+            [("sale".to_string(), "earned".to_string(), Some(1_000))]
+        );
+        let current = pg
+            .repositories
+            .brokerages
+            .current_of(pg.kit.company_id, &[contract.id()])
+            .await
+            .unwrap();
+        assert_eq!(current.len(), 1);
+        assert_eq!(current[0].rate(), CommissionRate::PerSack(10));
+    }
+
+    change_brokerage(
+        &pg,
+        &contract,
+        BrokerageInput {
+            broker_id: Some(pg.kit.producer),
+            rate: rate("per_sack", 20),
+            ..BrokerageInput::default()
+        },
+    )
+    .await;
+
+    assert_eq!(
+        commissions_of_sales(&pool).await,
+        [("sale".to_string(), "earned".to_string(), Some(2_000))]
     );
 }

@@ -473,7 +473,7 @@ pub async fn undo_sale(
             .is_err();
     let kept = remainder_kept || !standing.is_empty();
     if kept {
-        sale.end_undone_shares(&standing, actor.user_id())?;
+        sale.end_undone_shares(&standing, remainder_kept, actor.user_id())?;
     } else {
         commissions = sale_commission_origins(&sale);
     }
