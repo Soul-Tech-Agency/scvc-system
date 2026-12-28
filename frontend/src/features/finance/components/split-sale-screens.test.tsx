@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { notify } from "@/lib/notify";
 import { aPartner, anInvoice, errorBody, pageOf } from "@/test/factories";
+import { setViewportWidth } from "@/test/match-media";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { resetNavigation, router } from "@/test/navigation";
@@ -284,6 +285,57 @@ describe("a split sale's page", () => {
     await userEvent.click(within(question).getByRole("button", { name: "Desfazer a divisão" }));
     await waitFor(() => expect(bodies).toHaveLength(2));
     expect(bodies[1]).toEqual({ price_per_sack: 12_000, version: 7, confirm_end_allocations: true });
+  });
+});
+
+describe("a sale undone in part", () => {
+  const undone: Sale = { ...split, status: "reverted", unallocated_quantity: 0 };
+
+  it("shows the reversed weight on its page, never the sale as allocated", async () => {
+    serveSale(() => undone);
+    renderPage(<SalePage id={SALE_ID} />);
+    const table = await screen.findByRole("table", { name: "Contratos desta venda" });
+    const row = within(table).getByRole("rowheader", { name: "Estornado" }).closest("tr");
+    expect(plain(row)).toContain("57.280,2 kg (954,67 sc)");
+    expect(within(table).queryByRole("rowheader", { name: "Não alocado" })).not.toBeInTheDocument();
+    expect(screen.getByText("Estornada em parte")).toBeInTheDocument();
+    expect(screen.queryByText("Alocada")).not.toBeInTheDocument();
+  });
+
+  it("shows the reversed weight and what is still active in the list", async () => {
+    serveSales((query) => (query.get("per_page") === "1" ? [] : [{ ...undone, unallocated_quantity: 6_000_000 }]));
+    renderPage(<SalesPage />);
+    const table = await screen.findByRole("table", { name: "Lista de vendas" });
+    expect(within(table).getAllByText("Estornada em parte").length).toBeGreaterThan(0);
+    expect(within(table).getAllByText(/^854,67\ssc estornadas$/).length).toBeGreaterThan(0);
+    expect(within(table).getAllByText(/^100,00\ssc fora de contrato$/).length).toBeGreaterThan(0);
+    expect(within(table).queryByText("Alocada")).not.toBeInTheDocument();
+  });
+
+  const onlyRemainder: Sale = { ...undone, allocations: [], unallocated_quantity: 57_280_200, price_per_sack: 11_000 };
+
+  it("keeps the contracts on the page when only the paid remainder stays", async () => {
+    serveSale(() => onlyRemainder);
+    renderPage(<SalePage id={SALE_ID} />);
+    const table = await screen.findByRole("table", { name: "Contratos desta venda" });
+    expect(plain(within(table).getByRole("rowheader", { name: "Não alocado" }).closest("tr"))).toContain("57.280,2 kg");
+    expect(plain(within(table).getByRole("rowheader", { name: "Estornado" }).closest("tr"))).toContain("19.219,8 kg");
+    expect(screen.getByText("Estornada em parte")).toBeInTheDocument();
+  });
+
+  it("shows on the phone's list what stays and what was reversed", async () => {
+    const width = window.innerWidth;
+    setViewportWidth(360);
+    try {
+      serveSales((query) => (query.get("per_page") === "1" ? [] : [onlyRemainder]));
+      renderPage(<SalesPage />, { searchParams: "?nao_alocado=1" });
+      const list = await screen.findByRole("list", { name: "Lista de vendas" });
+      expect(within(list).getByText("Estornada em parte")).toBeInTheDocument();
+      expect(within(list).getByText(/^320,33\ssc estornadas$/)).toBeInTheDocument();
+      expect(within(list).getByText(/^954,67\ssc fora de contrato$/)).toBeInTheDocument();
+    } finally {
+      setViewportWidth(width);
+    }
   });
 });
 

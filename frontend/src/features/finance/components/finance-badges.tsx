@@ -225,6 +225,8 @@ const ALLOCATION_BADGES = {
   allocated: { variant: "success", icon: CircleCheck },
   partial: { variant: "warning", icon: TriangleAlert },
   none: { variant: "outline", icon: CircleDashed },
+  reversed: { variant: "outline", icon: Undo2 },
+  partly_reversed: { variant: "outline", icon: Undo2 },
 } as const;
 
 export function AllocationStatusBadge({ status }: { status: AllocationStatus }) {

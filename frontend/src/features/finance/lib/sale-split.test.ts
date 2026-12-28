@@ -23,6 +23,7 @@ import {
   overContractTexts,
   partContractsText,
   restFor,
+  reversedQuantity,
   splitBody,
   splitChanged,
   splitChanges,
@@ -241,6 +242,24 @@ describe("what a split sends and says", () => {
     expect(splitItemOrigin({ ...partly, price_per_sack: 11_000 }, { ...item, price_per_sack: 11_000 })).toBe(
       "Preço digitado da parte sem contrato",
     );
+    const undone = { ...partly, status: "reverted" as const, unallocated_quantity: 0 };
+    expect(reversedQuantity(undone)).toBe(57_280_200);
+    expect(allocationStatus(undone)).toBe("partly_reversed");
+    expect(splitItemOrigin(undone, { ...item, price_per_sack: null })).toBe("Parte estornada, sem preço");
+    expect(allocationStatus({ ...undone, unallocated_quantity: 10_000_000 })).toBe("partly_reversed");
+    const onlyRemainder = { ...undone, allocations: [], unallocated_quantity: 57_280_200 };
+    expect(reversedQuantity(onlyRemainder)).toBe(19_219_800);
+    expect(allocationStatus(onlyRemainder)).toBe("partly_reversed");
+    expect(allocationStatus({ ...undone, allocations: [] })).toBe("reversed");
+    const neverSplit = { ...undone, allocations: [], unallocated_quantity: TICKET };
+    expect(reversedQuantity(neverSplit)).toBe(0);
+    expect(reversedQuantity({ ...neverSplit, contract_id: SPLIT_CONTRACT_A, unallocated_quantity: 0 })).toBe(0);
+    const unpriced = { ...item, price_per_sack: null, value: null, quantity: 9_000_000 };
+    const waiting = { ...undone, allocations: [{ ...partA, unpriced_quantity: 9_000_000 }] };
+    expect(splitItemOrigin({ ...waiting, items: [unpriced] }, unpriced)).toBe("Sem preço: espera uma fixação");
+    expect(splitItemOrigin({ ...waiting, items: [unpriced, unpriced] }, unpriced)).toBe("Sem preço");
+    expect(allocationStatus({ ...undone, unallocated_quantity: 57_280_200 })).toBe("partial");
+    expect(allocationStatus({ ...sale, status: "reverted" })).toBe("allocated");
   });
 
   it("lists what ending the split reverses and creates", () => {

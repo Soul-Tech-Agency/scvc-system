@@ -30,6 +30,7 @@ import {
   isOverContract,
   kgAndSacks,
   partContractsText,
+  reversedQuantity,
   saleParts,
 } from "../lib/sale-split";
 import { REMOVED_PARTNER_LABEL } from "../lib/labels";
@@ -42,6 +43,8 @@ export const SALE_CONTRACTS_TEXTS = {
   divide: "Dividir entre contratos",
   empty: "Esta venda ainda não está em nenhum contrato.",
   unallocated: "Não alocado",
+  reversed: "Estornado",
+  reversedPrice: "Sem contrato e sem preço",
   noPrice: "Sem contrato e sem preço",
   inFixations: "Nas contas das fixações",
 };
@@ -124,6 +127,8 @@ function RemainderPrice({ sale }: { sale: Sale }) {
 function PartsTable({ sale }: { sale: Sale }) {
   const isDesktop = useMediaQuery("(min-width: 768px)", true);
   const parts = saleParts(sale);
+  const reversed = reversedQuantity(sale);
+  const showsRemainder = reversed === 0 || sale.unallocated_quantity > 0;
   if (!isDesktop) {
     return (
       <ul aria-label={SALE_CONTRACTS_TEXTS.caption} className="flex flex-col gap-3">
@@ -140,13 +145,22 @@ function PartsTable({ sale }: { sale: Sale }) {
             </span>
           </li>
         ))}
-        <li className="flex flex-col gap-1 rounded-lg bg-muted/50 p-3">
-          <span className="font-semibold">{SALE_CONTRACTS_TEXTS.unallocated}</span>
-          <span className="tabular-nums">{kgAndSacks(sale.unallocated_quantity)}</span>
-          <span>
-            <RemainderPrice sale={sale} />
-          </span>
-        </li>
+        {showsRemainder ? (
+          <li className="flex flex-col gap-1 rounded-lg bg-muted/50 p-3">
+            <span className="font-semibold">{SALE_CONTRACTS_TEXTS.unallocated}</span>
+            <span className="tabular-nums">{kgAndSacks(sale.unallocated_quantity)}</span>
+            <span>
+              <RemainderPrice sale={sale} />
+            </span>
+          </li>
+        ) : null}
+        {reversed > 0 ? (
+          <li className="flex flex-col gap-1 rounded-lg bg-muted/50 p-3">
+            <span className="font-semibold">{SALE_CONTRACTS_TEXTS.reversed}</span>
+            <span className="tabular-nums">{kgAndSacks(reversed)}</span>
+            <span>{SALE_CONTRACTS_TEXTS.reversedPrice}</span>
+          </li>
+        ) : null}
       </ul>
     );
   }
@@ -195,17 +209,30 @@ function PartsTable({ sale }: { sale: Sale }) {
           ))}
         </TableBody>
         <TableFooter>
-          <TableRow className="hover:bg-transparent">
-            <TableHead scope="row" className="px-3 font-semibold">
-              {SALE_CONTRACTS_TEXTS.unallocated}
-            </TableHead>
-            <TableCell className="px-3 text-right whitespace-normal tabular-nums">
-              {kgAndSacks(sale.unallocated_quantity)}
-            </TableCell>
-            <TableCell colSpan={3} className="px-3 whitespace-normal">
-              <RemainderPrice sale={sale} />
-            </TableCell>
-          </TableRow>
+          {showsRemainder ? (
+            <TableRow className="hover:bg-transparent">
+              <TableHead scope="row" className="px-3 font-semibold">
+                {SALE_CONTRACTS_TEXTS.unallocated}
+              </TableHead>
+              <TableCell className="px-3 text-right whitespace-normal tabular-nums">
+                {kgAndSacks(sale.unallocated_quantity)}
+              </TableCell>
+              <TableCell colSpan={3} className="px-3 whitespace-normal">
+                <RemainderPrice sale={sale} />
+              </TableCell>
+            </TableRow>
+          ) : null}
+          {reversed > 0 ? (
+            <TableRow className="hover:bg-transparent">
+              <TableHead scope="row" className="px-3 font-semibold">
+                {SALE_CONTRACTS_TEXTS.reversed}
+              </TableHead>
+              <TableCell className="px-3 text-right whitespace-normal tabular-nums">{kgAndSacks(reversed)}</TableCell>
+              <TableCell colSpan={3} className="px-3 whitespace-normal">
+                {SALE_CONTRACTS_TEXTS.reversedPrice}
+              </TableCell>
+            </TableRow>
+          ) : null}
         </TableFooter>
       </Table>
     </div>
@@ -234,7 +261,7 @@ export function SaleContractsSection({ sale }: { sale: Sale }) {
         </div>
         {button}
       </div>
-      {sale.allocations.length > 0 ? (
+      {sale.allocations.length > 0 || reversedQuantity(sale) > 0 ? (
         <PartsTable sale={sale} />
       ) : (
         <p className="text-sm text-muted-foreground">{SALE_CONTRACTS_TEXTS.empty}</p>
@@ -245,7 +272,10 @@ export function SaleContractsSection({ sale }: { sale: Sale }) {
 
 export function SaleContractsCell({ sale }: { sale: Sale }): ReactNode {
   const ended = sale.status === "canceled" || sale.status === "reverted";
-  if (sale.movement_kind === "transfer" || (ended && sale.allocations.length === 0)) return <EmptyValue />;
+  const reversed = reversedQuantity(sale);
+  if (sale.movement_kind === "transfer" || (ended && sale.allocations.length === 0 && reversed === 0)) {
+    return <EmptyValue />;
+  }
   const status = allocationStatus(sale);
   const names =
     sale.allocations.length > 0
@@ -255,7 +285,10 @@ export function SaleContractsCell({ sale }: { sale: Sale }): ReactNode {
     <span className="flex flex-col items-start gap-1">
       <AllocationStatusBadge status={status} />
       {isOverContract(sale) ? <OverContractBadge label={OVER_CONTRACT_LABEL} /> : null}
-      {status === "partial" ? (
+      {reversed > 0 ? (
+        <span className="text-sm text-muted-foreground tabular-nums">{`${sacksText(reversed)} estornadas`}</span>
+      ) : null}
+      {status === "partial" || (reversed > 0 && sale.unallocated_quantity > 0) ? (
         <span className="text-sm text-muted-foreground tabular-nums">
           {`${sacksText(sale.unallocated_quantity)} fora de contrato`}
         </span>

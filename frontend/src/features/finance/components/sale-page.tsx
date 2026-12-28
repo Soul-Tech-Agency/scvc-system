@@ -73,6 +73,7 @@ import {
   isSplitSale,
   partName,
   remainderMissingText,
+  reversedQuantity,
   saleParts,
   splitItemOrigin,
 } from "../lib/sale-split";
@@ -829,7 +830,10 @@ function SaleView({
       </DetailSection>
       {sale.movement_kind !== "transfer" &&
       sale.contract_id === null &&
-      (sale.allocations.length > 0 || sale.status === "pending" || sale.status === "priced") ? (
+      (sale.allocations.length > 0 ||
+        sale.status === "pending" ||
+        sale.status === "priced" ||
+        reversedQuantity(sale) > 0) ? (
         <SaleContractsSection sale={sale} />
       ) : null}
       <ValuesSection sale={sale} />

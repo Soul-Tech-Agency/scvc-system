@@ -19,12 +19,14 @@ import { REMOVED_PARTNER_LABEL } from "./labels";
 export const MAX_SPLIT_LINES = 20;
 export const OVER_CONTRACT_LABEL = "Acima do contrato";
 
-export type AllocationStatus = "allocated" | "partial" | "none";
+export type AllocationStatus = "allocated" | "partial" | "none" | "reversed" | "partly_reversed";
 
 export const ALLOCATION_STATUS_TEXTS: Readonly<Record<AllocationStatus, string>> = {
   allocated: "Alocada",
   partial: "Parcialmente alocada",
   none: "Não alocada",
+  reversed: "Estornada",
+  partly_reversed: "Estornada em parte",
 };
 
 const kilograms = new Intl.NumberFormat("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 3 });
@@ -73,7 +75,17 @@ export function canSplitSale(
   );
 }
 
-export function allocationStatus(sale: Pick<Sale, "allocations" | "contract_id" | "unallocated_quantity">): AllocationStatus {
+type WeightFields = PartFields & Pick<Sale, "status" | "quantity" | "contract_id" | "unallocated_quantity">;
+
+export function reversedQuantity(sale: WeightFields): number {
+  if (sale.status !== "reverted" || sale.contract_id !== null) return 0;
+  const kept = sale.allocations.reduce((sum, part) => sum + part.quantity, sale.unallocated_quantity);
+  return Math.max(sale.quantity - kept, 0);
+}
+
+export function allocationStatus(sale: WeightFields): AllocationStatus {
+  const reversed = reversedQuantity(sale);
+  if (reversed > 0) return reversed < sale.quantity ? "partly_reversed" : "reversed";
   if (sale.allocations.length === 0) return sale.contract_id === null ? "none" : "allocated";
   return sale.unallocated_quantity > 0 ? "partial" : "allocated";
 }
@@ -108,7 +120,14 @@ export function splitItemOrigin(sale: Sale, item: SaleItem): string {
     sale.unallocated_quantity > 0 &&
     item.quantity === sale.unallocated_quantity &&
     item.price_per_sack === sale.price_per_sack;
-  if (item.price_per_sack === null) return isRemainder ? "Sem contrato e sem preço" : "Sem preço: espera uma fixação";
+  if (item.price_per_sack === null) {
+    if (isRemainder) return "Sem contrato e sem preço";
+    if (reversedQuantity(sale) === 0) return "Sem preço: espera uma fixação";
+    const waiting = sale.allocations.filter((each) => each.unpriced_quantity === item.quantity).length;
+    if (waiting === 0) return "Parte estornada, sem preço";
+    const alike = sale.items.filter((each) => each.price_per_sack === null && each.quantity === item.quantity).length;
+    return alike > waiting ? "Sem preço" : "Sem preço: espera uma fixação";
+  }
   const part = saleParts(sale).find(
     (each) => each.quantity === item.quantity && each.contract_price_per_sack === item.price_per_sack,
   );
