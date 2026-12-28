@@ -468,9 +468,9 @@ pub async fn undo_sale(
             commissions.extend(allocation_commission_origins(&sale, allocation.id()));
         }
     }
-    let remainder = sale.remainder_items();
     let remainder_kept = settled.contains(&TitleOrigin::Sale(sale.id()))
-        || release_fixation_items(remainder, sale.id(), &titles, cause, changes).is_err();
+        || release_fixation_items(sale.remainder_items(), sale.id(), &titles, cause, changes)
+            .is_err();
     let kept = remainder_kept || !standing.is_empty();
     if kept {
         sale.end_undone_shares(&standing, actor.user_id())?;

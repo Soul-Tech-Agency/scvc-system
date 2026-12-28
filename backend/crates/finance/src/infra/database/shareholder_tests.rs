@@ -838,7 +838,7 @@ async fn a_mark_and_the_removal_of_a_settled_title_in_one_commit_conflict_and_wr
         .push(Stored::New(ShareholderBillMark::new(
             kit.kit.company_id,
             bill.id(),
-            kit.marco,
+            kit.magno,
             kit.clerk,
         )));
     changes.titles.push(Stored::Changed(removed));
