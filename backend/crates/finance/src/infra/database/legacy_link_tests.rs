@@ -68,7 +68,7 @@ impl Sold {
              VALUES ('{brokerage}', '{company}', '{contract}', gen_random_uuid(), 'per_sack', 10,
                      now());
              INSERT INTO finance.categories (id, company_id, name, kind, created_at)
-             VALUES ('{category}', '{company}', 'Categoria Exemplo', 'income', now());
+             VALUES ('{category}', '{company}', 'Categoria {category}', 'income', now());
              INSERT INTO finance.sales
                (id, company_id, movement_id, movement_kind, product_id, quantity, sold_on,
                 occurred_at, contract_id, status, created_at)
