@@ -8,6 +8,7 @@ import { ErrorAlert } from "@/components/shared/error-state";
 import { FieldErrorMessage } from "@/components/shared/form-field";
 import { LoadingState } from "@/components/shared/loading-state";
 import { ChoiceOption } from "@/components/shared/radio-field";
+import { TextLink } from "@/components/shared/text-link";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -26,10 +27,10 @@ import { formatCalendarDate } from "@/lib/formatters";
 
 import type { Contract } from "../api/contracts";
 import type { SaleListParams } from "../api/keys";
-import { useSplittableSales, type Sale } from "../api/sales";
+import { SEARCHED_SALES, useSplittableSales, type Sale } from "../api/sales";
 import { ticketText } from "../lib/commercial";
 import { REMOVED_PARTNER_LABEL } from "../lib/labels";
-import { saleSplitPath } from "../lib/paths";
+import { COMMERCIAL_PATHS, saleSplitPath } from "../lib/paths";
 import { ALLOCATION_STATUS_TEXTS, kgAndSacks, kgText, partContractsText } from "../lib/sale-split";
 
 const NEWEST_SALES = 20;
@@ -42,6 +43,8 @@ export const SPLIT_TICKET_TEXTS = {
   sale: "Venda",
   choose: "Escolha a venda.",
   more: "Mostrando as 20 vendas mais recentes. Para uma mais antiga, abra a venda pela lista de vendas.",
+  searched: `Procuramos só entre as ${SEARCHED_SALES} vendas mais recentes. Para uma mais antiga, abra a venda pela lista de vendas.`,
+  salesList: "Abrir a lista de vendas",
   showAll: "Mostrar todas",
   next: "Continuar",
 };
@@ -141,10 +144,15 @@ function SplitTicketForm({ contract, onCancel }: { contract: Contract; onCancel:
         ) : rows.length === 0 ? (
           <div className="flex flex-col items-start gap-3">
             <p role="status" className="text-sm wrap-anywhere">
-              {onlyFree
-                ? `Nenhuma venda de ${buyerName} com peso não alocado nesta safra.`
-                : `Nenhuma venda de ${buyerName} nesta safra.`}
+              {sales.data?.more
+                ? SPLIT_TICKET_TEXTS.searched
+                : onlyFree
+                  ? `Nenhuma venda de ${buyerName} com peso não alocado nesta safra.`
+                  : `Nenhuma venda de ${buyerName} nesta safra.`}
             </p>
+            {sales.data?.more ? (
+              <TextLink href={COMMERCIAL_PATHS.sales}>{SPLIT_TICKET_TEXTS.salesList}</TextLink>
+            ) : null}
             {onlyFree ? (
               <Button type="button" variant="outline" onClick={showAll}>
                 {SPLIT_TICKET_TEXTS.showAll}
@@ -174,7 +182,9 @@ function SplitTicketForm({ contract, onCancel }: { contract: Contract; onCancel:
             </RadioGroup>
             {missing ? <FieldErrorMessage id={`${id}-missing`} message={SPLIT_TICKET_TEXTS.choose} /> : null}
             {sales.data?.more ? (
-              <p className="text-sm text-muted-foreground">{SPLIT_TICKET_TEXTS.more}</p>
+              <p className="text-sm text-muted-foreground">
+                {rows.length < NEWEST_SALES ? SPLIT_TICKET_TEXTS.searched : SPLIT_TICKET_TEXTS.more}
+              </p>
             ) : null}
           </div>
         )}

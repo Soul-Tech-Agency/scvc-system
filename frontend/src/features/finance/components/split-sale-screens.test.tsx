@@ -348,7 +348,7 @@ describe("a split sale in the lists", () => {
     const free = aTicketToSplit({ ticket_scale_code: "776" });
     const sales = serveSales(
       (query) => (query.get("contract_id") ? [] : query.get("page") === "2" ? [free] : canceled),
-      (query) => (query.get("contract_id") ? 0 : 21),
+      (query) => (query.get("contract_id") ? 0 : 101),
     );
     renderPage(<ContractPage id={SPLIT_CONTRACT_A} />);
     await userEvent.click(await screen.findByRole("button", { name: "Dividir ticket" }));
@@ -356,5 +356,23 @@ describe("a split sale in the lists", () => {
     expect(await within(dialog).findByRole("radio", { name: /^Ticket 776/ })).toBeInTheDocument();
     expect(within(dialog).getAllByRole("radio")).toHaveLength(1);
     expect(lastQuery(sales).get("page")).toBe("2");
+    expect(lastQuery(sales).get("per_page")).toBe("100");
+  });
+
+  it("stops after five pages, and says only the newest sales were searched", async () => {
+    serveContract(() => aSaleContract({ id: SPLIT_CONTRACT_A, number: "037/2026", quantity: sacks(2_000) }));
+    serveFixations(() => []);
+    serveContractLinks(() => []);
+    const sales = serveSales(
+      (query) => (query.get("contract_id") ? [] : [aTicketToSplit({ status: "canceled" })]),
+      (query) => (query.get("contract_id") ? 0 : 10_000),
+    );
+    renderPage(<ContractPage id={SPLIT_CONTRACT_A} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Dividir ticket" }));
+    const dialog = await screen.findByRole("dialog", { name: "Dividir ticket" });
+    expect(await within(dialog).findByText(/^Procuramos só entre as 500 vendas mais recentes\./)).toBeInTheDocument();
+    expect(within(dialog).getByRole("link", { name: "Abrir a lista de vendas" })).toHaveAttribute("href", "/comercial/vendas");
+    expect(within(dialog).queryByText(/^Nenhuma venda/)).not.toBeInTheDocument();
+    expect(sales.queries.filter((query) => query.get("per_page") === "100")).toHaveLength(5);
   });
 });

@@ -192,6 +192,7 @@ describe("InvoicePage", () => {
     );
     expect(within(status).getByRole("link", { name: "Ver a venda" })).toBeInTheDocument();
     expect(screen.queryByText(/A SEFAZ recusou|o que a SEFAZ apontou|sale_changed/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Respostas da SEFAZ" })).not.toBeInTheDocument();
     await userEvent.click(within(status).getByRole("button", { name: "Reenviar nota" }));
     expect(await screen.findByText("A venda mudou de novo, e a nota não foi enviada.")).toBeInTheDocument();
   });

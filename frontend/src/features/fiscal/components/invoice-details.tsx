@@ -223,7 +223,7 @@ function stepLabel(step: string): string {
 
 export function SefazAnswers({ invoice }: { invoice: Invoice }) {
   const isWide = useMediaQuery("(min-width: 1024px)", true);
-  const answers = answersOf(invoice);
+  const answers = answersOf(invoice).filter((answer) => answer.code !== SALE_CHANGED_CODE);
   if (answers.length === 0) return null;
   const key = (answer: SefazAnswer, index: number) => `${answer.answered_at}-${index}`;
 
@@ -256,9 +256,7 @@ export function SefazAnswers({ invoice }: { invoice: Invoice }) {
                   <TableCell className="whitespace-normal">
                     <ResultBadge result={answer.result} />
                   </TableCell>
-                  <TableCell className="text-right tabular-nums">
-                    {answer.code === SALE_CHANGED_CODE ? <EmptyValue /> : answer.code}
-                  </TableCell>
+                  <TableCell className="text-right tabular-nums">{answer.code}</TableCell>
                   <TableCell className="whitespace-normal wrap-anywhere">{answer.message}</TableCell>
                   <TableCell className="whitespace-normal tabular-nums wrap-anywhere">
                     {answer.reference ?? <EmptyValue />}
@@ -277,9 +275,7 @@ export function SefazAnswers({ invoice }: { invoice: Invoice }) {
                 <span>{stepLabel(answer.step)}</span>
               </span>
               <ResultBadge result={answer.result} />
-              <span className="tabular-nums">
-                {answer.code === SALE_CHANGED_CODE ? answer.message : `${answer.code} · ${answer.message}`}
-              </span>
+              <span className="tabular-nums">{`${answer.code} · ${answer.message}`}</span>
               {answer.reference ? <span className="tabular-nums text-muted-foreground">{answer.reference}</span> : null}
             </li>
           ))}
