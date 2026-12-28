@@ -113,23 +113,31 @@ function sameSalePricing(sale: Sale, values: Pick<SalePriceInput, "mode" | "pric
   return values.mode === "typed" && values.price === sale.price_per_sack;
 }
 
-const API_ERRORS: ApiErrorOptions<SalePriceInput> = {
-  codes: {
-    contract_harvest_mismatch: "contract",
-    contract_mismatch: "contract",
-    contract_closed: "contract",
-    sale_not_pending: "none",
-    title_has_settlements: "none",
-    sale_split_locked: "none",
-    allocation_over_contract: "none",
-    sale_split_confirmation_required: "alert",
-    [UNCONFIRMED_CODE]: "none",
-    conflict: "none",
-    not_found: "alert",
-    forbidden: "alert",
-  },
-  fields: { buyer_id: "buyer", price_per_sack: "price", contract_id: "contract" },
-};
+function apiErrorsFor(shown: "price" | "contract" | null): ApiErrorOptions<SalePriceInput> {
+  const contract = shown === "contract" ? "contract" : "alert";
+  return {
+    codes: {
+      contract_harvest_mismatch: contract,
+      contract_mismatch: contract,
+      contract_closed: contract,
+      sale_not_pending: "none",
+      title_has_settlements: "none",
+      sale_split_locked: "none",
+      allocation_over_contract: "none",
+      sale_split_confirmation_required: "alert",
+      [UNCONFIRMED_CODE]: "none",
+      conflict: "none",
+      not_found: "alert",
+      forbidden: "alert",
+    },
+    fields:
+      shown === "contract"
+        ? { buyer_id: "buyer", contract_id: "contract" }
+        : shown === "price"
+          ? { buyer_id: "buyer", price_per_sack: "price" }
+          : { buyer_id: "buyer" },
+  };
+}
 
 function stopOuterSubmit(event: FormEvent) {
   event.stopPropagation();
@@ -174,6 +182,7 @@ function SalePriceForm({
   const [buyerName, setBuyerName] = useState<string | null>(sale.buyer_name);
   const canReadContracts = useCan("contract:read");
   const canSeeTitles = useCan("title:read");
+  const seesCommissions = useCan("commission:read");
   const withoutHarvest = sale.harvest_id === null;
   const candidates = useContractCandidates(
     { kind: "sale", partnerId: buyer, productId: sale.product_id, harvestId: sale.harvest_id },
@@ -275,6 +284,7 @@ function SalePriceForm({
       confirmation.ask(
         splitEndingQuestion(fresh, {
           buyer: buyerName,
+          seesCommissions,
           price: changed.price_per_sack,
           contract: changed.contract_id,
         }),
@@ -322,8 +332,10 @@ function SalePriceForm({
       </span>
     ) : undefined;
 
+  const shownField = mode === "typed" ? "price" : mode === "contract" && !withoutHarvest ? "contract" : null;
+
   return (
-    <Form form={form} onSubmit={onSubmit} apiErrors={API_ERRORS} warnOnLeave={false} className="gap-4">
+    <Form form={form} onSubmit={onSubmit} apiErrors={apiErrorsFor(shownField)} warnOnLeave={false} className="gap-4">
       {blocking ? (
         blocking.refresh ? (
           <RefreshAlert message={blocking.message} onRefresh={() => void refresh()} />

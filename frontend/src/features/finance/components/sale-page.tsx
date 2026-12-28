@@ -66,6 +66,7 @@ import {
 import {
   OVER_CONTRACT_LABEL,
   REMAINDER_NOTE_TEXT,
+  canSplitSale,
   contractNamed,
   hasSettledPart,
   isOverContract,
@@ -139,6 +140,8 @@ export const SALE_TEXTS = {
     "Esta saída foi registrada à mão e não pode ser estornada. O preço de uma venda já precificada também não muda. Para corrigir o estoque, registre um ajuste ou uma transferência de correção.",
   fixSettled:
     "A conta a receber desta venda tem baixa. Estorne a baixa antes, para a conta ser estornada junto: senão a venda fica como «Desfeita» e a conta é mantida.",
+  fixSplit: "A divisão entre contratos ainda pode mudar: as contas e as comissões são refeitas.",
+  fixSplitSettled: "Esta venda já tem recebimento. Estorne as baixas para mudar a divisão.",
   fixCanceled: "Nada a corrigir: esta venda não vale.",
   fixReverted: "Estorne as baixas da conta a receber.",
   seeTicket: "Ver o ticket",
@@ -599,6 +602,7 @@ function FixSection({
   const canMove = useCan("movement:create");
   const canSeeTitles = useCan("title:read");
   const canOpenTickets = useTicketLinks();
+  const canSplit = useCanSplit()(sale);
   const origin = saleOrigin(sale);
   let body: ReactNode;
   if (sale.status === "pending") {
@@ -651,6 +655,16 @@ function FixSection({
     }
     body = (
       <>
+        {canSplitSale(sale) ? (
+          <div className="flex flex-col items-start gap-1 text-sm">
+            <p className="max-w-prose">{hasSettledPart(sale) ? SALE_TEXTS.fixSplitSettled : SALE_TEXTS.fixSplit}</p>
+            {hasSettledPart(sale) ? (
+              <StatusLinks links={receivableLinks(sale, canSeeTitles)} />
+            ) : canSplit ? (
+              <TextLink href={saleSplitPath(sale.id)}>{SALE_CONTRACTS_TEXTS.divide}</TextLink>
+            ) : null}
+          </div>
+        ) : null}
         <p className="max-w-prose text-sm">{text}</p>
         {hasSettledPart(sale) ? (
           <Alert variant="warning" role="status">

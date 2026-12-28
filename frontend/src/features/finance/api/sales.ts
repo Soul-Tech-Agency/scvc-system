@@ -24,7 +24,9 @@ export type SaleItem = components["schemas"]["SaleItemData"];
 export type SalePage = components["schemas"]["SaleListBody"];
 export type UpdateSaleBody = components["schemas"]["UpdateSaleBody"];
 export type SaleAllocation = components["schemas"]["SaleAllocationData"];
-export type SetSaleAllocationsBody = components["schemas"]["SetSaleAllocationsBody"];
+export type SetSaleAllocationsBody = components["schemas"]["SetSaleAllocationsBody"] & {
+  confirm_end_allocations?: boolean;
+};
 export type AllocationSuggestion = components["schemas"]["AllocationSuggestionData"];
 export type SplitCandidate = components["schemas"]["SuggestionCandidateData"];
 

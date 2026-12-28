@@ -6,14 +6,15 @@ import { CircleAlert, CircleCheck, Lock, Plus, Trash2, TriangleAlert } from "luc
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { parseAsString, parseAsStringLiteral, useQueryStates } from "nuqs";
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { useFieldArray, useForm, useWatch, type Path } from "react-hook-form";
+import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useFieldArray, useForm, useFormState, useWatch, type Path } from "react-hook-form";
 
 import type { ComboboxOption } from "@/components/shared/async-combobox";
+import { CANCEL_LABEL, ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { ErrorAlert } from "@/components/shared/error-state";
 import { ForbiddenState } from "@/components/shared/forbidden-state";
 import { Form } from "@/components/shared/form";
-import { FormActions } from "@/components/shared/form-actions";
+import { DISCARD_CHANGES } from "@/components/shared/form-actions";
 import { FormField } from "@/components/shared/form-field";
 import { EmptyValue, Money } from "@/components/shared/formatted-values";
 import { MoneyInput } from "@/components/shared/money-input";
@@ -22,6 +23,7 @@ import { OptionCombobox } from "@/components/shared/option-combobox";
 import { PageBreadcrumb, type PageBreadcrumbProps } from "@/components/shared/page-breadcrumb";
 import { PageHeader } from "@/components/shared/page-header";
 import { QuantityInput } from "@/components/shared/quantity-input";
+import { SubmitButton } from "@/components/shared/submit-button";
 import { TextLink } from "@/components/shared/text-link";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -55,10 +57,10 @@ import {
   errorTitleId,
   excessOf,
   gramsOf,
+  hasSettledPart,
   kgAndSacks,
   kgText,
   lineDueDate,
-  overContractLines,
   overContractText,
   overContractTexts,
   partName,
@@ -67,13 +69,15 @@ import {
   splitBody,
   splitChanged,
   splitChanges,
+  splitRedoQuestion,
   splitSum,
   startingLines,
+  type Named,
 } from "../lib/sale-split";
 import { rowBlur } from "../lib/row-blur";
 import { usePoliteText } from "../lib/use-polite-text";
 import { saleSplitSchema, type SaleSplitInput, type SaleSplitValues } from "../schemas/sale-split-schema";
-import { UNCONFIRMED_CODE, useConfirmInForm } from "./confirm-in-form";
+import { UNCONFIRMED_CODE, useConfirmInForm, type FormQuestion } from "./confirm-in-form";
 import { BlocksSkeleton, InfoNotice, RefreshAlert, TitleSkeleton } from "./detail-parts";
 import { ContractStatusBadge, ToBeFixedBadge } from "./finance-badges";
 import { SalePriceDialog } from "./sale-price-dialog";
@@ -109,7 +113,6 @@ export const SALE_SPLIT_TEXTS = {
   noBuyer: "Defina o comprador antes de dividir: só entram contratos do comprador da venda.",
   define: "Definir comprador e preço",
   producer: "Venda para produtor pela lousa não vai para contrato.",
-  alreadyPriced: "Esta venda já está precificada: a divisão não muda mais.",
   noHarvest: "Esta venda saiu sem safra, e contratos são de uma safra.",
   back: "Voltar para a venda",
 };
@@ -130,6 +133,7 @@ const API_ERRORS: ApiErrorOptions<SaleSplitInput> = {
     sale_not_pending: "none",
     allocation_exceeds_sale: "none",
     title_has_settlements: "none",
+    sale_split_locked: "none",
     allocation_over_contract: "alert",
     contract_mismatch: "alert",
     contract_harvest_mismatch: "alert",
@@ -140,10 +144,13 @@ const API_ERRORS: ApiErrorOptions<SaleSplitInput> = {
   },
 };
 
+const SETTLED_CODES: readonly string[] = ["title_has_settlements", "sale_split_locked"];
+
 const REFRESH_CODES: readonly string[] = ["conflict", "sale_not_pending", "allocation_exceeds_sale"];
 
-function atItsLine(error: ApiError): ApiError | null {
-  if (!error.field || !LINE_FIELDS[error.field]) return null;
+function atItsLine(error: ApiError, hasRemainder: boolean): ApiError | null {
+  const path = error.field ? LINE_FIELDS[error.field] : undefined;
+  if (!path || (path === "remainder" && !hasRemainder)) return null;
   return new ApiError({ status: 422, code: "invalid", message: error.message, field: error.field });
 }
 
@@ -202,6 +209,8 @@ function SplitPageFrame({ origin, sale, children }: { origin: Origin; sale: Sale
 
 type Row = {
   candidate: SplitCandidate | null;
+  named: Named | null;
+  overSaved: boolean;
   name: string | null;
   price: number | null;
   toBeFixed: boolean;
@@ -217,6 +226,8 @@ function rowOf(contractId: string | null, sale: Sale, candidates: readonly Split
   const named = candidate ?? (part ? partName(part) : null);
   return {
     candidate,
+    named,
+    overSaved: part?.over_contract === true,
     name: named ? contractTitle({ kind: "sale", number: named.number, partner_name: named.partner_name }) : null,
     price: candidate?.price_per_sack ?? part?.contract_price_per_sack ?? null,
     toBeFixed: (candidate?.pricing ?? part?.contract_pricing) === "to_be_fixed",
@@ -262,6 +273,58 @@ function SplitSummary({ id, sum, total }: { id: string; sum: number; total: numb
   );
 }
 
+function SplitActions({
+  onCancel,
+  blocked,
+  describedBy,
+  submitRef,
+  summary,
+}: {
+  onCancel: () => void;
+  blocked: boolean;
+  describedBy: string;
+  submitRef: RefObject<HTMLButtonElement | null>;
+  summary: ReactNode;
+}) {
+  const { isDirty } = useFormState();
+  const [discarding, setDiscarding] = useState(false);
+  return (
+    <div
+      data-slot="form-actions"
+      data-bottom-actions
+      className="sticky bottom-0 z-10 -mx-4 flex flex-col gap-2 border-t bg-background p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] md:mx-0 md:flex-row md:items-center md:justify-between md:px-0"
+    >
+      <div className="min-w-0">{summary}</div>
+      <div className="flex flex-col-reverse gap-2 md:flex-row">
+        <Button type="button" variant="outline" onClick={() => (isDirty ? setDiscarding(true) : onCancel())}>
+          {CANCEL_LABEL}
+        </Button>
+        <SubmitButton
+          ref={submitRef}
+          pendingLabel={SALE_SPLIT_TEXTS.pending}
+          aria-disabled={blocked || undefined}
+          aria-describedby={describedBy}
+          className="aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+          onClick={(event) => {
+            if (blocked) event.preventDefault();
+          }}
+        >
+          {SALE_SPLIT_TEXTS.submit}
+        </SubmitButton>
+      </div>
+      <ConfirmDialog
+        open={discarding}
+        onOpenChange={setDiscarding}
+        title={DISCARD_CHANGES.title}
+        description={DISCARD_CHANGES.description}
+        confirmLabel={DISCARD_CHANGES.confirm}
+        cancelLabel={DISCARD_CHANGES.cancel}
+        onConfirm={onCancel}
+      />
+    </div>
+  );
+}
+
 function SplitEditor({
   sale,
   suggestion,
@@ -297,11 +360,15 @@ function SplitEditor({
   const lines = watchedLines ?? [];
   const sum = splitSum(lines);
   const rest = sale.quantity - sum;
-  const hasLocked = sale.allocations.some((part) => part.title_has_settlements === true);
-  const backToLine = useRef(0);
+  const hasLocked = hasSettledPart(sale);
+  const backToLine = useRef<number | null>(null);
+  const saveButton = useRef<HTMLButtonElement>(null);
   const confirmation = useConfirmInForm({
     onBack: () => {
-      window.setTimeout(() => form.setFocus(`lines.${backToLine.current}.quantity`), 0);
+      window.setTimeout(() => {
+        if (backToLine.current === null) saveButton.current?.focus();
+        else form.setFocus(`lines.${backToLine.current}.quantity`);
+      }, 0);
     },
   });
 
@@ -348,48 +415,63 @@ function SplitEditor({
       leave(SALE_SPLIT_TEXTS.unchanged);
       return;
     }
-    const send = async (confirmOver: boolean) => {
-      const saved = await save.mutateAsync(splitBody(values, sale.version, confirmOver));
+    const confirmed = { end: false, over: [] as string[] };
+    const put = (over: boolean) =>
+      save.mutateAsync(splitBody(values, sale.version, { over, end: confirmed.end }));
+    const send = async () => {
+      const saved = await put(false).catch((error: unknown) => {
+        if (!isApiError(error) || error.code !== "allocation_over_contract") throw error;
+        const seen = overContractTexts(error, candidates).every((text) => confirmed.over.includes(text));
+        if (!seen) throw error;
+        return put(true);
+      });
       leave(
-        saved.status === "priced" && origin.href === salePath(sale.id) ? SALE_SPLIT_TEXTS.priced : SALE_SPLIT_TEXTS.saved,
+        saved.status === "priced" && sale.status !== "priced" && origin.href === salePath(sale.id)
+          ? SALE_SPLIT_TEXTS.priced
+          : SALE_SPLIT_TEXTS.saved,
       );
     };
-    const askOver = (texts: readonly string[], index: number) => {
-      backToLine.current = index;
-      return confirmation.ask(
-        {
-          title: SALE_SPLIT_TEXTS.overTitle,
-          lines: [
-            ...texts,
-            texts.length > 1
-              ? "Eles passam a aparecer como «Acima do contrato»."
-              : "Ele passa a aparecer como «Acima do contrato».",
-          ],
-          confirmLabel: SALE_SPLIT_TEXTS.overConfirm,
-        },
-        () => send(true),
-      );
+    const redoQuestion = (): FormQuestion => {
+      confirmed.end = true;
+      backToLine.current = null;
+      return splitRedoQuestion(splitChanges(typed, sale, candidates));
+    };
+    const questionFor = (error: unknown): FormQuestion | null => {
+      if (!isApiError(error)) return null;
+      if (error.code === "sale_split_confirmation_required" && !confirmed.end) return redoQuestion();
+      if (error.code !== "allocation_over_contract") return null;
+      confirmed.over = overContractTexts(error, candidates);
+      const refused = /^allocations\[(\d+)\]/.exec(error.field ?? "");
+      backToLine.current = refused ? Number(refused[1]) : 0;
+      return {
+        title: SALE_SPLIT_TEXTS.overTitle,
+        lines: [
+          ...confirmed.over,
+          confirmed.over.length > 1
+            ? "Eles passam a aparecer como «Acima do contrato»."
+            : "Ele passa a aparecer como «Acima do contrato».",
+        ],
+        confirmLabel: SALE_SPLIT_TEXTS.overConfirm,
+      };
     };
     try {
-      const over = overContractLines(typed.lines, candidates);
-      if (over.length > 0) {
-        await askOver(over.map(overContractText), over[0]?.index ?? 0);
-        return;
-      }
-      try {
-        await send(false);
-      } catch (error) {
-        if (!isApiError(error) || error.code !== "allocation_over_contract") throw error;
-        const refused = /^allocations\[(\d+)\]/.exec(error.field ?? "");
-        await askOver(overContractTexts(error), refused ? Number(refused[1]) : 0);
+      let question = sale.status === "priced" ? redoQuestion() : null;
+      for (;;) {
+        try {
+          await (question ? confirmation.ask(question, send) : send());
+          return;
+        } catch (error) {
+          question = questionFor(error);
+          if (!question) throw error;
+        }
       }
     } catch (error) {
       if (!isApiError(error)) throw error;
-      const placed = atItsLine(error);
+      const placed = atItsLine(error, splitSum(typed.lines) < sale.quantity);
       if (REFRESH_CODES.includes(error.code)) {
         setBlocking({ message: error.message, refresh: true, titleId: null });
       } else if (placed) throw placed;
-      else if (error.code === "title_has_settlements") {
+      else if (SETTLED_CODES.includes(error.code)) {
         setBlocking({ message: error.message, refresh: false, titleId: errorTitleId(error) });
       }
       throw error;
@@ -401,6 +483,17 @@ function SplitEditor({
       {text} <span className="sr-only">{`da linha ${index + 1}${suffix}`}</span>
     </>
   );
+
+  const overWarning = (index: number, { candidate, named, overSaved }: Row) => {
+    const excess = candidate ? excessOf(candidate, gramsOf(lines[index]?.quantity ?? null)) : null;
+    if (!named || excess === 0 || (excess === null && !overSaved)) return null;
+    return (
+      <p className="flex items-start gap-1.5 text-sm text-warning">
+        <TriangleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+        <span>{overContractText({ number: named.number, partner_name: named.partner_name, excess })}</span>
+      </p>
+    );
+  };
 
   const contractField = (index: number, row: Row, hideLabel: boolean) => {
     if (row.locked) {
@@ -419,11 +512,10 @@ function SplitEditor({
               {SALE_SPLIT_TEXTS.seeTitle}
             </TextLink>
           ) : null}
+          {overWarning(index, row)}
         </div>
       );
     }
-    const grams = gramsOf(lines[index]?.quantity ?? null);
-    const excess = row.candidate ? excessOf(row.candidate, grams) : 0;
     return (
       <div className="flex flex-col gap-1">
         <FormField
@@ -470,12 +562,7 @@ function SplitEditor({
             <ContractStatusBadge status="closed" />
           </span>
         ) : null}
-        {row.candidate && excess > 0 ? (
-          <p className="flex items-start gap-1.5 text-sm text-warning">
-            <TriangleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
-            <span>{overContractText({ number: row.candidate.number, partner_name: row.candidate.partner_name, excess })}</span>
-          </p>
-        ) : null}
+        {overWarning(index, row)}
       </div>
     );
   };
@@ -745,12 +832,11 @@ function SplitEditor({
         <p role="status" className="sr-only">
           {announcement}
         </p>
-        <FormActions
-          submitLabel={SALE_SPLIT_TEXTS.submit}
-          pendingLabel={SALE_SPLIT_TEXTS.pending}
+        <SplitActions
           onCancel={() => router.push(origin.href)}
-          submitDisabled={rest < 0}
-          submitDescribedBy={summaryId}
+          blocked={rest < 0}
+          describedBy={summaryId}
+          submitRef={saveButton}
           summary={<SplitSummary id={summaryId} sum={sum} total={sale.quantity} />}
         />
       </Form>
@@ -774,7 +860,6 @@ function closedMessage(sale: Sale): string | null {
   if (sale.movement_kind === "transfer") return SALE_SPLIT_TEXTS.producer;
   if (sale.status === "canceled") return "Esta venda foi cancelada: a divisão não muda mais.";
   if (sale.status === "reverted") return "Esta venda foi desfeita: a divisão não muda mais.";
-  if (sale.status !== "pending") return SALE_SPLIT_TEXTS.alreadyPriced;
   return sale.buyer_id !== null && sale.harvest_id === null ? SALE_SPLIT_TEXTS.noHarvest : null;
 }
 

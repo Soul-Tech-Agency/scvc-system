@@ -139,7 +139,7 @@ test.describe("a ticket divided between contracts", () => {
           await expect(page.getByRole("heading", { level: 1, name: "Dividir a venda entre contratos" })).toBeVisible();
           const second = page.getByRole("textbox", { name: "Quantidade da linha 2, em kg" });
           await second.fill("60000");
-          await expect(page.getByRole("button", { name: "Salvar divisão" })).toBeDisabled();
+          await expect(page.getByRole("button", { name: "Salvar divisão" })).toHaveAttribute("aria-disabled", "true");
           await check(page);
           await page.getByRole("button", { name: /^Usar o que falta na linha 2/ }).click();
           await expect(second).toHaveValue("57280,2");
@@ -167,6 +167,20 @@ test.describe("a ticket divided between contracts", () => {
           await expect(page).toHaveURL(new RegExp(`/comercial/contratos/${SPLIT_CONTRACT_B}$`));
           await expect(page.getByText(/^de 76\.500,0\skg/).filter({ visible: true })).toBeVisible();
           expect(sent).toEqual([{ version: 3, allocations: bothLines }]);
+        });
+
+        test("a priced sale lists what is reversed before changing its division", async ({ page }) => {
+          const sent = await open(page, `/comercial/vendas/${SALE_ID}`, divided);
+          await check(page);
+          await page.getByRole("link", { name: "Dividir entre contratos" }).first().click();
+          await page.getByRole("button", { name: /^Remover a linha 1/ }).click();
+          await page.getByRole("button", { name: "Salvar divisão" }).click();
+          const question = page.getByRole("alertdialog", { name: "Mudar a divisão desta venda?" });
+          await expect(question.getByText("A conta do contrato 037/2026 é estornada.")).toBeVisible();
+          await check(page);
+          await question.getByRole("button", { name: "Mudar a divisão" }).click();
+          await expect(page).toHaveURL(new RegExp(`/comercial/vendas/${SALE_ID}$`));
+          expect(sent).toEqual([{ version: 4, allocations: [bothLines[1]], confirm_end_allocations: true }]);
         });
 
         test("a new buyer of a divided sale asks first", async ({ page }) => {

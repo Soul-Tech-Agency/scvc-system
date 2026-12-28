@@ -106,12 +106,13 @@ describe("the arithmetic of a split", () => {
 describe("what a split sends and says", () => {
   it("sends the version, the lines, and only what applies", () => {
     const lines = [{ contract_id: SPLIT_CONTRACT_A, quantity: 10 }];
-    expect(splitBody({ lines, remainder: null }, 3, false)).toEqual({ version: 3, allocations: lines });
-    expect(splitBody({ lines: [], remainder: 12_000 }, 4, true)).toEqual({
+    expect(splitBody({ lines, remainder: null }, 3, { over: false, end: false })).toEqual({ version: 3, allocations: lines });
+    expect(splitBody({ lines: [], remainder: 12_000 }, 4, { over: true, end: true })).toEqual({
       version: 4,
       allocations: [],
       remainder_price_per_sack: 12_000,
       confirm_over_contract: true,
+      confirm_end_allocations: true,
     });
   });
 
@@ -132,8 +133,43 @@ describe("what a split sends and says", () => {
       "1 conta a receber, com o preço e o vencimento do contrato.",
       "A conta do contrato 037/2026 é estornada.",
       "A comissão do corretor segue cada parte.",
-      "Com o ticket todo precificado, a venda fica Precificada e a divisão não muda mais.",
     ]);
+  });
+
+  it("lists the account of the part without contract when its price or its weight changes", () => {
+    const sale = aTicketToSplit({
+      allocations: [partA],
+      unallocated_quantity: 57_280_200,
+      price_per_sack: 12_000,
+      title_id: "remainder-title",
+      title_amount: 11_456_040,
+    });
+    const lineA = { contract: SPLIT_CONTRACT_A, quantity: 19_219_800 };
+    const candidates = [aSplitCandidate(), { ...candidateB, has_brokerage: false }];
+    const texts = (draft: Parameters<typeof splitChanges>[0]) => splitChanges(draft, sale, candidates).map(plain);
+    expect(texts({ lines: [lineA], remainder: 12_000 })).toEqual(["Nada mudou."]);
+    expect(texts({ lines: [lineA], remainder: 11_000 })).toEqual([
+      "A conta da parte sem contrato, de R$ 114.560,40, é estornada e feita de novo, de R$ 105.013,70.",
+    ]);
+    expect(texts({ lines: [lineA], remainder: null })).toEqual([
+      "A conta da parte sem contrato, de R$ 114.560,40, é estornada.",
+    ]);
+    expect(texts({ lines: [lineA, { contract: SPLIT_CONTRACT_B, quantity: 20_000_000 }], remainder: 12_000 })).toEqual([
+      "1 conta a receber, com o preço e o vencimento do contrato.",
+      "A conta da parte sem contrato, de R$ 114.560,40, é estornada e feita de novo, de R$ 74.560,40.",
+    ]);
+  });
+
+  it("lists a removed line a fixar, and its broker's commission even without seeing it", () => {
+    const toBeFixed = { ...partB, contract_pricing: "to_be_fixed" as const, contract_price_per_sack: null, value: 500_000 };
+    const sale = aTicketToSplit({ allocations: [partA, toBeFixed], unallocated_quantity: 0 });
+    const draft = { lines: [{ contract: SPLIT_CONTRACT_A, quantity: 19_219_800 }], remainder: null };
+    expect(splitChanges(draft, sale, [aSplitCandidate(), candidateB]).map(plain)).toEqual([
+      "Contrato 038/2026 sai da divisão: R$ 5.000,00 saem das contas das fixações.",
+      "A comissão do corretor segue cada parte.",
+    ]);
+    const unpriced = aTicketToSplit({ allocations: [partA, { ...toBeFixed, value: null }], unallocated_quantity: 0 });
+    expect(splitChanges(draft, unpriced, [aSplitCandidate()])).toEqual(["Contrato 038/2026 sai da divisão."]);
   });
 
   it("reads an over-contract refusal with the excess, and without it for who can not read contracts", () => {
@@ -145,9 +181,9 @@ describe("what a split sends and says", () => {
         details,
       });
     expect(
-      overContractTexts(refusal({ over_contract: [{ contract_id: "b", number: "038/2026", excess: 8_100_000 }] })).map(plain),
+      overContractTexts(refusal({ over_contract: [{ contract_id: "b", number: "038/2026", excess: 8_100_000 }] }), []).map(plain),
     ).toEqual(["O contrato 038/2026 fica 8.100,0 kg (135,00 sc) acima da quantidade contratada."]);
-    expect(overContractTexts(refusal({ contract_id: "b" }))).toEqual([
+    expect(overContractTexts(refusal({ contract_id: "b" }), [])).toEqual([
       "Esta alocação passa a quantidade do contrato 038/2026. Confirme para lançar assim.",
     ]);
   });
@@ -182,13 +218,15 @@ describe("what a split sends and says", () => {
 
   it("lists what ending the split reverses and creates", () => {
     const sale = aTicketToSplit({ allocations: [partA], unallocated_quantity: 57_280_200 });
-    const ended = splitEndingQuestion(sale, { buyer: "Empresa B", price: 12_000 });
+    const ended = splitEndingQuestion(sale, { buyer: "Empresa B", seesCommissions: true, price: 12_000 });
     expect(ended.title).toBe("Desfazer a divisão desta venda?");
     expect(ended.lines.map(plain)).toEqual([
       "Contrato 037/2026, 19.219,8 kg (320,33 sc); a conta de R$ 38.439,60 é estornada.",
       "Depois: uma conta a receber de R$ 153.000,00 para Empresa B, com o preço digitado para o ticket todo, em 05/03/2026.",
     ]);
-    const buyer = splitEndingQuestion(sale, { buyer: "Empresa C" });
+    const blind = splitEndingQuestion(sale, { buyer: "Empresa B", seesCommissions: false, price: 12_000 });
+    expect(blind.lines).toContain("As comissões do corretor dessas partes, quando existem, também são estornadas.");
+    const buyer = splitEndingQuestion(sale, { buyer: "Empresa C", seesCommissions: true });
     expect(buyer.lines[0]).toBe(
       "Trocar o comprador refaz as contas e as comissões das partes desta venda. Confirme para continuar.",
     );

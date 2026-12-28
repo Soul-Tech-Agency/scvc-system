@@ -66,6 +66,15 @@ function refusal(code: string, message: string, extra: Record<string, unknown> =
   return { status: 422, body: { error: { ...errorBody(code, message).error, ...extra } } };
 }
 
+const plainBody = { version: 3, allocations: bothLines };
+
+function overB(others: { contract_id: string; number: string; excess: number }[] = []): Answer {
+  return refusal("allocation_over_contract", "Confirme para lançar assim.", {
+    field: "allocations[1].quantity",
+    over_contract: [...others, { contract_id: SPLIT_CONTRACT_B, number: "038/2026", excess: 3_280_200 }],
+  });
+}
+
 const save = () => screen.findByRole("button", { name: "Salvar divisão" });
 const quantity = (line: number) => screen.findByRole("textbox", { name: `Quantidade da linha ${line}, em kg` });
 
@@ -98,7 +107,10 @@ describe("SaleSplitPage", () => {
     await userEvent.clear(second);
     await userEvent.type(second, "60000");
     expect(screen.getByText(/^A soma passa do peso do ticket em 2\.719,8\skg\.$/)).toBeInTheDocument();
-    expect(await save()).toBeDisabled();
+    expect(await save()).toHaveAttribute("aria-disabled", "true");
+    expect(await save()).toHaveAccessibleDescription(expect.stringContaining("A soma passa do peso do ticket"));
+    await userEvent.click(await save());
+    expect(bodies).toEqual([]);
 
     await userEvent.click(screen.getByRole("button", { name: /^Usar o que falta na linha 2/ }));
     expect(second).toHaveValue("57280,2");
@@ -145,7 +157,7 @@ describe("SaleSplitPage", () => {
 
   it("asks before passing a contract's quantity, and sends the confirmation", async () => {
     const tight = [candidates[0]!, { ...candidates[1]!, quantity: sacks(900), remaining: sacks(900) }];
-    const bodies = serveSplit(() => aTicketToSplit(), [], { ...suggestion, candidates: tight });
+    const bodies = serveSplit(() => aTicketToSplit(), [overB(), overB(), overB()], { ...suggestion, candidates: tight });
     renderPage(<SaleSplitPage id={SALE_ID} />);
     const warning = /^O contrato 038\/2026 fica 3\.280,2\skg \(54,67\ssc\) acima da quantidade contratada\.$/;
     expect(await screen.findByText(warning)).toBeInTheDocument();
@@ -154,28 +166,178 @@ describe("SaleSplitPage", () => {
     expect(within(dialog).getByText(warning)).toBeInTheDocument();
     await userEvent.click(within(dialog).getByRole("button", { name: "Voltar" }));
     await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
-    expect(bodies).toEqual([]);
+    const second = await quantity(2);
+    await waitFor(() => expect(second).toHaveFocus());
+    expect(bodies).toEqual([plainBody]);
 
     await waitFor(async () => expect(await save()).toBeEnabled());
     await userEvent.click(await save());
     dialog = await screen.findByRole("alertdialog");
     await userEvent.click(within(dialog).getByRole("button", { name: "Lançar acima do contrato" }));
-    await waitFor(() => expect(bodies).toEqual([{ version: 3, allocations: bothLines, confirm_over_contract: true }]));
+    await waitFor(() => expect(bodies.at(-1)).toEqual({ ...plainBody, confirm_over_contract: true }));
+    expect(bodies.slice(0, -1)).toEqual([plainBody, plainBody, plainBody]);
   });
 
-  it("asks when only the server sees the excess, with or without its amount", async () => {
+  it("asks again when another contract passes its quantity, and never confirms one that was not shown", async () => {
+    const both = () => overB([{ contract_id: SPLIT_CONTRACT_A, number: "037/2026", excess: 600_000 }]);
+    const bodies = serveSplit(() => aTicketToSplit(), [overB(), both(), both()]);
+    renderPage(<SaleSplitPage id={SALE_ID} />);
+    await userEvent.click(await save());
+    let dialog = await screen.findByRole("alertdialog");
+    expect(within(dialog).queryByText(/037\/2026/)).not.toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Lançar acima do contrato" }));
+    await screen.findByText(/^O contrato 037\/2026 fica 600,0\skg/);
+    expect(bodies).toEqual([plainBody, plainBody]);
+    dialog = await screen.findByRole("alertdialog");
+    expect(within(dialog).getByText(/^O contrato 038\/2026 fica/)).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Lançar acima do contrato" }));
+    await waitFor(() => expect(bodies.at(-1)).toEqual({ ...plainBody, confirm_over_contract: true }));
+    expect(bodies).toHaveLength(4);
+  });
+
+  it("asks with the server's sentence when the excess has no amount", async () => {
     const message = "Esta alocação passa a quantidade do contrato 038/2026. Confirme para lançar assim.";
-    const bodies = serveSplit(
-      () => aTicketToSplit(),
-      [refusal("allocation_over_contract", message, { field: "allocations[1].quantity", contract_id: SPLIT_CONTRACT_B })],
-    );
+    const answer = () =>
+      refusal("allocation_over_contract", message, { field: "allocations[1].quantity", contract_id: SPLIT_CONTRACT_B });
+    const bodies = serveSplit(() => aTicketToSplit(), [answer(), answer()]);
     renderPage(<SaleSplitPage id={SALE_ID} />);
     await userEvent.click(await save());
     const dialog = await screen.findByRole("alertdialog", { name: "Lançar acima do contrato?" });
     expect(within(dialog).getByText(message)).toBeInTheDocument();
     await userEvent.click(within(dialog).getByRole("button", { name: "Lançar acima do contrato" }));
-    await waitFor(() => expect(bodies).toHaveLength(2));
-    expect(bodies[1]).toMatchObject({ confirm_over_contract: true });
+    await waitFor(() => expect(bodies).toHaveLength(3));
+    expect(bodies[2]).toMatchObject({ confirm_over_contract: true });
+  });
+
+  it("does not ask about a line kept as it was, and shows its warning even when locked", async () => {
+    const success = vi.spyOn(notify, "success");
+    const tight = [{ ...candidates[0]!, quantity: sacks(300), remaining: sacks(300) }, candidates[1]!];
+    const bodies = serveSplit(
+      () =>
+        aTicketToSplit({
+          allocations: [aSaleAllocation({ title_id: TITLE_ID, title_has_settlements: true, over_contract: true })],
+          unallocated_quantity: 57_280_200,
+        }),
+      [],
+      { ...suggestion, candidates: tight },
+    );
+    renderPage(<SaleSplitPage id={SALE_ID} />, { searchParams: `?contrato=${SPLIT_CONTRACT_B}` });
+    expect(
+      await screen.findByText(/^O contrato 037\/2026 fica 1\.219,8\skg \(20,33\ssc\) acima da quantidade contratada\.$/),
+    ).toBeInTheDocument();
+    await userEvent.click(await save());
+    await waitFor(() => expect(success).toHaveBeenCalled());
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(bodies).toEqual([plainBody]);
+  });
+
+  it("offers to read the sale again when it changed after the confirmation, or can not be split anymore", async () => {
+    const conflict = { status: 409, body: errorBody("conflict", "Esta venda mudou desde que a página abriu.") };
+    const bodies = serveSplit(() => aTicketToSplit(), [overB(), conflict]);
+    const first = renderPage(<SaleSplitPage id={SALE_ID} />);
+    await userEvent.click(await save());
+    const dialog = await screen.findByRole("alertdialog");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Lançar acima do contrato" }));
+    expect(await screen.findByText("Esta venda mudou desde que a página abriu.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Atualizar" })).toBeInTheDocument();
+    expect(bodies).toHaveLength(2);
+    first.unmount();
+
+    serveSplit(() => aTicketToSplit(), [refusal("sale_not_pending", "Esta venda já tem preço ou foi cancelada.")]);
+    renderPage(<SaleSplitPage id={SALE_ID} />);
+    await userEvent.click(await save());
+    expect(await screen.findByText("Esta venda já tem preço ou foi cancelada.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Atualizar" })).toBeInTheDocument();
+  });
+
+  it("moves the focus to the next line after removing one, then to the add button", async () => {
+    serveSplit(() => aTicketToSplit());
+    renderPage(<SaleSplitPage id={SALE_ID} />);
+    await userEvent.click(await screen.findByRole("button", { name: /^Remover a linha 1/ }));
+    await waitFor(() => expect(screen.getByRole("combobox", { name: "Contrato da linha 1" })).toHaveFocus());
+    expect(await quantity(1)).toHaveValue("57280,2");
+    await userEvent.click(screen.getByRole("button", { name: /^Remover a linha 1/ }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Adicionar contrato" })).toHaveFocus());
+  });
+
+  it("sends once on a double click", async () => {
+    const success = vi.spyOn(notify, "success");
+    const bodies = serveSplit(() => aTicketToSplit());
+    renderPage(<SaleSplitPage id={SALE_ID} />);
+    await userEvent.dblClick(await save());
+    await waitFor(() => expect(success).toHaveBeenCalledWith("Venda precificada."));
+    expect(bodies).toEqual([plainBody]);
+  });
+
+  it("changes only the price of the part without contract, saying its account is made again", async () => {
+    const bodies = serveSplit(() =>
+      aTicketToSplit({
+        allocations: [aSaleAllocation()],
+        unallocated_quantity: 57_280_200,
+        price_per_sack: 12_000,
+        title_id: TITLE_ID,
+        title_amount: 11_456_040,
+      }),
+    );
+    renderPage(<SaleSplitPage id={SALE_ID} />);
+    const price = await screen.findByRole("textbox", { name: /^Preço por saca da parte sem contrato/ });
+    await userEvent.clear(price);
+    await userEvent.type(price, "11000");
+    expect(
+      screen.getByText(
+        /^A conta da parte sem contrato, de R\$\s114\.560,40, é estornada e feita de novo, de R\$\s105\.013,70\.$/,
+      ),
+    ).toBeInTheDocument();
+    await userEvent.click(await save());
+    await waitFor(() =>
+      expect(bodies).toEqual([{ version: 3, allocations: [bothLines[0]], remainder_price_per_sack: 11_000 }]),
+    );
+  });
+
+  it("changes a priced sale only after listing what is reversed, and points at the account that blocks it", async () => {
+    const success = vi.spyOn(notify, "success");
+    const message = "A conta já tem baixas. Estorne as baixas antes.";
+    const priced = aTicketToSplit({
+      status: "priced",
+      allocations: [
+        aSaleAllocation(),
+        aSaleAllocation({
+          id: "part-b",
+          contract_id: SPLIT_CONTRACT_B,
+          contract_number: "038/2026",
+          contract_price_per_sack: 12_200,
+          position: 2,
+          quantity: 57_280_200,
+          title_id: TITLE_ID,
+          title_amount: 11_646_974,
+        }),
+      ],
+      unallocated_quantity: 0,
+      unpriced_quantity: 0,
+    });
+    const bodies = serveSplit(
+      () => priced,
+      [refusal("title_has_settlements", message, { field: "allocations", title_id: TITLE_ID })],
+    );
+    renderPage(<SaleSplitPage id={SALE_ID} />);
+    await userEvent.click(await screen.findByRole("button", { name: /^Remover a linha 2/ }));
+    const confirm = async () => {
+      await userEvent.click(await save());
+      const dialog = await screen.findByRole("alertdialog", { name: "Mudar a divisão desta venda?" });
+      expect(within(dialog).getByText("A conta do contrato 038/2026 é estornada.")).toBeInTheDocument();
+      await userEvent.click(within(dialog).getByRole("button", { name: "Mudar a divisão" }));
+    };
+    await confirm();
+    expect(await screen.findByText(message)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Ver a conta" })).toHaveAttribute(
+      "href",
+      `/financeiro/contas-a-receber/${TITLE_ID}`,
+    );
+    await waitFor(async () => expect(await save()).toBeEnabled());
+    await confirm();
+    await waitFor(() => expect(success).toHaveBeenCalledWith("Divisão salva."));
+    const body = { version: 3, allocations: [bothLines[0]], confirm_end_allocations: true };
+    expect(bodies).toEqual([body, body]);
   });
 
   it("reads the sale again after a conflict", async () => {
@@ -222,10 +384,10 @@ describe("SaleSplitPage", () => {
   });
 
   it("says why a sale can not be split, and keeps it from who may not", async () => {
-    let current = aTicketToSplit({ status: "priced" });
+    let current = aTicketToSplit({ status: "canceled" });
     serveSplit(() => current);
     const first = renderPage(<SaleSplitPage id={SALE_ID} />);
-    expect(await screen.findByText("Esta venda já está precificada: a divisão não muda mais.")).toBeInTheDocument();
+    expect(await screen.findByText("Esta venda foi cancelada: a divisão não muda mais.")).toBeInTheDocument();
     first.unmount();
 
     current = aTicketToSplit({ buyer_id: null, buyer_name: null });

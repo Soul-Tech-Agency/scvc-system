@@ -52,7 +52,10 @@ export function canSplitSale(
   sale: Pick<Sale, "status" | "movement_kind" | "buyer_id" | "harvest_id">,
 ): boolean {
   return (
-    sale.status === "pending" && sale.movement_kind !== "transfer" && sale.buyer_id !== null && sale.harvest_id !== null
+    (sale.status === "pending" || sale.status === "priced") &&
+    sale.movement_kind !== "transfer" &&
+    sale.buyer_id !== null &&
+    sale.harvest_id !== null
   );
 }
 
@@ -69,7 +72,7 @@ export function hasSettledPart(sale: PartFields & Pick<Sale, "title_has_settleme
   return sale.title_has_settlements === true || sale.allocations.some((part) => part.title_has_settlements === true);
 }
 
-type Named = { number: string | null; partner_name: string | null };
+export type Named = { number: string | null; partner_name: string | null };
 
 export function partName(part: Pick<SaleAllocation, "contract_number" | "contract_partner_name">): Named {
   return { number: part.contract_number, partner_name: part.contract_partner_name };
@@ -155,37 +158,25 @@ export function overContractText({ excess, ...contract }: OverContract): string 
     : `O ${name} fica ${kgAndSacks(excess)} acima da quantidade contratada.`;
 }
 
-export function overContractLines(
-  lines: readonly SplitLine[],
-  candidates: readonly SplitCandidate[],
-): (OverContract & { index: number })[] {
-  return lines.flatMap((line, index) => {
-    const candidate = candidates.find((each) => each.contract_id === line.contract);
-    const excess = candidate ? excessOf(candidate, gramsOf(line.quantity)) : 0;
-    return candidate && excess > 0
-      ? [{ index, number: candidate.number, partner_name: candidate.partner_name, excess }]
-      : [];
-  });
-}
-
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
 }
 
-export function overContractTexts(error: ApiError): string[] {
-  const list = Array.isArray(error.details.over_contract) ? error.details.over_contract : [];
-  const texts = list
-    .filter(isRecord)
-    .map((each) =>
+export function overContractTexts(error: ApiError, candidates: readonly SplitCandidate[]): string[] {
+  const list: unknown[] = Array.isArray(error.details.over_contract) ? error.details.over_contract : [];
+  const texts = list.filter(isRecord).flatMap((each) => {
+    const candidate = candidates.find((one) => one.contract_id === each.contract_id);
+    const number = typeof each.number === "string" ? each.number : (candidate?.number ?? null);
+    if (number === null && !candidate) return [];
+    return [
       overContractText({
-        number: typeof each.number === "string" ? each.number : null,
-        partner_name: null,
+        number,
+        partner_name: candidate?.partner_name ?? null,
         excess: typeof each.excess === "number" ? each.excess : null,
       }),
-    );
-  return texts.length > 0 && list.every((each) => isRecord(each) && typeof each.number === "string")
-    ? texts
-    : [error.message];
+    ];
+  });
+  return texts.length > 0 && texts.length === list.length ? texts : [error.message];
 }
 
 export function errorTitleId(error: ApiError): string | null {
@@ -217,14 +208,41 @@ export function splitChanged(draft: SplitDraft, sale: Pick<Sale, "allocations" |
 export function splitBody(
   values: { lines: readonly { contract_id: string; quantity: number }[]; remainder: number | null },
   version: number,
-  confirmOver: boolean,
+  confirmed: { over: boolean; end: boolean },
 ): SetSaleAllocationsBody {
   return {
     version,
     allocations: values.lines.map(({ contract_id, quantity }) => ({ contract_id, quantity })),
     ...(values.remainder === null ? {} : { remainder_price_per_sack: values.remainder }),
-    ...(confirmOver ? { confirm_over_contract: true } : {}),
+    ...(confirmed.over ? { confirm_over_contract: true } : {}),
+    ...(confirmed.end ? { confirm_end_allocations: true } : {}),
   };
+}
+
+function capitalized(text: string): string {
+  return `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
+}
+
+function removedText(part: SaleAllocation): string {
+  const name = contractNamed(partName(part));
+  if (part.title_id) return `A conta do ${name} é estornada.`;
+  if (part.contract_pricing === "to_be_fixed" && (part.value ?? 0) > 0) {
+    return `${capitalized(name)} sai da divisão: ${formatMoney(part.value)} saem das contas das fixações.`;
+  }
+  return `${capitalized(name)} sai da divisão.`;
+}
+
+function remainderChange(draft: SplitDraft, sale: Sale): string[] {
+  const rest = Math.max(0, sale.quantity - splitSum(draft.lines));
+  const price = gramsOf(draft.remainder);
+  const next = rest > 0 && price > 0 ? formatMoney(valueOf(rest, price)) : null;
+  const titled = sale.contract_id === null && sale.title_id !== null;
+  if (titled && rest === sale.unallocated_quantity && price === (sale.price_per_sack ?? 0)) return [];
+  if (titled) {
+    const before = `A conta da parte sem contrato, de ${formatMoney(sale.title_amount)}, é estornada`;
+    return [next === null ? `${before}.` : `${before} e feita de novo, de ${next}.`];
+  }
+  return next === null ? [] : [`1 conta a receber da parte sem contrato, de ${next}.`];
 }
 
 export function splitChanges(draft: SplitDraft, sale: Sale, candidates: readonly SplitCandidate[]): string[] {
@@ -256,23 +274,23 @@ export function splitChanges(draft: SplitDraft, sale: Sale, candidates: readonly
     if (part?.title_id && changed) texts.push(`A conta da linha do ${contractNamed(partName(part))} é refeita.`);
   }
   for (const part of removed) {
-    if (part.title_id) texts.push(`A conta do ${contractNamed(partName(part))} é estornada.`);
+    texts.push(removedText(part));
   }
-  if (rows.some((row) => row.candidate?.has_brokerage) || removed.some((part) => part.commission !== null)) {
+  texts.push(...remainderChange(draft, sale));
+  if (
+    rows.some((row) => row.candidate?.has_brokerage) ||
+    removed.some(
+      (part) =>
+        part.commission !== null ||
+        candidates.some((candidate) => candidate.contract_id === part.contract_id && candidate.has_brokerage),
+    )
+  ) {
     texts.push("A comissão do corretor segue cada parte.");
   }
   for (const { candidate } of rows) {
     if (candidate?.has_barter) {
       texts.push(`A compensação na troca do ${contractNamed(candidate)} segue só a parte dele.`);
     }
-  }
-  const allPriced =
-    rows.length > 0 &&
-    rows.length === draft.lines.length &&
-    rows.every((row) => row.candidate?.pricing === "fixed" || row.part?.contract_pricing === "fixed") &&
-    (splitSum(draft.lines) === sale.quantity || gramsOf(draft.remainder) > 0);
-  if (allPriced) {
-    texts.push("Com o ticket todo precificado, a venda fica Precificada e a divisão não muda mais.");
   }
   return texts;
 }
@@ -286,11 +304,18 @@ export const REMAINDER_NOTE_TEXT =
 
 export type SplitQuestion = { title: string; lines: string[]; confirmLabel: string };
 
-export type SplitEnding = { buyer: string | null; price?: number | null; contract?: string | null };
+export function splitRedoQuestion(changes: readonly string[]): SplitQuestion {
+  return {
+    title: "Mudar a divisão desta venda?",
+    lines: ["Ao salvar, as contas e as comissões das partes que mudam são estornadas e refeitas:", ...changes],
+    confirmLabel: "Mudar a divisão",
+  };
+}
+
+export type SplitEnding = { buyer: string | null; seesCommissions: boolean; price?: number | null; contract?: string | null };
 
 function undoneText(part: SaleAllocation): string {
-  const name = contractNamed(partName(part));
-  const texts = [`${name.charAt(0).toUpperCase()}${name.slice(1)}, ${kgAndSacks(part.quantity)}`];
+  const texts = [`${capitalized(contractNamed(partName(part)))}, ${kgAndSacks(part.quantity)}`];
   if (part.title_id) texts.push(`a conta de ${formatMoney(part.title_amount)} é estornada`);
   if (part.commission) texts.push("a comissão do corretor é estornada");
   if (part.contract_pricing === "to_be_fixed" && (part.value ?? 0) > 0) {
@@ -332,7 +357,12 @@ export function splitEndingQuestion(sale: Sale, ending: SplitEnding): SplitQuest
       : `Depois: o ticket todo, ${kgAndSacks(sale.quantity)}, vai para o contrato escolhido, com o preço e o vencimento dele.`;
   return {
     title: "Desfazer a divisão desta venda?",
-    lines: [...saleParts(sale).map(undoneText), ...remainderUndoneText(sale), after],
+    lines: [
+      ...saleParts(sale).map(undoneText),
+      ...remainderUndoneText(sale),
+      ...(ending.seesCommissions ? [] : ["As comissões do corretor dessas partes, quando existem, também são estornadas."]),
+      after,
+    ],
     confirmLabel: "Desfazer a divisão",
   };
 }

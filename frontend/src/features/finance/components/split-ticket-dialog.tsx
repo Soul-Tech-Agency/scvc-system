@@ -30,7 +30,7 @@ import { useSales, type Sale } from "../api/sales";
 import { ticketText } from "../lib/commercial";
 import { REMOVED_PARTNER_LABEL } from "../lib/labels";
 import { saleSplitPath } from "../lib/paths";
-import { ALLOCATION_STATUS_TEXTS, kgAndSacks, kgText, partContractsText } from "../lib/sale-split";
+import { ALLOCATION_STATUS_TEXTS, canSplitSale, kgAndSacks, kgText, partContractsText } from "../lib/sale-split";
 
 const NEWEST_SALES = 20;
 
@@ -48,7 +48,6 @@ export const SPLIT_TICKET_TEXTS = {
 
 export function ticketSaleParams(contract: Contract, buyerId: string, onlyFree: boolean): SaleListParams {
   return {
-    status: "pending",
     movement_kind: "exit",
     buyer_id: buyerId,
     product_id: contract.product_id,
@@ -84,7 +83,7 @@ function SplitTicketForm({ contract, onCancel }: { contract: Contract; onCancel:
   const [chosen, setChosen] = useState<string | null>(null);
   const [missing, setMissing] = useState(false);
   const sales = useSales(ticketSaleParams(contract, buyer, onlyFree));
-  const rows = sales.isPlaceholderData ? undefined : sales.data?.data;
+  const rows = sales.isPlaceholderData ? undefined : sales.data?.data.filter(canSplitSale);
   const buyerName = buyers.find((each) => each.partner_id === buyer)?.name ?? REMOVED_PARTNER_LABEL;
   const showAll = () => {
     setOnlyFree(false);

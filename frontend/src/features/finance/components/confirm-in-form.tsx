@@ -10,6 +10,7 @@ export const UNCONFIRMED_CODE = "unconfirmed";
 export type FormQuestion = { title: string; lines: readonly string[]; confirmLabel: string };
 
 type Pending = {
+  id: number;
   question: FormQuestion;
   send: () => Promise<unknown>;
   resolve: () => void;
@@ -26,7 +27,7 @@ export function useConfirmInForm({ onBack }: { onBack: () => void }) {
     new Promise<void>((resolve, reject) => {
       settled.current = false;
       wentBack.current = false;
-      setPending({ question, send, resolve, reject });
+      setPending((last) => ({ id: (last?.id ?? 0) + 1, question, send, resolve, reject }));
       setOpen(true);
     });
 
@@ -37,7 +38,7 @@ export function useConfirmInForm({ onBack }: { onBack: () => void }) {
       await pending.send();
       pending.resolve();
     } catch (error) {
-      pending.reject(error);
+      window.setTimeout(() => pending.reject(error), 0);
     }
   };
 
@@ -52,6 +53,7 @@ export function useConfirmInForm({ onBack }: { onBack: () => void }) {
 
   const dialog = (
     <ConfirmDialog
+      key={pending?.id ?? 0}
       open={open}
       onOpenChange={changeOpen}
       title={pending?.question.title ?? ""}

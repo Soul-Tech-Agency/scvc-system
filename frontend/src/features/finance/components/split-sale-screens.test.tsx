@@ -159,6 +159,69 @@ describe("a split sale's page", () => {
     expect(bodies).toEqual([{ price_per_sack: 12_000, version: 3, confirm_end_allocations: true }]);
   });
 
+  it("shows a refusal about the contracts in the alert while the split is kept", async () => {
+    serveSale(() => split);
+    const message = "O contrato não é deste comprador e deste produto, ou não é um contrato de venda.";
+    servePatch([{ status: 422, body: errorBody("contract_mismatch", message, "contract_id") }], () => split);
+    renderPage(<SalePage id={SALE_ID} />);
+    const dialog = await openDialog();
+    await userEvent.click(within(dialog).getByRole("combobox", { name: "Comprador" }));
+    await userEvent.click(await screen.findByRole("option", { name: /^Empresa C/ }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Definir comprador e preço" }));
+    const question = await screen.findByRole("alertdialog", { name: "Trocar o comprador?" });
+    await userEvent.click(within(question).getByRole("button", { name: "Trocar o comprador" }));
+    expect((await screen.findByText(message)).closest("[role='alert']")).not.toBeNull();
+  });
+
+  it("reads the sale again after a conflict, and asks with the new version", async () => {
+    let current = split;
+    const reads = serveSale(() => current);
+    const bodies = servePatch(
+      [{ status: 409, body: errorBody("conflict", "Esta venda mudou desde que a página abriu.") }],
+      () => current,
+    );
+    renderPage(<SalePage id={SALE_ID} />);
+    const dialog = await openDialog();
+    await userEvent.click(within(dialog).getByRole("radio", { name: "Preço digitado" }));
+    await userEvent.type(within(dialog).getByRole("textbox", { name: "Preço por saca" }), "12000");
+    const confirm = async () => {
+      await userEvent.click(within(dialog).getByRole("button", { name: "Definir comprador e preço" }));
+      const question = await screen.findByRole("alertdialog", { name: "Desfazer a divisão desta venda?" });
+      await userEvent.click(within(question).getByRole("button", { name: "Desfazer a divisão" }));
+    };
+    await confirm();
+    expect(await screen.findByText("Esta venda mudou desde que a página abriu.")).toBeInTheDocument();
+    current = { ...split, version: 4 };
+    const before = reads.queries.length;
+    await userEvent.click(await screen.findByRole("button", { name: "Atualizar" }));
+    await waitFor(() => expect(reads.queries.length).toBeGreaterThanOrEqual(before + 2));
+    expect(screen.queryByText("Esta venda mudou desde que a página abriu.")).not.toBeInTheDocument();
+    await confirm();
+    await waitFor(() => expect(bodies).toHaveLength(2));
+    expect(bodies[1]).toEqual({ price_per_sack: 12_000, version: 4, confirm_end_allocations: true });
+  });
+
+  it("offers the division of a priced sale until one of its accounts has a settlement", async () => {
+    let current: Sale = { ...split, status: "priced" };
+    serveSale(() => current);
+    const first = renderPage(<SalePage id={SALE_ID} />);
+    expect(
+      await screen.findByText("A divisão entre contratos ainda pode mudar: as contas e as comissões são refeitas."),
+    ).toBeInTheDocument();
+    expect(screen.getAllByRole("link", { name: "Dividir entre contratos" }).length).toBeGreaterThan(1);
+    first.unmount();
+
+    current = { ...current, allocations: split.allocations.map((part) => ({ ...part, title_has_settlements: true })) };
+    renderPage(<SalePage id={SALE_ID} />);
+    expect(
+      await screen.findByText("Esta venda já tem recebimento. Estorne as baixas para mudar a divisão."),
+    ).toBeInTheDocument();
+    expect(screen.getAllByRole("link", { name: "Contrato 037/2026" }).at(-1)).toHaveAttribute(
+      "href",
+      `/financeiro/contas-a-receber/${TITLE_ID}`,
+    );
+  });
+
   it("asks with the sale read again when it was split meanwhile", async () => {
     let current = aTicketToSplit();
     serveSale(() => current);
@@ -228,7 +291,7 @@ describe("a split sale in the lists", () => {
     const dialog = await screen.findByRole("dialog", { name: "Dividir ticket" });
     await within(dialog).findByRole("radio", { name: /^Ticket 776/ });
     const asked = lastQuery(sales);
-    expect(asked.get("status")).toBe("pending");
+    expect(asked.get("status")).toBeNull();
     expect(asked.get("movement_kind")).toBe("exit");
     expect(asked.get("unallocated")).toBe("true");
     await userEvent.click(within(dialog).getByRole("button", { name: "Continuar" }));
