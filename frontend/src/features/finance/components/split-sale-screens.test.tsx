@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { notify } from "@/lib/notify";
-import { aPartner, errorBody } from "@/test/factories";
+import { aPartner, anInvoice, errorBody, pageOf } from "@/test/factories";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { resetNavigation, router } from "@/test/navigation";
@@ -212,14 +212,51 @@ describe("a split sale's page", () => {
     first.unmount();
 
     current = { ...current, allocations: split.allocations.map((part) => ({ ...part, title_has_settlements: true })) };
+    const second = renderPage(<SalePage id={SALE_ID} />);
+    expect(
+      await screen.findByText("Uma parte desta venda já tem recebimento e só muda depois de você estornar as baixas."),
+    ).toBeInTheDocument();
+    expect(screen.getAllByRole("link", { name: "Dividir entre contratos" }).length).toBeGreaterThan(1);
+    second.unmount();
+
+    current = { ...current, unallocated_quantity: 0 };
     renderPage(<SalePage id={SALE_ID} />);
     expect(
       await screen.findByText("Esta venda já tem recebimento. Estorne as baixas para mudar a divisão."),
     ).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Dividir entre contratos" })).not.toBeInTheDocument();
     expect(screen.getAllByRole("link", { name: "Contrato 037/2026" }).at(-1)).toHaveAttribute(
       "href",
       `/financeiro/contas-a-receber/${TITLE_ID}`,
     );
+  });
+
+  it("does not promise a free change to a sale with a note, or when the notes can not be read", async () => {
+    server.use(http.get("/invoices", ({ response }) => response(200).json(pageOf([anInvoice()]))));
+    serveSale(() => ({ ...split, status: "priced" }));
+    const first = renderPage(<SalePage id={SALE_ID} />);
+    expect(await screen.findByText(/^Esta venda já tem nota fiscal: a divisão só muda como correção/)).toBeInTheDocument();
+    expect(screen.queryByText(/as comissões são refeitas\.$/)).not.toBeInTheDocument();
+    first.unmount();
+
+    renderPage(<SalePage id={SALE_ID} />, { membership: restrictedTo("sale:read", "sale:update", "contract:read") });
+    expect(await screen.findByText(/Se a venda já tiver nota fiscal, só como correção, com o motivo\.$/)).toBeInTheDocument();
+  });
+
+  it("goes back from the question without sending anything", async () => {
+    serveSale(() => split);
+    const bodies = servePatch([], () => split);
+    renderPage(<SalePage id={SALE_ID} />);
+    const dialog = await openDialog();
+    await userEvent.click(within(dialog).getByRole("radio", { name: "Preço digitado" }));
+    await userEvent.type(within(dialog).getByRole("textbox", { name: "Preço por saca" }), "12000");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Definir comprador e preço" }));
+    const question = await screen.findByRole("alertdialog", { name: "Desfazer a divisão desta venda?" });
+    await userEvent.click(within(question).getByRole("button", { name: "Voltar" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    await waitFor(() => expect(within(dialog).getByRole("combobox", { name: "Comprador" })).toHaveFocus());
+    expect(within(dialog).getByRole("textbox", { name: "Preço por saca" })).toHaveDisplayValue(/120,00/);
+    expect(bodies).toEqual([]);
   });
 
   it("asks with the sale read again when it was split meanwhile", async () => {
@@ -301,5 +338,23 @@ describe("a split sale in the lists", () => {
     expect(router.push).toHaveBeenCalledWith(
       `/comercial/vendas/${free.id}/dividir?contrato=${SPLIT_CONTRACT_A}&voltar=contrato`,
     );
+  });
+
+  it("reads the next pages when the newest sales can not be divided", async () => {
+    serveContract(() => aSaleContract({ id: SPLIT_CONTRACT_A, number: "037/2026", quantity: sacks(2_000) }));
+    serveFixations(() => []);
+    serveContractLinks(() => []);
+    const canceled = Array.from({ length: 20 }, (_, index) => aTicketToSplit({ id: `canceled-${index}`, status: "canceled" }));
+    const free = aTicketToSplit({ ticket_scale_code: "776" });
+    const sales = serveSales(
+      (query) => (query.get("contract_id") ? [] : query.get("page") === "2" ? [free] : canceled),
+      (query) => (query.get("contract_id") ? 0 : 21),
+    );
+    renderPage(<ContractPage id={SPLIT_CONTRACT_A} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Dividir ticket" }));
+    const dialog = await screen.findByRole("dialog", { name: "Dividir ticket" });
+    expect(await within(dialog).findByRole("radio", { name: /^Ticket 776/ })).toBeInTheDocument();
+    expect(within(dialog).getAllByRole("radio")).toHaveLength(1);
+    expect(lastQuery(sales).get("page")).toBe("2");
   });
 });

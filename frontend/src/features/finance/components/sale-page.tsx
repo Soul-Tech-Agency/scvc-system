@@ -66,10 +66,11 @@ import {
 import {
   OVER_CONTRACT_LABEL,
   REMAINDER_NOTE_TEXT,
-  canSplitSale,
   contractNamed,
   hasSettledPart,
   isOverContract,
+  isSplitLocked,
+  isSplitPartlyLocked,
   isSplitSale,
   partName,
   remainderMissingText,
@@ -141,6 +142,11 @@ export const SALE_TEXTS = {
   fixSettled:
     "A conta a receber desta venda tem baixa. Estorne a baixa antes, para a conta ser estornada junto: senão a venda fica como «Desfeita» e a conta é mantida.",
   fixSplit: "A divisão entre contratos ainda pode mudar: as contas e as comissões são refeitas.",
+  fixSplitNote:
+    "Esta venda já tem nota fiscal: a divisão só muda como correção, com o motivo, sem mudar o valor total nem as parcelas.",
+  fixSplitUnknown:
+    "A divisão entre contratos ainda pode mudar. Se a venda já tiver nota fiscal, só como correção, com o motivo.",
+  fixSplitPartly: "Uma parte desta venda já tem recebimento e só muda depois de você estornar as baixas.",
   fixSplitSettled: "Esta venda já tem recebimento. Estorne as baixas para mudar a divisão.",
   fixCanceled: "Nada a corrigir: esta venda não vale.",
   fixReverted: "Estorne as baixas da conta a receber.",
@@ -603,6 +609,7 @@ function FixSection({
   const canSeeTitles = useCan("title:read");
   const canOpenTickets = useTicketLinks();
   const canSplit = useCanSplit()(sale);
+  const hasNote = useSaleHasNote(sale.id);
   const origin = saleOrigin(sale);
   let body: ReactNode;
   if (sale.status === "pending") {
@@ -655,12 +662,26 @@ function FixSection({
     }
     body = (
       <>
-        {canSplitSale(sale) ? (
+        {origin !== "transfer" && sale.harvest_id !== null ? (
           <div className="flex flex-col items-start gap-1 text-sm">
-            <p className="max-w-prose">{hasSettledPart(sale) ? SALE_TEXTS.fixSplitSettled : SALE_TEXTS.fixSplit}</p>
-            {hasSettledPart(sale) ? (
-              <StatusLinks links={receivableLinks(sale, canSeeTitles)} />
-            ) : canSplit ? (
+            {isSplitPartlyLocked(sale) ? (
+              <>
+                <p className="max-w-prose">
+                  {isSplitLocked(sale) ? SALE_TEXTS.fixSplitSettled : SALE_TEXTS.fixSplitPartly}
+                </p>
+                <StatusLinks links={receivableLinks(sale, canSeeTitles)} />
+              </>
+            ) : null}
+            {isSplitLocked(sale) ? null : (
+              <p className="max-w-prose">
+                {hasNote === undefined
+                  ? SALE_TEXTS.fixSplitUnknown
+                  : hasNote
+                    ? SALE_TEXTS.fixSplitNote
+                    : SALE_TEXTS.fixSplit}
+              </p>
+            )}
+            {canSplit ? (
               <TextLink href={saleSplitPath(sale.id)}>{SALE_CONTRACTS_TEXTS.divide}</TextLink>
             ) : null}
           </div>

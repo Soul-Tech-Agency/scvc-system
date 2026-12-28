@@ -6,6 +6,7 @@ import {
   SPLIT_CONTRACT_A,
   SPLIT_CONTRACT_B,
   TITLE_ID,
+  aSale,
   aSaleAllocation,
   aSplitCandidate,
   aTicketToSplit,
@@ -15,7 +16,10 @@ import { saleSplitSchema } from "../schemas/sale-split-schema";
 import { changedSaleBody, rereadSaleValues, salePriceDefaults } from "../schemas/sale-price-schema";
 import {
   allocationStatus,
+  canSplitSale,
   excessOf,
+  isSplitLocked,
+  isSplitPartlyLocked,
   kgAndSacks,
   overContractTexts,
   partContractsText,
@@ -56,6 +60,7 @@ describe("the arithmetic of a split", () => {
   it("shows kilograms with at least one decimal, never hides grams, and puts the sacas beside", () => {
     expect(plain(kgAndSacks(19_219_800))).toBe("19.219,8 kg (320,33 sc)");
     expect(plain(kgAndSacks(TICKET))).toBe("76.500,0 kg (1.275,00 sc)");
+    expect(plain(kgAndSacks(1))).toBe("0,001 kg (0,00 sc)");
     expect(plain(kgAndSacks(1_234_567))).toBe("1.234,567 kg (20,58 sc)");
   });
 
@@ -106,13 +111,14 @@ describe("the arithmetic of a split", () => {
 describe("what a split sends and says", () => {
   it("sends the version, the lines, and only what applies", () => {
     const lines = [{ contract_id: SPLIT_CONTRACT_A, quantity: 10 }];
-    expect(splitBody({ lines, remainder: null }, 3, { over: false, end: false })).toEqual({ version: 3, allocations: lines });
-    expect(splitBody({ lines: [], remainder: 12_000 }, 4, { over: true, end: true })).toEqual({
+    expect(splitBody({ lines, remainder: null }, 3, { over: false, end: false, note: null })).toEqual({ version: 3, allocations: lines });
+    expect(splitBody({ lines: [], remainder: 12_000 }, 4, { over: true, end: true, note: "Contrato trocado" })).toEqual({
       version: 4,
       allocations: [],
       remainder_price_per_sack: 12_000,
       confirm_over_contract: true,
       confirm_end_allocations: true,
+      correction: { note: "Contrato trocado" },
     });
   });
 
@@ -151,9 +157,10 @@ describe("what a split sends and says", () => {
     expect(texts({ lines: [lineA], remainder: 11_000 })).toEqual([
       "A conta da parte sem contrato, de R$ 114.560,40, é estornada e feita de novo, de R$ 105.013,70.",
     ]);
-    expect(texts({ lines: [lineA], remainder: null })).toEqual([
+    expect(texts({ lines: [lineA], remainder: null })).toEqual(["Nada mudou."]);
+    expect(texts({ lines: [{ contract: SPLIT_CONTRACT_A, quantity: TICKET }], remainder: null })).toContain(
       "A conta da parte sem contrato, de R$ 114.560,40, é estornada.",
-    ]);
+    );
     expect(texts({ lines: [lineA, { contract: SPLIT_CONTRACT_B, quantity: 20_000_000 }], remainder: 12_000 })).toEqual([
       "1 conta a receber, com o preço e o vencimento do contrato.",
       "A conta da parte sem contrato, de R$ 114.560,40, é estornada e feita de novo, de R$ 74.560,40.",
@@ -247,6 +254,7 @@ describe("the split's form", () => {
         { contract: SPLIT_CONTRACT_A, quantity: 10 },
       ],
       remainder: 0,
+      reason: "",
     });
     expect(result.success).toBe(false);
     expect(result.error?.issues.map((issue) => [issue.path.join("."), issue.message])).toEqual([
@@ -259,10 +267,42 @@ describe("the split's form", () => {
   });
 
   it("drops the remainder's price when nothing is left", () => {
-    expect(schema.parse({ lines: [{ contract: SPLIT_CONTRACT_A, quantity: TICKET }], remainder: { invalid: "x" } })).toEqual({
+    expect(schema.parse({ lines: [{ contract: SPLIT_CONTRACT_A, quantity: TICKET }], remainder: { invalid: "x" }, reason: "" })).toEqual({
       lines: [{ contract_id: SPLIT_CONTRACT_A, quantity: TICKET }],
       remainder: null,
+      reason: null,
     });
+  });
+
+  it("asks for the reason only when the change is a correction", () => {
+    const correction = saleSplitSchema(TICKET, () => true);
+    const values = { lines: [{ contract: SPLIT_CONTRACT_A, quantity: 1 }], remainder: null };
+    expect(correction.safeParse({ ...values, reason: "  " }).error?.issues.map((issue) => issue.message)).toEqual([
+      "Informe o motivo da correção.",
+    ]);
+    expect(correction.parse({ ...values, reason: " Contrato trocado " }).reason).toBe("Contrato trocado");
+  });
+});
+
+describe("a sale with settlements", () => {
+  const settled = { ...partA, title_has_settlements: true };
+
+  it("is locked only when nothing in it can change", () => {
+    const partly = aTicketToSplit({ allocations: [settled, partB], unallocated_quantity: 0 });
+    expect([isSplitPartlyLocked(partly), isSplitLocked(partly), canSplitSale(partly)]).toEqual([true, false, true]);
+    const rest = aTicketToSplit({ allocations: [settled], unallocated_quantity: 57_280_200 });
+    expect(isSplitLocked(rest)).toBe(false);
+    const all = aTicketToSplit({ allocations: [settled, { ...partB, title_has_settlements: true }], unallocated_quantity: 0 });
+    expect([isSplitLocked(all), canSplitSale(all)]).toEqual([true, false]);
+    const typed = aTicketToSplit({ status: "priced", title_id: TITLE_ID, title_has_settlements: true });
+    expect(canSplitSale(typed)).toBe(false);
+  });
+
+  it("counts a fixation's account partly received", () => {
+    const whole = aSale();
+    expect(canSplitSale(whole)).toBe(true);
+    const items = whole.items.map((item) => ({ ...item, fixation_receivable_status: "partial" }));
+    expect(canSplitSale({ ...whole, items })).toBe(false);
   });
 });
 

@@ -28,6 +28,7 @@ import { TextLink } from "@/components/shared/text-link";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Textarea } from "@/components/ui/textarea";
 import { useCan } from "@/lib/account/active-company-context";
 import { ApiError, errorMessage, isApiError } from "@/lib/api/api-error";
 import type { ApiErrorOptions } from "@/lib/form-errors";
@@ -57,8 +58,10 @@ import {
   errorTitleId,
   excessOf,
   gramsOf,
+  hasSettledFixation,
   hasSettledPart,
   kgAndSacks,
+  keptPrice,
   kgText,
   lineDueDate,
   overContractText,
@@ -76,7 +79,15 @@ import {
 } from "../lib/sale-split";
 import { rowBlur } from "../lib/row-blur";
 import { usePoliteText } from "../lib/use-polite-text";
-import { saleSplitSchema, type SaleSplitInput, type SaleSplitValues } from "../schemas/sale-split-schema";
+import { useSaleHasNote } from "../lib/use-sale-has-note";
+import { oneParagraph, characterCount } from "../schemas/not-charged-schema";
+import {
+  SALE_SPLIT_MESSAGES,
+  SPLIT_REASON_MAX,
+  saleSplitSchema,
+  type SaleSplitInput,
+  type SaleSplitValues,
+} from "../schemas/sale-split-schema";
 import { UNCONFIRMED_CODE, useConfirmInForm, type FormQuestion } from "./confirm-in-form";
 import { BlocksSkeleton, InfoNotice, RefreshAlert, TitleSkeleton } from "./detail-parts";
 import { ContractStatusBadge, ToBeFixedBadge } from "./finance-badges";
@@ -96,6 +107,11 @@ export const SALE_SPLIT_TEXTS = {
   locked: "Linha travada",
   settled: "Esta venda já tem recebimento. Estorne as baixas para mudar a divisão.",
   seeTitle: "Ver a conta",
+  fixationPaid: "A conta da fixação já tem baixa: a parte paga não pode sair deste contrato.",
+  noted:
+    "Esta venda já tem nota fiscal. A divisão só muda como correção, com o motivo, e sem mudar o valor total nem as parcelas da nota.",
+  reason: "Motivo da correção",
+  reasonHelp: "Fica no histórico da venda, com a divisão de antes e a de depois.",
   suggested:
     "Esta divisão é uma sugestão: preenche os contratos na ordem da entrega, até o que falta em cada um. Confira e mude o que for preciso antes de salvar.",
   remainder: "A parte sem contrato",
@@ -134,6 +150,9 @@ const API_ERRORS: ApiErrorOptions<SaleSplitInput> = {
     allocation_exceeds_sale: "none",
     title_has_settlements: "none",
     sale_split_locked: "none",
+    sale_allocation_locked: "none",
+    sale_invoiced_value_change: "none",
+    sale_invoiced_terms_change: "none",
     allocation_over_contract: "alert",
     contract_mismatch: "alert",
     contract_harvest_mismatch: "alert",
@@ -145,6 +164,8 @@ const API_ERRORS: ApiErrorOptions<SaleSplitInput> = {
 };
 
 const SETTLED_CODES: readonly string[] = ["title_has_settlements", "sale_split_locked"];
+
+const INVOICED_CODES: readonly string[] = ["sale_invoiced_value_change", "sale_invoiced_terms_change"];
 
 const REFRESH_CODES: readonly string[] = ["conflict", "sale_not_pending", "allocation_exceeds_sale"];
 
@@ -211,6 +232,7 @@ type Row = {
   candidate: SplitCandidate | null;
   named: Named | null;
   overSaved: boolean;
+  fixationPaid: boolean;
   name: string | null;
   price: number | null;
   toBeFixed: boolean;
@@ -228,6 +250,10 @@ function rowOf(contractId: string | null, sale: Sale, candidates: readonly Split
     candidate,
     named,
     overSaved: part?.over_contract === true,
+    fixationPaid:
+      part?.contract_pricing === "to_be_fixed" &&
+      hasSettledFixation(sale) &&
+      sale.allocations.filter((each) => each.contract_pricing === "to_be_fixed").length === 1,
     name: named ? contractTitle({ kind: "sale", number: named.number, partner_name: named.partner_name }) : null,
     price: candidate?.price_per_sack ?? part?.contract_price_per_sack ?? null,
     toBeFixed: (candidate?.pricing ?? part?.contract_pricing) === "to_be_fixed",
@@ -347,19 +373,28 @@ function SplitEditor({
   const save = useSetSaleAllocations(sale.id);
   const { candidates } = suggestion;
   const [start] = useState(() => startingLines(sale, suggestion, fromContract));
-  const [blocking, setBlocking] = useState<{ message: string; refresh: boolean; titleId: string | null } | null>(null);
+  const [blocking, setBlocking] = useState<{
+    message: string;
+    refresh: boolean;
+    titleId: string | null;
+    atFooter?: boolean;
+  } | null>(null);
+  const noteRead = useSaleHasNote(sale.id);
+  const [noteAsked, setNoteAsked] = useState<boolean | null>(null);
+  const noted = noteAsked ?? noteRead === true;
   const [announcement, setAnnouncement] = useState("");
   const addButton = useRef<HTMLButtonElement>(null);
   const form = useForm<SaleSplitInput, unknown, SaleSplitValues>({
-    resolver: zodResolver(saleSplitSchema(sale.quantity)),
+    resolver: zodResolver(saleSplitSchema(sale.quantity, (values) => noted && splitChanged(values, sale))),
     mode: "onTouched",
-    defaultValues: { lines: start.lines, remainder: sale.contract_id === null ? sale.price_per_sack : null },
+    defaultValues: { lines: start.lines, remainder: keptPrice(sale), reason: "" },
   });
   const { fields, append, remove } = useFieldArray({ control: form.control, name: "lines" });
-  const [watchedLines, remainder] = useWatch({ control: form.control, name: ["lines", "remainder"] });
+  const [watchedLines, remainder, reason] = useWatch({ control: form.control, name: ["lines", "remainder", "reason"] });
   const lines = watchedLines ?? [];
   const sum = splitSum(lines);
   const rest = sale.quantity - sum;
+  const remainderPrice = gramsOf(remainder ?? keptPrice(sale));
   const hasLocked = hasSettledPart(sale);
   const backToLine = useRef<number | null>(null);
   const saveButton = useRef<HTMLButtonElement>(null);
@@ -416,8 +451,10 @@ function SplitEditor({
       return;
     }
     const confirmed = { end: false, over: [] as string[] };
+    const hasRemainder = splitSum(typed.lines) < sale.quantity;
+    const sent = { lines: values.lines, remainder: hasRemainder ? (values.remainder ?? keptPrice(sale)) : null };
     const put = (over: boolean) =>
-      save.mutateAsync(splitBody(values, sale.version, { over, end: confirmed.end }));
+      save.mutateAsync(splitBody(sent, sale.version, { over, end: confirmed.end, note: values.reason }));
     const send = async () => {
       const saved = await put(false).catch((error: unknown) => {
         if (!isApiError(error) || error.code !== "allocation_over_contract") throw error;
@@ -467,13 +504,19 @@ function SplitEditor({
       }
     } catch (error) {
       if (!isApiError(error)) throw error;
-      const placed = atItsLine(error, splitSum(typed.lines) < sale.quantity);
+      const placed = atItsLine(error, hasRemainder);
       if (REFRESH_CODES.includes(error.code)) {
         setBlocking({ message: error.message, refresh: true, titleId: null });
       } else if (placed) throw placed;
       else if (SETTLED_CODES.includes(error.code)) {
         setBlocking({ message: error.message, refresh: false, titleId: errorTitleId(error) });
-      }
+      } else if (INVOICED_CODES.includes(error.code)) {
+        setBlocking({ message: error.message, refresh: false, titleId: null, atFooter: true });
+      } else if (error.code === "sale_allocation_locked") {
+        setNoteAsked(true);
+        setBlocking({ message: error.message, refresh: false, titleId: null });
+        throw new ApiError({ status: 422, code: "invalid", message: SALE_SPLIT_MESSAGES.reason, field: "reason" });
+      } else if (error.code === "invalid" && error.field === "correction") setNoteAsked(false);
       throw error;
     }
   };
@@ -562,6 +605,7 @@ function SplitEditor({
             <ContractStatusBadge status="closed" />
           </span>
         ) : null}
+        {row.fixationPaid ? <p className="text-sm text-muted-foreground">{SALE_SPLIT_TEXTS.fixationPaid}</p> : null}
         {overWarning(index, row)}
       </div>
     );
@@ -668,21 +712,30 @@ function SplitEditor({
   const full = fields.length >= MAX_SPLIT_LINES;
   const changes = splitChanges({ lines, remainder }, sale, candidates);
 
+  const blockingAlert =
+    blocking && !blocking.refresh ? (
+      <Alert variant="destructive" role="alert">
+        <CircleAlert aria-hidden="true" />
+        <AlertDescription className="flex flex-col items-start gap-1">
+          <p>{blocking.message}</p>
+          {blocking.titleId && canSeeTitles ? (
+            <TextLink href={titleHref(blocking.titleId, "receivable")} className="text-current">
+              {SALE_SPLIT_TEXTS.seeTitle}
+            </TextLink>
+          ) : null}
+        </AlertDescription>
+      </Alert>
+    ) : null;
+
   return (
     <>
       <Form form={form} onSubmit={onSubmit} apiErrors={API_ERRORS} className="gap-6">
         {blocking?.refresh ? <RefreshAlert message={blocking.message} onRefresh={onRefresh} /> : null}
-        {blocking && !blocking.refresh ? (
-          <Alert variant="destructive" role="alert">
-            <CircleAlert aria-hidden="true" />
-            <AlertDescription className="flex flex-col items-start gap-1">
-              <p>{blocking.message}</p>
-              {blocking.titleId && canSeeTitles ? (
-                <TextLink href={titleHref(blocking.titleId, "receivable")} className="text-current">
-                  {SALE_SPLIT_TEXTS.seeTitle}
-                </TextLink>
-              ) : null}
-            </AlertDescription>
+        {blocking?.atFooter ? null : blockingAlert}
+        {noted ? (
+          <Alert variant="warning" role="status">
+            <TriangleAlert aria-hidden="true" />
+            <AlertDescription>{SALE_SPLIT_TEXTS.noted}</AlertDescription>
           </Alert>
         ) : null}
         <p className="font-medium tabular-nums">{`Peso do ticket ${kgAndSacks(sale.quantity)}`}</p>
@@ -804,9 +857,14 @@ function SplitEditor({
                 />
               )}
             />
-            {gramsOf(remainder) > 0 ? (
+            {remainder === null && remainderPrice > 0 ? (
+              <p className="text-sm text-muted-foreground">
+                {`Em branco, fica o preço de hoje: ${formatMoney(remainderPrice)} por saca.`}
+              </p>
+            ) : null}
+            {remainderPrice > 0 ? (
               <p className="text-sm tabular-nums">
-                {`Venda avulsa: ${formatMoney(valueOf(rest, gramsOf(remainder)))}. A conta a receber vence em ${formatCalendarDate(sale.sold_on)}.`}
+                {`Venda avulsa: ${formatMoney(valueOf(rest, remainderPrice))}. A conta a receber vence em ${formatCalendarDate(sale.sold_on)}.`}
               </p>
             ) : (
               <>
@@ -832,6 +890,28 @@ function SplitEditor({
         <p role="status" className="sr-only">
           {announcement}
         </p>
+        {noted ? (
+          <FormField
+            control={form.control}
+            name="reason"
+            label={SALE_SPLIT_TEXTS.reason}
+            description={SALE_SPLIT_TEXTS.reasonHelp}
+            note={
+              <span className="block text-right tabular-nums">{`${characterCount(reason ?? "")}/${SPLIT_REASON_MAX}`}</span>
+            }
+            render={({ field, controlProps }) => (
+              <Textarea
+                {...controlProps}
+                {...field}
+                rows={3}
+                maxLength={SPLIT_REASON_MAX}
+                autoComplete="off"
+                onChange={(event) => field.onChange(oneParagraph(event.target.value))}
+              />
+            )}
+          />
+        ) : null}
+        {blocking?.atFooter ? blockingAlert : null}
         <SplitActions
           onCancel={() => router.push(origin.href)}
           blocked={rest < 0}

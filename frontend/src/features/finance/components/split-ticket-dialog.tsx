@@ -26,11 +26,11 @@ import { formatCalendarDate } from "@/lib/formatters";
 
 import type { Contract } from "../api/contracts";
 import type { SaleListParams } from "../api/keys";
-import { useSales, type Sale } from "../api/sales";
+import { useSplittableSales, type Sale } from "../api/sales";
 import { ticketText } from "../lib/commercial";
 import { REMOVED_PARTNER_LABEL } from "../lib/labels";
 import { saleSplitPath } from "../lib/paths";
-import { ALLOCATION_STATUS_TEXTS, canSplitSale, kgAndSacks, kgText, partContractsText } from "../lib/sale-split";
+import { ALLOCATION_STATUS_TEXTS, kgAndSacks, kgText, partContractsText } from "../lib/sale-split";
 
 const NEWEST_SALES = 20;
 
@@ -53,7 +53,6 @@ export function ticketSaleParams(contract: Contract, buyerId: string, onlyFree: 
     product_id: contract.product_id,
     harvest_id: contract.harvest_id,
     ...(onlyFree ? { unallocated: true } : {}),
-    per_page: NEWEST_SALES,
   };
 }
 
@@ -82,8 +81,8 @@ function SplitTicketForm({ contract, onCancel }: { contract: Contract; onCancel:
   const [onlyFree, setOnlyFree] = useState(true);
   const [chosen, setChosen] = useState<string | null>(null);
   const [missing, setMissing] = useState(false);
-  const sales = useSales(ticketSaleParams(contract, buyer, onlyFree));
-  const rows = sales.isPlaceholderData ? undefined : sales.data?.data.filter(canSplitSale);
+  const sales = useSplittableSales(ticketSaleParams(contract, buyer, onlyFree), NEWEST_SALES);
+  const rows = sales.data?.rows;
   const buyerName = buyers.find((each) => each.partner_id === buyer)?.name ?? REMOVED_PARTNER_LABEL;
   const showAll = () => {
     setOnlyFree(false);
@@ -174,7 +173,7 @@ function SplitTicketForm({ contract, onCancel }: { contract: Contract; onCancel:
               ))}
             </RadioGroup>
             {missing ? <FieldErrorMessage id={`${id}-missing`} message={SPLIT_TICKET_TEXTS.choose} /> : null}
-            {(sales.data?.meta.total ?? 0) > NEWEST_SALES ? (
+            {sales.data?.more ? (
               <p className="text-sm text-muted-foreground">{SPLIT_TICKET_TEXTS.more}</p>
             ) : null}
           </div>

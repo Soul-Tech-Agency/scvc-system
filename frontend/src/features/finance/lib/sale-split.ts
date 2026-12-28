@@ -48,14 +48,32 @@ export function isSplitSale(sale: { contract_id: string | null; allocations?: re
   return sale.contract_id === null && (sale.allocations?.length ?? 0) > 0;
 }
 
+type SettledFields = PartFields & Pick<Sale, "title_has_settlements" | "items" | "contract_id" | "unallocated_quantity">;
+
+export function hasSettledFixation(sale: Pick<Sale, "items">): boolean {
+  return sale.items.some(
+    (item) => item.fixation_receivable_status === "partial" || item.fixation_receivable_status === "settled",
+  );
+}
+
+export function isSplitPartlyLocked(sale: SettledFields): boolean {
+  return hasSettledPart(sale) || hasSettledFixation(sale);
+}
+
+export function isSplitLocked(sale: SettledFields): boolean {
+  if (sale.contract_id !== null || sale.allocations.length === 0) return isSplitPartlyLocked(sale);
+  return sale.unallocated_quantity === 0 && sale.allocations.every((part) => part.title_has_settlements === true);
+}
+
 export function canSplitSale(
-  sale: Pick<Sale, "status" | "movement_kind" | "buyer_id" | "harvest_id">,
+  sale: SettledFields & Pick<Sale, "status" | "movement_kind" | "buyer_id" | "harvest_id">,
 ): boolean {
   return (
     (sale.status === "pending" || sale.status === "priced") &&
     sale.movement_kind !== "transfer" &&
     sale.buyer_id !== null &&
-    sale.harvest_id !== null
+    sale.harvest_id !== null &&
+    !isSplitLocked(sale)
   );
 }
 
@@ -190,7 +208,14 @@ export function lineDueDate(candidate: SplitCandidate, soldOn: string): string |
 
 export type SplitDraft = { lines: readonly SplitLine[]; remainder: NumberFieldValue };
 
-export function splitChanged(draft: SplitDraft, sale: Pick<Sale, "allocations" | "quantity" | "price_per_sack">): boolean {
+export function keptPrice(sale: Pick<Sale, "contract_id" | "price_per_sack">): number | null {
+  return sale.contract_id === null ? sale.price_per_sack : null;
+}
+
+export function splitChanged(
+  draft: SplitDraft,
+  sale: Pick<Sale, "allocations" | "quantity" | "price_per_sack" | "contract_id">,
+): boolean {
   const before = saleParts(sale);
   if (
     before.length !== draft.lines.length ||
@@ -202,13 +227,13 @@ export function splitChanged(draft: SplitDraft, sale: Pick<Sale, "allocations" |
     return true;
   }
   if (sale.quantity <= splitSum(draft.lines)) return false;
-  return isInvalidNumber(draft.remainder) || draft.remainder !== sale.price_per_sack;
+  return isInvalidNumber(draft.remainder) || (draft.remainder ?? keptPrice(sale)) !== keptPrice(sale);
 }
 
 export function splitBody(
   values: { lines: readonly { contract_id: string; quantity: number }[]; remainder: number | null },
   version: number,
-  confirmed: { over: boolean; end: boolean },
+  confirmed: { over: boolean; end: boolean; note: string | null },
 ): SetSaleAllocationsBody {
   return {
     version,
@@ -216,6 +241,7 @@ export function splitBody(
     ...(values.remainder === null ? {} : { remainder_price_per_sack: values.remainder }),
     ...(confirmed.over ? { confirm_over_contract: true } : {}),
     ...(confirmed.end ? { confirm_end_allocations: true } : {}),
+    ...(confirmed.note === null ? {} : { correction: { note: confirmed.note } }),
   };
 }
 
@@ -234,7 +260,7 @@ function removedText(part: SaleAllocation): string {
 
 function remainderChange(draft: SplitDraft, sale: Sale): string[] {
   const rest = Math.max(0, sale.quantity - splitSum(draft.lines));
-  const price = gramsOf(draft.remainder);
+  const price = gramsOf(draft.remainder ?? keptPrice(sale));
   const next = rest > 0 && price > 0 ? formatMoney(valueOf(rest, price)) : null;
   const titled = sale.contract_id === null && sale.title_id !== null;
   if (titled && rest === sale.unallocated_quantity && price === (sale.price_per_sack ?? 0)) return [];

@@ -9,20 +9,25 @@ export const SALE_SPLIT_MESSAGES = {
   repeated: "Este contrato já está em outra linha. Junte as quantidades numa linha só.",
   quantity: "Informe uma quantidade maior que zero.",
   remainder: "Informe um valor maior que zero.",
+  reason: "Informe o motivo da correção.",
 };
 
-export type SaleSplitInput = { lines: SplitLine[]; remainder: NumberFieldValue };
+export const SPLIT_REASON_MAX = 500;
+
+export type SaleSplitInput = { lines: SplitLine[]; remainder: NumberFieldValue; reason: string };
 
 export type SaleSplitValues = {
   lines: { contract_id: string; quantity: number }[];
   remainder: number | null;
+  reason: string | null;
 };
 
-export function saleSplitSchema(total: number) {
+export function saleSplitSchema(total: number, needsReason: (values: SaleSplitInput) => boolean = () => false) {
   return z
     .object({
       lines: z.array(z.object({ contract: z.string().nullable(), quantity: z.custom<NumberFieldValue>() })),
       remainder: z.custom<NumberFieldValue>(),
+      reason: z.string(),
     })
     .transform((values, context): SaleSplitValues => {
       let failed = false;
@@ -49,6 +54,8 @@ export function saleSplitSchema(total: number) {
           add(["remainder"], SALE_SPLIT_MESSAGES.remainder, values.remainder);
         } else remainder = values.remainder;
       }
-      return failed ? z.NEVER : { lines, remainder };
+      const reason = needsReason(values) ? values.reason.trim() : null;
+      if (reason === "") add(["reason"], SALE_SPLIT_MESSAGES.reason, values.reason);
+      return failed ? z.NEVER : { lines, remainder, reason };
     });
 }

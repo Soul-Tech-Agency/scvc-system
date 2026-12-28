@@ -10,6 +10,7 @@ import { refreshPermissionsOnForbidden } from "@/lib/account/refresh-permissions
 import { api, dataOf } from "@/lib/api/client";
 import type { components } from "@/lib/api/schema";
 
+import { canSplitSale } from "../lib/sale-split";
 import {
   commissionKeys,
   contractKeys,
@@ -24,9 +25,7 @@ export type SaleItem = components["schemas"]["SaleItemData"];
 export type SalePage = components["schemas"]["SaleListBody"];
 export type UpdateSaleBody = components["schemas"]["UpdateSaleBody"];
 export type SaleAllocation = components["schemas"]["SaleAllocationData"];
-export type SetSaleAllocationsBody = components["schemas"]["SetSaleAllocationsBody"] & {
-  confirm_end_allocations?: boolean;
-};
+export type SetSaleAllocationsBody = components["schemas"]["SetSaleAllocationsBody"];
 export type AllocationSuggestion = components["schemas"]["AllocationSuggestionData"];
 export type SplitCandidate = components["schemas"]["SuggestionCandidateData"];
 
@@ -80,6 +79,23 @@ export function useAllocationSuggestion(id: string, { enabled = true }: { enable
 
 export function useSales(params: SaleListParams, { enabled = true }: { enabled?: boolean } = {}) {
   return useQuery({ ...saleListQueryOptions(params), placeholderData: keepPreviousData, enabled });
+}
+
+async function fetchSplittableSales(params: SaleListParams, count: number, signal: AbortSignal) {
+  const rows: Sale[] = [];
+  for (let page = 1; ; page += 1) {
+    const { data, meta } = await fetchSales({ ...params, page, per_page: count }, signal);
+    rows.push(...data.filter(canSplitSale));
+    const last = data.length === 0 || page * count >= meta.total;
+    if (last || rows.length >= count) return { rows: rows.slice(0, count), more: !last || rows.length > count };
+  }
+}
+
+export function useSplittableSales(params: SaleListParams, count: number) {
+  return useQuery({
+    queryKey: [...saleKeys.list(params), "splittable", count] as const,
+    queryFn: ({ signal }) => fetchSplittableSales(params, count, signal),
+  });
 }
 
 export function usePendingSaleCount({ enabled = true }: { enabled?: boolean } = {}) {
