@@ -125,6 +125,7 @@ pub async fn export_company(
         sales(&mut tx, company_id).await?,
         sale_items(&mut tx, company_id).await?,
         sale_allocations::allocations(&mut tx, company_id).await?,
+        sale_allocations::legacy_links(&mut tx, company_id).await?,
         withdrawals(&mut tx, company_id).await?,
         input_purchases(&mut tx, company_id).await?,
         input_purchase_items(&mut tx, company_id).await?,

@@ -22,13 +22,17 @@ use crate::enterprise::value_objects::title_origin::TitleOrigin;
 
 const BEFORE: &str = "20270108140100";
 const BEFORE_KEY_DROP: &str = "20270109120100";
+const BEFORE_INACTIVE_INDEX: &str = "20270109130100";
+const INACTIVE_INDEX: &str = "20270110110000";
+const KEY_DROP_UP: &str =
+    include_str!("../../../migrations/20270110120000_drop_commissions_origin_key.up.sql");
 const KEY_DROP_DOWN: &str =
     include_str!("../../../migrations/20270110120000_drop_commissions_origin_key.down.sql");
 const UP: &str = include_str!("../../../migrations/20270109120000_add_commission_reversals.up.sql");
 const DOWN: &str =
     include_str!("../../../migrations/20270109120000_add_commission_reversals.down.sql");
 
-async fn run(pool: &PgPool, sql: String) -> Result<(), String> {
+pub(super) async fn run(pool: &PgPool, sql: String) -> Result<(), String> {
     sqlx::raw_sql(AssertSqlSafe(sql))
         .execute(pool)
         .await
@@ -36,7 +40,7 @@ async fn run(pool: &PgPool, sql: String) -> Result<(), String> {
         .map_err(|error| error.to_string())
 }
 
-async fn refused(pool: &PgPool, sql: String, with: &str) {
+pub(super) async fn refused(pool: &PgPool, sql: String, with: &str) {
     let error = run(pool, sql.clone()).await.unwrap_err();
     assert!(error.contains(with), "{sql}: {error}");
 }
@@ -167,7 +171,7 @@ async fn list(
         .unwrap()
 }
 
-async fn rows(pool: &PgPool, table: &str) -> Vec<String> {
+pub(super) async fn rows(pool: &PgPool, table: &str) -> Vec<String> {
     sqlx::query_scalar(AssertSqlSafe(format!(
         "SELECT t::text FROM finance.{table} t ORDER BY 1"
     )))
@@ -240,6 +244,58 @@ async fn only_the_key_of_the_active_commissions_stays_and_the_down_brings_the_ol
 
     assert_eq!(origin_keys(&pool).await, ["commissions_origin_active_key"]);
     assert_eq!(rows(&pool, "commissions").await, stored);
+}
+
+async fn inactive_index(pool: &PgPool) -> Option<String> {
+    sqlx::query_scalar(
+        "SELECT indexdef FROM pg_indexes
+         WHERE schemaname = 'finance' AND indexname = 'commissions_inactive_origin_idx'",
+    )
+    .fetch_optional(pool)
+    .await
+    .unwrap()
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_inactive_commissions_index_goes_down_and_up_and_the_key_is_not_dropped_without_it(
+    pool: PgPool,
+) {
+    migrate(&pool).await;
+    Broker::new(&pool, Uuid::now_v7()).await;
+    let stored = rows(&pool, "commissions").await;
+    let created = inactive_index(&pool).await;
+    assert!(
+        created
+            .as_ref()
+            .is_some_and(|index| index.contains("(origin, origin_id)")),
+        "{created:?}"
+    );
+
+    revert_after(&pool, BEFORE_INACTIVE_INDEX).await;
+    assert_eq!(inactive_index(&pool).await, None);
+    reapply_after(&pool, BEFORE_INACTIVE_INDEX).await;
+    assert_eq!(inactive_index(&pool).await, created);
+    assert_eq!(rows(&pool, "commissions").await, stored);
+
+    revert_after(&pool, INACTIVE_INDEX).await;
+    run(
+        &pool,
+        "DROP INDEX finance.commissions_inactive_origin_idx".to_string(),
+    )
+    .await
+    .unwrap();
+
+    refused(
+        &pool,
+        KEY_DROP_UP.to_string(),
+        "commissions_inactive_origin_idx is missing",
+    )
+    .await;
+
+    assert_eq!(
+        origin_keys(&pool).await,
+        ["commissions_origin_active_key", "commissions_origin_key"]
+    );
 }
 
 #[sqlx::test(migrations = false)]
