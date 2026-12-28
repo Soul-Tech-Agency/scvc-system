@@ -1797,9 +1797,11 @@ async fn a_ticket_reversal_reverses_the_money_and_leaves_every_account_balance_a
     let receivables = |sale: String| {
         let api = &api;
         async move {
+            let sale = api.ok(Method::GET, &format!("/sales/{sale}"), None).await;
+            let allocation = id(&sale["data"]["allocations"][0]);
             api.ok(
                 Method::GET,
-                &format!("/titles?origin=sale&origin_id={sale}"),
+                &format!("/titles?origin=sale_allocation&origin_id={allocation}"),
                 None,
             )
             .await["data"]

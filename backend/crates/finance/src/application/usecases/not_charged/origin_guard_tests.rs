@@ -440,7 +440,7 @@ async fn canceling_a_sale_whose_fixation_receivable_has_a_live_not_charged_is_re
 }
 
 #[tokio::test]
-async fn repricing_a_sale_whose_fixation_receivable_has_a_live_not_charged_is_locked_with_the_not_charged_text()
+async fn repricing_a_whole_load_whose_fixation_receivable_has_a_live_not_charged_is_refused_with_its_text()
  {
     use crate::application::usecases::sale::update::{UpdateSaleRequest, UpdateSaleUseCase};
 
@@ -465,11 +465,11 @@ async fn repricing_a_sale_whose_fixation_receivable_has_a_live_not_charged_is_lo
 
     match result {
         Err(UseCaseError::Detailed(detailed)) => {
-            assert_eq!(detailed.code, "sale_split_locked");
+            assert_eq!(detailed.code, "title_has_settlements");
             assert_eq!(detailed.message, NOT_CHARGED_LIVE);
             assert!(detailed.title_id.is_some());
         }
-        other => panic!("expected sale_split_locked, got {other:?}"),
+        other => panic!("expected title_has_settlements, got {other:?}"),
     }
     assert_eq!(kit.store.commits(), commits);
 }

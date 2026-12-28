@@ -4,6 +4,7 @@ use shared_kernel::{Actor, Caller, PageRequest, RepositoryError, UseCaseError};
 use sqlx::PgPool;
 use uuid::Uuid;
 
+use super::queries::claim_sale_version;
 use super::repositories as pg_repositories;
 use super::testing::migrate;
 use crate::application::repositories::traits::sale_repository::SaleFilter;
@@ -556,6 +557,80 @@ async fn a_receivable_settled_after_it_was_read_is_never_removed_by_the_split(po
             .is_some()
     );
     assert_eq!(pg.find_sale(sale.id()).await, saved);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_correction_ends_the_shares_corrected_with_its_note(pool: PgPool) {
+    let pg = Pg::new(&pool).await;
+    let first = pg.contract(Pricing::Fixed(12_000)).await;
+    let twin = pg.contract(Pricing::Fixed(12_000)).await;
+    let sale = pg.sale(sacks(100)).await;
+    let saved = pg.split(&sale, &[(&first, sacks(100))]).await;
+    let old = saved.allocation_of(first.id()).unwrap().id();
+    pg.kit
+        .fiscal_notes
+        .issue_for_sale(pg.kit.company_id, saved.id());
+
+    SetSaleAllocationsUseCase::new(
+        pg.repositories.clone(),
+        pg.kit.ports.clone(),
+        pg.kit.fiscal_notes.clone(),
+    )
+    .handle(
+        &pg.owner,
+        SetSaleAllocationsRequest {
+            id: saved.id(),
+            version: saved.version(),
+            allocations: vec![LineRequest {
+                contract_id: twin.id(),
+                quantity: sacks(100),
+            }],
+            remainder_price_per_sack: None,
+            confirm_over_contract: false,
+            confirm_end_allocations: true,
+            correction: Some("Contrato trocado na digitação".to_string()),
+        },
+    )
+    .await
+    .unwrap();
+
+    let ended: (Option<String>, Option<String>) = sqlx::query_as(
+        "SELECT end_reason, correction_note FROM finance.sale_allocations WHERE id = $1",
+    )
+    .bind(old)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        ended,
+        (
+            Some("corrected".to_string()),
+            Some("Contrato trocado na digitação".to_string())
+        )
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_split_and_a_note_that_read_the_same_sale_never_both_go_through(pool: PgPool) {
+    let pg = Pg::new(&pool).await;
+    let contract = pg.contract(Pricing::Fixed(12_000)).await;
+    let company_id = pg.kit.company_id;
+    let noted = pg.sale(sacks(100)).await;
+    let split_first = pg.sale(sacks(100)).await;
+    let claim =
+        |company_id, sale: &Sale| claim_sale_version(&pool, company_id, sale.id(), sale.version());
+
+    assert!(!claim(Uuid::now_v7(), &noted).await.unwrap());
+    assert!(claim(company_id, &noted).await.unwrap());
+    assert!(!claim(company_id, &noted).await.unwrap());
+    let late_split = pg.try_split(&noted, &[(&contract, sacks(60))], None).await;
+    pg.split(&split_first, &[(&contract, sacks(60))]).await;
+
+    assert!(matches!(
+        late_split,
+        Err(UseCaseError::Repository(RepositoryError::Conflict(_)))
+    ));
+    assert!(!claim(company_id, &split_first).await.unwrap());
 }
 
 #[sqlx::test(migrations = false)]

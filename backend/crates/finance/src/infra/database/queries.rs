@@ -24,6 +24,26 @@ use crate::application::queries::settings::SettingsSummary;
 use crate::enterprise::entities::sale::Sale;
 use crate::enterprise::value_objects::installment_status::InstallmentStatus;
 
+/// Takes the sale as it was read at `version`, for whoever acts on it outside this module: false
+/// when it changed since. Whoever read that version and saves the sale later gets a conflict.
+pub async fn claim_sale_version(
+    pool: &PgPool,
+    company_id: Uuid,
+    sale_id: Uuid,
+    version: i64,
+) -> Result<bool, RepositoryError> {
+    let claimed = sqlx::query(
+        "UPDATE finance.sales SET version = version + 1
+         WHERE id = $1 AND company_id = $2 AND version = $3",
+    )
+    .bind(sale_id)
+    .bind(company_id)
+    .bind(version)
+    .execute(pool)
+    .await?;
+    Ok(claimed.rows_affected() == 1)
+}
+
 pub async fn find_sales(
     pool: &PgPool,
     company_id: Uuid,

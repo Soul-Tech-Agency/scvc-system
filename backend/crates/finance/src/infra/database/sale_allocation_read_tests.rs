@@ -272,6 +272,83 @@ fn sorted(mut ids: Vec<Uuid>) -> Vec<Uuid> {
 }
 
 #[sqlx::test(migrations = false)]
+async fn a_sale_whose_items_do_not_add_up_to_its_allocations_opens_and_refuses_a_new_split(
+    pool: PgPool,
+) {
+    use crate::application::usecases::sale::reallocation::LineRequest;
+    use crate::application::usecases::sale::set_allocations::{
+        SetSaleAllocationsRequest, SetSaleAllocationsUseCase,
+    };
+
+    let pg = Pg::new(&pool).await;
+    let contract = pg
+        .contract(ContractKind::Sale, Pricing::Fixed(12_000), 1_000)
+        .await;
+    let id = pg.sale(sacks(100), None, "pending").await;
+    pg.allocation(id, contract.id(), sacks(40), 1, false).await;
+    pg.item(id, 1, sacks(50), None, None).await;
+    pg.item(id, 2, sacks(50), None, None).await;
+
+    let opened = pg
+        .repositories
+        .sales
+        .find(pg.company(), id)
+        .await
+        .unwrap()
+        .unwrap();
+    let listed = pg
+        .repositories
+        .sales
+        .list(
+            pg.company(),
+            &SaleFilter::default(),
+            &shared_kernel::PageRequest::new(None, Some(100)).unwrap(),
+        )
+        .await
+        .unwrap();
+    let result = SetSaleAllocationsUseCase::new(
+        pg.repositories.clone(),
+        pg.kit.ports.clone(),
+        pg.kit.fiscal_notes.clone(),
+    )
+    .handle(
+        &pg.kit.owner(),
+        SetSaleAllocationsRequest {
+            id,
+            version: opened.version(),
+            allocations: vec![LineRequest {
+                contract_id: contract.id(),
+                quantity: sacks(30),
+            }],
+            remainder_price_per_sack: None,
+            confirm_over_contract: false,
+            confirm_end_allocations: false,
+            correction: None,
+        },
+    )
+    .await
+    .map(|response| response.data);
+
+    assert_eq!(opened.items().len(), 2);
+    assert_eq!(opened.unallocated_quantity(), sacks(60));
+    assert_eq!(listed.items, [opened.clone()]);
+    assert!(
+        matches!(
+            result,
+            Err(shared_kernel::UseCaseError::Domain(
+                shared_kernel::DomainError::Rule {
+                    code: "sale_split_mismatch",
+                    ..
+                }
+            ))
+        ),
+        "{result:?}"
+    );
+    let after = pg.repositories.sales.find(pg.company(), id).await.unwrap();
+    assert_eq!(after, Some(opened));
+}
+
+#[sqlx::test(migrations = false)]
 async fn sales_with_one_whole_allocation_give_todays_contract_figures(pool: PgPool) {
     let pg = Pg::new(&pool).await;
     let first = pg.sale_contract(1_000).await;
@@ -1828,7 +1905,7 @@ async fn a_brokered_allocation_earns_its_commission_and_cancel_keeps_the_cancele
         .await
         .unwrap();
     assert_eq!(after.len(), 1);
-    assert_eq!(after[0].status().as_str(), "canceled");
+    assert_eq!(after[0].status().as_str(), "reversed");
     assert_eq!(
         after[0].origin(),
         CommissionOrigin::SaleAllocation(allocation_id)

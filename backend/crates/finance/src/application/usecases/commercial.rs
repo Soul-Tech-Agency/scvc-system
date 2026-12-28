@@ -490,6 +490,23 @@ fn add_reversals(mut from: Changes, changes: &mut Changes) {
     changes.titles.append(&mut from.titles);
 }
 
+/// What was reversed of each title: a reversal is no money received.
+pub async fn reversed_amounts(
+    repositories: &Repositories,
+    company_id: Uuid,
+    title_ids: &[Uuid],
+) -> Result<HashMap<Uuid, i64>, UseCaseError> {
+    let mut reversed: HashMap<Uuid, i64> = HashMap::new();
+    for share in repositories
+        .settlements
+        .not_charged_shares(company_id, title_ids)
+        .await?
+    {
+        *reversed.entry(share.title_id).or_default() += share.reversed;
+    }
+    Ok(reversed)
+}
+
 /// What leaves a fixation's receivable with `value` of its items: all of it at most, when nothing
 /// is settled on it.
 fn off_the_title(title: &Title, value: i64) -> i64 {
@@ -504,6 +521,7 @@ struct Slot {
     fixation: Fixation,
     free: i64,
     title: Option<Title>,
+    received: bool,
     added: i64,
     released: i64,
     is_new: bool,
@@ -511,11 +529,12 @@ struct Slot {
 }
 
 impl Slot {
-    fn new(fixation: Fixation, free: i64, title: Option<Title>) -> Self {
+    fn new(fixation: Fixation, free: i64, title: Option<Title>, received: bool) -> Self {
         Self {
             fixation,
             free,
             title,
+            received,
             added: 0,
             released: 0,
             is_new: false,
@@ -580,6 +599,8 @@ impl FixationPool {
                 })
                 .collect()
         };
+        let title_ids: Vec<Uuid> = titles.values().map(Title::id).collect();
+        let reversed = reversed_amounts(repositories, company_id, &title_ids).await?;
         Ok(Self {
             contract: contract.clone(),
             product_name,
@@ -589,7 +610,10 @@ impl FixationPool {
                 .map(|fixation| {
                     let free = fixation.quantity() - used.get(&fixation.id()).copied().unwrap_or(0);
                     let title = titles.remove(&fixation.id());
-                    Slot::new(fixation, free, title)
+                    let received = title.as_ref().is_some_and(|title| {
+                        title.settled() > reversed.get(&title.id()).copied().unwrap_or(0)
+                    });
+                    Slot::new(fixation, free, title, received)
                 })
                 .collect(),
             released_by: None,
@@ -607,7 +631,12 @@ impl FixationPool {
             contract: contract.clone(),
             product_name,
             category_id,
-            slots: vec![Slot::new(fixation.clone(), fixation.quantity(), None)],
+            slots: vec![Slot::new(
+                fixation.clone(),
+                fixation.quantity(),
+                None,
+                false,
+            )],
             released_by: None,
             reversals: Changes::default(),
         }
@@ -655,6 +684,15 @@ impl FixationPool {
                 slot.released += value;
             }
         }
+    }
+
+    /// The receivables the released items were on, each with whether it has money received; empty
+    /// after [`finish`](Self::finish).
+    pub fn released_titles(&self) -> impl Iterator<Item = (Uuid, bool)> {
+        self.slots
+            .iter()
+            .filter(|slot| slot.released > 0)
+            .filter_map(|slot| slot.title.as_ref().map(|title| (title.id(), slot.received)))
     }
 
     pub fn blocking_title(&self) -> Option<Uuid> {

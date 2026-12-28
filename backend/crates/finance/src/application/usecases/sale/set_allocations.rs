@@ -11,7 +11,7 @@ use super::lousa::price_if_left_behind;
 use super::reallocation::{LineRequest, MAX_LINES, Reallocated, Target, reallocate};
 use super::{label_ids, sale_json};
 use crate::application::ports::fiscal_note_directory::FiscalNoteDirectory;
-use crate::application::repositories::traits::unit_of_work::Stored;
+use crate::application::repositories::traits::unit_of_work::{Stored, UnsettledTitles};
 use crate::application::usecases::brokerage::{books_json, brokers, write_books};
 use crate::application::usecases::reversal::reversals_json;
 use crate::application::usecases::{Labels, Ports, Repositories, invalid, load_labels, rule};
@@ -28,7 +28,8 @@ pub struct SetSaleAllocationsRequest {
     pub confirm_over_contract: bool,
     /// Needed to change a priced sale: its receivables and commissions are redone.
     pub confirm_end_allocations: bool,
-    /// The reason of a correction, taken only while the sale has a live NF-e.
+    /// The reason of a correction, taken only while the sale has a live NF-e or the change touches a
+    /// part whose fixation receivable has money received.
     pub correction: Option<String>,
 }
 
@@ -69,17 +70,7 @@ fn fixation_values(sale: &Sale) -> Vec<(Option<Uuid>, Option<i64>)> {
 
 /// ADR 0037 D7.f: a sale with a live NF-e changes only as a correction that keeps the note's
 /// total and installments. Fixation shares are compared by fixation, which is stricter.
-fn check_correction(
-    stored: &Sale,
-    done: &Reallocated,
-    correction: Option<&str>,
-) -> Result<(), UseCaseError> {
-    if correction.is_none() {
-        return Err(rule(
-            "sale_allocation_locked",
-            "Esta venda já tem nota ou recebimento: corrija a alocação informando o motivo.",
-        ));
-    }
+fn check_invoiced(stored: &Sale, done: &Reallocated) -> Result<(), UseCaseError> {
     if stored.value() != done.sale.value() {
         return Err(rule(
             "sale_invoiced_value_change",
@@ -147,15 +138,15 @@ impl SetSaleAllocationsUseCase {
         }
         let remainder = match request.remainder_price_per_sack {
             Some(price) => RemainderPricing::Typed(price),
-            None => RemainderPricing::Unpriced,
+            None => RemainderPricing::Keep,
         };
         let has_note = self
             .fiscal_notes
             .sale_has_note(actor.company_id(), stored.id())
             .await?;
         let reason = match request.correction {
-            Some(_) if has_note => EndReason::Corrected,
-            _ => EndReason::Replaced,
+            Some(_) => EndReason::Corrected,
+            None => EndReason::Replaced,
         };
         let Some(done) = reallocate(
             &self.repositories,
@@ -179,8 +170,21 @@ impl SetSaleAllocationsUseCase {
         else {
             return self.respond(actor, stored).await;
         };
+        let locked = has_note || done.fixation_received;
+        match request.correction {
+            None if locked => {
+                return Err(rule(
+                    "sale_allocation_locked",
+                    "Esta venda já tem nota ou recebimento: corrija a alocação informando o motivo.",
+                ));
+            }
+            Some(_) if !locked => {
+                return Err(invalid("correction", "O motivo só acompanha uma correção."));
+            }
+            _ => {}
+        }
         if has_note {
-            check_correction(&stored, &done, request.correction.as_deref())?;
+            check_invoiced(&stored, &done)?;
         }
         if stored.status() == CommercialStatus::Priced && !request.confirm_end_allocations {
             return Err(UseCaseError::FieldRule {
@@ -192,6 +196,12 @@ impl SetSaleAllocationsUseCase {
 
         let sale = done.sale;
         let mut changes = done.changes;
+        if request.correction.is_none() && !done.fixation_title_ids.is_empty() {
+            changes.unsettled_titles = Some(UnsettledTitles {
+                company_id: actor.company_id(),
+                title_ids: done.fixation_title_ids,
+            });
+        }
         let books = done.books;
         let mut subjects: Vec<Uuid> = stored
             .buyer_id()
@@ -273,6 +283,7 @@ mod tests {
     use crate::application::usecases::fixtures::{Kit, date, sacks};
     use crate::enterprise::entities::contract::Contract;
     use crate::enterprise::entities::title::Title;
+    use crate::enterprise::value_objects::calendar::today;
     use crate::enterprise::value_objects::commission_origin::CommissionOrigin;
     use crate::enterprise::value_objects::commission_rate::CommissionRate;
     use crate::enterprise::value_objects::commission_status::CommissionStatus;
@@ -1300,10 +1311,16 @@ mod tests {
         assert_eq!(receivable.amount(), 6_000_000);
         kit.pay(&receivable, 4_200_000);
 
-        let lower = set(&kit, request(&first, vec![line(&to_be_fixed, sacks(50))])).await;
-        let accepted = set(&kit, request(&first, vec![line(&to_be_fixed, sacks(70))]))
-            .await
-            .unwrap();
+        let corrected = |quantity| SetSaleAllocationsRequest {
+            correction: Some("Quantidade digitada errada".to_string()),
+            ..request(&first, vec![line(&to_be_fixed, quantity)])
+        };
+
+        let lower = set(&kit, corrected(sacks(50))).await;
+        let no_reason = set(&kit, request(&first, vec![line(&to_be_fixed, sacks(70))])).await;
+        assert_eq!(code_of(no_reason), "sale_allocation_locked");
+        assert!(kit.store.state().offsets.is_empty());
+        let accepted = set(&kit, corrected(sacks(70))).await.unwrap();
 
         let Err(UseCaseError::Detailed(detailed)) = lower else {
             panic!("expected title_has_settlements, got {lower:?}");
@@ -1315,6 +1332,118 @@ mod tests {
         let after = receivable_of(&kit, TitleOrigin::Fixation(fixation.id())).unwrap();
         assert_eq!((after.amount(), after.open_amount()), (6_000_000, 0));
         assert_eq!(kit.store.state().offsets[0].amount(), 1_800_000);
+        assert_eq!(
+            kit.store.actions().last().unwrap().action,
+            "finance.sale.allocations.correct"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_received_fixation_receivable_asks_no_reason_of_a_change_beside_its_part() {
+        let kit = Kit::new();
+        let to_be_fixed = kit.contract(
+            ContractKind::Sale,
+            1_000,
+            Pricing::ToBeFixed,
+            PaymentModality::OnFixation,
+            Some(0),
+            None,
+        );
+        let other = kit.contract(
+            ContractKind::Sale,
+            1_000,
+            Pricing::Fixed(12_000),
+            PaymentModality::OnDelivery,
+            None,
+            None,
+        );
+        let fixation = kit.fixation(&to_be_fixed, 100, 60_000, "2026-03-01");
+        let sale = kit.sale(kit.buyer, 120, "2026-03-05T15:00:00Z");
+        let first = set(&kit, request(&sale, vec![line(&to_be_fixed, sacks(100))]))
+            .await
+            .unwrap();
+        let receivable = receivable_of(&kit, TitleOrigin::Fixation(fixation.id())).unwrap();
+        let paid = kit.pay(&receivable, 4_200_000);
+
+        set(
+            &kit,
+            request(
+                &first,
+                vec![line(&to_be_fixed, sacks(100)), line(&other, sacks(5))],
+            ),
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(
+            receivable_of(&kit, TitleOrigin::Fixation(fixation.id())),
+            Some(paid)
+        );
+    }
+
+    #[tokio::test]
+    async fn an_omitted_remainder_price_stays_while_the_remainder_keeps_its_grams() {
+        let t = two_part_load();
+        let priced = set(
+            &t.kit,
+            SetSaleAllocationsRequest {
+                remainder_price_per_sack: Some(6_000),
+                ..request(&t.sale, vec![line(&t.c031, 17_219_400)])
+            },
+        )
+        .await
+        .unwrap();
+        let receivable = receivable_of(&t.kit, TitleOrigin::Sale(priced.id())).unwrap();
+
+        let moved = set(
+            &t.kit,
+            priced_change(&priced, vec![line(&t.c032, 17_219_400)]),
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(moved.status(), CommercialStatus::Priced);
+        assert_eq!(moved.price_per_sack(), Some(6_000));
+        assert_eq!(
+            receivable_of(&t.kit, TitleOrigin::Sale(priced.id())),
+            Some(receivable)
+        );
+
+        let resized = set(
+            &t.kit,
+            priced_change(&moved, vec![line(&t.c032, 20_000_000)]),
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(resized.status(), CommercialStatus::Pending);
+        assert_eq!(resized.price_per_sack(), None);
+        assert!(receivable_of(&t.kit, TitleOrigin::Sale(priced.id())).is_none());
+    }
+
+    #[tokio::test]
+    async fn a_change_that_reverses_a_receivable_is_refused_while_todays_month_is_closed() {
+        let t = two_part_load();
+        let first = set(&t.kit, request(&t.sale, vec![line(&t.c031, 17_219_400)]))
+            .await
+            .unwrap();
+        t.kit.store.close_month(t.kit.company_id, today());
+
+        let result = set(&t.kit, request(&first, vec![line(&t.c031, 20_000_000)])).await;
+
+        assert!(
+            matches!(result, Err(UseCaseError::PeriodClosed { .. })),
+            "{result:?}"
+        );
+        assert!(t.kit.store.state().offsets.is_empty());
+        let stored = t
+            .kit
+            .repositories
+            .sales
+            .find(t.kit.company_id, first.id())
+            .await
+            .unwrap();
+        assert_eq!(stored, Some(first));
     }
 
     #[tokio::test]

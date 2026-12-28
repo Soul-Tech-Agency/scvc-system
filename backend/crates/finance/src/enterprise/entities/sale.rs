@@ -220,11 +220,13 @@ fn check(quantity: i64, movement_kind: MovementKind) -> Result<(), DomainError> 
     Ok(())
 }
 
+/// The stored items as the allocations read them. What doesn't add up is kept as it is stored: a
+/// sale always opens, and [`Sale::reallocate`] refuses to change it.
 fn assign_items(
     mut items: Vec<SaleItem>,
     active: &[SaleAllocation],
     quantity: i64,
-) -> Result<Vec<SaleItem>, DomainError> {
+) -> Vec<SaleItem> {
     for item in &mut items {
         item.allocation_id = item
             .allocation_id
@@ -238,28 +240,7 @@ fn assign_items(
             item.allocation_id = Some(whole.id());
         }
     }
-    let share = |allocation_id: Option<Uuid>| -> i128 {
-        items
-            .iter()
-            .filter(|item| item.allocation_id == allocation_id)
-            .map(|item| i128::from(item.quantity))
-            .sum()
-    };
-    let allocated: i128 = active
-        .iter()
-        .map(|allocation| i128::from(allocation.quantity()))
-        .sum();
-    if active
-        .iter()
-        .any(|allocation| share(Some(allocation.id())) != i128::from(allocation.quantity()))
-        || share(None) != i128::from(quantity) - allocated
-    {
-        return Err(invalid(
-            "items",
-            "Os itens não somam as alocações da venda.",
-        ));
-    }
-    Ok(items)
+    items
 }
 
 impl Sale {
@@ -302,7 +283,7 @@ impl Sale {
             ));
         }
         let allocations = SaleAllocations::restore(record.allocations, record.quantity)?;
-        let items = assign_items(record.items, allocations.active(), record.quantity)?;
+        let items = assign_items(record.items, allocations.active(), record.quantity);
         Ok(Self {
             id: record.id,
             company_id: record.company_id,
@@ -594,6 +575,26 @@ impl Sale {
         Ok(())
     }
 
+    /// The items of each allocation, and those of the remainder, add up to its quantity.
+    fn items_match_allocations(&self) -> bool {
+        let share = |allocation_id: Option<Uuid>| -> i128 {
+            self.items
+                .iter()
+                .filter(|item| item.allocation_id == allocation_id)
+                .map(|item| i128::from(item.quantity))
+                .sum()
+        };
+        let active = self.allocations.active();
+        let allocated: i128 = active
+            .iter()
+            .map(|allocation| i128::from(allocation.quantity()))
+            .sum();
+        active
+            .iter()
+            .all(|allocation| share(Some(allocation.id())) == i128::from(allocation.quantity()))
+            && share(None) == i128::from(self.quantity) - allocated
+    }
+
     pub fn reallocate(
         &mut self,
         lines: &[AllocationLine],
@@ -606,6 +607,12 @@ impl Sale {
                 "allocations",
                 "Venda para produtor pela lousa não vai para contrato.",
             ));
+        }
+        if !self.items_match_allocations() {
+            return Err(DomainError::Rule {
+                code: "sale_split_mismatch",
+                message: "Os itens gravados desta venda não somam as partes dos contratos. A divisão não pode ser mudada até a venda ser corrigida.".to_string(),
+            });
         }
         let remainder_before = self.unallocated_quantity();
         let diff = self.allocations.replace(lines, self.quantity, change)?;
@@ -1083,7 +1090,7 @@ mod tests {
     }
 
     #[test]
-    fn items_that_do_not_add_up_to_their_allocation_are_refused() {
+    fn items_that_do_not_add_up_to_their_allocation_load_and_refuse_a_new_split() {
         let share = Allocation::restore(
             Uuid::now_v7(),
             Uuid::now_v7(),
@@ -1094,16 +1101,32 @@ mod tests {
         );
         let share_id = share.id();
 
+        let mut sale = Sale::restore(record(
+            vec![share],
+            vec![
+                SaleItem::unpriced(40_000_000).of(Some(share_id)),
+                SaleItem::unpriced(50_000_000),
+            ],
+        ))
+        .unwrap();
+        let loaded = sale.clone();
+
+        let refused = sale.reallocate(
+            &[],
+            &HashMap::new(),
+            RemainderPricing::Unpriced,
+            AllocationChange::replaced(None),
+        );
+
         assert!(matches!(
-            Sale::restore(record(
-                vec![share],
-                vec![
-                    SaleItem::unpriced(40_000_000).of(Some(share_id)),
-                    SaleItem::unpriced(50_000_000),
-                ],
-            )),
-            Err(DomainError::Invalid { field: "items", .. })
+            refused,
+            Err(DomainError::Rule {
+                code: "sale_split_mismatch",
+                ..
+            })
         ));
+        assert_eq!(sale, loaded);
+        assert_eq!(sale.items().len(), 2);
     }
 
     fn line(target_id: Uuid, quantity: i64) -> AllocationLine {

@@ -1,5 +1,3 @@
-use std::collections::HashMap;
-
 use serde_json::json;
 use shared_kernel::events::ActionPerformed;
 use shared_kernel::value_objects::capped_money;
@@ -11,7 +9,9 @@ use super::reallocation::{LineRequest, Target, reallocate};
 use super::{label_ids, sale_json};
 use crate::application::repositories::traits::unit_of_work::UnsettledTitles;
 use crate::application::usecases::brokerage::{books_json, brokers, write_books};
-use crate::application::usecases::commercial::{allocation_title_origins, fixation_titles};
+use crate::application::usecases::commercial::{
+    allocation_title_origins, fixation_titles, reversed_amounts,
+};
 use crate::application::usecases::not_charged::origin_guard::NOT_CHARGED_LIVE;
 use crate::application::usecases::reversal::reversals_json;
 use crate::application::usecases::{
@@ -199,15 +199,7 @@ impl UpdateSaleUseCase {
         let company_id = actor.company_id();
         let fixation_titles = fixation_titles(&self.repositories, company_id, stored).await?;
         let ids: Vec<Uuid> = fixation_titles.values().map(Title::id).collect();
-        let mut reversed: HashMap<Uuid, i64> = HashMap::new();
-        for share in self
-            .repositories
-            .settlements
-            .not_charged_shares(company_id, &ids)
-            .await?
-        {
-            *reversed.entry(share.title_id).or_default() += share.reversed;
-        }
+        let reversed = reversed_amounts(&self.repositories, company_id, &ids).await?;
         let mut guarded = UnsettledTitles {
             company_id,
             title_ids: Vec::new(),

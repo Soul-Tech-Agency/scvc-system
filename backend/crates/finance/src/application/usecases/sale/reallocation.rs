@@ -52,6 +52,10 @@ pub struct Reallocated {
     pub contracts: Vec<Contract>,
     pub created_title_ids: Vec<Uuid>,
     pub reversed_title_ids: Vec<Uuid>,
+    /// The fixations' receivables the ended allocations' items were on.
+    pub fixation_title_ids: Vec<Uuid>,
+    /// One of them has a settlement or an offset other than a reversal.
+    pub fixation_received: bool,
     pub over_contract: Vec<ErrorOverContract>,
 }
 
@@ -447,7 +451,13 @@ pub async fn reallocate(
         .await?;
         pool.allocate(&mut sale)?;
     }
+    let mut fixation_title_ids = Vec::new();
+    let mut fixation_received = false;
     for (contract_id, pool) in &mut pools {
+        for (title_id, received) in pool.released_titles() {
+            fixation_title_ids.push(title_id);
+            fixation_received |= received;
+        }
         if let Some(title_id) = pool.blocking_title() {
             let part = Part {
                 contract_id: Some(*contract_id),
@@ -571,6 +581,8 @@ pub async fn reallocate(
         contracts: contracts.into_values().collect(),
         created_title_ids,
         reversed_title_ids,
+        fixation_title_ids,
+        fixation_received,
         over_contract,
     }))
 }

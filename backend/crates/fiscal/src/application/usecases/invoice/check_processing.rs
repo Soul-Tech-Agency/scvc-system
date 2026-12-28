@@ -9,8 +9,8 @@ use uuid::Uuid;
 use super::cancel::{authorized_note, cancellation_status, clear_mark, save_registered};
 use super::invoice_json;
 use super::issuing::{
-    IssuingDeps, PrepareInput, PrepareMode, VehicleSource, certificate, changed_action, prepare,
-    priced_sale, record_reply, sign_and_send, transmit,
+    IssuingDeps, PrepareInput, PrepareMode, ReadSale, VehicleSource, certificate, changed_action,
+    prepare, priced_sale, record_reply, sign_and_send, transmit,
 };
 use crate::application::gateways::nfe_gateway::{CancellationStatus, QueryReply};
 use crate::application::repositories::traits::invoice_repository::FileContent;
@@ -246,6 +246,7 @@ impl CheckProcessingInvoicesUseCase {
                     .and_then(|series| series.parse().ok())
                     .ok_or_else(unusable)?;
                 let sale = priced_sale(deps, actor.company_id(), sale_id).await?;
+                let (sale_read, total) = (ReadSale::from(&sale), sale.value);
                 let prepared = prepare(
                     deps,
                     actor,
@@ -267,7 +268,8 @@ impl CheckProcessingInvoicesUseCase {
                     deps,
                     actor,
                     ACTION,
-                    invoice,
+                    invoice.with_total(total),
+                    sale_read,
                     &prepared.profile,
                     &prepared.document,
                 )
@@ -494,6 +496,54 @@ mod tests {
             .filter(|call| **call == Call::Transmit)
             .count();
         assert_eq!(transmissions, 2);
+    }
+
+    #[tokio::test]
+    async fn a_never_signed_note_whose_sale_changed_is_left_rejected_and_unsent() {
+        let world = world(ids(), |_| Options {
+            gateway: FakeNfeGateway::authorizing().failing_signature(),
+            ..Options::default()
+        });
+        let unsigned = IssueInvoiceUseCase::new(world.deps.clone())
+            .handle(
+                &member(world.company_id, &["invoice:create"]),
+                IssueInvoiceRequest {
+                    sale_id: world.sale_id,
+                    additional_info: None,
+                    document_sha256: None,
+                    vehicles: Vec::new(),
+                },
+            )
+            .await;
+        assert!(unsigned.is_err());
+        assert_eq!(world.finance.sale_version(world.sale_id), 0);
+        let gateway = Arc::new(FakeNfeGateway::authorizing());
+        let deps = Arc::new(IssuingDeps {
+            profiles: world.deps.profiles.clone(),
+            invoices: world.deps.invoices.clone(),
+            product_taxes: world.deps.product_taxes.clone(),
+            tax_profiles: world.deps.tax_profiles.clone(),
+            partner_tax_profiles: world.deps.partner_tax_profiles.clone(),
+            tax_rules: world.deps.tax_rules.clone(),
+            finance: world.deps.finance.clone(),
+            partners: world.deps.partners.clone(),
+            catalog: world.deps.catalog.clone(),
+            tickets: world.deps.tickets.clone(),
+            companies: world.deps.companies.clone(),
+            gateway: gateway.clone(),
+            cipher: world.deps.cipher.clone(),
+        });
+        let world = World { deps, ..world };
+        world.finance.change_sales_after(1, 6_500_000);
+
+        let response = check(&world, 4).await;
+
+        assert_eq!(response.data[0].status(), Some(IssueStatus::Rejected));
+        assert_eq!(
+            response.data[0].issue().unwrap().answers[0].code,
+            "sale_changed"
+        );
+        assert!(!gateway.calls().contains(&Call::Transmit));
     }
 
     #[tokio::test]
