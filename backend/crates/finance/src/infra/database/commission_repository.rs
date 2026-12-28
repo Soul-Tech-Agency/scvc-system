@@ -6,6 +6,7 @@ use uuid::Uuid;
 
 use super::brokerage_repository::rate_of;
 use super::corrupt;
+use super::figure_rules::reversed_shares;
 use crate::application::repositories::traits::commission_repository::{
     CommissionFilter, CommissionPage, CommissionRepository, CommissionTotals,
 };
@@ -196,9 +197,16 @@ impl CommissionRepository for PgCommissionRepository {
                    FROM finance.commissions k
                    WHERE k.company_id = $1 AND k.status IN ('earned', 'reverted')
                  ), paid AS (
-                   SELECT t.origin_id AS brokerage_id, SUM(i.settled) AS settled
+                   SELECT t.origin_id AS brokerage_id, SUM(i.settled - COALESCE(r.amount, 0))
+                            - COALESCE((SELECT SUM(d.amount)
+                                        FROM finance.broker_debit_proposals d
+                                        WHERE d.company_id = $1
+                                          AND d.brokerage_id = t.origin_id), 0) AS settled
                    FROM finance.titles t
                    JOIN finance.installments i ON i.title_id = t.id
+                   LEFT JOIN ",
+                reversed_shares!(),
+                " r ON r.title_id = i.title_id AND r.installment_number = i.number
                    WHERE t.company_id = $1 AND t.origin = 'brokerage' AND t.deleted_at IS NULL
                    GROUP BY t.origin_id
                  ), shares AS (

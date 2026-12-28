@@ -540,7 +540,8 @@ pub(super) const PAYABLE_PAYMENTS: &str = "WITH expenses AS (
        JOIN finance.offsets o ON o.id = s.offset_id AND o.company_id = s.company_id
        WHERE s.company_id = $1 AND s.title_id = e.title_id
          AND s.deleted_at IS NULL AND o.deleted_at IS NULL
-         AND o.purpose IN ('not_charged', 'creditor_forgave', 'intercompany_not_charged')
+         AND o.purpose IN
+           ('not_charged', 'creditor_forgave', 'intercompany_not_charged', 'reversal')
      ) n";
 
 pub async fn find_payable_payments(

@@ -63,7 +63,8 @@ impl FixationData {
             used_quantity: view.used_quantity,
             free_quantity: fixation.quantity() - view.used_quantity,
             receivable_id: receivable.map(|title| title.id()),
-            receivable_amount: receivable.map(|title| title.amount()),
+            receivable_amount: receivable
+                .map(|title| title.amount() - labels.reversed_share(title.id(), None)),
             receivable_status: receivable
                 .map(|title| fixation_title_status(title, labels).to_string()),
             created_at: fixation.created_at(),

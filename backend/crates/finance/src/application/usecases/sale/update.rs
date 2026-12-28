@@ -15,6 +15,7 @@ use crate::application::usecases::brokerage::{
 use crate::application::usecases::commercial::{
     FixationPool, check_sale_contract, fixation_titles, release_fixation_items, sale_title,
 };
+use crate::application::usecases::reversal::{asked_by, number_reissue, reversals_json};
 use crate::application::usecases::{
     Labels, Ports, Repositories, invalid, load_labels, product_name, require_partner,
     system_category,
@@ -24,6 +25,7 @@ use crate::enterprise::entities::sale::Sale;
 use crate::enterprise::entities::title::title_has_settlements;
 use crate::enterprise::value_objects::commercial_status::CommercialStatus;
 use crate::enterprise::value_objects::pricing::Pricing;
+use crate::enterprise::value_objects::reversal_reason::ReversalReason;
 use crate::enterprise::value_objects::system_category::SystemCategory;
 
 pub struct UpdateSaleRequest {
@@ -86,21 +88,19 @@ impl UpdateSaleUseCase {
             || request
                 .contract_id
                 .is_some_and(|id| Some(id) != stored.contract_id());
+        let cause = asked_by(actor, ReversalReason::AllocationEnded);
         if repricing && stored.is_priced_by_fixations() {
             let titles = fixation_titles(&self.repositories, actor.company_id(), &stored).await?;
-            match release_fixation_items(&stored, &titles) {
-                Ok(released) => changes.titles.extend(released),
-                Err(blocking) => {
-                    return Err(
-                        crate::application::usecases::not_charged::origin_guard::settled_refusal(
-                            &self.repositories,
-                            actor.company_id(),
-                            &[blocking],
-                            title_has_settlements(),
-                        )
-                        .await,
-                    );
-                }
+            if let Err(blocking) = release_fixation_items(&stored, &titles, cause, &mut changes) {
+                return Err(
+                    crate::application::usecases::not_charged::origin_guard::settled_refusal(
+                        &self.repositories,
+                        actor.company_id(),
+                        &[blocking],
+                        title_has_settlements(),
+                    )
+                    .await,
+                );
             }
         }
         let mut books = Vec::new();
@@ -110,6 +110,7 @@ impl UpdateSaleUseCase {
                     &self.repositories,
                     actor.company_id(),
                     &sale_commission_origins(&stored),
+                    cause,
                 )
                 .await?,
             );
@@ -185,6 +186,9 @@ impl UpdateSaleUseCase {
         }
         settle_books(&mut books, &self.repositories, &self.ports, actor).await?;
         let mut title = sale_title(&sale, contract.as_ref(), name.as_deref(), category.id())?;
+        if let Some(title) = title.as_mut() {
+            number_reissue(&self.repositories, title).await?;
+        }
         if let (Some(contract), Some(title)) = (&contract, title.as_mut()) {
             offset_sale(
                 &self.repositories,
@@ -213,6 +217,7 @@ impl UpdateSaleUseCase {
                     "sale": sale_json(&sale),
                     "title_id": title.as_ref().map(|title| title.id()),
                     "commissions": books_json(&books),
+                    "reversals": reversals_json(&changes),
                 }))
                 .subject_ids(subjects),
         );
@@ -726,7 +731,7 @@ mod tests {
             let commissions = kit.commissions();
             assert_eq!(commissions.len(), 2);
             assert_eq!(commissions[0].brokerage_id(), old.id());
-            assert_eq!(commissions[0].status(), CommissionStatus::Canceled);
+            assert_eq!(commissions[0].status(), CommissionStatus::Reversed);
             assert_eq!(commissions[1].brokerage_id(), new.id());
             assert_eq!(commissions[1].status(), CommissionStatus::Earned);
             assert_eq!(commissions[1].value(), Some(10_000));
@@ -735,7 +740,7 @@ mod tests {
         }
 
         #[tokio::test]
-        async fn a_pending_sale_leaving_a_brokered_contract_cancels_its_commission() {
+        async fn a_pending_sale_leaving_a_brokered_contract_reverses_its_commission() {
             let kit = Kit::new();
             let contract = sale_contract(&kit, Pricing::ToBeFixed);
             let brokerage =
@@ -753,7 +758,7 @@ mod tests {
             .await
             .unwrap();
 
-            assert_eq!(kit.commissions()[0].status(), CommissionStatus::Canceled);
+            assert_eq!(kit.commissions()[0].status(), CommissionStatus::Reversed);
             assert!(kit.broker_payable(brokerage.id()).is_none());
         }
 

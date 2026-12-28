@@ -1766,7 +1766,8 @@ const CATEGORIES_HEADER: &str = "Id;Nome;Tipo;Categoria do sistema;Criada em;Rem
 const TITLES_HEADER: &str = "Id;Tipo;Id do parceiro;Descrição;Id da categoria;Origem;\
                              Id da origem;Id do plantio;Id do pedido de compra;\
                              Criado em;Removido em;Companhia";
-const INSTALLMENTS_HEADER: &str = "Id do título;Número;Vencimento;Valor;Valor baixado";
+const INSTALLMENTS_HEADER: &str =
+    "Id do título;Número;Vencimento;Valor;Valor baixado;Valor estornado";
 const SETTLEMENTS_HEADER: &str = "Id;Id do título;Número da parcela;Id da conta;Valor;\
                                   Juros e multa;Desconto;Data da baixa;Criada em;Estornada em;\
                                   Tipo;Id da compensação;Id do cartão;\
@@ -2197,10 +2198,10 @@ fn expected(s: &Ids) -> Vec<(String, String)> {
             ),
         ],
         vec![
-            format!("{};1;05/04/2026;40000,00;40000,00", s.payable),
-            format!("{};2;05/05/2026;25750,00;0,00", s.payable),
-            format!("{};1;31/03/2026;350,00;0,00", s.manual),
-            format!("{};1;14/03/2026;125,00;0,00", s.receivable),
+            format!("{};1;05/04/2026;40000,00;40000,00;0,00", s.payable),
+            format!("{};2;05/05/2026;25750,00;0,00;0,00", s.payable),
+            format!("{};1;31/03/2026;350,00;0,00;0,00", s.manual),
+            format!("{};1;14/03/2026;125,00;0,00;0,00", s.receivable),
         ],
         vec![
             format!(

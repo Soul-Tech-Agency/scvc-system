@@ -1647,7 +1647,13 @@ async fn a_fixation_prices_the_delivered_sales_and_a_later_delivery_raises_its_r
             None,
         )
         .await;
-    assert_eq!(after["data"][0]["amount"], 7_800_000);
+    assert_eq!(after["data"][0]["amount"], 13_000_000);
+    assert_eq!(after["data"][0]["reversed_amount"], 5_200_000);
+    assert_eq!(after["data"][0]["open_amount"], 7_800_000);
+    let fixation = api
+        .ok(Method::GET, &format!("/fixations/{}", id(&fixation)), None)
+        .await;
+    assert_eq!(fixation["data"]["receivable_amount"], 7_800_000);
 }
 
 impl Api {
@@ -1732,6 +1738,120 @@ async fn the_sale_summary_shows_a_reversed_priced_sale_as_canceled_though_fully_
     api.deliver(&api.reversal(&exit)).await;
 
     assert_eq!(api.summary(&sale).await, ("canceled".to_string(), true));
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_ticket_reversal_reverses_the_money_and_leaves_every_account_balance_as_it_was(
+    pool: PgPool,
+) {
+    let api = api(&pool).await;
+    let broker = Uuid::now_v7();
+    api.partners.set(api.company_id, broker, "Kit Magno");
+    let cash = api
+        .created(
+            "/accounts",
+            json!({ "name": "Caixa", "kind": "cash", "opening_balance": 100_000, "opening_on": "2026-01-01" }),
+        )
+        .await;
+    let contract = api
+        .contract(
+            "sale",
+            1_000,
+            json!({
+                "pricing": "fixed", "price_per_sack": 12_000, "payment_modality": "on_delivery",
+                "brokerage": {
+                    "broker_id": broker, "rate": { "kind": "per_sack", "value": 10 },
+                    "due_on": "2026-06-30"
+                }
+            }),
+        )
+        .await;
+    let (kept, first) = api.deliver_exit(100, &contract).await;
+    let (exit, second) = api.deliver_exit(200, &contract).await;
+    let payable = api.ok(Method::GET, "/titles?origin=brokerage", None).await["data"][0].clone();
+    assert_eq!(payable["amount"], 3_000);
+    api.created(
+        "/settlements",
+        json!({
+            "title_id": payable["id"], "installment_number": 1, "account_id": cash["id"],
+            "amount": 1_500, "settled_on": "2026-03-20"
+        }),
+    )
+    .await;
+    let balances = api.ok(Method::GET, "/accounts", None).await;
+    let entries = api.ok(Method::GET, "/transactions", None).await["meta"]["total"].clone();
+
+    api.deliver(&api.reversal(&exit)).await;
+
+    assert_eq!(api.ok(Method::GET, "/accounts", None).await, balances);
+    assert_eq!(
+        api.ok(Method::GET, "/transactions", None).await["meta"]["total"],
+        entries
+    );
+    let sale = api.ok(Method::GET, &format!("/sales/{second}"), None).await;
+    assert_eq!(sale["data"]["status"], "canceled");
+    let receivables = |sale: String| {
+        let api = &api;
+        async move {
+            api.ok(
+                Method::GET,
+                &format!("/titles?origin=sale&origin_id={sale}"),
+                None,
+            )
+            .await["data"]
+                .clone()
+        }
+    };
+    let reversed = receivables(second).await;
+    assert_eq!(reversed[0]["status"], "reversed");
+    assert_eq!(reversed[0]["reversed_amount"], 2_400_000);
+    assert_eq!(receivables(first).await[0]["status"], "open");
+    let payable = api.ok(Method::GET, "/titles?origin=brokerage", None).await["data"][0].clone();
+    assert_eq!(payable["amount"], 1_500);
+    assert_eq!(payable["status"], "settled");
+    let written: Vec<(String, i64, Option<i64>)> = sqlx::query_as(
+        "SELECT r.reason, r.amount, d.amount
+         FROM finance.commission_reversals r
+         JOIN finance.commissions c ON c.id = r.commission_id AND c.status = 'reversed'
+         LEFT JOIN finance.broker_debit_proposals d ON d.commission_reversal_id = r.id
+         WHERE r.company_id = $1",
+    )
+    .bind(api.company_id)
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        written,
+        [("Ticket estornado".to_string(), 2_000, Some(500))]
+    );
+    let files = crate::infra::database::export::export_company(&pool, api.company_id)
+        .await
+        .unwrap();
+    let installments = files
+        .iter()
+        .find(|entry| entry.path() == "financeiro/parcelas.csv")
+        .unwrap();
+    let installments = String::from_utf8_lossy(installments.bytes());
+    assert!(
+        installments.contains(";24000,00;0,00;24000,00"),
+        "{installments}"
+    );
+    let totals = api.ok(Method::GET, "/commissions", None).await["meta"]["totals"].clone();
+    assert_eq!(totals["earned"], 1_000);
+    assert_eq!(totals["settled"], 1_000);
+    assert_eq!(totals["open"], 0);
+
+    api.deliver(&api.reversal(&kept)).await;
+
+    assert_eq!(api.ok(Method::GET, "/accounts", None).await, balances);
+    let owed: Vec<i64> = sqlx::query_scalar(
+        "SELECT amount FROM finance.broker_debit_proposals WHERE company_id = $1 ORDER BY amount",
+    )
+    .bind(api.company_id)
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(owed, [500, 1_000]);
 }
 
 #[sqlx::test(migrations = false)]
@@ -4577,7 +4697,9 @@ impl Api {
             .as_array()
             .unwrap()
             .iter()
-            .map(|title| title["amount"].as_i64().unwrap())
+            .map(|title| {
+                title["amount"].as_i64().unwrap() - title["reversed_amount"].as_i64().unwrap()
+            })
             .sum();
         let sales = self.ok(Method::GET, "/sales?per_page=100", None).await;
         let items: i64 = sales["data"]
@@ -4703,7 +4825,8 @@ async fn the_receivables_of_the_fixations_always_equal_the_value_of_the_items_th
     assert_eq!(second_fixation["data"]["used_quantity"], 0);
     assert_eq!(second_fixation["data"]["free_quantity"], 300 * SACK);
     let receivables = api.ok(Method::GET, "/titles?origin=fixation", None).await;
-    assert_eq!(receivables["meta"]["total"], 1);
+    assert_eq!(receivables["meta"]["total"], 2);
+    assert_eq!(receivables["data"][1]["status"], "reversed");
     let title = receivables["data"][0].clone();
     api.created(
         "/settlements",

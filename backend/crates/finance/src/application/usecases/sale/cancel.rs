@@ -7,8 +7,10 @@ use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::Repositories;
 use crate::application::usecases::brokerage::{self, books_json, brokers, write_books};
 use crate::application::usecases::commercial::{fixation_titles, release_fixation_items};
+use crate::application::usecases::reversal::{asked_by, reversals_json};
 use crate::enterprise::entities::sale::Sale;
 use crate::enterprise::entities::title::title_has_settlements;
+use crate::enterprise::value_objects::reversal_reason::ReversalReason;
 
 pub struct CancelSaleRequest {
     pub id: Uuid,
@@ -42,10 +44,12 @@ impl CancelSaleUseCase {
             .ok_or(UseCaseError::NotFound("sale"))?;
         let mut sale = stored.clone();
         sale.cancel()?;
+        let cause = asked_by(actor, ReversalReason::SaleCanceled);
         let mut books: Vec<_> = brokerage::undo(
             &self.repositories,
             actor.company_id(),
             &brokerage::sale_commission_origins(&sale),
+            Some(cause),
         )
         .await?
         .into_iter()
@@ -53,36 +57,37 @@ impl CancelSaleUseCase {
         for book in &mut books {
             book.reconcile()?;
         }
-        let mut after = sale_json(&sale);
-        if let Some(object) = after.as_object_mut()
-            && !books.is_empty()
-        {
-            object.insert("commissions".to_string(), books_json(&books));
-        }
 
-        let mut changes = Changes::audited(
+        let mut changes = Changes::default();
+        if stored.is_priced_by_fixations() {
+            let titles = fixation_titles(&self.repositories, actor.company_id(), &stored).await?;
+            if let Err(blocking) = release_fixation_items(&stored, &titles, cause, &mut changes) {
+                return Err(
+                    crate::application::usecases::not_charged::origin_guard::settled_refusal(
+                        &self.repositories,
+                        actor.company_id(),
+                        &[blocking],
+                        title_has_settlements(),
+                    )
+                    .await,
+                );
+            }
+        }
+        let mut after = sale_json(&sale);
+        if let Some(object) = after.as_object_mut() {
+            if !books.is_empty() {
+                object.insert("commissions".to_string(), books_json(&books));
+            }
+            if !changes.offsets.is_empty() {
+                object.insert("reversals".to_string(), reversals_json(&changes));
+            }
+        }
+        changes.actions.push(
             ActionPerformed::new(actor, "finance.sale.cancel", "sale", sale.id())
                 .before(sale_json(&stored))
                 .after(after)
                 .subject_ids(sale.buyer_id().into_iter().chain(brokers(&books))),
         );
-        if stored.is_priced_by_fixations() {
-            let titles = fixation_titles(&self.repositories, actor.company_id(), &stored).await?;
-            match release_fixation_items(&stored, &titles) {
-                Ok(released) => changes.titles.extend(released),
-                Err(blocking) => {
-                    return Err(
-                        crate::application::usecases::not_charged::origin_guard::settled_refusal(
-                            &self.repositories,
-                            actor.company_id(),
-                            &[blocking],
-                            title_has_settlements(),
-                        )
-                        .await,
-                    );
-                }
-            }
-        }
         if let Some(contract_id) = stored.contract_id() {
             changes.touched_contracts.extend(
                 self.repositories
@@ -187,7 +192,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn canceling_a_sale_cancels_its_commission_and_takes_it_off_the_payable() {
+    async fn canceling_a_sale_reverses_its_commission_and_takes_it_off_the_payable() {
         use crate::application::usecases::sale::update::{UpdateSaleRequest, UpdateSaleUseCase};
         use crate::enterprise::value_objects::commission_rate::CommissionRate;
         use crate::enterprise::value_objects::commission_status::CommissionStatus;
@@ -225,7 +230,7 @@ mod tests {
             .await
             .unwrap();
 
-        assert_eq!(kit.commissions()[0].status(), CommissionStatus::Canceled);
+        assert_eq!(kit.commissions()[0].status(), CommissionStatus::Reversed);
         assert!(kit.broker_payable(brokerage.id()).is_none());
         let action = kit.store.actions().last().unwrap().clone();
         assert_eq!(action.action, "finance.sale.cancel");

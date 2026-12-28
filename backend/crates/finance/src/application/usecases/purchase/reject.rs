@@ -75,6 +75,7 @@ impl RejectPurchaseUseCase {
                     &self.repositories,
                     actor.company_id(),
                     &[CommissionOrigin::Purchase(purchase.id())],
+                    None,
                 )
                 .await?,
             );

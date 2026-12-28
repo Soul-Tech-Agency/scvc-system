@@ -51,6 +51,7 @@ use crate::enterprise::entities::board_price::BoardPrice;
 use crate::enterprise::entities::brokerage::Brokerage;
 use crate::enterprise::entities::category::Category;
 use crate::enterprise::entities::commission::Commission;
+use crate::enterprise::entities::commission_reversal::{BrokerDebitProposal, CommissionReversal};
 use crate::enterprise::entities::contract::Contract;
 use crate::enterprise::entities::contract_link::ContractLink;
 use crate::enterprise::entities::employee_payment::EmployeePayment;
@@ -2632,6 +2633,55 @@ async fn write_commission(
     Ok(())
 }
 
+async fn insert_commission_reversal(
+    conn: &mut PgConnection,
+    reversal: &CommissionReversal,
+) -> Result<(), RepositoryError> {
+    sqlx::query(
+        "INSERT INTO finance.commission_reversals
+           (id, company_id, commission_id, amount, reason_code, reason, reversed_on, created_by,
+            created_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
+    )
+    .bind(reversal.id())
+    .bind(reversal.company_id())
+    .bind(reversal.commission_id())
+    .bind(reversal.amount())
+    .bind(reversal.reason_code().as_str())
+    .bind(reversal.reason())
+    .bind(reversal.reversed_on())
+    .bind(reversal.created_by())
+    .bind(reversal.created_at())
+    .execute(&mut *conn)
+    .await
+    .map_err(write_error)?;
+    Ok(())
+}
+
+async fn insert_broker_debit_proposal(
+    conn: &mut PgConnection,
+    proposal: &BrokerDebitProposal,
+) -> Result<(), RepositoryError> {
+    sqlx::query(
+        "INSERT INTO finance.broker_debit_proposals
+           (id, company_id, broker_id, brokerage_id, commission_id, commission_reversal_id, amount,
+            created_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+    )
+    .bind(proposal.id())
+    .bind(proposal.company_id())
+    .bind(proposal.broker_id())
+    .bind(proposal.brokerage_id())
+    .bind(proposal.commission_id())
+    .bind(proposal.commission_reversal_id())
+    .bind(proposal.amount())
+    .bind(proposal.created_at())
+    .execute(&mut *conn)
+    .await
+    .map_err(write_error)?;
+    Ok(())
+}
+
 async fn write_brokerages(
     conn: &mut PgConnection,
     changes: &Changes,
@@ -2665,12 +2715,18 @@ async fn write_brokerages(
     for change in changed.into_iter().chain(new) {
         write_brokerage(conn, change).await?;
     }
+    for reversal in &changes.commission_reversals {
+        insert_commission_reversal(conn, reversal).await?;
+    }
     let (changed, new): (Vec<_>, Vec<_>) = changes
         .commissions
         .iter()
         .partition(|change| matches!(change, Stored::Changed(_)));
     for change in changed.into_iter().chain(new) {
         write_commission(conn, change).await?;
+    }
+    for proposal in &changes.broker_debit_proposals {
+        insert_broker_debit_proposal(conn, proposal).await?;
     }
     Ok(())
 }

@@ -5,6 +5,7 @@ use shared_kernel::{Actor, DomainError, UseCaseError};
 use uuid::Uuid;
 
 use super::card::used::{CardUse, UsedCard};
+use super::reversal::reverse_title;
 use super::{Repositories, barter, invalid, rule};
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::enterprise::entities::board_price::BoardPrice;
@@ -20,6 +21,8 @@ use crate::enterprise::value_objects::calendar::{end_of, format_date, start_of};
 use crate::enterprise::value_objects::commercial_status::CommercialStatus;
 use crate::enterprise::value_objects::contract_kind::ContractKind;
 use crate::enterprise::value_objects::pricing::Pricing;
+use crate::enterprise::value_objects::reversal_cause::ReversalCause;
+use crate::enterprise::value_objects::reversal_reason::ReversalReason;
 use crate::enterprise::value_objects::title_kind::TitleKind;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
 use crate::enterprise::value_objects::transaction_origin::TransactionOrigin;
@@ -312,36 +315,48 @@ pub async fn title_of(
         .next())
 }
 
-/// The fixation receivables a sale's items release, or the id of the first title that refuses
-/// (a settled one it would remove, or one it can't shrink).
+/// Reverses, on each fixation's receivable, the value of the sale's items it covered: a partial
+/// reversal, and the receivable stays for the fixation's other sales. Writes nothing and answers
+/// the first title without that much open.
 pub fn release_fixation_items(
     sale: &Sale,
     titles: &HashMap<Uuid, Title>,
-) -> Result<Vec<Stored<Title>>, Uuid> {
+    cause: ReversalCause,
+    changes: &mut Changes,
+) -> Result<(), Uuid> {
     let mut values: BTreeMap<Uuid, i64> = BTreeMap::new();
     for item in sale.fixation_items() {
         if let (Some(fixation_id), Some(value)) = (item.fixation_id(), item.value()) {
             *values.entry(fixation_id).or_default() += value;
         }
     }
-    let mut released: Vec<Title> = Vec::new();
+    let mut released: Vec<(&Title, i64)> = Vec::new();
     for (fixation_id, value) in values {
-        let Some(title) = titles.get(&fixation_id) else {
+        let Some(title) = titles.get(&fixation_id).filter(|_| value > 0) else {
             continue;
         };
-        let mut title = title.clone();
-        if value >= title.amount() {
-            if title.has_settlements() {
-                return Err(title.id());
-            }
-            title.remove();
-        } else if title.shrink(value).is_err() {
+        let value = if title.has_settlements() {
+            value
+        } else {
+            value.min(title.amount())
+        };
+        if value > title.open_amount() {
             return Err(title.id());
         }
-        released.push(title);
+        released.push((title, value));
     }
-    released.sort_by_key(Title::id);
-    Ok(released.into_iter().map(Stored::Changed).collect())
+    released.sort_by_key(|(title, _)| title.id());
+    let cause = cause.because(ReversalReason::FixationReleased);
+    let mut reversed = Changes::default();
+    for (title, value) in released {
+        reverse_title(title.clone(), cause, sale.id(), Some(value), &mut reversed)
+            .map_err(|_| title.id())?;
+    }
+    changes.periods.append(&mut reversed.periods);
+    changes.offsets.append(&mut reversed.offsets);
+    changes.settlements.append(&mut reversed.settlements);
+    changes.titles.append(&mut reversed.titles);
+    Ok(())
 }
 
 pub async fn fixation_titles(
@@ -369,22 +384,20 @@ pub async fn fixation_titles(
         .collect())
 }
 
+/// Undoes a sale whose exit was reversed: its open receivable is reversed, never removed, and a
+/// settled or partly settled one stays as it is, with the sale reverted (ADR 0037 R2 9.4).
 pub async fn undo_sale(
     repositories: &Repositories,
     actor: &Actor,
     mut sale: Sale,
+    cause: ReversalCause,
     changes: &mut Changes,
 ) -> Result<Sale, UseCaseError> {
     let company_id = actor.company_id();
     if sale.is_priced_by_fixations() {
         let titles = fixation_titles(repositories, company_id, &sale).await?;
-        match release_fixation_items(&sale, &titles) {
-            Ok(released) => {
-                changes.titles.extend(released);
-                sale.undo(false);
-            }
-            Err(_) => sale.undo(true),
-        }
+        let kept = release_fixation_items(&sale, &titles, cause, changes).is_err();
+        sale.undo(kept);
     } else {
         let mut title = repositories
             .titles
@@ -396,10 +409,19 @@ pub async fn undo_sale(
         if let Some(title) = title.as_mut() {
             offset = barter::undo_offsets(repositories, actor, &sale, title, changes).await?;
         }
-        if offset && let Some(title) = title.as_ref().filter(|title| title.has_settlements()) {
-            changes.titles.push(Stored::Changed(title.clone()));
-        }
-        let kept = undo_title(title, changes);
+        let kept = match title {
+            Some(title) if title.has_settlements() => {
+                if offset {
+                    changes.titles.push(Stored::Changed(title));
+                }
+                true
+            }
+            Some(title) => {
+                reverse_title(title, cause, sale.id(), None, changes)?;
+                false
+            }
+            None => false,
+        };
         sale.undo(kept);
     }
     changes.sales.push(Stored::Changed(sale.clone()));
@@ -721,6 +743,7 @@ pub fn check_sale_contract(sale: &Sale, contract: &Contract) -> Result<(), UseCa
 mod tests {
     use super::*;
     use crate::application::usecases::fixtures::{Kit, sacks};
+    use crate::application::usecases::reversal::asked_by;
     use crate::enterprise::value_objects::payment_modality::PaymentModality;
 
     #[test]
@@ -752,9 +775,15 @@ mod tests {
             })
             .collect();
 
-        let released = release_fixation_items(&sale, &titles).unwrap();
+        let mut changes = Changes::default();
+        let cause = asked_by(&kit.owner(), ReversalReason::SaleCanceled);
+        release_fixation_items(&sale, &titles, cause, &mut changes).unwrap();
 
-        let ids: Vec<Uuid> = released.iter().map(|stored| stored.entity().id()).collect();
+        let ids: Vec<Uuid> = changes
+            .titles
+            .iter()
+            .map(|stored| stored.entity().id())
+            .collect();
         let mut sorted = ids.clone();
         sorted.sort();
         assert_eq!(ids.len(), 3);

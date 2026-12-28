@@ -7134,6 +7134,7 @@ mod barter {
 
     use super::*;
     use crate::application::usecases::commercial::undo_sale;
+    use crate::application::usecases::reversal::asked_by;
     use crate::application::usecases::sale::update::{UpdateSaleRequest, UpdateSaleUseCase};
     use crate::application::usecases::settlement::remove::{
         RemoveSettlementRequest, RemoveSettlementUseCase,
@@ -7143,6 +7144,7 @@ mod barter {
     };
     use crate::enterprise::entities::sale::{Sale, SaleDraft};
     use crate::enterprise::value_objects::category_kind::CategoryKind;
+    use crate::enterprise::value_objects::reversal_reason::ReversalReason;
     use shared_kernel::value_objects::MovementKind;
 
     use crate::application::repositories::traits::category_repository::CategoryTotals;
@@ -7513,9 +7515,15 @@ mod barter {
         let (repositories, owner) = (pg.repositories.clone(), pg.owner());
         let mut changes = pg.audited(delivered.id());
         let reversal = tokio::spawn(async move {
-            undo_sale(&repositories, &owner, delivered, &mut changes)
-                .await
-                .unwrap();
+            undo_sale(
+                &repositories,
+                &owner,
+                delivered,
+                asked_by(&owner, ReversalReason::TicketReversed),
+                &mut changes,
+            )
+            .await
+            .unwrap();
             repositories.unit_of_work.commit(changes).await
         });
         wait_until_a_read_waits_on_a_lock(&pool).await;

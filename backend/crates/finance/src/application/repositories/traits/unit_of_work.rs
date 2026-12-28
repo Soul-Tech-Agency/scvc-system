@@ -15,6 +15,7 @@ use crate::enterprise::entities::brokerage::Brokerage;
 use crate::enterprise::entities::card::Card;
 use crate::enterprise::entities::category::Category;
 use crate::enterprise::entities::commission::Commission;
+use crate::enterprise::entities::commission_reversal::{BrokerDebitProposal, CommissionReversal};
 use crate::enterprise::entities::contract::Contract;
 use crate::enterprise::entities::contract_attachment::ContractAttachment;
 use crate::enterprise::entities::contract_link::ContractLink;
@@ -323,6 +324,10 @@ pub struct Changes {
     pub deleted_brokerages: Vec<Brokerage>,
     pub commissions: Vec<Stored<Commission>>,
     pub deleted_commissions: Vec<Commission>,
+    /// ADR 0037 R2 14.3: inserted before the commissions they mark `reversed`.
+    pub commission_reversals: Vec<CommissionReversal>,
+    /// Inserted after the reversals they name.
+    pub broker_debit_proposals: Vec<BrokerDebitProposal>,
     pub quality_standards: Vec<QualityStandard>,
     pub contract_qualities: Vec<ContractQuality>,
     pub harvest_closings: Vec<Stored<HarvestClosing>>,

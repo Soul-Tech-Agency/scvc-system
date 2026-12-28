@@ -12,7 +12,7 @@ A grain merchant's feature on the screens: see `docs/company-kinds.md`.
 - An exit from the company's own stock is a `Sale` to the movement's buyer: priced by a typed price (the buyer's) or by the buyer's sale contract, it generates the receivable (for a sale contract a fixar, one receivable per fixation).
 - A transfer with purpose `Sale` (from the company's own stock to a producer) is also a `Sale`, to that producer: the grain he buys when he wants to withdraw more than he has, at the lousa in effect at that moment (`BoardPrice`) plus `withdrawal_markup_per_sack`.
 - A transfer with purpose `Correction` is neither a purchase nor a sale: it only fixes whose grain it is.
-- A reversal (of a ticket's movement, or of a `Purchase` or `Sale` transfer) cancels the withdrawal, sale, or purchase it undoes and removes its title.
+- A reversal (of a ticket's movement, or of a `Purchase` or `Sale` transfer) cancels the withdrawal, sale, or purchase it undoes; the title of a withdrawal or purchase is removed, and a sale's receivable is reversed (step 5 of Applying a movement in `docs/stock-and-pricing.md`).
 - A purchase or sale without all its prices waits (`Pending`) and generates its title once the prices arrive.
 
 ## Entities

@@ -29,7 +29,13 @@ fn settled_shares(state: &State, company_id: Uuid) -> HashMap<Uuid, i64> {
     let mut paid: HashMap<Uuid, i64> = HashMap::new();
     for title in state.titles.iter().filter(|title| !title.is_removed()) {
         if let TitleOrigin::Brokerage(id) = title.origin() {
-            paid.insert(id, title.settled());
+            let debited: i64 = state
+                .broker_debit_proposals
+                .iter()
+                .filter(|proposal| proposal.brokerage_id() == id)
+                .map(|proposal| proposal.amount())
+                .sum();
+            paid.insert(id, title.settled() - debited);
         }
     }
     let mut shares = HashMap::new();

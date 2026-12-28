@@ -64,7 +64,8 @@ impl SaleItemData {
             fixation_id: item.fixation_id(),
             fixation_fixed_on: fixation.map(|fixation| fixation.fixed_on()),
             fixation_receivable_id: receivable.map(|title| title.id()),
-            fixation_receivable_amount: receivable.map(|title| title.amount()),
+            fixation_receivable_amount: receivable
+                .map(|title| title.amount() - labels.reversed_share(title.id(), None)),
             fixation_receivable_status: receivable
                 .map(|title| fixation_title_status(title, labels).to_string()),
             board_price_id: item.board_price_id(),

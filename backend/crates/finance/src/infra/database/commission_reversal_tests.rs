@@ -21,6 +21,9 @@ use crate::enterprise::value_objects::commission_status::CommissionStatus;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
 
 const BEFORE: &str = "20270108140100";
+const BEFORE_KEY_DROP: &str = "20270109120100";
+const KEY_DROP_DOWN: &str =
+    include_str!("../../../migrations/20270110120000_drop_commissions_origin_key.down.sql");
 const UP: &str = include_str!("../../../migrations/20270109120000_add_commission_reversals.up.sql");
 const DOWN: &str =
     include_str!("../../../migrations/20270109120000_add_commission_reversals.down.sql");
@@ -38,7 +41,7 @@ async fn refused(pool: &PgPool, sql: String, with: &str) {
     assert!(error.contains(with), "{sql}: {error}");
 }
 
-/// One brokerage with an earned commission of 5,000 cents, as SQL: no code writes a reversal yet.
+/// One brokerage with an earned commission of 5,000 cents, as SQL.
 struct Broker {
     company: Uuid,
     broker: Uuid,
@@ -203,6 +206,62 @@ async fn up_down_up_keeps_every_commission_and_its_checks(pool: PgPool) {
 
     assert_eq!(checks(&pool).await, after);
     assert_eq!(rows(&pool, "commissions").await, stored);
+}
+
+async fn origin_keys(pool: &PgPool) -> Vec<String> {
+    sqlx::query_scalar(
+        "SELECT indexname::text FROM pg_indexes
+         WHERE schemaname = 'finance' AND tablename = 'commissions'
+           AND indexname LIKE 'commissions_origin%' ORDER BY 1",
+    )
+    .fetch_all(pool)
+    .await
+    .unwrap()
+}
+
+#[sqlx::test(migrations = false)]
+async fn only_the_key_of_the_active_commissions_stays_and_the_down_brings_the_old_one_back(
+    pool: PgPool,
+) {
+    migrate(&pool).await;
+    Broker::new(&pool, Uuid::now_v7()).await;
+    let stored = rows(&pool, "commissions").await;
+    assert_eq!(origin_keys(&pool).await, ["commissions_origin_active_key"]);
+
+    revert_after(&pool, BEFORE_KEY_DROP).await;
+
+    assert_eq!(
+        origin_keys(&pool).await,
+        ["commissions_origin_active_key", "commissions_origin_key"]
+    );
+    assert_eq!(rows(&pool, "commissions").await, stored);
+
+    reapply_after(&pool, BEFORE_KEY_DROP).await;
+
+    assert_eq!(origin_keys(&pool).await, ["commissions_origin_active_key"]);
+    assert_eq!(rows(&pool, "commissions").await, stored);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_delivery_earns_again_after_a_reversal_and_only_once_and_then_the_down_refuses(
+    pool: PgPool,
+) {
+    migrate(&pool).await;
+    let broker = Broker::new(&pool, Uuid::now_v7()).await;
+    let twice = broker.earn(Uuid::now_v7());
+    refused(&pool, twice, "commissions_origin_active_key").await;
+    broker.reverse(&pool).await;
+
+    run(&pool, broker.earn(Uuid::now_v7())).await.unwrap();
+
+    let thrice = broker.earn(Uuid::now_v7());
+    refused(&pool, thrice, "commissions_origin_active_key").await;
+    refused(
+        &pool,
+        KEY_DROP_DOWN.to_string(),
+        "more than one commission not canceled",
+    )
+    .await;
 }
 
 #[sqlx::test(migrations = false)]

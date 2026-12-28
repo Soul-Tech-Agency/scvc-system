@@ -17,6 +17,7 @@ use crate::application::usecases::commercial::{
 use crate::application::usecases::input_purchase::input_purchase_json;
 use crate::application::usecases::purchase::purchase_json;
 use crate::application::usecases::purchase_request_expense::input_purchase_changed;
+use crate::application::usecases::reversal::{caused_by_event, reversals_json};
 use crate::application::usecases::sale::sale_json;
 use crate::application::usecases::shortfall_charge::{WaiverDelta, level_contracts, return_waiver};
 use crate::application::usecases::withdrawal::partner_contract_link::link_action;
@@ -31,8 +32,11 @@ use crate::enterprise::entities::waiver_shortfall_charge::{
     LevelingSubject, WaiverChange, WaiverContract,
 };
 use crate::enterprise::entities::withdrawal::{Withdrawal, WithdrawalDraft};
+use crate::enterprise::value_objects::calendar::date_of;
 use crate::enterprise::value_objects::commercial_status::CommercialStatus;
 use crate::enterprise::value_objects::commission_origin::CommissionOrigin;
+use crate::enterprise::value_objects::reversal_cause::ReversalCause;
+use crate::enterprise::value_objects::reversal_reason::ReversalReason;
 use crate::enterprise::value_objects::system_category::SystemCategory;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
 use crate::enterprise::value_objects::waiver_shortfall::{LevelingCause, ShortfallOrigin};
@@ -464,6 +468,7 @@ impl ApplyMovementUseCase {
                     actor,
                     purchase.status(),
                     &[CommissionOrigin::Purchase(purchase.id())],
+                    None,
                 )
                 .await?;
             let mut personal = withholding::name_paths(&stored, "");
@@ -511,15 +516,28 @@ impl ApplyMovementUseCase {
                     CHARGE_REVERSAL_UNAVAILABLE,
                 ));
             }
-            let sale = undo_sale(&self.repositories, actor, stored.clone(), changes).await?;
+            let cause = caused_by_event(
+                &self.repositories,
+                actor.company_id(),
+                ReversalReason::TicketReversed,
+                date_of(movement.occurred_at),
+            )
+            .await?;
+            let sale = undo_sale(&self.repositories, actor, stored.clone(), cause, changes).await?;
             let books = self
-                .undo_commission(actor, sale.status(), &sale_commission_origins(&sale))
+                .undo_commission(
+                    actor,
+                    sale.status(),
+                    &sale_commission_origins(&sale),
+                    Some(cause),
+                )
                 .await?;
             let mut after = sale_json(&sale);
-            if let Some(object) = after.as_object_mut()
-                && !books.is_empty()
-            {
-                object.insert("commissions".to_string(), books_json(&books));
+            if let Some(object) = after.as_object_mut() {
+                if !books.is_empty() {
+                    object.insert("commissions".to_string(), books_json(&books));
+                }
+                object.insert("reversals".to_string(), reversals_json(changes));
             }
             changes.actions.push(
                 ActionPerformed::new(actor, ACTION_SALE, "sale", sale.id())
@@ -777,14 +795,16 @@ impl ApplyMovementUseCase {
         actor: &Actor,
         status: CommercialStatus,
         origins: &[CommissionOrigin],
+        cause: Option<ReversalCause>,
     ) -> Result<Vec<Book>, UseCaseError> {
         if status != CommercialStatus::Canceled {
             return Ok(Vec::new());
         }
-        let mut books: Vec<Book> = brokerage::undo(&self.repositories, actor.company_id(), origins)
-            .await?
-            .into_iter()
-            .collect();
+        let mut books: Vec<Book> =
+            brokerage::undo(&self.repositories, actor.company_id(), origins, cause)
+                .await?
+                .into_iter()
+                .collect();
         settle_books(&mut books, &self.repositories, &self.ports, actor).await?;
         Ok(books)
     }
@@ -2611,7 +2631,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn reversing_a_priced_sale_cancels_it_and_removes_its_receivable() {
+    async fn reversing_a_priced_sale_cancels_it_and_reverses_its_receivable() {
         let kit = Kit::new();
         let exit = MovementRegistered {
             counterparty_id: Some(kit.buyer),
@@ -2644,7 +2664,10 @@ mod tests {
             kit.store.state().sales[0].status(),
             CommercialStatus::Canceled
         );
-        assert!(kit.store.live_titles().is_empty());
+        let titles = kit.store.live_titles();
+        assert_eq!(titles.len(), 1);
+        assert!(titles[0].is_reversed());
+        assert_eq!((titles[0].amount(), titles[0].open_amount()), (650_000, 0));
     }
 
     #[tokio::test]
@@ -2690,7 +2713,10 @@ mod tests {
 
         apply(&kit, reversal_of(&exits[1])).await.unwrap();
 
-        assert_eq!(kit.store.live_titles()[0].amount(), 7_800_000);
+        let receivable = kit.store.live_titles()[0].clone();
+        assert_eq!(receivable.amount(), 13_000_000);
+        assert_eq!(receivable.open_amount(), 7_800_000);
+        assert!(!receivable.is_reversed());
         assert_eq!(
             kit.store.state().sales[1].status(),
             CommercialStatus::Canceled
@@ -3297,7 +3323,7 @@ mod tests {
         }
 
         #[tokio::test]
-        async fn reversing_a_sale_cancels_its_commission_and_takes_it_off_the_payable() {
+        async fn reversing_a_sale_reverses_its_commission_and_takes_it_off_the_payable() {
             let kit = Kit::new();
             let (brokerage, exits) = brokered_sales(&kit).await;
             assert_eq!(kit.broker_payable(brokerage.id()).unwrap().amount(), 10_000);
@@ -3306,7 +3332,7 @@ mod tests {
 
             assert_eq!(
                 statuses(&kit),
-                [CommissionStatus::Earned, CommissionStatus::Canceled]
+                [CommissionStatus::Earned, CommissionStatus::Reversed]
             );
             assert_eq!(kit.broker_payable(brokerage.id()).unwrap().amount(), 5_000);
             let action = kit.store.actions().last().unwrap().clone();
@@ -3314,7 +3340,7 @@ mod tests {
         }
 
         #[tokio::test]
-        async fn a_commission_the_brokers_payable_already_paid_stays_reverted() {
+        async fn a_commission_already_paid_is_reversed_and_its_debit_proposed() {
             let kit = Kit::new();
             let (brokerage, exits) = brokered_sales(&kit).await;
             kit.pay(&kit.broker_payable(brokerage.id()).unwrap(), 10_000);
@@ -3327,9 +3353,15 @@ mod tests {
             );
             assert_eq!(
                 statuses(&kit),
-                [CommissionStatus::Earned, CommissionStatus::Reverted]
+                [CommissionStatus::Earned, CommissionStatus::Reversed]
             );
             assert_eq!(kit.broker_payable(brokerage.id()).unwrap().amount(), 10_000);
+            let state = kit.store.state();
+            assert_eq!(state.commission_reversals.len(), 1);
+            assert_eq!(state.commission_reversals[0].amount(), 5_000);
+            assert_eq!(state.broker_debit_proposals.len(), 1);
+            assert_eq!(state.broker_debit_proposals[0].amount(), 5_000);
+            assert_eq!(state.broker_debit_proposals[0].broker_id(), kit.broker);
         }
 
         #[tokio::test]
@@ -3479,7 +3511,7 @@ mod tests {
 
             assert_eq!(
                 statuses(&kit),
-                [CommissionStatus::Earned, CommissionStatus::Canceled]
+                [CommissionStatus::Earned, CommissionStatus::Reversed]
             );
             assert_eq!(kit.broker_payable(brokerage.id()).unwrap().amount(), 5_000);
             assert_eq!(
@@ -3493,7 +3525,7 @@ mod tests {
         }
 
         #[tokio::test]
-        async fn a_commission_is_canceled_while_the_payable_keeps_at_least_what_was_paid() {
+        async fn a_commission_reversed_proposes_no_debit_while_the_payable_keeps_what_was_paid() {
             let kit = Kit::new();
             let (brokerage, exits) = brokered_sales(&kit).await;
             kit.pay(&kit.broker_payable(brokerage.id()).unwrap(), 5_000);
@@ -3502,15 +3534,16 @@ mod tests {
 
             assert_eq!(
                 statuses(&kit),
-                [CommissionStatus::Earned, CommissionStatus::Canceled]
+                [CommissionStatus::Earned, CommissionStatus::Reversed]
             );
             let payable = kit.broker_payable(brokerage.id()).unwrap();
             assert_eq!(payable.amount(), 5_000);
             assert_eq!(payable.settled(), 5_000);
+            assert!(kit.store.state().broker_debit_proposals.is_empty());
         }
 
         #[tokio::test]
-        async fn a_commission_stays_reverted_when_one_cent_more_than_what_is_left_was_paid() {
+        async fn one_cent_paid_above_what_is_left_is_the_debit_proposed() {
             let kit = Kit::new();
             let (brokerage, exits) = brokered_sales(&kit).await;
             kit.pay(&kit.broker_payable(brokerage.id()).unwrap(), 5_001);
@@ -3519,11 +3552,12 @@ mod tests {
 
             assert_eq!(
                 statuses(&kit),
-                [CommissionStatus::Earned, CommissionStatus::Reverted]
+                [CommissionStatus::Earned, CommissionStatus::Reversed]
             );
             let payable = kit.broker_payable(brokerage.id()).unwrap();
-            assert_eq!(payable.amount(), 10_000);
+            assert_eq!(payable.amount(), 5_001);
             assert_eq!(payable.settled(), 5_001);
+            assert_eq!(kit.store.state().broker_debit_proposals[0].amount(), 1);
         }
     }
 
@@ -3631,17 +3665,23 @@ mod tests {
         assert_eq!(outcome, MovementOutcome::SaleUndone(sale_id));
         let state = kit.store.state();
         assert_eq!(state.sales[0].status(), CommercialStatus::Canceled);
-        assert!(state.offsets.iter().all(|offset| offset.is_removed()));
         assert!(
             state
-                .settlements
+                .offsets
                 .iter()
-                .all(|settlement| settlement.is_removed())
+                .all(|offset| offset.is_removed() != offset.is_reversal())
         );
+        let live: Vec<_> = state
+            .settlements
+            .iter()
+            .filter(|settlement| !settlement.is_removed())
+            .collect();
+        assert_eq!(live.len(), 1);
+        assert_eq!(live[0].amount(), 7_200_000);
         let titles: Vec<&Title> = state
             .titles
             .iter()
-            .filter(|title| !title.is_removed())
+            .filter(|title| !title.is_removed() && !title.is_reversed())
             .collect();
         assert_eq!(titles.len(), 1);
         assert_eq!(titles[0].id(), payable.id());
