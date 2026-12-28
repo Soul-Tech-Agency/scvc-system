@@ -1,0 +1,252 @@
+import { describe, expect, it } from "vitest";
+
+import { ApiError } from "@/lib/api/api-error";
+
+import {
+  SPLIT_CONTRACT_A,
+  SPLIT_CONTRACT_B,
+  TITLE_ID,
+  aSaleAllocation,
+  aSplitCandidate,
+  aTicketToSplit,
+  sacks,
+} from "../test/factories";
+import { saleSplitSchema } from "../schemas/sale-split-schema";
+import { changedSaleBody, rereadSaleValues, salePriceDefaults } from "../schemas/sale-price-schema";
+import {
+  allocationStatus,
+  excessOf,
+  kgAndSacks,
+  overContractTexts,
+  partContractsText,
+  restFor,
+  splitBody,
+  splitChanged,
+  splitChanges,
+  splitEndingQuestion,
+  splitItemOrigin,
+  splitSum,
+  startingLines,
+} from "./sale-split";
+
+const TICKET = 76_500_000;
+
+function plain(text: string): string {
+  return text.replace(/\s/g, " ");
+}
+
+const partA = aSaleAllocation({ title_id: TITLE_ID, title_amount: 3_843_960 });
+const partB = aSaleAllocation({
+  id: "part-b",
+  contract_id: SPLIT_CONTRACT_B,
+  contract_number: "038/2026",
+  contract_price_per_sack: 12_200,
+  position: 2,
+  quantity: 57_280_200,
+  value: 11_646_974,
+});
+const candidateB = aSplitCandidate({
+  contract_id: SPLIT_CONTRACT_B,
+  number: "038/2026",
+  price_per_sack: 12_200,
+  has_brokerage: true,
+});
+
+describe("the arithmetic of a split", () => {
+  it("shows kilograms with at least one decimal, never hides grams, and puts the sacas beside", () => {
+    expect(plain(kgAndSacks(19_219_800))).toBe("19.219,8 kg (320,33 sc)");
+    expect(plain(kgAndSacks(TICKET))).toBe("76.500,0 kg (1.275,00 sc)");
+    expect(plain(kgAndSacks(1_234_567))).toBe("1.234,567 kg (20,58 sc)");
+  });
+
+  it("gives the last part the remaining grams, not rounded sacas", () => {
+    const lines = [
+      { contract: "a", quantity: 19_219_800 },
+      { contract: "b", quantity: null },
+    ];
+    const rest = restFor(lines, 1, TICKET);
+    expect(rest).toBe(57_280_200);
+    expect(splitSum([lines[0]!, { contract: "b", quantity: rest }])).toBe(TICKET);
+    expect(restFor([{ contract: "a", quantity: 19_219_801 }], 1, TICKET)).toBe(57_280_199);
+    expect(restFor([{ contract: "a", quantity: TICKET + 1 }], 1, TICKET)).toBe(0);
+  });
+
+  it("measures the excess from what the contract has without this sale", () => {
+    const candidate = { delivered: sacks(900), quantity: sacks(1_000) };
+    expect(excessOf(candidate, sacks(100))).toBe(0);
+    expect(excessOf(candidate, sacks(135))).toBe(sacks(35));
+    expect(excessOf({ delivered: sacks(1_010), quantity: sacks(1_000) }, sacks(5))).toBe(sacks(15));
+  });
+
+  it("starts from the saved parts, the contract that asked, or the suggestion", () => {
+    const sale = aTicketToSplit();
+    const suggestion = {
+      candidates: [aSplitCandidate(), candidateB],
+      lines: [{ contract_id: SPLIT_CONTRACT_A, quantity: TICKET }],
+    };
+    expect(startingLines(sale, suggestion, null)).toEqual({
+      lines: [{ contract: SPLIT_CONTRACT_A, quantity: TICKET }],
+      focus: null,
+      suggested: true,
+    });
+    const partly = aTicketToSplit({ allocations: [partA], unallocated_quantity: 57_280_200 });
+    expect(startingLines(partly, suggestion, SPLIT_CONTRACT_B)).toEqual({
+      lines: [
+        { contract: SPLIT_CONTRACT_A, quantity: 19_219_800 },
+        { contract: SPLIT_CONTRACT_B, quantity: 57_280_200 },
+      ],
+      focus: 1,
+      suggested: false,
+    });
+    expect(startingLines(partly, suggestion, SPLIT_CONTRACT_A).focus).toBe(0);
+    expect(startingLines(sale, { candidates: [], lines: [] }, null).lines).toEqual([{ contract: null, quantity: null }]);
+  });
+});
+
+describe("what a split sends and says", () => {
+  it("sends the version, the lines, and only what applies", () => {
+    const lines = [{ contract_id: SPLIT_CONTRACT_A, quantity: 10 }];
+    expect(splitBody({ lines, remainder: null }, 3, false)).toEqual({ version: 3, allocations: lines });
+    expect(splitBody({ lines: [], remainder: 12_000 }, 4, true)).toEqual({
+      version: 4,
+      allocations: [],
+      remainder_price_per_sack: 12_000,
+      confirm_over_contract: true,
+    });
+  });
+
+  it("lists what changes, and says so when nothing did", () => {
+    const sale = aTicketToSplit({ allocations: [partB, partA], unallocated_quantity: 0 });
+    const candidates = [aSplitCandidate(), candidateB];
+    const same = {
+      lines: [
+        { contract: SPLIT_CONTRACT_A, quantity: 19_219_800 },
+        { contract: SPLIT_CONTRACT_B, quantity: 57_280_200 },
+      ],
+      remainder: null,
+    };
+    expect(splitChanged(same, sale)).toBe(false);
+    expect(splitChanges(same, sale, candidates)).toEqual(["Nada mudou."]);
+    const moved = { lines: [{ contract: SPLIT_CONTRACT_B, quantity: TICKET }], remainder: null };
+    expect(splitChanges(moved, sale, candidates)).toEqual([
+      "1 conta a receber, com o preço e o vencimento do contrato.",
+      "A conta do contrato 037/2026 é estornada.",
+      "A comissão do corretor segue cada parte.",
+      "Com o ticket todo precificado, a venda fica Precificada e a divisão não muda mais.",
+    ]);
+  });
+
+  it("reads an over-contract refusal with the excess, and without it for who can not read contracts", () => {
+    const refusal = (details: Record<string, unknown>) =>
+      new ApiError({
+        status: 422,
+        code: "allocation_over_contract",
+        message: "Esta alocação passa a quantidade do contrato 038/2026. Confirme para lançar assim.",
+        details,
+      });
+    expect(
+      overContractTexts(refusal({ over_contract: [{ contract_id: "b", number: "038/2026", excess: 8_100_000 }] })).map(plain),
+    ).toEqual(["O contrato 038/2026 fica 8.100,0 kg (135,00 sc) acima da quantidade contratada."]);
+    expect(overContractTexts(refusal({ contract_id: "b" }))).toEqual([
+      "Esta alocação passa a quantidade do contrato 038/2026. Confirme para lançar assim.",
+    ]);
+  });
+
+  it("names the state, the contracts, and the origin of each price", () => {
+    const sale = aTicketToSplit({ allocations: [partB, partA], unallocated_quantity: 0 });
+    expect(allocationStatus(aTicketToSplit())).toBe("none");
+    expect(allocationStatus({ ...sale, unallocated_quantity: 1 })).toBe("partial");
+    expect(partContractsText(sale)).toEqual({ text: "037/2026 e 038/2026", title: null });
+    const three = { allocations: [partA, partB, { ...partB, id: "c", contract_number: "039/2026", position: 3 }] };
+    expect(partContractsText(three)).toEqual({ text: "3 contratos", title: "037/2026, 038/2026, 039/2026" });
+    const item = {
+      quantity: 57_280_200,
+      price_per_sack: 12_200,
+      value: 11_646_974,
+      board_price: null,
+      board_price_effective_at: null,
+      board_price_id: null,
+      fixation_id: null,
+      fixation_fixed_on: null,
+      fixation_receivable_id: null,
+      fixation_receivable_amount: null,
+      fixation_receivable_status: null,
+    };
+    expect(splitItemOrigin(sale, item)).toBe("Preço do contrato 038/2026");
+    const partly = { ...sale, allocations: [partA], unallocated_quantity: 57_280_200 };
+    expect(splitItemOrigin(partly, { ...item, price_per_sack: null })).toBe("Sem contrato e sem preço");
+    expect(splitItemOrigin({ ...partly, price_per_sack: 11_000 }, { ...item, price_per_sack: 11_000 })).toBe(
+      "Preço digitado da parte sem contrato",
+    );
+  });
+
+  it("lists what ending the split reverses and creates", () => {
+    const sale = aTicketToSplit({ allocations: [partA], unallocated_quantity: 57_280_200 });
+    const ended = splitEndingQuestion(sale, { buyer: "Empresa B", price: 12_000 });
+    expect(ended.title).toBe("Desfazer a divisão desta venda?");
+    expect(ended.lines.map(plain)).toEqual([
+      "Contrato 037/2026, 19.219,8 kg (320,33 sc); a conta de R$ 38.439,60 é estornada.",
+      "Depois: uma conta a receber de R$ 153.000,00 para Empresa B, com o preço digitado para o ticket todo, em 05/03/2026.",
+    ]);
+    const buyer = splitEndingQuestion(sale, { buyer: "Empresa C" });
+    expect(buyer.lines[0]).toBe(
+      "Trocar o comprador refaz as contas e as comissões das partes desta venda. Confirme para continuar.",
+    );
+    expect(plain(buyer.lines[1] ?? "")).toBe(
+      "Conta de R$ 38.439,60 do contrato 037/2026: estornada e feita de novo para Empresa C.",
+    );
+  });
+});
+
+describe("the split's form", () => {
+  const schema = saleSplitSchema(TICKET);
+
+  it("asks for the contract and the quantity of each line, once per contract", () => {
+    const result = schema.safeParse({
+      lines: [
+        { contract: null, quantity: null },
+        { contract: SPLIT_CONTRACT_A, quantity: 0 },
+        { contract: SPLIT_CONTRACT_A, quantity: 10 },
+      ],
+      remainder: 0,
+    });
+    expect(result.success).toBe(false);
+    expect(result.error?.issues.map((issue) => [issue.path.join("."), issue.message])).toEqual([
+      ["lines.0.contract", "Escolha o contrato."],
+      ["lines.0.quantity", "Informe uma quantidade maior que zero."],
+      ["lines.1.quantity", "Informe uma quantidade maior que zero."],
+      ["lines.2.contract", "Este contrato já está em outra linha. Junte as quantidades numa linha só."],
+      ["remainder", "Informe um valor maior que zero."],
+    ]);
+  });
+
+  it("drops the remainder's price when nothing is left", () => {
+    expect(schema.parse({ lines: [{ contract: SPLIT_CONTRACT_A, quantity: TICKET }], remainder: { invalid: "x" } })).toEqual({
+      lines: [{ contract_id: SPLIT_CONTRACT_A, quantity: TICKET }],
+      remainder: null,
+    });
+  });
+});
+
+describe("the price dialog's values of a split sale", () => {
+  const split = { buyer_id: "b", price_per_sack: 11_000, contract_id: null, allocations: [partA] };
+  const whole = { ...split, allocations: [] };
+
+  it("keeps the split by default, and any price ends it, even the remainder's own", () => {
+    expect(salePriceDefaults(split)).toEqual({ buyer: "b", mode: "keep", price: null, contract: null });
+    expect(changedSaleBody({ buyer_id: "b" }, split)).toBeNull();
+    expect(changedSaleBody({ buyer_id: "c" }, split)).toEqual({ buyer_id: "c" });
+    expect(changedSaleBody({ buyer_id: "b", price_per_sack: 11_000 }, split)).toEqual({ price_per_sack: 11_000 });
+    expect(changedSaleBody({ buyer_id: "b", price_per_sack: 11_000 }, whole)).toBeNull();
+  });
+
+  it("follows a sale that became split, or stopped being it, while the dialog was open", () => {
+    expect(rereadSaleValues(salePriceDefaults(whole), whole, split).mode).toBe("keep");
+    expect(rereadSaleValues({ ...salePriceDefaults(split), buyer: "c" }, split, whole)).toEqual({
+      buyer: "c",
+      mode: "typed",
+      price: 11_000,
+      contract: null,
+    });
+  });
+});

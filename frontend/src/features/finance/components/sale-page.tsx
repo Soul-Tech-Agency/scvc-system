@@ -59,14 +59,27 @@ import {
   historyPath,
   movementPath,
   newMovementPath,
+  saleSplitPath,
   ticketPath,
   titleHref,
 } from "../lib/paths";
+import {
+  OVER_CONTRACT_LABEL,
+  REMAINDER_NOTE_TEXT,
+  contractNamed,
+  hasSettledPart,
+  isOverContract,
+  isSplitSale,
+  partName,
+  remainderMissingText,
+  saleParts,
+  splitItemOrigin,
+} from "../lib/sale-split";
 import { BoardPriceDialog } from "./board-price-dialog";
 import { CancelSaleDialog } from "./commercial-dialogs";
 import { useTicketLinks } from "./commercial-filters";
 import { TitleSkeleton } from "./detail-parts";
-import { CommercialStatusBadge, TitleBadges, commercialStatusLabel } from "./finance-badges";
+import { CommercialStatusBadge, OverContractBadge, TitleBadges, commercialStatusLabel } from "./finance-badges";
 import {
   DetailSection,
   HarvestValue,
@@ -79,6 +92,7 @@ import {
 } from "./operation-parts";
 import { OperationReverse, reverseTargetOf, type ReverseTarget } from "./operation-reverse";
 import { RowActions, type RowAction } from "./row-actions";
+import { SALE_CONTRACTS_TEXTS, SaleContractsSection, useCanSplit } from "./sale-contracts-section";
 import { SalePriceDialog } from "./sale-price-dialog";
 import { StatusBlock } from "./status-block";
 import { TextLink } from "@/components/shared/text-link";
@@ -188,16 +202,39 @@ function ContractValue({ sale }: { sale: Sale }) {
   const canRead = useCan("contract:read");
   const text = saleContractText(sale);
   if (!text || !sale.contract_id) return null;
-  if (!canRead) return <span className="wrap-anywhere">{text}</span>;
-  return (
+  const name = canRead ? (
     <TextLink href={contractPath(sale.contract_id)} className="wrap-anywhere">
       {text}
     </TextLink>
+  ) : (
+    <span className="wrap-anywhere">{text}</span>
+  );
+  if (!isOverContract(sale)) return name;
+  return (
+    <span className="flex flex-col items-start gap-1">
+      {name}
+      <OverContractBadge label={OVER_CONTRACT_LABEL} />
+    </span>
   );
 }
 
 function receivableLinks(sale: Sale, canSeeTitles: boolean): { href: string; label: string }[] {
   if (!canSeeTitles) return [];
+  if (isSplitSale(sale)) {
+    return [
+      ...saleParts(sale).flatMap((part) => {
+        const name = contractNamed(partName(part));
+        return part.title_id
+          ? [{ href: titleHref(part.title_id, "receivable"), label: `${name.charAt(0).toUpperCase()}${name.slice(1)}` }]
+          : [];
+      }),
+      ...fixationReceivables(sale).map((receivable) => ({
+        href: titleHref(receivable.id, "receivable"),
+        label: fixationReceivableText(sale, receivable),
+      })),
+      ...(sale.title_id ? [{ href: titleHref(sale.title_id, "receivable"), label: "Parte sem contrato" }] : []),
+    ];
+  }
   if (sale.title_id) return [{ href: titleHref(sale.title_id, "receivable"), label: SALE_TEXTS.seeTitle }];
   const receivables = fixationReceivables(sale);
   if (receivables.length === 1 && receivables[0]) {
@@ -228,6 +265,7 @@ function SaleStatus({
   const canSeeTitles = useCan("title:read");
   const canReadContracts = useCan("contract:read");
   const canPost = useCan("board_price:create");
+  const canSplit = useCanSplit()(sale);
   const links = receivableLinks(sale, canSeeTitles);
 
   if (sale.status === "pending") {
@@ -239,7 +277,36 @@ function SaleStatus({
     const product = sale.product_name ?? "Produto removido";
     const items: ReactNode[] = [];
     if (sale.buyer_id === null) items.push(<li key="buyer">{SALE_TEXTS.missingBuyer}</li>);
-    if (waitsFixation) {
+    const split = isSplitSale(sale);
+    const remainderMissing = split && sale.unallocated_quantity > 0 && sale.price_per_sack === null;
+    if (split) {
+      for (const part of saleParts(sale)) {
+        if (part.contract_pricing !== "to_be_fixed" || part.unpriced_quantity <= 0) continue;
+        items.push(
+          <li key={part.id}>
+            {fixationWaitText(part.unpriced_quantity, part.contract_partner_name ?? "Parceiro removido")}
+            {canReadContracts ? (
+              <>
+                {" "}
+                <TextLink href={contractPath(part.contract_id)} className="text-current underline">
+                  {part.contract_number
+                    ? `Registrar fixação no contrato ${part.contract_number}`
+                    : SALE_TEXTS.registerFixation}
+                </TextLink>
+              </>
+            ) : null}
+          </li>,
+        );
+      }
+      if (remainderMissing) {
+        items.push(
+          <li key="remainder" className="flex flex-col gap-1 wrap-anywhere">
+            <span>{remainderMissingText(sale.unallocated_quantity)}</span>
+            <span>{REMAINDER_NOTE_TEXT}</span>
+          </li>,
+        );
+      }
+    } else if (waitsFixation) {
       items.push(
         <li key="price">
           {fixationWaitText(sale.unpriced_quantity, sale.contract_partner_name ?? "Parceiro removido")}
@@ -271,6 +338,11 @@ function SaleStatus({
           {canUpdate ? (
             <Button type="button" onClick={onDefine} className="max-sm:w-full">
               {SALE_TEXTS.define}
+            </Button>
+          ) : null}
+          {remainderMissing && canSplit ? (
+            <Button asChild variant="outline" className="text-foreground max-sm:w-full">
+              <Link href={saleSplitPath(sale.id)}>{SALE_CONTRACTS_TEXTS.divide}</Link>
             </Button>
           ) : null}
           {waitsFixation && canReadContracts && sale.contract_id ? (
@@ -336,7 +408,7 @@ function shownItems(sale: Sale): SaleItem[] {
 
 function ItemOrigin({ sale, item }: { sale: Sale; item: SaleItem }) {
   const canReadContracts = useCan("contract:read");
-  const text = saleItemOrigin(sale, item);
+  const text = isSplitSale(sale) ? splitItemOrigin(sale, item) : saleItemOrigin(sale, item);
   if (item.fixation_id && sale.contract_id && canReadContracts) {
     return <TextLink href={contractPath(sale.contract_id)}>{text}</TextLink>;
   }
@@ -466,7 +538,19 @@ function MoneyAndStock({ sale }: { sale: Sale }) {
   const canOpenTickets = useTicketLinks();
   const receivables = fixationReceivables(sale);
   let title: ReactNode = null;
-  if (sale.title_id) {
+  if (isSplitSale(sale) && (sale.title_id || receivables.length > 0 || sale.allocations.some((part) => part.title_id))) {
+    title = (
+      <span className="flex flex-col gap-1">
+        {saleParts(sale).map((part) => (
+          <TitleSummary key={part.id} record={part} kind="receivable" show="amount" />
+        ))}
+        {receivables.map((receivable) => (
+          <FixationReceivableLine key={receivable.id} sale={sale} receivable={receivable} />
+        ))}
+        <TitleSummary record={sale} kind="receivable" show="amount" />
+      </span>
+    );
+  } else if (sale.title_id) {
     title = <TitleSummary record={sale} kind="receivable" show="amount" reverted={sale.status === "reverted"} />;
   } else if (receivables.length > 0) {
     title = (
@@ -483,7 +567,7 @@ function MoneyAndStock({ sale }: { sale: Sale }) {
   return (
     <DetailSection id="no-financeiro" title={SALE_TEXTS.money}>
       <LabeledValueList>
-        <LabeledValue label={receivables.length > 0 && !sale.title_id ? "Contas a receber" : "Conta a receber"} value={title} />
+        <LabeledValue label={isSplitSale(sale) || (receivables.length > 0 && !sale.title_id) ? "Contas a receber" : "Conta a receber"} value={title} />
         {canSeeMovements ? (
           <LabeledValue label="Movimento" value={<TextLink href={movementPath(sale.movement_id)}>{SALE_TEXTS.seeMovement}</TextLink>} />
         ) : null}
@@ -568,7 +652,7 @@ function FixSection({
     body = (
       <>
         <p className="max-w-prose text-sm">{text}</p>
-        {sale.title_has_settlements ? (
+        {hasSettledPart(sale) ? (
           <Alert variant="warning" role="status">
             <TriangleAlert aria-hidden="true" />
             <AlertDescription>{SALE_TEXTS.fixSettled}</AlertDescription>
@@ -581,7 +665,9 @@ function FixSection({
     body = (
       <div className="flex flex-col items-start gap-1 text-sm">
         <p>{SALE_TEXTS.fixReverted}</p>
-        {canSeeTitles && sale.title_id ? (
+        {isSplitSale(sale) ? (
+          <StatusLinks links={receivableLinks(sale, canSeeTitles)} />
+        ) : canSeeTitles && sale.title_id ? (
           <TextLink href={titleHref(sale.title_id, "receivable")}>{SALE_TEXTS.seeTitle}</TextLink>
         ) : null}
       </div>
@@ -617,6 +703,7 @@ function SaleView({
   const canMove = useCan("movement:create");
   const canSeeHistory = useCan("change_record:read");
   const canOpenTickets = useTicketLinks();
+  const canSplit = useCanSplit()(sale);
   const statusHeading = useRef<HTMLHeadingElement>(null);
   const finished = useRef(false);
   const [dialog, setDialog] = useState<SaleDialog>(null);
@@ -629,11 +716,12 @@ function SaleView({
   const openReverse = () => setReversing(reverseTargetOf("sale", sale, sale.movement_id));
 
   const menu: RowAction[] = [
+    ...(canSplit ? [{ kind: "link" as const, label: SALE_CONTRACTS_TEXTS.divide, href: saleSplitPath(sale.id) }] : []),
     ...(canOpenTickets && sale.ticket_id
       ? [{ kind: "link" as const, label: "Ver o ticket", href: ticketPath(sale.ticket_id) }]
       : []),
     ...(canSeeMovements ? [{ kind: "link" as const, label: SALE_TEXTS.seeMovement, href: movementPath(sale.movement_id) }] : []),
-    ...(canSeeTitles && sale.title_id
+    ...(canSeeTitles && sale.title_id && !isSplitSale(sale)
       ? [{ kind: "link" as const, label: "Ver conta a receber", href: titleHref(sale.title_id, "receivable") }]
       : []),
     ...(canSeeHistory ? [{ kind: "link" as const, label: "Ver histórico", href: historyPath("sale", sale.id) }] : []),
@@ -704,6 +792,11 @@ function SaleView({
           <LabeledValue label="Origem" value={<OriginValue sale={sale} />} />
         </LabeledValueList>
       </DetailSection>
+      {sale.movement_kind !== "transfer" &&
+      sale.contract_id === null &&
+      (sale.allocations.length > 0 || sale.status === "pending" || sale.status === "priced") ? (
+        <SaleContractsSection sale={sale} />
+      ) : null}
       <ValuesSection sale={sale} />
       <MoneyAndStock sale={sale} />
       <OperationInvoices
