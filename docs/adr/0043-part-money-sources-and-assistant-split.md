@@ -359,6 +359,56 @@ All are based on `13ec207d`; each gets a merge of `main` first (conflicts back t
 3. **The R2 release (revision 2, CR F-5).** The user's rules of 2026-12-12/13: R2 ships **only with B3**, and a release carrying R2 is applied in production **only after "pode aplicar" on a named run of `docs/ops/checks/r2-dry-run.sql`** (`agent/prodchecks`). D-1 adds: B4 never ships without its reversals. So **B3, B4 + b4qa and 1-0a..1-0e** are built on one integration branch and reach `main` in **one PR**; that PR is merged only when DevOps has the user's "pode aplicar" on the named r2 dry run of the production data. B3 never reaches `main` or production apart from R2.
    - **Two releases (coordinator, 2026-12-27; the two-release rule of `backend/docs/production-data.md` wins over the one PR above).** The parts that only read go out one release before the rest: B3's reads of the `sale_allocation` origin, 1-0a, 1-0b1 and 1-0b2. Nothing in that release writes a new origin, purpose, reason code or pointer. B3's writes, B4 + b4qa and 1-0c1..1-0e follow in a later release, together, so B4 still never ships without its reversals. The first release carries R2's schema, so it too is applied in production only after "pode aplicar" on the named r2 dry run.
    - **Before 1-0c2 (coordinator, 2026-12-27).** (a) One more reading release goes out first: a partial reversal (`fixation_released`) must not read as settled money in the title (`settled_amount`, `settled_money`, status), the title filters, the shareholder position, nor stay in the expected amount (`due`). 1-0c2 can then roll back to that release. (b) A reversed title is not "settled": it has its own status, "Estornado", and its own filter. This is the coordinator's decision, open to the user's change. (c) The expected amount already leaves a reversed title out, so the "Estornado" deduction of ADR 0042 must not be taken from it a second time. Built on 2026-12-28 (patches 8 and 9 of the reading release), with 1-0c1's reading half: the migration `20270109120000`, the commission status `reversed`, the title origin `broker_debit`, and the purge and export of both tables. Left for 1-0c2: the drop of `commissions_origin_key`, `broker_debit_decisions`, and ending instead of removing a brokerage with a reversed commission.
+   - **1-0d in two releases (2026-12-28).** R2 §8.3's "all in one release" and its guard change.
+     - *Reading release:* the empty link table with its triggers and purge (`20270109130000`), the view (`20270109130100`) and the export file. No guard: an empty table has nothing to protect.
+     - *Linking release:* the link insert. It is a backfill: it waits for the user's approval and a new dry run. Its selection leaves out a reversed remainder receivable of a sale later given whole to a contract. Its migration opens with the guard below, which lists the sales it finds; the dry run runs the same three queries first. A split sale is valid, and DR-1c/DR-1d (items and offsets) don't stop it, since they aren't money links.
+     - *Index:* the view reads the active commissions through `commissions_origin_active_key`. Its reversed ones, and the second half of `of_deliveries`, have no index by origin once `20270110120000` drops `commissions_origin_key`. The writing release needs, additive: `CREATE INDEX commissions_inactive_origin_idx ON finance.commissions (origin, origin_id) WHERE status IN ('canceled', 'reversed')`.
+
+     ```sql
+     DO $$
+     DECLARE
+       found TEXT;
+     BEGIN
+       SELECT string_agg(s.id::text, ', ' ORDER BY s.id) INTO found
+       FROM finance.sales s
+       LEFT JOIN finance.sale_allocations a
+         ON a.sale_id = s.id AND a.ended_at IS NULL AND a.quantity = s.quantity
+       WHERE a.contract_id IS DISTINCT FROM s.contract_id;
+       IF found IS NOT NULL THEN
+         RAISE EXCEPTION 'sale_allocation_legacy_links: sales whose contract is not the one of their whole allocation: %', found;
+       END IF;
+
+       SELECT string_agg(s.id::text, ', ' ORDER BY s.id) INTO found
+       FROM finance.sales s
+       JOIN finance.sale_allocations a
+         ON a.sale_id = s.id AND a.ended_at IS NULL AND a.quantity = s.quantity
+       WHERE EXISTS (SELECT 1 FROM finance.titles t
+                      WHERE t.origin = 'sale' AND t.origin_id = s.id
+                        AND t.deleted_at IS NULL AND t.reversed_by_offset_id IS NULL)
+         AND EXISTS (SELECT 1 FROM finance.titles t
+                      WHERE t.origin = 'sale_allocation' AND t.origin_id = a.id
+                        AND t.deleted_at IS NULL AND t.reversed_by_offset_id IS NULL);
+       IF found IS NOT NULL THEN
+         RAISE EXCEPTION 'sale_allocation_legacy_links: whole sales with receivables under both origins: %', found;
+       END IF;
+
+       SELECT string_agg(s.id::text, ', ' ORDER BY s.id) INTO found
+       FROM finance.sales s
+       JOIN finance.sale_allocations a
+         ON a.sale_id = s.id AND a.ended_at IS NULL AND a.quantity = s.quantity
+       WHERE EXISTS (SELECT 1 FROM finance.commissions c
+                     JOIN finance.brokerages b ON b.id = c.brokerage_id
+                      WHERE c.origin = 'sale' AND c.origin_id = s.id
+                        AND b.contract_id = a.contract_id
+                        AND c.status NOT IN ('canceled', 'reversed'))
+         AND EXISTS (SELECT 1 FROM finance.commissions c
+                      WHERE c.origin = 'sale_allocation' AND c.origin_id = a.id
+                        AND c.status NOT IN ('canceled', 'reversed'));
+       IF found IS NOT NULL THEN
+         RAISE EXCEPTION 'sale_allocation_legacy_links: whole sales with commissions under both origins: %', found;
+       END IF;
+     END $$;
+     ```
 4. 2-C and 2-A can be built on the integration branch while 1-0 is in progress (they don't touch the retire path).
 5. **2-D (B5a + FX3) and 2-B** on top of the R2 release; 2-B goes last because it regenerates `openapi.json` with every route of the train. Consequence the user should know (section 13, U-5): the assistant's split (D-19's first delivery) reaches production with the R2 release, not before.
 6. **Held:** `agent/fe-split` until 1-E's design (its purchase screens call routes that don't exist yet); B6 is replaced by 2-B/1-F.
