@@ -119,7 +119,7 @@ test.describe("Perfil fiscal", () => {
     await dialog.getByRole("button", { name: "Passar para produção" }).click();
 
     await expect(page.getByText("Ambiente alterado para produção.")).toBeVisible();
-    await expect(page.getByRole("heading", { name: "Situação: Pronto para emitir notas" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Situação: Emissão em produção ainda não liberada" })).toBeVisible();
   });
 });
 

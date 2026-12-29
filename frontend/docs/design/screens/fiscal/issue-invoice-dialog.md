@@ -81,12 +81,14 @@ The table lists the received notes linked to the operation (`GET /invoices?opera
 |                                                              |
 | O sistema escolhe a regra fiscal pelo tipo do cliente e pelo |
 | destino da venda. Você não precisa escolher.                 |
+| As bases de cálculo do PIS, da COFINS, do IBS e da CBS ainda |
+| precisam ser confirmadas pelo contador.                      |
 |                                                              |
 |                        [ Cancelar ] [ Emitir nota ]          |
 +--------------------------------------------------------------+
 ```
 
-`sm:max-w-lg`. The environment alert is drawn only for an owner, because only the owner can read the fiscal profile (Q53); for anyone else the environment shows on the note once it exists.
+`sm:max-w-lg`. The sentence about the bases stays until the accountant answers which ones to use (2026-12-29). The environment alert is drawn only for an owner, because only the owner can read the fiscal profile (Q53); for anyone else the environment shows on the note once it exists.
 
 The **result** of a note that SEFAZ rejected or denied replaces the dialog's content (a result the user must read, 6.4):
 

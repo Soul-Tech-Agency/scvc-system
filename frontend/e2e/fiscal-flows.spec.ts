@@ -195,7 +195,7 @@ test.describe("Perfil fiscal with the keyboard only", () => {
     await page.keyboard.press("Enter");
 
     await expect(page.getByText("Ambiente alterado para produção.")).toBeVisible();
-    await expect(page.getByRole("heading", { name: "Situação: Pronto para emitir notas", exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Situação: Emissão em produção ainda não liberada", exact: true })).toBeVisible();
     await expect(page.getByRole("heading", { name: "Ambiente das notas" })).toBeFocused();
     await expect(page.getByRole("status").filter({ hasText: "Ambiente: Produção." })).toHaveCount(1);
   });
@@ -632,20 +632,55 @@ test.describe("The lists with the keyboard only", () => {
     expect(await wcagViolations(page)).toEqual([]);
   });
 
-  test("keeps the new rule from being saved and says why", async ({ page }) => {
-    const calls = await open(page, "/fiscal/regras/nova");
+  test("registers a rule with the taxes of the accountant", async ({ page }) => {
+    test.slow();
+    let body: unknown = null;
+    await open(
+      page,
+      `/fiscal/regras/nova?operacao=sale&perfil=${cooperative.id}&destino=in_state`,
+      api({
+        "POST /tax-rules": (request) => {
+          body = request.postDataJSON();
+          return { status: 201, body: { data: aTaxRule() } };
+        },
+      }),
+    );
     await waitForHydration(page);
+    const pick = async (field: string, option: RegExp) => {
+      await page.getByRole("combobox", { name: field }).click();
+      await page.getByRole("option", { name: option }).click();
+    };
 
-    const nature = page.getByRole("textbox", { name: "Natureza da operação" });
-    await nature.fill("Venda de produção do estabelecimento");
+    await expect(page.getByRole("textbox", { name: "Nome da regra" })).toHaveValue("Venda a cooperativa dentro do estado");
+    await page.getByRole("textbox", { name: "Natureza da operação" }).fill("Venda de produção do estabelecimento");
     await page.getByRole("textbox", { name: "CFOP" }).fill("5101");
-    await nature.press("Enter");
+    await page.getByRole("button", { name: "Cadastrar regra" }).click();
+    await expect(page.getByText("Escolha o CST do ICMS.")).toBeVisible();
+    expect(body).toBeNull();
 
-    await expect(page.getByRole("button", { name: "Cadastrar regra" })).toBeDisabled();
-    await expect(
-      page.getByText("Os campos dos tributos ainda estão sendo definidos com o contador. Até lá, não é possível cadastrar uma regra."),
-    ).toBeVisible();
-    expect(calls.filter((call) => call === "POST /tax-rules")).toEqual([]);
+    await pick("CST do ICMS", /^51 · /);
+    await expect(page.getByText(/a nota sai só com o código 51 do ICMS/)).toBeVisible();
+    await pick("Origem da mercadoria", /^0 · /);
+    await pick("Modalidade da base de cálculo do ICMS", /^3 · /);
+    await page.getByRole("textbox", { name: "Alíquota do ICMS" }).fill("12");
+    await page.getByRole("textbox", { name: "Diferimento do ICMS" }).fill("100");
+    await pick("CST do PIS", /^01 · /);
+    await page.getByRole("textbox", { name: "Alíquota do PIS" }).fill("1,65");
+    await pick("CST da COFINS", /^06 · /);
+    expect(await wcagViolations(page)).toEqual([]);
+    await page.getByRole("button", { name: "Cadastrar regra" }).click();
+
+    await expect(page.getByText("Regra cadastrada.")).toBeVisible();
+    await expect(page).toHaveURL(/\/fiscal\/regras$/);
+    expect(body).toMatchObject({
+      profile_id: cooperative.id,
+      destination: "in_state",
+      taxes: {
+        icms: { cst: "51", origin: "0", base_mode: "3", rate: "12", deferral: "100" },
+        pis: { cst: "01", rate: "1.65" },
+        cofins: { cst: "06" },
+      },
+    });
   });
 
   test("lets the person pick a partner for the profile from the keyboard", async ({ page }) => {

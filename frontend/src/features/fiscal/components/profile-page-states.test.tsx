@@ -152,8 +152,8 @@ describe("ProfilePage environment section", () => {
     serveProfile(aFiscalProfile({ environment: "production" }));
     renderPage(<ProfilePage />);
 
-    expect(await screen.findByRole("region", { name: "Situação: Pronto para emitir notas" })).toHaveTextContent(
-      "As notas vão para a SEFAZ de produção e têm valor fiscal.",
+    expect(await screen.findByRole("region", { name: "Situação: Emissão em produção ainda não liberada" })).toHaveTextContent(
+      "A emissão de notas em produção ainda não está liberada neste sistema. Use o ambiente de homologação.",
     );
     const section = screen.getByRole("heading", { name: "Ambiente das notas" }).closest("section") as HTMLElement;
     expect(section).toHaveTextContent("Produção");

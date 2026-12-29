@@ -48332,7 +48332,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description A number or a reason outside the limits (`invalid` on the field), a company whose document is a CPF (`voiding_needs_cnpj`), an incomplete profile (`fiscal_profile_incomplete`, `nfe_data_pending`), or SEFAZ refused it (`voiding_rejected`, with SEFAZ's message; the request is kept as refused) */
+            /** @description A number or a reason outside the limits (`invalid` on the field), a company whose document is a CPF (`voiding_needs_cnpj`), the production environment (`production_voiding_closed`, while it is closed), an incomplete profile (`fiscal_profile_incomplete`, `nfe_data_pending`), or SEFAZ refused it (`voiding_rejected`, with SEFAZ's message; the request is kept as refused) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -48415,7 +48415,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The voiding's own codes: `invalid`, `voiding_needs_cnpj`, `numbers_not_skipped`, `numbers_in_use`, `numbers_already_voided`, `fiscal_profile_incomplete`, `nfe_data_pending` */
+            /** @description The voiding's own codes: `invalid`, `voiding_needs_cnpj`, `production_voiding_closed`, `numbers_not_skipped`, `numbers_in_use`, `numbers_already_voided`, `fiscal_profile_incomplete`, `nfe_data_pending` */
             422: {
                 headers: {
                     [name: string]: unknown;

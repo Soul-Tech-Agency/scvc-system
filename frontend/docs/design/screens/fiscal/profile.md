@@ -39,6 +39,8 @@ Desktop, a company that already has a profile and a certificate, still in homolo
 |   [Boa Safra_______________________________________]             |
 |   Inscrição estadual            Regime tributário                |
 |   [123456789_________]          [Regime normal           v]      |
+|   Meio de pagamento na nota                                      |
+|   [Boleto                  v]                                    |
 |   Endereço                                                       |
 |   CEP [18000-000]  Rua [______________]  Número [___] ...       |
 |   Série                                                          |
@@ -85,8 +87,9 @@ One `Alert`, always first, whose title (`h2`) is the situation in words with the
 | No profile yet | `info` | "Perfil fiscal ainda não preenchido" · "Para emitir notas, preencha os dados do emitente e envie o certificado digital." and the list "O que falta:" with "Os dados do emitente." and "O certificado digital." | none (the form is right below) |
 | Profile saved, no certificate | `warning` | "Falta o certificado digital" · "Sem um certificado válido, não é possível emitir notas fiscais." | "Enviar certificado" (opens the dialog) |
 | Certificate expired | `destructive` | "O certificado digital venceu" · "Venceu em {dd/mm/aaaa}. Envie um novo para voltar a emitir notas." | "Enviar novo certificado" |
+| Certificate valid, no payment means | `warning` | "Falta o meio de pagamento na nota" · "Sem ele, nenhuma nota é emitida. Escolha em Dados do emitente, no campo Meio de pagamento na nota." | none |
 | Ready, Homologação | `info` | "Pronto para emitir notas de teste" · "A companhia está em homologação: as notas vão para o ambiente de testes da SEFAZ e não têm valor fiscal." | none |
-| Ready, Produção | `success` | "Pronto para emitir notas" · "As notas vão para a SEFAZ de produção e têm valor fiscal." | none |
+| Produção, while production issuing is closed (2026-12-29) | `info` | "Emissão em produção ainda não liberada" · "A emissão de notas em produção ainda não está liberada neste sistema. Use o ambiente de homologação." | none |
 
 A certificate that expires within 30 days does not change the block; the certificate section shows the badge and the shell shows the banner (`certificate-expiry-notice.md`).
 
@@ -101,6 +104,7 @@ A certificate that expires within 30 days does not change the block; the certifi
 | Nome fantasia (opcional) | text, max 60 characters (same limit); emptying it sends `null`, which clears it | none | no | the current value | — | `trade_name` |
 | Inscrição estadual | text, digits only, `inputMode="numeric"`, `autocomplete="off"` | digits | yes | the current value | "Informe a inscrição estadual. Use só números." | `state_registration` |
 | Regime tributário | `Select` with the placeholder "Escolha o regime tributário": "Simples Nacional" (`simples`), "Simples Nacional, excesso de sublimite" (`simples_excess`), "Regime normal" (`normal`), "MEI" (`mei`) | none | yes | none on a new profile | "Escolha o regime tributário." | `tax_regime` |
+| Meio de pagamento na nota | `Select` with the placeholder "Escolha o meio de pagamento": "Dinheiro" (`01`), "Cheque" (`02`), "Boleto" (`15`), "Depósito" (`16`), "PIX dinâmico" (`17`), "Transferência bancária" (`18`), "PIX estático" (`20`), "Sem pagamento" (`90`) | "Vai nas parcelas da nota. Sem ele, nenhuma nota é emitida." | no; once set it is changed, never cleared | none | — | `payment_means` |
 | Endereço | `AddressFields`: CEP, Rua, Número, Complemento (opcional), Bairro, UF, Município; the messages of `partner-form.md` | as there | every field but the complemento | the current address | as in `partner-form.md` | `address` (`zip`, `street`, `number`, `complement`, `district`, `state`, `city`, `city_code`) |
 | Série | `Input`, `inputMode="numeric"`, `max-w-32`, `maxLength` 3 | digits only | no to save, yes to issue (the profile saves without it; a note is refused until it is filled) | **empty, always** (never 1, nothing suggested or copied; an empty value stays empty on screen) | "Informe uma série de 0 a 889." (**approved**; shown on blur and on save when the value is above 889; the same text as the API's 422 `invalid` on `series`) | `series` (`i32`, 0 to 889; `null` when empty) |
 | Número da última nota emitida nesta série (**label proposed**), one in "Homologação" and one in "Produção" | `Input`, `inputMode="numeric"`, `max-w-40`, `maxLength` 9, inside a `fieldset` per environment whose `legend` is "Homologação" or "Produção" | digits only | no to save, yes to issue in that environment | **empty, always** (never pre-filled, not even with 0) | "Informe um número de 0 a 999.999.998." (**approved**; on blur and on save when the value is above 999.999.998; the same text as the API's 422 `invalid` on the field) | send: `last_homologation_number`, `last_production_number` (`i64`, 0 to 999.999.998, the number of the **last** note issued, which the API stores plus 1). Read: `next_number` (homologation) and `next_production_number` (production, `null` when empty); the form shows `next_number - 1` as the typed value while the field is open |
@@ -161,7 +165,7 @@ The routes are the module's (Q47 answered as A).
 | Action | What it does | Call |
 |---|---|---|
 | Open the page | loads the profile; a 404 `not_found` means "not set up yet" and shows the empty form | `GET /fiscal-profile` (`fiscal_profile_get`; owner only). The answer carries the company's `document` and `document_kind` (`cnpj` or `cpf`) from `party`, and of the certificate only `owner` and `expires_at` |
-| Salvar | sends only the changed fields (the whole profile on the first save: every field but `trade_name`, `series`, and the two last numbers, which may stay empty and are then sent as absent, never as 1 or 0; a field the owner leaves empty is not sent); toast "Alterações salvas." on an update and "Perfil fiscal salvo." on the first save; the status block and the two sections below update | `PATCH /fiscal-profile` with `legal_name`, `trade_name` (`null` clears), `state_registration`, `tax_regime`, `address`, `series`, `last_homologation_number`, `last_production_number`; the environment and the certificate are not accepted here and any other field is a 400 (`fiscal_profile_update`) |
+| Salvar | sends only the changed fields (the whole profile on the first save: every field but `trade_name`, `payment_means`, `series`, and the two last numbers, which may stay empty and are then sent as absent, never as 1 or 0; a field the owner leaves empty is not sent); toast "Alterações salvas." on an update and "Perfil fiscal salvo." on the first save; the status block and the two sections below update | `PATCH /fiscal-profile` with `legal_name`, `trade_name` (`null` clears), `state_registration`, `tax_regime`, `address`, `series`, `last_homologation_number`, `last_production_number`; the environment and the certificate are not accepted here and any other field is a 400 (`fiscal_profile_update`) |
 | Enviar certificado, Trocar certificado | opens `CertificateDialog` | see `certificate-dialog.md` |
 | Passar para produção | opens the `strong` `ConfirmDialog` below; enabled only when the profile is saved, the certificate exists and has not expired | `POST /fiscal-profile/environment` `{ environment: "production" }` (`fiscal_profile_set_environment`) |
 

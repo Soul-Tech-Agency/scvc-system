@@ -97,9 +97,9 @@ test.describe("Perfil fiscal, one situation at a time", () => {
       badge: /Vence em \d+ dias/,
     },
     {
-      name: "ready for production notes",
+      name: "production still closed",
       profile: aFiscalProfile({ environment: "production" }),
-      title: "Situação: Pronto para emitir notas",
+      title: "Situação: Emissão em produção ainda não liberada",
       badge: "Válido",
     },
     {

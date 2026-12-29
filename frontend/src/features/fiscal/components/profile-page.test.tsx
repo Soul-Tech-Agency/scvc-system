@@ -155,6 +155,22 @@ describe("ProfilePage", () => {
     expect(screen.getByRole("button", { name: "Salvar" })).toHaveFocus();
   });
 
+  it("says that the payment means is missing and saves the one chosen", async () => {
+    const { record } = serveProfile(aFiscalProfile({ payment_means: null }));
+    ownerPage();
+
+    expect(await screen.findByRole("region", { name: "Situação: Falta o meio de pagamento na nota" })).toHaveTextContent(
+      "Sem ele, nenhuma nota é emitida. Escolha em Dados do emitente, no campo Meio de pagamento na nota.",
+    );
+    const field = screen.getByRole("combobox", { name: "Meio de pagamento na nota" });
+    expect(field).toHaveTextContent("Escolha o meio de pagamento");
+    await userEvent.click(field);
+    await userEvent.click(await screen.findByRole("option", { name: "Boleto" }));
+    await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
+
+    await waitFor(() => expect(lastBody(record)).toEqual({ payment_means: "15" }));
+  });
+
   it("shows the next number as plain text after the first note of each environment", async () => {
     serveProfile(aFiscalProfile({ next_number_locked: true }));
     ownerPage();
@@ -297,7 +313,7 @@ describe("ProfilePage", () => {
 
     await waitFor(() => expect(success).toHaveBeenCalledWith("Ambiente alterado para produção."));
     expect(sent).toEqual({ environment: "production" });
-    expect(await screen.findByRole("region", { name: "Situação: Pronto para emitir notas" })).toBeInTheDocument();
+    expect(await screen.findByRole("region", { name: "Situação: Emissão em produção ainda não liberada" })).toBeInTheDocument();
     expect(screen.getByText("Ambiente: Produção.")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Passar para produção" })).toBeNull();
   });

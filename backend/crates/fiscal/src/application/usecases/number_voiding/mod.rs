@@ -23,6 +23,7 @@ use crate::enterprise::entities::number_voiding::{
     check_reason,
 };
 use crate::enterprise::value_objects::invoice::IssueStatus;
+use crate::enterprise::value_objects::nfe_environment::NfeEnvironment;
 use crate::enterprise::value_objects::sealed_secret::CertificateSecret;
 
 const SEND_ACTION: &str = "fiscal.number_voiding.send";
@@ -30,6 +31,7 @@ const ACTION: &str = "fiscal.number_voiding.register";
 const VOID_ACTION: &str = "fiscal.invoice.void";
 const CNPJ_ONLY: &str =
     "A SEFAZ só aceita inutilizar números de companhia com CNPJ, e esta companhia tem CPF.";
+const PRODUCTION_CLOSED: &str = "A inutilização de números em produção ainda não está liberada neste sistema. Use o ambiente de homologação.";
 const PREVIEW_CHANGED: &str = "Os números mudaram depois da prévia. Gere uma nova prévia.";
 
 pub struct PreviewVoidingRequest {
@@ -138,6 +140,9 @@ pub(crate) async fn prepare(
     check_document(deps, company_id).await?;
     let profile = ready_profile(deps, company_id, now).await?;
     let environment = profile.environment();
+    if environment == NfeEnvironment::Production {
+        return Err(rule("production_voiding_closed", PRODUCTION_CLOSED));
+    }
     let (series, next_number) = match (profile.series(), profile.next_number_for(environment)) {
         (Some(series), Some(number)) => (series, number),
         _ => profile.numbering(environment)?,

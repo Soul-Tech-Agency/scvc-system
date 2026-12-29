@@ -33,7 +33,7 @@ export function aFiscalProfile(overrides: Partial<ProfileData> = {}): ProfileDat
     next_production_number: null,
     next_number_locked: false,
     next_production_number_locked: false,
-    payment_means: null,
+    payment_means: "15",
     certificate: { owner: "BOA SAFRA LTDA:11222333000181", expires_at: "2027-06-30T23:59:59Z" },
     updated_at: "2026-10-10T12:00:00Z",
     ...overrides,

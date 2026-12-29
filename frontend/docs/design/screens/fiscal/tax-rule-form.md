@@ -10,7 +10,7 @@ Register what the accountant says for one kind of operation, for one kind of cus
 
 The form is short on purpose: the scope first, then what the accountant dictates. It suggests no value. The sections that depend on the accountant's data are marked on the page.
 
-**Blocked by Pending 1:** the section "Tributos" (ICMS, PIS, COFINS, IBS and CBS) cannot be specified field by field yet: the module says its shape is set with the accountant during the homologation tests. This spec places the section and its order and leaves the fields to be specified then. **While Pending 1 is open, a rule cannot be created:** the form opens (so the accountant and the owner can see what will be asked) but "Cadastrar regra" is disabled and an `Alert` (info, `role="note"`) at the top of the form says why: "Os campos dos tributos ainda estão sendo definidos com o contador. Até lá, não é possível cadastrar uma regra." A rule with empty taxes must never be saved (Q51). The section "Tributos" shows only its helper and the names of its four groups. Editing a rule that already exists works (the form never sends `taxes`). When Pending 1 is resolved, the notice and the disabled state go away and this spec gets the fields. Where the notice sits is Q96.
+**The taxes** (`taxes`) have the shape of `backend/crates/fiscal/docs/tax-rules.md`. The screen fills in and suggests nothing. A new rule needs every tax its CSTs ask for. On an edit, taxes nobody touched are neither checked nor sent, so a rule saved before the fields existed can still have its name changed, and the page says what is missing.
 
 ## Layout
 
@@ -21,8 +21,6 @@ The form is short on purpose: the scope first, then what the accountant dictates
 |                                                                  |
 | (i) Preencha com os dados do seu contador. O sistema não sugere  |
 |     códigos nem alíquotas.                                       |
-| (i) Os campos dos tributos ainda estão sendo definidos com o     |
-|     contador. Até lá, não é possível cadastrar uma regra.        |
 |                                                                  |
 | A que se aplica                                                  |
 | Operação                  Tipo de cliente                        |
@@ -46,13 +44,15 @@ The form is short on purpose: the scope first, then what the accountant dictates
 | ---------------------------------------------------------------- |
 | Tributos                                                         |
 | Preencha com os dados do seu contador.                           |
-|   ICMS (com diferimento) · PIS · COFINS · IBS e CBS              |
+| ICMS: CST, origem, and the fields that CST takes                 |
+| PIS: CST, alíquota        COFINS: CST, alíquota                  |
+| IBS e CBS: CST, classificação, três alíquotas                    |
+| Benefício fiscal: código (opcional)                              |
 |                                                                  |
-|                  [ Cancelar ] [ Cadastrar regra ] (disabled)     |
+|                             [ Cancelar ] [ Cadastrar regra ]     |
 +------------------------------------------------------------------+
 ```
 
-The notice of Pending 1 is drawn in the wireframe at the top of the form, under the accountant's note, because that is where a person who is about to type looks first. The code as built draws it at the bottom, just above the buttons (a code gap, Q96).
 
 `max-w-3xl`. In edit mode the title is the rule's name; "Remover regra" is an `outline` destructive button in the `PageHeader` actions (owner or `tax_rule:delete`), opening the confirmation of `tax-rules.md`. An `Alert` (info) in edit mode: "Mudar esta regra vale para as próximas notas. As notas já emitidas não mudam."
 
@@ -72,12 +72,23 @@ The notice of Pending 1 is drawn in the wireframe at the top of the form, under 
 | Natureza da operação | text, max 60 characters (the NF-e's limit, which the API enforces) | yes | empty | "Informe a natureza da operação." | `nature` |
 | CFOP | text, `inputMode="numeric"`, 4 digits, `max-w-32` | yes | empty | "Informe o CFOP com 4 números." | `cfop` |
 | Texto legal da nota (opcional) | `Textarea`, 3 rows, max 5.000 characters (the NF-e's limit for the additional information); emptying it on an edit sends `null`, which clears it | no | empty | — | `additional_info` |
-| Tributos | `TaxRuleTaxesFields`: one `FieldSet` each for ICMS (with the deferral), PIS, COFINS, and IBS and CBS (with their classification); the CST or CSOSN, the rates | as the accountant says | — | to be specified | `taxes`: a JSON **object**, required in the register body, kept as given (up to 16 KB); its fields are Pending 1 |
+| Tributos | `TaxRuleTaxesFields`: see "The taxes" below | what the CSTs ask for | empty | under each field | `taxes` |
 
 - **Starting from a cell** of the grid fills the operation, the profile, and the destination, and takes focus to "Natureza da operação"; the scope shows as `LabeledValue` text with "Trocar" so a click on the wrong cell is easy to correct.
 - **The name** follows the scope until the person edits it; after that it stays. It is only a label for lists and for the `Alert` of a conflict.
 - **The CFOP and the natureza** are the accountant's: the fields have no placeholder with a number and no list of codes.
-- **"Tributos"** is a section of the form, one component, so that when the shape is known only that component is specified and built. It starts open and shows its own helper, "Preencha com os dados do seu contador.", and, until the fields exist, the names of the four groups in a list ("ICMS (com diferimento)", "PIS", "COFINS", "IBS e CBS").
+- **"Tributos"** is a section of the form with one `FieldSet` per tax and the helper "Preencha com os dados do seu contador."
+
+### The taxes
+
+A field shows only when its CST takes it, and what is hidden is not sent. Percentages are typed with a comma, from 0 to 100, with up to 4 decimals ("Informe um percentual de 0 a 100, com até 4 casas decimais. Exemplo: 7,6.") and sent as text with a point. The lists show "{código} · {nome}".
+
+| Group | Fields |
+|---|---|
+| ICMS | "CST do ICMS" and "Origem da mercadoria", always · "Modalidade da base de cálculo do ICMS" and "Alíquota do ICMS" on 00, 20, 51, and 90 · "Redução da base do ICMS" on 20 and, optional, on 90 · "Diferimento do ICMS" on 51 · "Motivo da desoneração do ICMS (opcional)" on 20, 40, 41, 50, and 90, with the helper "Com um motivo escolhido, a nota ainda não é emitida: o sistema não calcula o valor do ICMS desonerado." On 51 and 90 the base is optional until one of its fields is filled |
+| PIS, COFINS | "CST do PIS" / "CST da COFINS" · the rate, except on 04 to 09 |
+| IBS e CBS | "CST do IBS e da CBS" (3 digits) and "Classificação tributária do IBS e da CBS" (6 digits), required once anything of the group is filled · the three rates, all or none. Helper: "Se nada for preenchido aqui, a nota sai sem o grupo do IBS e da CBS." |
+| Benefício fiscal | "Código de benefício fiscal (opcional)": 8 or 10 capital letters and digits, or `SEM CBENEF` |
 
 ## One rule per scope (AC-8)
 
@@ -87,7 +98,7 @@ A second rule for the same operation, profile, destination, and NCM is a 409 `ta
 
 | Action | What it does | Call |
 |---|---|---|
-| Cadastrar regra (submit; Enter outside the text areas) | on 201: toast "Regra cadastrada.", back to `/fiscal/regras` | `POST /tax-rules` with `name`, `operation`, `profile_id`, `destination`, `ncm` (optional), `nature`, `cfop`, `taxes`, `additional_info` (optional) (`fiscal_tax_rule_register`) |
+| Cadastrar regra (submit; Enter outside the text areas) | on 201: toast "Regra cadastrada.", back to `/fiscal/regras` | `POST /tax-rules` with `name`, `operation`, `profile_id`, `destination`, `ncm`, `nature`, `cfop`, `taxes` (only the filled fields that the CSTs take), `additional_info` (`fiscal_tax_rule_register`) |
 | Salvar (edit) | sends only what changed (`ncm: null` makes it a rule for every product, `additional_info: null` clears the text); toast "Alterações salvas."; back to the grid | `PATCH /tax-rules/{id}` (`fiscal_tax_rule_update`); any other field is a 400 |
 | Remover regra (edit) | the confirmation of `tax-rules.md`; success: toast "Regra removida." and back to the grid | `DELETE /tax-rules/{id}` |
 | Trocar (the scope from a cell) | turns the text back into the fields | none |
@@ -104,7 +115,8 @@ A second rule for the same operation, profile, destination, and NCM is a 409 `ta
 | 404 `not_found` (the profile was removed meanwhile) | the API answers with no `field`; the only other record the form names is the profile, so the message goes under "Tipo de cliente" and the picker is refreshed (on an edit, a 404 can also mean the rule itself is gone: the not-found state below) |
 | Not found (edit) | `Not found` state (6.7): "Voltar para regras fiscais" |
 | Read-only (without `tax_rule:update`) | the fields as `LabeledValue`s (a profile that was removed reads "Perfil removido"), the `Alert` info "Você pode ver estes dados, mas não pode alterá-los.", and one `outline` button "Voltar" (to `/fiscal/regras`; full width on a phone) in place of the form's buttons |
-| Pending 1 open (new rule) | the `Alert` info of the layout and "Cadastrar regra" disabled; the rest of the form works so it can be filled in and shown to the accountant (nothing is saved) |
+| Taxes missing on a saved rule (`current_version.pending_taxes`) | `Alert` (warning) at the top, on the edit and on the read-only page: "As notas desta regra não são emitidas enquanto faltar: {campos}. Preencha em Tributos." |
+| ICMS 51 or 90 without a base | `Alert` (warning) in the ICMS group: "Sem a base, a alíquota e o diferimento, a nota sai só com o código 51 do ICMS, sem valores. Confirme com o contador se é isso mesmo." (90: "Sem a base e a alíquota, …"). It warns and does not block |
 | Picker without permission | "Você não tem permissão para ver os perfis de cliente." and, as the field is required, the button stays disabled with an `Alert` (info) |
 | No permission | `ForbiddenState` |
 | Network failure | toast "Sem conexão com o servidor. Confira a internet e tente de novo."; what was typed stays |
@@ -133,23 +145,22 @@ From `docs/product/features/tax-rules.md`:
 
 ## When the form is converted to steps (6.20)
 
-A new rule has 8 questions and, when Pending 1 closes, a big block of 4 (the taxes), so it is a **step form** with `StepForm` (`components/shared/step-form.tsx`). **Do not convert it before Pending 1 is resolved**: today a rule cannot be saved at all (the button is disabled with the notice), and `StepForm` has no `submitDisabled`. Either the integration task adds that prop to the component, or this form waits and is converted together with the fields of "Tributos". The table is ready for that day. The form values are those of `tax-rule-schema.ts` (`operation`, `profile_id`, `destination`, `ncm`, `name`, `nature`, `cfop`, `additional_info`; the taxes are not in the form yet).
+The new rule stays on one page while nobody asks for the steps; the table below is ready for them. The form values are those of `tax-rule-schema.ts`.
 
 | # | `id` | `title` | `fields` | `appliesWhen` | `optional` | `sensitive` | What the step shows |
 |---|---|---|---|---|---|---|---|
 | 1 | `escopo` | A que se aplica | `operation`, `profile_id`, `destination`, `ncm` | always | no | none | "Operação", "Tipo de cliente", "Destino", "NCM (opcional)" with its helper. A scope that came from a cell of the grid shows as text with the link "Trocar" |
 | 2 | `nota` | O que sai na nota | `name`, `nature`, `cfop`, `additional_info` | always | no | none | "Nome da regra" (filled from the scope of step 1 until the person types in it), "Natureza da operação", "CFOP", "Texto legal da nota (opcional)" |
-| 3 | `tributos` | Tributos | none (`fields: []`) | always | no | none | `TaxRuleTaxesFields`: today its helper "Preencha com os dados do seu contador." and the names of the four groups; the fields of the accountant when Pending 1 is resolved (then its `fields` list the taxes' paths) |
+| 3 | `tributos` | Tributos | `taxes` | always | no | none | `TaxRuleTaxesFields` |
 
-- **Props.** `mode="steps"`, `formId="regra-fiscal"`, `draftVersion=1`, `submitLabel="Cadastrar regra"`, `pendingLabel="Cadastrando…"`, no `review`, no `another`. `hasPreset` is true when the URL carries `operacao`, `perfil`, or `destino` (a click on a cell of the grid).
+- **Props.** `mode="steps"`, `formId="regra-fiscal"`, `draftVersion=2`, `submitLabel="Cadastrar regra"`, `pendingLabel="Cadastrando…"`, no `review`, no `another`. `hasPreset` is true when the URL carries `operacao`, `perfil`, or `destino` (a click on a cell of the grid).
 - **Opening.** The first step that fails validation. A rule started from a cell has a valid scope (operation, profile, and destination are set; the NCM is optional), so the form **opens on step 2**, "O que sai na nota", as the spec says; without a preset it opens on step 1.
 - **Sensitive:** none (a rule holds the accountant's codes and names, not personal data).
 - **`apiErrors`.** `tax_rule_name_in_use` goes to `name` (step 2); `not_found` goes to `profile_id` (step 1, the profile was removed meanwhile); `tax_rule_scope_in_use` and `conflict` go to `"alert"`, and the screen's own `Alert` ("Já existe uma regra para {tipo de cliente}, {destino}…: {nome da regra}." with the link "Abrir a regra", or the API's message with "Atualizar") is rendered at the top of the last step, where the save happens; the sentence names the scope, so the person knows to go back to step 1.
-- **The top notice of Pending 1** ("Os campos dos tributos ainda estão sendo definidos com o contador…") stays at the top of every step while the taxes are not defined.
-- **Edit (`/fiscal/regras/{id}`)**: `mode="page"` with the three definitions as sections ("A que se aplica", "O que sai na nota", "Tributos"), the `Alert` (info) "Mudar esta regra vale para as próximas notas. As notas já emitidas não mudam." at the top, "Remover regra" in the header, and the buttons "Cancelar" and "Salvar", sending only what changed. Editing already works while Pending 1 is open (the update never sends `taxes`), so this part can be converted first. No draft in page mode; the read-only view does not change.
+- **Edit (`/fiscal/regras/{id}`)**: `mode="page"` with the three definitions as sections ("A que se aplica", "O que sai na nota", "Tributos"), the `Alert` (info) "Mudar esta regra vale para as próximas notas. As notas já emitidas não mudam." at the top, "Remover regra" in the header, and the buttons "Cancelar" and "Salvar", sending only what changed. No draft in page mode; the read-only view does not change.
 
 ## Open points
 
-- The shape of `taxes` and the fields of "Tributos" (Pending 1, Q51); until then a rule cannot be created and the form says so (Q96 asks where the notice goes). The module's route is in `backend/openapi.json`, where `taxes` is an open object.
+- The bases of PIS and COFINS, and of IBS and CBS, wait for the accountant (`backend/crates/fiscal/docs/pending.md`, item 9); the issue dialog says so.
 - The profile's name on a rule comes as `profile_name` (Q49 answered).
 - Whether the scope can change when the rule has already been used is not in the docs: the module says "a rule used by a note keeps its id, and a note keeps what was issued", so the form lets the scope change.

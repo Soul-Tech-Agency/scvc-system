@@ -464,16 +464,23 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
-    async fn each_environment_has_its_own_numbers() {
+    async fn production_is_closed_with_nothing_saved_or_sent() {
         let world = numbered(FakeNfeGateway::authorizing(), NfeEnvironment::Production);
-
-        assert_eq!(
-            code_of(void(&world, asked(3, 5)).await),
-            "numbers_not_skipped"
+        let wanted = (
+            "production_voiding_closed",
+            "A inutilização de números em produção ainda não está liberada neste sistema. Use o ambiente de homologação."
+                .to_string(),
         );
-        let voiding = void(&world, asked(3, 4)).await.unwrap();
 
-        assert_eq!(voiding.range.environment, NfeEnvironment::Production);
+        assert_eq!(refusal(preview(&world, asked(3, 4)).await), wanted);
+        assert_eq!(
+            refusal(send_with(&world, asked(3, 4), "outra").await),
+            wanted
+        );
+
+        assert!(world.invoices.stored_voidings().is_empty());
+        assert!(world.invoices.actions().is_empty());
+        assert_eq!(sent(&world), 0);
     }
 
     #[tokio::test]

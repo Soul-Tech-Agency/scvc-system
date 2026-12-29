@@ -62,7 +62,7 @@ Desktop:
 
 Phone (360 px): the grid becomes one block per profile, with the profile as a heading and two rows under it ("Dentro do estado", "Fora do estado"), each with the rule or the empty state and its button full width at 44 px. The NCM rules are list items.
 
-**While Pending 1 is open (the shape of the taxes is not defined), no rule can be created.** The page keeps showing the grid and the rules that exist. "Nova regra" and the cell buttons "Cadastrar regra" still open the form, whose "Cadastrar regra" is disabled and carries the notice "Os campos dos tributos ainda estão sendo definidos com o contador. Até lá, não é possível cadastrar uma regra." (`tax-rule-form.md`). The list says nothing of it: the person learns it where they would act, in the form. Whether the list entries should also be disabled, or the notice shown on the list, is Q96.
+- **Cell with a rule that lacks taxes** (`current_version.pending_taxes` not empty): under the CFOP, the icon `AlertCircle` and "Faltam os tributos. Abra a regra para preencher." in `text-warning`. The NCM table shows the same under the name.
 
 ## Components
 
@@ -154,6 +154,6 @@ From `docs/product/features/tax-rules.md`:
 ## Open points
 
 - The profile of each rule comes as `profile_id` and `profile_name` (Q49 answered).
-- The exact values of a rule are the accountant's and are not on this page (Q51). Creation stays disabled in the form until Pending 1 is resolved (Q96 asks where the notice shows).
+- The exact values of a rule are the accountant's and are not on this page (Q51).
 - The link at the bottom of the page reads "Perfis de cliente: gerenciar" (shown with `tax_profile:read`), and the `SectionNav` of the two profile pages is named "Perfis de cliente" (`tax-profiles.md`).
 - The grid assumes the rows are the profiles not removed and the columns are the two destinations; a future operation reuses the same grid with its own `Select` option.

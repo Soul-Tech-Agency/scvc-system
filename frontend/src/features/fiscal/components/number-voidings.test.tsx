@@ -200,6 +200,26 @@ describe("NumberVoidingsPage", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
+  it("shows that voiding in production is closed and sends nothing", async () => {
+    const state = serve();
+    const closed = "A inutilização de números em produção ainda não está liberada neste sistema. Use o ambiente de homologação.";
+    server.use(
+      http.post("/number-voidings/preview", ({ response }) =>
+        response(422).json(errorBody("production_voiding_closed", closed)),
+      ),
+    );
+    renderPage(<NumberVoidingsPage />);
+
+    const dialog = await openDialog();
+    await userEvent.type(within(dialog).getByRole("textbox", { name: VOID_TEXTS.first }), "14");
+    await userEvent.type(within(dialog).getByRole("textbox", { name: VOID_TEXTS.last }), "15");
+    await userEvent.type(within(dialog).getByRole("textbox", { name: VOID_TEXTS.reason }), REASON);
+    await userEvent.click(button(dialog, VOID_TEXTS.check));
+
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(closed);
+    expect(state.sent).toEqual([]);
+  });
+
   it("keeps what was typed when going back and writes the quotes SEFAZ accepts", async () => {
     serve();
     renderPage(<NumberVoidingsPage />);

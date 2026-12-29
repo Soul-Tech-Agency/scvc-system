@@ -75,6 +75,7 @@ export const VOID_TEXTS = {
 
 const HANDLED = [
   "voiding_needs_cnpj",
+  "production_voiding_closed",
   "numbers_in_use",
   "numbers_not_skipped",
   "numbers_already_voided",

@@ -1,7 +1,7 @@
 "use client";
 
 import { useQueryClient } from "@tanstack/react-query";
-import { CheckCircle2, Info, TriangleAlert, XCircle } from "lucide-react";
+import { Info, TriangleAlert, XCircle } from "lucide-react";
 import { parseAsStringLiteral, useQueryState } from "nuqs";
 import { useId, useRef, useState, type ReactNode, type Ref } from "react";
 
@@ -52,12 +52,18 @@ export const PROFILE_TEXTS = {
   environmentStatus: "Ambiente: Produção.",
 } as const;
 
-type Situation = "missing_profile" | "missing_certificate" | "expired" | "homologation" | "production";
+type Situation =
+  | "missing_profile"
+  | "missing_certificate"
+  | "expired"
+  | "missing_payment_means"
+  | "homologation" | "production";
 
 function situationOf(profile: FiscalProfile | null, now: number): Situation {
   if (!profile) return "missing_profile";
   if (!profile.certificate) return "missing_certificate";
   if (certificateState(profile.certificate.expires_at, now).kind === "expired") return "expired";
+  if (!profile.payment_means) return "missing_payment_means";
   return profile.environment === "production" ? "production" : "homologation";
 }
 
@@ -113,6 +119,12 @@ function ProfileStatus({
           {sendButton(PROFILE_TEXTS.sendNewCertificate)}
         </StatusBlock>
       );
+    case "missing_payment_means":
+      return (
+        <StatusBlock variant="warning" icon={TriangleAlert} title="Falta o meio de pagamento na nota">
+          <p>Sem ele, nenhuma nota é emitida. Escolha em Dados do emitente, no campo Meio de pagamento na nota.</p>
+        </StatusBlock>
+      );
     case "homologation":
       return (
         <StatusBlock variant="info" icon={Info} title="Pronto para emitir notas de teste">
@@ -124,8 +136,8 @@ function ProfileStatus({
       );
     case "production":
       return (
-        <StatusBlock variant="success" icon={CheckCircle2} title="Pronto para emitir notas">
-          <p>As notas vão para a SEFAZ de produção e têm valor fiscal.</p>
+        <StatusBlock variant="info" icon={Info} title="Emissão em produção ainda não liberada">
+          <p>A emissão de notas em produção ainda não está liberada neste sistema. Use o ambiente de homologação.</p>
         </StatusBlock>
       );
   }

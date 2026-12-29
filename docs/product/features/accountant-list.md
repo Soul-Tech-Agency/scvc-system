@@ -1,5 +1,15 @@
 # The accountant's list (2026-12-16)
 
+## Primeiras perguntas: as bases de cálculo (2026-12-29)
+
+These are open and are asked first. The values are settings, but the bases are a calculation in the system, and no decision about them is recorded ([fiscal, Pending 9](../../../backend/crates/fiscal/docs/pending.md)).
+
+**1. O ICMS entra na base do PIS e da COFINS?** Exemplo inventado: item de R$ 10.000,00, com ICMS de 12% (R$ 1.200,00) e PIS de 1,65%. Com o ICMS dentro, a base é R$ 10.000,00 e o PIS é R$ 165,00; com o ICMS fora, a base é R$ 8.800,00 e o PIS é R$ 145,20.
+
+**2. A base do IBS e da CBS é o valor do item menos o ICMS, o PIS e a COFINS?** No mesmo exemplo, com COFINS de 7,6% (R$ 760,00) e CBS de 0,9%: descontando os três, a base é R$ 7.875,00 e a CBS é R$ 70,88; sem descontar nada, a base é R$ 10.000,00 e a CBS é R$ 90,00.
+
+## The list of 2026-12-16
+
 **Not to be sent (user, 2026-12-17).** NF-e issuing is configurable: tax values and the like are settings the accountant fills in the system, never asked of him before building ([fiscal, Configurable NF-e issuing](../../../backend/crates/fiscal/docs/tax-rules.md#configurable-nf-e-issuing)). So:
 - **Part A** stays as the guide of what the accountant fills on screen once he has access ([accountant-tax-rules](accountant-tax-rules.md)); nothing in it is asked.
 - **Part B, values, now settings (no longer asked):** A-8 (the production counter the owner sets before the first production note), A-12 (IBS/CBS values and dates: versions of a rule), A-14 (payment means: the fiscal profile's default), A-15 (the regime: the fiscal profile's), A-16 (the farm: its own company, profile and grid; only a regime other than normal stays open).
