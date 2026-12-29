@@ -6,6 +6,9 @@ import { useCan } from "@/lib/account/active-company-context";
 
 import { useCommissions } from "../api/commissions";
 import { useFixation } from "../api/fixations";
+import { useStatement } from "../service-contracts/api/service-contracts";
+import { useShortfallCharge } from "../service-contracts/api/shortfall-charges";
+import { serviceContractPath, statementPath } from "../service-contracts/lib/names";
 import { titleOriginLabel } from "../lib/labels";
 import { ORIGIN_READ_PERMISSIONS, contractPath, titleOriginPath, type TitleOriginOf } from "../lib/paths";
 import { TextLink } from "@/components/shared/text-link";
@@ -16,6 +19,19 @@ export function useFixationContractHref(fixationId: string | null): string | nul
   const canRead = canReadFixation && canReadContract;
   const fixation = useFixation(fixationId, { enabled: canRead });
   return canRead && fixation.data ? contractPath(fixation.data.contract_id) : null;
+}
+
+export function useServiceOriginHref({ origin, origin_id }: TitleOriginOf): string | null {
+  const canReadStatements = useCan("service_statement:read");
+  const canReadCharges = useCan("withdrawal:read");
+  const canReadContracts = useCan("service_contract:read");
+  const statementId = origin === "service_statement" && canReadStatements ? origin_id : null;
+  const chargeId = origin === "waiver_shortfall_charge" && canReadCharges && canReadContracts ? origin_id : null;
+  const statement = useStatement(statementId ?? "", { enabled: statementId !== null });
+  const charge = useShortfallCharge(chargeId ?? "", { enabled: chargeId !== null });
+  if (statementId && statement.data) return statementPath(statement.data.service_contract_id, statementId);
+  if (chargeId && charge.data) return serviceContractPath(charge.data.service_contract_id);
+  return null;
 }
 
 function FixationOrigin({ fixationId }: { fixationId: string }) {

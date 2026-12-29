@@ -232,3 +232,5 @@ None (no feature spec). Derived from `Withdrawal`: `charge` starts as the defaul
 Inline, warning color with the `TriangleAlert` icon and text (`components/shared/warning-note.tsx`); never blocks saving and takes no focus.
 
 - "Não cobrar esta retirada?": "Se o grão não saiu de fato, é preciso desfazer a saída ou registrar um ajuste.", part of the dialog's description.
+
+With `movement:create`, the cancel dialog links the exit to undo: "Ir para o ticket da saída" (`ticket:read`), or "Ir para o movimento da saída" (`movement:read`) when there is no ticket.

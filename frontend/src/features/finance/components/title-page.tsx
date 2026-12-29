@@ -91,7 +91,7 @@ import {
 import { TextLink } from "@/components/shared/text-link";
 import { CounterpartValue, IntercompanyOrigin } from "../shared-accounts/components/intercompany-title-parts";
 import { counterpartCompanyOf } from "../shared-accounts/intercompany";
-import { BrokerageContractLink, TitleOrigin, useFixationContractHref, useOriginHref } from "./title-origin";
+import { BrokerageContractLink, TitleOrigin, useFixationContractHref, useOriginHref, useServiceOriginHref } from "./title-origin";
 import { useTitleNotCharged } from "./title-not-charged";
 import {
   installmentMoney,
@@ -241,7 +241,8 @@ function BrokerageNotice({ brokerageId }: { brokerageId: string | null }) {
 function CreatedByNotice({ title }: { title: TitleDetail }) {
   const originHref = useOriginHref(title);
   const contractHref = useFixationContractHref(title.origin === "fixation" ? title.origin_id : null);
-  const href = originHref ?? contractHref;
+  const serviceHref = useServiceOriginHref(title);
+  const href = originHref ?? contractHref ?? serviceHref;
   return (
     <Alert variant="info" role="status">
       <Info aria-hidden="true" />

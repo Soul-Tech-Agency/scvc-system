@@ -11,7 +11,7 @@ import type { Ticket } from "../api/tickets";
 import { DIRECTION_LABELS, OWN_STOCK_LABEL, TICKET_ROLE_ORDER, PARTNER_TYPE_LABELS } from "../lib/labels";
 import { isManualTicket } from "../lib/manual-ticket";
 import { REMOVED_AT_SCALE } from "../lib/scale-removal";
-import { isGrainTicket, participantOf } from "../lib/ticket-view";
+import { SENT_BEFORE_RULE, discountsTotal, isGrainTicket, participantOf, sentBeforeRule } from "../lib/ticket-view";
 
 const PRINTED_ROLES = TICKET_ROLE_ORDER.filter((role) => role === "producer" || role === "customer" || role === "driver");
 
@@ -35,6 +35,10 @@ function weight(value: number | string | null, unit: "kg" | "sc" = "kg"): string
   return grams === null ? "—" : formatQuantity(grams, unit);
 }
 
+function taken(grams: number | null): string {
+  return grams === null ? "—" : formatQuantity(grams > 0 ? -grams : grams, "kg");
+}
+
 function Line({ label, value }: { label: string; value: string | null | undefined }) {
   return (
     <div className="flex justify-between gap-4 border-b border-black/30 py-1">
@@ -51,11 +55,12 @@ export function TicketPrint({ ticket }: { ticket: Ticket }) {
   const marks = [
     isManualTicket(ticket) ? "Ticket lançado manualmente" : null,
     ticket.corrected ? "Ticket corrigido" : null,
-    ticket.scale_removal && ticket.scale_removal.status !== "kept" ? `Ticket ${REMOVED_AT_SCALE.toLocaleLowerCase("pt-BR")}` : null,
+    ticket.scale_removal && !["kept", "returned"].includes(ticket.scale_removal.status) ? `Ticket ${REMOVED_AT_SCALE.toLocaleLowerCase("pt-BR")}` : null,
   ].filter((mark) => mark !== null);
   const person = (role: (typeof PRINTED_ROLES)[number]) => {
     const participant = participantOf(ticket, role);
     if (!participant) return null;
+    if (role === "driver" && !isManualTicket(ticket)) return participant.name ?? participant.external_id;
     return participant.own_stock ? OWN_STOCK_LABEL : (participant.partner_name ?? participant.name);
   };
   return (
@@ -83,11 +88,13 @@ export function TicketPrint({ ticket }: { ticket: Ticket }) {
         <Line label="Tara" value={weight(ticket.tare_weight_kg)} />
         <Line label="Peso líquido" value={weight(ticket.net_weight_kg)} />
         {ticket.discounts.map((discount) => (
-          <Line key={discount.alias_id} label={`Desconto: ${discount.name ?? discount.external_id}`} value={weight(discount.weight_kg)} />
+          <Line key={discount.alias_id} label={`Desconto: ${discount.name ?? discount.external_id}`} value={taken(kgDecimalToGrams(discount.weight_kg))} />
         ))}
+        <Line label="Descontos" value={taken(discountsTotal(ticket))} />
         <Line label="Peso final" value={weight(ticket.final_weight_kg)} />
         {isGrainTicket(ticket) ? <Line label="Peso final em sacas" value={weight(ticket.final_weight_kg, "sc")} /> : null}
       </dl>
+      {sentBeforeRule(ticket) ? <p className="mt-2">{SENT_BEFORE_RULE}</p> : null}
     </section>
   );
 }

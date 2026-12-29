@@ -256,3 +256,9 @@ Derived: `Installment.status` is computed (Open, Partial, Settled) and overdue w
 - The shape of `partner_payment_account` in the response is assumed from the accounts' own (`party/payment-accounts.md`); `frontend-dev` follows the real names when the module is built.
 - The `version` of the conta travels in the body of `POST /settlements` (an optional field of the API); a different one is a 409 `conflict` (the states table).
 - `origin_status` is the operation's situation as finance stores it (`pending`, `priced`, `canceled`, `reverted`; for a purchase of supplies `registered`, `canceled`, `reverted`). It is `null` for a manual conta and for a fixação.
+
+## Origins from services and contract closings (2026-12-29)
+
+- `service_statement`: "Para tirar, estorne a medição.", link "Ver a medição" (`service_statement:read`).
+- `waiver_shortfall_charge`: the approval has no undo; the notice says so and names "Não cobrar"; link "Ver o contrato de serviço" (`withdrawal:read` and `service_contract:read`).
+- `contract_shortfall`: the closing has no undo (the contract cannot be reopened or removed while the charge exists); the notice names "Não cobrar" and "Dívida perdoada pelo credor"; link "Ver o contrato" (`contract:read`).

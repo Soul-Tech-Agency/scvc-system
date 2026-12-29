@@ -110,6 +110,9 @@ export const TITLE_ORIGINS = [
   "intercompany_refund_payable",
   "intercompany_refund_receivable",
   "broker_debit",
+  "service_statement",
+  "waiver_shortfall_charge",
+  "contract_shortfall",
 ] as const;
 export type TitleOrigin = (typeof TITLE_ORIGINS)[number];
 
@@ -134,6 +137,9 @@ export const TITLE_ORIGIN_LABELS: Readonly<Record<TitleOrigin, string>> = {
   intercompany_refund_payable: "Reembolso entre companhias",
   intercompany_refund_receivable: "Reembolso entre companhias",
   broker_debit: "Débito do corretor",
+  service_statement: "Medição de serviço",
+  waiver_shortfall_charge: "Isenção excedida",
+  contract_shortfall: "Diferença de contrato",
 };
 
 export function titleOriginLabel(origin: string): string {
@@ -179,6 +185,9 @@ const ORIGIN_WORDS: Readonly<Record<OperationOrigin, OriginWords>> = {
   input_purchase: { indefinite: "uma compra de insumos", definite: "a compra de insumos" },
   employee_payment: { indefinite: "um pagamento a funcionário", definite: "o pagamento a funcionário" },
   broker_debit: { indefinite: "um estorno de comissão", definite: "o estorno da comissão" },
+  service_statement: { indefinite: "uma medição de serviço", definite: "a medição" },
+  waiver_shortfall_charge: { indefinite: "uma cobrança de isenção excedida", definite: "o contrato de serviço" },
+  contract_shortfall: { indefinite: "um encerramento de contrato", definite: "o contrato" },
 };
 
 export function originWords(origin: string): OriginWords {
@@ -198,7 +207,25 @@ function capitalize(text: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
+const ORIGIN_UNDO: Readonly<Record<string, { notice: string; hint: string }>> = {
+  service_statement: {
+    notice: "Esta conta foi criada por uma medição de serviço. Para tirar, estorne a medição.",
+    hint: "Vem de uma medição de serviço: estorne a medição.",
+  },
+  waiver_shortfall_charge: {
+    notice:
+      "Esta conta é de uma cobrança de isenção excedida aprovada. A aprovação não pode ser desfeita. Se não for cobrar, o dono pode usar “Não cobrar”.",
+    hint: "Vem de uma isenção excedida aprovada: não dá para desfazer.",
+  },
+  contract_shortfall: {
+    notice:
+      "Esta conta é a diferença cobrada no encerramento de um contrato. O encerramento não pode ser desfeito. Se o valor não for devido, o dono pode usar “Não cobrar” ou, numa conta a pagar, “Dívida perdoada pelo credor”.",
+    hint: "Vem do encerramento de um contrato: não dá para desfazer.",
+  },
+};
+
 export function generatedTitleHint(origin: string): string {
+  if (ORIGIN_UNDO[origin]) return ORIGIN_UNDO[origin].hint;
   if (origin === WITHHELD_TAX_ORIGIN) return WITHHELD_TAX_HINT;
   if (origin === BROKERAGE_ORIGIN) return BROKERAGE_HINT;
   const words = originWords(origin);
@@ -206,6 +233,7 @@ export function generatedTitleHint(origin: string): string {
 }
 
 export function createdByNotice(origin: string): string {
+  if (ORIGIN_UNDO[origin]) return ORIGIN_UNDO[origin].notice;
   if (origin === "employee_payment") {
     return "Esta conta é de um pagamento a funcionário. O valor não muda: para corrigir, cancele o pagamento e registre de novo. O vencimento pode ser mudado enquanto não houver baixa.";
   }

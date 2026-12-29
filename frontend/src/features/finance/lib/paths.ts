@@ -247,6 +247,7 @@ const ORIGIN_ROUTES: Readonly<Record<string, string>> = {
   freight: OPERATION_PATHS.freights,
   input_purchase: OPERATION_PATHS.inputPurchases,
   employee_payment: OPERATION_PATHS.employeePayments,
+  contract_shortfall: "/comercial/contratos",
 };
 
 export const ORIGIN_READ_PERMISSIONS: Readonly<Record<string, string>> = {
@@ -259,6 +260,7 @@ export const ORIGIN_READ_PERMISSIONS: Readonly<Record<string, string>> = {
   fixation: "fixation:read",
   brokerage: "commission:read",
   employee_payment: "employee_payment:read",
+  contract_shortfall: "contract:read",
 };
 
 export function originPath(origin: string, originId: string | null): string | null {

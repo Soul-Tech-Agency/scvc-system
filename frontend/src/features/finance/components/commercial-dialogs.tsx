@@ -13,7 +13,7 @@ import { useCancelSale, type Sale } from "../api/sales";
 import { useCancelWithdrawal, type Withdrawal } from "../api/withdrawals";
 import { sacksText } from "../lib/commercial";
 import { isNotFound } from "../lib/page-errors";
-import { titleHref } from "../lib/paths";
+import { movementPath, ticketPath, titleHref } from "../lib/paths";
 import { TextLink } from "@/components/shared/text-link";
 
 export const GRAIN_STAYS_OUT_TEXT =
@@ -43,6 +43,20 @@ export const NOT_CHARGE_TEXTS = {
   refresh: "Atualizar",
 };
 
+type StockExit = { movement_id?: string; ticket_id?: string | null };
+
+function StockExitLink({ exit }: { exit: StockExit | null }) {
+  const canReverse = useCan("movement:create");
+  const canReadMovements = useCan("movement:read");
+  const canReadTickets = useCan("ticket:read");
+  if (!exit || !canReverse) return null;
+  if (exit.ticket_id) {
+    return canReadTickets ? <TextLink href={ticketPath(exit.ticket_id)}>Ir para o ticket da saída</TextLink> : null;
+  }
+  if (!exit.movement_id || !canReadMovements) return null;
+  return <TextLink href={movementPath(exit.movement_id)}>Ir para o movimento da saída</TextLink>;
+}
+
 export function cancelSaleDescription(sale: Pick<Sale, "quantity" | "product_name">): string {
   const product = sale.product_name ? ` de ${sale.product_name}` : "";
   return `A saída de ${sacksText(sale.quantity)}${product} não foi uma venda. A venda é cancelada e não gera conta a receber. O estoque não muda.`;
@@ -55,7 +69,7 @@ export function CancelSaleDialog({
   onDone,
   onCloseAutoFocus,
 }: {
-  sale: Pick<Sale, "id" | "quantity" | "product_name"> | null;
+  sale: (Pick<Sale, "id" | "quantity" | "product_name"> & StockExit) | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onDone?: () => void;
@@ -81,6 +95,7 @@ export function CancelSaleDialog({
         <span className="flex flex-col gap-2">
           <span className="wrap-anywhere">{sale ? cancelSaleDescription(sale) : ""}</span>
           <WarningNote>{GRAIN_STAYS_OUT_TEXT}</WarningNote>
+          <StockExitLink exit={sale} />
         </span>
       }
       confirmLabel={CANCEL_SALE_TEXTS.confirm}
@@ -112,7 +127,7 @@ export function NotChargeDialog({
   onDone,
   onCloseAutoFocus,
 }: {
-  withdrawal: Pick<Withdrawal, "id" | "title_id"> | null;
+  withdrawal: (Pick<Withdrawal, "id" | "title_id"> & StockExit) | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onDone?: () => void;
@@ -134,6 +149,7 @@ export function NotChargeDialog({
         <span className="flex flex-col gap-2">
           <span>{NOT_CHARGE_TEXTS.description}</span>
           <WarningNote>{NOT_CHARGE_GRAIN_TEXT}</WarningNote>
+          <StockExitLink exit={withdrawal} />
         </span>
       }
       confirmLabel={NOT_CHARGE_TEXTS.confirm}

@@ -1,7 +1,7 @@
 import { screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
-import { renderInCompany } from "@/test/render";
+import { renderInCompany, restrictedTo } from "@/test/render";
 
 import type { Sale } from "../api/sales";
 import { SALE_CONTRACT_ID, aBrokerage, aSale, aSaleContract, sacks } from "../test/factories";
@@ -38,6 +38,20 @@ describe("inline warnings", () => {
   it("tells in the cancel sale dialog that the grain does not come back", () => {
     renderInCompany(<CancelSaleDialog sale={aSale()} open onOpenChange={() => {}} />);
     expect(screen.getByRole("alertdialog")).toHaveAccessibleDescription(expect.stringContaining(GRAIN_STAYS_OUT_TEXT));
+  });
+
+  it("links the exit to be undone only for who can undo it", () => {
+    const sale = aSale();
+    const { unmount } = renderInCompany(<CancelSaleDialog sale={sale} open onOpenChange={() => {}} />);
+    expect(screen.getByRole("link", { name: "Ir para o movimento da saída" })).toHaveAttribute(
+      "href",
+      `/estoque/movimentos/${sale.movement_id}`,
+    );
+    unmount();
+    renderInCompany(<CancelSaleDialog sale={sale} open onOpenChange={() => {}} />, {
+      membership: restrictedTo("sale:update", "movement:read"),
+    });
+    expect(screen.queryByRole("link", { name: "Ir para o movimento da saída" })).not.toBeInTheDocument();
   });
 
   it("tells in the não cobrar dialog what to do only if the grain did not leave", () => {
