@@ -59622,7 +59622,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description No such partner in the company (`not_found`) */
+            /** @description No such partner in the company (`not_found`), or the company is a farm (`not_found`) */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -59699,7 +59699,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description No such partner, or a tax not in the company or removed (`not_found`) */
+            /** @description No such partner, or a tax not in the company or removed (`not_found`), or the company is a farm (`not_found`) */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -63477,6 +63477,15 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            /** @description The company is a farm (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
             /** @description Invalid page or period, a `period` other than `competence` or `purchased_on`, or a `status` other than `withheld` or `reverted` (`invalid`, with `field`; the status's message is "Situação inválida.") */
             422: {
                 headers: {
@@ -63551,7 +63560,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description A purchase in `purchase_ids` that the company doesn't have (`not_found`) */
+            /** @description A purchase in `purchase_ids` that the company doesn't have (`not_found`), or the company is a farm (`not_found`) */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -77778,6 +77787,15 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            /** @description The company is a farm (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
             /** @description Invalid page (`invalid`, with `field`) */
             422: {
                 headers: {
@@ -77852,7 +77870,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The payee doesn't exist in the company (`not_found`) */
+            /** @description The payee doesn't exist in the company (`not_found`), or the company is a farm (`not_found`) */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -77942,7 +77960,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description No such tax in the company, or it was removed (`not_found`) */
+            /** @description No such tax in the company, or it was removed (`not_found`), or the company is a farm (`not_found`) */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -78014,7 +78032,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description No such tax in the company, or it was removed (`not_found`) */
+            /** @description No such tax in the company, or it was removed (`not_found`), or the company is a farm (`not_found`) */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -78109,7 +78127,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description No such tax in the company, it was removed, or the new payee doesn't exist (`not_found`) */
+            /** @description No such tax in the company, it was removed, or the new payee doesn't exist (`not_found`), or the company is a farm (`not_found`) */
             404: {
                 headers: {
                     [name: string]: unknown;

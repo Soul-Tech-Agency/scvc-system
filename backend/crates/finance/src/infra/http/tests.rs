@@ -166,6 +166,18 @@ async fn api(pool: &PgPool) -> Api {
             purchase_requests.clone(),
             storage.clone(),
         )
+        .merge(super::withholdings_router(
+            pool.clone(),
+            partners.clone(),
+            products.clone(),
+            harvests.clone(),
+            tickets.clone(),
+            stock.clone(),
+            members.clone(),
+            plantings.clone(),
+            purchase_requests.clone(),
+            storage.clone(),
+        ))
         .merge(sharing_router(
             pool.clone(),
             Arc::new(FakeOwnerDirectory::default()),

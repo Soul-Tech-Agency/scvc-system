@@ -50126,7 +50126,7 @@
             }
           },
           "404": {
-            "description": "No such partner in the company (`not_found`)",
+            "description": "No such partner in the company (`not_found`), or the company is a farm (`not_found`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -50231,7 +50231,7 @@
             }
           },
           "404": {
-            "description": "No such partner, or a tax not in the company or removed (`not_found`)",
+            "description": "No such partner, or a tax not in the company or removed (`not_found`), or the company is a farm (`not_found`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -55490,6 +55490,16 @@
               }
             }
           },
+          "404": {
+            "description": "The company is a farm (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
           "422": {
             "description": "Invalid page or period, a `period` other than `competence` or `purchased_on`, or a `status` other than `withheld` or `reverted` (`invalid`, with `field`; the status's message is \"Situação inválida.\")",
             "content": {
@@ -55588,7 +55598,7 @@
             }
           },
           "404": {
-            "description": "A purchase in `purchase_ids` that the company doesn't have (`not_found`)",
+            "description": "A purchase in `purchase_ids` that the company doesn't have (`not_found`), or the company is a farm (`not_found`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -75447,6 +75457,16 @@
               }
             }
           },
+          "404": {
+            "description": "The company is a farm (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
           "422": {
             "description": "Invalid page (`invalid`, with `field`)",
             "content": {
@@ -75543,7 +75563,7 @@
             }
           },
           "404": {
-            "description": "The payee doesn't exist in the company (`not_found`)",
+            "description": "The payee doesn't exist in the company (`not_found`), or the company is a farm (`not_found`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -75659,7 +75679,7 @@
             }
           },
           "404": {
-            "description": "No such tax in the company, or it was removed (`not_found`)",
+            "description": "No such tax in the company, or it was removed (`not_found`), or the company is a farm (`not_found`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -75753,7 +75773,7 @@
             }
           },
           "404": {
-            "description": "No such tax in the company, or it was removed (`not_found`)",
+            "description": "No such tax in the company, or it was removed (`not_found`), or the company is a farm (`not_found`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -75878,7 +75898,7 @@
             }
           },
           "404": {
-            "description": "No such tax in the company, it was removed, or the new payee doesn't exist (`not_found`)",
+            "description": "No such tax in the company, it was removed, or the new payee doesn't exist (`not_found`), or the company is a farm (`not_found`)",
             "content": {
               "application/json": {
                 "schema": {

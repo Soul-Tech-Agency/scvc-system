@@ -366,7 +366,7 @@ pub struct PurchaseWithholdingListQuery {
         (status = 400, description = "Malformed request (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `withholding_tax:create` (`forbidden`)", body = ErrorBody),
-        (status = 404, description = "The payee doesn't exist in the company (`not_found`)", body = ErrorBody),
+        (status = 404, description = "The payee doesn't exist in the company (`not_found`), or the company is a farm (`not_found`)", body = ErrorBody),
         (status = 409, description = "Another tax has this name (`withholding_tax_name_in_use`), or one was registered with it at the same time (`conflict`)", body = ErrorBody),
         (status = 422, description = "Invalid data (`invalid`, with `field`: `name`, `rate`, `due_day`, or `due_day_adjustment`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
@@ -412,6 +412,7 @@ pub async fn register(
         (status = 400, description = "Malformed query (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `withholding_tax:read` (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "The company is a farm (`not_found`)", body = ErrorBody),
         (status = 422, description = "Invalid page (`invalid`, with `field`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
@@ -454,7 +455,7 @@ pub async fn list(
         (status = 400, description = "Malformed id (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `withholding_tax:read` (`forbidden`)", body = ErrorBody),
-        (status = 404, description = "No such tax in the company, or it was removed (`not_found`)", body = ErrorBody),
+        (status = 404, description = "No such tax in the company, or it was removed (`not_found`), or the company is a farm (`not_found`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -488,7 +489,7 @@ pub async fn get(
         (status = 400, description = "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `withholding_tax:update` (`forbidden`)", body = ErrorBody),
-        (status = 404, description = "No such tax in the company, it was removed, or the new payee doesn't exist (`not_found`)", body = ErrorBody),
+        (status = 404, description = "No such tax in the company, it was removed, or the new payee doesn't exist (`not_found`), or the company is a farm (`not_found`)", body = ErrorBody),
         (status = 409, description = "Another tax has this name (`withholding_tax_name_in_use`), or it, one of its months' payables, or its months (one created at the same time) changed meanwhile (`conflict`)", body = ErrorBody),
         (status = 422, description = "Invalid data (`invalid`, with `field`: `name`, `rate`, `due_day`, or `due_day_adjustment`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
@@ -537,7 +538,7 @@ pub async fn update(
         (status = 400, description = "Malformed id (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `withholding_tax:delete` (`forbidden`)", body = ErrorBody),
-        (status = 404, description = "No such tax in the company, or it was removed (`not_found`)", body = ErrorBody),
+        (status = 404, description = "No such tax in the company, or it was removed (`not_found`), or the company is a farm (`not_found`)", body = ErrorBody),
         (status = 409, description = "A purchase withheld it at the same time (`conflict`)", body = ErrorBody),
         (status = 422, description = "Some purchase withheld it: deactivate it instead (`withholding_tax_in_use`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
@@ -568,7 +569,7 @@ pub async fn remove(
         (status = 400, description = "Malformed id (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `withholding_tax:read` (`forbidden`)", body = ErrorBody),
-        (status = 404, description = "No such partner in the company (`not_found`)", body = ErrorBody),
+        (status = 404, description = "No such partner in the company (`not_found`), or the company is a farm (`not_found`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -602,7 +603,7 @@ pub async fn producer_get(
         (status = 400, description = "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `withholding_tax:update` (`forbidden`)", body = ErrorBody),
-        (status = 404, description = "No such partner, or a tax not in the company or removed (`not_found`)", body = ErrorBody),
+        (status = 404, description = "No such partner, or a tax not in the company or removed (`not_found`), or the company is a farm (`not_found`)", body = ErrorBody),
         (status = 409, description = "A tax was removed at the same time (`conflict`)", body = ErrorBody),
         (status = 422, description = "A tax given twice (`invalid`, with `field` `taxes`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
@@ -648,6 +649,7 @@ pub async fn producer_update(
         (status = 400, description = "Malformed query or a missing date (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `purchase:read` (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "The company is a farm (`not_found`)", body = ErrorBody),
         (status = 422, description = "Invalid page or period, a `period` other than `competence` or `purchased_on`, or a `status` other than `withheld` or `reverted` (`invalid`, with `field`; the status's message is \"Situação inválida.\")", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
@@ -900,7 +902,7 @@ impl RecomputeCompetenceData {
         (status = 400, description = "Malformed body or an unknown field (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Not the owner, an integration key, or the assistant (`forbidden`)", body = ErrorBody),
-        (status = 404, description = "A purchase in `purchase_ids` that the company doesn't have (`not_found`)", body = ErrorBody),
+        (status = 404, description = "A purchase in `purchase_ids` that the company doesn't have (`not_found`), or the company is a farm (`not_found`)", body = ErrorBody),
         (status = 409, description = "The data changed since the dry run (`recompute_plan_changed`, \"Os dados mudaram desde a simulação. Simule de novo antes de aplicar.\"), or a lock wait or a concurrent change (`conflict`)", body = ErrorBody),
         (status = 422, description = "Invalid `mode`, period, `purchase_ids` (over 500 or repeated), `note` (\"Informe o motivo para mover meses já pagos.\") or a missing `plan_digest` (\"Simule antes de aplicar.\") (`invalid`, with `field`); or more than 5.000 purchases in scope (`recompute_too_large`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
