@@ -26,6 +26,7 @@ import {
   renderPage,
   serveContract,
   serveContractLinks,
+  serveContracts,
   serveFixations,
   serveNoInvoices,
   servePartners,
@@ -285,6 +286,76 @@ describe("a split sale's page", () => {
     await userEvent.click(within(question).getByRole("button", { name: "Desfazer a divisão" }));
     await waitFor(() => expect(bodies).toHaveLength(2));
     expect(bodies[1]).toEqual({ price_per_sack: 12_000, version: 7, confirm_end_allocations: true });
+  });
+});
+
+describe("a whole load above its contract", () => {
+  const chosen = aSaleContract({ id: SPLIT_CONTRACT_A, number: "037/2026", quantity: sacks(1_000) });
+  const message =
+    "Esta alocação passa a quantidade do contrato 037/2026 em 16.500,0 kg (275,00 sc). Confirme para lançar assim.";
+  const refusal = {
+    status: 422,
+    body: {
+      error: {
+        code: "allocation_over_contract",
+        message,
+        over_contract: [{ contract_id: SPLIT_CONTRACT_A, number: "037/2026", excess: 16_500_000 }],
+      },
+    },
+  };
+
+  async function chooseContract(): Promise<HTMLElement> {
+    const dialog = await openDialog();
+    await userEvent.click(within(dialog).getByRole("radio", { name: "Contrato de venda" }));
+    await waitFor(() =>
+      expect(within(dialog).getByRole("combobox", { name: "Contrato" })).toHaveTextContent(/037\/2026/),
+    );
+    await userEvent.click(within(dialog).getByRole("button", { name: "Definir comprador e preço" }));
+    return dialog;
+  }
+
+  beforeEach(() => {
+    serveContracts(() => [chosen]);
+    serveContract(() => chosen);
+  });
+
+  it("asks with the API's message, saves nothing on Cancelar, and sends the same change confirmed", async () => {
+    const success = vi.spyOn(notify, "success");
+    const sale = aTicketToSplit();
+    serveSale(() => sale);
+    const bodies = servePatch([refusal, refusal], () => sale);
+    renderPage(<SalePage id={SALE_ID} />);
+    const dialog = await chooseContract();
+
+    const question = await screen.findByRole("alertdialog", { name: "Lançar acima do contrato?" });
+    expect(within(question).getByText(message)).toBeInTheDocument();
+    await userEvent.click(within(question).getByRole("button", { name: "Cancelar" }));
+    await waitFor(() => expect(within(dialog).getByRole("combobox", { name: "Contrato" })).toHaveFocus());
+    expect(bodies).toEqual([{ contract_id: SPLIT_CONTRACT_A }]);
+    expect(success).not.toHaveBeenCalled();
+    expect(within(dialog).queryByText(message)).not.toBeInTheDocument();
+
+    await userEvent.click(within(dialog).getByRole("button", { name: "Definir comprador e preço" }));
+    const again = await screen.findByRole("alertdialog", { name: "Lançar acima do contrato?" });
+    await userEvent.click(within(again).getByRole("button", { name: "Lançar assim mesmo" }));
+    await waitFor(() => expect(success).toHaveBeenCalledWith("Alterações salvas."));
+    expect(bodies.slice(1)).toEqual([
+      { contract_id: SPLIT_CONTRACT_A },
+      { contract_id: SPLIT_CONTRACT_A, confirm_over_contract: true },
+    ]);
+  });
+
+  it("keeps the version and the end of the split in the confirmed change", async () => {
+    serveSale(() => split);
+    const bodies = servePatch([refusal], () => split);
+    renderPage(<SalePage id={SALE_ID} />);
+    await chooseContract();
+    const end = await screen.findByRole("alertdialog", { name: "Desfazer a divisão desta venda?" });
+    await userEvent.click(within(end).getByRole("button", { name: "Desfazer a divisão" }));
+    const over = await screen.findByRole("alertdialog", { name: "Lançar acima do contrato?" });
+    await userEvent.click(within(over).getByRole("button", { name: "Lançar assim mesmo" }));
+    const ending = { contract_id: SPLIT_CONTRACT_A, version: 3, confirm_end_allocations: true };
+    await waitFor(() => expect(bodies).toEqual([ending, { ...ending, confirm_over_contract: true }]));
   });
 });
 
