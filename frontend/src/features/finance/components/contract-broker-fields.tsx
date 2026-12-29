@@ -11,6 +11,7 @@ import { LabeledValue, LabeledValueList } from "@/components/shared/labeled-valu
 import { MoneyInput } from "@/components/shared/money-input";
 import { PartnerCombobox } from "@/components/shared/partner-combobox";
 import { PercentInput } from "@/components/shared/percent-input";
+import { WarningNote } from "@/components/shared/warning-note";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
@@ -48,6 +49,7 @@ export const BROKER_TEXTS = {
   unknownPayment:
     "Você não vê as comissões nem os pagamentos do corretor. Se a conta dele já tem pagamento, mudar o corretor, o valor ou a data não altera o que já foi ganho nem pago: vale para as entregas daqui em diante.",
   dateLocked: "Não muda depois do pagamento.",
+  paidRemoved: "A comissão deste corretor já foi paga.",
 };
 
 export const BROKER_FIELDS = ["broker", "rateKind", "ratePerSack", "ratePercent", "rateFixed", "brokerDueOn"] as const;
@@ -58,6 +60,11 @@ export function fixedDateLocked(current: Contract | null, values: { broker: stri
   const brokerage = current?.brokerage;
   if (!brokerage || brokerage.title_has_settlements !== true) return false;
   return brokerage.rate.kind === "fixed" && values.rateKind === "fixed" && values.broker === brokerage.broker_id;
+}
+
+export function removesPaidBroker(current: Contract | null, broker: string | null): boolean {
+  const brokerage = current?.brokerage;
+  return brokerage?.title_has_settlements === true && broker !== brokerage.broker_id;
 }
 
 export function ContractBrokerFields({
@@ -102,7 +109,8 @@ export function ContractBrokerFields({
     broker && brokerName && terms && dateReady
       ? commissionSentence({ broker: brokerName, terms, contractKind: kind, dueOn })
       : "";
-  const polite = usePoliteText(sentence);
+  const paidRemoved = removesPaidBroker(current, broker);
+  const polite = usePoliteText(paidRemoved ? [BROKER_TEXTS.paidRemoved, sentence].filter(Boolean).join(" ") : sentence);
   const dateLocked = fixedDateLocked(current, { broker, rateKind });
 
   const changeBroker = (next: string | null, name: string | null) => {
@@ -177,6 +185,7 @@ export function ContractBrokerFields({
               />
             )}
           />
+          {paidRemoved ? <WarningNote>{BROKER_TEXTS.paidRemoved}</WarningNote> : null}
           {broker !== null ? (
             <>
               <RadioField

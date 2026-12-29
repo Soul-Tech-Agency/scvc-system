@@ -3,6 +3,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
+import { WarningNote } from "@/components/shared/warning-note";
 import { Button } from "@/components/ui/button";
 import { useCan } from "@/lib/account/active-company-context";
 import { notify } from "@/lib/notify";
@@ -14,6 +15,9 @@ import { sacksText } from "../lib/commercial";
 import { isNotFound } from "../lib/page-errors";
 import { titleHref } from "../lib/paths";
 import { TextLink } from "@/components/shared/text-link";
+
+export const GRAIN_STAYS_OUT_TEXT =
+  "O grão não volta sozinho para o estoque. Para voltar, é preciso desfazer a saída ou registrar um ajuste.";
 
 export const CANCEL_SALE_TEXTS = {
   title: "Cancelar esta venda?",
@@ -70,7 +74,12 @@ export function CancelSaleDialog({
       open={open && sale !== null}
       onOpenChange={onOpenChange}
       title={CANCEL_SALE_TEXTS.title}
-      description={<span className="wrap-anywhere">{sale ? cancelSaleDescription(sale) : ""}</span>}
+      description={
+        <span className="flex flex-col gap-2">
+          <span className="wrap-anywhere">{sale ? cancelSaleDescription(sale) : ""}</span>
+          <WarningNote>{GRAIN_STAYS_OUT_TEXT}</WarningNote>
+        </span>
+      }
       confirmLabel={CANCEL_SALE_TEXTS.confirm}
       pendingLabel={CANCEL_SALE_TEXTS.pending}
       cancelLabel={CANCEL_SALE_TEXTS.back}
@@ -118,7 +127,12 @@ export function NotChargeDialog({
       open={open && withdrawal !== null}
       onOpenChange={onOpenChange}
       title={NOT_CHARGE_TEXTS.title}
-      description={NOT_CHARGE_TEXTS.description}
+      description={
+        <span className="flex flex-col gap-2">
+          <span>{NOT_CHARGE_TEXTS.description}</span>
+          <WarningNote>{GRAIN_STAYS_OUT_TEXT}</WarningNote>
+        </span>
+      }
       confirmLabel={NOT_CHARGE_TEXTS.confirm}
       pendingLabel={NOT_CHARGE_TEXTS.pending}
       codes={["title_has_settlements", "withdrawal_undone"]}

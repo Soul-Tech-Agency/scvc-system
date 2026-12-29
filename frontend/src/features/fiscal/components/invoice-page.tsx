@@ -659,6 +659,7 @@ function InvoiceDetail({ id, renderCategory }: { id: string; renderCategory: (pr
         <CancelInvoiceDialog
           invoiceId={invoice.id}
           number={invoice.number}
+          sale={target?.operation === "sale" ? target : null}
           open={canceling}
           onOpenChange={(open) => {
             setCanceling(open);

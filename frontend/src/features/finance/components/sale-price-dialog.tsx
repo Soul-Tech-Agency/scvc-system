@@ -12,6 +12,7 @@ import { FormField } from "@/components/shared/form-field";
 import { MoneyInput } from "@/components/shared/money-input";
 import { PartnerCombobox } from "@/components/shared/partner-combobox";
 import { SubmitButton } from "@/components/shared/submit-button";
+import { WarningNote } from "@/components/shared/warning-note";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
@@ -30,7 +31,7 @@ import { notify } from "@/lib/notify";
 import { partnerKeys } from "@/lib/records/partners";
 import { useReturnFocus } from "@/lib/use-return-focus";
 
-import { useContractCandidates } from "../api/contracts";
+import { useContractCandidates, type Contract } from "../api/contracts";
 import { contractKeys, saleKeys } from "../api/keys";
 import { saleQueryOptions, useUpdateSale, type Sale } from "../api/sales";
 import { contractDueSentence, productAndHarvest, sacksText, spotDueSentence } from "../lib/commercial";
@@ -99,6 +100,15 @@ export function currentPricingText(
 function sameSalePricing(sale: Sale, values: Pick<SalePriceInput, "mode" | "price" | "contract">): boolean {
   if (sale.contract_id !== null) return values.mode === "contract" && values.contract === sale.contract_id;
   return values.mode === "typed" && values.price === sale.price_per_sack;
+}
+
+export function overContractText(
+  sale: Pick<Sale, "quantity" | "contract_id">,
+  contract: Pick<Contract, "id" | "quantity" | "delivered"> | null,
+): string | null {
+  if (!contract || contract.quantity === null || sale.contract_id === contract.id) return null;
+  const over = contract.delivered + sale.quantity - contract.quantity;
+  return over > 0 ? `Passa ${sacksText(over)} do contrato. Confira o preço das sacas a mais.` : null;
 }
 
 const API_ERRORS: ApiErrorOptions<SalePriceInput> = {
@@ -198,7 +208,8 @@ function SalePriceForm({
       line = `Preço do contrato: ${formatMoney(chosen.price_per_sack)} / sc. Valor: ${formatMoney(valueOf(sale.quantity, chosen.price_per_sack))}.${due}`;
     }
   }
-  const polite = usePoliteText(line ?? "");
+  const overContract = overContractText(sale, chosen);
+  const polite = usePoliteText([line, overContract].filter(Boolean).join(" "));
 
   const refresh = async () => {
     const shown = blocking;
@@ -349,6 +360,7 @@ function SalePriceForm({
         />
       ) : null}
       {line ? <p className="text-sm tabular-nums">{line}</p> : null}
+      {overContract ? <WarningNote>{overContract}</WarningNote> : null}
       <p role="status" className="sr-only">
         {polite}
       </p>

@@ -247,3 +247,9 @@ None (no feature spec for the note). Derived from the module: an issued note kee
 - The XML of a cancellation cannot be downloaded here: the module's download routes name only `/xml` and `/pdf` (Q50).
 - Names and links (Q49) and the routes and bodies of retry and cancel are the API's as built. The list of "Onde corrigir" links depends on what SEFAZ's code means: the page offers every place where the data lives and lets the person choose.
 - A note that stays Processando for hours is only resolved by the module's check; the page has no manual "consultar agora" action, because the module does not offer one.
+
+## Warnings before saving (AV-11)
+
+Inline, warning color with the `TriangleAlert` icon and text (`components/shared/warning-note.tsx`); never blocks saving and takes no focus.
+
+- "Cancelar a nota", only for a note of a sale: "Cancelar a nota não desfaz a venda, o estoque nem a conta a receber." and the link "Ver venda" (without `sale:read` the text stays and there is no link), part of the dialog's description.

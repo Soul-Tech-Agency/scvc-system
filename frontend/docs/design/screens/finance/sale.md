@@ -316,3 +316,10 @@ From `docs/product/features/sale-allocations.md` (#121): AC-6 and AC-8 (the "Nã
 
 - The sale's response carries `commission` only for a caller with `commission:read` (Q121, decided in the backend docs), so the row needs no check on the screen.
 - Answered by the API as built: names, the movement's kind, the items, and the contas (Q34), and the `ticket_id` and `contract_id` filters (Q36). Still open in `design-system.md`, 14.2: a conta kept by an undone sale (Q38) and a quantity above the contract (Q45).
+
+## Warnings before saving (AV-11)
+
+Inline, warning color with the `TriangleAlert` icon and text (`components/shared/warning-note.tsx`); never blocks saving and takes no focus.
+
+- Dialog "Definir comprador e preço", with a contract chosen whose quantity the sale passes (`delivered` + the sale's quantity above `quantity`; not for the sale's own contract, nor a contract by value): "Passa {qtd} sc do contrato. Confira o preço das sacas a mais." under the value line, also announced politely.
+- "Cancelar esta venda?": "O grão não volta sozinho para o estoque. Para voltar, é preciso desfazer a saída ou registrar um ajuste.", part of the dialog's description.

@@ -226,3 +226,9 @@ None (no feature spec). Derived from `Withdrawal`: `charge` starts as the defaul
 ## Open points
 
 - Names, the charge, and the conta (Q34) are answered by the API as built. A conta kept by an undone retirada (Q38) is open in `design-system.md`, 14.2.
+
+## Warnings before saving (AV-11)
+
+Inline, warning color with the `TriangleAlert` icon and text (`components/shared/warning-note.tsx`); never blocks saving and takes no focus.
+
+- "Não cobrar esta retirada?": "O grão não volta sozinho para o estoque. Para voltar, é preciso desfazer a saída ou registrar um ajuste.", part of the dialog's description.

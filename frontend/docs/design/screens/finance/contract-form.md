@@ -378,3 +378,9 @@ Decided by the user, 2026-10-26 (AC-4). When the active company's kind is `farm`
 - Labels that vary by kind use the sale words only ("Comprador", "Dias depois de cada venda", "venda" in the sentences), and the number suggestion asks `GET /contracts/next-number?kind=sale`.
 - "Padrão de classificação" and "Corretor (opcional)" stay.
 - Editing a purchase contract by address shows `NotAvailableState` (6.7).
+
+## Warnings before saving (AV-11)
+
+Inline, warning color with the `TriangleAlert` icon and text (`components/shared/warning-note.tsx`); never blocks saving and takes no focus.
+
+- Broker group: when the contract's broker has a payment (`brokerage.title_has_settlements`) and the person clears or changes him, "A comissão deste corretor já foi paga." under "Corretor", also announced politely. Not shown without `commission:read`, which does not get the field.
