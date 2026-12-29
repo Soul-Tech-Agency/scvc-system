@@ -28,8 +28,7 @@ use crate::enterprise::entities::withdrawal::Withdrawal;
 use crate::enterprise::value_objects::commercial_status::CommercialStatus;
 use crate::enterprise::value_objects::fee_exemption::FeeExemption;
 
-/// Why a withdrawal was created without the fee: `shareholder`, a sócio's while Settings
-/// `shareholder_withdrawals_fee_free` was on (ADR 0039)
+/// Why a withdrawal was created without the fee: `shareholder`, a sócio's (ADR 0039)
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum FeeExemptionData {

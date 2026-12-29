@@ -3138,7 +3138,7 @@ async fn sec_no_refusal_tells_b_the_opening_date_of_a_s_account(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = false)]
-async fn a_restored_account_pays_and_reverses_nothing_in_a_closed_month_of_its_company(
+async fn a_removed_or_restored_account_pays_and_reverses_nothing_in_a_closed_month_of_its_company(
     pool: PgPool,
 ) {
     let api = Api::new(&pool).await;
@@ -3151,11 +3151,6 @@ async fn a_restored_account_pays_and_reverses_nothing_in_a_closed_month_of_its_c
     .execute(&pool)
     .await
     .unwrap();
-    let (_, never_removed) = api.pay(100).await;
-    let (status, body) = api
-        .reverse(api.farm, Who::Owner, &never_removed["id"])
-        .await;
-    assert!(status.is_success(), "{status} {body}");
     sqlx::query("UPDATE finance.accounts SET deleted_at = now() WHERE id = $1")
         .bind(api.card)
         .execute(&pool)

@@ -8366,6 +8366,13 @@ async fn a_shareholders_withdrawal_is_fee_free_listed_by_its_mark_and_by_shareho
             Some(json!({ "shareholder_withdrawals_fee_free": false })),
         )
         .await;
+    let turned_off = api
+        .ok(
+            Method::PATCH,
+            "/finance/settings",
+            Some(json!({ "shareholder_withdrawals_fee_free": false })),
+        )
+        .await;
     api.deliver(&api.movement(
         MovementKind::Exit,
         None,
@@ -8412,6 +8419,10 @@ async fn a_shareholders_withdrawal_is_fee_free_listed_by_its_mark_and_by_shareho
         (StatusCode::BAD_REQUEST, "bad_request".to_string())
     );
     assert_eq!(member, StatusCode::FORBIDDEN);
+    assert_eq!(
+        turned_off["data"]["shareholder_withdrawals_fee_free"],
+        false
+    );
     assert_eq!(exempt["meta"]["total"], 1);
     assert_eq!(exempt["data"][0]["fee_exemption"], "shareholder");
     assert_eq!(exempt["data"][0]["status"], "priced");

@@ -685,3 +685,78 @@ async fn a_close_committed_after_the_pre_check_reads_the_same_text_from_the_flow
     );
     assert!(kit.store.state().intercompany_payments.is_empty());
 }
+
+#[tokio::test]
+async fn a_month_closed_in_either_company_refuses_the_payment_and_its_reversal() {
+    for of_expense in [true, false] {
+        let kit = Kit::new().await;
+        let (closed, name) = if of_expense {
+            (kit.grain, "Cerealista Pioneiro")
+        } else {
+            (kit.farm, "Fazenda São Carlos")
+        };
+        let paid = kit.title(kit.grain, TitleKind::Payable);
+        let view = kit
+            .register(&kit.owner_in(kit.grain), kit.request(paid.id(), kit.card))
+            .await
+            .unwrap();
+        let title = kit.title(kit.grain, TitleKind::Payable);
+        kit.store.close_month(closed, date("2026-11-01"));
+        let commits = kit.store.commits();
+        let reverse = async |company: Uuid| {
+            RemoveIntercompanyPaymentUseCase::new(kit.sharing.clone())
+                .handle(
+                    &kit.owner_in(company),
+                    RemoveIntercompanyPaymentRequest {
+                        id: view.id,
+                        reason: "Lançada em duplicidade.".to_string(),
+                    },
+                )
+                .await
+        };
+
+        let answers = [
+            kit.register(&kit.owner_in(kit.grain), kit.request(title.id(), kit.card))
+                .await
+                .map(|_| ()),
+            reverse(kit.grain).await,
+            reverse(kit.farm).await,
+        ];
+
+        for refused in answers {
+            let (message, scope, month, account_id) = period_closed(&refused).unwrap();
+            assert_eq!(
+                message,
+                format!(
+                    "O mês 11/2026 está fechado na empresa {name}. Lançamentos entre empresas precisam do mês aberto nas duas."
+                )
+            );
+            assert_eq!(
+                (scope, month, account_id),
+                (
+                    shared_kernel::PeriodScope::Intercompany,
+                    date("2026-11-01"),
+                    None
+                )
+            );
+        }
+        assert_eq!(kit.store.commits(), commits);
+        assert_eq!(kit.store.state().intercompany_payments.len(), 1);
+        assert!(!kit.store.state().intercompany_payments[0].is_reversed());
+    }
+}
+
+#[tokio::test]
+async fn another_month_closed_in_both_companies_leaves_the_payment_free() {
+    let kit = Kit::new().await;
+    let title = kit.title(kit.grain, TitleKind::Payable);
+    for company in [kit.grain, kit.farm] {
+        kit.store.close_month(company, date("2026-10-01"));
+    }
+
+    kit.register(&kit.owner_in(kit.grain), kit.request(title.id(), kit.card))
+        .await
+        .unwrap();
+
+    assert_eq!(kit.store.state().intercompany_payments.len(), 1);
+}

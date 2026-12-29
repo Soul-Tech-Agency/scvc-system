@@ -267,6 +267,7 @@ async fn the_switch_is_off_without_a_row_and_round_trips_through_postgres(pool: 
     assert!(kept.shareholder_withdrawals_fee_free());
     assert_eq!(kept.withdrawal_markup_per_sack(), 1_200);
     assert!(!turned_off.shareholder_withdrawals_fee_free());
+    assert!(turned_off.exempts_shareholder(pg.kit.producer));
     assert_eq!(turned_off.drying_cleaning_fee_per_sack(), Some(150));
 }
 
@@ -465,12 +466,16 @@ async fn the_migrations_change_no_existing_withdrawal_charge_title_or_setting(po
     let pg = Pg::new(&pool).await;
     pg.update_settings(UpdateSettingsRequest {
         drying_cleaning_fee_per_sack: Some(150),
-        shareholder_ids: Some(vec![pg.kit.producer]),
         ..pg.settings_request()
     })
     .await;
     pg.exit(pg.kit.producer, 300).await;
     pg.exit(pg.kit.buyer, 100).await;
+    pg.update_settings(UpdateSettingsRequest {
+        shareholder_ids: Some(vec![pg.kit.producer]),
+        ..pg.settings_request()
+    })
+    .await;
     revert_after(&pool, "20261202100400").await;
     let before = snapshot(&pool, pg.kit.company_id).await;
 

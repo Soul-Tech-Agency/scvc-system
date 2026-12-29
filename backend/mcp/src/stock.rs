@@ -148,14 +148,11 @@ pub fn takes_from_partner(body: &Value) -> Option<&str> {
     body["lines"][0]["owner_id"].as_str()
 }
 
-/// ADR 0039 D7 (AC-14): the manual exits that take from a sócio's balance
-/// while the company's Settings (`GET /finance/settings`) has
-/// `shareholder_withdrawals_fee_free` on; a forecast, the withdrawal follows
-/// the Settings when it is created.
+/// ADR 0039 D7 (AC-14): the manual exits that take from a sócio's balance,
+/// by the company's Settings (`GET /finance/settings`); a forecast, the
+/// withdrawal follows the sócios when it is created. The old switch
+/// `shareholder_withdrawals_fee_free` decides nothing.
 pub fn shareholder_exits(bodies: &[Value], settings: &Value) -> Vec<usize> {
-    if settings["shareholder_withdrawals_fee_free"] != true {
-        return Vec::new();
-    }
     let shareholders: Vec<&str> = settings["shareholders"]
         .as_array()
         .into_iter()
@@ -264,7 +261,7 @@ mod tests {
     }
 
     #[test]
-    fn only_a_shareholders_exit_with_the_switch_on_is_told_fee_free() {
+    fn only_a_shareholders_exit_is_told_fee_free_whatever_the_old_switch_says() {
         let exit = |kind: &str, owner: Option<&str>| json!({ "kind": kind, "lines": [{ "owner_id": owner, "product_id": "p", "quantity": 5 }] });
         let bodies = [
             exit("exit", Some("a")),
@@ -276,8 +273,8 @@ mod tests {
         let settings = |on: Value| json!({ "shareholder_withdrawals_fee_free": on, "shareholders": [{ "partner_id": "a", "partner_name": null }] });
 
         assert_eq!(shareholder_exits(&bodies, &settings(json!(true))), [0]);
-        assert!(shareholder_exits(&bodies, &settings(json!(false))).is_empty());
-        assert!(shareholder_exits(&bodies, &settings(Value::Null)).is_empty());
+        assert_eq!(shareholder_exits(&bodies, &settings(json!(false))), [0]);
+        assert_eq!(shareholder_exits(&bodies, &settings(Value::Null)), [0]);
         assert!(shareholder_exits(&bodies, &Value::Null).is_empty());
     }
 

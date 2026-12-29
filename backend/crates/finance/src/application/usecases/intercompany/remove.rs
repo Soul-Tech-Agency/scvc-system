@@ -185,7 +185,12 @@ impl RemoveIntercompanyPaymentUseCase {
             PaymentSide::Account => (account_copy, expense_copy),
         };
 
+        let mut periods = vec![PeriodTouch::month(expense.company_id, settled_on)];
+        if !on_card {
+            periods.push(PeriodTouch::month(account.company_id, settled_on));
+        }
         let mut changes = Changes {
+            periods,
             actions: both_companies(actor, other, own, theirs),
             intercompany_payments: vec![Stored::Changed(payment)],
             titles: vec![
@@ -197,14 +202,7 @@ impl RemoveIntercompanyPaymentUseCase {
             transactions: vec![Stored::Changed(transaction)],
             ..Changes::default()
         };
-        if on_card {
-            changes
-                .periods
-                .push(PeriodTouch::month(expense.company_id, settled_on));
-        }
-        counterparties
-            .check_expense_month(repositories, &changes)
-            .await?;
+        counterparties.check_months(repositories, &changes).await?;
         let purchase = purchase_to_undo(repositories, account.company_id, account.transaction_id)
             .await
             .map_err(|refused| counterparties.on_card(refused))?;

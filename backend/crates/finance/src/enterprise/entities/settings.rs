@@ -94,8 +94,9 @@ impl Settings {
         self.shareholder_withdrawals_fee_free
     }
 
+    /// A shareholder never pays the withdrawal fee by default; the old switch decides nothing.
     pub fn exempts_shareholder(&self, partner_id: Uuid) -> bool {
-        self.shareholder_withdrawals_fee_free && self.shareholder_ids.contains(&partner_id)
+        self.shareholder_ids.contains(&partner_id)
     }
 
     pub fn set_shareholder_withdrawals_fee_free(&mut self, on: bool) {
@@ -209,18 +210,16 @@ mod tests {
     }
 
     #[test]
-    fn only_a_shareholder_is_exempt_and_only_while_the_switch_is_on() {
+    fn only_a_shareholder_is_exempt_whatever_the_old_switch_says() {
         let mut settings = Settings::defaults(Uuid::now_v7());
         let (magno, joao) = (Uuid::now_v7(), Uuid::now_v7());
         settings.set_shareholders(vec![magno]);
 
-        assert!(!settings.shareholder_withdrawals_fee_free());
-        assert!(!settings.exempts_shareholder(magno));
-        settings.set_shareholder_withdrawals_fee_free(true);
-        assert!(settings.exempts_shareholder(magno));
-        assert!(!settings.exempts_shareholder(joao));
-        settings.set_shareholder_withdrawals_fee_free(false);
-        assert!(!settings.exempts_shareholder(magno));
+        for on in [false, true] {
+            settings.set_shareholder_withdrawals_fee_free(on);
+            assert!(settings.exempts_shareholder(magno));
+            assert!(!settings.exempts_shareholder(joao));
+        }
     }
 
     #[test]

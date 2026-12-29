@@ -183,9 +183,7 @@ impl RegisterIntercompanyRefundUseCase {
             periods: vec![PeriodTouch::month(expense.company_id, request.refunded_on)],
             ..Changes::default()
         };
-        counterparties
-            .check_expense_month(repositories, &changes)
-            .await?;
+        counterparties.check_months(repositories, &changes).await?;
 
         let payable = repositories
             .titles

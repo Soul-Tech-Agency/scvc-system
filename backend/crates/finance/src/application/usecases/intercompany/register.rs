@@ -357,8 +357,13 @@ impl RegisterIntercompanyPaymentUseCase {
         }))
         .personal_fields(["/description", "/account_name"]);
 
+        let mut periods = vec![PeriodTouch::month(expense_company, request.settled_on)];
+        if card.is_none() {
+            periods.push(PeriodTouch::month(account_company, request.settled_on));
+        }
         let mut changes = Changes {
             idempotency: attempt.map(|attempt| (attempt.clone(), payment_id)),
+            periods,
             actions: both_companies(actor, account_company, expense_copy, account_copy),
             offer_uses: vec![OfferUse {
                 link_id: offer.link_id,
@@ -376,9 +381,6 @@ impl RegisterIntercompanyPaymentUseCase {
             ..Changes::default()
         };
         if let (Some(card), Some(lock), Some(entry)) = (&card, lock, entry) {
-            changes
-                .periods
-                .push(PeriodTouch::month(expense_company, request.settled_on));
             changes.periods.extend(bill_touches(card, &entry));
             changes.credit.locks.push(lock);
             changes.credit.bills = bills_of(card, entry.installments.iter().map(|part| part.month));
@@ -391,9 +393,7 @@ impl RegisterIntercompanyPaymentUseCase {
             card: card.is_some().then_some(OnTheirCard::Payment),
             by_account_side: false,
         };
-        counterparties
-            .check_expense_month(repositories, &changes)
-            .await?;
+        counterparties.check_months(repositories, &changes).await?;
         counterparties.check(repositories, &changes).await?;
         counterparties.commit(repositories, changes).await?;
 

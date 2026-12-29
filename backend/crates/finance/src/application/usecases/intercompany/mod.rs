@@ -22,8 +22,7 @@ use crate::application::repositories::traits::unit_of_work::{
 };
 use crate::application::usecases::card::{check_bills, over_purchase, purchase_has_refund};
 use crate::application::usecases::period_lock::{
-    check_undone_accounts, first_closed, first_closed_month, intercompany_closed,
-    saved_transactions,
+    check_undone_accounts, closed_months, first_closed, intercompany_closed, saved_transactions,
 };
 use crate::application::usecases::sharing::{SHARED_ACCOUNT_USE, Sharing};
 use crate::application::usecases::{invalid, rule};
@@ -216,16 +215,30 @@ impl Counterparties<'_> {
         }
     }
 
-    /// The paying company's closed month (AC-36), before anything that A's card refuses.
-    pub(crate) async fn check_expense_month(
+    /// The closed month of either company, the paying one first (AC-36), before anything that A's
+    /// card refuses. With a card the flow touches only the paying company's month.
+    pub(crate) async fn check_months(
         &self,
         repositories: &crate::application::usecases::Repositories,
         changes: &crate::application::repositories::traits::unit_of_work::Changes,
     ) -> Result<(), UseCaseError> {
-        match first_closed_month(repositories, changes).await? {
-            Some(month) => Err(intercompany_closed(self.expense_company_name, month)),
-            None => Ok(()),
+        for touch in &changes.periods {
+            if touch.account_id.is_some() {
+                continue;
+            }
+            if let Some(month) = closed_months(repositories, touch.company_id, &[touch.month])
+                .await?
+                .first()
+            {
+                let name = if touch.company_id == self.account_company_id {
+                    self.account_company_name
+                } else {
+                    self.expense_company_name
+                };
+                return Err(intercompany_closed(name, *month));
+            }
         }
+        Ok(())
     }
 
     /// The pre-check, last of every check of the flow (R8.4 b).
@@ -264,8 +277,8 @@ impl Counterparties<'_> {
         }
     }
 
-    /// Saves the flow's changes. The refusal names the month of the company that pays only when it
-    /// is its own: the commit may also find a month that A closed since the check.
+    /// Saves the flow's changes. A month closed since the check is named with its own company; what
+    /// A's card refuses meanwhile stays unexplained to B.
     pub(crate) async fn commit(
         &self,
         repositories: &crate::application::usecases::Repositories,
@@ -281,8 +294,8 @@ impl Counterparties<'_> {
         let Some(closed) = closed_period_of(&error) else {
             return Err(commit_error(error));
         };
-        if self.card.is_some() && matches!(closed, ClosedPeriod::Month { .. }) {
-            self.check_expense_month(repositories, &touched).await?;
+        if matches!(closed, ClosedPeriod::Month { .. }) {
+            self.check_months(repositories, &touched).await?;
         }
         Err(self.refusal(closed))
     }

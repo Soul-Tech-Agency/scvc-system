@@ -102,9 +102,7 @@ impl RemoveIntercompanyRefundUseCase {
             card: Some(OnTheirCard::RefundReversal),
             by_account_side: side == PaymentSide::Account,
         };
-        counterparties
-            .check_expense_month(repositories, &changes)
-            .await?;
+        counterparties.check_months(repositories, &changes).await?;
 
         for (company_id, offset_id) in [
             (expense.company_id, expense.reduction_id),

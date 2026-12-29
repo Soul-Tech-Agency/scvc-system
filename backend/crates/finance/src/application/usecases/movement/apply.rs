@@ -1644,33 +1644,25 @@ mod tests {
         }
 
         #[tokio::test]
-        async fn the_switch_off_charges_a_shareholder_on_exempts_him_and_off_again_charges_him() {
+        async fn a_shareholder_pays_no_fee_whatever_the_old_switch_says() {
             let kit = Kit::new();
 
-            settings(&kit, Some(150), vec![kit.producer], false);
-            apply(&kit, exit(&kit, kit.producer, 100)).await.unwrap();
-            let first = last(&kit);
-            settings(&kit, Some(150), vec![kit.producer], true);
-            apply(&kit, exit(&kit, kit.producer, 100)).await.unwrap();
-            let second = last(&kit);
-            settings(&kit, Some(150), vec![kit.producer], false);
-            apply(&kit, exit(&kit, kit.producer, 100)).await.unwrap();
-            let third = last(&kit);
+            for on in [false, true] {
+                settings(&kit, Some(150), vec![kit.producer], on);
+                apply(&kit, exit(&kit, kit.producer, 100)).await.unwrap();
 
-            assert_eq!(first.fee_exemption(), None);
-            assert_eq!(first.charge().unwrap().value(), 15_000);
-            assert_eq!(second.fee_exemption(), Some(FeeExemption::Shareholder));
-            assert_eq!(second.charge().unwrap().value(), 0);
-            assert_eq!(third.fee_exemption(), None);
-            assert_eq!(third.charge().unwrap().value(), 15_000);
-            assert_eq!(kit.store.live_titles().len(), 2);
+                let withdrawal = last(&kit);
+                assert_eq!(withdrawal.fee_exemption(), Some(FeeExemption::Shareholder));
+                assert_eq!(withdrawal.charge().unwrap().value(), 0);
+            }
+            assert!(kit.store.live_titles().is_empty());
         }
 
         #[tokio::test]
         async fn a_shareholders_withdrawal_is_priced_at_zero_with_no_receivable_and_the_mark_audited()
          {
             let kit = Kit::new();
-            settings(&kit, Some(150), vec![kit.producer], true);
+            settings(&kit, Some(150), vec![kit.producer], false);
 
             let outcome = apply(&kit, exit(&kit, kit.producer, 600)).await.unwrap();
 
@@ -1693,9 +1685,9 @@ mod tests {
         }
 
         #[tokio::test]
-        async fn a_producer_who_isnt_a_shareholder_pays_the_fee_with_the_switch_on() {
+        async fn a_producer_who_isnt_a_shareholder_pays_the_fee() {
             let kit = Kit::new();
-            settings(&kit, Some(150), vec![kit.buyer], true);
+            settings(&kit, Some(150), vec![kit.buyer], false);
 
             apply(&kit, exit(&kit, kit.producer, 100)).await.unwrap();
 
@@ -1713,7 +1705,7 @@ mod tests {
         #[tokio::test]
         async fn without_a_settings_fee_a_shareholders_withdrawal_is_priced_at_zero_not_pending() {
             let kit = Kit::new();
-            settings(&kit, None, vec![kit.producer], true);
+            settings(&kit, None, vec![kit.producer], false);
 
             apply(&kit, exit(&kit, kit.producer, 100)).await.unwrap();
 
@@ -1727,7 +1719,7 @@ mod tests {
         async fn a_shareholder_with_a_service_contract_takes_no_waiver_and_leaves_its_remaining() {
             let kit = Kit::new();
             let contract = service_contract(&kit, 300).await;
-            settings(&kit, Some(150), vec![kit.producer], true);
+            settings(&kit, Some(150), vec![kit.producer], false);
 
             let first = exit_of(&kit, "2026-03-02T15:00:00Z", 300);
             apply(&kit, first.clone()).await.unwrap();
@@ -1762,14 +1754,14 @@ mod tests {
         #[tokio::test]
         async fn a_shareholder_added_or_removed_later_changes_only_the_withdrawals_created_after() {
             let kit = Kit::new();
-            settings(&kit, Some(150), vec![], true);
+            settings(&kit, Some(150), vec![], false);
             apply(&kit, exit(&kit, kit.producer, 100)).await.unwrap();
             let before = last(&kit);
 
-            settings(&kit, Some(150), vec![kit.producer], true);
+            settings(&kit, Some(150), vec![kit.producer], false);
             apply(&kit, exit(&kit, kit.producer, 100)).await.unwrap();
             let exempt = last(&kit);
-            settings(&kit, Some(150), vec![], true);
+            settings(&kit, Some(150), vec![], false);
             apply(&kit, exit(&kit, kit.producer, 100)).await.unwrap();
             let after = last(&kit);
 
@@ -1785,7 +1777,7 @@ mod tests {
         #[tokio::test]
         async fn a_settings_fee_set_afterwards_prices_only_the_pending_withdrawals() {
             let kit = Kit::new();
-            settings(&kit, None, vec![kit.producer], true);
+            settings(&kit, None, vec![kit.producer], false);
             apply(&kit, exit(&kit, kit.producer, 100)).await.unwrap();
             apply(&kit, exit(&kit, kit.buyer, 100)).await.unwrap();
 
@@ -1819,7 +1811,7 @@ mod tests {
         #[tokio::test]
         async fn a_fee_typed_by_hand_creates_the_receivable_keeps_the_mark_and_zero_removes_it() {
             let kit = Kit::new();
-            settings(&kit, Some(150), vec![kit.producer], true);
+            settings(&kit, Some(150), vec![kit.producer], false);
             apply(&kit, exit(&kit, kit.producer, 100)).await.unwrap();
             let id = last(&kit).id();
             let usecase = UpdateWithdrawalUseCase::new(kit.repositories.clone(), kit.ports.clone());
@@ -1870,7 +1862,7 @@ mod tests {
         async fn reversing_a_shareholders_withdrawal_with_a_settled_hand_typed_fee_ends_it_reverted()
          {
             let kit = Kit::new();
-            settings(&kit, Some(150), vec![kit.producer], true);
+            settings(&kit, Some(150), vec![kit.producer], false);
             let original = exit(&kit, kit.producer, 100);
             apply(&kit, original.clone()).await.unwrap();
             let id = last(&kit).id();
@@ -1907,7 +1899,7 @@ mod tests {
         async fn reversing_or_canceling_a_shareholders_withdrawal_ends_it_canceled_with_nothing_to_remove()
          {
             let kit = Kit::new();
-            settings(&kit, Some(150), vec![kit.producer], true);
+            settings(&kit, Some(150), vec![kit.producer], false);
             let reversed = exit(&kit, kit.producer, 100);
             apply(&kit, reversed.clone()).await.unwrap();
             apply(&kit, exit(&kit, kit.producer, 100)).await.unwrap();

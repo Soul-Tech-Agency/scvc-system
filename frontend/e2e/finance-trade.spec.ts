@@ -347,3 +347,57 @@ for (const dataset of DATASETS) {
     });
   });
 }
+
+test("a shareholder's withdrawal has no fee; one gets a fee and has it taken out again", async ({ page }) => {
+  const dataset: Dataset = { name: "short names", partner: "Ana", product: "Soja" };
+  const bodies: unknown[] = [];
+  const noFee = {
+    title_id: null,
+    title_description: null,
+    title_amount: null,
+    title_status: null,
+    title_overdue: null,
+    title_next_due_on: null,
+    title_installments_count: null,
+  };
+  let withdrawal = aWithdrawal({
+    product_name: dataset.product,
+    fee_exemption: "shareholder",
+    charge: { fee_per_sack: 0, value: 0 },
+    ...noFee,
+  });
+  await open(page, "/financeiro/configuracoes", dataset, {
+    "GET /withdrawals/*": () => ({ status: 200, body: { data: withdrawal } }),
+    "PATCH /withdrawals/*": (request) => {
+      const body = request.postDataJSON() as { fee_per_sack: number };
+      bodies.push(body);
+      withdrawal = aWithdrawal({
+        product_name: dataset.product,
+        fee_exemption: "shareholder",
+        charge: { fee_per_sack: body.fee_per_sack, value: body.fee_per_sack * 300 },
+        ...(body.fee_per_sack === 0 ? noFee : { title_amount: body.fee_per_sack * 300 }),
+      });
+      return { status: 200, body: { data: withdrawal } };
+    },
+  });
+  await expect(page.getByText("As retiradas dos sócios saem sem a taxa de secagem e limpeza.")).toBeVisible();
+  await expect(page.getByRole("switch", { name: "Retiradas de sócios sem taxa" })).toHaveCount(0);
+
+  await page.goto(`/comercial/retiradas/${WITHDRAWAL_ID}`);
+  await waitForHydration(page);
+  await expect(page.getByText("Sócio · sem taxa").first()).toBeVisible();
+  for (const [typed, badge] of [
+    ["200", "Sócio · taxa manual"],
+    ["0", "Sócio · sem taxa"],
+  ] as const) {
+    await page.getByRole("button", { name: "Definir taxa" }).first().click();
+    const dialog = page.getByRole("dialog", { name: `Definir a taxa da retirada de ${dataset.product}` });
+    const fee = dialog.getByRole("textbox", { name: "Taxa de secagem e limpeza" });
+    await fee.fill("");
+    await fee.pressSequentially(typed);
+    await fee.press("Enter");
+    await expect(dialog).toBeHidden();
+    await expect(page.getByText(badge).first()).toBeVisible();
+  }
+  expect(bodies).toEqual([{ fee_per_sack: 200 }, { fee_per_sack: 0 }]);
+});

@@ -373,7 +373,9 @@ async fn ac_36_b_s_closed_month_refuses_the_card_and_is_read_before_a_s(pool: Pg
     with_an_account["account_id"] = json!(api.card);
     with_an_account["installments"] = Value::Null;
     let (status, body) = api.pay_as(PAYER, with_an_account).await;
-    assert_eq!(status, StatusCode::CREATED, "{body}");
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert_eq!(code(&body), "period_closed");
+    assert_eq!(api.rows().await, before);
 }
 
 #[sqlx::test(migrations = false)]
@@ -916,6 +918,40 @@ async fn a_month_closed_meanwhile_is_named_only_when_it_is_b_s(pool: PgPool) {
         let undone = api.undo_refund(api.grain, REVERSER, &refund);
         let answer = api.closed_meanwhile(companies, month, undone);
         named(&answer.await, "Cerealista Pioneiro");
+    }
+    assert_eq!(api.rows().await, before);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_month_closed_meanwhile_in_either_company_refuses_an_ordinary_account(pool: PgPool) {
+    let api = Api::new(&pool).await;
+    let (_, payment) = api.pay(9_000).await;
+    let title = api.payable(9_000).await;
+    let before = api.rows().await;
+    let month = "2026-11-01";
+
+    for (company, name) in [
+        (api.grain, "Cerealista Pioneiro"),
+        (api.farm, "Fazenda São Carlos"),
+    ] {
+        let closed = [company];
+        let paid = api.pay_as(PAYER, Api::body(title, api.card, 9_000));
+        let paid = api.closed_meanwhile(&closed, month, paid).await;
+        let by_b = api.reverse(api.grain, REVERSER, &payment["id"]);
+        let by_b = api.closed_meanwhile(&closed, month, by_b).await;
+        let by_a = api.reverse(api.farm, Who::Owner, &payment["id"]);
+        let by_a = api.closed_meanwhile(&closed, month, by_a).await;
+
+        for (status, body) in [paid, by_b, by_a] {
+            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+            assert_eq!(code(&body), "period_closed");
+            assert_eq!(
+                body["error"]["message"],
+                format!(
+                    "O mês 11/2026 está fechado na empresa {name}. Lançamentos entre empresas precisam do mês aberto nas duas."
+                )
+            );
+        }
     }
     assert_eq!(api.rows().await, before);
 }
