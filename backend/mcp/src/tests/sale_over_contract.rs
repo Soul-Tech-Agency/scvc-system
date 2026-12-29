@@ -153,7 +153,7 @@ fn split(parts: &[(&str, i64)]) -> Value {
     json!({
         "operation_id": "finance_sale_allocations_set",
         "path_params": { "id": FREE },
-        "body": { "allocations": allocations, "confirm_over_contract": true },
+        "body": { "version": 3, "allocations": allocations, "confirm_over_contract": true },
     })
 }
 
