@@ -5,11 +5,11 @@ pub mod list;
 pub mod list_own;
 pub mod register_own;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use chrono::{DateTime, NaiveDate, Utc};
 use serde_json::{Value, json};
-use shared_kernel::{DomainError, PageMeta, PageRequest, UseCaseError};
+use shared_kernel::{Actor, DomainError, PageMeta, PageRequest, UseCaseError};
 use uuid::Uuid;
 
 use super::{closed_months_of, rule, unique};
@@ -28,6 +28,7 @@ use crate::enterprise::value_objects::pairing::{Pair, pair_punches};
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct PunchLabels {
     adjustments: HashMap<Uuid, Vec<TimePunchAdjustment>>,
+    adjusted: HashSet<Uuid>,
     names: HashMap<Uuid, String>,
 }
 
@@ -48,6 +49,11 @@ impl PunchLabels {
         } else {
             memberships.user_names(&users).await?
         };
+        let adjusted = found
+            .iter()
+            .filter(|adjustment| adjustment.kind().marks_adjusted())
+            .map(TimePunchAdjustment::punch_id)
+            .collect();
         let mut adjustments: HashMap<Uuid, Vec<TimePunchAdjustment>> = HashMap::new();
         for adjustment in found {
             adjustments
@@ -55,7 +61,22 @@ impl PunchLabels {
                 .or_default()
                 .push(adjustment);
         }
-        Ok(Self { adjustments, names })
+        Ok(Self {
+            adjustments,
+            adjusted,
+            names,
+        })
+    }
+
+    /// Earlier reasons are read only with `time_punch:read`: without it the answer of an
+    /// adjustment carries that adjustment alone.
+    pub(crate) fn of_the_change(mut self, actor: &Actor, made: &TimePunchAdjustment) -> Self {
+        if !actor.has("time_punch:read") {
+            self.adjustments
+                .values_mut()
+                .for_each(|all| all.retain(|adjustment| adjustment.id() == made.id()));
+        }
+        self
     }
 
     pub fn adjustments_of(&self, punch_id: Uuid) -> &[TimePunchAdjustment] {
@@ -63,9 +84,7 @@ impl PunchLabels {
     }
 
     pub fn adjusted(&self, punch_id: Uuid) -> bool {
-        self.adjustments_of(punch_id)
-            .iter()
-            .any(|adjustment| adjustment.kind().marks_adjusted())
+        self.adjusted.contains(&punch_id)
     }
 
     pub fn user_name(&self, user_id: Uuid) -> Option<&str> {

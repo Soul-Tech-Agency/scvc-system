@@ -20,24 +20,57 @@ use crate::application::usecases::{rule, subjects};
 use crate::enterprise::entities::employee::Employee;
 use crate::enterprise::value_objects::month::Month;
 use crate::enterprise::value_objects::salary::{
-    self, CATEGORY_REQUIRED, SalaryTerms, last_due_month, reference_month_for, salary_window,
+    self, CATEGORY_REQUIRED, PlannedMonth, SalaryTerms, last_due_month, planned_months,
+    reference_month_for, salary_window,
 };
 
-/// The month before the one a salary is first set in, already past its due date and with no
-/// payment in finance: the member says whether it was paid (FOL F2b).
+/// The months already past their due date that a change would launch, with no payment in
+/// finance: the member says whether they were paid (FOL F2b). A first salary opens one; an
+/// admission moved back may open more.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PreviousMonth {
+    /// The first of the reference months; the same as `reference_month` when there is one.
+    pub since: Month,
     pub reference_month: Month,
     pub due_on: chrono::NaiveDate,
     pub paid: bool,
 }
 
-/// What setting a salary for the first time decides.
+impl PreviousMonth {
+    fn question(&self) -> String {
+        let label = |month: Month| month.first_day().format("%m/%Y");
+        let due_on = self.due_on.format("%d/%m/%Y");
+        if self.since == self.reference_month {
+            format!(
+                "Diga se o salário de {}, que venceu em {due_on}, já foi pago.",
+                label(self.since)
+            )
+        } else {
+            format!(
+                "Diga se os salários de {} a {}, vencidos até {due_on}, já foram pagos.",
+                label(self.since),
+                label(self.reference_month)
+            )
+        }
+    }
+}
+
+/// What setting a salary for the first time, or moving the admission back, decides.
 pub(crate) struct FirstSet {
     pub terms: SalaryTerms,
     /// The reference month finance already paid (the preview shows it).
     pub paid_reference_month: Option<Month>,
     pub previous_month: Option<PreviousMonth>,
+}
+
+impl FirstSet {
+    /// A write never guesses: with a month to ask about, no answer is a refusal.
+    pub fn answered(self, previous_month_paid: Option<bool>) -> Result<Self, UseCaseError> {
+        match (self.previous_month, previous_month_paid) {
+            (Some(month), None) => Err(rule("previous_month_unanswered", &month.question())),
+            _ => Ok(self),
+        }
+    }
 }
 
 /// The terms as the schedule starts them when the salary is first set now (Erratum 4, E4-1):
@@ -71,6 +104,7 @@ pub(crate) async fn first_set(
     };
     let due_on = terms.due_rule().due_on(current)?;
     let previous_month = (!in_finance && due_on < today).then_some(PreviousMonth {
+        since: reference,
         reference_month: reference,
         due_on,
         paid: previous_month_paid.unwrap_or(true),
@@ -83,6 +117,57 @@ pub(crate) async fn first_set(
     Ok(FirstSet {
         terms: terms.starting(starts_month).informing_paid(informed),
         paid_reference_month: in_finance.then_some(reference),
+        previous_month,
+    })
+}
+
+/// The terms after an admission moved back from `admitted_before`: the months it opens past
+/// their due date, that neither the ledger (`held`) nor finance has, are asked about as at a
+/// first set (FOL F2b). `employee` has the new admission.
+pub(crate) async fn opened_by_admission(
+    finance: &dyn FinanceDirectory,
+    employee: &Employee,
+    terms: SalaryTerms,
+    admitted_before: chrono::NaiveDate,
+    held: &BTreeSet<Month>,
+    today: chrono::NaiveDate,
+    previous_month_paid: Option<bool>,
+) -> Result<FirstSet, UseCaseError> {
+    let first_before = salary::first_due_month(terms.starts_month(), admitted_before);
+    let window = salary_window(
+        terms.starts_month(),
+        employee.admitted_on(),
+        employee.terminated_on(),
+        today,
+    );
+    let in_finance = paid_reference_months(finance, employee, today).await?;
+    let opened: Vec<PlannedMonth> = planned_months(terms.due_rule(), window)?
+        .into_iter()
+        .filter(|month| {
+            month.due_month < first_before
+                && month.due_on < today
+                && !held.contains(&month.due_month)
+                && !in_finance.contains(&month.reference_month)
+        })
+        .collect();
+    let previous_month = opened
+        .first()
+        .zip(opened.last())
+        .map(|(first, last)| PreviousMonth {
+            since: first.reference_month,
+            reference_month: last.reference_month,
+            due_on: last.due_on,
+            paid: previous_month_paid.unwrap_or(true),
+        });
+    let terms = match (previous_month, opened.last()) {
+        (Some(month), Some(last)) if month.paid => terms
+            .starting(last.due_month.next())
+            .informing_paid(Some(month.reference_month)),
+        _ => terms,
+    };
+    Ok(FirstSet {
+        terms,
+        paid_reference_month: None,
         previous_month,
     })
 }
@@ -173,8 +258,8 @@ fn terms_json(terms: Option<&SalaryTerms>) -> Value {
 }
 
 /// `staff.employee.salary_set` (Decision 11): the terms kept out of the register and
-/// update records, readable only with `employee_payment:read`. At a first set that asked
-/// about the previous month, the answer goes with it (FOL F2b).
+/// update records, readable only with `employee_payment:read`. A change that asked about the
+/// previous months records the answer (FOL F2b).
 pub(crate) fn salary_set_action(
     actor: &Actor,
     before: Option<&SalaryTerms>,
@@ -184,6 +269,7 @@ pub(crate) fn salary_set_action(
     let mut after = terms_json(employee.salary());
     if let Some(previous) = previous_month {
         after["previous_month"] = json!(previous.reference_month.label());
+        after["previous_month_since"] = json!(previous.since.label());
         after["previous_month_paid"] = json!(previous.paid);
     }
     ActionPerformed::new(

@@ -818,6 +818,7 @@ mod qa {
             let request = UpdateEmployeeRequest {
                 salary: Some(Some(salary)),
                 salary_category_id: Some(Some(pg.world.salary_category)),
+                previous_month_paid: Some(true),
                 ..UpdateEmployeeRequest::new(jose.id())
             };
             async move { usecase.handle(&actor, request).await.unwrap() }
@@ -839,6 +840,51 @@ mod qa {
             .unwrap();
         let terms = stored.salary().unwrap();
         assert_eq!(terms.amount(), 190_000);
+        assert_eq!(terms.starts_month().label(), "2026-12");
+        assert_eq!(
+            terms.informed_paid_month().map(|month| month.label()),
+            Some("2026-10".to_string())
+        );
+        assert_eq!(pg.count("salary_launches").await, 2);
+    }
+
+    /// FOL F2b: an admission moved back stores the month informed as paid and the new start.
+    #[sqlx::test(migrations = false)]
+    async fn an_admission_moved_back_stores_the_month_informed_as_paid(pool: PgPool) {
+        let pg = Pg::new(&pool).await;
+        let jose = pg.world.jose.clone();
+        let save = |day: &'static str, request: UpdateEmployeeRequest| {
+            let usecase = update_usecase(&pg, day);
+            let actor = owner(pg.world.company_id);
+            async move { usecase.handle(&actor, request).await.unwrap() }
+        };
+        save(
+            "2026-11-12",
+            UpdateEmployeeRequest {
+                admitted_on: Some(date("2026-11-10")),
+                salary: Some(Some(180_000)),
+                salary_category_id: Some(Some(pg.world.salary_category)),
+                ..UpdateEmployeeRequest::new(jose.id())
+            },
+        )
+        .await;
+        save(
+            "2026-11-20",
+            UpdateEmployeeRequest {
+                admitted_on: Some(jose.admitted_on()),
+                previous_month_paid: Some(true),
+                ..UpdateEmployeeRequest::new(jose.id())
+            },
+        )
+        .await;
+
+        let stored = pg
+            .employees()
+            .find_by_id(pg.world.company_id, jose.id())
+            .await
+            .unwrap()
+            .unwrap();
+        let terms = stored.salary().unwrap();
         assert_eq!(terms.starts_month().label(), "2026-12");
         assert_eq!(
             terms.informed_paid_month().map(|month| month.label()),

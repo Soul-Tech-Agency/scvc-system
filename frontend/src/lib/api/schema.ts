@@ -15403,17 +15403,23 @@ export interface components {
             unit: string;
         };
         /**
-         * @description The previous month's salary, already past its due date, that finance has no payment for:
-         *     ask whether it was paid before saving.
+         * @description The salary already past its due date that the change would launch and finance has no
+         *     payment for: ask whether it was paid before saving.
          */
         PreviousMonthData: {
             /** Format: date */
             due_on: string;
             /**
-             * @description `yyyy-mm`.
+             * @description `yyyy-mm`: the last month, due on `due_on`.
              * @example 2026-10
              */
             reference_month: string;
+            /**
+             * @description `yyyy-mm`: the first month; before `reference_month` only when an admission moved back
+             *     opens more than one.
+             * @example 2026-10
+             */
+            since_reference_month: string;
         };
         PriorVersionData: {
             content_type: string;
@@ -16782,9 +16788,9 @@ export interface components {
              */
             pay_day?: number | null;
             /**
-             * @description Whether the previous month's salary, already past its due date, was paid: `true`, also
-             *     when absent, launches nothing for it. Only read when `salary-preview` answers a
-             *     `previous_month`.
+             * @description Whether the previous month's salary, already past its due date, was paid: `true`
+             *     launches nothing for it. Required when `salary-preview` answers a `previous_month`
+             *     (422 `previous_month_unanswered`), ignored otherwise.
              */
             previous_month_paid?: boolean | null;
             /**
@@ -21457,7 +21463,10 @@ export interface components {
             notes?: string | null;
             /** Format: int64 */
             pay_day?: number | null;
-            /** @description As in the register, when the salary is set for the first time. */
+            /**
+             * @description As in the register, when the salary is set for the first time or `admitted_on` moves
+             *     back over months already past due.
+             */
             previous_month_paid?: boolean | null;
             /**
              * Format: int64
@@ -36648,7 +36657,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The partner isn't marked Funcionário (`partner_not_employee`), the account isn't a member (`not_a_member`), an income category (`category_kind_mismatch`), or invalid data (`invalid`, with `field`: `kind`, `job_title`, `admitted_on`, `notes`, `terminated_on`, `salary`, `pay_day`, `salary_category_id`; the records of one person never overlap) */
+            /** @description The partner isn't marked Funcionário (`partner_not_employee`), the account isn't a member (`not_a_member`), an income category (`category_kind_mismatch`), a past-due month to ask about with no `previous_month_paid` (`previous_month_unanswered`), or invalid data (`invalid`, with `field`: `kind`, `job_title`, `admitted_on`, `notes`, `terminated_on`, `salary`, `pay_day`, `salary_category_id`; the records of one person never overlap) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -36885,14 +36894,17 @@ export interface operations {
                 pay_day?: number;
                 /** @example 2026-11-04 */
                 admitted_on?: string;
-                /** @description On the edit page: keeps his salary start and leaves out the months already launched. */
+                /**
+                 * @description On the edit page: keeps his salary start and leaves out the months already launched.
+                 *     With an `admitted_on` before his own, `previous_month` covers the months it opens.
+                 */
                 employee_id?: string;
                 /**
                  * @description On register: the person, so a reference month finance already paid moves the start
                  *     to next month (Erratum 4).
                  */
                 partner_id?: string;
-                /** @description The answer about `previous_month`, as it will be saved; absent is already paid. */
+                /** @description The answer about `previous_month`, as it will be saved; absent previews already paid. */
                 previous_month_paid?: boolean;
             };
             header?: {
@@ -37145,7 +37157,7 @@ export interface operations {
             };
             cookie?: never;
         };
-        /** @description Only the fields that change: `job_title`, `admitted_on`, `notes`, `user_id` (`null` unlinks), `terminated_on` (`null` undoes a termination), `salary`, `salary_starts_reference_month` (with a new amount), `pay_day`, `salary_category_id` (a first salary needs the whole group), `previous_month_paid` (with a first salary), `expected_to_punch` (`null` follows the kind), and the `version` read; any other field, `kind` included, answers 400 */
+        /** @description Only the fields that change: `job_title`, `admitted_on`, `notes`, `user_id` (`null` unlinks), `terminated_on` (`null` undoes a termination), `salary`, `salary_starts_reference_month` (with a new amount), `pay_day`, `salary_category_id` (a first salary needs the whole group), `previous_month_paid` (with a first salary or an earlier `admitted_on`), `expected_to_punch` (`null` follows the kind), and the `version` read; any other field, `kind` included, answers 400 */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["UpdateEmployeeBody"];
@@ -37206,7 +37218,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The account isn't a member (`not_a_member`), an income category (`category_kind_mismatch`), or invalid data (`invalid`, with `field`: `job_title`, `notes`, `admitted_on`, `terminated_on`, `salary`, `salary_starts_reference_month` (not the first day of a month, or later than next month, message "A alteração do salário pode começar no mês atual, num mês passado ou no próximo mês."), `pay_day`, `salary_category_id`; the records of one person never overlap; a salary on a terminated employee or `salary: null` is invalid on `salary`) */
+            /** @description The account isn't a member (`not_a_member`), an income category (`category_kind_mismatch`), a past-due month to ask about with no `previous_month_paid` (`previous_month_unanswered`), or invalid data (`invalid`, with `field`: `job_title`, `notes`, `admitted_on`, `terminated_on`, `salary`, `salary_starts_reference_month` (not the first day of a month, or later than next month, message "A alteração do salário pode começar no mês atual, num mês passado ou no próximo mês."), `pay_day`, `salary_category_id`; the records of one person never overlap; a salary on a terminated employee or `salary: null` is invalid on `salary`) */
             422: {
                 headers: {
                     [name: string]: unknown;

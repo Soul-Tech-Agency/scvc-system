@@ -1666,6 +1666,7 @@ mod first_salary {
         let set = |salary| UpdateEmployeeRequest {
             salary: Some(Some(salary)),
             salary_category_id: Some(Some(kit.world.salary_category)),
+            previous_month_paid: Some(true),
             ..UpdateEmployeeRequest::new(maria.id())
         };
 
@@ -1695,6 +1696,80 @@ mod first_salary {
             .collect();
         assert_eq!(sets[0]["previous_month_paid"], true);
         assert!(sets[1].get("previous_month_paid").is_none());
+    }
+
+    /// Hired on 10/11, so his first month due is December; on 20/11 the admission moves back to
+    /// 2024, which opens October's salary, due on 07/11.
+    async fn moved_back(kit: &Kit, paid: Option<bool>) -> Result<Employee, UseCaseError> {
+        let carlos = kit
+            .register("2026-11-12", kit.registered(250_000, "2026-11-10"))
+            .await;
+        kit.register_all().await;
+        kit.update(
+            "2026-11-20",
+            UpdateEmployeeRequest {
+                admitted_on: Some(date("2024-03-01")),
+                previous_month_paid: paid,
+                ..UpdateEmployeeRequest::new(carlos.id())
+            },
+        )
+        .await?;
+        Ok(kit.world.store.employee(carlos.id()).unwrap())
+    }
+
+    #[tokio::test]
+    async fn an_admission_moved_back_over_a_month_past_due_asks_before_launching_it() {
+        let kit = Kit::new();
+
+        let refused = moved_back(&kit, None).await;
+
+        assert!(matches!(
+            refused,
+            Err(UseCaseError::Domain(shared_kernel::DomainError::Rule {
+                code: "previous_month_unanswered",
+                ..
+            }))
+        ));
+        assert_eq!(due_months(&kit), ["2026-12", "2027-01"]);
+    }
+
+    #[tokio::test]
+    async fn an_admission_moved_back_keeps_a_month_informed_as_paid_out_and_audits_the_answer() {
+        let kit = Kit::new();
+
+        let carlos = moved_back(&kit, Some(true)).await.unwrap();
+        kit.job("2026-11-21").await;
+
+        assert_eq!(due_months(&kit), ["2026-12", "2027-01"]);
+        let terms = carlos.salary().unwrap();
+        assert_eq!(terms.starts_month().label(), "2026-12");
+        assert_eq!(
+            terms.informed_paid_month().map(|month| month.label()),
+            Some("2026-10".to_string())
+        );
+        let answer = kit
+            .world
+            .store
+            .actions()
+            .into_iter()
+            .rfind(|action| action.action == "staff.employee.salary_set")
+            .unwrap()
+            .after
+            .unwrap();
+        assert_eq!(answer["previous_month"], "2026-10");
+        assert_eq!(answer["previous_month_paid"], true);
+    }
+
+    #[tokio::test]
+    async fn an_admission_moved_back_launches_a_month_not_paid_yet_as_overdue() {
+        let kit = Kit::new();
+
+        moved_back(&kit, Some(false)).await.unwrap();
+
+        let mut months = due_months(&kit);
+        months.sort();
+        assert_eq!(months, ["2026-11", "2026-12", "2027-01"]);
+        assert_eq!(kit.launch("2026-11").due_on(), date("2026-11-07"));
     }
 
     /// E4-1, one manual Salário for October → launches start next month.

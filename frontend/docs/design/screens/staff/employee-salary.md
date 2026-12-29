@@ -49,6 +49,9 @@ The business-day rule and the holiday list are the backend's; the form only desc
 **Previous month already due [user 2026-12-29, FOL-57].** When the preview answers `previous_month`, a radio group appears under the salary fields, on the register and when the salary is first set on the edit page: "O salário de 10/2026 já foi pago?", with "Já foi pago" ("Nada é lançado para esse mês.", the default) and "Ainda não foi pago" ("Entra em Contas a pagar como vencido.") → `previous_month_paid`.
 
 - With "Já foi pago", an `Alert` (info): "O salário de 10/2026 venceu em 07/11/2026 e será tratado como já pago. Se ainda não foi pago, marque acima antes de salvar." The toast ends with "Salário de 10/2026 informado como pago.", and the employee's page shows "10/2026: informado como pago" under the salary.
+- On the edit page the question also appears when the admission of an employee with a salary moves back over months already due. With several: "Os salários de 08/2026 a 10/2026 já foram pagos?".
+- The form checks again when saving. A question that was not on the screen yet appears and nothing is saved: "Antes de salvar, responda: O salário de 10/2026 já foi pago?". The same when the API answers `previous_month_unanswered`.
+- When the check fails: "Não foi possível conferir se há salário já vencido." with "Tentar de novo"; saving is refused with "… Este envio não salvou nada."
 - With "Ainda não foi pago", the `Alert` (info): "O vencimento de 11/2026 já passou. O salário de 10/2026 entra como vencido, no valor cheio."
 
 ### 1.3 Errors in the form

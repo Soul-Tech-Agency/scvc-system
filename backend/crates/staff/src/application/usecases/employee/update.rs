@@ -14,7 +14,8 @@ use crate::application::ports::partner_directory::PartnerDirectory;
 use crate::application::repositories::traits::employee_repository::EmployeeRepository;
 use crate::application::repositories::traits::time_punch_repository::TimePunchRepository;
 use crate::application::usecases::salary::{
-    access, check_category, first_set, paid_reference_months, salary_set_action,
+    access, check_category, first_set, opened_by_admission, paid_reference_months,
+    salary_set_action,
 };
 use crate::application::usecases::{subjects, unique};
 use crate::enterprise::entities::employee::Employee;
@@ -44,7 +45,7 @@ pub struct UpdateEmployeeRequest {
     /// The reference month a new `salary` amount applies from (#74 S3); the current month
     /// when absent. Read only when the amount changes on an employee that has terms.
     pub salary_starts_reference_month: Option<NaiveDate>,
-    /// As in the register, when the salary is first set.
+    /// As in the register, when the salary is first set or the admission moves back.
     pub previous_month_paid: Option<bool>,
     pub expected_to_punch: Field<bool>,
     pub version: Option<i64>,
@@ -190,19 +191,40 @@ impl UpdateEmployeeUseCase {
         )?);
         let terms_changed = employee.salary().copied() != before_terms;
         let mut previous_month = None;
-        if before_terms.is_none()
-            && let Some(terms) = employee.salary().copied()
+        if let Some(terms) = employee.salary().copied()
+            && (before_terms.is_none() || employee.admitted_on() < before.admitted_on())
         {
-            let first = first_set(
-                self.salary.finance.as_ref(),
-                actor.company_id(),
-                Some(employee.partner_id()),
-                employee.admitted_on(),
-                terms,
-                today,
-                request.previous_month_paid,
-            )
-            .await?;
+            let first = if before_terms.is_none() {
+                first_set(
+                    self.salary.finance.as_ref(),
+                    actor.company_id(),
+                    Some(employee.partner_id()),
+                    employee.admitted_on(),
+                    terms,
+                    today,
+                    request.previous_month_paid,
+                )
+                .await?
+            } else {
+                let held = self
+                    .salary
+                    .ledger
+                    .held_months(actor.company_id(), employee.id())
+                    .await?
+                    .into_iter()
+                    .collect();
+                opened_by_admission(
+                    self.salary.finance.as_ref(),
+                    &employee,
+                    terms,
+                    before.admitted_on(),
+                    &held,
+                    today,
+                    request.previous_month_paid,
+                )
+                .await?
+            }
+            .answered(request.previous_month_paid)?;
             previous_month = first.previous_month;
             employee.set_salary(Some(first.terms));
         }
@@ -273,7 +295,7 @@ impl UpdateEmployeeUseCase {
                     subjects(&before).into_iter().chain(subjects(&employee)),
                 )),
         ];
-        if terms_changed {
+        if terms_changed || previous_month.is_some() {
             actions.push(salary_set_action(
                 actor,
                 before_terms.as_ref(),

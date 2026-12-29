@@ -277,19 +277,24 @@ pub struct SalaryPreviewQuery {
     #[param(example = "2026-11-04")]
     admitted_on: Option<NaiveDate>,
     /// On the edit page: keeps his salary start and leaves out the months already launched.
+    /// With an `admitted_on` before his own, `previous_month` covers the months it opens.
     employee_id: Option<Uuid>,
     /// On register: the person, so a reference month finance already paid moves the start
     /// to next month (Erratum 4).
     partner_id: Option<Uuid>,
-    /// The answer about `previous_month`, as it will be saved; absent is already paid.
+    /// The answer about `previous_month`, as it will be saved; absent previews already paid.
     previous_month_paid: Option<bool>,
 }
 
-/// The previous month's salary, already past its due date, that finance has no payment for:
-/// ask whether it was paid before saving.
+/// The salary already past its due date that the change would launch and finance has no
+/// payment for: ask whether it was paid before saving.
 #[derive(Debug, Serialize, ToSchema)]
 pub struct PreviousMonthData {
-    /// `yyyy-mm`.
+    /// `yyyy-mm`: the first month; before `reference_month` only when an admission moved back
+    /// opens more than one.
+    #[schema(example = "2026-10")]
+    since_reference_month: String,
+    /// `yyyy-mm`: the last month, due on `due_on`.
     #[schema(example = "2026-10")]
     reference_month: String,
     due_on: NaiveDate,
@@ -376,6 +381,7 @@ pub async fn preview(
                 .collect(),
             paid_reference_month,
             previous_month: response.previous_month.map(|month| PreviousMonthData {
+                since_reference_month: month.since.label(),
                 reference_month: month.reference_month.label(),
                 due_on: month.due_on,
             }),

@@ -485,8 +485,7 @@ pub(super) async fn update_employee(
     Ok(())
 }
 
-/// Writes the terms (the salary is never deleted by an update, Q-D4). The start and the month
-/// informed as paid are of the first set only.
+/// Writes the terms (the salary is never deleted by an update, Q-D4).
 pub(super) async fn write_salary(
     conn: &mut PgConnection,
     employee: &Employee,
@@ -503,12 +502,16 @@ pub(super) async fn write_salary(
          ON CONFLICT (employee_id) DO UPDATE
          SET amount = EXCLUDED.amount, due_rule = EXCLUDED.due_rule,
              pay_day = EXCLUDED.pay_day, category_id = EXCLUDED.category_id,
+             starts_month = EXCLUDED.starts_month,
+             informed_paid_month = EXCLUDED.informed_paid_month,
              updated_at = EXCLUDED.updated_at
          WHERE staff.employee_salaries.company_id = EXCLUDED.company_id
            AND (staff.employee_salaries.amount, staff.employee_salaries.due_rule,
-                staff.employee_salaries.pay_day, staff.employee_salaries.category_id)
+                staff.employee_salaries.pay_day, staff.employee_salaries.category_id,
+                staff.employee_salaries.starts_month, staff.employee_salaries.informed_paid_month)
                IS DISTINCT FROM
-               (EXCLUDED.amount, EXCLUDED.due_rule, EXCLUDED.pay_day, EXCLUDED.category_id)",
+               (EXCLUDED.amount, EXCLUDED.due_rule, EXCLUDED.pay_day, EXCLUDED.category_id,
+                EXCLUDED.starts_month, EXCLUDED.informed_paid_month)",
     )
     .bind(employee.id())
     .bind(employee.company_id())

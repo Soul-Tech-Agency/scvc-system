@@ -106,7 +106,7 @@ Months closed before this rule stay closed and unchanged. A punch recorded or ad
 | register_own | the employee himself | `RegisterOwnPunchUseCase`: a punch at the server's time, origin `Employee`; a caller who isn't a current employee of the company gets `DomainError::Rule` with code `not_an_employee`; answers the punch and its role (`entrada` or `saida`). With `last_punch_id` in the request, it is recorded only if that is still his latest punch not disregarded, whatever the day (`null` for none), compared under the employee's lock; otherwise `punches_changed` and nothing is recorded |
 | add | owner or `time_punch:update` | `AddPunchUseCase`: a punch at the time typed, origin `Manager`, with its `Add` adjustment and reason |
 | change | owner or `time_punch:update` | `ChangePunchUseCase`: a new time, with its `Change` adjustment and reason; a disregarded punch can't change (`punch_disregarded`) |
-| disregard | owner or `time_punch:update` | `DisregardPunchUseCase`: with its `Disregard` adjustment and reason; once only (`punch_disregarded`) |
+| disregard | owner or `time_punch:update` | `DisregardPunchUseCase`: with its `Disregard` adjustment and reason; once only (`punch_disregarded`). Without `time_punch:read`, `change` and `disregard` answer with their own adjustment only, never the earlier reasons |
 | list | owner or `time_punch:read` | filters: `employee_id`, a period of dates (`from`, `to`, Brasília), `adjusted`; ordered by `punched_at, id`; each punch with its adjustments |
 | list_own | the employee himself | his own punches in a period, as `list` |
 | time_sheet get | owner or `time_punch:read` | `GetTimeSheetUseCase` (operation `staff_time_sheet_get`): an employee's sheet for a month |
@@ -172,7 +172,7 @@ Adding, changing, disregarding, closing, and reopening are never the employee's 
 
 ## Audit
 
-`staff.time_punch.register` (the own punch and an added one), `.change`, and `.disregard`; `staff.time_sheet_closing.register` and `.reopen`. The reasons are personal fields, and those of closing and reopening a month need `time_punch:read` too (`read_permission`), because they can mention health; the employee's partner and linked user are in `subject_ids`.
+`staff.time_punch.register` (the own punch and an added one), `.change`, and `.disregard`; `staff.time_sheet_closing.register` and `.reopen`. The reasons are personal fields and need `time_punch:read` too (`read_permission`), because they can mention health; records written before 2026-12-29 stay as they were; the employee's partner and linked user are in `subject_ids`.
 
 ## Tables
 

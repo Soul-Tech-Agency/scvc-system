@@ -23,6 +23,26 @@ vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextN
 vi.setConfig({ testTimeout: 60_000 });
 configure({ asyncUtilTimeout: 5_000 });
 
+const SEPTEMBER = { since_reference_month: "2026-09", reference_month: "2026-09", due_on: "2026-10-07" };
+const PREVIEW_FAILED = "Não foi possível conferir se há salário já vencido.";
+
+function serveBrokenPreview() {
+  server.use(
+    http.get("/employees/salary-preview", ({ response }) => response(500 as never).json(errorBody("internal", "Erro.") as never)),
+  );
+}
+
+async function fillFirstSalary(user: ReturnType<typeof userEvent.setup>) {
+  await user.type(await screen.findByLabelText("CPF ou CNPJ"), "529.982.247-25");
+  await user.type(screen.getByLabelText("Nome"), "José");
+  await user.click(screen.getByRole("button", { name: "Continuar" }));
+  await user.type(await screen.findByLabelText("Função"), "Operador");
+  await user.click(screen.getByRole("button", { name: "Continuar" }));
+  await user.type(await screen.findByLabelText("Salário mensal"), "250000");
+  await user.click(screen.getByRole("combobox", { name: /Categoria do salário/ }));
+  await user.click(await screen.findByRole("option", { name: "Salários" }));
+}
+
 function serveCategories() {
   server.use(
     http.get("/categories", ({ response }) =>
@@ -130,7 +150,7 @@ describe("EmployeeCreatePage, salary", () => {
       [{ reference_month: "2026-10", due_month: "2026-11", due_on: "2026-11-07", overdue: false }],
       [],
       null,
-      { reference_month: "2026-09", due_on: "2026-10-07" },
+      SEPTEMBER,
     );
     renderPage(<EmployeeCreatePage />);
     const user = userEvent.setup();
@@ -155,6 +175,65 @@ describe("EmployeeCreatePage, salary", () => {
     await user.click(screen.getByRole("button", { name: "Cadastrar funcionário" }));
     await waitFor(() => expect(bodies).toHaveLength(1));
     expect(bodies[0]).toMatchObject({ salary: 250000, previous_month_paid: false });
+  });
+
+  it("saves nothing when the check of the previous month fails, and goes on after trying again", async () => {
+    const bodies: Record<string, unknown>[] = [];
+    const partnerBodies: Record<string, unknown>[] = [];
+    serveRegister(bodies, partnerBodies);
+    serveBrokenPreview();
+    renderPage(<EmployeeCreatePage />);
+    const user = userEvent.setup();
+    await fillFirstSalary(user);
+    expect(await screen.findByText(PREVIEW_FAILED)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Cadastrar funcionário" }));
+    expect(await screen.findByText(`${PREVIEW_FAILED} Este envio não salvou nada.`)).toBeInTheDocument();
+    expect(partnerBodies).toEqual([]);
+    expect(bodies).toEqual([]);
+
+    serveSalaryPreview([], [], null, SEPTEMBER);
+    await user.click(screen.getByRole("button", { name: "Tentar de novo" }));
+    expect(await screen.findByRole("radio", { name: "Já foi pago" })).toBeChecked();
+    await user.click(screen.getByRole("button", { name: "Cadastrar funcionário" }));
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    expect(bodies[0]).toMatchObject({ salary: 250000, previous_month_paid: true });
+  });
+
+  it("asks before saving when the month came due after the form was filled", async () => {
+    const bodies: Record<string, unknown>[] = [];
+    serveRegister(bodies);
+    serveSalaryPreview([{ reference_month: "2026-09", due_month: "2026-10", due_on: "2026-10-16", overdue: false }]);
+    renderPage(<EmployeeCreatePage />);
+    const user = userEvent.setup();
+    await fillFirstSalary(user);
+    expect(await screen.findByText("Vencimentos: 16/10/2026.")).toBeInTheDocument();
+    serveSalaryPreview([], [], null, SEPTEMBER);
+    await user.click(screen.getByRole("button", { name: "Cadastrar funcionário" }));
+
+    expect(await screen.findByRole("group", { name: "O salário de 09/2026 já foi pago?" })).toBeInTheDocument();
+    expect(screen.getByText("Antes de salvar, responda: O salário de 09/2026 já foi pago?")).toBeInTheDocument();
+    expect(bodies).toEqual([]);
+    await user.click(screen.getByRole("radio", { name: "Ainda não foi pago" }));
+    await user.click(screen.getByRole("button", { name: "Cadastrar funcionário" }));
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    expect(bodies[0]).toMatchObject({ previous_month_paid: false });
+  });
+
+  it("asks when the server refuses for lack of an answer", async () => {
+    serveRegister([]);
+    serveSalaryPreview([]);
+    server.use(
+      http.post("/employees", ({ response }) => {
+        serveSalaryPreview([], [], null, SEPTEMBER);
+        return response(422).json(errorBody("previous_month_unanswered", "Diga se o salário de 09/2026 já foi pago."));
+      }),
+    );
+    renderPage(<EmployeeCreatePage />);
+    const user = userEvent.setup();
+    await fillFirstSalary(user);
+    await user.click(screen.getByRole("button", { name: "Cadastrar funcionário" }));
+    expect(await screen.findByText(/Diga se o salário de 09\/2026 já foi pago\./)).toBeInTheDocument();
+    expect(await screen.findByRole("group", { name: "O salário de 09/2026 já foi pago?" })).toBeInTheDocument();
   });
 
   it("asks for the salary fields in step 3", async () => {
@@ -257,6 +336,7 @@ describe("EmployeeEditPage, salary", () => {
 
   it("requires the whole group once one field is filled and reports the launched months", async () => {
     serveEmployee(anEmployee({ salary: null }));
+    serveSalaryPreview([]);
     const patches: Record<string, unknown>[] = [];
     server.use(
       http.patch("/employees/{id}", async ({ request, response }) => {
@@ -286,7 +366,7 @@ describe("EmployeeEditPage, salary", () => {
       [{ reference_month: "2026-10", due_month: "2026-11", due_on: "2026-11-07", overdue: false }],
       [],
       null,
-      { reference_month: "2026-09", due_on: "2026-10-07" },
+      SEPTEMBER,
     );
     const patches: Record<string, unknown>[] = [];
     server.use(
@@ -304,8 +384,35 @@ describe("EmployeeEditPage, salary", () => {
     await user.click(await screen.findByRole("option", { name: "Salários" }));
     await user.click(screen.getByRole("button", { name: "Salvar" }));
     await waitFor(() => expect(patches).toHaveLength(1));
-    expect(patches[0]).not.toHaveProperty("previous_month_paid");
+    expect(patches[0]).toMatchObject({ previous_month_paid: true });
     expect(notify.success).toHaveBeenCalledWith("Alterações salvas. Salário de 09/2026 informado como pago.");
+  });
+
+  it("asks about the months an admission moved back opens, and saves the answer", async () => {
+    serveEmployee(anEmployee({ salary: 250000, salary_category_id: SALARY_CATEGORY, salary_due_rule: "fifth_business_day", admitted_on: "2026-10-01" }));
+    const queries = serveSalaryPreview([], [], null, { ...SEPTEMBER, since_reference_month: "2026-08" });
+    const patches: Record<string, unknown>[] = [];
+    server.use(
+      http.patch("/employees/{id}", async ({ request, response }) => {
+        patches.push(await jsonOf(request));
+        return response(200).json({ data: anEmployee({ salary: 250000 }) });
+      }),
+    );
+    renderPage(<EmployeeEditPage id={anEmployee().id} />);
+    const user = userEvent.setup();
+    const admission = await screen.findByLabelText("Admissão");
+    expect(screen.queryByRole("radio", { name: "Já foi pago" })).not.toBeInTheDocument();
+    expect(queries).toHaveLength(0);
+
+    await user.clear(admission);
+    await user.type(admission, "01/03/2024");
+    await user.tab();
+    expect(await screen.findByRole("group", { name: "Os salários de 08/2026 a 09/2026 já foram pagos?" })).toBeInTheDocument();
+    expect(queries.at(-1)?.get("admitted_on")).toBe("2024-03-01");
+    await user.click(screen.getByRole("radio", { name: "Ainda não foi pago" }));
+    await user.click(screen.getByRole("button", { name: "Salvar" }));
+    await waitFor(() => expect(patches).toHaveLength(1));
+    expect(patches[0]).toMatchObject({ admitted_on: "2024-03-01", previous_month_paid: false });
   });
 
   it("notes a month already paid by hand when the salary is first set on edit", async () => {

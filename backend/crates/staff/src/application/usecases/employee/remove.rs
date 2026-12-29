@@ -266,7 +266,7 @@ mod tests {
                 salary: Some(250_000),
                 pay_day: None,
                 salary_category_id: Some(world.salary_category),
-                previous_month_paid: None,
+                previous_month_paid: Some(true),
                 expected_to_punch: None,
             },
         )

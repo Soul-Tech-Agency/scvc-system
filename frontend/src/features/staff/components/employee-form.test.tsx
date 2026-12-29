@@ -12,6 +12,7 @@ import { renderInCompany } from "@/test/render";
 
 import { anEmployee } from "../test/factories";
 import { jsonOf, renderPage, serveEmployee } from "../test/helpers";
+import { serveSalaryPreview } from "../test/salary-helpers";
 import { EmployeeCreatePage, EmployeeEditPage } from "./employee-form";
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
@@ -81,6 +82,7 @@ describe("EmployeeCreatePage", () => {
     sessionStorage.clear();
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2026-10-16T15:00:00Z"));
+    serveSalaryPreview([]);
   });
   afterEach(() => vi.useRealTimers());
 

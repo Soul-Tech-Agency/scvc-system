@@ -5,7 +5,7 @@ use chrono::NaiveDate;
 use shared_kernel::{Actor, DomainError, UseCaseError};
 use uuid::Uuid;
 
-use super::{PreviousMonth, access, first_set};
+use super::{PreviousMonth, access, first_set, opened_by_admission};
 use crate::application::ports::clock::Clock;
 use crate::application::ports::finance_directory::FinanceDirectory;
 use crate::application::repositories::traits::employee_repository::EmployeeRepository;
@@ -26,7 +26,7 @@ pub struct SalaryPreviewRequest {
     /// On register: the person's partner, so the preview applies Erratum 4's first-set
     /// check (with `employee_id`, the employee's partner is used).
     pub partner_id: Option<Uuid>,
-    /// As in the register and the update: `None` is already paid.
+    /// As in the register and the update; `None` previews the default, already paid.
     pub previous_month_paid: Option<bool>,
 }
 
@@ -93,6 +93,7 @@ impl SalaryPreviewUseCase {
             .admitted_on
             .ok_or_else(|| invalid("admitted_on", "Informe a data de admissão."))?;
         let mut starts_month = Month::of(today);
+        let mut moved_back = None;
         let mut has_terms = false;
         let mut partner_id = request.partner_id;
         let mut terminated_on = None;
@@ -105,7 +106,7 @@ impl SalaryPreviewUseCase {
                 today,
             )
             .await?;
-            let employee = self
+            let mut employee = self
                 .employee_repository
                 .find_by_id(actor.company_id(), employee_id)
                 .await?
@@ -122,6 +123,11 @@ impl SalaryPreviewUseCase {
                 .await?
                 .into_iter()
                 .collect();
+            let admitted_before = employee.admitted_on();
+            if has_terms && admitted_on < admitted_before {
+                employee.change_admission(admitted_on);
+                moved_back = Some((employee, admitted_before));
+            }
         }
         let Some(mut terms) = SalaryTerms::apply(
             kind,
@@ -167,6 +173,19 @@ impl SalaryPreviewUseCase {
             terms = first.terms;
             paid_reference_month = first.paid_reference_month;
             previous_month = first.previous_month;
+        } else if let Some((employee, admitted_before)) = &moved_back {
+            let opened = opened_by_admission(
+                self.finance.as_ref(),
+                employee,
+                terms,
+                *admitted_before,
+                &held,
+                today,
+                request.previous_month_paid,
+            )
+            .await?;
+            terms = opened.terms;
+            previous_month = opened.previous_month;
         }
         let planned = planned_months(
             terms.due_rule(),
@@ -401,6 +420,7 @@ mod tests {
             .unwrap();
 
         let october = |paid| PreviousMonth {
+            since: Month::parse("2026-10").unwrap(),
             reference_month: Month::parse("2026-10").unwrap(),
             due_on: date("2026-11-07"),
             paid,

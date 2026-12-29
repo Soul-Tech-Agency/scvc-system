@@ -36,8 +36,8 @@ pub struct RegisterEmployeeRequest {
     /// PJ only, 1 to 28.
     pub pay_day: Option<i64>,
     pub salary_category_id: Option<Uuid>,
-    /// Whether the previous month, past its due date, was already paid; `None` is yes. Read
-    /// only when there is one to ask about (FOL F2b).
+    /// Whether the previous month, past its due date, was already paid. Required when there is
+    /// one to ask about, and ignored otherwise (FOL F2b).
     pub previous_month_paid: Option<bool>,
     /// Whether he appears on the day view without a punch; `None` follows his kind.
     pub expected_to_punch: Option<bool>,
@@ -154,7 +154,8 @@ impl RegisterEmployeeUseCase {
                 today,
                 request.previous_month_paid,
             )
-            .await?;
+            .await?
+            .answered(request.previous_month_paid)?;
             previous_month = first.previous_month;
             employee.set_salary(Some(first.terms));
             check_category(
@@ -388,34 +389,57 @@ mod tests {
 
     #[tokio::test]
     async fn a_previous_month_already_paid_launches_nothing_overdue_and_is_recorded() {
-        for answer in [None, Some(true)] {
-            let world = World::new();
+        let world = World::new();
 
-            let response = usecase_on(&world, "2026-11-20")
-                .handle(
-                    &owner(world.company_id),
-                    RegisterEmployeeRequest {
-                        previous_month_paid: answer,
-                        ..salaried(&world, world.carlos_partner)
-                    },
-                )
-                .await
-                .unwrap();
+        let response = usecase_on(&world, "2026-11-20")
+            .handle(
+                &owner(world.company_id),
+                RegisterEmployeeRequest {
+                    previous_month_paid: Some(true),
+                    ..salaried(&world, world.carlos_partner)
+                },
+            )
+            .await
+            .unwrap();
 
-            let due: Vec<NaiveDate> = response.launched.iter().map(SalaryLaunch::due_on).collect();
-            assert_eq!(due, [date("2026-12-05"), date("2027-01-07")]);
-            let terms = response.data.salary().unwrap();
-            assert_eq!(terms.starts_month(), Month::parse("2026-12").unwrap());
-            assert_eq!(
-                terms.informed_paid_month(),
-                Some(Month::parse("2026-10").unwrap())
-            );
-            let action = &world.store.actions()[1];
-            assert_eq!(action.action, "staff.employee.salary_set");
-            let after = action.after.as_ref().unwrap();
-            assert_eq!(after["previous_month"], "2026-10");
-            assert_eq!(after["previous_month_paid"], true);
+        let due: Vec<NaiveDate> = response.launched.iter().map(SalaryLaunch::due_on).collect();
+        assert_eq!(due, [date("2026-12-05"), date("2027-01-07")]);
+        let terms = response.data.salary().unwrap();
+        assert_eq!(terms.starts_month(), Month::parse("2026-12").unwrap());
+        assert_eq!(
+            terms.informed_paid_month(),
+            Some(Month::parse("2026-10").unwrap())
+        );
+        let action = &world.store.actions()[1];
+        assert_eq!(action.action, "staff.employee.salary_set");
+        let after = action.after.as_ref().unwrap();
+        assert_eq!(after["previous_month"], "2026-10");
+        assert_eq!(after["previous_month_paid"], true);
+    }
+
+    #[tokio::test]
+    async fn a_previous_month_with_no_answer_is_refused_and_nothing_is_written() {
+        let world = World::new();
+
+        let refused = usecase_on(&world, "2026-11-20")
+            .handle(
+                &owner(world.company_id),
+                salaried(&world, world.carlos_partner),
+            )
+            .await;
+
+        match refused {
+            Err(UseCaseError::Domain(shared_kernel::DomainError::Rule { code, message })) => {
+                assert_eq!(code, "previous_month_unanswered");
+                assert_eq!(
+                    message,
+                    "Diga se o salário de 10/2026, que venceu em 07/11/2026, já foi pago."
+                );
+            }
+            other => panic!("expected the question, got {:?}", other.err()),
         }
+        assert!(world.store.actions().is_empty());
+        assert!(world.store.launches().is_empty());
     }
 
     #[tokio::test]

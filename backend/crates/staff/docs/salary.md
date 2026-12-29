@@ -129,14 +129,16 @@ The employee's answers carry `salary`, `pay_day`, `salary_due_rule`, `salary_cat
 
 Setting a salary for the first time on someone admitted before `C`, when `reference_month_for(C)` is past its due date (due before today) and `finance` has no `Salário` payment for it:
 
-- `previous_month_paid` absent or `true` (the default): nothing is launched for that month, the schedule starts at `C + 1`, and the month is kept in `employee_salaries.informed_paid_month` (`salary_informed_paid_month` in the answer). No payable is created and no account changes.
+- `previous_month_paid` absent: 422 `previous_month_unanswered`, and nothing is written. The default is the form's, never the API's.
+- `true` (the form's default): nothing is launched for that month, the schedule starts at `C + 1`, and the month is kept in `employee_salaries.informed_paid_month` (`salary_informed_paid_month` in the answer). No payable is created and no account changes.
 - `false`: the month is launched as due on its date and shows overdue.
-- `GET /employees/salary-preview` answers `previous_month` (`reference_month`, `due_on`) when there is something to ask, whatever the answer sent, so the form says it before saving. In every other case the field is ignored.
-- The month is written only at the first set. A later change of the salary keeps it, and existing payables are never touched.
+- `GET /employees/salary-preview` answers `previous_month` (`since_reference_month`, `reference_month`, `due_on`) when there is something to ask, whatever the answer sent, so the form says it before saving. In every other case the field is ignored.
+- **Admission moved back.** On an employee with a salary, an earlier `admitted_on` asks the same about the months it opens: past due, before his old first month, not in the ledger, and with no payment in `finance`. The months launched never go before the starts month. With more than one, a single answer covers them all: `true` moves the start past the last one and keeps that one as informed; `false` launches them as overdue. The preview with `employee_id` and the new date answers the same `previous_month`.
+- Any other change of the salary keeps the start and the month informed, and existing payables are never touched.
 
 ## Audit (Decision 11)
 
-- `staff.employee.salary_set`: before and after of the terms; personal `/amount`, `/pay_day`; `read_permission` `employee_payment:read`. The register and update records never carry the salary. At a first set that asked about the previous month, `after` also has `previous_month` (`yyyy-mm`) and `previous_month_paid`.
+- `staff.employee.salary_set`: before and after of the terms; personal `/amount`, `/pay_day`; `read_permission` `employee_payment:read`. The register and update records never carry the salary. At a first set, or an admission moved back, that asked about previous months, `after` also has `previous_month_since`, `previous_month` (`yyyy-mm`), and `previous_month_paid`.
 - `staff.employee.salary_launch` (on `ScheduledSalaryRegistered`): due and reference month, `launch_id`, payment and title ids, amount; personal `/amount`; `read_permission` `employee_payment:read` (AC-27).
 - `staff.employee.salary_launch_cancel`: the withdrawal's outcome (`withdrawn` or `kept`, with the finance `code`), or a replacement by a manual payment (`withdrawn`, with `reason: replaced_by_manual`), with `read_permission`.
 - `staff.salary_launch_run`: one per job run, counts only.

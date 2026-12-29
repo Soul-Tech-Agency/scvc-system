@@ -1726,10 +1726,10 @@ async fn a_salaried_kind_or_field_needs_employee_payment_read_and_create(pool: P
 
 /// The clock is the real one, so a pay day is asked about only once it has passed this month.
 #[sqlx::test(migrations = false)]
-async fn a_previous_month_past_its_due_date_is_informed_as_paid_by_default(pool: PgPool) {
+async fn a_previous_month_past_its_due_date_is_refused_without_an_answer(pool: PgPool) {
     let api = salary_api(&pool).await;
     let today = days_ago(0);
-    let body = json!({
+    let mut body = json!({
         "partner_id": api.world.carlos_partner,
         "kind": "contractor",
         "job_title": "Manutenção",
@@ -1746,6 +1746,14 @@ async fn a_previous_month_past_its_due_date_is_informed_as_paid_by_default(pool:
             None,
         )
         .await;
+    if today != Month::of(today).first_day() {
+        let (refused, answer) = api
+            .owner(Method::POST, "/employees", Some(body.clone()))
+            .await;
+        assert_eq!(refused, StatusCode::UNPROCESSABLE_ENTITY, "{answer}");
+        assert_eq!(answer["error"]["code"], "previous_month_unanswered");
+    }
+    body["previous_month_paid"] = json!(true);
     let (status, created) = api.owner(Method::POST, "/employees", Some(body)).await;
 
     assert_eq!(status, StatusCode::CREATED, "{created}");
@@ -2035,7 +2043,11 @@ mod qa {
             .owner(
                 Method::PATCH,
                 &format!("/employees/{jose}"),
-                Some(json!({ "salary": 250_000, "salary_category_id": api.world.salary_category })),
+                Some(json!({
+                    "salary": 250_000,
+                    "salary_category_id": api.world.salary_category,
+                    "previous_month_paid": true
+                })),
             )
             .await;
         assert_eq!(set, StatusCode::OK, "{answer}");
@@ -2199,7 +2211,11 @@ mod qa {
             .owner(
                 Method::PATCH,
                 &format!("/employees/{maria}"),
-                Some(json!({ "salary": 250_000, "salary_category_id": other_category })),
+                Some(json!({
+                    "salary": 250_000,
+                    "salary_category_id": other_category,
+                    "previous_month_paid": true
+                })),
             )
             .await;
 

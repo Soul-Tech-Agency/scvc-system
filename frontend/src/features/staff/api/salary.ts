@@ -1,8 +1,10 @@
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { keepPreviousData, queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
 
+import { ApiError, isApiError } from "@/lib/api/api-error";
 import { api, companyHeaders, dataOf } from "@/lib/api/client";
 import type { components, operations } from "@/lib/api/schema";
 
+import { PREVIEW_FAILED_CODE, PREVIEW_FAILED_TEXT, UNANSWERED_CODE, previousMonthQuestion } from "../lib/previous-month";
 import { salaryKeys } from "./keys";
 
 export type SalaryPreviewParams = NonNullable<operations["staff_employee_salary_preview"]["parameters"]["query"]>;
@@ -28,15 +30,45 @@ export async function fetchSalaryLaunches(id: string, signal?: AbortSignal) {
   );
 }
 
-export function useSalaryPreview(params: SalaryPreviewParams | null, companyId?: string) {
-  return useQuery({
+function salaryPreviewOptions(params: SalaryPreviewParams | null, companyId?: string) {
+  return queryOptions({
     queryKey: salaryKeys.preview(params),
     queryFn: ({ signal }) => fetchSalaryPreview(params as SalaryPreviewParams, companyId, signal),
-    enabled: params !== null,
-    placeholderData: keepPreviousData,
     retry: false,
     staleTime: 60_000,
   });
+}
+
+export function useSalaryPreview(params: SalaryPreviewParams | null, companyId?: string) {
+  return useQuery({
+    ...salaryPreviewOptions(params, companyId),
+    enabled: params !== null,
+    placeholderData: params === null ? undefined : keepPreviousData,
+  });
+}
+
+export function usePreviousMonthCheck(companyId?: string) {
+  const queryClient = useQueryClient();
+  return async (params: SalaryPreviewParams, shown: SalaryPreview | undefined): Promise<boolean> => {
+    let fresh: SalaryPreview;
+    try {
+      fresh = await queryClient.fetchQuery({ ...salaryPreviewOptions(params, companyId), staleTime: 0, networkMode: "always" });
+    } catch (error) {
+      if (isApiError(error) && error.status >= 400 && error.status < 500) throw error;
+      throw new ApiError({ status: 0, code: PREVIEW_FAILED_CODE, message: `${PREVIEW_FAILED_TEXT} Este envio não salvou nada.` });
+    }
+    const month = fresh.previous_month;
+    if (!month) return false;
+    const asked = shown?.previous_month;
+    if (asked?.reference_month !== month.reference_month || asked.since_reference_month !== month.since_reference_month) {
+      throw new ApiError({
+        status: 422,
+        code: UNANSWERED_CODE,
+        message: `Antes de salvar, responda: ${previousMonthQuestion(month)}`,
+      });
+    }
+    return true;
+  };
 }
 
 export function useSalaryLaunches(id: string, { enabled }: { enabled: boolean }) {

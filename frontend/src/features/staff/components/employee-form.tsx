@@ -63,8 +63,9 @@ import {
   type Employee,
   type UpdateEmployeeBody,
 } from "../api/employees";
-import { staffKeys } from "../api/keys";
-import { useSalaryPreview, type SalaryPreview } from "../api/salary";
+import { salaryKeys, staffKeys } from "../api/keys";
+import { usePreviousMonthCheck, useSalaryPreview, type SalaryPreview, type SalaryPreviewParams } from "../api/salary";
+import { PREVIEW_FAILED_CODE, PREVIEW_FAILED_TEXT, UNANSWERED_CODE } from "../lib/previous-month";
 import { useSalaryAccess } from "../lib/salary-access";
 import {
   DIARISTA_ONLY_TEXT,
@@ -114,6 +115,7 @@ import { RadioChoice } from "./radio-choice";
 import { TextLink } from "@/components/shared/text-link";
 
 const TRAIL = [{ label: "Funcionários", href: EMPLOYEES_PATH }] as const;
+const CALENDAR_DATE = /^\d{4}-\d{2}-\d{2}$/;
 const TITLE = "Cadastrar funcionário";
 const KIND_LINE = "O tipo não muda depois de salvo. Se um diarista for registrado, desligue-o e cadastre-o de novo como Registrado.";
 const DAY_LABORER_LINE = "Ele continua ativo nos dias em que não vem. Desligue só quando ele não voltar.";
@@ -130,6 +132,8 @@ const API_ERRORS: ApiErrorOptions<EmployeeInput> = {
     partner_forbidden: "alert",
     not_found: "alert",
     conflict: "alert",
+    [UNANSWERED_CODE]: "alert",
+    [PREVIEW_FAILED_CODE]: "alert",
     ...REGISTER_KEY_ERRORS,
   },
 };
@@ -172,6 +176,10 @@ function OverdueMonthAlert({ month }: { month: SalaryPreview["months"][number] |
       {`O vencimento de ${monthText(month.due_on.slice(0, 7))} já passou. O salário de ${monthText(month.reference_month)} entra como vencido, no valor cheio.`}
     </InfoAlert>
   );
+}
+
+function SalaryPreviewError({ preview }: { preview: ReturnType<typeof useSalaryPreview> }) {
+  return preview.isError ? <ErrorAlert message={PREVIEW_FAILED_TEXT} onRetry={() => void preview.refetch()} /> : null;
 }
 
 function kindOf(value: string): SalaryKind {
@@ -287,10 +295,11 @@ function EmployeeCreate() {
     staleTime: 30_000,
   });
   const partner = searchable ? (search.data ?? null) : null;
-  const previewParams = withSalary && /^\d{4}-\d{2}-\d{2}$/.test(admittedOn) && (salaryKind === "registered" || payDay !== "")
+  const previewParams = withSalary && CALENDAR_DATE.test(admittedOn) && (salaryKind === "registered" || payDay !== "")
     ? { kind: salaryKind, admitted_on: admittedOn, ...(salaryKind === "contractor" ? { pay_day: Number(payDay) } : {}), ...(partner ? { partner_id: partner.id } : {}), ...(previousMonthPaid === "unpaid" ? { previous_month_paid: false } : {}) }
     : null;
   const preview = useSalaryPreview(previewParams, companyId);
+  const checkPreviousMonth = usePreviousMonthCheck(companyId);
   const dayLaborer = kind === "day_laborer";
 
   const searchStatus = !searchable
@@ -521,6 +530,7 @@ function EmployeeCreate() {
           {preview.data?.previous_month ? (
             <PreviousMonthField control={form.control} month={preview.data.previous_month} />
           ) : null}
+          <SalaryPreviewError preview={preview} />
           {preview.data && preview.data.months.length > 0 ? (
             <InfoAlert>
               {`Vencimentos: ${previewDatesText(preview.data.months)}.`}
@@ -570,6 +580,17 @@ function EmployeeCreate() {
 
   const onSubmit = async (values: EmployeeValues) => {
     setFailure(null);
+    let previousMonthAsked = false;
+    if (previewParams && values.salary !== null) {
+      try {
+        previousMonthAsked = await checkPreviousMonth(previewParams, preview.data);
+      } catch (error) {
+        if (isApiError(error) && error.status === 403) {
+          setFailure({ code: "forbidden", partnerId: "", salary: error.reason === "salary_permission" });
+        }
+        throw error;
+      }
+    }
     const person = await ensurePartner(values);
     try {
       const employee = await register.mutateAsync({
@@ -584,7 +605,7 @@ function EmployeeCreate() {
               salary: values.salary,
               ...(values.pay_day !== null ? { pay_day: values.pay_day } : {}),
               ...(values.salary_category_id ? { salary_category_id: values.salary_category_id } : {}),
-              ...(values.previous_month_paid === "unpaid" ? { previous_month_paid: false } : {}),
+              ...(previousMonthAsked ? { previous_month_paid: values.previous_month_paid === "paid" } : {}),
             }
           : {}),
       });
@@ -596,6 +617,7 @@ function EmployeeCreate() {
       const lost = isLostAnswer(error);
       if (lost) answerLostFor.current = person.id;
       if (!isApiError(error)) throw error;
+      if (error.code === UNANSWERED_CODE) void queryClient.invalidateQueries({ queryKey: salaryKeys.preview(previewParams) });
       setFailure({ code: error.code, partnerId: person.id, salary: error.reason === "salary_permission" });
       if (error.code === "invalid" || error.status === 401) throw error;
       if (error.code === "employee_exists") {
@@ -658,6 +680,8 @@ function SalarySection({
   pending,
   pendingRef,
   today,
+  previewParams,
+  preview,
 }: {
   employee: Employee;
   form: UseFormReturn<EmployeeEditInput, unknown, EmployeeEditValues>;
@@ -666,25 +690,14 @@ function SalarySection({
   pending: Problem | null;
   pendingRef: RefObject<HTMLDivElement | null>;
   today: string;
+  previewParams: SalaryPreviewParams | null;
+  preview: ReturnType<typeof useSalaryPreview>;
 }) {
   const kind = kindOf(employee.kind);
   const terminated = employee.terminated_on !== null;
   const set = salaryIsSet(employee);
-  const payDay = useWatch({ control: form.control, name: "pay_day" });
   const typedSalary = useWatch({ control: form.control, name: "salary" });
-  const previousMonthPaid = useWatch({ control: form.control, name: "previous_month_paid" });
   const changing = set && typeof typedSalary === "number" && typedSalary !== employee.salary;
-  const previewParams =
-    editable && !set && (kind === "registered" || payDay !== "")
-      ? {
-          kind,
-          admitted_on: employee.admitted_on,
-          employee_id: employee.id,
-          ...(kind === "contractor" ? { pay_day: Number(payDay) } : {}),
-          ...(previousMonthPaid === "unpaid" ? { previous_month_paid: false } : {}),
-        }
-      : null;
-  const preview = useSalaryPreview(previewParams, useActiveCompany()?.company.id);
   return (
     <section aria-labelledby="salario" className="flex flex-col gap-4">
       <h2 id="salario" className="text-lg font-semibold">
@@ -706,9 +719,6 @@ function SalarySection({
             afterSalary={changing ? <SalaryStartField control={form.control} today={today} /> : null}
             dayNote={set && kind === "contractor" ? "Mudar o dia vale só para os meses ainda não lançados." : undefined}
           />
-          {!set && preview.data?.previous_month ? (
-            <PreviousMonthField control={form.control} month={preview.data.previous_month} />
-          ) : null}
           {preview.data && preview.data.months.length > 0 ? (
             <InfoAlert>
               {`Vencimentos: ${previewDatesText(preview.data.months)}.`}
@@ -728,6 +738,10 @@ function SalarySection({
           {terminated ? <p className="text-sm text-muted-foreground">Funcionário desligado: nenhum mês novo é lançado.</p> : null}
         </>
       )}
+      {previewParams && preview.data?.previous_month ? (
+        <PreviousMonthField control={form.control} month={preview.data.previous_month} />
+      ) : null}
+      <SalaryPreviewError preview={preview} />
     </section>
   );
 }
@@ -735,7 +749,8 @@ function SalarySection({
 function EmployeeEditForm({ employee }: { employee: Employee }) {
   const router = useFormRouter();
   const queryClient = useQueryClient();
-  const update = useUpdateEmployee(employee.id, useActiveCompany()?.company.id);
+  const companyId = useActiveCompany()?.company.id;
+  const update = useUpdateEmployee(employee.id, companyId);
   const { canSee, canSet } = useSalaryAccess();
   const [problem, setProblem] = useState<Problem | null>(null);
   const [pending, setPending] = useState<Problem | null>(null);
@@ -761,6 +776,25 @@ function EmployeeEditForm({ employee }: { employee: Employee }) {
     defaultValues: editDefaults(employee),
   });
 
+  const set = salaryIsSet(employee);
+  const typedAdmission = useWatch({ control: form.control, name: "admitted_on" });
+  const payDay = useWatch({ control: form.control, name: "pay_day" });
+  const previousMonthPaid = useWatch({ control: form.control, name: "previous_month_paid" });
+  const admittedOn = CALENDAR_DATE.test(typedAdmission) ? typedAdmission : employee.admitted_on;
+  const movedBack = showSalary && canSet && set && admittedOn < employee.admitted_on;
+  const previewParams =
+    ((salaryEditable && !set) || movedBack) && (kind === "registered" || payDay !== "")
+      ? {
+          kind,
+          admitted_on: admittedOn,
+          employee_id: employee.id,
+          ...(kind === "contractor" ? { pay_day: Number(payDay) } : {}),
+          ...(previousMonthPaid === "unpaid" ? { previous_month_paid: false } : {}),
+        }
+      : null;
+  const preview = useSalaryPreview(previewParams, companyId);
+  const checkPreviousMonth = usePreviousMonthCheck(companyId);
+
   useEffect(() => {
     if (pending) pendingRef.current?.focus();
   }, [pending]);
@@ -772,6 +806,8 @@ function EmployeeEditForm({ employee }: { employee: Employee }) {
     setPending(null);
     const salaryChanged =
       salaryEditable && salaryIsSet(employee) && values.salary !== null && values.salary !== employee.salary;
+    const previousMonthAsked =
+      previewParams !== null && (movedBack || values.salary !== null) && (await checkPreviousMonth(previewParams, preview.data));
     const body: UpdateEmployeeBody = {
       ...(values.job_title !== employee.job_title ? { job_title: values.job_title } : {}),
       ...(values.admitted_on !== employee.admitted_on ? { admitted_on: values.admitted_on } : {}),
@@ -783,15 +819,16 @@ function EmployeeEditForm({ employee }: { employee: Employee }) {
       ...(salaryEditable && values.salary_category_id && values.salary_category_id !== employee.salary_category_id
         ? { salary_category_id: values.salary_category_id }
         : {}),
-      ...(salaryEditable && !salaryIsSet(employee) && values.salary !== null && values.previous_month_paid === "unpaid"
-        ? { previous_month_paid: false }
-        : {}),
+      ...(previousMonthAsked ? { previous_month_paid: values.previous_month_paid === "paid" } : {}),
       version: employee.version,
     };
     let saved;
     try {
       saved = await update.mutateAsync(body);
     } catch (error) {
+      if (isApiError(error) && error.code === UNANSWERED_CODE) {
+        void queryClient.invalidateQueries({ queryKey: salaryKeys.preview(previewParams) });
+      }
       if (isApiError(error) && error.code === "conflict") setProblem(problemOf(error));
       if (isApiError(error) && error.code === LAUNCH_PENDING_CODE) {
         setPending({ variant: "destructive", message: errorMessage(error) || LAUNCH_PENDING_TEXT });
@@ -799,7 +836,7 @@ function EmployeeEditForm({ employee }: { employee: Employee }) {
       throw error;
     }
     const launched = (saved.employee.launched_months ?? []).map((month) => month.reference_month);
-    const informed = salaryIsSet(employee) ? "" : informedPaidText(saved.employee);
+    const informed = previousMonthAsked ? informedPaidText(saved.employee) : "";
     const toast =
       salaryChanged && values.salary !== null && saved.change.changedMonths.length > 0
         ? changedMonthsToast(saved.change.changedMonths, values.salary)
@@ -843,7 +880,12 @@ function EmployeeEditForm({ employee }: { employee: Employee }) {
         form={form}
         onSubmit={onSubmit}
         apiErrors={{
-          codes: { conflict: "none", [LAUNCH_PENDING_CODE]: "none" },
+          codes: {
+            conflict: "none",
+            [LAUNCH_PENDING_CODE]: "none",
+            [UNANSWERED_CODE]: "alert",
+            [PREVIEW_FAILED_CODE]: "alert",
+          },
           fields: { [STARTS_FIELD]: "starts_month" },
         }}
         className="gap-8"
@@ -901,6 +943,8 @@ function EmployeeEditForm({ employee }: { employee: Employee }) {
           pending={pending}
           pendingRef={pendingRef}
           today={today.slice(0, 7)}
+          previewParams={previewParams}
+          preview={preview}
         /> : null}
       <FormActions submitLabel="Salvar" pendingLabel="Salvando…" onCancel={leave} />
       </Form>
