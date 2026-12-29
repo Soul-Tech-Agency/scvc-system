@@ -6,6 +6,7 @@ mod corrections;
 mod do_not_post;
 mod enrichers;
 mod generic;
+mod harvest_record;
 mod http;
 mod import_confirm;
 mod limits;

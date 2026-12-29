@@ -1214,6 +1214,9 @@ impl Assistant {
                 ..Enriched::default()
             }),
             MOVEMENT_REVERSE => Ok(without_negative_flag(body)),
+            crate::harvest_record::REGISTER | crate::harvest_record::UPDATE => Ok(self
+                .harvest_record(identity, employees, path_args, body, before, batch)
+                .await),
             crate::do_not_post::MARK => {
                 self.mark_do_not_post(identity, employees, path_args, body, before)
                     .await

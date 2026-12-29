@@ -47,6 +47,7 @@ Two refusals that the person can confirm (user, 2026-12-03 and 2026-12-29). Neit
 - Who has no `field_harvest:read` gets the ticket's message without the date, the talhão, and the weight.
 - A load split between two talhões keeps the same code in both: the person confirms.
 - It is a warning, not a unique rule: two registers of the same code at the same instant both save, and nothing already saved is checked.
+- The assistant never sends a flag by its own choice: its preview shows the warning and sets the flag for the person to confirm (`backend/mcp/CLAUDE.md`).
 - The confirmation isn't stored. A refused request doesn't use up its `Idempotency-Key`.
 
 ## Routes

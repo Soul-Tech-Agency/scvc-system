@@ -301,7 +301,7 @@ fn summary_of(entry: &Value, pinned: Option<usize>) -> Option<Vec<Value>> {
     )
 }
 
-fn with_query(path: &str, query: &[(String, String)]) -> String {
+pub(crate) fn with_query(path: &str, query: &[(String, String)]) -> String {
     if query.is_empty() {
         return path.to_owned();
     }

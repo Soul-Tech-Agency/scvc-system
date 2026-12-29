@@ -60,6 +60,8 @@ pub struct Batch {
     items: usize,
     due: usize,
     purchased: HashMap<(Uuid, Uuid, Option<Uuid>), i64>,
+    /// The codes of the colheitas of the batch, in lower case.
+    pub ticket_codes: Vec<String>,
     pub task_lines: HashMap<String, String>,
     pub purchase_request_lines: HashMap<String, String>,
 }
