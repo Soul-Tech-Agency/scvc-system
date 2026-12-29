@@ -43,6 +43,7 @@ const PURCHASE_REGISTER: &str = "finance_purchase_register";
 const PURCHASE_UPDATE: &str = "finance_purchase_update";
 const WITHOUT_NOTE: &str = "Sem nota do produtor: o Funrural não será retido desta compra.";
 const NOTE_UNANSWERED: &str = "Nota do produtor não informada: os impostos seguem como em uma compra com nota. O produtor tem nota, emitida ou a emitir?";
+const TAXES_KEPT: &str = "Os impostos desta compra não mudam.";
 const NOTE_MISSING: &str = "Nota do produtor não informada.";
 const NOTE_BACK: &str = "Nota do produtor passa a \"com nota\": os impostos dele voltam a valer; se houver imposto retido, o valor a pagar diminui.";
 /// Above this a reversal reason would not fit whole in the summary the member confirms.
@@ -1177,6 +1178,14 @@ impl Assistant {
                     body,
                     before.map_or(&Value::Null, |purchase| &purchase["producer_note"]),
                 )
+                // An edit that answers nothing and names no tax leaves them as they are.
+                .map(|line| {
+                    if line == NOTE_UNANSWERED {
+                        TAXES_KEPT
+                    } else {
+                        line
+                    }
+                })
                 .into_iter()
                 .collect(),
                 ..Enriched::default()

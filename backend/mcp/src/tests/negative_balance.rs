@@ -33,6 +33,7 @@ const API_MESSAGE: &str =
     "O produtor não tem essa quantidade nesta safra. Se lançar assim, o saldo dele fica negativo.";
 const WITHOUT_NOTE: &str = "Sem nota do produtor: o Funrural não será retido desta compra.";
 const NOTE_UNANSWERED: &str = "Nota do produtor não informada: os impostos seguem como em uma compra com nota. O produtor tem nota, emitida ou a emitir?";
+const TAXES_KEPT: &str = "Os impostos desta compra não mudam.";
 const NOTE_MISSING: &str = "Nota do produtor não informada.";
 const NOTE_BACK: &str = "Nota do produtor passa a \"com nota\": os impostos dele voltam a valer; se houver imposto retido, o valor a pagar diminui.";
 const NEW_PREVIEW: &str = "A compra deixaria o saldo do produtor negativo, e a prévia não mostrou isso. Gere uma nova prévia; se o saldo não puder ser conferido, lance a compra pela tela.";
@@ -721,7 +722,9 @@ async fn a_purchases_preview_says_when_funrural_is_not_withheld_or_the_note_is_u
             .unwrap()
             .iter()
             .filter_map(Value::as_str)
-            .filter(|line| line.contains("ota do produtor"))
+            .filter(|line| {
+                line.contains("ota do produtor") || line.contains("impostos desta compra")
+            })
             .map(str::to_owned)
             .collect()
     };
@@ -751,7 +754,7 @@ async fn a_purchases_preview_says_when_funrural_is_not_withheld_or_the_note_is_u
                 STORED,
                 json!({ "spot_price": { "board_price_id": STORED } }),
             ),
-            vec![NOTE_UNANSWERED],
+            vec![TAXES_KEPT],
         ),
         (
             update(CONTRACT, json!({ "withholding_tax_ids": [] })),
