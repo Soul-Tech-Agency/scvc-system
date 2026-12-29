@@ -362,6 +362,7 @@ export const RESOURCE_MODULES: Readonly<Record<string, AppModule>> = {
   routine: "tasks",
   employee: "staff",
   time_punch: "staff",
+  payroll: "staff",
   purchase_request: "procurement",
   quote: "procurement",
   purchase_approval: "procurement",

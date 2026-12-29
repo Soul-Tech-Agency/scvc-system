@@ -46,14 +46,15 @@ export const NOT_CHARGE_TEXTS = {
 type StockExit = { movement_id?: string; ticket_id?: string | null };
 
 function StockExitLink({ exit }: { exit: StockExit | null }) {
-  const canReverse = useCan("movement:create");
+  const canCreateMovements = useCan("movement:create");
   const canReadMovements = useCan("movement:read");
   const canReadTickets = useCan("ticket:read");
-  if (!exit || !canReverse) return null;
+  const canUpdateTickets = useCan("ticket:update");
+  if (!exit) return null;
   if (exit.ticket_id) {
-    return canReadTickets ? <TextLink href={ticketPath(exit.ticket_id)}>Ir para o ticket da saída</TextLink> : null;
+    return canReadTickets && canUpdateTickets ? <TextLink href={ticketPath(exit.ticket_id)}>Ir para o ticket da saída</TextLink> : null;
   }
-  if (!exit.movement_id || !canReadMovements) return null;
+  if (!exit.movement_id || !canCreateMovements || !canReadMovements) return null;
   return <TextLink href={movementPath(exit.movement_id)}>Ir para o movimento da saída</TextLink>;
 }
 

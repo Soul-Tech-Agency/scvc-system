@@ -73,10 +73,9 @@ describe("Posição do sócio (detail)", () => {
     serve(() => aPosition());
     renderInCompany(<ShareholderPositionPage partnerId={PARTNER_ID} />, { membership: READER });
 
-    expect(await screen.findByRole("link", { name: "Posição dos sócios" })).toHaveAttribute(
-      "href",
-      "/financeiro/posicao-de-socios",
-    );
+    const links = await screen.findAllByRole("link", { name: "Posição dos sócios" });
+    expect(links).toHaveLength(2);
+    for (const link of links) expect(link).toHaveAttribute("href", "/financeiro/posicao-de-socios");
     expect(screen.queryByRole("link", { name: "Parceiros" })).not.toBeInTheDocument();
   });
 

@@ -160,7 +160,7 @@ describe("HarvestRecordCreatePage", () => {
     await userEvent.click(screen.getByRole("button", { name: "Voltar" }));
     await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
     expect(bodies).toHaveLength(0);
-    expect(screen.getByRole("textbox", { name: "Peso líquido" })).toHaveValue("60.000");
+    expect(screen.getByRole("textbox", { name: "Peso líquido" })).toHaveValue("60000");
 
     await userEvent.click(await screen.findByRole("button", { name: "Registrar colheita" }));
     await userEvent.click(await screen.findByRole("button", { name: "Confirmar e registrar" }));

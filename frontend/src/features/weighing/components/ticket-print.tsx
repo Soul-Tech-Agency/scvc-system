@@ -39,6 +39,12 @@ function taken(grams: number | null): string {
   return grams === null ? "—" : formatQuantity(grams > 0 ? -grams : grams, "kg");
 }
 
+function removedMark(status: NonNullable<Ticket["scale_removal"]>["status"] | undefined): string | null {
+  if (status === undefined || status === "returned") return null;
+  const removed = `Ticket ${REMOVED_AT_SCALE.toLocaleLowerCase("pt-BR")}`;
+  return status === "kept" ? `${removed}, mantido no sistema` : removed;
+}
+
 function Line({ label, value }: { label: string; value: string | null | undefined }) {
   return (
     <div className="flex justify-between gap-4 border-b border-black/30 py-1">
@@ -55,7 +61,7 @@ export function TicketPrint({ ticket }: { ticket: Ticket }) {
   const marks = [
     isManualTicket(ticket) ? "Ticket lançado manualmente" : null,
     ticket.corrected ? "Ticket corrigido" : null,
-    ticket.scale_removal && !["kept", "returned"].includes(ticket.scale_removal.status) ? `Ticket ${REMOVED_AT_SCALE.toLocaleLowerCase("pt-BR")}` : null,
+    removedMark(ticket.scale_removal?.status),
   ].filter((mark) => mark !== null);
   const person = (role: (typeof PRINTED_ROLES)[number]) => {
     const participant = participantOf(ticket, role);

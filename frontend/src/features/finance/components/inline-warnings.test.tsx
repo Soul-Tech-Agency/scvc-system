@@ -54,6 +54,22 @@ describe("inline warnings", () => {
     expect(screen.queryByRole("link", { name: "Ir para o movimento da saída" })).not.toBeInTheDocument();
   });
 
+  it("links the exit ticket only for who can read and update tickets", () => {
+    const sale = aSale({ ticket_id: "t1" });
+    const link = () => screen.queryByRole("link", { name: "Ir para o ticket da saída" });
+    for (const [permissions, shown] of [
+      [["ticket:read", "ticket:update"], true],
+      [["ticket:read", "movement:create"], false],
+      [["ticket:update"], false],
+    ] as const) {
+      const { unmount } = renderInCompany(<CancelSaleDialog sale={sale} open onOpenChange={() => {}} />, {
+        membership: restrictedTo("sale:update", ...permissions),
+      });
+      expect(link() !== null).toBe(shown);
+      unmount();
+    }
+  });
+
   it("tells in the não cobrar dialog what to do only if the grain did not leave", () => {
     renderInCompany(<NotChargeDialog withdrawal={{ id: "w1", title_id: null }} open onOpenChange={() => {}} />);
     expect(screen.getByRole("alertdialog")).toHaveAccessibleDescription(expect.stringContaining(NOT_CHARGE_GRAIN_TEXT));

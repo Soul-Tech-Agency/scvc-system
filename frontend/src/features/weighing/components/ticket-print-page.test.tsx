@@ -18,9 +18,10 @@ const MARKS = [
   { paper: "Ticket lançado manualmente", page: /^Manual$/ },
   { paper: "Ticket corrigido", page: /^Corrigido$/ },
   { paper: "Ticket excluído na balança", page: /^Excluído na balança/ },
+  { paper: "Ticket excluído na balança, mantido no sistema", page: /^Mantido no sistema/ },
 ];
 
-const removal = (status: "excluded" | "returned") => aScaleRemoval({ status, outcome: "not_in_stock", reasons: [] });
+const removal = (status: "excluded" | "kept" | "returned") => aScaleRemoval({ status, outcome: "not_in_stock", reasons: [] });
 
 describe("the printed ticket and the page agree", () => {
   beforeEach(() => resetNavigation());
@@ -30,6 +31,11 @@ describe("the printed ticket and the page agree", () => {
     ["manual", () => aManualTicket() as Ticket, ["Ticket lançado manualmente"]],
     ["corrected", () => aTicket({ corrected: true }) as Ticket, ["Ticket corrigido"]],
     ["removed at the scale", () => aTicket({ scale_removal: removal("excluded") }) as Ticket, ["Ticket excluído na balança"]],
+    [
+      "kept",
+      () => aTicket({ scale_removal: removal("kept") }) as Ticket,
+      ["Ticket excluído na balança, mantido no sistema"],
+    ],
     ["returned", () => aTicket({ scale_removal: removal("returned") }) as Ticket, []],
   ])("on a %s ticket", async (_name, build, expected) => {
     const ticket = build();
@@ -42,6 +48,6 @@ describe("the printed ticket and the page agree", () => {
     const paper = document.querySelector<HTMLElement>("[data-ticket-print]");
 
     expect(onPage).toEqual(expected);
-    expect(MARKS.map((mark) => mark.paper).filter((text) => paper?.textContent?.includes(text))).toEqual(expected);
+    expect(MARKS.map((mark) => mark.paper).filter((text) => [...(paper?.querySelectorAll("p") ?? [])].some((line) => line.textContent === text))).toEqual(expected);
   });
 });
