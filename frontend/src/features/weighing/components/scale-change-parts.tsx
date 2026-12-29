@@ -33,7 +33,7 @@ import {
   redoMarkText,
   redoNoticeParts,
 } from "../lib/scale-change";
-import { stayingText } from "../lib/scale-removal";
+import { OUT_OF_STOCK, isOutOfStock, stayingText } from "../lib/scale-removal";
 import { INBOUND_REVIEW_FINANCE, NfeWarning, OUTBOUND_REVIEW_FINANCE } from "./scale-removal-dialogs";
 
 export function ScaleChangeBadge({ ticket }: { ticket: Pick<Ticket, "corrections"> }) {
@@ -175,11 +175,12 @@ const REFRESH_CODES = ["scale_change_not_in_review", "conflict", "ticket_not_pos
 
 function ApplyNotice({ ticket }: { ticket: Ticket }) {
   const links = changeOf(ticket)?.links ?? [];
+  const isOut = isOutOfStock(ticket, changeOf(ticket));
   const staying = ticket.direction === "inbound" ? stayingText(links) : null;
   return (
     <div className="flex flex-col gap-3 text-sm">
       <p>O sistema aplica a versão da balança e relança o ticket no estoque.</p>
-      <p>{ticket.direction === "outbound" ? OUTBOUND_REVIEW_FINANCE : INBOUND_REVIEW_FINANCE}</p>
+      {isOut ? null : <p>{ticket.direction === "outbound" ? OUTBOUND_REVIEW_FINANCE : INBOUND_REVIEW_FINANCE}</p>}
       {staying ? <p>{staying}</p> : null}
       <NfeWarning links={links} />
     </div>
@@ -244,11 +245,16 @@ export function ScaleChangeDialog({
     onDone?.(next, message);
   };
 
+  const isOut = isOutOfStock(ticket, changeOf(ticket));
+  const outNote = isOut ? ` ${OUT_OF_STOCK}` : "";
+
   const texts =
     mode === "apply"
       ? {
           title: `Aplicar a alteração da balança no ticket ${code}?`,
-          description: `O estoque do ticket será estornado e a versão da balança será aplicada: ${summary}.`,
+          description: isOut
+            ? `O ticket já está fora do estoque. A versão da balança será aplicada e ele será lançado de novo: ${summary}.`
+            : `O estoque do ticket será estornado e a versão da balança será aplicada: ${summary}.`,
           confirm: "Aplicar alteração",
           pending: "Aplicando…",
           variant: "destructive" as const,
@@ -256,16 +262,14 @@ export function ScaleChangeDialog({
       : mode === "decline-correct"
         ? {
             title: `Manter a versão do sistema do ticket ${code} e corrigi-lo?`,
-            description:
-              "Para corrigir o ticket, a versão da balança deixa de ser enviada. Se a balança mudar o ticket de novo, ele volta para a lista de revisão.",
+            description: `Para corrigir o ticket, a versão da balança deixa de ser enviada. Se a balança mudar o ticket de novo, ele volta para a lista de revisão.${outNote}`,
             confirm: "Manter e corrigir",
             pending: "Mantendo…",
             variant: "default" as const,
           }
         : {
             title: `Manter a versão do sistema no ticket ${code}?`,
-            description:
-              "O ticket continua como está. A versão da balança deixa de ser enviada. Se a balança mudar o ticket de novo, ele volta para esta lista.",
+            description: `O ticket continua como está. A versão da balança deixa de ser enviada. Se a balança mudar o ticket de novo, ele volta para esta lista.${outNote}`,
             confirm: "Manter versão do sistema",
             pending: "Mantendo…",
             variant: "default" as const,

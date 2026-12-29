@@ -12,9 +12,20 @@ import { formatDateTime } from "@/lib/formatters";
 import { removalOf, type ScaleRemoval } from "../api/scale-removals";
 import type { Ticket } from "../api/tickets";
 import { EX_MEMBER } from "../lib/labels";
-import { ASK_TO_DECIDE, REMOVED_AT_SCALE, REVIEW_PATH, canDecide, removedAt } from "../lib/scale-removal";
+import {
+  ASK_TO_DECIDE,
+  CAME_BACK,
+  OUT_OF_STOCK,
+  REMOVED_AT_SCALE,
+  REVIEW_PATH,
+  cameBack,
+  canDecide,
+  isOutOfStock,
+  removedAt,
+  showsLinkedReason,
+} from "../lib/scale-removal";
 import { revertLabel, type DecisionMode } from "./scale-removal-dialogs";
-import { RemovalReasonLine, ReviewReasons } from "./scale-removal-parts";
+import { LinkedRecords, RemovalReasonLine, ReviewReasons } from "./scale-removal-parts";
 
 export const SCALE_HEADING_ID = "situacao-na-balanca";
 
@@ -38,7 +49,7 @@ function lookOf(removal: ScaleRemoval): Look {
   }
 }
 
-function sentence(removal: ScaleRemoval): string {
+function sentence(removal: ScaleRemoval, isOut: boolean): string {
   const who = removal.removed_by_scale_user ? `, por ${removal.removed_by_scale_user}` : "";
   const at = `${removedAt(removal)}${who}`;
   const linked = (removal.links ?? []).length > 0;
@@ -51,6 +62,7 @@ function sentence(removal: ScaleRemoval): string {
       if (removal.reasons.includes("linked_after_reversal")) {
         return `Este ticket foi excluído na balança em ${at}. O estoque já foi estornado, mas um lançamento ligado apareceu depois. Revise em Balança: para revisar.`;
       }
+      if (isOut) return `Este ticket foi excluído na balança em ${at}.`;
       return linked
         ? `Este ticket foi excluído na balança em ${at}, mas já tem lançamentos ligados a ele. Nada foi estornado. Revise em Balança: para revisar.`
         : `Este ticket foi excluído na balança em ${at}. Nada foi estornado.`;
@@ -95,6 +107,7 @@ export function ScaleRemovalBlock({
   const working = removal.status === "open" || removal.status === "reverting";
   const reviewing = removal.status === "in_review";
   const decisions = decide.revert || decide.keep;
+  const isOut = reviewing && isOutOfStock(ticket, removal);
 
   return (
     <Alert variant={look.variant} role={working ? "status" : undefined} className="max-sm:text-base">
@@ -106,13 +119,16 @@ export function ScaleRemovalBlock({
         </h2>
       </AlertTitle>
       <AlertDescription className="flex flex-col gap-2 max-sm:text-base [&_p:not(:last-child)]:mb-0">
-        <p>{sentence(removal)}</p>
+        <p>{sentence(removal, isOut)}</p>
+        {cameBack(removal) ? <p>{CAME_BACK}</p> : null}
+        {isOut ? <p>{OUT_OF_STOCK}</p> : null}
         {reviewing ? (
           <div className="flex flex-col gap-1.5">
             <span>Por que está aqui:</span>
             <ReviewReasons removal={removal} stockRejection={ticket.stock_rejection} />
           </div>
         ) : null}
+        {reviewing && showsLinkedReason(removal.reasons) ? null : <LinkedRecords links={removal.links} />}
         <RemovalReasonLine removal={removal} ticketCode={code} onOpen={onReason} />
         {decisions && canUpdate ? (
           <div className="mt-1 flex flex-col gap-2 sm:flex-row sm:flex-wrap">

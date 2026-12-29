@@ -10,6 +10,7 @@ import { useCan } from "@/lib/account/active-company-context";
 
 import type { ScaleRemoval, TicketLink } from "../api/scale-removals";
 import {
+  LINKED_RECORDS,
   REASON_PENDING,
   deletionReasonLabel,
   isReasonPending,
@@ -90,6 +91,16 @@ export function LinkChips({ links }: { links: readonly TicketLink[] }) {
         )),
       )}
     </ul>
+  );
+}
+
+export function LinkedRecords({ links = [] }: { links?: readonly TicketLink[] }) {
+  if (links.length === 0) return null;
+  return (
+    <div className="flex flex-col gap-1.5 text-sm">
+      <span>{LINKED_RECORDS}</span>
+      <LinkChips links={links} />
+    </div>
   );
 }
 

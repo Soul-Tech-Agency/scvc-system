@@ -10,6 +10,7 @@ import { restrictedTo } from "@/test/render";
 import { notify } from "@/lib/notify";
 
 import type { Ticket } from "../api/tickets";
+import { CAME_BACK, OUT_OF_STOCK } from "../lib/scale-removal";
 import { TICKET_ID, aScale, aScaleRemoval, aTicket } from "../test/factories";
 import { renderPage, serveScales, serveTickets, type Served } from "../test/helpers";
 import { ScaleReviewPage } from "./scale-review-page";
@@ -288,5 +289,31 @@ describe("ScaleReviewPage", () => {
 
     renderPage(<ScaleReviewPage />, { membership: restrictedTo("scale:read") });
     expect(await screen.findByRole("heading", { level: 1 })).not.toHaveTextContent("Balança: para revisar");
+  });
+
+  it("says a reversed ticket is out of the stock, that it came back, and what it is linked to", async () => {
+    serveSummary();
+    const events = [
+      { kind: "returned", at: "2026-12-03T15:00:00Z", actor: { kind: "integration", user_id: null, name: null }, reason: null, before_reason: null },
+    ] as const;
+    const reversed = (withEvents: boolean) =>
+      aTicket({
+        stock_status: "reverted",
+        scale_removal: aScaleRemoval({
+          reasons: ["auto_off"],
+          reversed_at: "2026-12-03T14:00:00Z",
+          links: [{ kind: "purchase", reference: null, record_id: "p1", detail: null }],
+          ...(withEvents ? { events: [...events] } : {}),
+        }),
+      });
+    serveQueue(() => [reversed(false)]);
+    server.use(http.get("/tickets/{id}", ({ response }) => response(200).json({ data: reversed(true) })));
+    renderPage(<ScaleReviewPage />);
+
+    const item = await screen.findByRole("region", { name: "Ticket 48213" });
+    expect(within(item).getByText(OUT_OF_STOCK)).toBeInTheDocument();
+    expect(await within(item).findByText(CAME_BACK)).toBeInTheDocument();
+    expect(within(item).getByText("Lançamentos ligados:")).toBeInTheDocument();
+    expect(within(item).getByRole("link", { name: "Compra" })).toHaveAttribute("href", "/comercial/compras/p1");
   });
 });

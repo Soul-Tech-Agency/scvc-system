@@ -1,6 +1,6 @@
 "use client";
 
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { CheckCircle2, FileDiff, Info, MoreHorizontal, SearchX } from "lucide-react";
 import Link from "next/link";
 import { parseAsString, parseAsStringLiteral, useQueryStates } from "nuqs";
@@ -39,10 +39,19 @@ import { scaleReviewKeys } from "../api/keys";
 import { changeOf } from "../api/scale-changes";
 import { removalOf, useScaleReviewSummary, type ScaleReviewSummary } from "../api/scale-removals";
 import { useScales } from "../api/scales";
-import { useTickets, type Ticket, type TicketListParams } from "../api/tickets";
+import { ticketQueryOptions, useTickets, type Ticket, type TicketListParams } from "../api/tickets";
 import { ticketHref } from "../lib/labels";
 import { changeLines, changedLine } from "../lib/scale-change";
-import { exclusionsLeftText, originText, removedLine } from "../lib/scale-removal";
+import {
+  CAME_BACK,
+  OUT_OF_STOCK,
+  cameBack,
+  exclusionsLeftText,
+  isOutOfStock,
+  originText,
+  removedLine,
+  showsLinkedReason,
+} from "../lib/scale-removal";
 import { participantOf } from "../lib/ticket-view";
 import { isForbidden } from "../lib/page-errors";
 import { ChangeLines } from "./change-history";
@@ -55,7 +64,7 @@ import {
   revertLabel,
   type DecisionMode,
 } from "./scale-removal-dialogs";
-import { RemovalReasonLine, ReviewReasons, ScaleRemovalBadge } from "./scale-removal-parts";
+import { LinkedRecords, RemovalReasonLine, ReviewReasons, ScaleRemovalBadge } from "./scale-removal-parts";
 
 export const REVIEW_TITLE = "Balança: para revisar";
 const PER_PAGE = 20;
@@ -135,6 +144,11 @@ function ReviewMoreMenu({ code, entries }: { code: string; entries: readonly Men
   );
 }
 
+function CameBackNotice({ ticketId }: { ticketId: string }) {
+  const detail = useQuery(ticketQueryOptions(ticketId));
+  return detail.data && cameBack(removalOf(detail.data)) ? <p className="text-sm">{CAME_BACK}</p> : null;
+}
+
 function ReviewItem({
   ticket,
   tab,
@@ -161,6 +175,8 @@ function ReviewItem({
   const grain = ticket.product?.product_category === "grain";
   const inReview = removal?.status === "in_review";
   const keepable = removal?.status === "in_review" || removal?.status === "excluded";
+  const episode = tab === "alteracoes" ? change : removal;
+  const isOut = episode?.status === "in_review" && isOutOfStock(ticket, episode);
   const entries: MenuEntry[] = [];
   if (tab === "exclusoes" && removal) {
     if (canUpdate && keepable) {
@@ -220,6 +236,8 @@ function ReviewItem({
             </span>
           </p>
           {tab === "alteracoes" && change ? <p className="text-sm">{changedLine(change)}</p> : null}
+          {tab === "exclusoes" && inReview && removal.reversed_at ? <CameBackNotice ticketId={ticket.id} /> : null}
+          {isOut ? <p className="text-sm">{OUT_OF_STOCK}</p> : null}
           {tab === "exclusoes" && removal ? (
             <p className="text-sm" title={originText(removal)}>
               {removedLine(removal)}
@@ -235,6 +253,7 @@ function ReviewItem({
                 <ReviewReasons removal={removal} stockRejection={ticket.stock_rejection} />
               </>
             ) : null}
+            {inReview && showsLinkedReason(removal.reasons) ? null : <LinkedRecords links={removal.links} />}
             <RemovalReasonLine removal={removal} ticketCode={code} onOpen={() => onReason(ticket)} />
             <RedoSection ticket={ticket} onRefresh={onRefresh} roles="old" />
           </div>
@@ -243,6 +262,7 @@ function ReviewItem({
           <div className="flex flex-col gap-2">
             <h3 className="text-sm font-semibold">O que mudou</h3>
             <ChangeLines lines={changeLines(change.changes)} label={`O que mudou no ticket ${code}`} />
+            {showsLinkedReason(change.reasons) ? null : <LinkedRecords links={change.links} />}
             {change.reasons.length > 0 ? (
               <>
                 <h3 className="text-sm font-semibold">Por que está aqui</h3>

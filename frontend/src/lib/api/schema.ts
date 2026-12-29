@@ -64589,7 +64589,7 @@ export interface operations {
             };
             cookie?: never;
         };
-        /** @description `enabled: true` turns the automatic reversal of tickets deleted at the scale on from the server's current time (only what is detected from then on); `false` turns it off. Repeating the current state changes nothing */
+        /** @description `false` turns the scale's old automatic reversal setting off; repeating it changes nothing. The automatic reversal ended: `true` is refused */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["AutoReversalBody"];
@@ -64643,6 +64643,15 @@ export interface operations {
             };
             /** @description The scale was removed at the same time (`conflict`) */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The automatic reversal ended and can only be turned off (`auto_reversal_ended`) */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -64774,7 +64783,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Accepted, including a repeat and a report that changed nothing. A `present: false` opens a deletion episode (at most one not returned per ticket): to review (`in_review`) with its reasons (`auto_off`, `backlog`), or `open` for the automatic reversal when the scale's switch is on and no reason applies; a `present: true` closes it (`returned`), and a ticket the system reversed automatically is reposted to the stock. Nothing else of the ticket changes */
+            /** @description Accepted, including a repeat and a report that changed nothing. A `present: false` opens a deletion episode (at most one not returned per ticket): to review (`in_review`) with its reasons (`auto_off`, `backlog`); a `present: true` closes it (`returned`), except when the system had reversed the ticket before the automatic reversal ended: it stays in review for a person, still out of the stock. Nothing else of the ticket changes */
             204: {
                 headers: {
                     [name: string]: unknown;

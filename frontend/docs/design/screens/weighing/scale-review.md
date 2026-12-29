@@ -4,6 +4,15 @@
 
 Rules: `docs/product/features/scale-app.md` (AC-58 to AC-90, decisions of 2026-12-03), `docs/product/features/ticket-correction.md` (AC-16 to AC-30), `docs/adr/0008-ticket-removed-at-scale.md` (Delta 1 §2 to §4, §8; Revisions 1 to 3; §R10). Module: `backend/crates/weighing/docs/` (stock, tickets, corrections). Patterns: `design-system.md` 3.4 (the banner that leads here), 6.1, 6.5, 6.6, 6.7, 6.9, 6.22 (the phone rules this screen follows where they fit), 6.26, 6.27, 7.2, 7.4, 8, 9. Related specs: `scale-removal-reason.md` (the reason, used here), `scale-review-banner.md` (the warning that leads here), `ticket-scale-status.md` (the same status on the ticket).
 
+## No automatic reversal (user, 2026-12-29)
+
+Wins over anything below that says the system reverses, reposts or pairs alone: nothing is done without a person.
+
+- **Links:** every deletion and change shows what the ticket is linked to (NF-e, "Venda …", "Retirada", "Compra", "Frete", contracts, closings, titles). Under the reason "Tem lançamentos ligados:" when there is one, else under "Lançamentos ligados:". "Retirada com título da taxa" only when there is a title.
+- **Already reversed** (`reversed_at` set, ticket still out of the stock): "Este ticket já está fora do estoque. Para mantê-lo no estoque, é preciso lançar de novo." The change dialogs say it too, and "Aplicar alteração" says the ticket is posted again.
+- **Came back:** a deletion still in review with a `returned` event says "Depois de excluído, o ticket voltou à balança."
+- **Remade ticket:** the system only suggests. "Confirmar" opens "Motivo da exclusão" with "Peso errado (refeito em outro ticket)" and the ticket chosen; saving pairs them.
+
 ## Purpose
 
 One queue for everything the scale did that the system did not settle by itself, with the reason it waits and the decision at hand. Two kinds of item, two tabs:

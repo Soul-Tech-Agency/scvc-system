@@ -16,6 +16,9 @@ export const KEPT_LABEL = "Mantido no sistema";
 export const KEEP_FIRST = "Use «Manter no sistema» antes de alterar o ticket.";
 export const DECIDE_FIRST = "Decida a exclusão acima antes de mexer no estoque.";
 export const ASK_TO_DECIDE = "Peça a quem corrige tickets para decidir.";
+export const OUT_OF_STOCK = "Este ticket já está fora do estoque. Para mantê-lo no estoque, é preciso lançar de novo.";
+export const CAME_BACK = "Depois de excluído, o ticket voltou à balança.";
+export const LINKED_RECORDS = "Lançamentos ligados:";
 export const BY_SYSTEM = "pelo sistema";
 export const BY_EX_MEMBER = "por um ex-membro";
 
@@ -125,7 +128,9 @@ export function linkChips(link: TicketLink): string[] {
       return chips.length > 0 ? chips : ["Venda"];
     }
     case "withdrawal":
-      return ["Retirada com título da taxa"];
+      return [detail?.title_id ? "Retirada com título da taxa" : "Retirada"];
+    case "purchase":
+      return ["Compra"];
     case "freight":
       return ["Frete"];
     case "service_contract":
@@ -145,6 +150,7 @@ const LINK_ROUTES: Readonly<Record<string, { path: string; permission: string }>
   nfe: { path: "/fiscal/notas", permission: "invoice:read" },
   sale: { path: "/comercial/vendas", permission: "sale:read" },
   withdrawal: { path: "/comercial/retiradas", permission: "withdrawal:read" },
+  purchase: { path: "/comercial/compras", permission: "purchase:read" },
   freight: { path: "/financeiro/fretes", permission: "freight:read" },
   service_contract: { path: "/comercial/contratos/servico", permission: "service_contract:read" },
   harvest_closing: { path: "/comercial/fechamentos-de-safra", permission: "finance_report:read" },
@@ -175,17 +181,35 @@ const STAYING_NAMES: Readonly<Record<string, string>> = {
   harvest_closing: "o fechamento da safra",
   closed_harvest: "a safra fechada",
   withdrawal: "o título da taxa",
+  purchase: "a compra",
   title: "o título",
 };
 
 export function stayingText(links: readonly TicketLink[]): string | null {
-  const names = [...new Set(links.map((link) => STAYING_NAMES[link.kind]).filter((name): name is string => !!name))];
+  const nameOf = (link: TicketLink) =>
+    link.kind === "withdrawal" && !link.detail?.title_id ? "a retirada" : STAYING_NAMES[link.kind];
+  const names = [...new Set(links.map(nameOf).filter((name): name is string => !!name))];
   if (names.length === 0) return null;
   const list = names.length === 1 ? names.join("") : `${names.slice(0, -1).join(", ")} e ${names.at(-1) ?? ""}`;
   const sentence = names.length === 1
     ? `${list} continua; ajuste-o no registro de cada um.`
     : `${list} continuam; ajuste-os no registro de cada um.`;
   return sentence.charAt(0).toUpperCase() + sentence.slice(1);
+}
+
+export function isOutOfStock(
+  ticket: Pick<Ticket, "stock_status">,
+  episode: { reversed_at: string | null } | null,
+): boolean {
+  return Boolean(episode?.reversed_at) && ticket.stock_status === "reverted";
+}
+
+export function cameBack(removal: ScaleRemoval | null): boolean {
+  return removal?.status === "in_review" && (removal.events ?? []).some((event) => event.kind === "returned");
+}
+
+export function showsLinkedReason(reasons: readonly string[]): boolean {
+  return reasons.includes("linked") || reasons.includes("linked_after_reversal");
 }
 
 export function removedLine(removal: ScaleRemoval): string {
