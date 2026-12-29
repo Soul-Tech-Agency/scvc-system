@@ -1,9 +1,8 @@
 import type { UseQueryResult } from "@tanstack/react-query";
 
+import type { NoticeCategory } from "@/components/shared/notice-categories";
 import { isApiError } from "@/lib/api/api-error";
 import type { NoticeTone } from "@/lib/notice-tones";
-
-export type NoticeCategory = "scale" | "tickets" | "invoices" | "purchases" | "closing";
 
 export type AppNotice = {
   id: string;

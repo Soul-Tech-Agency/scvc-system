@@ -179,6 +179,25 @@ test.describe("the bell of the header", () => {
     await expect(page).toHaveURL(/\/balanca\/codigos\/participantes/);
   });
 
+  test("leads from the negative balances to the list they counted", { tag: "@visual" }, async ({ page }) => {
+    await openAs(page, "/balanca/tickets", {
+      ...everyNotice(),
+      "GET /stock-balances": (request) => {
+        const query = new URL(request.url()).searchParams;
+        const isCounted = query.get("negative") === "true" && query.get("exclude_closed_harvests") === "true";
+        return { status: 200, body: { data: [], meta: { page: 1, per_page: 1, total: isCounted ? 2 : 0 } } };
+      },
+    });
+    const notices = await openNotices(page, 6);
+    await waitForAnimations(page);
+    await expectAccessible(page);
+
+    await notices.getByRole("link", { name: /Saldos negativos/ }).click();
+
+    await expect(page).toHaveURL(/\/estoque\/saldos\?negativo=sim/);
+    await expect(page.getByText("Mostrando só os saldos abaixo de zero.")).toBeVisible();
+  });
+
   test("leaves the focus in the dialog that the certificate notice opens", async ({ page }) => {
     await openAs(page, "/balanca/tickets", everyNotice());
     const notices = await openNotices(page, 5);

@@ -1,8 +1,12 @@
-import { screen, waitFor } from "@testing-library/react";
+import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { toast } from "sonner";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { Toaster } from "@/components/ui/sonner";
+import { forgetNoticeSounds } from "@/lib/notice-sound";
 import type { Membership } from "@/lib/permissions";
+import { PENDING_EXPENSES_KEY } from "@/lib/records/pending-expenses";
 import { aCompany } from "@/test/factories";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
@@ -36,6 +40,11 @@ function renderBell(membership: Membership, kind: "farm" | "grain_merchant" = "f
 
 describe("the bought orders without an expense in the bell", () => {
   beforeEach(() => resetNavigation());
+
+  afterEach(() => {
+    act(() => void toast.dismiss());
+    forgetNoticeSounds();
+  });
 
   it.each([
     ["the owner of a farm", OWNER, "farm"],
@@ -74,6 +83,23 @@ describe("the bought orders without an expense in the bell", () => {
     await queryClient.invalidateQueries({ queryKey: ["procurement", "purchase-requests", "list"] });
 
     await waitFor(() => expect(screen.getByRole("button", { name: "Avisos" })).toBeInTheDocument());
+  });
+
+  it("shows a toast when the first order arrives", async () => {
+    let total = 0;
+    servePending(() => total);
+    const { queryClient } = renderInCompany(
+      <>
+        <NoticeBell kind="farm" membership={OWNER} />
+        <Toaster customAriaLabel="Notificações" />
+      </>,
+    );
+    await waitFor(() => expect(queryClient.getQueryData(PENDING_EXPENSES_KEY)).toBeDefined());
+
+    total = 1;
+    await act(() => queryClient.invalidateQueries({ queryKey: PENDING_EXPENSES_KEY }));
+
+    expect(await screen.findByText("Falta lançar a despesa.")).toBeInTheDocument();
   });
 
   it.each([

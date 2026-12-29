@@ -259,7 +259,7 @@ describe("the sound of the notices", () => {
     await userEvent.click(screen.getByRole("button", { name: "Avisos" }));
     const control = await screen.findByRole("switch", { name: SOUND_SWITCH });
     expect(control).toBeChecked();
-    expect(control).toHaveAccessibleDescription("Vale só neste aparelho.");
+    expect(control).toHaveAccessibleDescription("Desligado, os avisos continuam aparecendo, sem som. Vale só neste aparelho.");
 
     control.focus();
     await userEvent.keyboard(" ");

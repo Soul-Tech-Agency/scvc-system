@@ -1,0 +1,19 @@
+import { useCertificateNotices } from "@/components/shared/certificate-expiry-notice";
+import { useDuplicateNotices, useNegativeStockNotices } from "@/components/shared/count-notices";
+import type { NoticeSource } from "@/components/shared/notice-source";
+import { usePurchaseNotices } from "@/components/shared/purchase-notices";
+import { useReopenNotices } from "@/components/shared/reopen-notices";
+import { useWeighingNotices } from "@/components/shared/weighing-notices";
+import type { CompanyKind } from "@/lib/navigation";
+import type { Membership } from "@/lib/permissions";
+
+export function useNoticeSources(kind: CompanyKind, membership: Membership): NoticeSource[] {
+  return [
+    useWeighingNotices(kind, membership),
+    useDuplicateNotices(kind, membership),
+    useNegativeStockNotices(membership),
+    useCertificateNotices(membership.role === "owner"),
+    usePurchaseNotices(membership),
+    useReopenNotices(membership),
+  ];
+}

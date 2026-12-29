@@ -168,9 +168,12 @@ export function weighing(extra: Handlers = {}): Handlers {
       status: 200,
       body: pageOf([aHarvest({ id: "h2", name: "Milho 2026", crop: "corn" }), aHarvest({ id: "h1", name: "Milho 2025", crop: "corn" })], 100),
     }),
-    "GET /stock-balances": () => ({
+    "GET /stock-balances": (request) => ({
       status: 200,
-      body: pageOf([aStockBalance({ harvest_id: "h2", quantity: 12_500_000 })], 100),
+      body:
+        new URL(request.url()).searchParams.get("negative") === "true"
+          ? pageOf([], 1)
+          : pageOf([aStockBalance({ harvest_id: "h2", quantity: 12_500_000 })], 100),
     }),
     ...extra,
   };

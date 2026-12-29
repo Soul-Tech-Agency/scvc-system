@@ -3,13 +3,10 @@
 import { Bell } from "lucide-react";
 import { useId, useRef, useState } from "react";
 
-import { useCertificateNotices } from "@/components/shared/certificate-expiry-notice";
 import { NoticeList, noticeLinkId } from "@/components/shared/notice-list";
+import { useNoticeSources } from "@/components/shared/notice-sources";
 import { PURGE_SIGNAL, useNoticeSound } from "@/components/shared/use-notice-sound";
 import { useNoticeToast } from "@/components/shared/use-notice-toast";
-import { useWeighingNotices } from "@/components/shared/weighing-notices";
-import { usePurchaseNotices } from "@/components/shared/purchase-notices";
-import { useReopenNotices } from "@/components/shared/reopen-notices";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -27,7 +24,7 @@ import { cn } from "@/lib/utils";
 export const NOTICES_TEXTS = {
   title: "Avisos",
   sound: "Som dos avisos",
-  soundScope: "Vale só neste aparelho.",
+  soundScope: "Desligado, os avisos continuam aparecendo, sem som. Vale só neste aparelho.",
   empty: "Nenhum aviso.",
   loading: "Carregando…",
   error: "Não foi possível carregar. Tentar de novo.",
@@ -77,12 +74,7 @@ export function NoticeBell({
   purge?: PurgeReading;
 }) {
   const companyId = useActiveCompany()?.company.id ?? "";
-  const sources = [
-    useCertificateNotices(membership.role === "owner"),
-    useWeighingNotices(kind, membership),
-    usePurchaseNotices(membership),
-    useReopenNotices(membership),
-  ];
+  const sources = useNoticeSources(kind, membership);
   const isDesktop = useMediaQuery("(min-width: 768px)", true);
   const titleId = useId();
   const [open, setOpen] = useState(false);

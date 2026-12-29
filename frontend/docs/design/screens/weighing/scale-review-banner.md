@@ -22,7 +22,7 @@ While something waits for a person, everyone who can act on it or follow it sees
 | `changes` | tickets changed at the scale that wait in "Alterações" |
 | `reasons_pending` | tickets deleted at the scale, in any state, without a reason ("Motivo pendente") |
 | `awaiting_links` | tickets of the whole company, in any period, waiting for a link |
-| `rejected` | tickets of the whole company, in any period, refused by the stock, without the possible duplicates: those wait for a check, not for a correction, and are a line of the Tickets page |
+| `rejected` | tickets of the whole company, in any period, refused by the stock, without the possible duplicates: those wait for a check, not for a correction, and are a line of the Tickets page and a notice of their own (3.3) |
 | `can_decide` | not a count: whether the person can decide the reviews (owner or `ticket:update`) |
 
 The shell asks for it when the App layout loads (grain merchant companies only, with `ticket:read`; the bell and the sidebar counter share the one request), when the window gets focus, every 60 seconds (in a hidden tab only with "Som dos avisos" on, so that it can sound: user, 2026-12-27; once the session has ended it stops), and after anything saved that changes a ticket, a review, or the link of a code. A failed read is said inside the bell, with "Tentar de novo" (3.3), so an open bell never says "Nenhum aviso." without knowing it; a 403 or a 404 draws nothing.

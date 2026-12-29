@@ -1,0 +1,14 @@
+import { CalendarCheck, FileText, Scale, ShoppingCart, Ticket, Warehouse, type LucideIcon } from "lucide-react";
+
+type CategoryLook = { name: string; short: string; icon: LucideIcon; card: string; accent: string };
+
+export const NOTICE_CATEGORIES = {
+  scale: { name: "Balança", short: "Balança", icon: Scale, card: "bg-success-soft", accent: "text-success" },
+  tickets: { name: "Tickets", short: "Tickets", icon: Ticket, card: "bg-warning-soft", accent: "text-warning" },
+  stock: { name: "Estoque", short: "Estoque", icon: Warehouse, card: "bg-warning-soft", accent: "text-warning" },
+  invoices: { name: "Notas fiscais", short: "Notas", icon: FileText, card: "bg-info-soft", accent: "text-info" },
+  purchases: { name: "Compras", short: "Compras", icon: ShoppingCart, card: "bg-secondary", accent: "text-secondary-foreground" },
+  closing: { name: "Fechamento", short: "Fechamento", icon: CalendarCheck, card: "bg-warning-soft", accent: "text-warning" },
+} as const satisfies Record<string, CategoryLook>;
+
+export type NoticeCategory = keyof typeof NOTICE_CATEGORIES;

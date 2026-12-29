@@ -46,6 +46,12 @@ export const handlers = [
     response(200).json({ data: [], meta: { page: 1, per_page: 1, total: 0 } }),
   ),
   http.get("/period-closes/reopened", ({ response }) => response(200).json({ data: [] })),
+  http.get("/tickets", ({ response }) =>
+    response(200).json({ data: [], meta: { page: 1, per_page: 20, total: 0 } }),
+  ),
+  http.get("/stock-balances", ({ response }) =>
+    response(200).json({ data: [], meta: { page: 1, per_page: 20, total: 0 } }),
+  ),
   http.get("/scale-reviews/summary", ({ response }) =>
     response(200).json({ data: { removals: 0, changes: 0, reasons_pending: 0, awaiting_links: 0, rejected: 0, can_decide: true } }),
   ),

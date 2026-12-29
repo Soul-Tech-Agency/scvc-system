@@ -11,6 +11,12 @@ export type StockBalanceListParams = NonNullable<
   operations["inventory_stock_balance_list"]["parameters"]["query"]
 >;
 
+export const NEGATIVE_COUNT_PARAMS: StockBalanceListParams = {
+  negative: true,
+  exclude_closed_harvests: true,
+  per_page: 1,
+};
+
 export const stockBalanceKeys = {
   all: ["stock-balances"] as const,
   lists: () => [...stockBalanceKeys.all, "list"] as const,

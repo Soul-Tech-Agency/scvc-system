@@ -246,10 +246,10 @@ test.describe("the sound of the notices", () => {
     await waitForAnimations(page);
     await expectAccessible(page);
 
-    await expect(control).toHaveAccessibleDescription("Vale só neste aparelho.");
+    await expect(control).toHaveAccessibleDescription("Desligado, os avisos continuam aparecendo, sem som. Vale só neste aparelho.");
     if (isPhone(page)) {
       const label = (await notices.getByText("Som dos avisos").boundingBox())!;
-      const scope = (await notices.getByText("Vale só neste aparelho.").boundingBox())!;
+      const scope = (await notices.getByText("Desligado, os avisos continuam aparecendo, sem som. Vale só neste aparelho.").boundingBox())!;
       expect(scope.y + scope.height - label.y).toBeGreaterThanOrEqual(43.99);
     }
     await expect(async () => {

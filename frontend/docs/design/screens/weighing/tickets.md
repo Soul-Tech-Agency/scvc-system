@@ -83,7 +83,7 @@ An `Alert` (`warning`, `role="status"`) between the header and the filters, with
 |---|---|---|---|
 | Possible duplicates | the count is above 0 and the list is not already filtered to that situation | "{n} tickets podem ser duplicados. Confira antes de lançar." ("1 ticket pode ser duplicado. Confira antes de lançar.") | "Ver tickets" (sets `situacao=conferir_duplicado&periodo=todos`) |
 
-When the count is 0 the strip is not drawn. The table waits for the count before it leaves the skeleton, so the page does not move under the finger once it appears.
+The same count is also a notice of the bell, on every page (`app-shell.md` 3.3; 2026-12-29); the strip stays. When the count is 0 the strip is not drawn. The table waits for the count before it leaves the skeleton, so the page does not move under the finger once it appears.
 
 The tickets waiting for a link and the ones refused by the stock left this strip (user, 2026-12-27): they are two notices of the bell, on every page (`scale-review-banner.md`), which open this list on that situation with every period.
 
