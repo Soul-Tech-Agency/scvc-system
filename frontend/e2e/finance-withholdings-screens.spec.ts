@@ -233,6 +233,21 @@ test.describe("A compra e os impostos retidos", () => {
     );
     await expectAccessible(page);
   });
+
+  test("hides the taxes and asks to confirm on a purchase without a note", { tag: "@visual" }, async ({ page }) => {
+    await openWithholdings(page, "/comercial/compras/nova");
+    await page.getByRole("combobox", { name: "Produtor" }).click();
+    await page.getByRole("option", { name: /^Ana/ }).first().click();
+    await expect(page.getByRole("heading", { level: 2, name: "Impostos retidos" })).toBeVisible();
+    await page.getByRole("radio", { name: "Não tem nota" }).check();
+    await expect(page.getByRole("heading", { level: 2, name: "Impostos retidos" })).toHaveCount(0);
+    const confirm = page.getByRole("button", { name: "Confirmar que não haverá retenção de Funrural" });
+    await expect(confirm).toHaveAttribute("aria-pressed", "false");
+    await expectAccessible(page);
+    await confirm.click();
+    await expect(confirm).toHaveAttribute("aria-pressed", "true");
+    await expectAccessible(page);
+  });
 });
 
 test.describe("A conta a pagar: Como pagar e o imposto do mês", () => {

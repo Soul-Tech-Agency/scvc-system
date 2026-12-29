@@ -37,6 +37,8 @@ function purchaseInput(overrides: Partial<PurchaseFormInput> = {}): PurchaseForm
     unit: "sc",
     date: TODAY,
     time: "11:00",
+    producerNote: "here",
+    noWithholdingConfirmed: false,
     pricing: "spot",
     boardPrice: "bp1",
     boardPricePrice: 6_000,
@@ -105,6 +107,33 @@ describe("purchaseFormSchema with taxes", () => {
     expect(schema.parse(purchaseInput()).withholding_tax_ids).toBeUndefined();
   });
 
+  it("asks whether there is a note, and keeps the note yet to come as one", () => {
+    expect(issues(schema.safeParse(purchaseInput({ producerNote: null })))).toEqual({
+      producerNote: "Diga se a compra tem nota do produtor.",
+    });
+    expect(schema.parse(purchaseInput({ producerNote: "coming", withholdings: [funrural] }))).toMatchObject({
+      producer_note: "with_note",
+      withholding_tax_ids: ["f"],
+    });
+  });
+
+  it("withholds nothing without a note, once confirmed, with the parcelas on the gross", () => {
+    const without = purchaseInput({
+      producerNote: "without",
+      withholdings: [funrural],
+      payment: "installments",
+      installments: [{ due_on: TODAY, amount: 3_000_000 }],
+    });
+    expect(issues(schema.safeParse(without))).toEqual({
+      noWithholdingConfirmed: "Confirme que não haverá retenção de Funrural.",
+    });
+    expect(schema.parse({ ...without, noWithholdingConfirmed: true })).toMatchObject({
+      producer_note: "without_note",
+      withholding_tax_ids: [],
+      installments: [{ due_on: TODAY, amount: 3_000_000 }],
+    });
+  });
+
   it("refuses rates that reach 100% together (AC-8)", () => {
     const result = schema.safeParse(
       purchaseInput({
@@ -144,12 +173,40 @@ describe("purchaseFormSchema with taxes", () => {
 });
 
 describe("purchaseWithholdingSchema", () => {
+  const unanswered = { producerNote: null, noWithholdingConfirmed: false };
+
+  it("sends the note only when it changed, and no tax without a note once confirmed", () => {
+    const schema = purchaseWithholdingSchema({ gross: 3_000_000, split: true, savedNote: "with_note" });
+    const input = {
+      producerNote: "without_note" as const,
+      noWithholdingConfirmed: true,
+      withholdings: [funrural],
+      installments: [{ due_on: "2026-04-10", amount: 3_000_000 }],
+    };
+    expect(schema.parse(input)).toEqual({
+      producer_note: "without_note",
+      withholding_tax_ids: [],
+      installments: [{ due_on: "2026-04-10", amount: 3_000_000 }],
+    });
+    expect(issues(schema.safeParse({ ...input, noWithholdingConfirmed: false }))).toEqual({
+      noWithholdingConfirmed: "Confirme que não haverá retenção de Funrural.",
+    });
+    expect(
+      schema.parse({
+        ...input,
+        producerNote: "with_note",
+        installments: [{ due_on: "2026-04-10", amount: 2_951_100 }],
+      }),
+    ).toEqual({ withholding_tax_ids: ["f"], installments: [{ due_on: "2026-04-10", amount: 2_951_100 }] });
+  });
+
   it("sends the whole list of taxes and, only with several parcelas, the new ones", () => {
-    const single = purchaseWithholdingSchema({ gross: 3_000_000, split: false });
-    expect(single.parse({ withholdings: [], installments: [] })).toEqual({ withholding_tax_ids: [] });
-    const split = purchaseWithholdingSchema({ gross: 3_000_000, split: true });
+    const single = purchaseWithholdingSchema({ gross: 3_000_000, split: false, savedNote: null });
+    expect(single.parse({ ...unanswered, withholdings: [], installments: [] })).toEqual({ withholding_tax_ids: [] });
+    const split = purchaseWithholdingSchema({ gross: 3_000_000, split: true, savedNote: null });
     expect(
       split.parse({
+        ...unanswered,
         withholdings: [],
         installments: [
           { due_on: "2026-04-10", amount: 1_500_000 },
@@ -166,8 +223,9 @@ describe("purchaseWithholdingSchema", () => {
   });
 
   it("asks the parcelas to close the new net and the rates to stay below 100%", () => {
-    const split = purchaseWithholdingSchema({ gross: 3_000_000, split: true });
+    const split = purchaseWithholdingSchema({ gross: 3_000_000, split: true, savedNote: null });
     const result = split.safeParse({
+      ...unanswered,
       withholdings: [{ tax_id: "a", name: "A", rate: "100" }],
       installments: [{ due_on: "2026-04-10", amount: 2_951_100 }],
     });

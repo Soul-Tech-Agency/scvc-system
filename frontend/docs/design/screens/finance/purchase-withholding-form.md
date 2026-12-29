@@ -17,6 +17,8 @@ What the page makes clear, because it moves money:
 
 It is an edit page (6.20): one page, no steps, no draft.
 
+The page also says **whether the purchase has a producer's note** (user, 2026-12-29, FIS-P1), under the same rules as the taxes: while the producer was not paid. A purchase registered before the question existed opens with nothing chosen, and stays without an answer when only its taxes change.
+
 ## Layout
 
 A priced purchase whose conta has two parcelas (gross R$ 30.000,00, the Funrural at 1,63% turned off):
@@ -31,6 +33,11 @@ A priced purchase whose conta has two parcelas (gross R$ 30.000,00, the Funrural
 |   Valor da compra         R$ 30.000,00                           |
 |   Retido hoje             Funrural · 1,63% · R$ 489,00           |
 |   A pagar ao produtor     R$ 29.511,00                           |
+|                                                                  |
+| A compra tem nota do produtor?                                   |
+| (•) Sim, tem nota                                                |
+|     Já está aqui ou ainda vai chegar.                            |
+| ( ) Não tem nota                                                 |
 |                                                                  |
 | Impostos retidos nesta compra                                    |
 | [ ] Funrural · 1,63%                                             |
@@ -59,7 +66,7 @@ Phone (360 px): the `dl`s stack; the checkboxes are 44 px rows; each parcela is 
 
 ## Components
 
-`PageHeader` with `Breadcrumb`, `LabeledValue` (`dl`), `FieldSet` with a group of `Checkbox` (`WithholdingTaxesField`, below), `InstallmentsField` (6.14), `Alert`, `Money`, `FormActions`, `ConfirmDialog` (`simple`, leaving a dirty form), `Skeleton`, `Spinner`.
+`PageHeader` with `Breadcrumb`, `LabeledValue` (`dl`), `RadioField`, `FieldSet` with a group of `Checkbox` (`WithholdingTaxesField`, below), `InstallmentsField` (6.14), `Alert`, `Money`, `FormActions`, `ConfirmDialog` (`simple`, leaving a dirty form), `Skeleton`, `Spinner`.
 
 ## The field of taxes (`WithholdingTaxesField`)
 
@@ -69,13 +76,15 @@ Local to `features/finance`; the purchase form (`purchase-form.md`) uses the sam
 - The starting selection in this page is **what the purchase has now** (its withholdings that are not canceled), not the producer's defaults.
 - An **inactive** tax that the purchase already withholds is a checkbox too, **checked**, listed after the active ones, with the line "Inativo: não é retido em compras novas. Esta compra já o retém e pode continuar com ele." The API keeps an inactive tax that the purchase already has when its taxes change (Q114, decided), so the clerk who only adds a tax loses nothing. The person can uncheck it; once saved without it, it is gone from the purchase and is not offered again, because an inactive tax that the purchase does **not** have is never listed and the API refuses to name one (`withholding_tax_inactive`).
 - **The sum of the rates** of the checked taxes must stay below 100%: at 100% or more the field's error is "Os impostos retidos somam 100% ou mais do valor da compra." (the API's message), and the button stays enabled so the message can be read after submitting.
-- Nothing active registered, or without `withholding_tax:read`: the field is replaced by "Você não tem permissão para ver os impostos." (or, with the permission and no active tax, "Nenhum imposto ativo.") and the page cannot change them.
+- Without `withholding_tax:read` the field is replaced by "Você não tem permissão para ver os impostos." and the page changes nothing. With the permission and no active tax, the line "Nenhum imposto ativo para escolher." takes the field's place and only the note can change.
 
 ## Fields
 
 | Label | Type | Required | Default | Validation message | API field |
 |---|---|---|---|---|---|
-| Impostos retidos nesta compra | `WithholdingTaxesField` | no (none is a valid choice) | the taxes the purchase withholds now, active or not | "Os impostos retidos somam 100% ou mais do valor da compra." · from the API: `withholding_tax_inactive` ("O imposto {nome} está inativo e não é retido em novas compras.": a tax deactivated or removed while the page was open, and that the purchase did not have) | `withholding_tax_ids` (the whole list; empty when none) |
+| A compra tem nota do produtor? | `RadioField`: "Sim, tem nota" ("Já está aqui ou ainda vai chegar.") and "Não tem nota"; two answers, because the API keeps no more than that | no | what the purchase has; nothing chosen for an old one | from the API: `invalid` on `producer_note` | `producer_note` (`with_note`, `without_note`), sent only when it changed |
+| Confirmar que não haverá retenção de Funrural | the button of `purchase-form.md`, with its text; only with "Não tem nota" | yes, when shown | pressed when the purchase was saved without a note | "Confirme que não haverá retenção de Funrural." | none |
+| Impostos retidos nesta compra | `WithholdingTaxesField`; hidden with "Não tem nota", which sends an empty list. From "Não tem nota" to "Sim, tem nota" it starts with the producer's defaults | no (none is a valid choice) | the taxes the purchase withholds now, active or not | "Os impostos retidos somam 100% ou mais do valor da compra." · from the API: `withholding_tax_inactive` ("O imposto {nome} está inativo e não é retido em novas compras.": a tax deactivated or removed while the page was open, and that the purchase did not have) | `withholding_tax_ids` (the whole list; empty when none) |
 | Parcelas (only a priced purchase whose conta has more than one) | `InstallmentsField` (6.14), expected total = the new net value; **not** in automatic mode: it starts with the conta's own parcelas (due date and value of each) and the sum line says what is missing | yes, adding up to the new net | the conta's parcelas | the messages of 6.14 · "A soma das parcelas deve ser igual a R$ 30.000,00." · from the API: `installments_total_mismatch` ("O total das parcelas deve ser igual ao valor a pagar ao produtor (o valor da compra menos os impostos retidos).") | `installments[]` (`due_on`, `amount`) |
 
 The request always names the whole list of taxes and, only when the conta has several parcelas, the new parcelas; with one parcela the API keeps its due date and takes the new value, so none is sent.
@@ -85,7 +94,7 @@ The request always names the whole list of taxes and, only when the conta has se
 | Action | What it does | Call |
 |---|---|---|
 | Open the page | loads the purchase, the taxes, and, for a conta with several parcelas, the conta | `GET /purchases/{id}` (`finance_purchase_get`); `GET /withholding-taxes?per_page=100` (the page keeps the active ones and the inactive ones the purchase already has); `GET /titles/{title_id}` (only when `title_installments_count` is above 1) |
-| Salvar impostos (submit; Enter) | on 200: toast "Impostos da compra atualizados.", back to the purchase's page, where the values, the conta, and the new status are read again; focus goes to the page heading | `PATCH /purchases/{id}` `{ withholding_tax_ids, installments? }` (`finance_purchase_update`); the purchase is `Pending`, or `Priced` with a conta that has no baixa |
+| Salvar impostos (submit; Enter) | on 200: toast "Impostos da compra atualizados.", back to the purchase's page, where the values, the conta, and the new status are read again; focus goes to the page heading | `PATCH /purchases/{id}` `{ producer_note?, withholding_tax_ids, installments? }` (`finance_purchase_update`); the purchase is `Pending`, or `Priced` with a conta that has no baixa |
 | Cancelar | back to the purchase; with unsaved changes, asks "Descartar as alterações?" (6.3) | none |
 
 A save that changes nothing sends nothing and still shows the toast and goes back, as the other edit pages do.
@@ -97,7 +106,7 @@ A save that changes nothing sends nothing and still shows the toast and goes bac
 | Loading | the breadcrumb and the title area at once; skeletons for the `dl`s and the checkboxes |
 | Submitting | "Salvando…" on the button; the form disabled |
 | The conta has a baixa | `Alert` warning at the top: "A conta a pagar desta compra já tem baixa, então os impostos não podem mudar. Estorne as baixas da conta para mudá-los." and the link "Ver a conta a pagar"; the fields are `LabeledValue`s and the only button is "Voltar" (the API refuses with `title_has_settlements`) |
-| The purchase is Cancelada, Desfeita, or has no company tax | `Alert` info: "Esta compra não aceita mais a mudança de impostos." (or "Nenhum imposto ativo para escolher."), and the only button is "Voltar" |
+| The purchase is Cancelada or Desfeita | `Alert` info: "Esta compra não aceita mais a mudança de impostos.", and the only button is "Voltar" |
 | 422 `title_has_settlements` (a baixa appeared meanwhile) | the same `Alert` warning, and the page reads the purchase again |
 | 422 `withholding_month_settled` | `Alert` destructive at the top with the API's message ("O {imposto} de {mm/aaaa} já foi pago ao governo com esta retenção. Acerte com o contador antes de mudar os impostos desta compra."); nothing is saved and what was typed stays |
 | 422 `withholding_tax_inactive` | under the group: the API's message; the taxes are read again |

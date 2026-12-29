@@ -13,6 +13,12 @@ import type { RegisterPurchaseBody, UpdatePurchaseBody } from "../api/purchases"
 import type { Pricing } from "../lib/contracts";
 import type { InstallmentInput } from "../lib/installments";
 import { brasiliaMoment, brasiliaParts, instantMoment, isTime } from "../lib/moment";
+import {
+  PRODUCER_NOTE_CHOICES,
+  PRODUCER_NOTE_MESSAGES,
+  producerNoteOf,
+  type ProducerNoteChoice,
+} from "../lib/producer-note";
 import { purchaseMomentOf } from "../lib/purchase-moment";
 import {
   WITHHOLDING_MESSAGES,
@@ -70,6 +76,8 @@ export type PurchaseFormInput = PurchasePriceInput & {
   unit: ContractQuantityUnit;
   date: string | null;
   time: string | null;
+  producerNote: ProducerNoteChoice | null;
+  noWithholdingConfirmed: boolean;
   payment: PurchasePayment;
   installments: InstallmentInput[];
   withholdings: WithholdingChoice[] | null;
@@ -221,6 +229,8 @@ export function purchaseFormSchema(now: () => number, held: SentMoment | null = 
       unit: z.enum(["sc", "kg"]),
       date: z.string().nullable(),
       time: z.string().nullable(),
+      producerNote: z.enum(PRODUCER_NOTE_CHOICES).nullable(),
+      noWithholdingConfirmed: z.boolean(),
       payment: z.enum(PURCHASE_PAYMENTS),
       installments: z.array(z.custom<InstallmentInput>()),
       withholdings: z.custom<WithholdingChoice[] | null>(),
@@ -242,7 +252,12 @@ export function purchaseFormSchema(now: () => number, held: SentMoment | null = 
       for (const issue of priceIssues(values, PURCHASE_MESSAGES.noBoardPrice)) {
         if (moment || issue.path[0] !== "boardPrice") add(issue.path, issue.message);
       }
-      const withholdings = values.withholdings ?? null;
+      const note = values.producerNote;
+      if (note === null) add(["producerNote"], PRODUCER_NOTE_MESSAGES.required);
+      if (note === "without" && !values.noWithholdingConfirmed) {
+        add(["noWithholdingConfirmed"], PRODUCER_NOTE_MESSAGES.confirm);
+      }
+      const withholdings = note === "without" ? [] : (values.withholdings ?? null);
       if (withholdings && ratesReachWhole(withholdings)) add(["withholdings"], WITHHOLDING_MESSAGES.atOrAbove100);
       const priced = values.pricing === "spot" || values.pricing === "contract";
       const split = priced && values.payment === "installments";
@@ -253,7 +268,7 @@ export function purchaseFormSchema(now: () => number, held: SentMoment | null = 
           add(["installments", ...issue.path], issue.message);
         }
       }
-      if (failed || !moment || typeof quantity !== "number") return z.NEVER;
+      if (failed || !moment || typeof quantity !== "number" || note === null) return z.NEVER;
       return {
         producer_id: values.producer ?? "",
         product_id: values.product ?? "",
@@ -261,6 +276,7 @@ export function purchaseFormSchema(now: () => number, held: SentMoment | null = 
         quantity,
         ...moment,
         ...priceBodyOf(values),
+        producer_note: producerNoteOf(note),
         ...(withholdings ? { withholding_tax_ids: withholdings.map((choice) => choice.tax_id) } : {}),
         ...(split ? { installments: installmentValues(values.installments) } : {}),
       };

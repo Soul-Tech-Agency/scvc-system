@@ -6,6 +6,7 @@ import { DATASETS, expectAccessible, expectReachable, id, open } from "./finance
 import { waitForAnimations, wcagViolations } from "./support/axe";
 import { chooseFirstOption } from "./support/combobox";
 import { mockApi, owner, signedIn, storeActiveCompany, type Handlers } from "./support/mock-api";
+import { answerNote } from "./support/producer-note";
 
 const MESSAGE = "O saldo do produtor ficaria negativo em 150,00 sc.";
 const DIALOG = "O saldo do produtor vai ficar negativo";
@@ -18,6 +19,7 @@ async function fillPurchase(page: Page) {
   await expect(page.getByRole("combobox", { name: "Safra" })).not.toContainText("Selecione");
   await page.getByRole("textbox", { name: "Quantidade" }).fill("900");
   await expect(page.getByText(/^Lousa usada: R\$/)).toBeVisible();
+  await answerNote(page);
 }
 
 // First request is refused with negative_balance_unconfirmed; the next ones are accepted.
@@ -145,6 +147,7 @@ for (const dataset of DATASETS) {
       await page.getByRole("combobox", { name: "Produtor" }).click();
       await page.getByRole("option").first().click();
       await page.getByRole("textbox", { name: "Quantidade" }).fill("700");
+      await answerNote(page);
       await expect(page.getByText(/^Lousa usada: R\$/)).toBeVisible();
       await page.getByRole("button", { name: "Registrar compra", exact: true }).click();
       await expect(dialog).toBeVisible();
@@ -157,6 +160,7 @@ for (const dataset of DATASETS) {
       await open(page, `/comercial/compras/nova?contrato=${id(2)}`, dataset, (world) => refuseOnce(sent, world));
       await expect(page.getByRole("textbox", { name: "Quantidade" })).toBeFocused();
       await page.getByRole("textbox", { name: "Quantidade" }).fill("50");
+      await answerNote(page);
       await page.getByRole("button", { name: "Registrar fixação", exact: true }).click();
       const dialog = page.getByRole("alertdialog", { name: DIALOG });
       await expect(dialog).toBeVisible();

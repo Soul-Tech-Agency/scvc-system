@@ -55,6 +55,7 @@ import {
   purchaseWithholdingsEditPath,
   titleHref,
 } from "../lib/paths";
+import { producerNoteLabel } from "../lib/producer-note";
 import { WITHHOLDING_TEXTS, monthText, monthWithholdingsPath, withholdingLabel } from "../lib/withholdings";
 import { TitleSkeleton } from "./detail-parts";
 import { CommercialStatusBadge, WithholdingStatusBadge, commercialStatusLabel } from "./finance-badges";
@@ -116,6 +117,9 @@ export const PURCHASE_TEXTS = {
   taxes: "Impostos retidos",
   taxesCaption: "Impostos retidos da compra",
   changeTaxes: "Mudar os impostos retidos",
+  producerNote: "Nota do produtor",
+  answerNote: "Informar se há nota",
+  changeNote: "Mudar a resposta",
   changeTaxesLocked: "A conta a pagar desta compra já tem baixa. Estorne as baixas para mudar os impostos.",
   monthTaxes: "Ver os impostos retidos do mês",
   taxesGoToMonth: "O imposto vai para a conta do governo do mês. A companhia retém e paga.",
@@ -345,6 +349,24 @@ function ValuesSection({ purchase }: { purchase: Purchase }) {
         <p className="max-w-prose text-sm text-muted-foreground">{PURCHASE_TEXTS.boardPriceKept}</p>
       ) : null}
     </DetailSection>
+  );
+}
+
+function ProducerNoteRow({ purchase }: { purchase: Purchase }) {
+  const canUpdate = useCan("purchase:update");
+  const canReadTaxes = useCan("withholding_tax:read");
+  return (
+    <LabeledValue
+      label={PURCHASE_TEXTS.producerNote}
+      value={producerNoteLabel(purchase.producer_note)}
+      action={
+        canUpdate && canReadTaxes && canChangeTaxes(purchase) ? (
+          <TextLink href={purchaseWithholdingsEditPath(purchase.id)}>
+            {purchase.producer_note ? PURCHASE_TEXTS.changeNote : PURCHASE_TEXTS.answerNote}
+          </TextLink>
+        ) : undefined
+      }
+    />
   );
 }
 
@@ -681,6 +703,7 @@ function PurchaseView({
                 {purchaseMomentText(purchase)}
               </time>
             } />
+          <ProducerNoteRow purchase={purchase} />
           {purchase.contract_id ? <LabeledValue label="Contrato" value={<ContractValue purchase={purchase} />} /> : null}
           {purchase.commission ? (
             <LabeledValue

@@ -82,6 +82,7 @@ describe("visibleNavigation", () => {
     ["Tarefas", ["Minhas tarefas", "Tarefas", "Observações", "Áreas e setores"]],
     ["Fichas e formulários", ["Modelos", "Formulários emitidos"]],
     ["Equipe", ["Funcionários", "Ponto"]],
+    ["Folha", ["Folhas", "Encargos", "Provisões", "Configurações"]],
     ["Cadastros", ["Parceiros"]],
     ["Companhia", ["Dados da companhia", "Membros", "Chaves de integração", "Assistentes conectados"]],
     ["Auditoria", ["Alterações", "Requisições"]],
@@ -166,6 +167,10 @@ describe("visibleNavigation", () => {
       ["/formularios/emitidos", ["printable_form:read", "printable_form:issue"]],
       ["/funcionarios", "employee:read"],
       ["/ponto", "time_punch:read"],
+      ["/folha", "payroll:read"],
+      ["/folha/encargos", "payroll:read"],
+      ["/folha/provisoes", "payroll:read"],
+      ["/folha/configuracoes", "payroll:read"],
       ["/parceiros", "partner:read"],
       ["/companhia", null],
       ["/membros", "member:read"],
@@ -388,6 +393,33 @@ describe("the entry Contratos", () => {
   it("is active below /comercial/contratos but not for the partner contracts", () => {
     expect(activeNavHref("/comercial/contratos/servico/abc/medicoes/nova", NAV_ITEMS)).toBe("/comercial/contratos");
     expect(activeNavHref("/comercial/contratos-de-socios/abc", NAV_ITEMS)).not.toBe("/comercial/contratos");
+  });
+});
+
+describe("the group Folha", () => {
+  const payroll = (kind: "grain_merchant" | "farm", ...permissions: string[]) =>
+    visibleNavigation(kind, restricted(...permissions))
+      .find((section) => section.label === "Folha")
+      ?.items.map((item) => item.label);
+
+  it.each(["farm", "grain_merchant"] as const)("shows whole to whoever reads the payroll of a %s, and to nobody else", (kind) => {
+    expect(payroll(kind, "payroll:read")).toEqual(["Folhas", "Encargos", "Provisões", "Configurações"]);
+    expect(
+      payroll(kind, "payroll_summary:read", "finance_report:read", "title:read", "employee:read", "employee_payment:read"),
+    ).toBeUndefined();
+    expect(homeHref(kind, restricted("payroll:read"))).toBe("/folha");
+  });
+
+  it.each([
+    ["/folha", "/folha"],
+    ["/folha/nova", "/folha"],
+    ["/folha/importar", "/folha"],
+    ["/folha/7f0c", "/folha"],
+    ["/folha/encargos", "/folha/encargos"],
+    ["/folha/provisoes", "/folha/provisoes"],
+    ["/folha/configuracoes/rubricas", "/folha/configuracoes"],
+  ])("marks %s under %s", (pathname, href) => {
+    expect(activeNavHref(pathname, NAV_ITEMS)).toBe(href);
   });
 });
 

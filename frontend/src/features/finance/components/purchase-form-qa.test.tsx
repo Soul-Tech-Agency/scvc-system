@@ -21,6 +21,7 @@ import {
   sacks,
 } from "../test/factories";
 import {
+  answerNote,
   renderPage,
   serveBoardPrices,
   serveContract,
@@ -112,6 +113,7 @@ async function fillProducerAndProduct() {
 async function fillPurchase() {
   await fillProducerAndProduct();
   await waitFor(() => expect(screen.getByRole("combobox", { name: "Safra" })).toHaveTextContent("Soja 2025/26"));
+  await answerNote();
 }
 
 async function typeQuantity(text: string) {

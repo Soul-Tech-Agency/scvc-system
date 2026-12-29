@@ -20,12 +20,13 @@ Group order in the sidebar, top to bottom (Q142). A group is added by the spec o
 | Fiscal | `fiscal` | yes | yes | defined by the fiscal specs |
 | Tarefas | `tasks` | yes | yes | defined by the tasks specs |
 | Equipe | `staff` | yes | yes | Funcionários, Ponto |
+| Folha | `payroll` | yes | yes | Folhas, Encargos, Provisões, Configurações |
 | Monitoramento | `monitoring` | yes | yes | Câmeras (#85; only while the cameras' flag is on, see "Entries defined by the cameras specs" below) |
 | Cadastros | `party` | yes | yes | Parceiros |
 | Companhia | `party`, `auth` | yes | yes | Dados da companhia, Membros, Chaves de integração, Assistentes conectados |
 | Auditoria | `audit` | yes | yes | defined by the audit specs |
 
-Why this order. **Geral** is first: it is the one page that is not about one module (user's home counter, #68). **Meu trabalho** is next: it is the employee's own work, and only a linked employee sees it. **Lavoura** is the farm's own work and goes before Estoque (a farm has no Balança). **Tarefas** goes after Fiscal and before Cadastros, and **Equipe** after Tarefas, so the entries every member sees (Hoje, Minhas tarefas) come before the registries and the company's settings. **Monitoramento** (the cameras, #85) goes after Equipe: it is looked at, not worked in, so it never becomes the landing page of a member who has other work (Q161, decided 2026-11-30).
+Why this order. **Geral** is first: it is the one page that is not about one module (user's home counter, #68). **Meu trabalho** is next: it is the employee's own work, and only a linked employee sees it. **Lavoura** is the farm's own work and goes before Estoque (a farm has no Balança). **Tarefas** goes after Fiscal and before Cadastros, and **Equipe** after Tarefas, so the entries every member sees (Hoje, Minhas tarefas) come before the registries and the company's settings. **Folha** goes after Equipe: it is about the same people (user, 2026-12-29). **Monitoramento** (the cameras, #85) goes after Folha: it is looked at, not worked in, so it never becomes the landing page of a member who has other work (Q161, decided 2026-11-30).
 
 Entries defined by the foundation:
 
@@ -172,7 +173,16 @@ Entries defined by the fiscal specs (backlog #11 to #13); the group serves both 
 | Fiscal | NCM dos produtos | `/fiscal/produtos` | `ScanBarcode` | `product_tax:read` |
 | Fiscal | Perfil fiscal | `/fiscal/perfil` | `Stamp` | owner only |
 
-Entries defined by the cameras specs (backlog #85, slice 1; placement decided 2026-11-30, Q161; texts provisional until the user approves); the group serves both company kinds and sits after Equipe and before Cadastros. The icon of the group is `Cctv`:
+Entries defined by the payroll specs (#74; in the menu by the user's decision of 2026-12-29); the group serves both company kinds and sits after Equipe. A member without `payroll:read` sees no group. Conciliação, Rateio and Relatórios get their rows only when their pages exist.
+
+| Group | Label | Route | Icon | Visible when |
+|---|---|---|---|---|
+| Folha | Folhas | `/folha` (also current on `/folha/nova`, `/folha/importar`, `/folha/{id}`) | `FileSpreadsheet` | `payroll:read` |
+| Folha | Encargos | `/folha/encargos` | `Receipt` | `payroll:read` |
+| Folha | Provisões | `/folha/provisoes` | `PiggyBank` | `payroll:read` |
+| Folha | Configurações | `/folha/configuracoes` (also current on its rubrics) | `SlidersHorizontal` | `payroll:read` |
+
+Entries defined by the cameras specs (backlog #85, slice 1; placement decided 2026-11-30, Q161; texts provisional until the user approves); the group serves both company kinds and sits after Folha and before Cadastros. The icon of the group is `Cctv`:
 
 | Group | Label | Route | Icon | Visible when | Kinds |
 |---|---|---|---|---|---|

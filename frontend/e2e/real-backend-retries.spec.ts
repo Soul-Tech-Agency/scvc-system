@@ -5,6 +5,7 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 import { randomCpf, randomMobile } from "./support/documents";
 import { waitForHydration } from "./support/hydration";
 import { API_URL } from "./support/mock-api";
+import { answerNote } from "./support/producer-note";
 import {
   BACKEND_LOG,
   codeFor,
@@ -509,6 +510,7 @@ test("a purchase that leaves the balance negative and whose answer was lost move
     await choose(page, page, "Produto", /^Soja Reenvio/);
     await choose(page, page, "Safra", /^Soja Reenvio 2026/);
     await page.getByRole("textbox", { name: "Quantidade" }).fill("200");
+    await answerNote(page);
     await expect(page.getByText(/^Lousa usada: R\$/)).toBeVisible();
   };
   for (const { reload, saved } of ROUNDS) {

@@ -10,6 +10,7 @@ import { resetNavigation } from "@/test/navigation";
 
 import { HARVEST_ID, PRODUCER_ID, SOY_ID, aBoardPrice, aPurchase } from "../test/factories";
 import {
+  answerNote,
   renderPage,
   serveBoardPrices,
   serveContracts,
@@ -66,6 +67,7 @@ describe("Registrar compra opened with the pickers of the URL", () => {
     await userEvent.type(screen.getByRole("textbox", { name: "Quantidade" }), "10");
     await screen.findByText(/^Lousa usada: R\$/);
     await waitFor(() => expect(screen.getByRole("combobox", { name: "Produtor" })).not.toHaveAttribute("aria-busy", "true"));
+    await answerNote();
     await userEvent.click(screen.getByRole("button", { name: "Registrar compra" }));
     await new Promise((resolve) => setTimeout(resolve, 600));
     expect(bodies).toEqual([]);

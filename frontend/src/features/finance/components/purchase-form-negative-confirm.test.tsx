@@ -21,6 +21,7 @@ import {
   sacks,
 } from "../test/factories";
 import {
+  answerNote,
   renderPage,
   serveBoardPrices,
   serveContract,
@@ -103,6 +104,7 @@ async function sendPurchase() {
   await waitFor(() => expect(screen.getByRole("combobox", { name: "Safra" })).toHaveTextContent("Soja 2025/26"));
   await userEvent.type(quantityBox(), "200");
   await screen.findByText(/^Lousa usada: R\$/);
+  await answerNote();
   await userEvent.click(screen.getByRole("button", { name: "Registrar compra" }));
 }
 
@@ -220,6 +222,7 @@ describe("PurchaseFormPage — confirm before a producer's balance goes negative
     await waitFor(() => expect(quantityBox()).toHaveFocus());
     await userEvent.type(quantityBox(), "200");
     await screen.findByText(/^Lousa usada: R\$/);
+    await answerNote();
     await userEvent.click(screen.getByRole("button", { name: "Registrar fixação" }));
 
     await userEvent.click(within(await dialog()).getByRole("button", { name: "Lançar assim" }));

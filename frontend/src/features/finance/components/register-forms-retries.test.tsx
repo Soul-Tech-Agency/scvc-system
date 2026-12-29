@@ -63,6 +63,7 @@ import {
   sacks,
 } from "../test/factories";
 import {
+  answerNote,
   renderPage,
   serveAccounts,
   serveBoardPrices,
@@ -140,6 +141,7 @@ const purchase: RegisterCase = {
     await type("Data da compra", "10/03/2026");
     await type("Hora da compra", "11:00");
     await screen.findByText(/^Lousa usada: R\$/);
+    await answerNote();
   },
   edit: () => type("Quantidade", "201"),
 };

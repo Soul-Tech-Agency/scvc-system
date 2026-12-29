@@ -86,7 +86,6 @@ describe("RunsPage", () => {
     expect(within(menu).getAllByRole("menuitem").map((item) => item.textContent)).toEqual([
       "Ver folha",
       "Corrigir (nova versão)",
-      "Ver conciliação",
       "Ver encargos",
       "Estornar folha",
     ]);

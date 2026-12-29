@@ -18,6 +18,8 @@ The lousa in effect is never typed nor chosen: the purchase's date and time deci
 
 **The taxes withheld** (`docs/product/features/purchase-tax-withholding.md`, `backend/crates/finance/docs/withholdings.md`) come between the price and the payment. The company withholds some taxes from what it pays the producer (the Funrural, today) and pays them to the government itself. Each active tax starts checked or not by the producer's own setting ("retido na nota" or "na folha") or, without one, by the tax's default; the clerk can change it for this purchase. The **gross value stays** what the grain costs; the producer's conta a pagar is the **net value**, the gross minus what was withheld, and the parcelas must add up to it. A company that registered no active tax sees none of this: the block and the extra lines of the "Resumo" are absent.
 
+**The producer's note** (user, 2026-12-29, FIS-P1) comes before the taxes, because the company withholds only on a purchase that has one. The question "A compra tem nota do produtor?" starts with nothing chosen and must be answered. Without a note nothing is withheld: the taxes leave the form, the producer is paid the gross value, and the clerk must press "Confirmar que não haverá retenção de Funrural" before saving.
+
 ```mermaid
 flowchart TD
     A["Produtor, produto, safra, quantidade, data e hora"] --> B{"Preço"}
@@ -62,6 +64,12 @@ A spot purchase, desktop:
 | Adicional por saca                                               |
 | [ R$ 2,00 ] por saca                                             |
 |                                                                  |
+| Nota do produtor                                                 |
+| A compra tem nota do produtor?                                   |
+| (•) Sim, a nota já está aqui                                     |
+| ( ) Sim, a nota ainda vai chegar                                 |
+| ( ) Não tem nota                                                 |
+|                                                                  |
 | Impostos retidos                                                 |
 | [x] Funrural · 1,63%                                             |
 |     Padrão do produtor: retido na nota.                          |
@@ -75,12 +83,24 @@ A spot purchase, desktop:
 |   Valor da compra       R$ 21.960,00                             |
 |   Funrural (1,63%)      − R$ 357,95                              |
 |   A pagar ao produtor   R$ 21.602,05                             |
+| Vai para a guia do governo: R$ 357,95.                           |
 |                                                                  |
 |     [ Cancelar ] [ Registrar e adicionar outra ] [ Registrar compra ] |
 +------------------------------------------------------------------+
 ```
 
-`max-w-2xl`. Five blocks divided by `h2` and a `Separator`: "A compra", "O preço", "Impostos retidos" (absent when the company has no active tax), "O pagamento", and "Resumo". "Produtor" and "Produto", "Safra" and the pair "Data da compra" and "Hora da compra" share a row from 768 px; the pair stays side by side at 360 px too (`grid grid-cols-2 gap-4`, top aligned; `sm:max-w-sm` in the form of a locked contract). The "Resumo" is a `dl` (not a card): it repeats what the clerk typed as the number that will be saved, so they can check the price and the value against the paper before registering.
+With "Não tem nota", the block "Impostos retidos" gives way to this, inside "Nota do produtor":
+
+```
+| (•) Não tem nota                                                 |
+| +--------------------------------------------------------------+ |
+| | O produtor recebe o valor cheio da compra: R$ 21.960,00.     | |
+| | Nada vai para a guia do governo.                             | |
+| | [ Confirmar que não haverá retenção de Funrural ]            | |
+| +--------------------------------------------------------------+ |
+```
+
+`max-w-2xl`. Six blocks divided by `h2` and a `Separator`: "A compra", "O preço", "Nota do produtor", "Impostos retidos" (absent when the company has no active tax or the purchase has no note), "O pagamento", and "Resumo". "Produtor" and "Produto", "Safra" and the pair "Data da compra" and "Hora da compra" share a row from 768 px; the pair stays side by side at 360 px too (`grid grid-cols-2 gap-4`, top aligned; `sm:max-w-sm` in the form of a locked contract). The "Resumo" is a `dl` (not a card): it repeats what the clerk typed as the number that will be saved, so they can check the price and the value against the paper before registering.
 
 Chosen "Por um contrato" (a contract a fixar), the price block becomes:
 
@@ -118,6 +138,8 @@ Phone (360 px): one column; the three price options stack as 44 px rows; the qua
 | Lousa usada | read-only text (below) | yes (lousa and contract a fixar) | the entry in effect at the purchase's moment | "Lance a lousa ou mude a data ou a hora." · "A lousa ainda não foi carregada." · from the API: `board_price_missing`, `board_price_not_in_effect` | `spot_price.board_price_id` (the contract case: `contract.board_price_id`); both are optional in the API, but the form always sends the one shown |
 | Adicional por saca | `MoneyInput` with the addon "por saca", zero allowed | yes (lousa) | R$ 0,00 | "Informe o adicional. Use R$ 0,00 se não houver." | `spot_price.premium` (cents; optional in the API, where it defaults to 0) |
 | Contrato | `ContractSelect`: the producer's open purchase contracts for the product and the chosen harvest | yes (contract) | the URL's `contrato`; else, once the producer is chosen, the only open contract when there is exactly one (preselected only while the field is empty, so the person's own choice is never replaced); a `contrato` the registry does not find is dropped and the form opens as a common purchase | "Escolha o contrato." · from the API: `contract_harvest_mismatch`, `contract_mismatch`, `contract_closed` | `contract.contract_id` |
+| A compra tem nota do produtor? | `RadioField`: "Sim, a nota já está aqui", "Sim, a nota ainda vai chegar", "Não tem nota" | yes | nothing chosen | "Diga se a compra tem nota do produtor." · from the API: `invalid` on `producer_note` | `producer_note`: `with_note` for the first two (the form asks no date of the note), `without_note` for the last |
+| Confirmar que não haverá retenção de Funrural | `Button` with `aria-pressed` (outline; pressed: secondary with a check). Only with "Não tem nota"; a change of the answer or of the producer undoes it (the taxes depend on the producer, not on the product) | yes, when shown | not pressed | "Confirme que não haverá retenção de Funrural." | none |
 | Impostos retidos | `WithholdingTaxesField` (`purchase-withholding-form.md`): one `Checkbox` per active tax, each with the percentage and where its starting choice came from. Shown only after the producer is chosen, only when the company has an active tax, and (to be read) only with `withholding_tax:read` | no (none is valid) | the producer's own setting for each tax (`GET /producer-withholdings/{producer_id}`: "retido na nota" or "na folha"), else the tax's default | "Os impostos retidos somam 100% ou mais do valor da compra." (the sum of the checked rates reaching 100%) · from the API: `withholding_tax_inactive` | `withholding_tax_ids` (the whole list shown, empty when none) |
 | Como pagar | `RadioGroup`: "Uma conta, no vencimento" and "Parcelar" | yes (when priced) | "Uma conta, no vencimento" | — | `installments` present or absent |
 | Parcelas | `InstallmentsField` (6.14), expected total = the purchase's **net value** (the value of the purchase minus the taxes checked; the value itself when none is) | when "Parcelar" | one parcela | the messages of 6.14 · from the API: `installments_total_mismatch` ("O total das parcelas deve ser igual ao valor a pagar ao produtor (o valor da compra menos os impostos retidos).") | `installments[]` |
@@ -129,6 +151,7 @@ Phone (360 px): one column; the three price options stack as 44 px rows; the qua
 - **A contract's quantity:** a purchase above what the contract still has ("Falta entregar") shows a non-blocking line "Esta compra passa do que falta no contrato: {x} sc." until Q45 is decided.
 - **The installments** exist only when the purchase is priced at once; "Definir depois" hides the whole block. They replace the contract's own term: with a contract and "Parcelar", the line says "As parcelas que você definir valem no lugar do prazo do contrato."
 - **The adicional of a contract a fixar** is the contract's, not typed: it is shown as text ("Adicional do contrato: R$ 1,00 / sc").
+- **The producer's note:** with "Não tem nota" the block "Impostos retidos" is hidden, the request goes with `withholding_tax_ids: []` (also from a member who cannot read the taxes), and the parcelas must add up to the gross value. The taxes the clerk had checked come back if the answer changes to one of the "Sim". Before there is a price or a quantity the text is "O produtor recebe o valor cheio da compra, calculado quando houver preço e quantidade. Nada vai para a guia do governo."
 - **The taxes** (the block "Impostos retidos"):
   - The form **always sends what it shows**: the list of checked taxes, empty when none, so the producer's setting changing meanwhile never changes what the clerk saw. A member who cannot read the taxes (`withholding_tax:read`) sends nothing, and the API applies the producer's own setting (AC-2, AC-3); the block then says "Os impostos do produtor serão retidos como o cadastro dele manda. Você não tem permissão para ver quais são." and the "Resumo" has no tax lines.
   - **Each amount** is `gross × rate ÷ 10.000`, rounded half up to the cent, for each tax on its own and never on another tax's amount; the net is the gross minus the amounts. The screen works it out as the backend does (`lib/units.ts`, next to `valueOf`) and shows it in the "Resumo"; the API's number is the one saved (AC-5, AC-6).
@@ -177,7 +200,9 @@ A purchase without a time (registered before the field existed), only in the "De
 | A fixed contract | "(preço do contrato)" |
 | A contract a fixar | "(lousa R$ 120,00 + adicional do contrato R$ 1,00)" |
 
-With no price yet the row is "—", and so is "Valor" until the quantity is typed. A hidden polite status repeats the summary in one sentence, at most once per second ("Preço R$ 61,00 / sc (lousa R$ 59,00 + adicional R$ 2,00). Valor da compra R$ 21.960,00. Funrural R$ 357,95. A pagar ao produtor R$ 21.602,05. A conta a pagar vence em 09/03/2026.").
+**What goes to the guide** is a line under the `dl`: "Vai para a guia do governo: R$ 357,95." (the sum of the checked taxes), or "Nada vai para a guia do governo." when the note was answered and no tax is checked, or there is no note. Without a note the `dl` keeps "Valor da compra" and "A pagar ao produtor", equal. The line is absent when the company has no active tax and the purchase has a note, and when the member cannot read the taxes.
+
+With no price yet the row is "—", and so is "Valor" until the quantity is typed. A hidden polite status repeats the summary in one sentence, at most once per second ("Preço R$ 61,00 / sc (lousa R$ 59,00 + adicional R$ 2,00). Valor da compra R$ 21.960,00. Funrural R$ 357,95. A pagar ao produtor R$ 21.602,05. Vai para a guia do governo: R$ 357,95. A conta a pagar vence em 09/03/2026.").
 
 The **due line** says when the conta falls due, from the table of "Titles". It sits in "O pagamento", under the options of "Como pagar" and tied to them by `aria-describedby`; the block is absent for "Definir depois", where "Vencimento" in the Resumo says it instead. A sale's dialog (`sale.md`) writes the same lines with "A conta a receber" and "venda".
 
@@ -196,7 +221,7 @@ The **due line** says when the conta falls due, from the table of "Titles". It s
 | Action | What it does | Call |
 |---|---|---|
 | Registrar compra (a contract a fixar: "Registrar fixação"; submit; Enter) | on 201: toast "Compra registrada." ("Fixação registrada."), goes to `/comercial/compras/{id}`, where the page waits for the stock (6.13) | `POST /purchases` (`finance_purchase_register`) |
-| Registrar e adicionar outra | registers, shows the toast, keeps the product, the harvest, the date, and the way of pricing; the time is not carried; clears the producer, the quantity, the contract, the adicional and the parcelas; focus on "Produtor" | `POST /purchases` |
+| Registrar e adicionar outra | registers, shows the toast, keeps the product, the harvest, the date, and the way of pricing; the time is not carried; clears the producer, the quantity, the contract, the adicional, the answer about the note and the parcelas; focus on "Produtor" | `POST /purchases` |
 | Usar tudo | fills the quantity with the producer's balance in the chosen harvest | none |
 | Lançar lousa | opens the dialog of `board-prices.md` | `POST /board-prices` |
 | Cancelar | back to `/comercial/compras` (or to the contract, when it came from one); with unsaved changes, asks "Descartar as alterações?"; a new one without `purchase:read` goes to `/`, and the list in the breadcrumb is not a link | none |
@@ -248,6 +273,7 @@ The same rules as in `title-form.md`, "Sending again". What is particular here:
 
 ## Accessibility
 
+- "A compra tem nota do produtor?" is a `fieldset` with a legend and real radios. The confirmation is a toggle button described by the text above it; its error is tied to it and the focus goes to it on a refused submit.
 - The price and the payment are `fieldset`s with legends and real radios; the fields that appear or go away are announced politely and focus stays on the radio the person used. The five announcements: "Campos da lousa mostrados" (Pela lousa do dia), "Campos do contrato mostrados" (Por um contrato), "Campos do preço ocultos" (Definir depois, or "Sem safra" taking the contract choice away), "Campos das parcelas mostrados" (Parcelar), and "Campos das parcelas ocultos" (Uma conta, no vencimento).
 - "Disponível", the due-date line, and the summary are plain text tied to their fields by `aria-describedby`; the summary updates politely, at most once per second.
 - The lousa `Select` options are written in full ("R$ 120,00, das 08:00 às 14:00"), so the interval is read, not just shown.

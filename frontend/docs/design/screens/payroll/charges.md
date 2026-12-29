@@ -14,7 +14,7 @@ R$ 1,00 absorbs the accountant's truncation (terceiros 409,04 computed vs 409,03
 
 ```
 Encargos                                 Competência  < 10/2026 >  (CompetenceSelect)
-Estimativa pela folha mensal de 10/2026 (versão 2) e pelo perfil de 01/2026   [Confirmar com o contador]
+Estimativa pela folha mensal de 10/2026 (versão 2) e pelo perfil de 01/2026   [Confirme com o contador]
 
 Guia           Estimado        Guia paga       Diferença     Situação                  Custo usado
 FGTS           R$ 1.211,94     R$ 1.211,94     R$ 0,00       [Confere]                 Guia
@@ -42,7 +42,7 @@ Phone (360 px): each guide group is a block (title, "Estimado", "Guia paga", "Di
 ## Header lines
 
 - "Estimativa pela folha {tipo} de {mm/aaaa} (versão {n}) e pelo perfil de {mm/aaaa}." — it names the run version and the profile version used, with links to `run.md` and `charge-profile.md`. When more than one run is recorded for the competência (monthly + férias, for instance) the estimate sums the **latest version of each**, and the line says "Estimativa pelas {n} folhas de {mm/aaaa}." with the list in a `Popover`.
-- The badge "Confirmar com o contador" when the profile version used is not confirmed (AC-2).
+- The badge "Confirme com o contador" when the profile version used is not confirmed (AC-2).
 - No run for the competência: `Alert` info "Não há folha registrada em {mm/aaaa}. Registre a folha para estimar os encargos." with "Registrar folha"; guides recorded for that month are still listed.
 
 ## The table

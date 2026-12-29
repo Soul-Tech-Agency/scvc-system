@@ -27,6 +27,8 @@ function input(overrides: Partial<PurchaseFormInput> = {}): PurchaseFormInput {
     unit: "sc",
     date: TODAY,
     time: "11:00",
+    producerNote: "here",
+    noWithholdingConfirmed: false,
     pricing: "spot",
     boardPrice: "bp1",
     boardPricePrice: 12_000,
@@ -112,6 +114,7 @@ describe("purchaseFormSchema", () => {
     const result = schema.safeParse(input());
     expect(result.data).toEqual({
       producer_id: PRODUCER_ID,
+      producer_note: "with_note",
       product_id: SOY_ID,
       harvest_id: HARVEST_ID,
       quantity: sacks(200),
@@ -134,6 +137,7 @@ describe("purchaseFormSchema", () => {
     const later = schema.safeParse(input({ pricing: "later", harvest: WITHOUT_HARVEST, boardPrice: null }));
     expect(later.data).toEqual({
       producer_id: PRODUCER_ID,
+      producer_note: "with_note",
       product_id: SOY_ID,
       harvest_id: null,
       quantity: sacks(200),

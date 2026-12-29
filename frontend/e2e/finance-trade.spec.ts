@@ -25,6 +25,7 @@ import { aHarvest, aPartner, aProduct, aStockBalance, pageOf } from "@/test/fact
 import { wcagViolations } from "./support/axe";
 import { waitForHydration } from "./support/hydration";
 import { horizontalOverflow, mockApi, owner, signedIn, storeActiveCompany, type Handlers } from "./support/mock-api";
+import { answerNote } from "./support/producer-note";
 
 const COMPANY = "Cooperativa Agropecuária dos Produtores Rurais de Marília";
 const UNBROKEN = "Sojaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
@@ -261,6 +262,7 @@ for (const dataset of DATASETS) {
       await expect(page.getByRole("combobox", { name: "Safra" })).toContainText(`${dataset.product} 2025/26`);
       await page.getByRole("textbox", { name: "Quantidade" }).fill("200");
       await expect(page.getByText(/^Lousa usada: R\$/)).toBeVisible();
+      await answerNote(page);
       await page.getByRole("radio", { name: "Parcelar" }).check();
       await page.getByRole("textbox", { name: "Dividir em" }).fill("2");
       await page.getByRole("textbox", { name: "Dividir em" }).press("Enter");
@@ -274,6 +276,7 @@ for (const dataset of DATASETS) {
         product_id: SOY_ID,
         harvest_id: HARVEST_ID,
         quantity: sacks(200),
+        producer_note: "with_note",
         spot_price: { board_price_id: BOARD_PRICE_ID, premium: 0 },
       });
     });

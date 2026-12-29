@@ -12,7 +12,7 @@ Show, for each employee, how much has been set aside for **vacation** (1/12 + 1/
 
 ```
 Provisões                                       Competência  < 10/2026 >   (balance at the end of the month)
-Saldo no fim de 10/2026 · perfil de encargos de 01/2026 [Confirmar com o contador]
+Saldo no fim de 10/2026 · perfil de encargos de 01/2026 [Confirme com o contador]
 
 FiguresRow:  Férias R$ 9.120,40 · 13º R$ 4.210,00 · Total R$ 13.330,40 · Provisionado no mês R$ 1.640,22
 
@@ -77,7 +77,7 @@ None write here (provisions are derived). Links: "Ver a folha" from a consumptio
 | Empty, filtered | "Nada encontrado" + "Limpar filtros" |
 | Error | `Alert` destructive + "Tentar de novo" |
 | No permission | `ForbiddenState` |
-| Unconfirmed profile | the badge "Confirmar com o contador" beside the profile line |
+| Unconfirmed profile | the badge "Confirme com o contador" beside the profile line |
 
 ## Accessibility
 

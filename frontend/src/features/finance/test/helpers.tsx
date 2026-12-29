@@ -429,6 +429,10 @@ export function servePurchases(
   return record;
 }
 
+export async function answerNote(answer = "Sim, a nota já está aqui") {
+  await userEvent.click(screen.getByRole("radio", { name: answer }));
+}
+
 export function servePurchase(read: () => PurchaseData): Served {
   const record = served();
   server.use(

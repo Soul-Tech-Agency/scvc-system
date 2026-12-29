@@ -23,6 +23,7 @@ import {
   sacks,
 } from "../test/factories";
 import {
+  answerNote,
   renderPage,
   serveBoardPrices,
   serveContract,
@@ -94,6 +95,7 @@ async function fill() {
   if (!screen.getByRole("combobox", { name: "Produto" }).textContent?.includes("Soja")) await choose("Produto", "Soja");
   await waitFor(() => expect(screen.getByRole("combobox", { name: "Safra" })).toHaveTextContent("Soja 2025/26"));
   await retype(screen.getByRole("textbox", { name: "Quantidade" }), "200");
+  await answerNote();
 }
 
 describe("Registrar compra: the moment of the purchase", () => {
@@ -354,6 +356,7 @@ describe("Registrar compra: the moment of the purchase", () => {
     await userEvent.type(await screen.findByRole("textbox", { name: "Quantidade" }), "100");
     await retype(timeBox(), "11:00");
     expect(screen.queryByText(/^Lousa usada/)).not.toBeInTheDocument();
+    await answerNote();
     await submit();
     await waitFor(() => expect(bodies).toHaveLength(1));
     expect(bodies[0]).toMatchObject({ purchased_at: "2026-03-10T11:00:00-03:00", contract: { contract_id: CONTRACT_ID } });

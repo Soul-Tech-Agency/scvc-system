@@ -81,6 +81,27 @@ describe("PurchasePage: taxes withheld", () => {
     ]);
   });
 
+  it.each([
+    [null, "Não informado", "Informar se há nota"],
+    ["with_note", "Tem nota", "Mudar a resposta"],
+    ["without_note", "Não tem nota", "Mudar a resposta"],
+  ] as const)("shows the producer's note %s and lets it change while nothing was paid", async (note, text, link) => {
+    servePurchase(() => ({ ...withheld, producer_note: note }));
+    serveNoInvoices();
+    renderPage(<PurchasePage id={PURCHASE_ID} />);
+    expect(await screen.findByText(text)).toBeInTheDocument();
+    expect(screen.getByText("Nota do produtor")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: link })).toHaveAttribute("href", `/comercial/compras/${PURCHASE_ID}/impostos`);
+  });
+
+  it("only shows the note once the conta has a baixa", async () => {
+    servePurchase(() => ({ ...withheld, producer_note: null, title_has_settlements: true }));
+    serveNoInvoices();
+    renderPage(<PurchasePage id={PURCHASE_ID} />);
+    expect(await screen.findByText("Não informado")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Informar se há nota" })).not.toBeInTheDocument();
+  });
+
   it("disables the change once the conta has a baixa, saying why", async () => {
     servePurchase(() => ({ ...withheld, title_has_settlements: true }));
     serveNoInvoices();

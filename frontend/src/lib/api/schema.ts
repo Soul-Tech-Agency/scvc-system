@@ -15610,6 +15610,7 @@ export interface components {
             producer_id: string;
             /** @example João da Silva */
             producer_name: string | null;
+            producer_note: "with_note" | "without_note" | null;
             /** Format: uuid */
             product_id: string;
             /** @example Soja */
@@ -17080,6 +17081,7 @@ export interface components {
             installments?: components["schemas"]["InstallmentBody"][] | null;
             /** Format: uuid */
             producer_id: string;
+            producer_note?: "with_note" | "without_note" | null;
             /** Format: uuid */
             product_id: string;
             /**
@@ -21483,6 +21485,7 @@ export interface components {
         UpdatePurchaseBody: {
             contract?: components["schemas"]["ContractPriceBody"] | null;
             installments?: components["schemas"]["InstallmentBody"][] | null;
+            producer_note?: "with_note" | "without_note" | null;
             spot_price?: components["schemas"]["SpotPriceBody"] | null;
             withholding_tax_ids?: string[] | null;
         };

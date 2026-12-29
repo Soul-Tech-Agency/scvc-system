@@ -34,6 +34,7 @@ import { focusHeadingOnArrival } from "../lib/arrival-focus";
 import { REMOVED_PRODUCER_LABEL, operationTitle } from "../lib/commercial";
 import { isForbidden, isNotFound } from "../lib/page-errors";
 import { COMMERCIAL_PATHS, purchasePath, titleHref } from "../lib/paths";
+import { PRODUCER_NOTE_TEXTS, type ProducerNote } from "../lib/producer-note";
 import { usePoliteText } from "../lib/use-polite-text";
 import {
   WITHHOLDING_TEXTS,
@@ -51,8 +52,10 @@ import {
 } from "../schemas/purchase-withholding-schema";
 import { BlocksSkeleton, RefreshAlert, TitleSkeleton } from "./detail-parts";
 import { InstallmentsField } from "./installments-field";
+import { RadioField } from "@/components/shared/radio-field";
 import { TextLink } from "@/components/shared/text-link";
 import { WithholdingTaxesField } from "./withholding-taxes-field";
+import { WithoutNoteConfirm } from "./without-note-confirm";
 
 export const PURCHASE_WITHHOLDING_TEXTS = {
   list: "Compras de grão",
@@ -100,7 +103,7 @@ const API_ERRORS: ApiErrorOptions<PurchaseWithholdingFormInput> = {
     conflict: "none",
     not_found: "alert",
   },
-  fields: { withholding_tax_ids: "withholdings" },
+  fields: { producer_note: "producerNote", withholding_tax_ids: "withholdings" },
 };
 
 type Lock = { kind: "settled" | "closed" | "info"; text: string };
@@ -175,12 +178,14 @@ function CurrentValues({ purchase }: { purchase: Purchase }) {
 function PurchaseWithholdingForm({
   purchase,
   options,
+  defaults,
   title,
   onSettled,
   onRefresh,
 }: {
   purchase: Purchase;
   options: readonly WithholdingOption[];
+  defaults: WithholdingChoice[];
   title: TitleWithPaymentAccount | null;
   onSettled: () => void;
   onRefresh: () => Promise<void>;
@@ -196,14 +201,21 @@ function PurchaseWithholdingForm({
   const gross = priced ? purchase.gross_value : null;
   const startChoices = useMemo(() => initialChoices(purchase, options), [purchase, options]);
   const startInstallments = useMemo(() => initialInstallments(title), [title]);
-  const schema = useMemo(() => purchaseWithholdingSchema({ gross, split }), [gross, split]);
+  const savedNote: ProducerNote | null = purchase.producer_note ?? null;
+  const schema = useMemo(() => purchaseWithholdingSchema({ gross, split, savedNote }), [gross, split, savedNote]);
   const form = useForm<PurchaseWithholdingFormInput, unknown, UpdatePurchaseBody>({
     resolver: zodResolver(schema),
     mode: "onTouched",
-    defaultValues: { withholdings: startChoices, installments: split ? startInstallments : [] },
+    defaultValues: {
+      producerNote: savedNote,
+      noWithholdingConfirmed: savedNote === "without_note",
+      withholdings: startChoices,
+      installments: split ? startInstallments : [],
+    },
   });
   const chosen = useWatch({ control: form.control, name: "withholdings" });
-  const breakdown = withholdingBreakdown(gross, chosen);
+  const withoutNote = useWatch({ control: form.control, name: "producerNote" }) === "without_note";
+  const breakdown = withholdingBreakdown(gross, withoutNote ? [] : chosen);
   const texts = PURCHASE_WITHHOLDING_TEXTS;
   const politeText = priced
     ? `${texts.withheld} ${formatMoney(breakdown.withheld)}. ${texts.net} ${formatMoney(breakdown.net)}.`
@@ -219,7 +231,9 @@ function PurchaseWithholdingForm({
     setConflict(null);
     const ids = (body.withholding_tax_ids ?? []).map((taxId) => ({ tax_id: taxId }));
     const unchanged =
-      sameTaxes(ids, startChoices) && (!split || sameInstallments(body.installments ?? [], startInstallments));
+      body.producer_note === undefined &&
+      sameTaxes(ids, startChoices) &&
+      (!split || sameInstallments(body.installments ?? [], startInstallments));
     if (!unchanged) {
       try {
         await update.mutateAsync(body);
@@ -252,7 +266,27 @@ function PurchaseWithholdingForm({
     <Form form={form} onSubmit={onSubmit} apiErrors={API_ERRORS} className="gap-6">
       {conflict ? <RefreshAlert alertRef={alertRef} message={conflict} onRefresh={() => void onRefresh()} /> : null}
       <CurrentValues purchase={purchase} />
-      <WithholdingTaxesField control={form.control} name="withholdings" options={options} />
+      <RadioField
+        control={form.control}
+        name="producerNote"
+        legend={PRODUCER_NOTE_TEXTS.question}
+        options={[
+          { value: "with_note", label: PRODUCER_NOTE_TEXTS.withNote, description: PRODUCER_NOTE_TEXTS.withNoteHelp },
+          { value: "without_note", label: PRODUCER_NOTE_TEXTS.without },
+        ]}
+        onValueChange={(next) => {
+          form.setValue("noWithholdingConfirmed", false);
+          form.clearErrors(["noWithholdingConfirmed", "withholdings"]);
+          if (next === "with_note" && savedNote === "without_note") form.setValue("withholdings", defaults);
+        }}
+      />
+      {withoutNote ? (
+        <WithoutNoteConfirm control={form.control} name="noWithholdingConfirmed" gross={gross} />
+      ) : options.length > 0 ? (
+        <WithholdingTaxesField control={form.control} name="withholdings" options={options} />
+      ) : (
+        <p className="text-sm text-muted-foreground">{texts.noActive}</p>
+      )}
       {priced ? (
         <>
           <LabeledValueList className="surface p-3">
@@ -263,7 +297,7 @@ function PurchaseWithholdingForm({
             {polite}
           </p>
         </>
-      ) : (
+      ) : withoutNote ? null : (
         <p className="text-sm text-muted-foreground">{WITHHOLDING_TEXTS.laterAmounts}</p>
       )}
       {split ? (
@@ -411,23 +445,22 @@ function PurchaseWithholdingLoader({ id }: { id: string }) {
     const failed = !taxes.data ? taxes : title;
     content = <ErrorAlert message={errorMessage(failed.error)} onRetry={() => void failed.refetch()} />;
   } else {
-    const options = withholdingOptions(data, taxes.data);
-    content =
-      options.length === 0 ? (
-        <LockedView purchase={data} lock={{ kind: "info", text: texts.noActive }} />
-      ) : (
-        <PurchaseWithholdingForm
-          key={version}
-          purchase={data}
-          options={options}
-          title={needsTitle ? (title.data ?? null) : null}
-          onSettled={() => {
-            setSettledNow(true);
-            void purchase.refetch();
-          }}
-          onRefresh={refresh}
-        />
-      );
+    content = (
+      <PurchaseWithholdingForm
+        key={version}
+        purchase={data}
+        options={withholdingOptions(data, taxes.data)}
+        defaults={taxes.data.taxes
+          .filter((tax) => tax.active && tax.withheld)
+          .map(({ tax_id, name, rate }) => ({ tax_id, name, rate }))}
+        title={needsTitle ? (title.data ?? null) : null}
+        onSettled={() => {
+          setSettledNow(true);
+          void purchase.refetch();
+        }}
+        onRefresh={refresh}
+      />
+    );
   }
 
   return (

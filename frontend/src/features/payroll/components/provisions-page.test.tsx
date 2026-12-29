@@ -114,7 +114,7 @@ describe("ProvisionsPage", () => {
     expect(within(figures).getByText("Provisionado no mês").nextElementSibling).toHaveTextContent(/R\$\s992,60/);
 
     expect(screen.getByText("Saldo no fim de 10/2026 · perfil de encargos de 01/2026")).toBeInTheDocument();
-    expect(screen.getByText("Confirmar com o contador")).toBeInTheDocument();
+    expect(screen.getByText("Confirme com o contador")).toBeInTheDocument();
     expect(await seriousAxeViolations(container)).toEqual([]);
   });
 });

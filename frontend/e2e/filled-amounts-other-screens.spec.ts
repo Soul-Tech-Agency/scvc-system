@@ -26,6 +26,7 @@ import { RUN_ID, aChargeProfile, aDraftEmployee, aRubric, aRunData, json, openPa
 import { chooseFirstOption } from "./support/combobox";
 import { waitForHydration } from "./support/hydration";
 import { mockApi, owner, signedIn, storeActiveCompany, type Handlers, type Reply } from "./support/mock-api";
+import { answerNote } from "./support/producer-note";
 import { openAs, weighing } from "./weighing-mock";
 
 const POINTERS = [
@@ -339,6 +340,7 @@ const CASES: FieldCase[] = [
       await chooseFirstOption(page, page.getByRole("combobox", { name: "Produtor" }));
       await chooseFirstOption(page, page.getByRole("combobox", { name: "Produto", exact: true }));
       await expect(page.getByRole("combobox", { name: "Safra" })).not.toContainText("Selecione");
+      await answerNote(page);
       await page.getByRole("button", { name: "Usar tudo" }).click();
     },
     save: save("Registrar compra"),

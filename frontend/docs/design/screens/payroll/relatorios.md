@@ -12,7 +12,7 @@ Feature: `payroll.md` AC-17, AC-19, AC-20, AC-21, AC-22, AC-28, AC-30, AC-37. Fr
 - Encargos reais: the **guide's value where a guide exists, else the estimate** (the guide prevails, AC-14/AC-28), **pro-rated by each employee's base** (the FGTS base, AC-17). The header of a report says how much of the charges is guide and how much is estimate: "Encargos: R$ 1.620,97 (guias R$ 1.211,94 · estimados R$ 409,03)".
 - Provisões: the month's accrual (`provisions.md`), with the profile's charges.
 
-Everything is derived at read time (principle); a report never stores a total. A figure that uses an unconfirmed profile carries the badge "Confirmar com o contador" in the report header; a figure that uses a split not yet confirmed carries "inclui rateio pendente de revisão".
+Everything is derived at read time (principle); a report never stores a total. A figure that uses an unconfirmed profile carries the badge "Confirme com o contador" in the report header; a figure that uses a split not yet confirmed carries "inclui rateio pendente de revisão".
 
 ## 1. Chart rules (the design system has only the `--chart-*` tokens)
 
@@ -39,7 +39,7 @@ Relatórios da folha:  [Resumo mensal]  Custo por funcionário  Custo por centro
 Custo total do empregador de 10/2026: R$ 18.443,98, 8,4% a mais que em 09/2026.     <- takeaway
 (stacked columns: Proventos / Encargos / Provisões per month)
 Mês      Proventos     Descontos    Líquido       Encargos est.  Encargos reais  Provisões    Custo total   Encargos % folha
-10/2026  R$ 15.149,70  R$ 1.952,49  R$ 13.197,21  R$ 1.620,97    R$ 1.654,06     R$ 1.640,22  R$ 18.443,98  10,9%   [Confirmar com o contador]
+10/2026  R$ 15.149,70  R$ 1.952,49  R$ 13.197,21  R$ 1.620,97    R$ 1.654,06     R$ 1.640,22  R$ 18.443,98  10,9%   [Confirme com o contador]
 09/2026  ...
 Total do período
 ```
@@ -70,7 +70,7 @@ Filters: **Meses** (default the last 3 months) and **Tipo** (Todos, Talhão, Má
 
 Chart above the table: bars of "Custo da folha" per kind (4 bars). Takeaway: "Talhões concentram 62% do custo da folha em 10/2026."
 
-**What each member sees (AC-22):** the table is **aggregated per cost center in every case**: no employee name, no per-person figure. With `payroll:read` each row can be expanded ("Ver funcionários") into the share of each employee in that center; without it the control is not drawn and the API never sends it. The report is open to `finance_report:read` even without Folha. The warning "Inclui rateio pendente de revisão de {n} funcionários." (`Alert` `warning`, no names, AC-37) appears for **everyone** when it applies; the badge "Confirmar com o contador" too.
+**What each member sees (AC-22):** the table is **aggregated per cost center in every case**: no employee name, no per-person figure. With `payroll:read` each row can be expanded ("Ver funcionários") into the share of each employee in that center; without it the control is not drawn and the API never sends it. The report is open to `finance_report:read` even without Folha. The warning "Inclui rateio pendente de revisão de {n} funcionários." (`Alert` `warning`, no names, AC-37) appears for **everyone** when it applies; the badge "Confirme com o contador" too.
 
 **Small groups (Q-PF2).** A center with a single allocated employee makes the aggregate equal to that person's cost. By the user's rule (aggregated totals per cost center for everyone) the figure is shown; the owner is asked whether a center with fewer than 2 employees must be hidden or merged for members without Folha. Recommended: show it, as decided.
 

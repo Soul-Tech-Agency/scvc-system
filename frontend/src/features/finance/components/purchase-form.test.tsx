@@ -25,6 +25,7 @@ import {
   sacks,
 } from "../test/factories";
 import {
+  answerNote,
   renderPage,
   serveBoardPrices,
   serveContract,
@@ -92,6 +93,7 @@ async function fillPurchase() {
   await choose("Produtor", "João da Silva");
   await choose("Produto", "Soja");
   await waitFor(() => expect(screen.getByRole("combobox", { name: "Safra" })).toHaveTextContent("Soja 2025/26"));
+  await answerNote();
 }
 
 describe("PurchaseFormPage", () => {
@@ -108,6 +110,7 @@ describe("PurchaseFormPage", () => {
     expect(screen.getByText("Escolha o produto.")).toBeInTheDocument();
     expect(screen.getByText("Escolha a safra ou marque Sem safra.")).toBeInTheDocument();
     expect(screen.getByText("Informe a quantidade.")).toBeInTheDocument();
+    expect(screen.getByText("Diga se a compra tem nota do produtor.")).toBeInTheDocument();
     expect(screen.getByRole("combobox", { name: "Produtor" })).toHaveFocus();
   });
 
@@ -138,6 +141,7 @@ describe("PurchaseFormPage", () => {
         quantity: sacks(600),
         purchased_on: todayInBrasilia(),
         purchased_at: expect.stringMatching(new RegExp(`^${todayInBrasilia()}T.*-03:00$`)),
+        producer_note: "with_note",
         spot_price: { board_price_id: BOARD_PRICE_ID, premium: 100 },
         withholding_tax_ids: [],
       },
@@ -181,6 +185,7 @@ describe("PurchaseFormPage", () => {
       quantity: sacks(100),
       purchased_on: todayInBrasilia(),
       purchased_at: expect.stringMatching(new RegExp(`^${todayInBrasilia()}T.*-03:00$`)),
+      producer_note: "with_note",
       withholding_tax_ids: [],
     });
   });
@@ -206,6 +211,7 @@ describe("PurchaseFormPage", () => {
     await userEvent.type(screen.getByRole("textbox", { name: "Quantidade" }), "600");
     await screen.findByText(/^Lousa usada: R\$/);
     expect(screen.queryByText(/^Esta compra passa/)).not.toBeInTheDocument();
+    await answerNote();
     await userEvent.click(screen.getByRole("button", { name: "Registrar fixação" }));
     await waitFor(() => expect(bodies).toHaveLength(1));
   });
@@ -224,6 +230,7 @@ describe("PurchaseFormPage", () => {
     await userEvent.type(quantity, "550");
     expect(plain(await screen.findByText(/^Esta carga passa/))).toBe("Esta carga passa R$ 2.000,00 do contrato. Ela entra inteira.");
     expect(screen.queryByRole("button", { name: "Registrar fixação" })).not.toBeInTheDocument();
+    await answerNote();
     await userEvent.click(screen.getByRole("button", { name: "Registrar compra" }));
     await waitFor(() => expect(bodies).toHaveLength(1));
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
@@ -241,6 +248,7 @@ describe("PurchaseFormPage", () => {
     await userEvent.type(screen.getByRole("textbox", { name: "Quantidade" }), "600");
     expect(plain(await screen.findByText(/^Esta compra passa/))).toBe("Esta compra passa do que falta no contrato: 500,00 sc.");
     await screen.findByText(/^Lousa usada: R\$/);
+    await answerNote();
     await userEvent.click(screen.getByRole("button", { name: "Registrar fixação" }));
     await waitFor(() => expect(success).toHaveBeenCalledWith("Fixação registrada."));
     expect(bodies[0]).toMatchObject({

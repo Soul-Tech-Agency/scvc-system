@@ -10,7 +10,7 @@ import { resetNavigation, router } from "@/test/navigation";
 import { restrictedTo } from "@/test/render";
 
 import { PURCHASE_ID, TITLE_ID, aPurchase, aTitle, anInstallment } from "../test/factories";
-import { renderPage, serveNoInvoices, servePurchase, serveTitle } from "../test/helpers";
+import { answerNote, renderPage, serveNoInvoices, servePurchase, serveTitle } from "../test/helpers";
 import {
   FUNRURAL_ID,
   PIS_ID,
@@ -26,6 +26,8 @@ vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextN
 
 vi.setConfig({ testTimeout: 60_000 });
 configure({ asyncUtilTimeout: 5_000 });
+
+const CONFIRM = "Confirmar que não haverá retenção de Funrural";
 
 function plain(element: HTMLElement): string {
   return (element.textContent ?? "").replace(/ /g, " ");
@@ -220,10 +222,57 @@ describe("PurchaseWithholdingPage", () => {
     expect(await screen.findByText("Esta compra não aceita mais a mudança de impostos.")).toBeInTheDocument();
   });
 
-  it("says when there is no active tax to choose", async () => {
-    setup({ ...priced, withholdings: [] }, { producer: producerWithholdings([]) });
+  it("still takes the note when there is no active tax to choose", async () => {
+    const { bodies } = setup({ ...priced, withholdings: [] }, { producer: producerWithholdings([]) });
     renderPage(<PurchaseWithholdingPage id={PURCHASE_ID} />);
     expect(await screen.findByText("Nenhum imposto ativo para escolher.")).toBeInTheDocument();
+    await answerNote("Sim, tem nota");
+    await userEvent.click(screen.getByRole("button", { name: "Salvar impostos" }));
+    await waitFor(() => expect(bodies).toEqual([{ producer_note: "with_note", withholding_tax_ids: [] }]));
+  });
+
+  it("turns a purchase into one without a note only after the confirmation, paying the gross", async () => {
+    const { bodies } = setup({ ...priced, producer_note: "with_note" });
+    renderPage(<PurchaseWithholdingPage id={PURCHASE_ID} />);
+    expect(await screen.findByRole("radio", { name: "Sim, tem nota" })).toBeChecked();
+    await answerNote("Não tem nota");
+    expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(plain(screen.getByText(/^O produtor recebe/))).toBe(
+      "O produtor recebe o valor cheio da compra: R$ 30.000,00. Nada vai para a guia do governo.",
+    );
+    expect(plain(screen.getByText(/^A parcela de/))).toContain("passa a ser de R$ 30.000,00");
+    await userEvent.click(screen.getByRole("button", { name: "Salvar impostos" }));
+    expect(await screen.findByText("Confirme que não haverá retenção de Funrural.")).toBeInTheDocument();
+    expect(bodies).toEqual([]);
+    await userEvent.click(screen.getByRole("button", { name: CONFIRM }));
+    await userEvent.click(screen.getByRole("button", { name: "Salvar impostos" }));
+    await waitFor(() => expect(bodies).toEqual([{ producer_note: "without_note", withholding_tax_ids: [] }]));
+  });
+
+  it("brings the producer's defaults back when the note appears", async () => {
+    const { bodies } = setup({
+      ...priced,
+      producer_note: "without_note",
+      withholdings: [],
+      withheld_value: 0,
+      net_value: 3_000_000,
+      title_amount: 3_000_000,
+    });
+    renderPage(<PurchaseWithholdingPage id={PURCHASE_ID} />);
+    expect(await screen.findByRole("button", { name: CONFIRM })).toHaveAttribute("aria-pressed", "true");
+    await answerNote("Sim, tem nota");
+    expect(screen.getByRole("checkbox", { name: "Funrural · 1,63%" })).toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "PIS · 0,20%" })).not.toBeChecked();
+    await userEvent.click(screen.getByRole("button", { name: "Salvar impostos" }));
+    await waitFor(() => expect(bodies).toEqual([{ producer_note: "with_note", withholding_tax_ids: [FUNRURAL_ID] }]));
+  });
+
+  it("chooses no answer for an old purchase", async () => {
+    setup();
+    renderPage(<PurchaseWithholdingPage id={PURCHASE_ID} />);
+    expect(await screen.findByRole("radio", { name: "Sim, tem nota" })).not.toBeChecked();
+    expect(screen.getByRole("radio", { name: "Não tem nota" })).not.toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "Funrural · 1,63%" })).toBeChecked();
   });
 
   it("explains why a member who cannot see the parcelas cannot change them", async () => {

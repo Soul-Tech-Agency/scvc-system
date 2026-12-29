@@ -26,6 +26,7 @@ import { aHarvest, aPartner, aProduct, aStockBalance, errorBody, pageOf } from "
 import { wcagViolations } from "./support/axe";
 import { waitForHydration } from "./support/hydration";
 import { horizontalOverflow, mockApi, owner, signedIn, storeActiveCompany, type Reply } from "./support/mock-api";
+import { answerNote } from "./support/producer-note";
 
 const LOST =
   "Não recebemos a resposta do servidor. O registro pode ter sido salvo. Envie de novo: se já foi salvo, nada será duplicado.";
@@ -146,6 +147,7 @@ async function fillPurchase(page: Page) {
   await page.getByRole("textbox", { name: "Data da compra" }).fill("10/03/2026");
   await page.getByRole("textbox", { name: "Hora da compra" }).fill("11:00");
   await expect(page.getByText(/^Lousa usada: R\$/)).toBeVisible();
+  await answerNote(page);
 }
 
 const FORMS = [

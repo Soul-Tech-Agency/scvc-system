@@ -20,10 +20,6 @@ export function chargesPath(competence: string): string {
   return `/folha/encargos?competencia=${competence}`;
 }
 
-export function reconciliationPath(competence: string): string {
-  return `/folha/conciliacao?competencia=${competence}`;
-}
-
 export function payableTitlePath(titleId: string): string {
   return `/financeiro/contas-a-pagar/${titleId}`;
 }

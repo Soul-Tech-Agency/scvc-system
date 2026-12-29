@@ -8,7 +8,7 @@ Companies are always the **active company** (the switcher of the shell); every s
 
 ## 1. The sidebar group "Folha"
 
-A new group, after "Equipe" and before "Auditoria" (Architect/DevOps confirm the order against `navigation.md`), icon `Banknote`, both company kinds. Rows (`kinds` both; each row has its own `requires`):
+In the menu since 2026-12-29 (user), after "Equipe" (`system/navigation.md`), both company kinds. **Built:** Folhas, Encargos, Provisões, Configurações, each with `payroll:read`. Conciliação, Rateio and Relatórios, and every link to them, wait for their pages. Rows (`kinds` both; each row has its own `requires`):
 
 | Row | Route | Icon | Requires | Spec |
 |---|---|---|---|---|
@@ -95,7 +95,7 @@ All with an icon and a word; the color is never the only signal. Neutral `outlin
 | Diferença | `warning` | `TriangleAlert` | net pay differs from the payable, payable still open |
 | Conta paga | `warning` | `Lock` | difference on a settled payable: flagged, not adjustable (AC-32) |
 | Rateio pendente de revisão | `warning` | `Clock` | allocation not yet confirmed by a member with Folha (AC-37) |
-| Confirmar com o contador | `warning` | `TriangleAlert` | charge profile version not yet confirmed |
+| Confirme com o contador | `warning` | `TriangleAlert` | charge profile version not yet confirmed |
 | Confirmado pelo contador | `success` | `CheckCircle2` | profile version confirmed |
 | Em vigor · Futura · Encerrada | `success` / `info` / `secondary` | `CircleCheck` / `CalendarClock` / `Archive` | profile version by date |
 | Saldo negativo | `warning` | `TriangleAlert` | provision balance below zero |

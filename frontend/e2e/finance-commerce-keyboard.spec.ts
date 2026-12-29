@@ -200,9 +200,13 @@ test.describe("Comercial with the keyboard only", () => {
     await tabTo(page, page.getByRole("textbox", { name: "Quantidade" }));
     await page.keyboard.type("200");
     await expect(page.getByText(/^Lousa usada: R\$/)).toBeVisible({ timeout: 15_000 });
+    await tabTo(page, page.getByRole("radio", { name: "Sim, a nota já está aqui" }));
+    await page.keyboard.press("Space");
+    await expect(page.getByRole("radio", { name: "Sim, a nota já está aqui" })).toBeChecked();
+    await page.getByRole("textbox", { name: "Quantidade" }).focus();
     await page.keyboard.press("Enter");
     await expect.poll(() => body).not.toBeNull();
-    expect(body).toMatchObject({ quantity: 12_000_000, spot_price: { premium: 0 } });
+    expect(body).toMatchObject({ quantity: 12_000_000, producer_note: "with_note", spot_price: { premium: 0 } });
   });
 
   test("moves the focus to the heading of the fixations after one is removed", async ({ page }) => {

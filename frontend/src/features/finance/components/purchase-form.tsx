@@ -75,6 +75,7 @@ import {
 import { isPricing, termsOf } from "../lib/contracts";
 import { COMMERCIAL_PATHS, WITHOUT_HARVEST_PARAM, contractPath, purchasePath } from "../lib/paths";
 import { brasiliaParts } from "../lib/moment";
+import { PRODUCER_NOTE_TEXTS, guideText, withoutNoteText } from "../lib/producer-note";
 import { purchaseMomentOf, type PurchaseMoment } from "../lib/purchase-moment";
 import { useMissingHarvest, useMissingPartner, useMissingProduct } from "../lib/missing-records";
 import { usePoliteText } from "../lib/use-polite-text";
@@ -105,6 +106,7 @@ import { InstallmentsField } from "./installments-field";
 import { PurchasePriceFields, announcementFor, useChosenContract } from "./purchase-price-fields";
 import { RadioField } from "@/components/shared/radio-field";
 import { WithholdingTaxesField } from "./withholding-taxes-field";
+import { WithoutNoteConfirm } from "./without-note-confirm";
 
 export const PURCHASE_FORM_TEXTS = {
   title: "Registrar compra",
@@ -189,6 +191,7 @@ const API_ERRORS: ApiErrorOptions<PurchaseFormInput> = {
     contract: "contract",
     "contract.contract_id": "contract",
     "contract.board_price_id": "boardPrice",
+    producer_note: "producerNote",
     withholding_tax_ids: "withholdings",
   },
 };
@@ -230,6 +233,8 @@ function defaultsOf(today: string, prefill: Prefill, locked: Contract | null): P
     unit: "sc",
     date: null,
     time: null,
+    producerNote: null,
+    noWithholdingConfirmed: false,
     payment: "single",
     installments: [{ due_on: today, amount: null }],
     withholdings: null,
@@ -507,6 +512,8 @@ function PurchaseForm({
   const date = isCalendarDate(moment.date) ? moment.date : null;
   const pricing = values.pricing ?? null;
   const payment = values.payment ?? "single";
+  const producerNote = values.producerNote ?? null;
+  const withoutNote = producerNote === "without";
   const withoutHarvest = harvest === WITHOUT_HARVEST;
   const { isSubmitting } = form.formState;
   const negativeBalance = useNegativeBalanceConfirm({
@@ -549,8 +556,10 @@ function PurchaseForm({
     .map((tax) => ({ ...choiceOf(tax), line: withholdingSourceLine(tax) }));
   const taxesLoading = canReadTaxes && producer !== null && !taxData && !producerTaxes.isError;
   const showTaxes =
-    producer !== null && (!canReadTaxes || taxesLoading || producerTaxes.isError || taxOptions.length > 0);
-  const shownChoices = canReadTaxes && producer !== null && chosenTaxes ? chosenTaxes : [];
+    !withoutNote &&
+    producer !== null &&
+    (!canReadTaxes || taxesLoading || producerTaxes.isError || taxOptions.length > 0);
+  const shownChoices = !withoutNote && canReadTaxes && producer !== null && chosenTaxes ? chosenTaxes : [];
   const withTaxes = shownChoices.length > 0;
   const breakdown = withholdingBreakdown(value, shownChoices);
   const net = withTaxes ? breakdown.net : value;
@@ -578,7 +587,11 @@ function PurchaseForm({
     else if (terms) dueSentence = contractDueSentence(terms, date, "pagar");
   }
   const detail = priceDetail(priceInput);
-  const taxRows = withTaxes && price !== null;
+  const taxRows = (withTaxes || withoutNote) && price !== null;
+  const guide =
+    value !== null && (withTaxes || withoutNote || (producerNote !== null && taxOptions.length > 0))
+      ? guideText(breakdown.withheld ?? 0)
+      : null;
   const taxSummary = taxRows
     ? [
         ...breakdown.lines.map((line) =>
@@ -593,6 +606,7 @@ function PurchaseForm({
       ? `${taxRows ? PURCHASE_FORM_TEXTS.grossLabel : PURCHASE_FORM_TEXTS.valueLabel} ${formatMoney(value)}`
       : null,
     ...(value !== null ? taxSummary : []),
+    withoutNote && value === null ? withoutNoteText(null) : guide,
     withTaxes && !priced ? WITHHOLDING_TEXTS.laterAmounts : null,
     priced ? dueSentence : LATER_DUE_SENTENCE,
   ]
@@ -662,6 +676,11 @@ function PurchaseForm({
     const next = refreshedChoices(current, options);
     if (next) form.setValue("withholdings", next);
   }, [taxData, form]);
+
+  const undoNoWithholding = () => {
+    form.setValue("noWithholdingConfirmed", false);
+    form.clearErrors(["noWithholdingConfirmed", "withholdings"]);
+  };
 
   const clearContract = () => {
     if (form.getValues("contract") === null) return;
@@ -766,6 +785,8 @@ function PurchaseForm({
       producer: locked ? current.producer : null,
       quantity: null,
       time: null,
+      producerNote: null,
+      noWithholdingConfirmed: false,
       contract: locked ? current.contract : null,
       contractPricing: locked ? current.contractPricing : null,
       contractPrice: locked ? current.contractPrice : null,
@@ -863,6 +884,7 @@ function PurchaseForm({
                     onChange={(next) => {
                       if (next !== field.value) {
                         clearContract();
+                        undoNoWithholding();
                         if (!taxesTouched) form.setValue("withholdings", null);
                       }
                       field.onChange(next);
@@ -989,6 +1011,24 @@ function PurchaseForm({
             onPricingChange={(next) => setAnnouncement(announcementFor(next))}
           />
         </section>
+        <Separator />
+        <section aria-labelledby={`${formId}-note`} className="flex min-w-0 flex-col gap-4">
+          <h2 id={`${formId}-note`} className="text-lg font-semibold">
+            {PRODUCER_NOTE_TEXTS.section}
+          </h2>
+          <RadioField
+            control={form.control}
+            name="producerNote"
+            legend={PRODUCER_NOTE_TEXTS.question}
+            options={[
+              { value: "here", label: PRODUCER_NOTE_TEXTS.here },
+              { value: "coming", label: PRODUCER_NOTE_TEXTS.coming },
+              { value: "without", label: PRODUCER_NOTE_TEXTS.without },
+            ]}
+            onValueChange={undoNoWithholding}
+          />
+          {withoutNote ? <WithoutNoteConfirm control={form.control} name="noWithholdingConfirmed" gross={value} /> : null}
+        </section>
         {showTaxes ? (
           <>
             <Separator />
@@ -1088,8 +1128,9 @@ function PurchaseForm({
           {withTaxes && !priced ? (
             <p className="text-sm text-muted-foreground">{WITHHOLDING_TEXTS.laterAmounts}</p>
           ) : null}
+          {guide ? <p className="text-sm tabular-nums">{guide}</p> : null}
           <p role="status" className="sr-only">
-            {taxDefaults.notice}
+            {withoutNote ? "" : taxDefaults.notice}
           </p>
           <p role="status" className="sr-only">
             {politeSummary}

@@ -6,6 +6,7 @@ import { errorBody, pageOf } from "@/test/factories";
 import { SHORT, expectAccessible, id, open } from "./finance-commerce-world";
 import { chooseFirstOption } from "./support/combobox";
 import type { Handlers } from "./support/mock-api";
+import { answerNote } from "./support/producer-note";
 
 const morning = aBoardPrice({ id: id(41), effective_at: "2026-03-10T11:00:00Z", price_per_sack: 12_000 });
 const afternoon = aBoardPrice({ id: id(42), effective_at: "2026-03-10T17:00:00Z", price_per_sack: 12_150 });
@@ -24,6 +25,7 @@ async function fillGrain(page: Page) {
   await chooseFirstOption(page, page.getByRole("combobox", { name: "Produto", exact: true }));
   await expect(page.getByRole("combobox", { name: "Safra" })).toContainText("Soja 2025/26");
   await page.getByRole("textbox", { name: "Quantidade" }).fill("200");
+  await answerNote(page);
 }
 
 test.beforeEach(() => {

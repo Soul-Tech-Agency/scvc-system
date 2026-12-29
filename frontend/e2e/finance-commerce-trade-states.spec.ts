@@ -14,6 +14,7 @@ import {
   open,
 } from "./finance-commerce-world";
 import { wcagViolations, wcagViolationsWhileSelectIsOpen } from "./support/axe";
+import { answerNote } from "./support/producer-note";
 
 for (const dataset of DATASETS) {
   test.describe(`Compras with ${dataset.name}`, () => {
@@ -222,6 +223,7 @@ for (const dataset of DATASETS) {
       await page.getByRole("textbox", { name: "Quantidade" }).fill("900");
       await expect(page.getByText(/^O produtor tem 600,00/)).toBeVisible();
       await expect(page.getByText(/^Lousa usada: R\$/)).toBeVisible();
+      await answerNote(page);
       await page.getByRole("button", { name: "Registrar compra", exact: true }).click();
       await expect(
         page.getByText("O produtor não tem essa quantidade desse grão e dessa safra no armazém."),

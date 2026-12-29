@@ -17,6 +17,7 @@ import { wcagViolations } from "./support/axe";
 import { pressTo, skipToContent, tabTo } from "./support/keyboard";
 import { applyFilters, isPhone, openFilters } from "./support/phone-filters";
 import { API_URL } from "./support/mock-api";
+import { answerNote } from "./support/producer-note";
 
 const INTERNAL_TEXT = "Erro interno. Tente novamente.";
 const LIST = "/financeiro/impostos-retidos/impostos";
@@ -326,6 +327,7 @@ test.describe("The purchase and its taxes", () => {
     await expect(summary).not.toContainText("A pagar ao produtor");
     await page.getByRole("checkbox", { name: "Funrural · 1,63%" }).check();
 
+    await answerNote(page);
     await page.getByRole("button", { name: "Registrar compra" }).click();
     await expect(page.getByText("Compra registrada.")).toBeVisible();
     expect(body).toMatchObject({ producer_id: PRODUCER_ID, withholding_tax_ids: [FUNRURAL_ID] });
