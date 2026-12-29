@@ -10,6 +10,7 @@ export const TICKETS_PATH = "/balanca/tickets";
 export const PARTICIPANT_CODES_PATH = "/balanca/codigos/participantes";
 export const PRODUCT_CODES_PATH = "/balanca/codigos/produtos";
 export const LICENSES_PATH = "/licencas";
+export const PENDING_EXPENSES_HREF = "/comercial/compras/pedidos?situacao=falta-lancar&periodo=todos";
 
 export const ACCOUNT_SECTION_LABEL = "Minha conta";
 export const ACCOUNT_SECTION_LINKS = [

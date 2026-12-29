@@ -67,6 +67,10 @@ describe("TitlePage: the origin", () => {
 
     const link = await screen.findByRole("link", { name: "Fixação" });
     expect(link).toHaveAttribute("href", `/comercial/contratos/${CONTRACT_ID}`);
+    expect(screen.getByRole("link", { name: "Ver a fixação" })).toHaveAttribute(
+      "href",
+      `/comercial/contratos/${CONTRACT_ID}`,
+    );
     expect(reads.count).toBe(1);
   });
 
@@ -99,6 +103,7 @@ describe("TitlePage: the origin", () => {
     const term = await screen.findByText("Origem");
     const definition = term.closest("div")?.querySelector("dd");
     expect(definition?.textContent).toBe("Manual");
+    expect(screen.queryByText(/Esta conta foi criada por/)).not.toBeInTheDocument();
     expect(within(definition as HTMLElement).queryByRole("link")).toBeNull();
   });
 

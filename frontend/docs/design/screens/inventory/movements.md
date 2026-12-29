@@ -33,7 +33,7 @@ It answers "what happened to the stock of this product?" and is the target of th
 +------------------------------------------------------------------------------+
 ```
 
-Phone (360 px): the period, "Tipo", and "Produto" are inside a "Filtros" sheet along with the others (six filters); each row is a list item: the product as a link and the kind badge on the first line, the quantity (signed) at the right, "Dono · Safra" and the date below in `text-muted-foreground`, and the origin on the last line.
+Phone (360 px): the period, "Tipo", and "Produto" are inside a "Filtros" sheet along with the others (six filters); each row is a list item: the product as a link and the kind badge on the first line, the quantity (signed) at the right, "Dono · Safra" and the date below in `text-muted-foreground`, then the origin, and "Motivo: …" on the last line when there is a reason (cut at two lines; the product's link opens the movement, with the whole text).
 
 ## Components
 
@@ -60,7 +60,7 @@ A change in a filter goes back to page 1. "Limpar filtros" clears every filter a
 | Column | Content | Alignment | API field |
 |---|---|---|---|
 | Produto | `product_name` as a link to `/estoque/movimentos/{id}`. The row reads **the first line that belongs to the active company** (its `company_id` is the active one): in a transfer between companies the origin line comes first, and for the destination company it is the other company's line, which carries ids only (no names, no unit) | left | the line's `product_id`, `product_name` |
-| Tipo | the kind `Badge` (6.9); for a movement already reversed (`reversed_by_id` is not `null`), the extra badge "Estornado" | left | `kind`, `reversed_by_id` (Q21, decided) |
+| Tipo | the kind `Badge` (6.9); for a movement already reversed (`reversed_by_id` is not `null`), the extra badge "Estornado"; under them, when the movement has a reason, "Motivo: {motivo}" in `text-sm text-muted-foreground`, cut at two lines (`line-clamp-2`), with the whole text in its `title`, read whole by a screen reader and shown whole on the movement's page; nothing when there is none | left | `kind`, `reversed_by_id` (Q21, decided), `reason` |
 | Dono | see below | left | the lines' `owner_id`, `owner_name`, `counterparty_name` |
 | Safra | see below | left | the lines' `harvest_id`, `harvest_name`, `used_in_harvest_name` |
 | Origem | plain text: "Manual", "Ticket", "Compra", "Compra de insumo", "Aplicação no talhão", "Fechamento de safra", "Estorno"; "Ticket" is a link to `/balanca/tickets/{origin_id}` for a member with `ticket:read`; "Compra" is a link to `/comercial/compras/{origin_id}` for a member with `purchase:read`; "Compra de insumo" is a link to `/financeiro/compras-de-insumos/{origin_id}` for a member with `input_purchase:read`; "Aplicação no talhão" is a link to `/lavoura/aplicacoes/{origin_id}` for a member with `field_application:read`; "Fechamento de safra" is a link to `/comercial/fechamentos-de-safra/{origin_id}` for a member with `finance_report:read` | left | `origin`, `origin_id` |
@@ -111,7 +111,7 @@ The list has no actions column: the first column is the link, and the detail has
 
 ## Acceptance criteria covered
 
-None (no feature spec). Derived: `list` returns the movements with a line in the active company (so a transfer between companies shows in both) with its lines; filters `product_id`, `owner_id`, `harvest_id`, `kind`, `used_in_harvest_id`, `origin` with `origin_id`, and a period by `occurred_at`; movements are never edited or deleted.
+EST E14 (the reason shows in the list, for whoever has `movement:read`, as on the movement's page). Derived: `list` returns the movements with a line in the active company (so a transfer between companies shows in both) with its lines; filters `product_id`, `owner_id`, `harvest_id`, `kind`, `used_in_harvest_id`, `origin` with `origin_id`, and a period by `occurred_at`; movements are never edited or deleted.
 
 ## Open points
 

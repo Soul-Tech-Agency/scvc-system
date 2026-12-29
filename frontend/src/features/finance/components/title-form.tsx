@@ -86,6 +86,7 @@ import { BlocksSkeleton, InfoNotice, READ_ONLY_TEXT, RefreshAlert, TitleSkeleton
 import { ExpenseChangeAlert, installmentsAfter } from "./expense-change-alert";
 import { InstallmentsField, InstallmentsTable } from "./installments-field";
 import { PlantingField, useShowsPlanting } from "./planting-field";
+import { BrokerageContractLink } from "./title-origin";
 
 export const TITLE_FORM_TEXTS = {
   descriptionHelp: "Exemplo: Conta de energia de outubro.",
@@ -573,7 +574,10 @@ function TitleFormBody({ mode, kind }: { mode: Mode; kind: TitleKind }) {
             <Alert variant="info" role="status">
               <Info aria-hidden="true" />
               {fromBrokerage ? (
-                <AlertDescription>{BROKERAGE_DATE_NOTICE}</AlertDescription>
+                <AlertDescription className="flex flex-col items-start gap-1">
+                  <p>{BROKERAGE_DATE_NOTICE}</p>
+                  <BrokerageContractLink brokerageId={current.origin_id} />
+                </AlertDescription>
               ) : (
                 <AlertDescription className="flex flex-col items-start gap-1">
                   <p>{TITLE_FORM_TEXTS.hasSettlements}</p>

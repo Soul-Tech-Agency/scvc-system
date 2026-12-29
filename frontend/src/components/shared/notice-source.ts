@@ -3,7 +3,7 @@ import type { UseQueryResult } from "@tanstack/react-query";
 import { isApiError } from "@/lib/api/api-error";
 import type { NoticeTone } from "@/lib/notice-tones";
 
-export type NoticeCategory = "scale" | "tickets" | "invoices";
+export type NoticeCategory = "scale" | "tickets" | "invoices" | "purchases";
 
 export type AppNotice = {
   id: string;

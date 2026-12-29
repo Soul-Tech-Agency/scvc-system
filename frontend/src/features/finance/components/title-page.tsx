@@ -50,7 +50,7 @@ import {
   TITLE_KIND_TEXTS,
   WITHHELD_TAX_ORIGIN,
   capitalizedOrigin,
-  generatedTitleHint,
+  createdByNotice,
   isTitleKind,
   originWords,
   type TitleKind,
@@ -91,7 +91,7 @@ import {
 import { TextLink } from "@/components/shared/text-link";
 import { CounterpartValue, IntercompanyOrigin } from "../shared-accounts/components/intercompany-title-parts";
 import { counterpartCompanyOf } from "../shared-accounts/intercompany";
-import { TitleOrigin, useOriginHref } from "./title-origin";
+import { BrokerageContractLink, TitleOrigin, useFixationContractHref, useOriginHref } from "./title-origin";
 import { useTitleNotCharged } from "./title-not-charged";
 import {
   installmentMoney,
@@ -133,6 +133,7 @@ export const TITLE_PAGE_TEXTS = {
   withheldTaxDue: "O vencimento pode ser mudado à mão enquanto não houver baixa.",
   brokerage:
     "Esta conta soma as comissões do corretor neste contrato. Ela cresce a cada entrega do contrato e diminui se uma entrega for desfeita.",
+  brokerageDate: "A data desta conta vem do contrato.",
   seeCommissions: "Ver as comissões",
   howToPay: "Como pagar",
   noPaymentAccount: "ainda não tem conta para pagamento.",
@@ -230,17 +231,42 @@ function BrokerageNotice({ brokerageId }: { brokerageId: string | null }) {
             {TITLE_PAGE_TEXTS.seeCommissions}
           </Link>
         ) : null}
+        <p>{TITLE_PAGE_TEXTS.brokerageDate}</p>
+        <BrokerageContractLink brokerageId={brokerageId} />
       </AlertDescription>
     </Alert>
   );
 }
 
+function CreatedByNotice({ title }: { title: TitleDetail }) {
+  const originHref = useOriginHref(title);
+  const contractHref = useFixationContractHref(title.origin === "fixation" ? title.origin_id : null);
+  const href = originHref ?? contractHref;
+  return (
+    <Alert variant="info" role="status">
+      <Info aria-hidden="true" />
+      <AlertDescription className="flex flex-col items-start gap-1">
+        <p>{createdByNotice(title.origin)}</p>
+        {href ? (
+          <Link href={href} className="font-medium">
+            {`Ver ${originWords(title.origin).definite}`}
+          </Link>
+        ) : null}
+      </AlertDescription>
+    </Alert>
+  );
+}
+
+const SELF_EXPLAINED_ORIGINS: readonly string[] = ["manual", BROKERAGE_ORIGIN, WITHHELD_TAX_ORIGIN];
+
 function OriginNotices({ title }: { title: TitleDetail }) {
+  const isUndone = title.origin_status === "reverted" || title.origin_status === "canceled";
   return (
     <>
       <OperationNotice title={title} />
       {title.origin === BROKERAGE_ORIGIN ? <BrokerageNotice brokerageId={title.origin_id} /> : null}
       {title.origin === WITHHELD_TAX_ORIGIN ? <WithheldTaxNotice /> : null}
+      {isUndone || SELF_EXPLAINED_ORIGINS.includes(title.origin) ? null : <CreatedByNotice title={title} />}
     </>
   );
 }
@@ -920,12 +946,7 @@ function TitleView({
   };
   const listedSettlements = title.settlements.filter((settlement) => !isNotChargedSettlement(settlement));
 
-  const removeHint =
-    title.origin !== "manual"
-      ? generatedTitleHint(title.origin, { full: true })
-      : title.has_settlements
-        ? (notCharged.removeHint ?? TITLE_PAGE_TEXTS.hasSettlements)
-        : null;
+  const removeHint = title.has_settlements ? (notCharged.removeHint ?? TITLE_PAGE_TEXTS.hasSettlements) : null;
 
   const menu: RowAction[] = [
     ...(CREDIT_CARDS_OFFERED && canSettle && installmentsForOther(title).length > 0
@@ -936,7 +957,7 @@ function TitleView({
       ? [{ kind: "link" as const, label: "Ver histórico", href: historyPath("title", title.id) }]
       : []),
     ...(notCharged.action ? [notCharged.action] : []),
-    ...(canDelete
+    ...(canDelete && title.origin === "manual"
       ? [
           {
             kind: "destructive" as const,

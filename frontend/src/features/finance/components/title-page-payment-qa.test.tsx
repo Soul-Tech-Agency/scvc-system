@@ -151,7 +151,8 @@ describe("TitlePage and TitleEditPage: a month's withheld tax", () => {
     );
     expect(screen.getByRole("button", { name: "Dar baixa" })).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Mais ações" }));
-    expect(await screen.findByRole("menuitem", { name: /^Remover/ })).toHaveAttribute("aria-disabled", "true");
+    await screen.findByRole("menuitem", { name: "Ver histórico" });
+    expect(screen.queryByRole("menuitem", { name: /^Remover/ })).not.toBeInTheDocument();
   });
 
   it("does not show 'Como pagar' for a conta to the government that has no payment account", async () => {

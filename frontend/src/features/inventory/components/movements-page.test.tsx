@@ -241,6 +241,25 @@ describe("MovementsPage", () => {
     expect(screen.getByRole("heading", { name: "Sem permissão para ver esta página" })).toBeInTheDocument();
   });
 
+  it.each([
+    [1280, "table"],
+    [360, "list"],
+  ] as const)("shows the reason at %i px, with the full text, and nothing when there is none", async (width, role) => {
+    setViewportWidth(width);
+    const reason = "Contagem do barracão feita pela equipe da tarde, com diferença na segunda baia depois da limpeza";
+    serveMovements(() => [
+      { ...dieselExit, kind: "adjustment", reason },
+      { ...ticketEntry, reason: null },
+    ]);
+    renderPage(<MovementsPage />, { membership: restrictedTo("movement:read") });
+
+    const list = await screen.findByRole(role, { name: "Movimentos de estoque" });
+    const shown = within(list).getAllByText(/^Motivo: /);
+    expect(shown).toHaveLength(1);
+    expect(shown[0]).toHaveTextContent(`Motivo: ${reason}`);
+    expect(shown[0]).toHaveAttribute("title", reason);
+  });
+
   it("shows list rows on a phone", async () => {
     setViewportWidth(360);
     serveMovements(() => [dieselExit]);

@@ -77,9 +77,24 @@ describe("TitlePage", () => {
     );
 
     await userEvent.click(screen.getByRole("button", { name: "Mais ações" }));
-    const remove = await screen.findByRole("menuitem", { name: /Remover/ });
-    expect(remove).toHaveAttribute("aria-disabled", "true");
-    expect(remove).toHaveAccessibleDescription("Vem de uma compra: desfaça a compra.");
+    await screen.findByRole("menuitem", { name: "Ver histórico" });
+    expect(screen.queryByRole("menuitem", { name: /Remover/ })).not.toBeInTheDocument();
+  });
+
+  it("says which operation created the conta, with a link only for who can open it", async () => {
+    const text = "Esta conta foi criada por uma compra. Para tirar, desfaça a operação.";
+    serveTitle(() => purchase);
+    const owner = renderPage(<TitlePage id={TITLE_ID} kind="payable" />);
+    expect(await screen.findByText(text)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Ver a compra" })).toHaveAttribute(
+      "href",
+      "/comercial/compras/01960000-0000-7000-8000-000000000201",
+    );
+    owner.unmount();
+
+    renderPage(<TitlePage id={TITLE_ID} kind="payable" />, { membership: restrictedTo("title:read") });
+    expect(await screen.findByText(text)).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Ver a compra" })).not.toBeInTheDocument();
   });
 
   it("shows 'Sem favorecido' without a link or 'Como pagar' on a payee-less conta", async () => {
@@ -161,6 +176,7 @@ describe("TitlePage", () => {
       ),
     ).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Ver a compra" })).toBeInTheDocument();
+    expect(screen.queryByText(/Esta conta foi criada por/)).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Estornar a baixa de 13/10/2026" }));
     expect(await screen.findByRole("alertdialog")).toHaveTextContent("Depois do estorno, a conta fica em aberto.");
   });

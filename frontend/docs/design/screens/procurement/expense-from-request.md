@@ -42,6 +42,7 @@ flowchart TD
 | The request's page, block "A despesa" | the button "Lançar despesa" (the suggested kind) and, beside it, the `link` button of the other kind: "Lançar como conta a pagar" or "Lançar como compra de insumos" (`purchase-request.md`) |
 | The list's row menu | the item "Lançar despesa" (the suggested kind; `purchase-requests.md`) |
 | The list, filtered by "Falta lançar" | the clerk's queue: each row opens the request or launches directly |
+| The bell | the card "Falta lançar a despesa" leads to that list, with every period (`design-system.md`, app shell, Avisos) |
 
 "Lançar despesa" is the suggested kind when the member may register it, otherwise the other kind when he may; the `link` button shows only the other kind and only when he may register it too. With neither `input_purchase:create` nor `title:create` nothing is drawn (AC-26). The finance module's own pages ("Registrar compra de insumos", "Nova conta a pagar") do not change for someone who comes without a request.
 

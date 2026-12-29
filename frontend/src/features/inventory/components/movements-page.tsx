@@ -90,6 +90,15 @@ function MovementLink({ movement, companyId }: { movement: Movement; companyId: 
   );
 }
 
+function MovementReason({ reason }: { reason: Movement["reason"] }) {
+  if (!reason) return null;
+  return (
+    <span title={reason} className="line-clamp-2 text-sm whitespace-normal text-muted-foreground wrap-anywhere">
+      {`Motivo: ${reason}`}
+    </span>
+  );
+}
+
 function openPeriod(container: HTMLElement | null): void {
   const buttons = Array.from(container?.querySelectorAll("button") ?? []);
   const target =
@@ -162,7 +171,7 @@ function MovementsList() {
       id: "kind",
       header: "Tipo",
       cell: (info) => (
-        <span className="flex flex-col items-start gap-1">
+        <span className="flex max-w-64 flex-col items-start gap-1">
           <MovementBadges
             kind={info.row.original.kind}
             reversed={info.row.original.reversed_by_id !== null}
@@ -170,6 +179,7 @@ function MovementsList() {
           <span className="text-sm lg:hidden">
             <OriginText movement={info.row.original} />
           </span>
+          <MovementReason reason={info.row.original.reason} />
         </span>
       ),
     }),
@@ -376,6 +386,7 @@ function MovementsList() {
               <span className="text-sm">
                 <OriginText movement={movement} />
               </span>
+              <MovementReason reason={movement.reason} />
             </div>
           );
         }}

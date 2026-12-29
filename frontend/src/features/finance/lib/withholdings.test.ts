@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { WITHHELD_TAX_HINTS, generatedTitleHint, titleOriginLabel } from "./labels";
+import { generatedTitleHint, titleOriginLabel } from "./labels";
 import {
   competenceText,
   monthsRedoneText,
@@ -95,10 +95,6 @@ describe("withholdings lib", () => {
 
   it("labels the conta of a month's withheld tax", () => {
     expect(titleOriginLabel("monthly_withholding")).toBe("Imposto retido");
-    expect(generatedTitleHint("monthly_withholding")).toBe(WITHHELD_TAX_HINTS.short);
-    expect(generatedTitleHint("monthly_withholding", { full: true })).toBe(
-      "Vem dos impostos retidos: sai quando as compras do mês forem desfeitas.",
-    );
-    expect(generatedTitleHint("purchase", { full: true })).toBe("Vem de uma compra: desfaça a compra.");
+    expect(generatedTitleHint("monthly_withholding")).toBe("Vem dos impostos retidos.");
   });
 });

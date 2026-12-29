@@ -165,15 +165,9 @@ export const BROKERAGE_ORIGIN = "brokerage";
 export const BROKERAGE_DATE_NOTICE =
   "A data desta conta vem do contrato. Mude a data de pagamento do corretor no contrato.";
 
-export const BROKERAGE_HINTS = {
-  short: "Vem das comissões do corretor.",
-  full: "Vem das comissões do corretor: sai quando o corretor ou as entregas saírem do contrato.",
-};
+export const BROKERAGE_HINT = "Vem das comissões do corretor.";
 
-export const WITHHELD_TAX_HINTS = {
-  short: "Vem dos impostos retidos.",
-  full: "Vem dos impostos retidos: sai quando as compras do mês forem desfeitas.",
-};
+export const WITHHELD_TAX_HINT = "Vem dos impostos retidos.";
 
 const ORIGIN_WORDS: Readonly<Record<OperationOrigin, OriginWords>> = {
   purchase: { indefinite: "uma compra", definite: "a compra" },
@@ -204,11 +198,23 @@ function capitalize(text: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
-export function generatedTitleHint(origin: string, { full = false }: { full?: boolean } = {}): string {
-  if (origin === WITHHELD_TAX_ORIGIN) return full ? WITHHELD_TAX_HINTS.full : WITHHELD_TAX_HINTS.short;
-  if (origin === BROKERAGE_ORIGIN) return full ? BROKERAGE_HINTS.full : BROKERAGE_HINTS.short;
+export function generatedTitleHint(origin: string): string {
+  if (origin === WITHHELD_TAX_ORIGIN) return WITHHELD_TAX_HINT;
+  if (origin === BROKERAGE_ORIGIN) return BROKERAGE_HINT;
   const words = originWords(origin);
   return `Vem de ${words.indefinite}: desfaça ${words.definite}.`;
+}
+
+export function createdByNotice(origin: string): string {
+  if (origin === "employee_payment") {
+    return "Esta conta é de um pagamento a funcionário. O valor não muda: para corrigir, cancele o pagamento e registre de novo. O vencimento pode ser mudado enquanto não houver baixa.";
+  }
+  const operation = isRefundOrigin(origin)
+    ? "um reembolso entre companhias"
+    : isIntercompanyOrigin(origin)
+      ? "um acerto entre companhias"
+      : originWords(origin).indefinite;
+  return `Esta conta foi criada por ${operation}. Para tirar, desfaça a operação.`;
 }
 
 export function capitalizedOrigin(origin: string): string {
