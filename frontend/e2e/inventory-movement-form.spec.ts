@@ -6,6 +6,7 @@ import { aMovement, aProduct, aStockBalance, aUser, errorBody, pageOf } from "@/
 import { continueTo, seedDraft } from "./inventory-steps";
 import { wcagViolations } from "./support/axe";
 import {
+  farm,
   horizontalOverflow,
   mockApi,
   owner,
@@ -56,6 +57,29 @@ async function chooseDiesel(page: Page) {
 }
 
 test.describe("Registrar movimento", () => {
+  test("leads a farm from a fertilizer exit to the application form", async ({ page }) => {
+    const urea = aProduct({ id: "u1", name: "Ureia", category: "fertilizer", subcategory: "urea", unit: "kilogram" });
+    await storeActiveCompany(page, farm.id);
+    await mockApi(
+      page,
+      handlers({
+        ...signedIn({ companies: [{ ...farm, membership: owner.membership }] }),
+        "GET /products": () => ({ status: 200, body: pageOf([urea], 20) }),
+        "GET /products/*": () => ({ status: 200, body: { data: urea } }),
+        "GET /stock-balances": () => ({ status: 200, body: pageOf([], 100) }),
+      }),
+    );
+    await page.goto("/estoque/movimentos/novo?tipo=exit");
+
+    await page.getByRole("combobox", { name: "Produto", exact: true }).click();
+    await page.getByRole("option", { name: /^Ureia/ }).click();
+
+    await expect(page.getByRole("status").filter({ hasText: "pela aplicação no talhão" })).toBeVisible();
+    expect(await wcagViolations(page)).toEqual([]);
+    await page.getByRole("link", { name: "Registrar aplicação" }).click();
+    await expect(page).toHaveURL(/\/lavoura\/aplicacoes\/nova$/);
+  });
+
   test("starts on the kind and walks the two steps of an exit, accessible at every width", { tag: "@visual" }, async ({ page }) => {
     await open(page, "/estoque/movimentos/novo");
 

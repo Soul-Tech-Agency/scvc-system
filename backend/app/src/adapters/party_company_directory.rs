@@ -29,6 +29,13 @@ impl inventory::CompanyDirectory for PartyCompanyDirectory {
     async fn documents(&self, ids: &[Uuid]) -> Result<HashMap<Uuid, Document>, UseCaseError> {
         self.documents_of(ids).await
     }
+
+    async fn kind(
+        &self,
+        company_id: Uuid,
+    ) -> Result<Option<shared_kernel::value_objects::CompanyKind>, UseCaseError> {
+        payroll::CompanyDirectory::kind(self, company_id).await
+    }
 }
 
 #[async_trait]

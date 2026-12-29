@@ -33829,7 +33829,7 @@
             }
           },
           "422": {
-            "description": "A balance would go negative where that is not allowed (`insufficient_stock`: the company's own stock, with or without the flag, or a loss or a `sale` origin), an exit, a correction, or a decrease of a partner's balance beyond it without `confirm_negative_balance: true` (`negative_balance_unconfirmed`); both carry `error.balance` with the balance key and, for the owner or a member with `stock_balance:read`, its `current` and `resulting` quantities (otherwise null), the companies have different owners (`companies_not_same_owner`), or invalid data (`invalid`, with `field`, such as `lines.0.quantity`, `transfer_purpose`, or `reason`); the `Idempotency-Key` already saved a movement with another body (`idempotency_key_reused`), or that movement was reversed since (`idempotency_record_removed`)",
+            "description": "A balance would go negative where that is not allowed (`insufficient_stock`: the company's own stock, with or without the flag, or a loss or a `sale` origin), an exit, a correction, or a decrease of a partner's balance beyond it without `confirm_negative_balance: true` (`negative_balance_unconfirmed`); both carry `error.balance` with the balance key and, for the owner or a member with `stock_balance:read`, its `current` and `resulting` quantities (otherwise null), the companies have different owners (`companies_not_same_owner`), `application_required` (in a Farm, a manual exit without a buyer of an `agrochemical` or `fertilizer` product: record the field application instead), or invalid data (`invalid`, with `field`, such as `lines.0.quantity`, `transfer_purpose`, or `reason`); the `Idempotency-Key` already saved a movement with another body (`idempotency_key_reused`), or that movement was reversed since (`idempotency_record_removed`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -34060,7 +34060,7 @@
             }
           },
           "422": {
-            "description": "What the write would answer, with `index`: `insufficient_stock` with `balance` (the company's stock and the other flows that never go below zero), `invalid` (for example a `reason` over 200 characters), or 0 or more than 50 movements",
+            "description": "What the write would answer, with `index`: `insufficient_stock` with `balance` (the company's stock and the other flows that never go below zero), `application_required` (in a Farm, a manual exit without a buyer of an `agrochemical` or `fertilizer` product: record the field application instead), `invalid` (for example a `reason` over 200 characters), or 0 or more than 50 movements",
             "content": {
               "application/json": {
                 "schema": {

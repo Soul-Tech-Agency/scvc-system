@@ -80,6 +80,7 @@ import { isCalendarDate } from "@/lib/validators";
 import { useWithdrawalMarkup } from "../api/finance";
 import { REGISTER_MOVEMENT_PATH, useRegisterMovement } from "../api/movements";
 import { balanceIn, useOwnerBalances } from "../api/stock-balances";
+import { needsApplication } from "../lib/application-only";
 import { COMPANY_STOCK_LABEL, WITHOUT_HARVEST_LABEL } from "../lib/labels";
 import { errorBalanceOf } from "../lib/error-balance";
 import { isNotFound } from "../lib/page-errors";
@@ -208,6 +209,9 @@ const NO_OTHER_COMPANY = "Você não tem outra companhia do mesmo dono.";
 const COST_HELP =
   "O valor de toda a quantidade, não o preço de uma unidade. Pode ser R$ 0,00 no saldo inicial.";
 const FINANCE_SETTINGS_PATH = "/financeiro/configuracoes";
+const NEW_APPLICATION_PATH = "/lavoura/aplicacoes/nova";
+const APPLICATION_ONLY_TEXT =
+  "Defensivo e fertilizante só saem do estoque pela aplicação no talhão. Se for uma venda, informe o comprador em “Mais detalhes”.";
 
 function salePriceSentence(markup: number): string {
   return `O financeiro cobra a lousa em vigor mais ${formatMoney(markup)} por saca. Se não houver lousa em vigor, a venda espera até a lousa ser lançada.`;
@@ -247,6 +251,7 @@ function apiErrors(transferType: TransferType | null): ApiErrorOptions<MovementF
       insufficient_stock: "quantity",
       [NEGATIVE_BALANCE_UNCONFIRMED]: "none",
       companies_not_same_owner: "destinationCompany",
+      application_required: "alert",
       not_found: "none",
       forbidden: "alert",
       ...REGISTER_KEY_ERRORS,
@@ -471,6 +476,8 @@ function MovementForm() {
   const canReadPartners = useCan("partner:read");
   const userId = useQuery({ ...meQueryOptions(), enabled: false }).data?.id ?? null;
   const companyId = useActiveCompany()?.company.id ?? null;
+  const companyKind = useActiveCompany()?.company.kind;
+  const canApply = useCan("field_application:create");
   const [restoringDraft] = useState(
     () =>
       !hasPreset &&
@@ -946,6 +953,23 @@ function MovementForm() {
     />
   );
 
+  const applicationNotice = needsApplication(companyKind, kind, product?.category, values.counterparty) ? (
+    <Alert variant="info" role="status">
+      <Info aria-hidden="true" />
+      <AlertDescription>
+        {APPLICATION_ONLY_TEXT}
+        {canApply ? (
+          <>
+            {" "}
+            <Link href={NEW_APPLICATION_PATH} className={LINK_CLASS}>
+              Registrar aplicação
+            </Link>
+          </>
+        ) : null}
+      </AlertDescription>
+    </Alert>
+  ) : null;
+
   const originHarvest = grain ? (
     <HarvestPicker
       form={form}
@@ -1331,6 +1355,7 @@ function MovementForm() {
           {missingAlert}
           {blockingNotice}
           {productField}
+          {applicationNotice}
           <OwnerPicker form={form} name="owner" label="De quem é o estoque" />
           {originHarvest}
           {quantityField}

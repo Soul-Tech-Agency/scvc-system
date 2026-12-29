@@ -1,8 +1,8 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use async_trait::async_trait;
 use shared_kernel::UseCaseError;
-use shared_kernel::value_objects::Document;
+use shared_kernel::value_objects::{CompanyKind, Document};
 use uuid::Uuid;
 
 use crate::application::ports::company_directory::CompanyDirectory;
@@ -10,9 +10,15 @@ use crate::application::ports::company_directory::CompanyDirectory;
 #[derive(Default)]
 pub struct FakeCompanyDirectory {
     documents: HashMap<Uuid, Document>,
+    farms: HashSet<Uuid>,
 }
 
 impl FakeCompanyDirectory {
+    pub fn farm(mut self, company_id: Uuid) -> Self {
+        self.farms.insert(company_id);
+        self
+    }
+
     pub fn with(mut self, company_id: Uuid, document: &str) -> Self {
         self.documents
             .insert(company_id, Document::new(document).unwrap());
@@ -31,5 +37,13 @@ impl CompanyDirectory for FakeCompanyDirectory {
                     .map(|document| (*id, document.clone()))
             })
             .collect())
+    }
+
+    async fn kind(&self, company_id: Uuid) -> Result<Option<CompanyKind>, UseCaseError> {
+        Ok(Some(if self.farms.contains(&company_id) {
+            CompanyKind::Farm
+        } else {
+            CompanyKind::GrainMerchant
+        }))
     }
 }

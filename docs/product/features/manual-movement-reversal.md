@@ -141,9 +141,9 @@ The codes, sub-codes and statuses are ADR 0032's (Prancheta). The wording and th
 
 Detailed layout is the Product Designer's (`inbox/reports/paleta-manual-reversal-design.md`, then the design docs).
 
-### S4 (postponed, Q-5): company setting "Defensivos só saem do estoque por aplicação"
+### S4 (replaced on 2026-12-29, FAZ-31): no company setting
 
-Kept for later, its own slice. Decided so far: categories **Defensivos agrícolas (`agrochemical`) and Fertilizantes (`fertilizer`, foliar included)** (Q-6).
+In a Farm, `agrochemical` and `fertilizer` products always leave by a field application (see `application_required` in `backend/crates/inventory/docs/movements.md`). The setting of AC-27 and what follows it is not built. Decided so far: categories **Defensivos agrícolas (`agrochemical`) and Fertilizantes (`fertilizer`, foliar included)** (Q-6).
 
 - **AC-27** A company setting, off by default, named "Defensivos só saem do estoque por aplicação"; who may turn it on and off is decided with the slice.
 - **AC-28** When on, a manual exit with a harvest of use, of a product in those categories, is refused through the web, the API and the assistant with "Com a configuração "Defensivos só saem do estoque por aplicação" ligada, registre o uso deste produto pela aplicação no talhão." Exits without a harvest of use, other categories, field applications, losses and adjustments are not affected.

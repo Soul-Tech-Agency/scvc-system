@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use chrono::{DateTime, Utc};
 use shared_kernel::idempotency::{Attempt, Outcome, RequestKey, once, record_removed};
-use shared_kernel::value_objects::{MovementKind, TransferPurpose, capped_money};
+use shared_kernel::value_objects::{CompanyKind, MovementKind, TransferPurpose, capped_money};
 use shared_kernel::{
     Actor, CallerKind, DomainError, RepositoryError, StockShortfall, UseCaseError,
 };
@@ -690,6 +690,17 @@ impl RegisterMovementUseCase {
             }
         };
 
+        if kind == MovementKind::Exit
+            && request.counterparty_id.is_none()
+            && matches!(product.category().category(), "agrochemical" | "fertilizer")
+            && self.company_directory.kind(company_id).await? == Some(CompanyKind::Farm)
+        {
+            return Err(rule(
+                "application_required",
+                "Defensivo e fertilizante só saem do estoque por uma aplicação no talhão. Registre a aplicação; se for uma venda, informe o comprador.",
+            ));
+        }
+
         self.check_harvest(company_id, &product, origin.harvest_id, 0)
             .await?;
         if let (Some(line), Some(other)) = (destination, &destination_product) {
@@ -1037,6 +1048,48 @@ mod tests {
 
     fn own(world: &World, product: &Product) -> (Uuid, Uuid, Option<Uuid>, Option<Uuid>) {
         (world.company_id, product.id(), None, None)
+    }
+
+    #[tokio::test]
+    async fn a_farm_takes_fertilizer_out_only_by_an_application_or_a_sale() {
+        let company_id = Uuid::now_v7();
+        let actor = member(company_id, &["movement:create"]);
+        let urea = crate::application::usecases::fixtures::urea(company_id);
+        let buyer = Uuid::now_v7();
+        let movements =
+            Arc::new(FakeMovementRepository::default().with_products(std::slice::from_ref(&urea)));
+        let usecase = RegisterMovementUseCase::new(
+            movements.clone(),
+            Arc::new(FakeProductRepository::with(vec![urea.clone()])),
+            Arc::new(FakeHarvestRepository::with(Vec::new())),
+            Arc::new(FakePartnerDirectory::default().with(company_id, buyer, "João")),
+            Arc::new(FakeMembershipDirectory::default()),
+            Arc::new(FakeCompanyDirectory::default().farm(company_id)),
+        );
+        usecase
+            .handle(&actor, entry_of(&urea, 100, 500))
+            .await
+            .unwrap();
+        let exit = || request(MovementKind::Exit, vec![line(&urea, 10)]);
+
+        assert!(matches!(
+            usecase.handle(&actor, exit()).await,
+            Err(UseCaseError::Domain(DomainError::Rule { code, .. })) if code == "application_required"
+        ));
+        assert!(usecase.handle_batch(&actor, vec![exit()], None).await.is_err());
+        assert!(usecase.check_batch(&actor, vec![exit()]).await.is_err());
+        assert_eq!(movements.actions().len(), 1);
+
+        let sale = RegisterMovementRequest {
+            counterparty_id: Some(buyer),
+            ..exit()
+        };
+        usecase.handle(&actor, sale).await.unwrap();
+        let loss = RegisterMovementRequest {
+            reason: Some("Vazou".to_string()),
+            ..request(MovementKind::Loss, vec![line(&urea, 10)])
+        };
+        usecase.handle(&actor, loss).await.unwrap();
     }
 
     #[tokio::test]
