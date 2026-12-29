@@ -365,7 +365,8 @@ pub(crate) mod tests {
 
     use super::*;
     use crate::application::gateways::nfe_gateway::{
-        NfeCarrier, NfeEmitter, NfeInstallment, NfeParty, NfeRecipient, NfeTransport, NfeVehicle,
+        NfeCarrier, NfeEmitter, NfeInstallment, NfeItem, NfeParty, NfeRecipient, NfeTransport,
+        NfeVehicle,
     };
     use crate::application::usecases::fixtures::{address, date, taxes};
     use crate::enterprise::value_objects::payment_means::PaymentMeans;
