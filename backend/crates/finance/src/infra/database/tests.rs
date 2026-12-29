@@ -3410,6 +3410,7 @@ mod withholdings {
                 premium: None,
             }),
             contract: None,
+            producer_note: None,
             withholding_tax_ids: None,
             installments: None,
         }

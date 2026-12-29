@@ -26,6 +26,7 @@ use crate::application::usecases::{
 };
 use crate::enterprise::entities::purchase::{Purchase, PurchaseDraft};
 use crate::enterprise::value_objects::calendar::start_of;
+use crate::enterprise::value_objects::producer_note::ProducerNote;
 use crate::enterprise::value_objects::system_category::SystemCategory;
 
 pub const NEGATIVE_BALANCE_UNCONFIRMED: &str = "negative_balance_unconfirmed";
@@ -39,10 +40,21 @@ pub struct RegisterPurchaseRequest {
     pub purchased_at: Option<DateTime<Utc>>,
     pub spot_price: Option<SpotPriceInput>,
     pub contract: Option<ContractInput>,
+    pub producer_note: Option<ProducerNote>,
     pub withholding_tax_ids: Option<Vec<Uuid>>,
     pub installments: Option<Vec<InstallmentInput>>,
     pub confirm_negative_balance: bool,
     pub retry: Option<RequestKey>,
+}
+
+impl RegisterPurchaseRequest {
+    /// The taxes it names: without the producer's note, none, even when it names no list.
+    fn taxes(&self) -> Option<&[Uuid]> {
+        match (&self.withholding_tax_ids, self.producer_note) {
+            (None, Some(ProducerNote::WithoutNote)) => Some(&[]),
+            (ids, _) => ids.as_deref(),
+        }
+    }
 }
 
 /// The producer's balance the purchase is expected to leave below zero (ADR 0013).
@@ -112,15 +124,15 @@ impl RegisterPurchaseUseCase {
         }
     }
 
-    /// The purchase for a caller who can't read it: refused once its price or its taxes are not
-    /// the ones the request registers.
+    /// The purchase for a caller who can't read it: refused once its price, its taxes or
+    /// the answer about the producer's note are not the ones the request registers.
     async fn as_registered(
         &self,
         request: &RegisterPurchaseRequest,
         purchase: Purchase,
     ) -> Result<Purchase, UseCaseError> {
         let priced = request.spot_price.is_some() || request.contract.is_some();
-        let requested: BTreeSet<Uuid> = match &request.withholding_tax_ids {
+        let requested: BTreeSet<Uuid> = match request.taxes() {
             Some(ids) => ids.iter().copied().collect(),
             None => choose_taxes(
                 &self.repositories,
@@ -138,7 +150,10 @@ impl RegisterPurchaseUseCase {
             .iter()
             .map(|withholding| withholding.tax_id())
             .collect();
-        if purchase.value().is_some() != priced || withheld != requested {
+        if purchase.value().is_some() != priced
+            || withheld != requested
+            || purchase.producer_note() != request.producer_note
+        {
             return Err(key_reused());
         }
         Ok(purchase.without_later_events())
@@ -216,11 +231,14 @@ impl RegisterPurchaseUseCase {
                 "O produtor não tem essa quantidade nesta safra. Se lançar assim, o saldo dele fica negativo.",
             ));
         }
+        if let Some(note) = request.producer_note {
+            purchase.answer_note(note)?;
+        }
         let taxes = choose_taxes(
             &self.repositories,
             actor.company_id(),
             request.producer_id,
-            request.withholding_tax_ids.as_deref(),
+            request.taxes(),
         )
         .await?;
         purchase.withhold(&taxes)?;
@@ -361,6 +379,7 @@ mod tests {
             purchased_at: None,
             spot_price: None,
             contract: None,
+            producer_note: None,
             withholding_tax_ids: None,
             installments: None,
             confirm_negative_balance: false,
@@ -1697,6 +1716,92 @@ mod tests {
 
         assert!(without.withholdings().is_empty());
         assert_eq!(amounts(&with), [("Senar".to_string(), Some(6_000))]);
+    }
+
+    #[tokio::test]
+    async fn without_the_producers_note_the_payable_is_the_gross_and_no_guide_opens() {
+        let kit = withholding_kit();
+        kit.withholding_tax("Funrural", 163, true);
+
+        for withholding_tax_ids in [None, Some(vec![])] {
+            let purchase = register(
+                &kit,
+                RegisterPurchaseRequest {
+                    producer_note: Some(ProducerNote::WithoutNote),
+                    withholding_tax_ids,
+                    ..at_60(&kit, 100, "2026-03-10")
+                },
+            )
+            .await;
+
+            assert_eq!(purchase.producer_note(), Some(ProducerNote::WithoutNote));
+            assert!(purchase.withholdings().is_empty());
+            assert_eq!(kit.payable_of(purchase.id()).amount(), 600_000);
+        }
+        assert!(kit.month_payables().is_empty());
+        let action = kit.store.actions().pop().unwrap();
+        assert_eq!(
+            action.after.unwrap()["purchase"]["producer_note"],
+            "without_note"
+        );
+    }
+
+    #[tokio::test]
+    async fn without_the_producers_note_a_named_tax_is_refused_and_nothing_is_saved() {
+        let kit = withholding_kit();
+        let funrural = kit.withholding_tax("Funrural", 163, true);
+
+        let refused = RegisterPurchaseUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(
+                &kit.owner(),
+                RegisterPurchaseRequest {
+                    producer_note: Some(ProducerNote::WithoutNote),
+                    withholding_tax_ids: Some(vec![funrural.id()]),
+                    ..at_60(&kit, 100, "2026-03-10")
+                },
+            )
+            .await;
+
+        assert!(matches!(
+            refused,
+            Err(UseCaseError::Domain(DomainError::Invalid {
+                field: "withholding_tax_ids",
+                ..
+            }))
+        ));
+        assert!(kit.store.state().purchases.is_empty());
+    }
+
+    #[tokio::test]
+    async fn with_the_producers_note_or_no_answer_the_producers_setting_decides() {
+        let kit = withholding_kit();
+        let funrural = kit.withholding_tax("Funrural", 163, true);
+
+        for producer_note in [Some(ProducerNote::WithNote), None] {
+            let purchase = register(
+                &kit,
+                RegisterPurchaseRequest {
+                    producer_note,
+                    ..at_60(&kit, 100, "2026-03-10")
+                },
+            )
+            .await;
+
+            assert_eq!(purchase.producer_note(), producer_note);
+            assert_eq!(amounts(&purchase), [("Funrural".to_string(), Some(9_780))]);
+            assert_eq!(kit.payable_of(purchase.id()).amount(), 590_220);
+        }
+        kit.producer_setting(&funrural, false);
+        let payroll = register(
+            &kit,
+            RegisterPurchaseRequest {
+                producer_note: Some(ProducerNote::WithNote),
+                ..at_60(&kit, 100, "2026-03-10")
+            },
+        )
+        .await;
+        assert!(payroll.withholdings().is_empty());
+        assert_eq!(kit.payable_of(payroll.id()).amount(), 600_000);
     }
 
     #[tokio::test]

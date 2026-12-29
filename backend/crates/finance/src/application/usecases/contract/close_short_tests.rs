@@ -67,6 +67,7 @@ async fn receive(kit: &Kit, contract_id: Uuid, count: i64) {
                     contract_id,
                     board_price_id: None,
                 }),
+                producer_note: None,
                 withholding_tax_ids: Some(Vec::new()),
                 installments: None,
                 confirm_negative_balance: true,

@@ -1066,6 +1066,30 @@ async fn a_purchase_whose_price_or_taxes_changed_since_is_shown_only_to_who_read
 }
 
 #[sqlx::test(migrations = false)]
+async fn a_purchase_whose_note_answer_changed_since_is_shown_only_to_who_reads(pool: PgPool) {
+    let http = Http::new(&pool).await;
+    let case = purchase(&http).await;
+    let (clerk, key) = (case.clerk(&http), Uuid::now_v7());
+    let saved = case.saved(&http, &clerk, Some(key)).await;
+    owner_calls(
+        &http,
+        Method::PATCH,
+        &uri_of(case.uri, &saved),
+        json!({ "producer_note": "with_note" }),
+    )
+    .await;
+
+    let refused = case.refused(&http, &clerk, key, &case.body).await;
+    let shown = case
+        .repeated(&http, &reader(&clerk, PURCHASE_READER), key)
+        .await;
+
+    assert_eq!(refused, "idempotency_key_reused");
+    assert_eq!(shown["data"]["producer_note"], "with_note");
+    assert_eq!(shown["data"]["net_value"], saved["data"]["net_value"]);
+}
+
+#[sqlx::test(migrations = false)]
 async fn a_purchase_with_the_default_taxes_is_shown_to_who_creates_until_they_change(pool: PgPool) {
     let http = Http::new(&pool).await;
     let mut case = purchase(&http).await;

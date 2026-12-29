@@ -1418,6 +1418,90 @@ async fn a_purchase_below_the_balance_needs_the_confirmation_and_answers_the_neg
 }
 
 #[sqlx::test(migrations = false)]
+async fn the_answer_about_the_producers_note_is_saved_changed_and_read(pool: PgPool) {
+    let api = api(&pool).await;
+    api.stock.set(
+        api.company_id,
+        api.soybean,
+        Some(api.producer),
+        Some(api.harvest),
+        800 * SACK,
+    );
+    api.created(
+        "/board-prices",
+        json!({ "product_id": api.soybean, "effective_at": "2026-03-10T08:00:00-03:00", "price_per_sack": 6_000 }),
+    )
+    .await;
+    let tax = api
+        .created(
+            "/withholding-taxes",
+            json!({ "name": "Funrural", "rate": "1.63", "withheld_by_default": true, "active": true, "payee_id": api.producer, "due_day": 20 }),
+        )
+        .await;
+    let body = |extra: Value| {
+        let mut body = json!({
+            "producer_id": api.producer, "product_id": api.soybean, "harvest_id": api.harvest,
+            "quantity": 100 * SACK, "purchased_on": "2026-03-10", "spot_price": {}
+        });
+        body.as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        body
+    };
+
+    let unanswered = api.created("/purchases", body(json!({}))).await;
+    let without = api
+        .created(
+            "/purchases",
+            body(json!({ "producer_note": "without_note", "withholding_tax_ids": [] })),
+        )
+        .await;
+
+    assert_eq!(
+        unanswered.as_object().unwrap().get("producer_note"),
+        Some(&Value::Null)
+    );
+    assert_eq!(unanswered["net_value"], 590_220);
+    assert_eq!(without["producer_note"], "without_note");
+    assert_eq!(without["net_value"], 600_000);
+    assert_eq!(without["title_amount"], 600_000);
+
+    let (status, answer) = api
+        .owner(
+            Method::POST,
+            "/purchases",
+            Some(body(
+                json!({ "producer_note": "without_note", "withholding_tax_ids": [tax["id"]] }),
+            )),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{answer}");
+    assert_eq!(answer["error"]["field"], "withholding_tax_ids");
+    let (status, code) = api
+        .error(
+            Method::POST,
+            "/purchases",
+            Some(body(json!({ "producer_note": "maybe" }))),
+        )
+        .await;
+    assert_eq!(
+        (status, code.as_str()),
+        (StatusCode::BAD_REQUEST, "bad_request")
+    );
+
+    let uri = format!("/purchases/{}", id(&without));
+    api.ok(
+        Method::PATCH,
+        &uri,
+        Some(json!({ "producer_note": "with_note", "withholding_tax_ids": [tax["id"]] })),
+    )
+    .await;
+    let read = api.ok(Method::GET, &uri, None).await;
+    assert_eq!(read["data"]["producer_note"], "with_note");
+    assert_eq!(read["data"]["title_amount"], 590_220);
+}
+
+#[sqlx::test(migrations = false)]
 async fn a_purchases_negative_balance_hides_the_quantity_without_stock_balance_read(pool: PgPool) {
     let api = api(&pool).await;
     api.stock.set(

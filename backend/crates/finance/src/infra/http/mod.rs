@@ -1292,6 +1292,7 @@ pub struct StatementsApiDoc;
         contract_link::ContractLinkListBody,
         contract_link::RemovedContractLinkData,
         contract_link::RemovedContractLinkBody,
+        purchase::ProducerNoteData,
         purchase::SpotPriceBody,
         purchase::ContractPriceBody,
         purchase::RegisterPurchaseBody,

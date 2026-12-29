@@ -20,6 +20,7 @@ use crate::enterprise::value_objects::input_purchase_status::InputPurchaseStatus
 use crate::enterprise::value_objects::owner_group::OwnerGroup;
 use crate::enterprise::value_objects::payment_modality::PaymentModality;
 use crate::enterprise::value_objects::pricing::Pricing;
+use crate::enterprise::value_objects::producer_note::ProducerNote;
 use crate::enterprise::value_objects::quality_limit::{QualityLimitKind, QualityUnit};
 use crate::enterprise::value_objects::title_kind::TitleKind;
 use crate::enterprise::value_objects::title_origin::TitleOriginKind;
@@ -199,6 +200,13 @@ pub fn purchase_status(status: CommercialStatus) -> &'static str {
         CommercialStatus::Priced => PRICED,
         CommercialStatus::Canceled => CANCELED,
         CommercialStatus::Reverted => UNDONE,
+    }
+}
+
+pub fn producer_note(note: ProducerNote) -> &'static str {
+    match note {
+        ProducerNote::WithNote => "Com nota",
+        ProducerNote::WithoutNote => "Sem nota",
     }
 }
 

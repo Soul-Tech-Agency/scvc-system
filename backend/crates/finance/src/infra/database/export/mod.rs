@@ -50,6 +50,7 @@ use crate::enterprise::value_objects::owner_group::OwnerGroup;
 use crate::enterprise::value_objects::paid_days::days_of;
 use crate::enterprise::value_objects::payment_modality::PaymentModality;
 use crate::enterprise::value_objects::pricing::Pricing;
+use crate::enterprise::value_objects::producer_note::ProducerNote;
 use crate::enterprise::value_objects::quality_limit::{QualityLimitKind, QualityUnit};
 use crate::enterprise::value_objects::system_category::SystemCategory;
 use crate::enterprise::value_objects::title_kind::TitleKind;
@@ -1080,6 +1081,7 @@ struct PurchaseRow {
     competence: NaiveDate,
     competence_source: String,
     competence_pending: Option<NaiveDate>,
+    producer_note: Option<String>,
 }
 
 async fn purchases(
@@ -1105,6 +1107,7 @@ async fn purchases(
         "Origem da competência",
         "Competência pendente",
         "Hora da compra",
+        "Nota do produtor",
     ]);
     each_row(
         conn,
@@ -1114,7 +1117,7 @@ async fn purchases(
                 COALESCE(p.competence, date_trunc('month', p.purchased_on::timestamp)::date)
                   AS competence,
                 COALESCE(p.competence_source, 'purchased_on') AS competence_source,
-                p.competence_pending
+                p.competence_pending, p.producer_note
          FROM finance.purchases p
          LEFT JOIN finance.purchase_spot_prices s ON s.purchase_id = p.id
          WHERE p.company_id = $1 AND p.id > $2
@@ -1126,6 +1129,11 @@ async fn purchases(
         |row: PurchaseRow| {
             let status: CommercialStatus = row.status.parse().map_err(corrupt)?;
             let source: CompetenceSource = row.competence_source.parse().map_err(corrupt)?;
+            let note = row
+                .producer_note
+                .map(|note| note.parse::<ProducerNote>())
+                .transpose()
+                .map_err(corrupt)?;
             csv.row([
                 CsvField::uuid(row.id),
                 CsvField::uuid(row.producer_id),
@@ -1153,6 +1161,8 @@ async fn purchases(
                     .unwrap_or_default(),
                 row.purchased_at
                     .map(|moment| CsvField::text(format_time(moment)))
+                    .unwrap_or_default(),
+                note.map(|note| CsvField::text(labels::producer_note(note)))
                     .unwrap_or_default(),
             ]);
             Ok(())

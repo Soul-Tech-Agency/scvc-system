@@ -7,6 +7,7 @@ use crate::enterprise::value_objects::calendar::{date_of, today};
 use crate::enterprise::value_objects::commercial_status::CommercialStatus;
 use crate::enterprise::value_objects::competence::Competence;
 use crate::enterprise::value_objects::money::{cents, value_of};
+use crate::enterprise::value_objects::producer_note::ProducerNote;
 use crate::enterprise::value_objects::text::NAME;
 use crate::enterprise::value_objects::withholding_rate::{FULL_RATE, WithholdingRate};
 use crate::enterprise::value_objects::withholding_status::WithholdingStatus;
@@ -204,6 +205,7 @@ pub struct Purchase {
     spot_price: Option<SpotPrice>,
     contract_id: Option<Uuid>,
     item: PurchaseItem,
+    producer_note: Option<ProducerNote>,
     withholdings: Vec<PurchaseWithholding>,
     status: CommercialStatus,
     stock_movement_id: Option<Uuid>,
@@ -235,6 +237,7 @@ pub struct PurchaseRecord {
     pub spot_price: Option<SpotPrice>,
     pub contract_id: Option<Uuid>,
     pub item: PurchaseItem,
+    pub producer_note: Option<ProducerNote>,
     pub withholdings: Vec<PurchaseWithholding>,
     pub status: CommercialStatus,
     pub stock_movement_id: Option<Uuid>,
@@ -301,6 +304,7 @@ impl Purchase {
             spot_price: None,
             contract_id: None,
             item: PurchaseItem::unpriced(draft.quantity),
+            producer_note: None,
             withholdings: Vec::new(),
             status: CommercialStatus::Pending,
             stock_movement_id: None,
@@ -331,6 +335,7 @@ impl Purchase {
             spot_price: record.spot_price,
             contract_id: record.contract_id,
             item: record.item,
+            producer_note: record.producer_note,
             withholdings: record.withholdings,
             status: record.status,
             stock_movement_id: record.stock_movement_id,
@@ -424,6 +429,11 @@ impl Purchase {
         self.item.value
     }
 
+    /// Whether it has the producer's note; `None` in a purchase nobody answered it for.
+    pub fn producer_note(&self) -> Option<ProducerNote> {
+        self.producer_note
+    }
+
     pub fn withholdings(&self) -> &[PurchaseWithholding] {
         &self.withholdings
     }
@@ -452,8 +462,23 @@ impl Purchase {
         self.check_pending()
     }
 
+    /// Without the producer's note nothing is withheld, so the taxes it had leave it.
+    pub fn answer_note(&mut self, note: ProducerNote) -> Result<(), DomainError> {
+        self.check_open()?;
+        if note == ProducerNote::WithoutNote {
+            self.withholdings.clear();
+        }
+        self.producer_note = Some(note);
+        Ok(())
+    }
+
     pub fn withhold(&mut self, taxes: &[WithholdingTax]) -> Result<(), DomainError> {
         self.check_open()?;
+        if self.producer_note == Some(ProducerNote::WithoutNote) && !taxes.is_empty() {
+            return Err(invalid_taxes(
+                "Compra sem nota do produtor não tem imposto retido.",
+            ));
+        }
         let mut ids: Vec<Uuid> = taxes.iter().map(WithholdingTax::id).collect();
         ids.sort();
         ids.dedup();
@@ -1071,6 +1096,45 @@ mod tests {
                 ..
             })
         ));
+    }
+
+    #[test]
+    fn without_the_producers_note_the_taxes_leave_and_none_enters() {
+        let funrural = tax("Funrural", 163);
+        let mut purchase = priced_at_60(100);
+        purchase.withhold(std::slice::from_ref(&funrural)).unwrap();
+        assert_eq!(purchase.net_value(), Some(590_220));
+
+        purchase.answer_note(ProducerNote::WithoutNote).unwrap();
+
+        assert!(purchase.withholdings().is_empty());
+        assert_eq!(purchase.net_value(), Some(600_000));
+        assert!(matches!(
+            purchase.withhold(std::slice::from_ref(&funrural)),
+            Err(DomainError::Invalid {
+                field: "withholding_tax_ids",
+                ..
+            })
+        ));
+        purchase.withhold(&[]).unwrap();
+        purchase.answer_note(ProducerNote::WithNote).unwrap();
+        purchase.withhold(&[funrural]).unwrap();
+        assert_eq!(purchase.net_value(), Some(590_220));
+    }
+
+    #[test]
+    fn an_undone_purchase_takes_no_answer_about_the_note() {
+        let mut purchase = priced_at_60(1);
+        purchase.undo(false, None);
+
+        assert!(matches!(
+            purchase.answer_note(ProducerNote::WithNote),
+            Err(DomainError::Rule {
+                code: "purchase_not_pending",
+                ..
+            })
+        ));
+        assert_eq!(purchase.producer_note(), None);
     }
 
     #[test]

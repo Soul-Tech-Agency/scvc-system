@@ -14,6 +14,7 @@ use crate::enterprise::entities::purchase::{
     Purchase, PurchaseItem, PurchaseRecord, PurchaseWithholding, SpotPrice,
 };
 use crate::enterprise::value_objects::commercial_status::CommercialStatus;
+use crate::enterprise::value_objects::producer_note::ProducerNote;
 use crate::enterprise::value_objects::withholding_rate::WithholdingRate;
 use crate::enterprise::value_objects::withholding_status::WithholdingStatus;
 
@@ -21,6 +22,7 @@ macro_rules! select_purchases {
     () => {
         "SELECT p.id, p.company_id, p.producer_id, p.product_id, p.quantity, p.purchased_on,
                 p.purchased_at, p.harvest_id, p.contract_id, p.status, p.stock_movement_id, p.rejection_code,
+                p.producer_note,
                 p.version, p.created_at,
                 COALESCE(p.competence, date_trunc('month', p.purchased_on::timestamp)::date)
                   AS competence,
@@ -63,6 +65,7 @@ struct PurchaseRow {
     status: String,
     stock_movement_id: Option<Uuid>,
     rejection_code: Option<String>,
+    producer_note: Option<String>,
     version: i64,
     created_at: DateTime<Utc>,
     competence: NaiveDate,
@@ -156,6 +159,11 @@ impl PurchaseRow {
                 self.item_value,
             )
             .map_err(corrupt)?,
+            producer_note: self
+                .producer_note
+                .map(|note| note.parse::<ProducerNote>())
+                .transpose()
+                .map_err(corrupt)?,
             withholdings,
             status: self.status.parse::<CommercialStatus>().map_err(corrupt)?,
             stock_movement_id: self.stock_movement_id,

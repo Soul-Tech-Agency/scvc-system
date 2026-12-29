@@ -499,6 +499,7 @@ async fn changing_a_purchase_whose_payable_has_a_live_creditor_forgiveness_is_re
                     premium: None,
                 }),
                 contract: None,
+                producer_note: None,
                 withholding_tax_ids: None,
                 installments: None,
             },
