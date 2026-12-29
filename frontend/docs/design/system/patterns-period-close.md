@@ -48,7 +48,7 @@ A month that was reopened and closed again is "Fechado no financeiro". A mark ne
 | "Depois de fechada, ninguém lança, altera nem remove movimentos desta conta em {mês por extenso}. Só o dono pode reabrir, com um motivo." | closing an account | approved |
 | "Esta é a última conta aberta: o mês {mm/aaaa} também fecha e trava valores não cobrados e contas pagas por outra pessoa." | closing the last required account | proposed 2026-12-29 |
 | "O mês fechado ainda não trava notas fiscais, Funrural, folha, compensações da troca por insumos, pagamentos entre companhias nem estoque." | the month is closed or about to close; farm: without "Funrural"; `locks.stock` true: without "estoque" | proposed 2026-12-29 |
-| "Os outros donos serão avisados por e-mail e WhatsApp, com o seu nome e o motivo." | reopening an account; never when only the month is reopened, which tells nobody (user, 2026-12-29) | approved |
+| "Os outros donos serão avisados aqui no sistema, com o seu nome e o motivo." | reopening an account; the other owners see it in the bell, with sound (user, 2026-12-29). The month dialog keeps its own line, and its reopening shows in the bell too | approved |
 
 **What the month locks today (user, 2026-12-29).** The screens say only what the server locks. Stock follows one flag of the month's state (`locks.stock`): false, it is among what is not locked yet; true, it joins the list of locks. Received invoices, Funrural, payroll, the barter offsets, and the payments between companies have no lock yet: when one is built, its name moves from the notice to the list in the same change.
 

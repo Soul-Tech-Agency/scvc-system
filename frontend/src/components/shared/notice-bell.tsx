@@ -9,6 +9,7 @@ import { PURGE_SIGNAL, useNoticeSound } from "@/components/shared/use-notice-sou
 import { useNoticeToast } from "@/components/shared/use-notice-toast";
 import { useWeighingNotices } from "@/components/shared/weighing-notices";
 import { usePurchaseNotices } from "@/components/shared/purchase-notices";
+import { useReopenNotices } from "@/components/shared/reopen-notices";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -80,6 +81,7 @@ export function NoticeBell({
     useCertificateNotices(membership.role === "owner"),
     useWeighingNotices(kind, membership),
     usePurchaseNotices(membership),
+    useReopenNotices(membership),
   ];
   const isDesktop = useMediaQuery("(min-width: 768px)", true);
   const titleId = useId();

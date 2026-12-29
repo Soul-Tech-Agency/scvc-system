@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronRight, FileText, Scale, ShoppingCart, Ticket, type LucideIcon } from "lucide-react";
+import { CalendarCheck, ChevronRight, FileText, Scale, ShoppingCart, Ticket, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 
@@ -16,6 +16,7 @@ const CATEGORIES: Readonly<Record<NoticeCategory, CategoryLook>> = {
   tickets: { name: "Tickets", short: "Tickets", icon: Ticket, card: "bg-warning-soft", accent: "text-warning" },
   invoices: { name: "Notas fiscais", short: "Notas", icon: FileText, card: "bg-info-soft", accent: "text-info" },
   purchases: { name: "Compras", short: "Compras", icon: ShoppingCart, card: "bg-secondary", accent: "text-secondary-foreground" },
+  closing: { name: "Fechamento", short: "Fechamento", icon: CalendarCheck, card: "bg-warning-soft", accent: "text-warning" },
 };
 
 const URGENT = { word: "Urgente", card: "bg-destructive-soft", accent: "text-destructive" } as const;

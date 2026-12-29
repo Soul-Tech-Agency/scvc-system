@@ -336,7 +336,7 @@ export const DIALOG_TEXTS = {
   alsoMonth: (month: string, detail: string | null) =>
     `O mês ${formatYearMonth(month)}${detail ? ` (${detail})` : ""}`,
   alsoMonthDetail: () => lockedList(false),
-  ownersTold: "Os outros donos serão avisados por e-mail e WhatsApp, com o seu nome e o motivo.",
+  ownersTold: "Os outros donos serão avisados aqui no sistema, com o seu nome e o motivo.",
   onlyOwner: "Fica registrado quem reabriu e o motivo.",
   reopenAccount: "Reabrir conta",
   reopening: "Reabrindo…",

@@ -1410,3 +1410,7 @@ Not a question: the user's sample Sicredi OFX is still needed (AC-2, D5.3, F5).
   - (b) quem tem só "Enviar extrato" ou "Conciliar extrato" também abre as telas, mas sem saldos, diferenças e motivos de reabertura.
 
   **Recomendo (a)**: é a regra já aprovada (AC-29), não mostra saldos a quem não pode ver contas, e é mais simples.
+
+## Revision 15 (2026-12-29): the owners are told in the bell
+
+D7.1 "Told" is replaced by the bell (user, 2026-12-29). The other owners see every reopen, of an account or of the month alone, in the system's bell with sound, read from the close tables (no new table). `notification` keeps the `AccountPeriodReopened` subscriber, which only records the event as handled; template rows and past deliveries stay.

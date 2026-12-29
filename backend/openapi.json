@@ -45756,6 +45756,76 @@
         ]
       }
     },
+    "/period-closes/reopened": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_reopened_periods",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Accounts and months reopened by another owner and not closed again. Not paged",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReopenedPeriodsBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "No active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Only an owner, signed in (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/permissions": {
       "get": {
         "tags": [
@@ -105772,6 +105842,61 @@
               "type": "string"
             },
             "description": "`yyyy-MM`, ascending"
+          }
+        }
+      },
+      "ReopenedPeriodData": {
+        "type": "object",
+        "required": [
+          "account_name",
+          "months",
+          "reopened_at",
+          "reopened_by_name",
+          "reason"
+        ],
+        "properties": {
+          "account_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Null when only the month was reopened"
+          },
+          "months": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "`yyyy-MM`, ascending: what is still not closed again"
+          },
+          "reason": {
+            "type": "string",
+            "description": "Personal field"
+          },
+          "reopened_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "reopened_by_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "ReopenedPeriodsBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReopenedPeriodData"
+            },
+            "description": "Newest first"
           }
         }
       },

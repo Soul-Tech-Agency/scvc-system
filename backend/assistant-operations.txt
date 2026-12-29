@@ -256,6 +256,7 @@ finance_quality_standard_list              read       -        Listar padrões d
 finance_quality_standard_update            write      -        Atualizar padrão de qualidade
 finance_receiving_capacity                 read       -        Capacidade de recebimento
 finance_reconciliation_get                 closed     -        -
+finance_reopened_periods                   closed     -        -
 finance_sale_cancel                        write      soft     Cancelar venda
 finance_sale_get                           read       -        Consultar venda
 finance_sale_list                          read       -        Listar vendas

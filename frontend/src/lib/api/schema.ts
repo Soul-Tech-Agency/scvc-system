@@ -4597,6 +4597,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/period-closes/reopened": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["finance_reopened_periods"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/permissions": {
         parameters: {
             query?: never;
@@ -17744,6 +17760,21 @@ export interface components {
             account_months: string[];
             /** @description `yyyy-MM`, ascending */
             company_months: string[];
+        };
+        ReopenedPeriodData: {
+            /** @description Null when only the month was reopened */
+            account_name: string | null;
+            /** @description `yyyy-MM`, ascending: what is still not closed again */
+            months: string[];
+            /** @description Personal field */
+            reason: string;
+            /** Format: date-time */
+            reopened_at: string;
+            reopened_by_name: string | null;
+        };
+        ReopenedPeriodsBody: {
+            /** @description Newest first */
+            data: components["schemas"]["ReopenedPeriodData"][];
         };
         ReplaceDocumentForm: {
             captured_at?: string | null;
@@ -56104,6 +56135,65 @@ export interface operations {
                 };
             };
             503: components["responses"]["Timeout"];
+        };
+    };
+    finance_reopened_periods: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Accounts and months reopened by another owner and not closed again. Not paged */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReopenedPeriodsBody"];
+                };
+            };
+            /** @description No active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Only an owner, signed in (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
         };
     };
     app_permission_list: {

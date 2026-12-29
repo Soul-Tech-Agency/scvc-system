@@ -260,10 +260,12 @@ An intercompany payment, or its reversal, is refused when the offering company's
 | Reason (Q-18) | required, trimmed, 10 to 200 characters, no control characters |
 | Account | marks the close reopened (who, when, reason; never deleted), reopens every later closed month of that account (Q-7), and, if M or a later month that required the account was a closed month, reopens it in the same commit |
 | Month alone (Q-9b, Q-28 (fech.)) | "Reabrir mês" reopens only M's month lock (what it covers today: What the closed month locks today); its accounts and every later month stay closed. While M is open, its stock and Funrural may change, and with them the cumulative positions shown for later closed months (stock balance on a date, Funrural to date); later months' own records stay locked. The dialog says so: "Os meses seguintes continuam fechados, mas o saldo de estoque e o Funrural acumulado que eles mostram podem mudar enquanto este mês estiver reaberto." (farm: "Os meses seguintes continuam fechados, mas o saldo de estoque que eles mostram pode mudar enquanto este mês estiver reaberto."; approved by the Maestro under the user's delegation of 2026-12-19) |
-| Told (Q-14) | every reopen (account or month) e-mails and WhatsApps all the company's owners, with who and the reason; texts in Reopen notice below. Built for the account reopen; **a month reopened alone tells nobody yet**, it only records who and the reason |
+| Told (user, 2026-12-29, replaces Q-14 and AC-36) | the other owners see every reopen, of an account or of the month alone, in the system's bell with sound, with who and the reason. No e-mail and no WhatsApp |
 | Events, audit | `AccountPeriodReopened`; `MonthReopened` decided, not built; `finance.account_period.reopen`, `finance.month_period.reopen` |
 
 ### Reopen notice (AC-36)
+
+**Withdrawn (user, 2026-12-29).** The texts below are no longer sent; they stay for the deliveries already made. The notice is read from the closing itself by `GET /period-closes/reopened` (`usecases::period_close::reopened`, signed-in owner only, no table): the accounts and months reopened by another owner and not closed again, newest first, one entry per reopen, with who, when and the reason.
 
 Only the account reopen is sent today: `MonthReopened` is not published, so the month text below is decided, not sent.
 

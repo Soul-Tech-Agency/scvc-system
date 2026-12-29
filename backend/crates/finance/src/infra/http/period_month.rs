@@ -18,6 +18,7 @@ use crate::application::usecases::period_close::months::{
     GetMonthRequest, GetMonthUseCase, HistoryEntry, ListMonthsRequest, ListMonthsUseCase,
     MonthAccountView, MonthDetail, MonthSummary,
 };
+use crate::application::usecases::period_close::reopened::{ListReopenedUseCase, ReopenedPeriod};
 
 fn yyyy_mm(month: NaiveDate) -> String {
     month.format("%Y-%m").to_string()
@@ -149,6 +150,65 @@ impl MonthAccountData {
             can_close: view.can_close.as_ref().map(CanCloseData::of),
             reopen_preview: view.reopen_preview.as_ref().map(ReopenedMonthsData::of),
         }
+    }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct ReopenedPeriodData {
+    /// Null when only the month was reopened
+    #[schema(required = true)]
+    account_name: Option<String>,
+    /// `yyyy-MM`, ascending: what is still not closed again
+    months: Vec<String>,
+    reopened_at: DateTime<Utc>,
+    #[schema(required = true)]
+    reopened_by_name: Option<String>,
+    /// Personal field
+    reason: String,
+}
+
+impl ReopenedPeriodData {
+    fn of(period: &ReopenedPeriod) -> Self {
+        Self {
+            account_name: period.account_name.clone(),
+            months: period.months.iter().copied().map(yyyy_mm).collect(),
+            reopened_at: period.reopened_at,
+            reopened_by_name: period.reopened_by_name.clone(),
+            reason: period.reason.clone(),
+        }
+    }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct ReopenedPeriodsBody {
+    /// Newest first
+    data: Vec<ReopenedPeriodData>,
+}
+
+#[utoipa::path(
+    get,
+    path = "/period-closes/reopened",
+    operation_id = "finance_reopened_periods",
+    tag = "finance",
+    security(("session" = [])),
+    responses(
+        (status = 200, description = "Accounts and months reopened by another owner and not closed again. Not paged", body = ReopenedPeriodsBody),
+        (status = 400, description = "No active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Only an owner, signed in (`forbidden`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn reopened(State(statements): StatementsState, actor: Actor) -> Response {
+    match ListReopenedUseCase::new(statements.reader.clone(), statements.months.clone())
+        .handle(&actor)
+        .await
+    {
+        Ok(response) => Json(ReopenedPeriodsBody {
+            data: response.data.iter().map(ReopenedPeriodData::of).collect(),
+        })
+        .into_response(),
+        Err(error) => error.into_response(),
     }
 }
 

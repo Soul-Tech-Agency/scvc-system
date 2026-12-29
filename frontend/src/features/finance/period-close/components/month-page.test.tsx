@@ -317,7 +317,7 @@ describe("MonthPage", () => {
     expect(within(dialog).getByText("Sicredi Principal em 08/2026")).toBeInTheDocument();
     expect(within(dialog).getByText("O mês 08/2026 (valores não cobrados e contas pagas por outra pessoa)")).toBeInTheDocument();
     expect(
-      await within(dialog).findByText("Os outros donos serão avisados por e-mail e WhatsApp, com o seu nome e o motivo."),
+      await within(dialog).findByText("Os outros donos serão avisados aqui no sistema, com o seu nome e o motivo."),
     ).toBeInTheDocument();
     await user.type(within(dialog).getByLabelText("Motivo"), "curto");
     await user.click(within(dialog).getByRole("button", { name: "Reabrir conta" }));

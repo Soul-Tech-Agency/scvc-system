@@ -827,9 +827,7 @@ mod persistence_tests {
     }
 
     #[sqlx::test(migrations = false)]
-    async fn an_account_reopen_notice_is_saved_once_per_owner_and_channel_without_the_reason(
-        pool: PgPool,
-    ) {
+    async fn an_account_reopen_is_recorded_once_and_sends_nothing(pool: PgPool) {
         migrate(&pool).await;
         let (company_id, ana, bruno) = (Uuid::now_v7(), ana(), bruno());
         let gateway = Arc::new(FakeMessageGateway::default());
@@ -858,21 +856,9 @@ mod persistence_tests {
         subscriber.handle(&event).await.unwrap();
         subscriber.handle(&event).await.unwrap();
 
-        assert_eq!(gateway.sent().len(), 4);
-        let templates: Vec<String> =
-            sqlx::query_scalar("SELECT template FROM notification.deliveries")
-                .fetch_all(&pool)
-                .await
-                .unwrap();
-        assert_eq!(templates, ["account_period_reopened"; 4]);
+        assert!(gateway.sent().is_empty());
+        assert_eq!(count(&pool, "notification.deliveries").await, 0);
         assert_eq!(count(&pool, "notification.inbox").await, 1);
-        let audits = audits(&pool).await;
-        assert_eq!(audits.len(), 4);
-        assert!(
-            audits
-                .iter()
-                .all(|audit| !audit.to_string().contains("energia"))
-        );
     }
 
     #[sqlx::test(migrations = false)]

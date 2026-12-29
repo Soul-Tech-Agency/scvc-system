@@ -119,7 +119,7 @@ Reads this module needs from other modules (see Queries between modules in `back
 | `ScheduledSalaryAmountChanged` | after `EmployeeSalaryLaunchAmountChanged` set the launch's payment and payable to `amount`, or found it already had it | `company_id`, `launch_id`, `change_id`, `amount` | `staff` (applies the pending amount of the matching `change_id`) |
 | `ScheduledSalaryAmountChangeRefused` | after `EmployeeSalaryLaunchAmountChanged` changed nothing | `company_id`, `launch_id`, `change_id`, `code` (`title_has_settlements`, `payment_canceled`, `not_found`) | `staff` (clears the pending amount of the matching `change_id`) |
 | `AccountPeriodClosed` | in the transaction of an account close (see `docs/period-close.md`) | `company_id`, `account_id`, `month`, `close_id`, `occurred_at` | none yet |
-| `AccountPeriodReopened` | in the transaction of an account reopen (see `docs/period-close.md`) | `company_id`, `account_id`, `months` (the account's months reopened), `company_months` (the month closes reopened with them), `reopened_by`, `reason`, `occurred_at`, `account_name` | `notification` (the reopen notice to every owner) |
+| `AccountPeriodReopened` | in the transaction of an account reopen (see `docs/period-close.md`) | `company_id`, `account_id`, `months` (the account's months reopened), `company_months` (the month closes reopened with them), `reopened_by`, `reason`, `occurred_at`, `account_name` | `notification` (records it; no message since 2026-12-29, the bell reads the closing) |
 
 **Consumes**
 
