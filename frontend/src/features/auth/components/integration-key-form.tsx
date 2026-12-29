@@ -130,7 +130,8 @@ function KeyFields({
 }) {
   const membership = useActiveCompany()?.membership;
   const catalog = usePermissionCatalog(undefined, held);
-  const grantable = membership?.role === "owner" ? "all" : (membership?.permissions ?? []);
+  const isOwner = membership?.role === "owner";
+  const ownGrants = (membership?.permissions ?? []).filter((code) => !FISCAL_OWNER_GRANTED.includes(code));
   return (
     <>
       <FormField
@@ -159,7 +160,7 @@ function KeyFields({
               )}
               value={field.value}
               onChange={field.onChange}
-              grantable={grantable}
+              grantable={isOwner ? "all" : [...ownGrants, ...field.value]}
               excludeResources={EXCLUDED_RESOURCES}
               disabled={disabled}
               error={fieldState.error?.message}

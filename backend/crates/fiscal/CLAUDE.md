@@ -61,7 +61,7 @@ product_tax:read  product_tax:update
 fiscal_profile:read
 ```
 
-The fiscal profile and the certificate are owner only, except reading the profile (`fiscal_profile:read`). Only an owner grants `tax_rule:create`, `tax_rule:update`, `tax_rule:delete`, and `fiscal_profile:read` (`OWNER_GRANTED_PERMISSIONS`).
+The fiscal profile and the certificate are owner only, except reading the profile (`fiscal_profile:read`). Only an owner grants `tax_rule:create`, `tax_rule:update`, `tax_rule:delete`, `fiscal_profile:read`, `product_tax:update`, `tax_profile:create`, `tax_profile:update`, `tax_profile:delete`, and `partner_tax_profile:update` (`OWNER_GRANTED_PERMISSIONS`).
 
 ## Routes
 

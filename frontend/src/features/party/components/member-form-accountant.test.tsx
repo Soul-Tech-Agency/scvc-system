@@ -34,7 +34,8 @@ const CATALOG = [
   "fiscal_profile:read",
 ];
 
-const OWNER_ONLY = "Só um dono pode dar Ver em Perfil fiscal e Criar, Editar e Remover em Regras fiscais.";
+const OWNER_ONLY =
+  "Só um dono pode dar Ver em Perfil fiscal e as mudanças em Regras fiscais, Perfis fiscais de cliente, Perfis fiscais dos parceiros e Dados fiscais dos produtos.";
 
 const record = {
   id: "m9",
@@ -98,16 +99,23 @@ describe("Contador in the member form (accountant-tax-rules AC-5, AC-8)", { time
     expect(screen.queryByRole("button", { name: "Contador" })).toBeNull();
   });
 
-  it("does not let a manager who holds everything grant the tax rules or the profile", async () => {
+  it("does not let a manager who holds everything grant the fiscal changes or the profile", async () => {
     serve();
     renderInCompany(<MemberAddPage />, { membership: restrictedTo(...CATALOG) });
 
     expect(await screen.findByRole("checkbox", { name: "Ver Regras fiscais" })).toBeEnabled();
+    expect(screen.getByRole("checkbox", { name: "Ver Perfis fiscais de cliente" })).toBeEnabled();
+    expect(screen.getByRole("checkbox", { name: "Ver Dados fiscais dos produtos" })).toBeEnabled();
     for (const name of [
       "Criar Regras fiscais",
       "Editar Regras fiscais",
       "Remover Regras fiscais",
       "Ver Perfil fiscal",
+      "Criar Perfis fiscais de cliente",
+      "Editar Perfis fiscais de cliente",
+      "Remover Perfis fiscais de cliente",
+      "Editar Perfis fiscais dos parceiros",
+      "Editar Dados fiscais dos produtos",
     ]) {
       expect(screen.getByRole("checkbox", { name })).toBeDisabled();
     }
@@ -115,11 +123,11 @@ describe("Contador in the member form (accountant-tax-rules AC-5, AC-8)", { time
     expect(screen.queryByRole("button", { name: "Contador" })).toBeNull();
   });
 
-  it("keeps the tax rule permission a member already has and lets a manager take it away", async () => {
+  it("keeps the fiscal permissions a member already has and lets a manager take it away", async () => {
     serve();
     server.use(
       http.get("/members/{id}", ({ response }) =>
-        response(200).json({ data: aMember({ id: "m9", permissions: ["partner:read", "tax_rule:update"] }) }),
+        response(200).json({ data: aMember({ id: "m9", permissions: ["partner:read", "tax_rule:update", "product_tax:update"] }) }),
       ),
     );
     renderInCompany(<MemberEditPage id="m9" />, { membership: restrictedTo(...CATALOG) });
@@ -127,6 +135,8 @@ describe("Contador in the member form (accountant-tax-rules AC-5, AC-8)", { time
     const held = await screen.findByRole("checkbox", { name: "Editar Regras fiscais" });
     expect(held).toBeChecked();
     expect(held).toBeEnabled();
+    expect(screen.getByRole("checkbox", { name: "Editar Dados fiscais dos produtos" })).toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "Editar Dados fiscais dos produtos" })).toBeEnabled();
     expect(screen.getByRole("checkbox", { name: "Criar Regras fiscais" })).toBeDisabled();
     await userEvent.click(held);
     expect(held).not.toBeChecked();

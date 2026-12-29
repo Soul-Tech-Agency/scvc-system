@@ -129,6 +129,11 @@ mod tests {
             "tax_rule:update",
             "tax_rule:delete",
             "fiscal_profile:read",
+            "product_tax:update",
+            "tax_profile:create",
+            "tax_profile:update",
+            "tax_profile:delete",
+            "partner_tax_profile:update",
         ] {
             assert!(
                 shared_kernel::value_objects::OWNER_GRANTED_PERMISSIONS.contains(&permission),

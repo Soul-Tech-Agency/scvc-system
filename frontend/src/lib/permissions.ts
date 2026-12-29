@@ -62,6 +62,11 @@ export const FISCAL_OWNER_GRANTED: readonly string[] = [
   "tax_rule:update",
   "tax_rule:delete",
   "fiscal_profile:read",
+  "product_tax:update",
+  "tax_profile:create",
+  "tax_profile:update",
+  "tax_profile:delete",
+  "partner_tax_profile:update",
 ];
 
 export const ACCOUNTANT_PERMISSIONS: readonly string[] = [

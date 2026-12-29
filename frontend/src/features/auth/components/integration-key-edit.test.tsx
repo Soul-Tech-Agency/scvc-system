@@ -317,12 +317,15 @@ describe("IntegrationKeyEditPage", { timeout: 20_000 }, () => {
     expect(screen.getByRole("checkbox", { name: "Ver Tickets" })).toBeChecked();
   });
 
-  it("keeps a permission the editor lacks checked and disabled", async () => {
+  it("lets the editor take away a permission they lack, but not give it back", async () => {
     serveKey();
     renderEdit(restrictedTo("integration_key:read", "integration_key:update", "ticket:read"));
 
     const lacking = await screen.findByRole("checkbox", { name: "Criar Tickets" });
     expect(lacking).toBeChecked();
+    expect(lacking).toBeEnabled();
+    await userEvent.click(lacking);
+    expect(lacking).not.toBeChecked();
     expect(lacking).toBeDisabled();
     expect(screen.getByRole("checkbox", { name: "Ver Tickets" })).toBeEnabled();
   });

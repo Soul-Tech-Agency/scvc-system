@@ -223,7 +223,7 @@ mod tests {
     }
 
     #[test]
-    fn only_an_owner_grants_the_tax_rules_and_the_fiscal_profile() {
+    fn only_an_owner_grants_the_fiscal_changes_and_the_fiscal_profile() {
         let company = company_owned_by(uuid::Uuid::now_v7());
         let owner = owner_of(&company, uuid::Uuid::now_v7());
 
@@ -232,6 +232,11 @@ mod tests {
             "tax_rule:update",
             "tax_rule:delete",
             "fiscal_profile:read",
+            "product_tax:update",
+            "tax_profile:create",
+            "tax_profile:update",
+            "tax_profile:delete",
+            "partner_tax_profile:update",
         ] {
             let catalog = [code, "member:update"];
             let granted = BTreeSet::from([Permission::new(code, &catalog).unwrap()]);

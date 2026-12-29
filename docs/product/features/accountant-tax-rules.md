@@ -67,7 +67,7 @@ Until 2026-12-29 **no one could create a rule**: the shape of the taxes (`TaxRul
 - **AC-5** (built 2026-12-29; the button is shown only to an owner, and it unticks nothing) The members screen offers "Contador" when adding or editing a `Restricted` member (Q-13 (nfe) (a)): one click ticks exactly `tax_rule:read`, `tax_rule:create`, `tax_rule:update`, `tax_profile:read`, `tax_profile:create`, `tax_profile:update`, `product_tax:read`, `product_tax:update`, and `fiscal_profile:read` (Q-14 (nfe)), stored as plain permissions; the owner may tick or untick others afterwards. No new role in `party`. No remove permission (the user asked view, create, and edit).
 - **AC-6** (built 2026-12-29) Given a member with only that set, then his menu shows only "Fiscal" with "Regras fiscais", "Tipos de cliente", "Dados fiscais dos produtos", and "Perfil fiscal" (read-only); every other route answers 403 as today; he never reaches the certificate's file, the environment switch, the notes, or the partners' tax profiles.
 - **AC-7** (built 2026-12-29; only an owner grants it, like AC-8) A new permission `fiscal_profile:read` ("Perfil fiscal: ver") lets its holder see the company's fiscal profile (IE, regime, address, series, the next numbers, environment, payment means, the certificate's owner and expiry); the profile's changes, the certificate, and the environment stay owner only. Given a member who is not the owner, when he tries to change the regime, the payment means, the series, a next number, the environment, or the certificate, then 403, whatever permissions he holds (Q-21 (nfe) (a), user 2026-12-17: the accountant sees and asks the owner; no permission to change the profile exists). Rule: [fiscal, profile usecases](../../../backend/crates/fiscal/docs/profile-and-certificate.md#usecases).
-- **AC-8** (built 2026-12-29; integration keys that hold one keep it until their permissions change, and no key receives one) `tax_rule:create`, `tax_rule:update`, and `tax_rule:delete` join `OWNER_GRANTED_PERMISSIONS` (Q-15 (nfe) (a)): only an owner grants them, so a manager with `member:update` can't hand a member the power to change every note's taxes. Members who already hold them keep them.
+- **AC-8** (built 2026-12-29; integration keys that hold one keep it until their permissions change, and no key receives one) `tax_rule:create`, `tax_rule:update`, and `tax_rule:delete` join `OWNER_GRANTED_PERMISSIONS` (Q-15 (nfe) (a)): only an owner grants them, so a manager with `member:update` can't hand a member the power to change every note's taxes. Members who already hold them keep them. The same holds for `product_tax:update`, `tax_profile:create`, `tax_profile:update`, `tax_profile:delete`, and `partner_tax_profile:update` (user, 2026-12-16, decision 23 (b)).
 
 ### Slice 3: the rule's history on screen
 
@@ -93,7 +93,7 @@ Decided 2026-12-16 (Q-17 (nfe) (b)); the unique index swap is approved by the us
 | fill rules, customer profiles, products' fiscal data | today's permissions; the "Contador" set of AC-5 |
 | see the company's fiscal profile | owner or `fiscal_profile:read` (new) |
 | change the fiscal profile (regime, payment means, series, next numbers), the certificate, the environment | owner only (Q-21 (nfe) (a)) |
-| grant the tax rule permissions | owner only (AC-8) |
+| grant the permissions that change rules, customer profiles, partners' tax profiles, and products' fiscal data | owner only (AC-8) |
 | the rule's history | owner or `tax_rule:read` |
 
 ## Out of scope

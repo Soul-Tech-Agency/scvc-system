@@ -31,6 +31,11 @@ pub const OWNER_GRANTED_PERMISSIONS: &[&str] = &[
     "tax_rule:update",
     "tax_rule:delete",
     "fiscal_profile:read",
+    "product_tax:update",
+    "tax_profile:create",
+    "tax_profile:update",
+    "tax_profile:delete",
+    "partner_tax_profile:update",
 ];
 
 const NO_CAMERAS: &str = "Chaves de integração não acessam câmeras nem gravações.";
@@ -342,19 +347,34 @@ mod tests {
     }
 
     #[test]
-    fn only_an_owner_grants_the_tax_rules_and_the_fiscal_profile() {
+    fn only_an_owner_grants_the_fiscal_changes_and_the_fiscal_profile() {
         for permission in [
             "tax_rule:create",
             "tax_rule:update",
             "tax_rule:delete",
             "fiscal_profile:read",
+            "product_tax:update",
+            "tax_profile:create",
+            "tax_profile:update",
+            "tax_profile:delete",
+            "partner_tax_profile:update",
         ] {
             assert!(
                 OWNER_GRANTED_PERMISSIONS.contains(&permission),
                 "{permission}"
             );
         }
-        assert!(!OWNER_GRANTED_PERMISSIONS.contains(&"tax_rule:read"));
+        for permission in [
+            "tax_rule:read",
+            "tax_profile:read",
+            "product_tax:read",
+            "partner_tax_profile:read",
+        ] {
+            assert!(
+                !OWNER_GRANTED_PERMISSIONS.contains(&permission),
+                "{permission}"
+            );
+        }
     }
 
     #[test]

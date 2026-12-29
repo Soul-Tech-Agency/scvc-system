@@ -188,7 +188,13 @@ fn check_permissions(permissions: &BTreeSet<Permission>) -> Result<(), DomainErr
 }
 
 const SHAREHOLDER_ACCOUNT_PREFIX: &str = "shareholder_account:";
-const FISCAL_PREFIXES: [&str; 2] = ["tax_rule:", "fiscal_profile:"];
+const FISCAL_PREFIXES: [&str; 5] = [
+    "tax_rule:",
+    "fiscal_profile:",
+    "product_tax:",
+    "tax_profile:",
+    "partner_tax_profile:",
+];
 
 fn check_grantable(permissions: &BTreeSet<Permission>) -> Result<(), DomainError> {
     check_permissions(permissions)?;
@@ -256,6 +262,14 @@ mod tests {
         "tax_rule:update",
         "tax_rule:delete",
         "fiscal_profile:read",
+        "product_tax:read",
+        "tax_profile:read",
+        "partner_tax_profile:read",
+        "product_tax:update",
+        "tax_profile:create",
+        "tax_profile:update",
+        "tax_profile:delete",
+        "partner_tax_profile:update",
         "camera:read",
         "camera:create",
         "camera:update",
@@ -400,12 +414,17 @@ mod tests {
     }
 
     #[test]
-    fn can_never_change_tax_rules_or_read_the_fiscal_profile_but_may_read_the_rules() {
+    fn can_never_change_fiscal_data_or_read_the_fiscal_profile_but_may_read_the_rest() {
         for code in [
             "tax_rule:create",
             "tax_rule:update",
             "tax_rule:delete",
             "fiscal_profile:read",
+            "product_tax:update",
+            "tax_profile:create",
+            "tax_profile:update",
+            "tax_profile:delete",
+            "partner_tax_profile:update",
         ] {
             assert_eq!(
                 invalid_field(new_key("ERP", &["partner:read", code])),
@@ -417,13 +436,24 @@ mod tests {
                 "{code}"
             );
         }
-        assert!(new_key("ERP", &["tax_rule:read"]).is_ok());
+        assert!(
+            new_key(
+                "ERP",
+                &[
+                    "tax_rule:read",
+                    "product_tax:read",
+                    "tax_profile:read",
+                    "partner_tax_profile:read",
+                ],
+            )
+            .is_ok()
+        );
     }
 
     #[test]
-    fn a_stored_key_with_a_tax_rule_permission_keeps_it_until_its_permissions_change() {
+    fn a_stored_key_with_fiscal_permissions_keeps_them_until_its_permissions_change() {
         let key = new_key("ERP", &["partner:read"]).unwrap();
-        let held = permissions(&["partner:read", "tax_rule:update"]);
+        let held = permissions(&["partner:read", "tax_rule:update", "product_tax:update"]);
         let mut restored = IntegrationKey::restore(IntegrationKeyRecord {
             id: key.id(),
             company_id: key.company_id(),
