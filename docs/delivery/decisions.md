@@ -1662,3 +1662,11 @@ The whole request, with rules and acceptance examples, is in [improvement-round-
 - **A "Débito do corretor" counts in the sócio's position** when the broker is also a sócio, like any other receivable he owes.
 - **Open, no answer yet:** whether the charge of a contract closed short enters "Capacidade de recebimento". Until the user decides, it stays out, as today.
 - Canonical docs: `backend/crates/finance/docs/titles-and-settlements.md` and `backend/crates/finance/docs/shareholder-position.md`.
+
+## 2026-12-29: exits take the oldest harvest first (user)
+
+- **Rule.** An exit by the scale without a chosen harvest takes the grain sem safra first, then the oldest harvest, split when one isn't enough. Example: 50 sc sem safra, 300 sc in the old harvest, 600 sc in the new one; a load of 500 sc takes 50, 300 and 150. The user: "Precisa estar ligado".
+- **A harvest picked by hand always wins.**
+- **Only new exits.** Nothing already posted is recalculated; the list of what would change in the old ones is a separate step.
+- **Loads sem safra will be rare** (user); the recorded order stays.
+- Canonical docs: `backend/crates/inventory/docs/tickets-and-purchases.md` (Tickets) and `docs/adr/0055-outbound-oldest-harvest-first.md`.

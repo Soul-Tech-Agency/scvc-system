@@ -50,11 +50,10 @@ pub fn subscribers(
     pool: PgPool,
     partners: Arc<dyn PartnerDirectory>,
 ) -> Vec<Arc<dyn EventSubscriber>> {
-    subscribers_with(pool, partners, OutboundHarvest::MostRecent)
+    subscribers_with(pool, partners, OutboundHarvest::OldestFirst)
 }
 
-/// ADR 0055 D5: `OldestFirst` is turned on only when `weighing` keeps the
-/// harvests of a ticket it reposts by itself.
+/// ADR 0055 D5: `MostRecent` is the order from before 2026-12-29, kept to turn back.
 pub fn subscribers_with(
     pool: PgPool,
     partners: Arc<dyn PartnerDirectory>,
@@ -459,7 +458,7 @@ mod tests {
         async fn a_ticket_over_three_harvests_makes_one_exit_each_and_its_reversal_undoes_them_all(
             pool: PgPool,
         ) {
-            let mut world = world(pool).await;
+            let world = world(pool).await;
             let harvests = PgHarvestRepository::new(world.pool.clone());
             let [oldest, middle, current] = [
                 ("Soja 2023/24", "2023-09-01", "2024-04-30"),
@@ -484,13 +483,6 @@ mod tests {
             ] {
                 world.deliver(&entry).await;
             }
-            let partners =
-                FakePartnerDirectory::default().with(world.company_id, world.joao, "João da Silva");
-            world.subscribers = subscribers_with(
-                world.pool.clone(),
-                Arc::new(partners),
-                OutboundHarvest::OldestFirst,
-            );
             let left = || async {
                 sqlx::query_as::<_, (Option<Uuid>, i64)>(
                     "SELECT harvest_id, quantity FROM inventory.stock_balances
@@ -508,8 +500,12 @@ mod tests {
             assert_eq!(left().await, [(Some(current.id()), -50)]);
             let posted = world.published::<TicketStockPosted>().await.pop().unwrap();
             assert_eq!(posted.ticket_id, exit.ticket_id);
-            assert_eq!(posted.harvest_id, Some(current.id()));
-            assert_eq!(posted.negative_balance.unwrap().quantity, -50);
+            assert_eq!(posted.harvest_id, None);
+            let negative = posted.negative_balance.unwrap();
+            assert_eq!(
+                (negative.harvest_id, negative.quantity),
+                (Some(current.id()), -50)
+            );
             let changes: Vec<_> = world
                 .published::<MovementRegistered>()
                 .await
@@ -545,6 +541,24 @@ mod tests {
             );
             assert_eq!(world.published::<TicketStockReversed>().await.len(), 1);
             assert_eq!(world.movements().await.total, 9);
+
+            let without_harvest = TicketStockRequested {
+                occurred_at: "2020-01-10T12:00:00Z".parse().unwrap(),
+                ..world.ticket(TicketStockKind::Entry, 30)
+            };
+            world.deliver(&without_harvest).await;
+            world
+                .deliver(&TicketStockRequested {
+                    quantity_grams: 310,
+                    ..exit
+                })
+                .await;
+
+            assert_eq!(
+                left().await,
+                [(None, 30), (Some(current.id()), 40)],
+                "the split ticket keeps its three harvests, without the grain that came later"
+            );
         }
 
         #[sqlx::test(migrations = false)]

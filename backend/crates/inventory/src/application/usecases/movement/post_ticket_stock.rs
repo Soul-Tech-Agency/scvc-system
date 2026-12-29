@@ -182,7 +182,10 @@ impl PostTicketStockUseCase {
                                     harvest_id: negative.harvest_id,
                                     quantity: negative.quantity,
                                 }),
-                            harvest_id: movement.first_line().harvest_id(),
+                            harvest_id: saved
+                                .first()
+                                .filter(|_| saved.len() == 1)
+                                .and_then(|only| only.first_line().harvest_id()),
                         },
                     )
                 }))
@@ -249,21 +252,41 @@ impl PostTicketStockUseCase {
             .collect();
         started.sort_by_key(|harvest| std::cmp::Reverse((harvest.starts_on(), harvest.id())));
         if self.outbound_harvest == OutboundHarvest::OldestFirst {
-            let in_order: Vec<_> = std::iter::once(None)
+            let split = |order: &[Option<Uuid>], current| {
+                let in_order: Vec<_> = order
+                    .iter()
+                    .map(|harvest_id| {
+                        let balance = balances.get(harvest_id).copied().unwrap_or_default();
+                        (*harvest_id, balance)
+                    })
+                    .collect();
+                outbound_harvest::oldest_first(
+                    request.quantity_grams,
+                    &in_order,
+                    current,
+                    may_go_negative,
+                )
+            };
+            let split_before = self.harvests_of_last_split(company_id, request).await?;
+            let mut by_age: Vec<_> = harvests.iter().collect();
+            by_age.sort_by_key(|harvest| (harvest.starts_on(), harvest.id()));
+            let kept: Vec<Option<Uuid>> = std::iter::once(None)
+                .chain(by_age.iter().map(|harvest| Some(harvest.id())))
+                .filter(|harvest_id| split_before.contains(harvest_id))
+                .collect();
+            if !kept.is_empty()
+                && kept.len() == split_before.len()
+                && let Some(portions) = split(&kept, kept.last().copied().flatten())
+            {
+                return Ok(Harvest::Chosen(portions));
+            }
+            let in_order: Vec<Option<Uuid>> = std::iter::once(None)
                 .chain(started.iter().rev().map(|harvest| Some(harvest.id())))
-                .map(|harvest_id| {
-                    let balance = balances.get(&harvest_id).copied().unwrap_or_default();
-                    (harvest_id, balance)
-                })
                 .collect();
             let current = started.first().map(|harvest| harvest.id());
-            return Ok(outbound_harvest::oldest_first(
-                request.quantity_grams,
-                &in_order,
-                current,
-                may_go_negative,
-            )
-            .map_or(Harvest::InsufficientStock, Harvest::Chosen));
+            return Ok(
+                split(&in_order, current).map_or(Harvest::InsufficientStock, Harvest::Chosen)
+            );
         }
         if let Some(harvest) = started
             .iter()
@@ -286,6 +309,36 @@ impl PostTicketStockUseCase {
             return Ok(whole(None));
         }
         Ok(whole(started.first().map(|harvest| harvest.id())))
+    }
+
+    /// ADR 0055 D6: the harvests of the ticket's last posting, when it was split
+    /// and took out the same product of the same owner; empty otherwise.
+    async fn harvests_of_last_split(
+        &self,
+        company_id: Uuid,
+        request: &PostTicketStockRequest,
+    ) -> Result<Vec<Option<Uuid>>, UseCaseError> {
+        let posted = self
+            .movement_repository
+            .find_by_origin(company_id, MovementOrigin::Ticket(request.ticket_id))
+            .await?;
+        let last_posting = posted.last().map(Movement::created_at);
+        let exits: Vec<&Movement> = posted
+            .iter()
+            .filter(|movement| Some(movement.created_at()) == last_posting)
+            .collect();
+        let same_grain = exits.iter().all(|exit| {
+            exit.kind() == MovementKind::Exit
+                && exit.first_line().product_id() == request.product_id
+                && exit.first_line().owner_id() == request.owner_id
+        });
+        if exits.len() < 2 || !same_grain {
+            return Ok(Vec::new());
+        }
+        Ok(exits
+            .iter()
+            .map(|exit| exit.first_line().harvest_id())
+            .collect())
     }
 
     async fn reject(
@@ -756,7 +809,7 @@ mod tests {
         }
         let posted = posted(&scale);
         assert_eq!(posted.movement_id, movements[1].id());
-        assert_eq!(posted.harvest_id, current);
+        assert_eq!(posted.harvest_id, None);
         assert_eq!(posted.negative_balance, None);
         assert_eq!(scale.movements.actions().len(), 2);
     }
@@ -871,6 +924,145 @@ mod tests {
         .await;
 
         assert_eq!(portions(&outcome), [(Some(scale.current.id()), 250)]);
+    }
+
+    /// The ticket was posted over the old and the current harvest and undone.
+    fn split_and_undone(old: i64, current: i64, without_harvest: i64) -> (Scale, Uuid) {
+        let mut scale = scale_with(&[], OutboundHarvest::OldestFirst);
+        let ticket_id = Uuid::now_v7();
+        let (soybean, joao) = (scale.soybean.id(), scale.joao);
+        let exit = |harvest_id, quantity: i64| {
+            Movement::new(MovementDraft {
+                company_id: scale.company_id,
+                kind: MovementKind::Exit,
+                origin: MovementOrigin::Ticket(ticket_id),
+                transfer_purpose: None,
+                reason: None,
+                counterparty_id: None,
+                used_in_harvest_id: None,
+                occurred_at: at("2026-03-10T12:00:00Z"),
+                lines: vec![MovementLine::new(
+                    scale.company_id,
+                    soybean,
+                    Some(joao),
+                    harvest_id,
+                    -quantity,
+                    LineCost::Known(0),
+                )],
+            })
+            .unwrap()
+        };
+        let (old_id, current_id) = (Some(scale.old.id()), Some(scale.current.id()));
+        let mut movements =
+            Movement::posted_together(vec![exit(old_id, 100), exit(current_id, 150)])
+                .into_iter()
+                .fold(
+                    FakeMovementRepository::default(),
+                    FakeMovementRepository::with_movement,
+                );
+        for (harvest_id, quantity) in [
+            (old_id, old),
+            (current_id, current),
+            (None, without_harvest),
+        ] {
+            movements = movements.with_balance(
+                (scale.company_id, soybean, Some(joao), harvest_id),
+                quantity,
+                0,
+            );
+        }
+        let movements = Arc::new(movements);
+        scale.usecase.movement_repository = movements.clone();
+        scale.usecase.stock_balance_repository = movements.clone();
+        scale.movements = movements;
+        (scale, ticket_id)
+    }
+
+    fn again(scale: &Scale, ticket_id: Uuid, quantity: i64) -> PostTicketStockRequest {
+        PostTicketStockRequest {
+            ticket_id,
+            ..exit(scale, quantity)
+        }
+    }
+
+    #[tokio::test]
+    async fn a_split_ticket_posted_again_keeps_its_harvests_and_other_tickets_do_not() {
+        let (scale, ticket_id) = split_and_undone(100, 300, 70);
+        let (old, current) = (Some(scale.old.id()), Some(scale.current.id()));
+
+        let less = post(&scale, again(&scale, ticket_id, 220)).await;
+
+        assert_eq!(portions(&less), [(old, 100), (current, 120)]);
+
+        let (scale, _) = split_and_undone(100, 300, 70);
+        let other = post(&scale, exit(&scale, 220)).await;
+
+        assert_eq!(
+            portions(&other),
+            [
+                (None, 70),
+                (Some(scale.old.id()), 100),
+                (Some(scale.current.id()), 50)
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_split_ticket_posted_again_heavier_leaves_the_excess_on_its_last_harvest() {
+        let (scale, ticket_id) = split_and_undone(100, 150, 70);
+
+        let outcome = post(&scale, again(&scale, ticket_id, 260)).await;
+
+        let current = Some(scale.current.id());
+        assert_eq!(
+            portions(&outcome),
+            [(Some(scale.old.id()), 100), (current, 160)]
+        );
+        assert_eq!(
+            posted(&scale).negative_balance,
+            Some(TicketNegativeBalance {
+                harvest_id: current,
+                quantity: -10,
+            })
+        );
+    }
+
+    #[tokio::test]
+    async fn a_harvest_picked_by_hand_wins_over_those_of_a_split_ticket() {
+        let (scale, ticket_id) = split_and_undone(100, 300, 0);
+        let current = Some(scale.current.id());
+
+        let outcome = post(
+            &scale,
+            PostTicketStockRequest {
+                harvest_id: current,
+                ..again(&scale, ticket_id, 220)
+            },
+        )
+        .await;
+
+        assert_eq!(portions(&outcome), [(current, 220)]);
+        assert_eq!(posted(&scale).harvest_id, current);
+    }
+
+    #[tokio::test]
+    async fn a_split_ticket_whose_owner_changed_takes_the_oldest_harvest_first_again() {
+        let (mut scale, ticket_id) = split_and_undone(100, 300, 70);
+        let maria = Uuid::now_v7();
+        scale.usecase.partner_directory =
+            Arc::new(FakePartnerDirectory::default().with(scale.company_id, maria, "Maria"));
+
+        let outcome = post(
+            &scale,
+            PostTicketStockRequest {
+                owner_id: Some(maria),
+                occurred_at: at("2025-08-01T12:00:00Z"),
+                ..again(&scale, ticket_id, 220)
+            },
+        )
+        .await;
+
+        assert_eq!(portions(&outcome), [(Some(scale.old.id()), 220)]);
     }
 
     struct StaleBalances {
