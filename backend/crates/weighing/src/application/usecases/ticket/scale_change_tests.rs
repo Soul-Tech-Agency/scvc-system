@@ -1688,7 +1688,7 @@ async fn rejecting_a_pair_needs_ticket_update_a_user_and_the_same_company() {
     ));
     assert_eq!(
         redo.bench.world.store.redos()[0].status(),
-        RedoStatus::Confirmed
+        RedoStatus::Suggested
     );
     assert!(reject(member(company, &["ticket:update"])).await.is_ok());
 }

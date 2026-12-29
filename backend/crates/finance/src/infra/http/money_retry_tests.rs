@@ -398,7 +398,7 @@ async fn the_key_of_a_settlement_reversed_since_is_refused(pool: PgPool) {
             Method::DELETE,
             "/settlements",
             &saved["data"]["id"],
-            Value::Null,
+            json!({ "reason": "Pagamento lançado errado" }),
         )
         .await;
 
@@ -1141,7 +1141,12 @@ async fn an_intercompany_key_is_refused_once_reversed_with_another_body_or_witho
         .await;
     shared
         .money
-        .owner_calls(Method::DELETE, PAY, &saved["data"]["id"], Value::Null)
+        .owner_calls(
+            Method::DELETE,
+            PAY,
+            &saved["data"]["id"],
+            json!({ "reason": "Pagamento lançado errado" }),
+        )
         .await;
     let reversed = shared.money.post(PAY, &clerk, key, shared.body()).await;
 

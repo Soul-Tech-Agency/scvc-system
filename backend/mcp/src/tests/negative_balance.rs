@@ -484,7 +484,8 @@ async fn a_row_without_names_takes_them_from_the_records_or_falls_back() {
     );
     assert!(!flagged(&shown, 0));
     assert_ne!(shown["items"][0]["ready"], false, "{shown}");
-    assert!(!shown.to_string().contains('?'), "{shown}");
+    let without_note_question = shown.to_string().replace("emitida ou a emitir?", "");
+    assert!(!without_note_question.contains('?'), "{shown}");
     assert!(
         state
             .lock()

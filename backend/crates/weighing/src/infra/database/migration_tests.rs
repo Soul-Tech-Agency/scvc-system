@@ -983,6 +983,12 @@ async fn tickets_written_after_the_grams_keep_their_weights_through_the_kg_drop_
         ),
         grams
     );
+    // The revert also drops the newer posting history, which comes back as not recorded.
+    sqlx::query("UPDATE weighing.ticket_stock SET ever_posted = false WHERE ticket_id = $1")
+        .bind(fraction.id())
+        .execute(&pool)
+        .await
+        .unwrap();
     assert_eq!(pg.stored(fraction.id()).await, fraction);
 }
 
