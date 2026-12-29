@@ -3154,8 +3154,17 @@ mod lists {
             Some(InputPurchaseStatus::Canceled),
         ] {
             for product in [None, Some(pg.kit.diesel.id)] {
-                for supplier in [None, Some(pg.kit.supplier)] {
+                for (supplier, alike_supplier_id, alike_category_id) in [
+                    (None, None, None),
+                    (Some(pg.kit.supplier), None, None),
+                    (None, Some(pg.kit.supplier), None),
+                    (None, None, Some(pg.kit.category("Combustível").id())),
+                    (None, Some(pg.kit.supplier), Some(Uuid::now_v7())),
+                    (None, None, Some(Uuid::now_v7())),
+                ] {
                     let filter = InputPurchaseFilter {
+                        alike_supplier_id,
+                        alike_category_id,
                         status,
                         product_id: product,
                         supplier_id: supplier,

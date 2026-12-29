@@ -30,6 +30,10 @@ export const handlers = [
   http.get("/purchase-requests/{id}/quotes/{quote_id}/files", ({ response }) =>
     response(200).json({ data: [], meta: { can_send: true } }),
   ),
+  http.get("/input-purchases/alike", ({ response }) => response(200).json({ data: { total: 0, purchases: [] } })),
+  http.get("/plantings/{id}/costs", ({ response }) =>
+    response(404).json({ error: { code: "not_found", message: "Registro não encontrado.", field: null } }),
+  ),
   http.get("/harvests", ({ response }) =>
     response(200).json({ data: [], meta: { page: 1, per_page: 100, total: 0 } }),
   ),

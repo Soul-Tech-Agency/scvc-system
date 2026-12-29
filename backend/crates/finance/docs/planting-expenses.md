@@ -10,6 +10,15 @@ A farm ties a service or an expense to a talhão in a safra, a plantio of `farmi
 - One plantio per expense: an expense of several talhões isn't split.
 - Nothing else changes: the title's and the lançamento's rules are the same as without a plantio.
 
+## The same expense twice (2026-12-29)
+
+A product bought as an input purchase enters a plantio's cost when it is applied. The same purchase also typed as a payable or an outgoing lançamento of that plantio would count twice. The system warns, and never refuses; no figure changes.
+
+- `GET /input-purchases/alike?supplier_id=&category_id=` finds the `Registered` input purchases of the last 120 days (a proposal), today included, of that supplier **or** of that category: `total`, and up to 10 in `purchases` (`id`, `purchased_on`, `supplier_name`, `category_name`, `total`), latest first. Without either parameter it finds none.
+- It is for who may write the expense: the owner, or `title:create`, `title:update`, `transaction:create`, or `transaction:update`. Without `input_purchase:read` the answer has only `total`, and `purchases` is empty.
+- The forms ask it once a talhão is chosen. A lançamento has no supplier, so only its category counts.
+- On the other side, the form of an application lists the expenses already linked to that plantio, for who has `field_cost:read` (`crates/farming/docs/costs-and-yield.md`).
+
 ## Routes
 
 - `POST /titles`, `PATCH /titles/{id}`, and `POST /transactions` take the optional `planting_id`.

@@ -11,6 +11,9 @@ use uuid::Uuid;
 use super::common::{FinanceState, TitleSummaryData};
 use super::title::{InstallmentBody, inputs};
 use crate::application::usecases::Labels;
+use crate::application::usecases::input_purchase::alike::{
+    AlikeInputPurchasesRequest, AlikeInputPurchasesUseCase,
+};
 use crate::application::usecases::input_purchase::get::{
     GetInputPurchaseRequest, GetInputPurchaseUseCase,
 };
@@ -337,5 +340,85 @@ pub async fn get(
             &response.labels,
             response.barter_contract_id,
         ),
+    }))
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct AlikeInputPurchasesQuery {
+    supplier_id: Option<Uuid>,
+    category_id: Option<Uuid>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct AlikeInputPurchaseData {
+    id: Uuid,
+    purchased_on: NaiveDate,
+    #[schema(required = true, example = "Posto Estrada")]
+    supplier_name: Option<String>,
+    #[schema(required = true, example = "Combustível")]
+    category_name: Option<String>,
+    total: i64,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct AlikeInputPurchasesData {
+    total: i64,
+    purchases: Vec<AlikeInputPurchaseData>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct AlikeInputPurchasesBody {
+    data: AlikeInputPurchasesData,
+}
+
+#[utoipa::path(
+    get,
+    path = "/input-purchases/alike",
+    operation_id = "finance_input_purchase_alike",
+    tag = "finance",
+    security(("session" = []), ("integration_key" = [])),
+    params(AlikeInputPurchasesQuery),
+    responses(
+        (status = 200, description = "The purchases of supplies that may already count what an expense linked to a talhão pays: `registered`, of the last 120 days, of that supplier or of that category, latest first. `total` counts them all and `purchases` lists up to 10, none without `input_purchase:read`. Without `supplier_id` and `category_id`, none", body = AlikeInputPurchasesBody),
+        (status = 400, description = "Malformed query (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "None of `title:create`, `title:update`, `transaction:create`, and `transaction:update` (`forbidden`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn alike(
+    State(finance): FinanceState,
+    actor: Actor,
+    ApiQuery(query): ApiQuery<AlikeInputPurchasesQuery>,
+) -> Result<Json<AlikeInputPurchasesBody>, UseCaseError> {
+    let response =
+        AlikeInputPurchasesUseCase::new(finance.repositories.clone(), finance.ports.clone())
+            .handle(
+                &actor,
+                AlikeInputPurchasesRequest {
+                    supplier_id: query.supplier_id,
+                    category_id: query.category_id,
+                },
+            )
+            .await?;
+    let labels = &response.labels;
+    Ok(Json(AlikeInputPurchasesBody {
+        data: AlikeInputPurchasesData {
+            total: response.total,
+            purchases: response
+                .data
+                .iter()
+                .map(|purchase| AlikeInputPurchaseData {
+                    id: purchase.id(),
+                    purchased_on: purchase.purchased_on(),
+                    supplier_name: labels.partner(purchase.supplier_id()).map(str::to_string),
+                    category_name: labels
+                        .category(purchase.category_id())
+                        .map(|category| category.name().to_string()),
+                    total: purchase.total(),
+                })
+                .collect(),
+        },
     }))
 }

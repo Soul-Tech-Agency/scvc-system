@@ -69,6 +69,15 @@ export function inputPurchaseQueryOptions(id: string) {
   });
 }
 
+export function alikeInputPurchasesQueryOptions(supplierId: string | null, categoryId: string | null) {
+  const params = { supplier_id: supplierId ?? undefined, category_id: categoryId ?? undefined };
+  return queryOptions({
+    queryKey: [...inputPurchaseKeys.lists(), "alike", params] as const,
+    queryFn: async ({ signal }) =>
+      dataOf(await api.GET("/input-purchases/alike", { params: { query: params }, signal })).data,
+  });
+}
+
 export function useInputPurchases(params: InputPurchaseListParams) {
   return useQuery({ ...inputPurchaseListQueryOptions(params), placeholderData: keepPreviousData });
 }

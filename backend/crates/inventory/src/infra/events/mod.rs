@@ -389,6 +389,52 @@ mod tests {
         }
 
         #[sqlx::test(migrations = false)]
+        async fn an_entry_ticket_that_covers_a_hidden_negative_balance_ends_the_hiding(
+            pool: PgPool,
+        ) {
+            let world = world(pool).await;
+            world
+                .deliver(&world.ticket(TicketStockKind::Exit, 600))
+                .await;
+            sqlx::query(
+                "INSERT INTO inventory.negative_balance_dismissals
+                   (id, company_id, user_id, product_id, owner_id, quantity, dismissed_at)
+                 VALUES ($1, $2, $1, $3, $4, -600, now())",
+            )
+            .bind(Uuid::now_v7())
+            .bind(world.company_id)
+            .bind(world.soybean.id())
+            .bind(world.joao)
+            .execute(&world.pool)
+            .await
+            .unwrap();
+            let hidden = || async {
+                sqlx::query_scalar::<_, i64>(
+                    "SELECT count(*) FROM inventory.negative_balance_dismissals
+                     WHERE company_id = $1 AND covered_at IS NULL",
+                )
+                .bind(world.company_id)
+                .fetch_one(&world.pool)
+                .await
+                .unwrap()
+            };
+
+            world
+                .deliver(&world.ticket(TicketStockKind::Entry, 599))
+                .await;
+            assert_eq!(hidden().await, 1);
+            world
+                .deliver(&world.ticket(TicketStockKind::Entry, 1))
+                .await;
+
+            assert_eq!(hidden().await, 0);
+            assert_eq!(
+                world.balance(&world.soybean, Some(world.joao)).await,
+                (0, 0)
+            );
+        }
+
+        #[sqlx::test(migrations = false)]
         async fn a_refused_ticket_is_answered_once_and_writes_no_movement(pool: PgPool) {
             let world = world(pool).await;
             world
@@ -877,8 +923,8 @@ mod tests {
 
             sqlx::query(
                 "INSERT INTO inventory.negative_balance_dismissals
-                   (id, company_id, user_id, product_id, dismissed_at)
-                 VALUES ($1, $2, $1, $1, now())",
+                   (id, company_id, user_id, product_id, quantity, dismissed_at)
+                 VALUES ($1, $2, $1, $1, -1, now())",
             )
             .bind(Uuid::now_v7())
             .bind(world.company_id)

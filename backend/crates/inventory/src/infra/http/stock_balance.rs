@@ -8,6 +8,7 @@ use uuid::Uuid;
 
 use super::InventoryState;
 use crate::application::usecases::Labels;
+use crate::application::repositories::traits::stock_balance_repository::SeenBalance;
 use crate::application::usecases::stock_balance::dismiss_negative::DismissNegativeBalancesRequest;
 use crate::application::usecases::stock_balance::list::ListStockBalancesRequest;
 use crate::enterprise::entities::stock_balance::StockBalance;
@@ -98,7 +99,7 @@ pub struct StockBalanceListQuery {
     negative: Option<bool>,
     /// `true` leaves out the balances of the harvests with a closing in force ("Fechar safra", partial included), which no longer raise warnings; the ones without harvest stay, and a harvest reopened comes back. With `negative=true`, the balances the notice counts. `false`, as without it, answers every harvest.
     exclude_closed_harvests: Option<bool>,
-    /// `true` leaves out the negative balances the person asking has dismissed ("Estou ciente", `POST /stock-balances/dismiss-negative`), until they are covered and go below zero again. With `negative=true` and `exclude_closed_harvests=true`, the balances the bell counts. An integration key has dismissed none.
+    /// `true` leaves out the negative balances the person asking has dismissed ("Estou ciente", `POST /stock-balances/dismiss-negative`), until they are at least twice as negative as then, or are covered and go below zero again. With `negative=true` and `exclude_closed_harvests=true`, the balances the bell counts. An integration key has dismissed none.
     exclude_dismissed: Option<bool>,
 }
 
@@ -156,9 +157,20 @@ pub async fn list(
 
 #[derive(Debug, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
+pub struct SeenBalanceBody {
+    product_id: Uuid,
+    owner_id: Option<Uuid>,
+    harvest_id: Option<Uuid>,
+    /// The quantity the person saw
+    #[schema(maximum = -1, example = -10_000)]
+    quantity: i64,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
 pub struct DismissNegativeBalancesBody {
-    #[schema(example = 2)]
-    expected_total: i64,
+    #[schema(min_items = 1, max_items = 100)]
+    balances: Vec<SeenBalanceBody>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -180,14 +192,15 @@ pub struct NegativeBalanceDismissalBody {
     security(("session" = [])),
     request_body(
         content = DismissNegativeBalancesBody,
-        description = "`expected_total` is the count the notice showed (`negative=true&exclude_closed_harvests=true&exclude_dismissed=true`), so nothing the person has not seen is hidden. Any other field answers 400 `bad_request`"
+        description = "`balances` are the ones the notice counted, as read (`negative=true&exclude_closed_harvests=true&exclude_dismissed=true`), so nothing the person has not seen is hidden. Any other field answers 400 `bad_request`"
     ),
     responses(
-        (status = 200, description = "\"Estou ciente\": hides from the notice, for this person only, the negative balances it counts, and answers how many; 0 when none was left, and nothing is written. No balance changes, and `GET /stock-balances` without `exclude_dismissed` still lists them. A balance covered (0 or more) and negative again is counted again", body = NegativeBalanceDismissalBody),
+        (status = 200, description = "\"Estou ciente\": hides from the notice, for this person only, the balances sent that are still below zero, and answers how many; one covered meanwhile, of a closed harvest, or already hidden is skipped, and with none left nothing is written. No balance changes, and `GET /stock-balances` without `exclude_dismissed` still lists them. A balance is counted again once it is at least twice as negative as when it was hidden, or covered (0 or more) and negative again", body = NegativeBalanceDismissalBody),
         (status = 400, description = "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `stock_balance:read`, or not a person: an integration key or an assistant connection gets `forbidden`", body = ErrorBody),
-        (status = 409, description = "The count is no longer the expected one, or a balance changed at the same time (`conflict`): nothing is hidden", body = ErrorBody),
+        (status = 409, description = "A balance changed at the same time (`conflict`): nothing is hidden", body = ErrorBody),
+        (status = 422, description = "No balance or more than 100, or one not below zero (`invalid` on `balances`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -201,7 +214,16 @@ pub async fn dismiss_negative(
         .handle(
             &actor,
             DismissNegativeBalancesRequest {
-                expected_total: body.expected_total,
+                balances: body
+                    .balances
+                    .into_iter()
+                    .map(|seen| SeenBalance {
+                        product_id: seen.product_id,
+                        owner_id: seen.owner_id,
+                        harvest_id: seen.harvest_id,
+                        quantity: seen.quantity,
+                    })
+                    .collect(),
             },
         )
         .await?;

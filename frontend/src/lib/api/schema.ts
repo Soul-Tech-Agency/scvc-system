@@ -2752,6 +2752,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/input-purchases/alike": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["finance_input_purchase_alike"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/input-purchases/{id}": {
         parameters: {
             query?: never;
@@ -7514,6 +7530,26 @@ export interface components {
         AdjustmentDirectionData: "increase" | "decrease";
         /** @enum {string} */
         AdjustmentKindData: "add" | "change" | "disregard";
+        AlikeInputPurchaseData: {
+            /** @example Combustível */
+            category_name: string | null;
+            /** Format: uuid */
+            id: string;
+            /** Format: date */
+            purchased_on: string;
+            /** @example Posto Estrada */
+            supplier_name: string | null;
+            /** Format: int64 */
+            total: number;
+        };
+        AlikeInputPurchasesBody: {
+            data: components["schemas"]["AlikeInputPurchasesData"];
+        };
+        AlikeInputPurchasesData: {
+            purchases: components["schemas"]["AlikeInputPurchaseData"][];
+            /** Format: int64 */
+            total: number;
+        };
         AllocationListBody: {
             data: components["schemas"]["AllocationRowData"][];
         };
@@ -11074,11 +11110,7 @@ export interface components {
             weight_kg: string;
         };
         DismissNegativeBalancesBody: {
-            /**
-             * Format: int64
-             * @example 2
-             */
-            expected_total: number;
+            balances: components["schemas"]["SeenBalanceBody"][];
         };
         DismissShortfallChargeBody: {
             /**
@@ -18921,6 +18953,20 @@ export interface components {
         SectorListBody: {
             data: components["schemas"]["SectorData"][];
             meta: components["schemas"]["PageMeta"];
+        };
+        SeenBalanceBody: {
+            /** Format: uuid */
+            harvest_id?: string | null;
+            /** Format: uuid */
+            owner_id?: string | null;
+            /** Format: uuid */
+            product_id: string;
+            /**
+             * Format: int64
+             * @description The quantity the person saw
+             * @example -10000
+             */
+            quantity: number;
         };
         SefazAnswerData: {
             /** Format: date-time */
@@ -42908,6 +42954,69 @@ export interface operations {
             };
             /** @description The date before a credit card started (`card_before_start`), its account sent without `card_id` (`card_has_bills`), or the month of a bill already checked (`period_closed`); A grain product (`product_is_grain`), an income category (`category_kind_mismatch`), installments that don't add up (`installments_total_mismatch`), a purchase request not bought yet (`purchase_request_not_bought`), changed since the version sent (`purchase_request_changed`), or that already has an expense (`purchase_request_has_expense`), or invalid data (`invalid`, with `field`); the `Idempotency-Key` already saved a purchase with another body (`idempotency_key_reused`), or that purchase was canceled or reversed since (`idempotency_record_removed`) */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    finance_input_purchase_alike: {
+        parameters: {
+            query?: {
+                supplier_id?: string;
+                category_id?: string;
+            };
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The purchases of supplies that may already count what an expense linked to a talhão pays: `registered`, of the last 120 days, of that supplier or of that category, latest first. `total` counts them all and `purchases` lists up to 10, none without `input_purchase:read`. Without `supplier_id` and `category_id`, none */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlikeInputPurchasesBody"];
+                };
+            };
+            /** @description Malformed query (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description None of `title:create`, `title:update`, `transaction:create`, and `transaction:update` (`forbidden`) */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -69558,7 +69667,7 @@ export interface operations {
                 negative?: boolean;
                 /** @description `true` leaves out the balances of the harvests with a closing in force ("Fechar safra", partial included), which no longer raise warnings; the ones without harvest stay, and a harvest reopened comes back. With `negative=true`, the balances the notice counts. `false`, as without it, answers every harvest. */
                 exclude_closed_harvests?: boolean;
-                /** @description `true` leaves out the negative balances the person asking has dismissed ("Estou ciente", `POST /stock-balances/dismiss-negative`), until they are covered and go below zero again. With `negative=true` and `exclude_closed_harvests=true`, the balances the bell counts. An integration key has dismissed none. */
+                /** @description `true` leaves out the negative balances the person asking has dismissed ("Estou ciente", `POST /stock-balances/dismiss-negative`), until they are at least twice as negative as then, or are covered and go below zero again. With `negative=true` and `exclude_closed_harvests=true`, the balances the bell counts. An integration key has dismissed none. */
                 exclude_dismissed?: boolean;
             };
             header?: {
@@ -69637,14 +69746,14 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        /** @description `expected_total` is the count the notice showed (`negative=true&exclude_closed_harvests=true&exclude_dismissed=true`), so nothing the person has not seen is hidden. Any other field answers 400 `bad_request` */
+        /** @description `balances` are the ones the notice counted, as read (`negative=true&exclude_closed_harvests=true&exclude_dismissed=true`), so nothing the person has not seen is hidden. Any other field answers 400 `bad_request` */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["DismissNegativeBalancesBody"];
             };
         };
         responses: {
-            /** @description "Estou ciente": hides from the notice, for this person only, the negative balances it counts, and answers how many; 0 when none was left, and nothing is written. No balance changes, and `GET /stock-balances` without `exclude_dismissed` still lists them. A balance covered (0 or more) and negative again is counted again */
+            /** @description "Estou ciente": hides from the notice, for this person only, the balances sent that are still below zero, and answers how many; one covered meanwhile, of a closed harvest, or already hidden is skipped, and with none left nothing is written. No balance changes, and `GET /stock-balances` without `exclude_dismissed` still lists them. A balance is counted again once it is at least twice as negative as when it was hidden, or covered (0 or more) and negative again */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -69680,8 +69789,17 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The count is no longer the expected one, or a balance changed at the same time (`conflict`): nothing is hidden */
+            /** @description A balance changed at the same time (`conflict`): nothing is hidden */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No balance or more than 100, or one not below zero (`invalid` on `balances`) */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

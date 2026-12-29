@@ -38,7 +38,7 @@ pub struct FakeMovementRepository {
     purged: Mutex<HashSet<Uuid>>,
     inbox: Mutex<HashSet<(Uuid, &'static str)>>,
     pub(super) actions: Mutex<Vec<ActionPerformed>>,
-    pub(super) dismissed: Mutex<HashSet<(Uuid, BalanceKey)>>,
+    pub(super) dismissed: Mutex<HashMap<(Uuid, BalanceKey), i64>>,
     events: Mutex<Vec<EventEnvelope>>,
     attempts: Mutex<Vec<(Attempt, Uuid)>>,
     covering: Mutex<HashMap<(Uuid, Uuid), (Uuid, String)>>,

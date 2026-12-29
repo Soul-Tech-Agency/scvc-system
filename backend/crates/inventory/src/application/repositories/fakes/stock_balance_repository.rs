@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 
 use async_trait::async_trait;
+use serde_json::json;
 use shared_kernel::events::ActionPerformed;
 use shared_kernel::{Page, PageRequest, RepositoryError};
 use uuid::Uuid;
@@ -8,7 +9,7 @@ use uuid::Uuid;
 use super::movement_repository::{BalanceKey, FakeMovementRepository};
 use super::paginate;
 use crate::application::repositories::traits::stock_balance_repository::{
-    StockBalanceFilter, StockBalanceRepository,
+    SeenBalance, StockBalanceFilter, StockBalanceRepository,
 };
 use crate::enterprise::entities::stock_balance::{StockBalance, StockBalanceRecord};
 
@@ -47,10 +48,9 @@ impl StockBalanceRepository for FakeMovementRepository {
                         && (!filter.negative || *quantity < 0)
                         && harvest_id.is_none_or(|id| !filter.without_harvests.contains(&id))
                         && filter.not_dismissed_by.is_none_or(|user_id| {
-                            !dismissed.contains(&(
-                                user_id,
-                                (*company, *product_id, *owner_id, *harvest_id),
-                            ))
+                            !dismissed
+                                .get(&(user_id, (*company, *product_id, *owner_id, *harvest_id)))
+                                .is_some_and(|hidden| *quantity > 2 * hidden)
                         })
                 },
             )
@@ -101,34 +101,40 @@ impl StockBalanceRepository for FakeMovementRepository {
         company_id: Uuid,
         user_id: Uuid,
         without_harvests: &[Uuid],
-        expected: i64,
-        action: &ActionPerformed,
+        seen: &[SeenBalance],
+        action: ActionPerformed,
     ) -> Result<i64, RepositoryError> {
         let mut dismissed = self.dismissed.lock().unwrap();
-        let keys: Vec<BalanceKey> = self
-            .balances
-            .lock()
-            .unwrap()
+        let balances = self.balances.lock().unwrap();
+        let hidden: Vec<((Uuid, BalanceKey), i64)> = seen
             .iter()
-            .filter(|(key, (quantity, _))| {
-                key.0 == company_id
-                    && *quantity < 0
-                    && key.3.is_none_or(|id| !without_harvests.contains(&id))
-                    && !dismissed.contains(&(user_id, **key))
+            .filter(|seen| {
+                seen.harvest_id
+                    .is_none_or(|id| !without_harvests.contains(&id))
             })
-            .map(|(key, _)| *key)
+            .filter_map(|seen| {
+                let key = (
+                    company_id,
+                    seen.product_id,
+                    seen.owner_id,
+                    seen.harvest_id,
+                );
+                let quantity = balances.get(&key)?.0;
+                let hides = dismissed
+                    .get(&(user_id, key))
+                    .is_some_and(|hidden| quantity > 2 * hidden);
+                (quantity < 0 && !hides).then(|| ((user_id, key), quantity.max(seen.quantity)))
+            })
             .collect();
-        let found = keys.len() as i64;
+        let found = hidden.len() as i64;
         if found == 0 {
             return Ok(0);
         }
-        if found != expected {
-            return Err(RepositoryError::Conflict(
-                "inventory.stock_balances".to_string(),
-            ));
-        }
-        dismissed.extend(keys.into_iter().map(|key| (user_id, key)));
-        self.actions.lock().unwrap().push(action.clone());
+        dismissed.extend(hidden);
+        self.actions
+            .lock()
+            .unwrap()
+            .push(action.after(json!({ "balances": found })));
         Ok(found)
     }
 }

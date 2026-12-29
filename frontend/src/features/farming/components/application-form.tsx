@@ -122,6 +122,7 @@ import {
   type ApplicationFormValues,
 } from "../schemas/application-schema";
 import { NO_STOCK_COST } from "./item-parts";
+import { PlantingExpensesWarning } from "./planting-expenses-warning";
 import { PlantingDialog } from "@/components/shared/planting-dialog";
 
 const NEW_HARVEST_PATH = "/estoque/safras/nova";
@@ -1190,6 +1191,7 @@ function ApplicationFormBody() {
               window.setTimeout(() => form.setFocus("appliedArea"), 100);
             }}
           />
+          <PlantingExpensesWarning plantingId={plantingId} />
         </>
       ),
     },

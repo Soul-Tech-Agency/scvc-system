@@ -52,6 +52,7 @@ import {
 } from "../schemas/transaction-schema";
 import { AccountSelect } from "./account-select";
 import { CategorySelect } from "./category-select";
+import { DoubleCountWarning } from "./double-count-warning";
 import { BlocksSkeleton, InfoNotice, RefreshAlert } from "./detail-parts";
 import { PlantingField, useShowsPlanting } from "./planting-field";
 import { MORE_DETAILS } from "./transaction-form";
@@ -222,6 +223,7 @@ function MoreDetails({
   const [opened, setOpened] = useState(startOpen);
   const { errors } = useFormState({ control: form.control, name: "planting" });
   const planting = useWatch({ control: form.control, name: "planting" });
+  const category = useWatch({ control: form.control, name: "category" });
   const open = opened || Boolean(errors.planting);
   return (
     <Collapsible open={open} onOpenChange={setOpened}>
@@ -231,13 +233,14 @@ function MoreDetails({
           {MORE_DETAILS}
         </Button>
       </CollapsibleTrigger>
-      <CollapsibleContent className="pt-2">
+      <CollapsibleContent className="flex flex-col gap-4 pt-2">
         <PlantingField
           control={form.control}
           name="planting"
           value={planting ?? null}
           onCleared={() => form.setValue("planting", null)}
         />
+        {planting ? <DoubleCountWarning categoryId={category ?? null} /> : null}
       </CollapsibleContent>
     </Collapsible>
   );

@@ -346,6 +346,7 @@ pub fn router(
             "/input-purchases",
             post(input_purchase::register).get(input_purchase::list),
         )
+        .route("/input-purchases/alike", get(input_purchase::alike))
         .route("/input-purchases/{id}", get(input_purchase::get))
         .route(
             "/employee-payments",
@@ -1015,6 +1016,7 @@ pub struct StatementsApiDoc;
         withdrawal::unlink_partner_contract,
         input_purchase::register,
         input_purchase::list,
+        input_purchase::alike,
         input_purchase::get,
         contracts_totals::totals,
         harvest_position::position,
@@ -1337,6 +1339,9 @@ pub struct StatementsApiDoc;
         input_purchase::InputPurchaseData,
         input_purchase::InputPurchaseBody,
         input_purchase::InputPurchaseListBody,
+        input_purchase::AlikeInputPurchaseData,
+        input_purchase::AlikeInputPurchasesData,
+        input_purchase::AlikeInputPurchasesBody,
         contracts_totals::TotalsFigureData,
         contracts_totals::TotalsSideData,
         contracts_totals::TotalsOpenData,

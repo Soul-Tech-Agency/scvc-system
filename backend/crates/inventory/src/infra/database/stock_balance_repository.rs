@@ -8,7 +8,7 @@ use uuid::Uuid;
 
 use super::{corrupt, write_error};
 use crate::application::repositories::traits::stock_balance_repository::{
-    StockBalanceFilter, StockBalanceRepository,
+    SeenBalance, StockBalanceFilter, StockBalanceRepository,
 };
 use crate::enterprise::entities::stock_balance::{StockBalance, StockBalanceRecord};
 
@@ -33,7 +33,8 @@ macro_rules! filter_balances {
                    AND d.product_id = b.product_id
                    AND d.owner_id IS NOT DISTINCT FROM b.owner_id
                    AND d.harvest_id IS NOT DISTINCT FROM b.harvest_id
-                   AND d.covered_at IS NULL))"
+                   AND d.covered_at IS NULL
+                   AND b.quantity::numeric > 2 * d.quantity::numeric))"
     };
 }
 
@@ -144,13 +145,22 @@ impl StockBalanceRepository for PgStockBalanceRepository {
         company_id: Uuid,
         user_id: Uuid,
         without_harvests: &[Uuid],
-        expected: i64,
-        action: &ActionPerformed,
+        seen: &[SeenBalance],
+        action: ActionPerformed,
     ) -> Result<i64, RepositoryError> {
+        let products: Vec<Uuid> = seen.iter().map(|seen| seen.product_id).collect();
+        let owners: Vec<Option<Uuid>> = seen.iter().map(|seen| seen.owner_id).collect();
+        let harvests: Vec<Option<Uuid>> = seen.iter().map(|seen| seen.harvest_id).collect();
+        let quantities: Vec<i64> = seen.iter().map(|seen| seen.quantity).collect();
         let mut tx = self.pool.begin().await?;
-        let keys: Vec<(Uuid, Option<Uuid>, Option<Uuid>)> = sqlx::query_as(
-            "SELECT b.product_id, b.owner_id, b.harvest_id
+        let hidden: Vec<(Uuid, Option<Uuid>, Option<Uuid>, i64)> = sqlx::query_as(
+            "SELECT b.product_id, b.owner_id, b.harvest_id, GREATEST(b.quantity, s.quantity)
              FROM inventory.stock_balances b
+             JOIN UNNEST($4::uuid[], $5::uuid[], $6::uuid[], $7::bigint[])
+               AS s(product_id, owner_id, harvest_id, quantity)
+               ON s.product_id = b.product_id
+              AND s.owner_id IS NOT DISTINCT FROM b.owner_id
+              AND s.harvest_id IS NOT DISTINCT FROM b.harvest_id
              WHERE b.company_id = $1 AND b.quantity < 0
                AND (b.harvest_id IS NULL OR b.harvest_id <> ALL($2::uuid[]))
                AND NOT EXISTS (
@@ -159,36 +169,39 @@ impl StockBalanceRepository for PgStockBalanceRepository {
                    AND d.product_id = b.product_id
                    AND d.owner_id IS NOT DISTINCT FROM b.owner_id
                    AND d.harvest_id IS NOT DISTINCT FROM b.harvest_id
-                   AND d.covered_at IS NULL)
+                   AND d.covered_at IS NULL
+                   AND b.quantity::numeric > 2 * d.quantity::numeric)
              ORDER BY b.product_id, b.owner_id NULLS FIRST, b.harvest_id NULLS FIRST
              FOR SHARE OF b",
         )
         .bind(company_id)
         .bind(without_harvests)
         .bind(user_id)
+        .bind(&products)
+        .bind(&owners)
+        .bind(&harvests)
+        .bind(&quantities)
         .fetch_all(&mut *tx)
         .await
         .map_err(write_error)?;
-        let found = keys.len() as i64;
+        let found = hidden.len() as i64;
         if found == 0 {
             return Ok(0);
         }
-        if found != expected {
-            return Err(RepositoryError::Conflict(
-                "inventory.stock_balances".to_string(),
-            ));
-        }
-        let ids: Vec<Uuid> = keys.iter().map(|_| Uuid::now_v7()).collect();
-        let products: Vec<Uuid> = keys.iter().map(|key| key.0).collect();
-        let owners: Vec<Option<Uuid>> = keys.iter().map(|key| key.1).collect();
-        let harvests: Vec<Option<Uuid>> = keys.iter().map(|key| key.2).collect();
+        let ids: Vec<Uuid> = hidden.iter().map(|_| Uuid::now_v7()).collect();
+        let products: Vec<Uuid> = hidden.iter().map(|row| row.0).collect();
+        let owners: Vec<Option<Uuid>> = hidden.iter().map(|row| row.1).collect();
+        let harvests: Vec<Option<Uuid>> = hidden.iter().map(|row| row.2).collect();
+        let quantities: Vec<i64> = hidden.iter().map(|row| row.3).collect();
         sqlx::query(
             "INSERT INTO inventory.negative_balance_dismissals
-               (id, company_id, user_id, product_id, owner_id, harvest_id, dismissed_at)
-             SELECT k.id, $1, $2, k.product_id, k.owner_id, k.harvest_id, $3
-             FROM UNNEST($4::uuid[], $5::uuid[], $6::uuid[], $7::uuid[])
-               AS k(id, product_id, owner_id, harvest_id)
-             ON CONFLICT DO NOTHING",
+               (id, company_id, user_id, product_id, owner_id, harvest_id, quantity, dismissed_at)
+             SELECT k.id, $1, $2, k.product_id, k.owner_id, k.harvest_id, k.quantity, $3
+             FROM UNNEST($4::uuid[], $5::uuid[], $6::uuid[], $7::uuid[], $8::bigint[])
+               AS k(id, product_id, owner_id, harvest_id, quantity)
+             ON CONFLICT (company_id, product_id, owner_id, harvest_id, user_id)
+               WHERE covered_at IS NULL
+             DO UPDATE SET quantity = EXCLUDED.quantity, dismissed_at = EXCLUDED.dismissed_at",
         )
         .bind(company_id)
         .bind(user_id)
@@ -197,10 +210,16 @@ impl StockBalanceRepository for PgStockBalanceRepository {
         .bind(&products)
         .bind(&owners)
         .bind(&harvests)
+        .bind(&quantities)
         .execute(&mut *tx)
         .await
         .map_err(write_error)?;
-        outbox::enqueue(&mut tx, action, &[]).await?;
+        outbox::enqueue(
+            &mut tx,
+            &action.after(serde_json::json!({ "balances": found })),
+            &[],
+        )
+        .await?;
         tx.commit().await?;
         Ok(found)
     }
@@ -464,17 +483,18 @@ mod tests {
             .unwrap();
         let (joao, maria) = (Uuid::now_v7(), Uuid::now_v7());
         let (ana, bruno) = (Uuid::now_v7(), Uuid::now_v7());
-        let owe = |owner_id: Uuid| {
+        let owe = |owner_id: Uuid, quantity: i64| {
             sqlx::query(
                 "INSERT INTO inventory.stock_balances
                    (company_id, product_id, owner_id, harvest_id, quantity, value)
-                 VALUES ($1, $2, $3, NULL, -700, 0)
+                 VALUES ($1, $2, $3, NULL, $4, 0)
                  ON CONFLICT (company_id, product_id, owner_id, harvest_id)
-                 DO UPDATE SET quantity = -700, value = 0",
+                 DO UPDATE SET quantity = $4, value = 0",
             )
             .bind(company_id)
             .bind(soybean.id())
             .bind(owner_id)
+            .bind(quantity)
             .execute(&pool)
         };
         let repository = PgStockBalanceRepository::new(pool.clone());
@@ -492,38 +512,51 @@ mod tests {
                 found.total
             }
         };
-        let dismiss = |expected: i64| {
+        let dismiss = |owner_id: Uuid, quantity: i64| {
             let repository = &repository;
+            let seen = [SeenBalance {
+                product_id: soybean.id(),
+                owner_id: Some(owner_id),
+                harvest_id: None,
+                quantity,
+            }];
             async move {
                 repository
-                    .dismiss_negative(company_id, ana, &[], expected, &action(company_id))
+                    .dismiss_negative(company_id, ana, &[], &seen, action(company_id))
                     .await
+                    .unwrap()
             }
         };
-        owe(joao).await.unwrap();
+        owe(joao, -700).await.unwrap();
 
-        assert!(matches!(
-            dismiss(2).await,
-            Err(RepositoryError::Conflict(_))
-        ));
+        assert_eq!(dismiss(maria, -5).await, 0);
         assert_eq!(shown(Some(ana)).await, 1);
-        assert_eq!(dismiss(1).await.unwrap(), 1);
-        assert_eq!(dismiss(1).await.unwrap(), 0);
+        assert_eq!(dismiss(joao, -700).await, 1);
+        assert_eq!(dismiss(joao, -700).await, 0);
         assert_eq!(shown(Some(ana)).await, 0);
         assert_eq!(shown(Some(bruno)).await, 1);
         assert_eq!(shown(None).await, 1);
 
-        enter(&pool, &soybean, Some(joao), None, 300, 0).await;
+        owe(joao, -1_399).await.unwrap();
+        assert_eq!(shown(Some(ana)).await, 0);
+        owe(joao, -1_400).await.unwrap();
+        assert_eq!(shown(Some(ana)).await, 1);
+        assert_eq!(dismiss(joao, -1_400).await, 1);
         assert_eq!(shown(Some(ana)).await, 0);
 
-        owe(maria).await.unwrap();
+        owe(maria, -300_000).await.unwrap();
+        assert_eq!(dismiss(maria, -10).await, 1);
         assert_eq!(shown(Some(ana)).await, 1);
-        assert_eq!(dismiss(1).await.unwrap(), 1);
+        assert_eq!(dismiss(maria, i64::MIN).await, 1);
+        assert_eq!(shown(Some(ana)).await, 0);
+        owe(maria, -600_000).await.unwrap();
+        assert_eq!(shown(Some(ana)).await, 1);
+        owe(maria, -300_000).await.unwrap();
 
-        enter(&pool, &soybean, Some(joao), None, 700, 0).await;
-        owe(joao).await.unwrap();
+        enter(&pool, &soybean, Some(joao), None, 1_400, 0).await;
+        owe(joao, -1).await.unwrap();
         assert_eq!(shown(Some(ana)).await, 1);
-        assert_eq!(dismiss(1).await.unwrap(), 1);
+        assert_eq!(dismiss(joao, -1).await, 1);
 
         let kept: (i64, i64) = sqlx::query_as(
             "SELECT count(*), count(covered_at) FROM inventory.negative_balance_dismissals

@@ -375,6 +375,39 @@ describe("the field Talhão of a manual conta a pagar", () => {
     expect(bodies[0]).toMatchObject({ planting_id: PLANTING_ID });
   });
 
+  it("warns, without blocking, of purchases of the same supplier or category once a talhão is chosen", async () => {
+    const { bodies } = farmSetup();
+    const asked: URLSearchParams[] = [];
+    server.use(
+      http.get("/input-purchases/alike", ({ request, response }) => {
+        asked.push(new URL(request.url).searchParams);
+        return response(200).json({
+          data: {
+            total: 12,
+            purchases: [
+              { id: TITLE_ID, purchased_on: "2026-03-10", supplier_name: "Agro Exemplo", category_name: "Energia", total: 50_000 },
+            ],
+          },
+        });
+      }),
+    );
+    renderPage(<TitleCreatePage kind="payable" />, { company: farmCompany, searchParams: `?parceiro=${PARTNER_ID}` });
+    await fillTitle();
+    expect(asked).toHaveLength(0);
+    await waitFor(() => expect(screen.getByRole("combobox", { name: "Safra" })).toHaveTextContent("Soja 2025/26"));
+    await choose(talhao, "Talhão A");
+
+    expect(await screen.findByText("Esta despesa pode contar duas vezes no custo do talhão")).toBeInTheDocument();
+    const list = screen.getByRole("list", { name: "Compras de insumos parecidas" });
+    expect(list).toHaveTextContent("10/03/2026 · Agro Exemplo · Energia · R$ 500,00");
+    expect(list).toHaveTextContent("e mais 11");
+    expect(asked[0].get("supplier_id")).toBe(PARTNER_ID);
+    expect(asked[0].get("category_id")).not.toBeNull();
+
+    await userEvent.click(screen.getByRole("button", { name: "Registrar conta a pagar" }));
+    await waitFor(() => expect(bodies).toHaveLength(1));
+  });
+
   it("starts on the safra in progress and clears the talhão with its button", async () => {
     farmSetup();
     renderPage(<TitleCreatePage kind="payable" />, { company: farmCompany, searchParams: `?parceiro=${PARTNER_ID}` });

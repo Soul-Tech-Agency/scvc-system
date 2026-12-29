@@ -1681,9 +1681,14 @@ The whole request, with rules and acceptance examples, is in [improvement-round-
 - **Bell with categories (user, 2026-12-27).** Of four looks the user chose the one with a color per category (Balança green, Tickets yellow, Notas fiscais blue) and a filter above. The two lines of the strip "Tickets que precisam de você" (waiting for a link, refused by the stock) leave the Tickets page and become two notices of the bell; the bell counts notices, not tickets. Red is only for what is urgent, in any category. Design: `app-shell.md` 3.3 and `scale-review-banner.md`.
 - **Toast of the bell (2026-12-29).** Warnings live only inside the system, with toast and sound. A new review of the scale, a ticket waiting for a link, or a refused one shows one grouped toast, in one tab, that opens the bell on its card. The bell still asks the server every 60 seconds. Design: `app-shell.md` 3.3.
 - **Two more notices in the bell (2026-12-29).** "Possíveis tickets repetidos" and "Saldos negativos" (without the closed harvests), from lists the server already answers, read every 5 minutes. "Som dos avisos" controls only the sound; the notices still show. WhatsApp and e-mail go on as before until the bell covers everything. Design: `app-shell.md` 3.3.
-- **"Estou ciente" on the negative balances (2026-12-29).** It hides the card for that person only, until a new balance goes below zero; the balances do not change. A new table keeps who hid what and when. Rules: `backend/crates/inventory/docs/stock-balances.md`.
+- **"Estou ciente" on the negative balances (2026-12-29).** It hides the balances seen for that person only, until another goes below zero or a hidden one gets at least twice as negative (delivery decision, left to us by the user); the balances do not change. A new table keeps who hid what and when. Rules: `backend/crates/inventory/docs/stock-balances.md`.
 - **Certificate in the bell (user, 2026-12-27).** In its last 7 days the certificate comes right under the urgent notices, in bold and with the date, with no new color. Design: `certificate-expiry-notice.md`.
 - **The sound also plays in a hidden tab (user, 2026-12-27).** In the user's words: "não, quero que toque". With "Som dos avisos" on, the summary of the bell is read every 60 seconds in a hidden tab too, and one tab plays. No push notification and no new permission: that would be a separate decision. What the browser does not let us guarantee is in `app-shell.md` 3.3.
+
+## 2026-12-29: an expense that may count twice in a talhão (FAZ-29, FAZ-P5)
+
+- **Warn, never refuse.** Linking a payable or an outgoing lançamento to a talhão warns when there is an input purchase of the same supplier or category in the last 120 days (a proposal). The form of an application lists the expenses the talhão already has. No figure changes.
+- Canonical doc: `backend/crates/finance/docs/planting-expenses.md`.
 
 ## 2026-12-29: two confirmations when saving a colheita (user)
 

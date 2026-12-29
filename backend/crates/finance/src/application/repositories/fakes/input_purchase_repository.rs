@@ -72,6 +72,9 @@ impl InputPurchaseRepository for FakeFinance {
                     && filter
                         .in_barter
                         .is_none_or(|wanted| in_barter(purchase.id()) == wanted)
+                    && ((filter.alike_supplier_id.is_none() && filter.alike_category_id.is_none())
+                        || filter.alike_supplier_id == Some(purchase.supplier_id())
+                        || filter.alike_category_id == Some(purchase.category_id()))
             })
             .cloned()
             .collect();

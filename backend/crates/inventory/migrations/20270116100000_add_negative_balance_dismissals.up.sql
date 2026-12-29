@@ -8,6 +8,7 @@ CREATE TABLE inventory.negative_balance_dismissals (
   product_id   UUID NOT NULL,
   owner_id     UUID,
   harvest_id   UUID,
+  quantity     BIGINT NOT NULL CHECK (quantity < 0),
   dismissed_at TIMESTAMPTZ NOT NULL,
   covered_at   TIMESTAMPTZ
 );

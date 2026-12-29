@@ -27611,6 +27611,100 @@
         ]
       }
     },
+    "/input-purchases/alike": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_input_purchase_alike",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "supplier_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "category_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The purchases of supplies that may already count what an expense linked to a talhão pays: `registered`, of the last 120 days, of that supplier or of that category, latest first. `total` counts them all and `purchases` lists up to 10, none without `input_purchase:read`. Without `supplier_id` and `category_id`, none",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlikeInputPurchasesBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed query (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "None of `title:create`, `title:update`, `transaction:create`, and `transaction:update` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      }
+    },
     "/input-purchases/{id}": {
       "get": {
         "tags": [
@@ -63960,7 +64054,7 @@
           {
             "name": "exclude_dismissed",
             "in": "query",
-            "description": "`true` leaves out the negative balances the person asking has dismissed (\"Estou ciente\", `POST /stock-balances/dismiss-negative`), until they are covered and go below zero again. With `negative=true` and `exclude_closed_harvests=true`, the balances the bell counts. An integration key has dismissed none.",
+            "description": "`true` leaves out the negative balances the person asking has dismissed (\"Estou ciente\", `POST /stock-balances/dismiss-negative`), until they are at least twice as negative as then, or are covered and go below zero again. With `negative=true` and `exclude_closed_harvests=true`, the balances the bell counts. An integration key has dismissed none.",
             "required": false,
             "schema": {
               "type": "boolean"
@@ -64054,7 +64148,7 @@
           }
         ],
         "requestBody": {
-          "description": "`expected_total` is the count the notice showed (`negative=true&exclude_closed_harvests=true&exclude_dismissed=true`), so nothing the person has not seen is hidden. Any other field answers 400 `bad_request`",
+          "description": "`balances` are the ones the notice counted, as read (`negative=true&exclude_closed_harvests=true&exclude_dismissed=true`), so nothing the person has not seen is hidden. Any other field answers 400 `bad_request`",
           "content": {
             "application/json": {
               "schema": {
@@ -64066,7 +64160,7 @@
         },
         "responses": {
           "200": {
-            "description": "\"Estou ciente\": hides from the notice, for this person only, the negative balances it counts, and answers how many; 0 when none was left, and nothing is written. No balance changes, and `GET /stock-balances` without `exclude_dismissed` still lists them. A balance covered (0 or more) and negative again is counted again",
+            "description": "\"Estou ciente\": hides from the notice, for this person only, the balances sent that are still below zero, and answers how many; one covered meanwhile, of a closed harvest, or already hidden is skipped, and with none left nothing is written. No balance changes, and `GET /stock-balances` without `exclude_dismissed` still lists them. A balance is counted again once it is at least twice as negative as when it was hidden, or covered (0 or more) and negative again",
             "content": {
               "application/json": {
                 "schema": {
@@ -64106,7 +64200,17 @@
             }
           },
           "409": {
-            "description": "The count is no longer the expected one, or a balance changed at the same time (`conflict`): nothing is hidden",
+            "description": "A balance changed at the same time (`conflict`): nothing is hidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "No balance or more than 100, or one not below zero (`invalid` on `balances`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -76146,6 +76250,74 @@
           "disregard"
         ]
       },
+      "AlikeInputPurchaseData": {
+        "type": "object",
+        "required": [
+          "id",
+          "purchased_on",
+          "supplier_name",
+          "category_name",
+          "total"
+        ],
+        "properties": {
+          "category_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Combustível"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "purchased_on": {
+            "type": "string",
+            "format": "date"
+          },
+          "supplier_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Posto Estrada"
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "AlikeInputPurchasesBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/AlikeInputPurchasesData"
+          }
+        }
+      },
+      "AlikeInputPurchasesData": {
+        "type": "object",
+        "required": [
+          "total",
+          "purchases"
+        ],
+        "properties": {
+          "purchases": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AlikeInputPurchaseData"
+            }
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
       "AllocationListBody": {
         "type": "object",
         "required": [
@@ -86473,13 +86645,16 @@
       "DismissNegativeBalancesBody": {
         "type": "object",
         "required": [
-          "expected_total"
+          "balances"
         ],
         "properties": {
-          "expected_total": {
-            "type": "integer",
-            "format": "int64",
-            "example": 2
+          "balances": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SeenBalanceBody"
+            },
+            "maxItems": 100,
+            "minItems": 1
           }
         },
         "additionalProperties": false
@@ -109598,6 +109773,41 @@
             "$ref": "#/components/schemas/PageMeta"
           }
         }
+      },
+      "SeenBalanceBody": {
+        "type": "object",
+        "required": [
+          "product_id",
+          "quantity"
+        ],
+        "properties": {
+          "harvest_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "owner_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "product_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "quantity": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The quantity the person saw",
+            "example": -10000,
+            "maximum": -1
+          }
+        },
+        "additionalProperties": false
       },
       "SefazAnswerData": {
         "type": "object",

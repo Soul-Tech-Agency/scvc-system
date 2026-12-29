@@ -1,14 +1,26 @@
+use std::collections::HashSet;
 use std::sync::Arc;
 
-use serde_json::json;
 use shared_kernel::events::ActionPerformed;
-use shared_kernel::{Actor, UseCaseError};
+use shared_kernel::{Actor, DomainError, UseCaseError};
 
 use crate::application::ports::harvest_closing_directory::HarvestClosingDirectory;
-use crate::application::repositories::traits::stock_balance_repository::StockBalanceRepository;
+use crate::application::repositories::traits::stock_balance_repository::{
+    SeenBalance, StockBalanceRepository,
+};
+
+const MAX_BALANCES: usize = 100;
+
+fn invalid(message: &str) -> UseCaseError {
+    DomainError::Invalid {
+        field: "balances",
+        message: message.to_string(),
+    }
+    .into()
+}
 
 pub struct DismissNegativeBalancesRequest {
-    pub expected_total: i64,
+    pub balances: Vec<SeenBalance>,
 }
 
 pub struct DismissNegativeBalancesResponse {
@@ -41,6 +53,17 @@ impl DismissNegativeBalancesUseCase {
             return Err(UseCaseError::Forbidden("user"));
         }
         actor.require("stock_balance:read")?;
+        let mut seen = request.balances;
+        if seen.is_empty() || seen.len() > MAX_BALANCES {
+            return Err(invalid("Envie de 1 a 100 saldos."));
+        }
+        if seen.iter().any(|balance| balance.quantity >= 0) {
+            return Err(invalid("Envie só saldos abaixo de zero."));
+        }
+        let mut keys = HashSet::new();
+        seen.retain(|balance| {
+            keys.insert((balance.product_id, balance.owner_id, balance.harvest_id))
+        });
         let closed = self
             .harvest_closings
             .all_in_force(actor.company_id())
@@ -50,16 +73,15 @@ impl DismissNegativeBalancesUseCase {
             "inventory.negative_balance.dismiss",
             "company",
             actor.company_id(),
-        )
-        .after(json!({ "balances": request.expected_total }));
+        );
         let dismissed = self
             .stock_balance_repository
             .dismiss_negative(
                 actor.company_id(),
                 user_id,
                 &closed,
-                request.expected_total,
-                &action,
+                &seen,
+                action,
             )
             .await?;
         Ok(DismissNegativeBalancesResponse { dismissed })
@@ -68,7 +90,6 @@ impl DismissNegativeBalancesUseCase {
 
 #[cfg(test)]
 mod tests {
-    use shared_kernel::RepositoryError;
     use uuid::Uuid;
 
     use super::*;
@@ -78,29 +99,40 @@ mod tests {
 
     struct World {
         company_id: Uuid,
+        open: SeenBalance,
+        closed: SeenBalance,
         balances: Arc<FakeMovementRepository>,
         usecase: DismissNegativeBalancesUseCase,
     }
 
     fn world() -> World {
         let company_id = Uuid::now_v7();
-        let product_id = Uuid::now_v7();
-        let closed = Uuid::now_v7();
-        let owner = || Some(Uuid::now_v7());
-        let balances = Arc::new(
-            FakeMovementRepository::default()
-                .with_balance((company_id, product_id, owner(), None), -1, 0)
-                .with_balance((company_id, product_id, owner(), None), -2, 0)
-                .with_balance((company_id, product_id, owner(), Some(closed)), -3, 0)
-                .with_balance((company_id, product_id, owner(), None), 4, 0)
-                .with_balance((Uuid::now_v7(), product_id, owner(), None), -5, 0),
-        );
+        let seen = |harvest_id, quantity| SeenBalance {
+            product_id: Uuid::now_v7(),
+            owner_id: Some(Uuid::now_v7()),
+            harvest_id,
+            quantity,
+        };
+        let harvest = Uuid::now_v7();
+        let (open, closed) = (seen(None, -10), seen(Some(harvest), -20));
+        let balances = Arc::new([open, closed].iter().fold(
+            FakeMovementRepository::default(),
+            |balances, seen| {
+                balances.with_balance(
+                    (company_id, seen.product_id, seen.owner_id, seen.harvest_id),
+                    seen.quantity,
+                    0,
+                )
+            },
+        ));
         World {
             company_id,
+            open,
+            closed,
             balances: balances.clone(),
             usecase: DismissNegativeBalancesUseCase::new(
                 balances,
-                Arc::new(FakeHarvestClosingDirectory::default().closed(company_id, closed)),
+                Arc::new(FakeHarvestClosingDirectory::default().closed(company_id, harvest)),
             ),
         }
     }
@@ -108,38 +140,52 @@ mod tests {
     async fn dismiss(
         world: &World,
         actor: &Actor,
-        expected_total: i64,
+        balances: Vec<SeenBalance>,
     ) -> Result<i64, UseCaseError> {
         world
             .usecase
-            .handle(actor, DismissNegativeBalancesRequest { expected_total })
+            .handle(actor, DismissNegativeBalancesRequest { balances })
             .await
             .map(|response| response.dismissed)
     }
 
     #[tokio::test]
-    async fn hides_what_the_notice_counted_once_and_records_it() {
+    async fn hides_only_what_was_seen_once_and_records_it() {
         let world = world();
         let ana = member(world.company_id, &["stock_balance:read"]);
+        let unknown = SeenBalance {
+            owner_id: None,
+            ..world.open
+        };
+        let seen = vec![world.open, world.open, world.closed, unknown];
 
-        assert_eq!(dismiss(&world, &ana, 2).await.unwrap(), 2);
-        assert_eq!(dismiss(&world, &ana, 2).await.unwrap(), 0);
+        assert_eq!(dismiss(&world, &ana, seen.clone()).await.unwrap(), 1);
+        assert_eq!(dismiss(&world, &ana, seen).await.unwrap(), 0);
 
         let actions = world.balances.actions();
         assert_eq!(actions.len(), 1);
         assert_eq!(actions[0].action, "inventory.negative_balance.dismiss");
+        assert_eq!(actions[0].after.as_ref().unwrap()["balances"], 1);
     }
 
     #[tokio::test]
-    async fn refuses_a_count_the_person_did_not_see() {
+    async fn refuses_no_balance_too_many_or_one_not_below_zero() {
         let world = world();
         let ana = member(world.company_id, &["stock_balance:read"]);
+        let zero = SeenBalance {
+            quantity: 0,
+            ..world.open
+        };
 
-        assert!(matches!(
-            dismiss(&world, &ana, 1).await,
-            Err(UseCaseError::Repository(RepositoryError::Conflict(_)))
-        ));
-        assert!(world.balances.actions().is_empty());
+        for balances in [vec![], vec![world.open; 101], vec![world.open, zero]] {
+            assert!(matches!(
+                dismiss(&world, &ana, balances).await,
+                Err(UseCaseError::Domain(DomainError::Invalid {
+                    field: "balances",
+                    ..
+                }))
+            ));
+        }
     }
 
     #[tokio::test]
@@ -153,7 +199,7 @@ mod tests {
             reader.with_assistant_connection(Uuid::now_v7()),
         ] {
             assert!(matches!(
-                dismiss(&world, &actor, 2).await,
+                dismiss(&world, &actor, vec![world.open]).await,
                 Err(UseCaseError::Forbidden(_))
             ));
         }

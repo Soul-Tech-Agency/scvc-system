@@ -4,6 +4,7 @@ A plantio's cost is what its talhão spent in that safra: the products of its `P
 
 - An expense counts at its total (a payable's installments summed, a lançamento's amount), paid or not, whatever its due date, in the plantio's safra.
 - A product that entered the stock at R$ 0,00 (an opening stock typed without cost) costs R$ 0,00 when applied; the screen marks it "Sem custo no estoque".
+- The same spending may be typed as an expense and come again in an application. The screens warn and never block (`crates/finance/docs/planting-expenses.md`, The same expense twice).
 - Nothing is stored: every figure is computed on each read, so a canceled application or a changed expense changes it at once.
 
 ## The figures

@@ -18,6 +18,7 @@ import {
   NEGATIVE_NOTICE_PARAMS,
   dismissNegativeBalances,
   stockBalanceListQueryOptions,
+  type StockBalance,
 } from "@/lib/records/stock-balances";
 import { STOCK_BALANCES_PATH, TICKETS_PATH } from "@/lib/routes";
 
@@ -91,7 +92,7 @@ export function useNegativeStockNotices(membership: Membership): NoticeSource {
     onError: () => toast.error(DISMISS_TEXTS.failed),
     onSettled: () => queryClient.invalidateQueries({ queryKey }),
   });
-  const dismiss = (seen: number) =>
+  const dismiss = (seen: readonly StockBalance[]) =>
     hiding.mutateAsync(seen).then(
       () => true,
       () => false,
@@ -99,12 +100,11 @@ export function useNegativeStockNotices(membership: Membership): NoticeSource {
   const count = useQuery({
     ...stockBalanceListQueryOptions(NEGATIVE_NOTICE_PARAMS),
     ...refreshing(allowed, isSoundOn),
-    select: (page) => page.meta.total,
   });
   return noticeSource(
     count,
     allowed,
-    (total) => negativeNotices(total, () => dismiss(total)),
-    appearing("stock-negative"),
+    ({ data, meta }) => negativeNotices(meta.total, () => dismiss(data)),
+    ({ meta }, readAt) => appearing("stock-negative")(meta.total, readAt),
   );
 }

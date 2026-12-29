@@ -320,6 +320,7 @@ pub fn residue_settings_router(pool: PgPool) -> Router {
         movement::MovementListBody,
         stock_balance::StockBalanceData,
         stock_balance::StockBalanceListBody,
+        stock_balance::SeenBalanceBody,
         stock_balance::DismissNegativeBalancesBody,
         stock_balance::NegativeBalanceDismissalData,
         stock_balance::NegativeBalanceDismissalBody,
@@ -789,7 +790,7 @@ mod tests {
     #[sqlx::test(migrations = false)]
     async fn a_dismissed_negative_balance_leaves_only_the_count_of_who_dismissed_it(pool: PgPool) {
         let api = api(&pool).await;
-        api.seeded_debt(&pool, 1_000, 700).await;
+        let (product_id, harvest_id) = api.seeded_debt(&pool, 1_000, 700).await;
         let counted = "/stock-balances?negative=true&exclude_closed_harvests=true&exclude_dismissed=true&per_page=1";
         let dismiss = "/stock-balances/dismiss-negative";
         let colleague = Actor::user(None, Uuid::now_v7(), api.company_id, true, BTreeSet::new());
@@ -799,28 +800,45 @@ mod tests {
             api.company_id,
             BTreeSet::from(["stock_balance:read".to_string()]),
         );
-        let body = |total: i64| Some(json!({ "expected_total": total }));
+        let body = |owner_id: Uuid, quantity: i64| {
+            Some(json!({ "balances": [{
+                "product_id": product_id,
+                "owner_id": owner_id,
+                "harvest_id": harvest_id,
+                "quantity": quantity,
+            }] }))
+        };
 
-        let (stale, _) = api.owner(Method::POST, dismiss, body(2)).await;
-        let (refused, _) = api.call_as(key, Method::POST, dismiss, body(1)).await;
+        let (status, unseen) = api
+            .owner(Method::POST, dismiss, body(Uuid::now_v7(), -700))
+            .await;
+        let (invalid, _) = api
+            .owner(Method::POST, dismiss, body(api.joao, 700))
+            .await;
+        let (refused, _) = api
+            .call_as(key, Method::POST, dismiss, body(api.joao, -700))
+            .await;
         let (unknown, _) = api
             .owner(
                 Method::POST,
                 dismiss,
-                Some(json!({ "expected_total": 1, "user_id": Uuid::now_v7() })),
+                Some(json!({ "balances": [], "user_id": Uuid::now_v7() })),
             )
             .await;
-        let (status, dismissed) = api.owner(Method::POST, dismiss, body(1)).await;
+        let (_, dismissed) = api
+            .owner(Method::POST, dismiss, body(api.joao, -700))
+            .await;
         let (_, mine) = api.owner(Method::GET, counted, None).await;
         let (_, theirs) = api.call_as(colleague, Method::GET, counted, None).await;
         let (_, listed) = api
             .owner(Method::GET, "/stock-balances?negative=true", None)
             .await;
 
-        assert_eq!(stale, StatusCode::CONFLICT);
+        assert_eq!(invalid, StatusCode::UNPROCESSABLE_ENTITY);
         assert_eq!(refused, StatusCode::FORBIDDEN);
         assert_eq!(unknown, StatusCode::BAD_REQUEST);
         assert_eq!(status, StatusCode::OK);
+        assert_eq!(unseen, json!({ "data": { "dismissed": 0 } }));
         assert_eq!(dismissed, json!({ "data": { "dismissed": 1 } }));
         assert_eq!(mine["meta"]["total"], 0);
         assert_eq!(theirs["meta"]["total"], 1);

@@ -15,6 +15,9 @@ pub struct InputPurchaseFilter {
     pub status: Option<InputPurchaseStatus>,
     pub period: DatePeriod,
     pub in_barter: Option<bool>,
+    /// With `alike_category_id`: of this supplier or of that category, either one.
+    pub alike_supplier_id: Option<Uuid>,
+    pub alike_category_id: Option<Uuid>,
 }
 
 #[async_trait]

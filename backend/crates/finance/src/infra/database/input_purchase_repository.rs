@@ -34,7 +34,9 @@ macro_rules! filter_input_purchases {
             AND ($5::date IS NULL OR p.purchased_on >= $5)
             AND ($6::date IS NULL OR p.purchased_on <= $6)
             AND ($7::boolean IS NULL OR EXISTS (
-              SELECT 1 FROM finance.barter_purchases b WHERE b.input_purchase_id = p.id) = $7)"
+              SELECT 1 FROM finance.barter_purchases b WHERE b.input_purchase_id = p.id) = $7)
+            AND (($8::uuid IS NULL AND $9::uuid IS NULL)
+              OR p.supplier_id = $8 OR p.category_id = $9)"
     };
 }
 
@@ -151,7 +153,7 @@ impl InputPurchaseRepository for PgInputPurchaseRepository {
         let rows = sqlx::query_as::<_, InputPurchaseRow>(concat!(
             select_input_purchases!(),
             filter_input_purchases!(),
-            " ORDER BY p.purchased_on DESC, p.created_at DESC, p.id DESC LIMIT $8 OFFSET $9"
+            " ORDER BY p.purchased_on DESC, p.created_at DESC, p.id DESC LIMIT $10 OFFSET $11"
         ))
         .bind(company_id)
         .bind(filter.supplier_id)
@@ -160,6 +162,8 @@ impl InputPurchaseRepository for PgInputPurchaseRepository {
         .bind(filter.period.from())
         .bind(filter.period.to())
         .bind(filter.in_barter)
+        .bind(filter.alike_supplier_id)
+        .bind(filter.alike_category_id)
         .bind(page.limit())
         .bind(page.offset())
         .fetch_all(&mut *conn)
@@ -175,6 +179,8 @@ impl InputPurchaseRepository for PgInputPurchaseRepository {
         .bind(filter.period.from())
         .bind(filter.period.to())
         .bind(filter.in_barter)
+        .bind(filter.alike_supplier_id)
+        .bind(filter.alike_category_id)
         .fetch_one(&mut *conn)
         .await?;
         let items = assemble(&mut conn, rows).await?;

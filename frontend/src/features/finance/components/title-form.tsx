@@ -84,6 +84,7 @@ import { sameInstallments } from "../schemas/installments-schema";
 import { titleFormSchema, type TitleFormInput, type TitleFormValues } from "../schemas/title-schema";
 import { TITLE_TEXTS } from "../shared-accounts/texts";
 import { CategorySelect } from "./category-select";
+import { DoubleCountWarning } from "./double-count-warning";
 import { BlocksSkeleton, InfoNotice, READ_ONLY_TEXT, RefreshAlert, TitleSkeleton } from "./detail-parts";
 import { ExpenseChangeAlert, installmentsAfter } from "./expense-change-alert";
 import { InstallmentsField, InstallmentsTable } from "./installments-field";
@@ -249,6 +250,8 @@ function TitleFormBody({ mode, kind }: { mode: Mode; kind: TitleKind }) {
   const leavePath = canReadTitles ? titleListPath(kind) : "/";
   const withPlanting = useShowsPlanting() && kind === "payable" && !generated;
   const planting = useWatch({ control: form.control, name: "planting" });
+  const supplier = useWatch({ control: form.control, name: "partner" });
+  const category = useWatch({ control: form.control, name: "category" });
   const another = useRef(false);
   const lastAnother = useRef(false);
   const answerLost = useRef(false);
@@ -569,6 +572,7 @@ function TitleFormBody({ mode, kind }: { mode: Mode; kind: TitleKind }) {
             onCleared={() => form.setValue("planting", null)}
           />
         ) : null}
+        {withPlanting && planting ? <DoubleCountWarning supplierId={supplier} categoryId={category} /> : null}
         {locked && current ? (
           <div className="flex flex-col gap-4">
             <LabeledValueList>

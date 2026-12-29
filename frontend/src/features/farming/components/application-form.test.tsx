@@ -27,6 +27,7 @@ import {
   serveHarvests,
   servePlantings,
   serveProducts,
+  somePlantingCosts,
   soy,
   withStatus,
 } from "../test/helpers";
@@ -96,6 +97,31 @@ describe("ApplicationFormPage", () => {
     });
     expect(success).toHaveBeenCalledWith("Aplicação registrada.");
     expect(router.push).toHaveBeenCalledWith(`/lavoura/aplicacoes/${APPLICATION_ID}`);
+  });
+
+  it("lists the expenses already linked to the talhão before registering, only to who reads the costs", async () => {
+    let asked = 0;
+    server.use(
+      http.get("/plantings/{id}/costs", ({ response }) => {
+        asked += 1;
+        return response(200).json({ data: somePlantingCosts() });
+      }),
+    );
+    const { unmount } = renderPage(<ApplicationFormPage />, { searchParams: `?plantio=${PLANTING_ID}` });
+
+    expect(await screen.findByText("Este talhão já tem despesas ligadas a ele")).toBeInTheDocument();
+    expect(plain(screen.getByRole("list", { name: "Despesas deste talhão" }))).toBe(
+      "15/11/2025 · Pulverização aérea · Serviços · R$ 12.000,00",
+    );
+    expect(screen.getByRole("button", { name: "Registrar aplicação" })).toBeEnabled();
+    unmount();
+
+    renderPage(<ApplicationFormPage />, {
+      searchParams: `?plantio=${PLANTING_ID}`,
+      membership: restrictedTo("field_application:create", "field:read", "harvest:read", "product:read"),
+    });
+    expect(await screen.findByRole("heading", { name: "Produtos" })).toBeInTheDocument();
+    expect(asked).toBe(1);
   });
 
   it("keeps the quantity typed over the suggestion and offers it back (AC-12)", async () => {

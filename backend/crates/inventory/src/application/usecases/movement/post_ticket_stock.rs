@@ -1119,11 +1119,11 @@ mod tests {
             company_id: Uuid,
             user_id: Uuid,
             without_harvests: &[Uuid],
-            expected: i64,
-            action: &shared_kernel::events::ActionPerformed,
+            seen: &[crate::application::repositories::traits::stock_balance_repository::SeenBalance],
+            action: shared_kernel::events::ActionPerformed,
         ) -> Result<i64, RepositoryError> {
             self.fresh
-                .dismiss_negative(company_id, user_id, without_harvests, expected, action)
+                .dismiss_negative(company_id, user_id, without_harvests, seen, action)
                 .await
         }
     }

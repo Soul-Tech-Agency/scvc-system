@@ -19,8 +19,18 @@ pub struct StockBalanceFilter {
     pub negative: bool,
     /// The balances of these harvests are left out.
     pub without_harvests: Vec<Uuid>,
-    /// The negative balances this user dismissed ("Estou ciente") are left out.
+    /// The negative balances this user dismissed ("Estou ciente") are left out,
+    /// until they are at least twice as negative as then.
     pub not_dismissed_by: Option<Uuid>,
+}
+
+/// A negative balance as the person saw it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SeenBalance {
+    pub product_id: Uuid,
+    pub owner_id: Option<Uuid>,
+    pub harvest_id: Option<Uuid>,
+    pub quantity: i64,
 }
 
 #[async_trait]
@@ -39,15 +49,16 @@ pub trait StockBalanceRepository: Send + Sync {
         owner_id: Option<Uuid>,
     ) -> Result<HashMap<Option<Uuid>, i64>, RepositoryError>;
 
-    /// Hides from this user's notice the company's negative balances he has not
-    /// dismissed yet, outside `without_harvests`, and answers how many. None left
-    /// writes nothing; a number other than `expected` is a `Conflict`.
+    /// Hides from this user's notice the balances of `seen` (each key once) that are
+    /// still negative, outside `without_harvests`, and that he does not hide yet, and
+    /// answers how many. Each keeps the quantity seen, or the current one when it is
+    /// nearer to zero. None left writes nothing.
     async fn dismiss_negative(
         &self,
         company_id: Uuid,
         user_id: Uuid,
         without_harvests: &[Uuid],
-        expected: i64,
-        action: &ActionPerformed,
+        seen: &[SeenBalance],
+        action: ActionPerformed,
     ) -> Result<i64, RepositoryError>;
 }
