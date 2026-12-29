@@ -180,7 +180,7 @@ pub(crate) mod tests {
     use crate::application::repositories::fakes::tax_rule_repository::FakeTaxRuleRepository;
     use crate::application::usecases::fixtures::{
         BUYER_CNPJ, COMPANY_CNPJ, FARMER_CPF, certificate, member, partner, product_tax, profile,
-        ready_profile, sale, tax_profile, tax_rule, without_document,
+        ready_profile, sale, tax_profile, tax_rule, taxes, without_document,
     };
     use crate::application::usecases::invoice::issuing::HOMOLOGATION_RECIPIENT;
     use crate::enterprise::entities::customer_tax_profile::CustomerTaxProfile;
@@ -578,7 +578,7 @@ pub(crate) mod tests {
         );
         let document = &world.gateway.documents()[0];
         assert_eq!(document.items[0].cfop, "5101");
-        assert_eq!(document.items[0].taxes, json!({ "accountant": "5101" }));
+        assert_eq!(document.items[0].taxes, taxes());
         assert_eq!(document.destination, Destination::InState);
         assert_eq!(
             world.invoices.file_kinds(invoice.id()),

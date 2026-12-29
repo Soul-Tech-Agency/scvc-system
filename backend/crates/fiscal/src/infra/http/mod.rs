@@ -664,7 +664,7 @@ mod tests {
     use crate::application::ports::fakes::product_catalog::FakeProductCatalog;
     use crate::application::ports::fakes::ticket_directory::FakeTicketDirectory;
     use crate::application::usecases::fixtures::{
-        COMPANY_CNPJ, FARMER_CPF, PFX_PASSWORD, access_key, partner, sale,
+        COMPANY_CNPJ, FARMER_CPF, PFX_PASSWORD, access_key, partner, sale, taxes,
     };
     use crate::enterprise::value_objects::invoice::IssueStatus;
     use crate::infra::database::testing::{migrate, outbox_types};
@@ -941,7 +941,7 @@ mod tests {
                         "destination": "in_state",
                         "nature": "Venda de produção do estabelecimento",
                         "cfop": "5101",
-                        "taxes": { "from": "accountant" }
+                        "taxes": taxes()
                     })),
                 )
                 .await;
@@ -3362,7 +3362,7 @@ mod tests {
                 "valid_from": valid_from,
                 "nature": "Venda de produção do estabelecimento",
                 "cfop": "5102",
-                "taxes": { "from": "accountant" }
+                "taxes": taxes()
             })
         };
 

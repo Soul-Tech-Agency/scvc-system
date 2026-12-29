@@ -196,6 +196,14 @@ pub fn tax_profile(company_id: Uuid, name: &str) -> CustomerTaxProfile {
     CustomerTaxProfile::new(company_id, name).unwrap()
 }
 
+pub fn taxes() -> serde_json::Value {
+    json!({
+        "icms": { "cst": "41", "origin": "0" },
+        "pis": { "cst": "07" },
+        "cofins": { "cst": "07" }
+    })
+}
+
 pub fn rule_data(
     profile_id: Uuid,
     destination: Destination,
@@ -212,7 +220,7 @@ pub fn rule_data(
         },
         nature: "Venda de produção do estabelecimento".to_string(),
         cfop: Cfop::new(cfop).unwrap(),
-        taxes: json!({ "accountant": cfop }),
+        taxes: taxes(),
         additional_info: Some(format!("Texto legal {cfop}")),
     }
 }

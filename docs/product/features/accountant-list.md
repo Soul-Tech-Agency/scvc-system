@@ -17,11 +17,11 @@ Sources: [fiscal, Pending](../../../backend/crates/fiscal/docs/pending.md) items
 
 ## Texto para enviar ao contador
 
-Olá! Estamos colocando a emissão de NF-e da empresa em produção. A empresa (a cerealista) está em São Paulo e vende grãos (milho e soja, principalmente); pelo que temos, é do Lucro Real (CRT 3) — confirme, por favor (A-15 (nfe)). Dividimos o que precisamos em duas partes.
+Olá! Estamos colocando a emissão de NF-e da empresa em produção. A empresa (a cerealista) está no Paraná e vende grãos (milho e soja, principalmente); pelo que temos, é do Lucro Real (CRT 3) — confirme, por favor (A-15 (nfe)). Dividimos o que precisamos em duas partes.
 
 ### Parte A: o que você preenche direto no sistema
 
-Você vai receber um acesso só às regras fiscais (não vê financeiro, estoque nem nada mais da empresa). Na tela **Fiscal > Regras fiscais** há uma grade: para cada **operação** (hoje, Venda), cada **tipo de cliente** e cada **destino** (dentro de SP / fora de SP), uma regra. Se uma cultura tiver tributação diferente, você cria a regra só para o NCM dela; a regra sem NCM vale para os demais produtos.
+Você vai receber um acesso só às regras fiscais (não vê financeiro, estoque nem nada mais da empresa). Na tela **Fiscal > Regras fiscais** há uma grade: para cada **operação** (hoje, Venda), cada **tipo de cliente** e cada **destino** (dentro do Paraná / fora do Paraná), uma regra. Se uma cultura tiver tributação diferente, você cria a regra só para o NCM dela; a regra sem NCM vale para os demais produtos.
 
 Para cada célula da grade, preencha:
 
@@ -49,7 +49,7 @@ Depois de preencher, emitimos notas de teste no ambiente de **homologação** da
 - **A2 (contador). Notas do armazém:** quem emite, com qual CFOP e tributação, em cada caso: remessa para depósito; retorno na retirada; compra de grão já depositado (inclusive a fixação de um contrato a fixar); nota de entrada para produtor pessoa física sem nota própria; retirada acima do saldo (hoje registrada como venda da diferença ao produtor). E qual delas fazer primeiro.
 - **A3 (contador). Transferências entre empresas do mesmo dono:** precisa de NF-e entre matriz e filial? E entre inscrições do mesmo CPF? Muda entre estados? Hoje o sistema move o grão sem nota.
 - **A4 (contador). NFS-e da limpeza e secagem (contratos de serviço):** o município, o código do serviço, a alíquota do ISS e se há retenção; padrão nacional ou sistema da prefeitura; PIS/COFINS no Lucro Real sobre essa receita; e se a taxa de secagem cobrada na retirada também precisa de NFS-e.
-- **A5 (contador). Venda a fixar:** o grão sai antes de o preço ser fixado. O que SP aceita: (a) nota de venda a um preço de referência e depois nota complementar (ou de devolução/crédito se o preço fixado for menor); ou (b) nota de remessa para venda a fixar e, a cada fixação, a nota de venda referenciando as remessas? Com quais CFOPs e tributação?
+- **A5 (contador). Venda a fixar:** o grão sai antes de o preço ser fixado. O que o Paraná aceita: (a) nota de venda a um preço de referência e depois nota complementar (ou de devolução/crédito se o preço fixado for menor); ou (b) nota de remessa para venda a fixar e, a cada fixação, a nota de venda referenciando as remessas? Com quais CFOPs e tributação?
 
 **Vendas divididas e casos especiais (lista de 01/12)**
 
@@ -59,12 +59,12 @@ Depois de preencher, emitimos notas de teste no ambiente de **homologação** da
 
 **Novas perguntas da emissão de NF-e**
 
-- **A-6 (nfe). Contingência:** quando a SEFAZ-SP sai do ar, qual modalidade a empresa deve usar? (a) **SVC-AN**: a nota é autorizada online por outro autorizador, sem papel especial (nossa preferência, porque o sistema é online); (b) **EPEC**: evento prévio no ambiente nacional, DANFE em papel comum, nota enviada depois; (c) **FS-DA**: DANFE em formulário de segurança comprado pela empresa. Precisa de série separada para contingência?
+- **A-6 (nfe). Contingência:** quando a SEFAZ do Paraná sai do ar, qual modalidade a empresa deve usar? (a) **SVC-RS**: a nota é autorizada online por outro autorizador, sem papel especial (nossa preferência, porque o sistema é online); (b) **EPEC**: evento prévio no ambiente nacional, DANFE em papel comum, nota enviada depois; (c) **FS-DA**: DANFE em formulário de segurança comprado pela empresa. Precisa de série separada para contingência?
 - **A-7 (nfe). Nota enviada sem resposta antes da contingência:** se uma nota ficou "em processamento" e a carga sair com outra nota em contingência, o que fazer com a primeira quando a SEFAZ voltar? Nossa proposta: consultar; se tiver sido autorizada, cancelar; se a SEFAZ não a tiver, inutilizar o número.
 - **A-8 (nfe).** A empresa já emite NF-e hoje? Em qual série e qual o último número usado?
 - **A-9 (nfe). Prazo da inutilização:** qual o prazo para inutilizar os números não usados de um mês? Quer que o sistema avise antes dele?
-- **A-10 (nfe). Carta de correção (não bloqueia):** há alguma regra de SP além da nacional (prazo, o que pode corrigir)? O cliente precisa receber a carta por e-mail, ou basta guardá-la?
-- **A-11 (nfe). Placas na nota:** a placa do caminhão (e das carretas) deve ir na nota também em venda para fora de SP? Em venda sem pesagem (sem ticket de balança), a nota precisa de placa? (Por enquanto, sem ticket a nota sai sem placa.)
+- **A-10 (nfe). Carta de correção (não bloqueia):** há alguma regra do Paraná além da nacional (prazo, o que pode corrigir)? O cliente precisa receber a carta por e-mail, ou basta guardá-la?
+- **A-11 (nfe). Placas na nota:** a placa do caminhão (e das carretas) deve ir na nota também em venda para fora do Paraná? Em venda sem pesagem (sem ticket de balança), a nota precisa de placa? (Por enquanto, sem ticket a nota sai sem placa.)
 - **A-12 (nfe). IBS e CBS de 2026 a 2027:** a empresa já deve preencher o grupo de IBS/CBS nas notas de 2026? E em 2027: em que datas mudam os tributos das notas de venda (CBS no lugar de PIS e COFINS, IBS), e com quais valores (CST, cClassTrib e alíquotas) em cada período? Com isso você registra as vigências com antecedência (item 8 da Parte A).
 - **A-14 (nfe). Meio de pagamento na nota:** que meio de pagamento informar nas parcelas da nota (boleto, depósito, PIX, sem pagamento...)? Ele fica como padrão da empresa, no perfil fiscal.
 - **A-15 (nfe). Regime tributário:** confirme que a cerealista é do Lucro Real (CRT 3, regime normal, com CST).
