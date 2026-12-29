@@ -217,6 +217,35 @@ describe("MovementFormPage", () => {
     expect(screen.getByRole("combobox", { name: "Safra" })).toHaveTextContent("Sem safra");
   });
 
+  it("suggests no harvest when none covers the quantity alone, says so, and lets the person choose", async () => {
+    serveBalances(() => [
+      aStockBalance({ harvest_id: "h1", harvest_name: "Soja 2025/26", quantity: 3_600_000 }),
+      aStockBalance({ harvest_id: "h2", harvest_name: "Soja 2026/27", quantity: 3_600_000 }),
+    ]);
+    renderPage(<MovementFormPage />, { searchParams: "?tipo=exit&produto=p1" });
+
+    await stepHeading(PRODUCT_STEP);
+    const harvest = await screen.findByRole("combobox", { name: "Safra" });
+    await waitFor(() => expect(harvest).toHaveTextContent("Soja 2025/26"));
+    await userEvent.type(quantity(), "6000");
+
+    await waitFor(() =>
+      expect(harvest).toHaveAccessibleDescription(
+        "Nenhuma safra sozinha cobre essa quantidade. Escolha de qual safra sai.",
+      ),
+    );
+    expect(harvest).not.toHaveTextContent(/Soja|Sem safra/);
+    expect(screen.queryByText("Sugerida")).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Registrar saída" }));
+    expect(await screen.findByText("Escolha a safra ou marque Sem safra.")).toBeInTheDocument();
+    expect(bodies).toEqual([]);
+
+    await userEvent.click(harvest);
+    await userEvent.click(await screen.findByRole("option", { name: /Soja 2026\/27/ }));
+    expect(harvest).toHaveTextContent("Soja 2026/27");
+    expect(screen.queryByText(/Nenhuma safra sozinha/)).toBeNull();
+  });
+
   it("asks for the total cost of an entry outside grain and shows the cost per unit", async () => {
     renderPage(<MovementFormPage />, { searchParams: "?tipo=entry" });
 

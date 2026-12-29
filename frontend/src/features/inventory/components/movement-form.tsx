@@ -115,6 +115,7 @@ const LIST_PATH = "/estoque/movimentos";
 const TRAIL = [{ label: "Movimentos", href: LIST_PATH }] as const;
 const TITLE = "Registrar movimento";
 const SUGGESTED = "Sugerida";
+const NO_HARVEST_COVERS = "Nenhuma safra sozinha cobre essa quantidade. Escolha de qual safra sai.";
 const FORM_ID = "movimento";
 const DRAFT_VERSION = 1;
 const PENDING_LABEL = "Registrando…";
@@ -415,6 +416,7 @@ function HarvestPicker({
   crop,
   companyId,
   suggested,
+  hint,
   note,
   onPicked,
 }: {
@@ -424,6 +426,7 @@ function HarvestPicker({
   crop: string | null;
   companyId?: string;
   suggested: boolean;
+  hint?: string;
   note?: (value: string) => string | null;
   onPicked: () => void;
 }) {
@@ -432,7 +435,7 @@ function HarvestPicker({
       control={form.control}
       name={name}
       label={label}
-      description={suggested ? SUGGESTED : undefined}
+      description={suggested ? SUGGESTED : hint}
       render={({ field, controlProps }) => (
         <HarvestSelect
           {...controlProps}
@@ -976,6 +979,7 @@ function MovementForm() {
       name="harvest"
       crop={crop}
       suggested={!harvestManual && harvest !== null && harvest === stock.originSuggestion}
+      hint={harvest === null && stock.originSuggestion === null ? NO_HARVEST_COVERS : undefined}
       note={harvestNote}
       onPicked={() => setHarvestManual(true)}
     />
