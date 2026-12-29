@@ -109,9 +109,9 @@ export function CloseAccountDialog({
               ? countedSummary(countedCents ?? balanceCents)
               : DIALOG_TEXTS.closeSummaryStatement(balanceCents)}
           </span>
-          {isLastAccount ? <span>{DIALOG_TEXTS.lastAccount(month, withFunrural, stockLocked)}</span> : null}
-          {isLastAccount && !stockLocked ? (
-            <span className="text-muted-foreground">{DIALOG_TEXTS.stockNotice}</span>
+          {isLastAccount ? <span>{DIALOG_TEXTS.lastAccount(month, stockLocked)}</span> : null}
+          {isLastAccount ? (
+            <span className="text-muted-foreground">{DIALOG_TEXTS.notLockedYet(withFunrural, stockLocked)}</span>
           ) : null}
         </span>
       }

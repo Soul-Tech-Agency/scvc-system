@@ -28379,12 +28379,22 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RemoveIntercompanyPaymentBody"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "204": {
             "description": "Reversed"
           },
           "400": {
-            "description": "Malformed id (`bad_request`) or no active company (`company_required`)",
+            "description": "Malformed id or body (`bad_request`) or no active company (`company_required`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -28434,7 +28444,7 @@
             }
           },
           "422": {
-            "description": "The other company was purged (`intercompany_payment_side_purged`); side expense only: the two companies no longer share an owner (`account_not_offered`); an inter-company title has a settlement (`intercompany_title_has_settlements`); a refund stands (`card_purchase_has_refund`); settled before the installment was marked to be paid back to a person (`installment_marked_for_reimbursement`); paid with a credit card: the month of the payment closed in the paying company (`period_closed`); side expense: what the card refuses, whatever the reason (`card_unavailable_in_other_company`); side account: a bill with a payment (`card_bill_has_payment`) or the card removed (`card_removed`); `invalid` on `account_id` (the account was removed: restore it before undoing)",
+            "description": "`invalid` on `reason`: no reason, or only spaces; the other company was purged (`intercompany_payment_side_purged`); side expense only: the two companies no longer share an owner (`account_not_offered`); an inter-company title has a settlement (`intercompany_title_has_settlements`); a refund stands (`card_purchase_has_refund`); settled before the installment was marked to be paid back to a person (`installment_marked_for_reimbursement`); paid with a credit card: the month of the payment closed in the paying company (`period_closed`); side expense: what the card refuses, whatever the reason (`card_unavailable_in_other_company`); side account: a bill with a payment (`card_bill_has_payment`) or the card removed (`card_removed`); `invalid` on `account_id` (the account was removed: restore it before undoing)",
             "content": {
               "application/json": {
                 "schema": {
@@ -61389,6 +61399,16 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RemoveSettlementBody"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "description": "The settlement, removed (estorno da baixa): its installment owes the amount again and its transaction is removed; on an offset (`kind: offset`), every settlement of that offset, on the sale's receivable and on the inputs' payables, is reversed with it",
@@ -61401,7 +61421,7 @@
             }
           },
           "400": {
-            "description": "Malformed id (`bad_request`) or no active company (`company_required`)",
+            "description": "Malformed id or body (`bad_request`) or no active company (`company_required`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -61451,7 +61471,7 @@
             }
           },
           "422": {
-            "description": "Paid with another company's account (`settlement_intercompany`): reverse it with `DELETE /intercompany-payments/{id}`; paid with a credit card, on a bill that has a payment (`card_bill_has_payment`); settled before the installment was marked to be paid back to a person (`installment_marked_for_reimbursement`); in a closed month (`period_closed`); `invalid` on `account_id` (the account was removed: restore it before undoing)",
+            "description": "`invalid` on `reason`: no reason, or only spaces; paid with another company's account (`settlement_intercompany`): reverse it with `DELETE /intercompany-payments/{id}`; paid with a credit card, on a bill that has a payment (`card_bill_has_payment`); settled before the installment was marked to be paid back to a person (`installment_marked_for_reimbursement`); in a closed month (`period_closed`); `invalid` on `account_id` (the account was removed: restore it before undoing)",
             "content": {
               "application/json": {
                 "schema": {
@@ -105282,6 +105302,34 @@
             "format": "uuid"
           }
         }
+      },
+      "RemoveIntercompanyPaymentBody": {
+        "type": "object",
+        "required": [
+          "reason"
+        ],
+        "properties": {
+          "reason": {
+            "type": "string",
+            "description": "Why the payment is reversed: required, any text with line breaks. Kept with the reversal and in the audit of both companies",
+            "example": "Lançada em duplicidade."
+          }
+        },
+        "additionalProperties": false
+      },
+      "RemoveSettlementBody": {
+        "type": "object",
+        "required": [
+          "reason"
+        ],
+        "properties": {
+          "reason": {
+            "type": "string",
+            "description": "Why the payment is reversed: required, any text with line breaks. Kept with the reversal and in the audit",
+            "example": "Lançada em duplicidade."
+          }
+        },
+        "additionalProperties": false
       },
       "RemovedAccountData": {
         "allOf": [

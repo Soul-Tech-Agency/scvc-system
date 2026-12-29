@@ -23,7 +23,7 @@ The inter-company titles are ordinary titles otherwise: each company settles its
 | `POST /intercompany-payments` (`finance_intercompany_payment_register`) | in B: a user with `settlement:create` **and** `shared_account:use` | 201, B's view; 200 for a replay |
 | `GET /intercompany-payments` (`_list`) | `settlement:read` | the payments where the active company is either side, reversed ones included, each in its side's view; filters `side` (`expense`/`account`), `from`, `to` on `settled_on`; `settled_on` DESC, `created_at` DESC, `id` DESC; paginated |
 | `GET /intercompany-payments/{id}` (`_get`) | `settlement:read` | the active company's view; 404 when it is neither side |
-| `DELETE /intercompany-payments/{id}` (`_remove`) | B: `settlement:delete` **and** `shared_account:use`; A: an **owner** only | 204 |
+| `DELETE /intercompany-payments/{id}` (`_remove`) | B: `settlement:delete` **and** `shared_account:use`; A: an **owner** only | 204; `{ reason }` required (blank or no body: `invalid` on `reason`), kept on B's settlement and in both audit copies (FIN-16) |
 
 Body of the register: `{ title_id, installment_number, account_id, installments?, amount, interest?, discount?, settled_on, version? }`, unknown fields 400. No company id is ever read from the client: A is the offer's `account_company_id`.
 

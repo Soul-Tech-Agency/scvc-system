@@ -7455,7 +7455,13 @@ mod barter {
         assert_eq!(by_account.total, 0);
 
         RemoveSettlementUseCase::new(pg.repositories.clone(), pg.ports())
-            .handle(&pg.owner(), RemoveSettlementRequest { id: sides[1].id() })
+            .handle(
+                &pg.owner(),
+                RemoveSettlementRequest {
+                    id: sides[1].id(),
+                    reason: "Lançada em duplicidade.".to_string(),
+                },
+            )
             .await
             .unwrap();
 
@@ -7613,7 +7619,13 @@ mod barter {
             .unwrap();
         let side = settlement_rows(&pool).await[0].0;
         RemoveSettlementUseCase::new(pg.repositories.clone(), pg.ports())
-            .handle(&pg.owner(), RemoveSettlementRequest { id: side })
+            .handle(
+                &pg.owner(),
+                RemoveSettlementRequest {
+                    id: side,
+                    reason: "Lançada em duplicidade.".to_string(),
+                },
+            )
             .await
             .unwrap();
         assert_eq!(live_offsets(&pool, barter.contract.id()).await, 0);
@@ -7888,7 +7900,13 @@ mod barter {
             let estornos = RemoveSettlementUseCase::new(pg.repositories.clone(), pg.ports());
 
             let (estorno, delivery) = tokio::join!(
-                estornos.handle(&owner, RemoveSettlementRequest { id: side.id() }),
+                estornos.handle(
+                    &owner,
+                    RemoveSettlementRequest {
+                        id: side.id(),
+                        reason: "Lançada em duplicidade.".to_string()
+                    }
+                ),
                 sales.handle(&owner, priced(&second, &barter.contract)),
             );
 
@@ -8224,7 +8242,13 @@ mod barter {
             .unwrap()
             .remove(0);
         RemoveSettlementUseCase::new(pg.repositories.clone(), pg.ports())
-            .handle(&pg.owner(), RemoveSettlementRequest { id: side.id() })
+            .handle(
+                &pg.owner(),
+                RemoveSettlementRequest {
+                    id: side.id(),
+                    reason: "Lançada em duplicidade.".to_string(),
+                },
+            )
             .await
             .unwrap();
 
@@ -8256,7 +8280,12 @@ mod barter {
         let settlements = file("financeiro/baixas.csv");
         let rows: Vec<&str> = settlements
             .lines()
-            .filter(|line| line.ends_with(&format!(";Compensação na troca;{};;", offset.id())))
+            .filter(|line| {
+                line.ends_with(&format!(
+                    ";Compensação na troca;{};;;Lançada em duplicidade.",
+                    offset.id()
+                ))
+            })
             .collect();
         assert_eq!(rows.len(), 2);
         assert!(rows.iter().all(|row| row.split(';').nth(3) == Some("")));

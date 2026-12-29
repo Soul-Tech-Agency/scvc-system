@@ -968,7 +968,7 @@ describe("TicketPage relaunch dialog", () => {
     const dialog = await screen.findByRole("dialog", { name: "Relançar o ticket 48213 no estoque?" });
     expect(dialog).toHaveTextContent("O ticket volta para o estoque com os dados de agora.");
     expect(dialog).toHaveTextContent(
-      "Sem escolher, o estoque usa a safra do período do ticket (entrada) ou a mais recente com saldo (saída).",
+      "Sem escolher: na entrada, o estoque usa a safra do período do ticket; na saída, usa primeiro o grão sem safra e depois a safra mais antiga, dividindo a carga quando uma não basta.",
     );
     await userEvent.click(within(dialog).getByRole("combobox", { name: "Safra (opcional)" }));
     const options = within(await screen.findByRole("listbox")).getAllByRole("option");

@@ -1,3 +1,5 @@
+import { screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { HttpResponse } from "msw";
 import { NuqsTestingAdapter, type OnUrlUpdateFunction } from "nuqs/adapters/testing";
 import type { ReactElement } from "react";
@@ -561,4 +563,8 @@ export function renderPage(
     </NuqsTestingAdapter>,
     { company, userId, ...(membership ? { membership } : {}) },
   );
+}
+
+export async function giveReason(reason = "Lançada em duplicidade.") {
+  await userEvent.type(await screen.findByRole("textbox", { name: "Motivo do estorno" }), reason);
 }

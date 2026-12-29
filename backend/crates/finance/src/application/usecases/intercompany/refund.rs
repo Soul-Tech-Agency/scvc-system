@@ -22,6 +22,7 @@ use crate::enterprise::entities::intercompany_refund::{
 use crate::enterprise::entities::offset::Offset;
 use crate::enterprise::entities::title::{InstallmentDraft, Title, TitleDraft};
 use crate::enterprise::entities::transaction::{Transaction, TransactionDraft};
+use crate::enterprise::value_objects::calendar::check_not_future;
 use crate::enterprise::value_objects::cash_direction::CashDirection;
 use crate::enterprise::value_objects::period_touch::PeriodTouch;
 use crate::enterprise::value_objects::system_category::SystemCategory;
@@ -157,6 +158,7 @@ impl RegisterIntercompanyRefundUseCase {
                 "A data do reembolso não pode ser anterior à compra.",
             ));
         }
+        check_not_future(request.refunded_on, "refunded_on")?;
         let refunded: i64 = repositories
             .sharing
             .intercompany_refunds_of(company_id, &[payment.id()])

@@ -19,6 +19,7 @@ use crate::application::usecases::transaction::transaction_json;
 use crate::application::usecases::{Repositories, attempt_of, invalid, period_lock};
 use crate::enterprise::entities::credit_card::{CardEntry, ExpenseRefund, RefundOrigin};
 use crate::enterprise::entities::transaction::{Transaction, TransactionDraft};
+use crate::enterprise::value_objects::calendar::check_not_future;
 use crate::enterprise::value_objects::card_entry_kind::CardEntryKind;
 use crate::enterprise::value_objects::cash_direction::CashDirection;
 use crate::enterprise::value_objects::transaction_origin::TransactionOrigin;
@@ -99,6 +100,7 @@ impl RegisterRefundUseCase {
         if request.refunded_on < card.controlled_from() {
             return Err(before_start(&card));
         }
+        check_not_future(request.refunded_on, "refunded_on")?;
 
         let refund_id = Uuid::now_v7();
         let transaction = Transaction::new(TransactionDraft {

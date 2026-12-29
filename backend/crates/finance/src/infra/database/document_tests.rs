@@ -400,6 +400,7 @@ impl Docs {
                 &self.owner(),
                 RemoveSettlementRequest {
                     id: settlement.id(),
+                    reason: "Lançada em duplicidade.".to_string(),
                 },
             )
             .await

@@ -57,4 +57,4 @@ Audit: `finance.card.register`, `finance.card.update`, and `finance.card.remove`
 | `finance.cards` | cards; `(bank_account_id, company_id)` references `finance.accounts`; unique `(company_id, name)` among those not removed |
 | `finance.transaction_cards` | the card of a bank transaction, 1:1, with the account it left; a trigger refuses a mark whose company or account isn't the transaction's |
 
-The company's data export has `financeiro/cartoes.csv`, and `baixas.csv` ends with "Id do cartão". The company's purge deletes both tables.
+The company's data export has `financeiro/cartoes.csv`, and `baixas.csv` has "Id do cartão". The company's purge deletes both tables.

@@ -211,10 +211,12 @@ impl RegisterSettlementUseCase {
 
 #[cfg(test)]
 mod tests {
+    use chrono::Duration;
     use shared_kernel::{DomainError, RepositoryError};
 
     use super::*;
     use crate::application::usecases::fixtures::{Kit, PARTNER_NAMES, assert_text_is_absent, date};
+    use crate::enterprise::value_objects::calendar::{AFTER_TODAY, today};
     use crate::enterprise::value_objects::cash_direction::CashDirection;
     use crate::enterprise::value_objects::installment_status::InstallmentStatus;
     use crate::enterprise::value_objects::title_kind::TitleKind;
@@ -320,6 +322,7 @@ mod tests {
                 &kit.owner(),
                 RemoveSettlementRequest {
                     id: settlement.id(),
+                    reason: "Lançada em duplicidade.".to_string(),
                 },
             )
             .await
@@ -412,6 +415,31 @@ mod tests {
                 ..
             }))
         ));
+    }
+
+    #[tokio::test]
+    async fn a_payment_is_dated_today_at_the_latest() {
+        let kit = Kit::new();
+        let account = kit.account("Caixa", 0);
+        let title = kit.manual_title(TitleKind::Payable, "2026-04-10", 1_000);
+        let usecase = RegisterSettlementUseCase::new(kit.repositories.clone(), kit.ports.clone());
+        let on = |settled_on| RegisterSettlementRequest {
+            settled_on,
+            ..request(title.id(), account.id(), 400)
+        };
+
+        match usecase
+            .handle(&kit.owner(), on(today() + Duration::days(1)))
+            .await
+        {
+            Err(UseCaseError::Domain(DomainError::Invalid { field, message })) => {
+                assert_eq!(field, "settled_on");
+                assert_eq!(message, AFTER_TODAY);
+            }
+            other => panic!("expected invalid, got {:?}", other.err()),
+        }
+        assert_eq!(kit.store.commits(), 0);
+        assert!(usecase.handle(&kit.owner(), on(today())).await.is_ok());
     }
 
     #[tokio::test]

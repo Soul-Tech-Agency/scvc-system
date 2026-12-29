@@ -214,7 +214,7 @@ async fn the_receipt_of_a_bill_with_a_payroll_purchase_is_restricted(pool: PgPoo
         .owner(Method::DELETE, &at("card-bill-payments", &paid), None)
         .await;
     assert_eq!(status, StatusCode::NO_CONTENT);
-    api.ok(Method::DELETE, &at("settlements", &bought), None)
+    api.ok(Method::DELETE, &at("settlements", &bought), reversal())
         .await;
     let attaching = docs
         .create(
@@ -264,7 +264,7 @@ async fn a_payroll_title_once_bought_by_card_keeps_the_bill_restricted(pool: PgP
     .await
     .unwrap();
     for bought in [&payroll, &ordinary] {
-        api.ok(Method::DELETE, &at("settlements", bought), None)
+        api.ok(Method::DELETE, &at("settlements", bought), reversal())
             .await;
     }
     let purge = |bought: &Value| format!("/titles/{}/purge", bought["title_id"].as_str().unwrap());

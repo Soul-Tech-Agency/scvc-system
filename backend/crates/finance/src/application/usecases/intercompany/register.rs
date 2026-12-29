@@ -25,6 +25,7 @@ use crate::enterprise::entities::intercompany_payment::{
 use crate::enterprise::entities::settlement::{IntercompanySettlementDraft, Settlement};
 use crate::enterprise::entities::title::{InstallmentDraft, Title, TitleDraft};
 use crate::enterprise::entities::transaction::{Transaction, TransactionDraft};
+use crate::enterprise::value_objects::calendar::check_not_future;
 use crate::enterprise::value_objects::cash_direction::CashDirection;
 use crate::enterprise::value_objects::period_touch::PeriodTouch;
 use crate::enterprise::value_objects::system_category::SystemCategory;
@@ -207,6 +208,7 @@ impl RegisterIntercompanyPaymentUseCase {
             settled_on: request.settled_on,
         })?;
         title.settle(request.installment_number, request.amount)?;
+        check_not_future(request.settled_on, "settled_on")?;
         if card.is_none() && request.settled_on < account.opening_on() {
             return Err(before_opening());
         }

@@ -3,6 +3,7 @@
 import { CircleAlert } from "lucide-react";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 
+import { FieldErrorMessage } from "@/components/shared/form-field";
 import { PendingButton } from "@/components/shared/pending-button";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import {
@@ -16,6 +17,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
 import {
   errorMessage,
   isApiError,
@@ -39,7 +41,8 @@ export type ConfirmDialogProps = {
   confirmText?: string;
   confirmTextLabel?: string;
   ignoreAccents?: boolean;
-  onConfirm: () => unknown;
+  reason?: { label: string; required: string };
+  onConfirm: (reason: string) => unknown;
   codes?: readonly string[];
   codeHints?: Partial<Record<string, ReactNode>>;
   blockingCodes?: Partial<Record<string, ReactNode>>;
@@ -66,6 +69,7 @@ export function ConfirmDialog({
   confirmText,
   confirmTextLabel,
   ignoreAccents = false,
+  reason,
   onConfirm,
   codes = [],
   codeHints,
@@ -83,6 +87,9 @@ export function ConfirmDialog({
   const [hint, setHint] = useState<ReactNode>(null);
   const [blocked, setBlocked] = useState<{ hint: ReactNode } | null>(null);
   const [typed, setTyped] = useState("");
+  const reasonField = useRef<HTMLTextAreaElement>(null);
+  const [reasonText, setReasonText] = useState("");
+  const [reasonError, setReasonError] = useState<string | null>(null);
   const [wasOpen, setWasOpen] = useState(open);
   const returnFocus = useReturnFocus(onCloseAutoFocus);
 
@@ -93,6 +100,8 @@ export function ConfirmDialog({
       setHint(null);
       setBlocked(null);
       setTyped("");
+      setReasonText("");
+      setReasonError(null);
       setPending(false);
     }
   }
@@ -120,17 +129,32 @@ export function ConfirmDialog({
     onOpenChange(next);
   };
 
+  const refuseReason = (message: string) => {
+    setReasonError(message);
+    reasonField.current?.focus();
+  };
+
   const confirm = async () => {
     if (pending || confirmDisabled || !matches) return;
     setError(null);
     setHint(null);
+    const givenReason = reasonText.trim();
+    if (reason && givenReason === "") {
+      refuseReason(reason.required);
+      return;
+    }
+    setReasonError(null);
     setPending(true);
     try {
-      await onConfirm();
+      await (reason ? onConfirm(givenReason) : (onConfirm as () => unknown)());
       setPending(false);
       onOpenChange(false);
     } catch (failure) {
       setPending(false);
+      if (reason && isApiError(failure) && failure.code === "invalid" && failure.field === "reason") {
+        refuseReason(failure.message);
+        return;
+      }
       setFailures((count) => count + 1);
       onError?.(failure);
       if (isApiError(failure) && blockingCodes && failure.code in blockingCodes) {
@@ -182,6 +206,28 @@ export function ConfirmDialog({
           </Field>
         ) : null}
         {notice}
+        {reason && !blocked ? (
+          <Field data-invalid={reasonError !== null || undefined}>
+            <FieldLabel htmlFor={`${inputId}-reason`}>{reason.label}</FieldLabel>
+            <Textarea
+              ref={reasonField}
+              id={`${inputId}-reason`}
+              value={reasonText}
+              rows={3}
+              autoComplete="off"
+              readOnly={pending}
+              aria-required
+              aria-invalid={reasonError !== null || undefined}
+              aria-describedby={reasonError !== null ? `${inputId}-reason-error` : undefined}
+              className="max-h-40"
+              onChange={(event) => {
+                setReasonText(event.target.value);
+                setReasonError(null);
+              }}
+            />
+            {reasonError !== null ? <FieldErrorMessage id={`${inputId}-reason-error`} message={reasonError} /> : null}
+          </Field>
+        ) : null}
         {error ? (
           <Alert variant="destructive" role="alert">
             <CircleAlert aria-hidden="true" />

@@ -8,7 +8,7 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
-use shared_kernel::http::{ApiPath, ApiQuery, ErrorBody, IdempotentJson};
+use shared_kernel::http::{ApiJson, ApiPath, ApiQuery, ErrorBody, IdempotentJson};
 use shared_kernel::{Actor, PageMeta, UseCaseError};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
@@ -35,6 +35,14 @@ use crate::enterprise::entities::intercompany_payment::PaymentSide;
 use crate::enterprise::entities::intercompany_refund::IntercompanyRefund;
 
 type SharingState = State<Arc<Sharing>>;
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RemoveIntercompanyPaymentBody {
+    /// Why the payment is reversed: required, any text with line breaks. Kept with the reversal and in the audit of both companies
+    #[schema(example = "Lançada em duplicidade.")]
+    reason: String,
+}
 
 #[derive(Debug, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
@@ -372,14 +380,15 @@ pub async fn get(
     description = "Estorno (ADR 0025 Delta 2 D2.2), answered by the active company's side. Side expense (B): `settlement:delete` and `shared_account:use`; 403, 404, 422 side purged, 422 no shared owner, 422 settled debt. Side account (A): an owner of A only (no permission grants it); 403, 404, 422 side purged, 422 settled debt. One commit removes B's settlement (its installment is open again), A's transaction and both inter-company titles; audited in both companies with the side that reversed. Allowed after the offer was withdrawn or the link removed.",
     security(("session" = []), ("integration_key" = [])),
     params(("id" = Uuid, Path, description = "The payment's id")),
+    request_body = RemoveIntercompanyPaymentBody,
     responses(
         (status = 204, description = "Reversed"),
-        (status = 400, description = "Malformed id (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 400, description = "Malformed id or body (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Side expense without `settlement:delete` or `shared_account:use`; side account and not an owner; an integration key (`forbidden`)", body = ErrorBody),
         (status = 404, description = "Not a payment of the active company, or already reversed (`not_found`)", body = ErrorBody),
         (status = 409, description = "A change at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "The other company was purged (`intercompany_payment_side_purged`); side expense only: the two companies no longer share an owner (`account_not_offered`); an inter-company title has a settlement (`intercompany_title_has_settlements`); a refund stands (`card_purchase_has_refund`); settled before the installment was marked to be paid back to a person (`installment_marked_for_reimbursement`); paid with a credit card: the month of the payment closed in the paying company (`period_closed`); side expense: what the card refuses, whatever the reason (`card_unavailable_in_other_company`); side account: a bill with a payment (`card_bill_has_payment`) or the card removed (`card_removed`); `invalid` on `account_id` (the account was removed: restore it before undoing)", body = ErrorBody),
+        (status = 422, description = "`invalid` on `reason`: no reason, or only spaces; the other company was purged (`intercompany_payment_side_purged`); side expense only: the two companies no longer share an owner (`account_not_offered`); an inter-company title has a settlement (`intercompany_title_has_settlements`); a refund stands (`card_purchase_has_refund`); settled before the installment was marked to be paid back to a person (`installment_marked_for_reimbursement`); paid with a credit card: the month of the payment closed in the paying company (`period_closed`); side expense: what the card refuses, whatever the reason (`card_unavailable_in_other_company`); side account: a bill with a payment (`card_bill_has_payment`) or the card removed (`card_removed`); `invalid` on `account_id` (the account was removed: restore it before undoing)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -387,9 +396,11 @@ pub async fn remove(
     State(sharing): SharingState,
     actor: Actor,
     ApiPath(id): ApiPath<Uuid>,
+    body: Option<ApiJson<RemoveIntercompanyPaymentBody>>,
 ) -> Result<StatusCode, UseCaseError> {
+    let reason = body.map(|ApiJson(body)| body.reason).unwrap_or_default();
     RemoveIntercompanyPaymentUseCase::new(Sharing::clone(&sharing))
-        .handle(&actor, RemoveIntercompanyPaymentRequest { id })
+        .handle(&actor, RemoveIntercompanyPaymentRequest { id, reason })
         .await?;
     Ok(StatusCode::NO_CONTENT)
 }

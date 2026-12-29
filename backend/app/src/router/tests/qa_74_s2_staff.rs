@@ -480,7 +480,7 @@ async fn qa_s2_the_job_ensures_after_a_settled_month_on_every_run_and_is_idempot
             &format!("/settlements/{settlement}"),
             Some(&hired.token),
             Some(&hired.company),
-            None,
+            Some(json!({ "reason": "Lançada em duplicidade." })),
         )
         .await;
     assert_eq!(status, StatusCode::OK, "{body}");
@@ -846,7 +846,7 @@ async fn qa_s2_e2e_settling_c_in_full_brings_the_payable_of_c_plus_2(pool: PgPoo
             &format!("/settlements/{partial}"),
             Some(&hired.token),
             Some(&hired.company),
-            None,
+            Some(json!({ "reason": "Lançada em duplicidade." })),
         )
         .await;
     assert_eq!(status, StatusCode::OK, "{body}");

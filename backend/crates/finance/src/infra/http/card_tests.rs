@@ -654,9 +654,21 @@ async fn a_reversed_payment_gives_the_money_back_and_leaves_the_card(pool: PgPoo
     let card = api.debit_card("Cartão Exemplo", &bank).await;
     let settlement = api.paid_with(&bank, &card).await;
 
-    let (reversed, _) = api
-        .owner(Method::DELETE, &at("settlements", &settlement), None)
-        .await;
+    let uri = at("settlements", &settlement);
+    for body in [None, Some(json!({ "reason": " " }))] {
+        let (status, refusal) = api.owner(Method::DELETE, &uri, body).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(refusal["error"]["field"], "reason");
+        assert_eq!(refusal["error"]["message"], "Informe o motivo do estorno.");
+    }
+    let (reversed, _) = api.owner(Method::DELETE, &uri, reversal()).await;
+    let kept: Option<String> =
+        sqlx::query_scalar("SELECT reversal_reason FROM finance.settlements WHERE id = $1")
+            .bind(id(&settlement).parse::<Uuid>().unwrap())
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(kept.as_deref(), Some("Lançada em duplicidade."));
     let account = api.ok(Method::GET, &at("accounts", &bank), None).await;
     let read = api.ok(Method::GET, &at("cards", &card), None).await;
     let title = api

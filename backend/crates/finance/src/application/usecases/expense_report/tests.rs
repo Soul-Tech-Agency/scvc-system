@@ -185,7 +185,7 @@ impl<'a> Books<'a> {
         )
         .unwrap();
         if reversed {
-            settlement.remove();
+            settlement.remove("Lançada em duplicidade.");
         }
         self.kit.store.seed(|state| {
             state.offsets.push(offset.clone());

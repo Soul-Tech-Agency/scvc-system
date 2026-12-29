@@ -477,6 +477,10 @@ async fn a_wrong_charge_writes_nothing(pool: PgPool) {
             refused("card_before_start"),
         ),
         (
+            charge_body(&expense, 5, &(today() + Duration::days(1)).to_string()),
+            refused("invalid"),
+        ),
+        (
             charge_body(&income, 5, "2026-01-20"),
             refused("category_kind_mismatch"),
         ),
@@ -520,6 +524,11 @@ async fn ac_23_a_refund_lowers_the_expense_and_never_passes_the_purchase(pool: P
     let bought = api.bought(&card, 30_000, "2026-01-10", 1).await;
     let entry = api.entry_of(&bought).await;
 
+    let tomorrow = (today() + Duration::days(1)).to_string();
+    assert_eq!(
+        api.refund_code(&card, &entry, 10_000, &tomorrow).await,
+        refused("invalid")
+    );
     let refund = api.refund(&card, &entry, 10_000, "2026-01-28").await;
 
     assert_eq!(refund["kind"], "credit");
@@ -545,7 +554,7 @@ async fn ac_23_a_refund_lowers_the_expense_and_never_passes_the_purchase(pool: P
         refused(OVER)
     );
     assert_eq!(
-        api.error(Method::DELETE, &at("settlements", &bought), None)
+        api.error(Method::DELETE, &at("settlements", &bought), reversal())
             .await,
         refused("card_purchase_has_refund")
     );
@@ -572,7 +581,7 @@ async fn ac_23_a_refund_lowers_the_expense_and_never_passes_the_purchase(pool: P
     assert_eq!(code(api.undone(&id(&refund)).await), ok_code());
     assert_eq!(api.done("01").await, 30_000);
     let (status, _) = api
-        .owner(Method::DELETE, &at("settlements", &bought), None)
+        .owner(Method::DELETE, &at("settlements", &bought), reversal())
         .await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(api.balance_of(&card["credit"]["account_id"]).await, 0);

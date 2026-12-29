@@ -102,7 +102,7 @@ impl ReverseOffsetUseCase {
         for settlement in &mut settlements {
             check_reversal(&self.repositories, &self.ports, actor, &title, settlement).await?;
             title.unsettle(settlement.installment_number(), settlement.amount())?;
-            settlement.remove();
+            settlement.remove(reason.as_str());
         }
         offset.reverse(user_id, reason, Utc::now());
 

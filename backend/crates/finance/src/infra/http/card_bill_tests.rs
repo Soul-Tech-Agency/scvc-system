@@ -603,7 +603,7 @@ async fn a_purchase_is_never_edited_and_its_reversal_leaves_the_bills(pool: PgPo
         body["error"]["message"],
         "Esta baixa foi feita no cartão e não pode ser editada. Estorne e registre de novo."
     );
-    api.ok(Method::DELETE, &at("settlements", &paid), None)
+    api.ok(Method::DELETE, &at("settlements", &paid), reversal())
         .await;
 
     assert!(
@@ -789,7 +789,7 @@ async fn a_closed_month_or_a_checked_bill_refuses_a_purchase_and_its_reversal(po
         "O cartão Cartão Exemplo está fechado em 01/2026. Para lançar ou corrigir nesse mês, o dono precisa reabrir o cartão."
     );
     assert_eq!(
-        api.error(Method::DELETE, &at("settlements", &paid), None)
+        api.error(Method::DELETE, &at("settlements", &paid), reversal())
             .await,
         refused("period_closed")
     );
@@ -882,7 +882,7 @@ async fn a_bill_shows_its_purchases_by_installment(pool: PgPool) {
         .await;
     let paid = api.bought(&card, 9_000, "2026-01-20", 3).await;
     let gone = api.bought(&card, 700, "2026-01-26", 1).await;
-    api.ok(Method::DELETE, &at("settlements", &gone), None)
+    api.ok(Method::DELETE, &at("settlements", &gone), reversal())
         .await;
 
     let bills = api
@@ -964,7 +964,7 @@ async fn contas_a_pagar_lists_titles_and_bills_in_one_order_with_one_total(pool:
     let card = api.credit_card(&bank, NewCard::default()).await;
     api.bought(&card, 6_000, "2026-01-20", 2).await;
     let gone = api.bought(&card, 700, "2026-05-01", 1).await;
-    api.ok(Method::DELETE, &at("settlements", &gone), None)
+    api.ok(Method::DELETE, &at("settlements", &gone), reversal())
         .await;
     let open = api.bill_to_pay(1_000).await;
 

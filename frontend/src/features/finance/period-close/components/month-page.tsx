@@ -44,7 +44,7 @@ import {
 import { closedCount, isLastOpenAccount, openRequired, requiredAccounts } from "../lib/months";
 import { closeReason } from "../lib/reconciliation";
 import { PERIOD_CLOSE_PATH, closeMonthPath, invoicePath, monthTransactionsPath, reconciliationPath } from "../lib/paths";
-import { LOCK_LINES, MONTH_TEXTS, formatShortInstant, historyText } from "../lib/texts";
+import { MONTH_TEXTS, formatShortInstant, historyText, lockLines } from "../lib/texts";
 import { CloseAccountDialog } from "./close-account-dialog";
 import { CloseMonthDialog } from "./close-month-dialog";
 import { CloseSettingsDialog } from "./close-settings-dialog";
@@ -281,13 +281,13 @@ function MonthAction({ detail, onOpen }: { detail: MonthDetail; onOpen: (state: 
 
 function Notices({ detail, withFunrural }: { detail: MonthDetail; withFunrural: boolean }) {
   const aboutToClose = detail.state !== "closed" && openRequired(detail).length === 1;
-  const showStock = !detail.locks.stock && (detail.state === "closed" || aboutToClose);
+  const showNotLocked = detail.state === "closed" || aboutToClose;
   return (
     <div className="flex flex-col gap-3">
-      {showStock ? (
+      {showNotLocked ? (
         <Alert variant="info" role="status">
           <Info aria-hidden="true" />
-          <AlertDescription>{MONTH_TEXTS.stockNotice}</AlertDescription>
+          <AlertDescription>{MONTH_TEXTS.notLockedYet(withFunrural, detail.locks.stock)}</AlertDescription>
         </Alert>
       ) : null}
       {detail.changed_after_close ? (
@@ -313,7 +313,7 @@ function Notices({ detail, withFunrural }: { detail: MonthDetail; withFunrural: 
       {detail.state === "reopened" ? (
         <Alert variant="warning" role="status">
           <LockOpen aria-hidden="true" />
-          <AlertDescription>{MONTH_TEXTS.reopened(withFunrural)}</AlertDescription>
+          <AlertDescription>{MONTH_TEXTS.reopened(detail.locks.stock)}</AlertDescription>
         </Alert>
       ) : null}
     </div>
@@ -322,9 +322,7 @@ function Notices({ detail, withFunrural }: { detail: MonthDetail; withFunrural: 
 
 function LocksList({ detail, withFunrural }: { detail: MonthDetail; withFunrural: boolean }) {
   const closed = detail.state === "closed";
-  const lines = LOCK_LINES.filter(
-    (line) => (!line.grainMerchantOnly || withFunrural) && (!line.stockOnly || detail.locks.stock),
-  );
+  const lines = lockLines(detail.locks.stock).filter((line) => !line.grainMerchantOnly || withFunrural);
   return (
     <section aria-labelledby="month-locks" className="flex flex-col gap-3">
       <h2 id="month-locks" className="text-lg font-semibold">
@@ -332,14 +330,15 @@ function LocksList({ detail, withFunrural }: { detail: MonthDetail; withFunrural
       </h2>
       <ul className="flex flex-col gap-2">
         {lines.map((line) => {
-          const Icon = closed ? Lock : LockOpen;
+          const locked = closed ? line.closed : null;
+          const Icon = locked ? Lock : LockOpen;
           return (
             <li key={line.key} className="flex items-start gap-2 text-sm">
               <Icon aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
               <span>
                 <span className="font-medium">{line.name}</span>
                 {" · "}
-                {closed ? line.closed : `${MONTH_TEXTS.unlocked}: ${line.open}`}
+                {locked ?? (line.closed ? `${MONTH_TEXTS.unlocked}: ${line.open}` : line.open)}
               </span>
             </li>
           );
@@ -601,7 +600,6 @@ function MonthView({ month }: { month: string }) {
           closedByName={target.close?.closed_by_name ?? null}
           preview={target.reopen_preview}
           ownerCount={detail.owner_count}
-          withFunrural={withFunrural}
           onReopened={() => afterWrite("")}
           onRefresh={refresh}
           onCloseAutoFocus={onCloseAutoFocus}
@@ -641,8 +639,6 @@ function MonthView({ month }: { month: string }) {
           onOpenChange={setOpen}
           month={month}
           closedAt={detail.closed_at}
-          ownerCount={detail.owner_count}
-          withFunrural={withFunrural}
           stockLocked={detail.locks.stock}
           onReopened={() => afterWrite("")}
           onRefresh={refresh}

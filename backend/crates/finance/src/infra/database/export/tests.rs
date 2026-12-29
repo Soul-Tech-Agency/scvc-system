@@ -1770,7 +1770,7 @@ const INSTALLMENTS_HEADER: &str = "Id do título;Número;Vencimento;Valor;Valor 
 const SETTLEMENTS_HEADER: &str = "Id;Id do título;Número da parcela;Id da conta;Valor;\
                                   Juros e multa;Desconto;Data da baixa;Criada em;Estornada em;\
                                   Tipo;Id da compensação;Id do cartão;\
-                                  Conta de outra companhia";
+                                  Conta de outra companhia;Motivo do estorno";
 const CARDS_HEADER: &str = "Id;Nome;Tipo;Bandeira;Últimos dígitos;Id da conta do banco;\
                             Criado em;Removido em;Id da conta do cartão;Controlado desde;Limite";
 const CARD_TERMS_HEADER: &str = "Id do cartão;A partir do mês;Dia do fechamento;Dia do vencimento";
@@ -2210,12 +2210,12 @@ fn expected(s: &Ids) -> Vec<(String, String)> {
         ],
         vec![
             format!(
-                "{};{};1;{};40000,00;10,00;5,00;05/04/2026;05/04/2026 10:00;;Pagamento;;{};",
+                "{};{};1;{};40000,00;10,00;5,00;05/04/2026;05/04/2026 10:00;;Pagamento;;{};;",
                 s.paid, s.payable, s.bank, s.card
             ),
             format!(
                 "{};{};2;{};1000,00;0,00;0,00;06/04/2026;06/04/2026 10:00;07/04/2026 09:00;\
-                 Pagamento;;;",
+                 Pagamento;;;;",
                 s.reversed, s.payable, s.bank
             ),
         ],

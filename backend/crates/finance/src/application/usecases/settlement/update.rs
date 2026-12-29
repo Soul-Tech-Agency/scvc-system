@@ -301,6 +301,7 @@ impl UpdateSettlementUseCase {
 
 #[cfg(test)]
 mod tests {
+    use chrono::Duration;
     use shared_kernel::{DomainError, RepositoryError};
 
     use super::*;
@@ -310,9 +311,14 @@ mod tests {
     use crate::application::usecases::settlement::register::{
         RegisterSettlementRequest, RegisterSettlementUseCase,
     };
+    use crate::application::usecases::settlement::remove::{
+        RemoveSettlementRequest, RemoveSettlementUseCase,
+    };
     use crate::enterprise::entities::account::Account;
+    use crate::enterprise::entities::settlement::SettlementRecord;
     use crate::enterprise::entities::title::Title;
     use crate::enterprise::value_objects::account_kind::AccountKind;
+    use crate::enterprise::value_objects::calendar::{AFTER_TODAY, today};
     use crate::enterprise::value_objects::cash_direction::CashDirection;
     use crate::enterprise::value_objects::installment_status::InstallmentStatus;
     use crate::enterprise::value_objects::title_kind::TitleKind;
@@ -696,6 +702,72 @@ mod tests {
             Ok(_) => panic!("expected settled_on invalid, got Ok"),
             Err(other) => panic!("expected settled_on invalid, got {other:?}"),
         }
+    }
+
+    #[tokio::test]
+    async fn a_legacy_settlement_after_today_is_corrected_and_reversed_but_takes_no_other_future_date()
+     {
+        let example = example().await;
+        let kit = &example.kit;
+        let future = today() + Duration::days(30);
+        let stored = example.settlement.clone();
+        let legacy = Settlement::restore(SettlementRecord {
+            id: stored.id(),
+            company_id: stored.company_id(),
+            title_id: stored.title_id(),
+            installment_number: stored.installment_number(),
+            account_id: stored.account_id(),
+            offset_id: None,
+            intercompany_payment_id: None,
+            amount: stored.amount(),
+            interest: 0,
+            discount: 0,
+            settled_on: future,
+            created_at: stored.created_at(),
+            deleted_at: None,
+            reversal_reason: None,
+        })
+        .unwrap();
+        kit.store.seed(|state| state.settlements = vec![legacy]);
+
+        let corrected = example
+            .usecase()
+            .handle(
+                &kit.owner(),
+                UpdateSettlementRequest {
+                    amount: Some(4_900_000),
+                    ..change(stored.id())
+                },
+            )
+            .await
+            .unwrap()
+            .data;
+        assert_eq!(corrected.settled_on(), future);
+        let message = invalid_settled_on(
+            example
+                .usecase()
+                .handle(
+                    &kit.owner(),
+                    UpdateSettlementRequest {
+                        settled_on: Some(future + Duration::days(1)),
+                        ..change(stored.id())
+                    },
+                )
+                .await,
+        );
+        assert_eq!(message, AFTER_TODAY);
+
+        RemoveSettlementUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(
+                &kit.owner(),
+                RemoveSettlementRequest {
+                    id: stored.id(),
+                    reason: "Data errada.".to_string(),
+                },
+            )
+            .await
+            .unwrap();
+        assert!(kit.store.state().settlements[0].is_removed());
     }
 
     #[tokio::test]

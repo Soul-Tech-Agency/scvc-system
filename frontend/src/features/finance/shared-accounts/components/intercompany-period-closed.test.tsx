@@ -11,7 +11,7 @@ import { restrictedTo } from "@/test/render";
 import type { Title } from "../../api/titles";
 import { SettlementDialog } from "../../components/settlement-dialog";
 import { aTitle, anAccount } from "../../test/factories";
-import { renderPage, serveAccounts } from "../../test/helpers";
+import { giveReason, renderPage, serveAccounts } from "../../test/helpers";
 import { CARD_OFFER, PAYMENT_ID, serveOffered, sharedHttp } from "../test/serve";
 import { ReverseIntercompanyDialog } from "./reverse-intercompany-dialog";
 
@@ -171,6 +171,7 @@ describe("intercompany payment refused by a closed month (AC-27)", () => {
   it("shows only the API's text on the estorno, even to an owner", async () => {
     renderReverse();
 
+    await giveReason();
     await userEvent.click(await screen.findByRole("button", { name: "Estornar baixa" }));
 
     const text = await screen.findByText(MESSAGE);
@@ -181,6 +182,7 @@ describe("intercompany payment refused by a closed month (AC-27)", () => {
   it("shows the estorno's text to a member who is not an owner", async () => {
     renderReverse({ membership: restrictedTo("settlement:delete", "title:read", "shared_account:use") });
 
+    await giveReason();
     await userEvent.click(await screen.findByRole("button", { name: "Estornar baixa" }));
 
     expect(await screen.findByText(MESSAGE)).toBeInTheDocument();
@@ -190,6 +192,7 @@ describe("intercompany payment refused by a closed month (AC-27)", () => {
   it("shows only the API's text on the estorno from the offering company's side", async () => {
     renderReverse({}, "account");
 
+    await giveReason();
     await userEvent.click(await screen.findByRole("button", { name: /^Estornar/ }));
 
     const text = await screen.findByText(MESSAGE);

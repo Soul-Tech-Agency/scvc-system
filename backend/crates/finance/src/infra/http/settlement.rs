@@ -28,6 +28,14 @@ use crate::enterprise::entities::settlement::Settlement;
 use crate::enterprise::value_objects::offset_purpose::OffsetPurpose;
 
 #[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RemoveSettlementBody {
+    /// Why the payment is reversed: required, any text with line breaks. Kept with the reversal and in the audit
+    #[schema(example = "Lançada em duplicidade.")]
+    reason: String,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
 pub struct RegisterSettlementBody {
     title_id: Uuid,
     #[schema(example = 0)]
@@ -408,14 +416,15 @@ pub async fn get(
     tag = "finance",
     security(("session" = []), ("integration_key" = [])),
     params(("id" = Uuid, Path, description = "The settlement's id")),
+    request_body = RemoveSettlementBody,
     responses(
         (status = 200, description = "The settlement, removed (estorno da baixa): its installment owes the amount again and its transaction is removed; on an offset (`kind: offset`), every settlement of that offset, on the sale's receivable and on the inputs' payables, is reversed with it", body = SettlementBody),
-        (status = 400, description = "Malformed id (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 400, description = "Malformed id or body (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `settlement:delete` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such settlement in the company, or it was removed (`not_found`)", body = ErrorBody),
         (status = 409, description = "The title changed at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "Paid with another company's account (`settlement_intercompany`): reverse it with `DELETE /intercompany-payments/{id}`; paid with a credit card, on a bill that has a payment (`card_bill_has_payment`); settled before the installment was marked to be paid back to a person (`installment_marked_for_reimbursement`); in a closed month (`period_closed`); `invalid` on `account_id` (the account was removed: restore it before undoing)", body = ErrorBody),
+        (status = 422, description = "`invalid` on `reason`: no reason, or only spaces; paid with another company's account (`settlement_intercompany`): reverse it with `DELETE /intercompany-payments/{id}`; paid with a credit card, on a bill that has a payment (`card_bill_has_payment`); settled before the installment was marked to be paid back to a person (`installment_marked_for_reimbursement`); in a closed month (`period_closed`); `invalid` on `account_id` (the account was removed: restore it before undoing)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -423,10 +432,12 @@ pub async fn remove(
     State(finance): FinanceState,
     actor: Actor,
     ApiPath(id): ApiPath<Uuid>,
+    body: Option<ApiJson<RemoveSettlementBody>>,
 ) -> Result<Json<SettlementBody>, UseCaseError> {
+    let reason = body.map(|ApiJson(body)| body.reason).unwrap_or_default();
     let response =
         RemoveSettlementUseCase::new(finance.repositories.clone(), finance.ports.clone())
-            .handle(&actor, RemoveSettlementRequest { id })
+            .handle(&actor, RemoveSettlementRequest { id, reason })
             .await?;
     Ok(Json(SettlementBody {
         data: SettlementData::new(&response.data, &response.labels),

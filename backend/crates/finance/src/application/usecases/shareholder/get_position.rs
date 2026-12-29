@@ -405,7 +405,7 @@ mod tests {
                 .iter_mut()
                 .find(|settlement| settlement.id() == reversed.id())
             {
-                settlement.remove();
+                settlement.remove("Lançada em duplicidade.");
             }
         });
 

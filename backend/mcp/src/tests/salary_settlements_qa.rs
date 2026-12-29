@@ -113,7 +113,7 @@ fn correct(id: &str, body: Value) -> Value {
 }
 
 fn remove(id: &str) -> Value {
-    json!({ "operation_id": "finance_settlement_remove", "path_params": { "id": id } })
+    json!({ "operation_id": "finance_settlement_remove", "path_params": { "id": id }, "body": { "reason": "Lançada em duplicidade." } })
 }
 
 fn item_effects(answer: &Value) -> Vec<Vec<Salary>> {

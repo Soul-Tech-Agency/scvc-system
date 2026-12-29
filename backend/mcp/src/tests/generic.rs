@@ -918,7 +918,7 @@ async fn full_with_settlement() -> (super::Server, Shared) {
 fn estorno() -> Value {
     json!({
         "operation_id": "finance_settlement_remove",
-        "path_params": { "id": "0190a8a8-7b1c-7c3e-8f00-000000000030" },
+        "path_params": { "id": "0190a8a8-7b1c-7c3e-8f00-000000000030" }, "body": { "reason": "Lançada em duplicidade." },
     })
 }
 
@@ -1083,8 +1083,7 @@ fn the_full_scope_reaches_no_assistant_protocol_operation_and_no_purge() {
 #[tokio::test]
 async fn a_settlement_batch_does_not_mix_registers_and_removals_and_ids_must_be_uuids() {
     let (server, _) = full().await;
-    let removal =
-        json!({ "operation_id": "finance_settlement_remove", "path_params": { "id": TITLE } });
+    let removal = json!({ "operation_id": "finance_settlement_remove", "path_params": { "id": TITLE }, "body": { "reason": "Lançada em duplicidade." } });
     let (error, _) = preview(&server, FULL, json!([settlement(100), removal])).await;
     assert!(error);
     let mut bad = settlement(100);

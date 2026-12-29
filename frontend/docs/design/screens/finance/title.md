@@ -181,7 +181,7 @@ A link, for an owner or `change_record:read`, to `/auditoria/alteracoes?entidade
 
 ## Estornar a baixa
 
-A `ConfirmDialog` (`simple`; no reason, because the API takes none, Q39). Described fully in `settlement-dialog.md`.
+A `ConfirmDialog` (`simple`, with a required reason; user, 2026-12-29). Described fully in `settlement-dialog.md`.
 
 ## Actions
 
@@ -250,7 +250,7 @@ Derived: `Installment.status` is computed (Open, Partial, Settled) and overdue w
 
 ## Open points
 
-- Q38 (how a conta kept by an undone operation leaves the lists) and Q39 (a reason for the estorno of a baixa) are in `design-system.md`, 14.2. The module's docs add: to undo an operation that is already paid, estornar the baixa first; the page says so in the notice of the undone operation.
+- Q38 (how a conta kept by an undone operation leaves the lists) is in `design-system.md`, 14.2. The module's docs add: to undo an operation that is already paid, estornar the baixa first; the page says so in the notice of the undone operation.
 - "Como pagar" with a partner that has no principal account shows the line "{parceiro} ainda não tem conta para pagamento." and the link to register one, to a member who may read accounts (Q119, decided); AC-14 of `partner-payment-accounts.md` says "shows nothing", and the screen differs from it on purpose. The product owner may want to update that AC.
 - The shape of `partner_payment_account` in the response is assumed from the accounts' own (`party/payment-accounts.md`); `frontend-dev` follows the real names when the module is built.
 - The `version` of the conta travels in the body of `POST /settlements` (an optional field of the API); a different one is a 409 `conflict` (the states table).

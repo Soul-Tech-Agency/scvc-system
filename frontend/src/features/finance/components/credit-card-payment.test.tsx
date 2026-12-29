@@ -19,7 +19,7 @@ import {
   anAccount,
 } from "../test/factories";
 import { reopensBillText } from "../lib/card-texts";
-import { renderPage, serveAccounts, serveCards, serveTitle } from "../test/helpers";
+import { giveReason, renderPage, serveAccounts, serveCards, serveTitle } from "../test/helpers";
 import { SettlementDialog } from "./settlement-dialog";
 import { TitlePage } from "./title-page";
 
@@ -230,6 +230,7 @@ describe("an account paid with a credit card", () => {
     await userEvent.click(screen.getByRole("button", { name: /^Estornar a baixa/ }));
     const dialog = within(await screen.findByRole("alertdialog"));
     expect(dialog.getByText(/A compra sai das faturas de Cartão Exemplo/)).toBeInTheDocument();
+    await giveReason();
     await userEvent.click(dialog.getByRole("button", { name: "Estornar baixa" }));
     expect(await dialog.findByText(message)).toBeInTheDocument();
   });

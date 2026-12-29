@@ -107,7 +107,7 @@ test.describe("Perfil fiscal", () => {
   test("moves the notes to production after the typed confirmation", { tag: "@visual" }, async ({ page }) => {
     await open(page, "/fiscal/perfil", profileApi(aFiscalProfile({ next_production_number: 1235 })));
 
-    await expect(page.getByRole("heading", { name: "Situação: Pronto para emitir notas de teste" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Situação: Cadastro completo, em homologação" })).toBeVisible();
     await waitForHydration(page);
     await page.getByRole("button", { name: "Passar para produção" }).click();
     const dialog = page.getByRole("alertdialog", { name: "Passar a emitir notas com valor fiscal?" });
@@ -119,7 +119,7 @@ test.describe("Perfil fiscal", () => {
     await dialog.getByRole("button", { name: "Passar para produção" }).click();
 
     await expect(page.getByText("Ambiente alterado para produção.")).toBeVisible();
-    await expect(page.getByRole("heading", { name: "Situação: Pronto para emitir notas" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Situação: Cadastro completo", exact: true })).toBeVisible();
   });
 });
 

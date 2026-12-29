@@ -10,10 +10,12 @@ use crate::application::usecases::card::{bill_touches, purchase_has_refund, purc
 use crate::application::usecases::paid_by_other::installment_marked;
 use crate::application::usecases::sharing::{SHARED_ACCOUNT_USE, Sharing, both_companies};
 use crate::enterprise::entities::intercompany_payment::PaymentSide;
+use crate::enterprise::entities::settlement::reversal_reason;
 use crate::enterprise::value_objects::period_touch::PeriodTouch;
 
 pub struct RemoveIntercompanyPaymentRequest {
     pub id: Uuid,
+    pub reason: String,
 }
 
 pub struct RemoveIntercompanyPaymentUseCase {
@@ -43,6 +45,7 @@ impl RemoveIntercompanyPaymentUseCase {
         if may_reverse_as_expense(actor).is_err() {
             actor.require_owner()?;
         }
+        let reason = reversal_reason(&request.reason)?;
         let company_id = actor.company_id();
         let repositories = &self.sharing.repositories;
         let mut payment = repositories
@@ -134,7 +137,7 @@ impl RemoveIntercompanyPaymentUseCase {
             }));
         }
         expense_title.unsettle(settlement.installment_number(), settlement.amount())?;
-        settlement.remove();
+        settlement.remove(&reason);
         transaction.remove();
         payable.remove();
         receivable.remove();
@@ -156,8 +159,9 @@ impl RemoveIntercompanyPaymentUseCase {
                 "net": payment.net_amount(),
                 "settled_on": payment.settled_on(),
                 "records": ids,
+                "reversal_reason": reason,
             }))
-            .personal_fields(["/description", "/account_name"])
+            .personal_fields(["/description", "/account_name", "/reversal_reason"])
         };
         let expense_copy = copy(
             PaymentSide::Expense,

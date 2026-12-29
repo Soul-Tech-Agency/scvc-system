@@ -63,7 +63,7 @@ impl Half {
         let (mut title, mut offset, mut settlements) = (self.title, self.offset, self.settlements);
         for settlement in &mut settlements {
             title.unsettle(settlement.installment_number(), settlement.amount())?;
-            settlement.remove();
+            settlement.remove(reason.as_str());
         }
         offset.reverse(by, reason, at);
         Ok(ReversedHalf {

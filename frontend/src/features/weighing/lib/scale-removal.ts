@@ -88,8 +88,8 @@ export function canDecide(status: ScaleRemovalStatus): { revert: boolean; keep: 
 
 const REASON_SENTENCES: Readonly<Record<string, string>> = {
   linked: "Tem lançamentos ligados:",
-  backlog: "Exclusão antiga: nenhuma exclusão anterior ao estorno automático é estornada sem revisão.",
-  auto_off: "Estorno automático desligado nesta balança.",
+  backlog: "Exclusão antiga: espera a decisão de uma pessoa.",
+  auto_off: "O sistema não estorna sozinho: uma pessoa precisa decidir.",
   daily_cap: "Limite diário de estornos automáticos atingido.",
   insufficient_stock: "Grão já consumido: vendido, comprado ou retirado.",
   linked_after_reversal: "Lançamento ligado depois do estorno. O estoque já foi estornado.",

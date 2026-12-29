@@ -495,6 +495,7 @@ async fn the_estorno_of_a_settlement_in_a_closed_month_is_refused() {
                 &locked.owner(),
                 RemoveSettlementRequest {
                     id: settlement.id(),
+                    reason: "Lançada em duplicidade.".to_string(),
                 },
             )
             .await;

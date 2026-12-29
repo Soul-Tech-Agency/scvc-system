@@ -1,9 +1,12 @@
 //! ADR 0053 D10: the payment with a credit card another company offered, and its reversal.
+use chrono::Duration;
+
 use super::*;
 use crate::application::usecases::card::register::{
     OpeningDebt, RegisterCardRequest, RegisterCardUseCase, RegisterCredit,
 };
 use crate::application::usecases::fixtures::unique_name;
+use crate::enterprise::value_objects::calendar::{AFTER_TODAY, today};
 
 const NOT_NOW: &str =
     "Este cartão não pode ser usado agora. Fale com um dono da Fazenda São Carlos.";
@@ -684,8 +687,11 @@ async fn refunds_stop_at_the_purchase_and_hold_it_and_its_parts(pool: PgPool) {
     let (_, early) = api
         .refund(api.grain, PAYER, &payment, 1, "2026-01-19")
         .await;
+    let tomorrow = (today() + Duration::days(1)).to_string();
+    let (_, late) = api.refund(api.grain, PAYER, &payment, 1, &tomorrow).await;
     assert_eq!(code(&over), "card_refund_over_purchase");
     assert_eq!(early["error"]["field"], "refunded_on", "{early}");
+    assert_eq!(late["error"]["message"], AFTER_TODAY, "{late}");
     for (company_id, who) in [(api.grain, REVERSER), (api.farm, Who::Owner)] {
         let (_, body) = api.reverse(company_id, who, &payment["id"]).await;
         assert_eq!(code(&body), "card_purchase_has_refund");
@@ -700,7 +706,9 @@ async fn refunds_stop_at_the_purchase_and_hold_it_and_its_parts(pool: PgPool) {
         .await
         .unwrap();
         let uri = format!("/settlements/{reduction}");
-        let (_, body) = api.finance(company_id, Method::DELETE, &uri, None).await;
+        let (_, body) = api
+            .finance(company_id, Method::DELETE, &uri, reversal())
+            .await;
         assert_eq!(code(&body), "settlement_of_intercompany_refund");
     }
     let credit: Uuid =

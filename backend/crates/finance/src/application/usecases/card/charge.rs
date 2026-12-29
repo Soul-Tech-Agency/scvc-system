@@ -13,6 +13,7 @@ use crate::application::usecases::transaction::transaction_json;
 use crate::application::usecases::{Repositories, attempt_of, period_lock};
 use crate::enterprise::entities::credit_card::CardEntry;
 use crate::enterprise::entities::transaction::{Transaction, TransactionDraft};
+use crate::enterprise::value_objects::calendar::check_not_future;
 use crate::enterprise::value_objects::cash_direction::CashDirection;
 use crate::enterprise::value_objects::transaction_origin::TransactionOrigin;
 
@@ -84,6 +85,7 @@ impl RegisterChargeUseCase {
         if request.occurred_on < card.controlled_from() {
             return Err(before_start(&card));
         }
+        check_not_future(request.occurred_on, "occurred_on")?;
         let transaction = Transaction::new(TransactionDraft {
             company_id,
             account_id: card.account_id(),

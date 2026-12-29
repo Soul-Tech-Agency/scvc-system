@@ -224,7 +224,7 @@ async fn march_writes(api: &Api, account: &Value, other: &Value) -> Vec<(Method,
             settlement.clone(),
             json!({ "amount": 1_500 }),
         ),
-        (Method::DELETE, settlement, Value::Null),
+        (Method::DELETE, settlement, reversal().unwrap()),
     ]
 }
 
@@ -406,12 +406,12 @@ async fn a_removed_account_undoes_nothing_until_it_is_restored(pool: PgPool) {
     let before = figures(&pool).await;
 
     for undo in &undos[0] {
-        let (status, body) = api.owner(Method::DELETE, undo, None).await;
+        let (status, body) = api.owner(Method::DELETE, undo, reversal()).await;
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{undo}: {body}");
         assert_eq!(body["error"]["message"], MONTH_CLOSED, "{undo}");
     }
     for undo in &undos[1] {
-        let (status, body) = api.owner(Method::DELETE, undo, None).await;
+        let (status, body) = api.owner(Method::DELETE, undo, reversal()).await;
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{undo}: {body}");
         assert_eq!(body["error"]["code"], "invalid", "{undo}");
         assert_eq!(body["error"]["field"], "account_id", "{undo}");
@@ -425,7 +425,7 @@ async fn a_removed_account_undoes_nothing_until_it_is_restored(pool: PgPool) {
 
     restore(&api, &account).await;
     for undo in undos[1].iter().filter(|undo| **undo != incoming) {
-        let (status, body) = api.owner(Method::DELETE, undo, None).await;
+        let (status, body) = api.owner(Method::DELETE, undo, reversal()).await;
         assert!(status.is_success(), "{undo}: {status} {body}");
     }
     assert_eq!(figures(&pool).await, (before.0 - 4, before.1 + 2_000));

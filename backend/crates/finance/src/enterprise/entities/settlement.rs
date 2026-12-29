@@ -3,6 +3,7 @@ use shared_kernel::DomainError;
 use uuid::Uuid;
 
 use crate::enterprise::value_objects::money::cents;
+use crate::enterprise::value_objects::offset_reason::{is_reason_forbidden, is_reason_space};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SettlementKind {
@@ -39,6 +40,28 @@ pub fn settlement_intercompany() -> DomainError {
     }
 }
 
+pub const REVERSAL_REASON_MISSING: &str = "Informe o motivo do estorno.";
+/// A technical ceiling against abuse, never shown as a limit of the field.
+const REVERSAL_REASON_CEILING: usize = 5_000;
+
+/// Why a person reverses a payment: any text, with line breaks, trimmed.
+pub fn reversal_reason(input: &str) -> Result<String, DomainError> {
+    let text = input.trim_matches(is_reason_space);
+    if text.is_empty() {
+        return Err(invalid("reason", REVERSAL_REASON_MISSING));
+    }
+    if text
+        .chars()
+        .any(|c| is_reason_forbidden(c) && !matches!(c, '\n' | '\r' | '\t'))
+    {
+        return Err(invalid("reason", "O motivo tem caracteres inválidos."));
+    }
+    if text.chars().count() > REVERSAL_REASON_CEILING {
+        return Err(invalid("reason", "O motivo é grande demais para guardar."));
+    }
+    Ok(text.to_string())
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Settlement {
     id: Uuid,
@@ -52,6 +75,7 @@ pub struct Settlement {
     settled_on: NaiveDate,
     created_at: DateTime<Utc>,
     deleted_at: Option<DateTime<Utc>>,
+    reversal_reason: Option<String>,
 }
 
 pub struct SettlementDraft {
@@ -79,6 +103,7 @@ pub struct SettlementRecord {
     pub settled_on: NaiveDate,
     pub created_at: DateTime<Utc>,
     pub deleted_at: Option<DateTime<Utc>>,
+    pub reversal_reason: Option<String>,
 }
 
 pub struct IntercompanySettlementDraft {
@@ -139,6 +164,7 @@ impl Settlement {
             settled_on: draft.settled_on,
             created_at: Utc::now(),
             deleted_at: None,
+            reversal_reason: None,
         })
     }
 
@@ -172,6 +198,7 @@ impl Settlement {
             settled_on,
             created_at: Utc::now(),
             deleted_at: None,
+            reversal_reason: None,
         })
     }
 
@@ -191,6 +218,7 @@ impl Settlement {
             settled_on: draft.settled_on,
             created_at: Utc::now(),
             deleted_at: None,
+            reversal_reason: None,
         })
     }
 
@@ -220,6 +248,7 @@ impl Settlement {
             settled_on: record.settled_on,
             created_at: record.created_at,
             deleted_at: record.deleted_at,
+            reversal_reason: record.reversal_reason,
         })
     }
 
@@ -292,14 +321,20 @@ impl Settlement {
         self.deleted_at
     }
 
+    /// `None` on a settlement not reversed, and on one reversed before the reason was kept.
+    pub fn reversal_reason(&self) -> Option<&str> {
+        self.reversal_reason.as_deref()
+    }
+
     #[cfg(test)]
     pub fn is_removed(&self) -> bool {
         self.deleted_at.is_some()
     }
 
-    pub fn remove(&mut self) {
+    pub fn remove(&mut self, reason: &str) {
         if self.deleted_at.is_none() {
             self.deleted_at = Some(Utc::now());
+            self.reversal_reason = Some(reason.to_string());
         }
     }
 
@@ -365,6 +400,36 @@ mod tests {
         let settlement = Settlement::new(draft(10_000, 250, 100)).unwrap();
 
         assert_eq!(settlement.net(), 10_150);
+    }
+
+    #[test]
+    fn a_reversal_keeps_its_first_reason() {
+        let mut settlement = Settlement::new(draft(100, 0, 0)).unwrap();
+        assert_eq!(settlement.reversal_reason(), None);
+
+        settlement.remove("Lançada em duplicidade.");
+        settlement.remove("Outro motivo.");
+
+        assert_eq!(
+            settlement.reversal_reason(),
+            Some("Lançada em duplicidade.")
+        );
+    }
+
+    #[test]
+    fn the_reason_of_a_reversal_is_any_text_but_never_blank() {
+        assert_eq!(reversal_reason("  Erro\n ").unwrap(), "Erro");
+        let long = "Linha um.\n".repeat(400);
+        assert_eq!(reversal_reason(&long).unwrap(), long.trim());
+        for input in ["", " \n\t ", "Erro\u{0}", &"a".repeat(5_001)] {
+            assert!(matches!(
+                reversal_reason(input),
+                Err(DomainError::Invalid {
+                    field: "reason",
+                    ..
+                })
+            ));
+        }
     }
 
     #[test]
@@ -499,6 +564,7 @@ mod tests {
             settled_on: "2026-03-10".parse().unwrap(),
             created_at: Utc::now(),
             deleted_at: None,
+            reversal_reason: None,
         };
         let id = Some(Uuid::now_v7());
 
@@ -550,6 +616,7 @@ mod tests {
             settled_on: settlement.settled_on(),
             created_at: settlement.created_at(),
             deleted_at: None,
+            reversal_reason: None,
         })
         .unwrap();
         assert_eq!(restored.kind(), settlement.kind());

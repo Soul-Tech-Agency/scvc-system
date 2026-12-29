@@ -113,7 +113,7 @@ describe("ProfilePage certificate section", () => {
     const view = renderPage(<ProfilePage />);
 
     expect(await screen.findByText("Vence amanhã")).toBeInTheDocument();
-    expect(screen.getByRole("region", { name: "Situação: Pronto para emitir notas de teste" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Situação: Cadastro completo, em homologação" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Passar para produção" })).toBeEnabled();
     view.unmount();
 
@@ -121,7 +121,7 @@ describe("ProfilePage certificate section", () => {
     renderPage(<ProfilePage />);
 
     expect(await screen.findByText("Vence hoje")).toBeInTheDocument();
-    expect(screen.getByRole("region", { name: "Situação: Pronto para emitir notas de teste" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Situação: Cadastro completo, em homologação" })).toBeInTheDocument();
   });
 
   it("counts a certificate that expired earlier today as expired", async () => {
@@ -152,8 +152,8 @@ describe("ProfilePage environment section", () => {
     serveProfile(aFiscalProfile({ environment: "production" }));
     renderPage(<ProfilePage />);
 
-    expect(await screen.findByRole("region", { name: "Situação: Pronto para emitir notas" })).toHaveTextContent(
-      "As notas vão para a SEFAZ de produção e têm valor fiscal.",
+    expect(await screen.findByRole("region", { name: "Situação: Cadastro completo" })).toHaveTextContent(
+      "A emissão de notas por este sistema ainda não está disponível, nem a de teste.",
     );
     const section = screen.getByRole("heading", { name: "Ambiente das notas" }).closest("section") as HTMLElement;
     expect(section).toHaveTextContent("Produção");

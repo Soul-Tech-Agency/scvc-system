@@ -11,7 +11,7 @@ import { restrictedTo } from "@/test/render";
 import { ReverseSettlementDialog } from "../../components/settlement-dialog";
 import { TransactionsPage } from "../../components/transactions-page";
 import { aSettlement, aTransaction, anAccount } from "../../test/factories";
-import { renderPage, serveAccounts, serveTransactions } from "../../test/helpers";
+import { giveReason, renderPage, serveAccounts, serveTransactions } from "../../test/helpers";
 import { PAYMENT_ID, failure, sharedHttp } from "../test/serve";
 import { ReverseIntercompanyDialog } from "./reverse-intercompany-dialog";
 
@@ -58,6 +58,7 @@ describe("ReverseIntercompanyDialog", () => {
     const success = vi.spyOn(notify, "success");
     const { onReversed } = renderSide("expense");
 
+    await giveReason();
     await userEvent.click(await screen.findByRole("button", { name: "Estornar baixa" }));
 
     await waitFor(() => expect(success).toHaveBeenCalledWith("Baixa estornada."));
@@ -70,6 +71,7 @@ describe("ReverseIntercompanyDialog", () => {
     const success = vi.spyOn(notify, "success");
     renderSide("account");
 
+    await giveReason();
     await userEvent.click(await screen.findByRole("button", { name: "Estornar pagamento" }));
 
     await waitFor(() => expect(success).toHaveBeenCalledWith("Pagamento estornado."));
@@ -80,6 +82,7 @@ describe("ReverseIntercompanyDialog", () => {
     const info = vi.spyOn(notify, "info");
     const { onRefresh } = renderSide("account");
 
+    await giveReason();
     await userEvent.click(await screen.findByRole("button", { name: "Estornar pagamento" }));
 
     await waitFor(() => expect(info).toHaveBeenCalledWith("Este pagamento já foi estornado."));
@@ -92,6 +95,7 @@ describe("ReverseIntercompanyDialog", () => {
     );
     renderSide("expense");
 
+    await giveReason();
     await userEvent.click(await screen.findByRole("button", { name: "Estornar baixa" }));
 
     const dialog = await screen.findByRole("alertdialog");
@@ -104,6 +108,7 @@ describe("ReverseIntercompanyDialog", () => {
     serveDelete(() => failure(422, "account_not_offered", "Esta conta não está disponível para esta companhia."));
     renderSide("expense");
 
+    await giveReason();
     await userEvent.click(await screen.findByRole("button", { name: "Estornar baixa" }));
 
     expect(await screen.findByText(`Um dono da ${OTHER} ainda pode estornar este pagamento, pela ${OTHER}.`)).toBeInTheDocument();
@@ -115,6 +120,7 @@ describe("ReverseIntercompanyDialog", () => {
     );
     renderSide("expense");
 
+    await giveReason();
     await userEvent.click(await screen.findByRole("button", { name: "Estornar baixa" }));
 
     expect(await screen.findByText("O acerto entre as companhias já tem baixas. Estorne-as antes.")).toBeInTheDocument();
@@ -122,6 +128,27 @@ describe("ReverseIntercompanyDialog", () => {
       "href",
       `/financeiro/contas-a-pagar?origem=intercompany_payable&origem_id=${PAYMENT_ID}`,
     );
+  });
+
+  it("sends the reason, and asks for it before calling the API", async () => {
+    const bodies: unknown[] = [];
+    server.use(
+      sharedHttp.delete("/intercompany-payments/{id}", async ({ request, response }) => {
+        bodies.push(await request.json());
+        return response.untyped(noContent());
+      }),
+    );
+    const { onReversed } = renderSide("account");
+
+    await userEvent.click(await screen.findByRole("button", { name: "Estornar pagamento" }));
+    const reason = screen.getByRole("textbox", { name: "Motivo do estorno" });
+    expect(reason).toHaveAccessibleDescription("Informe o motivo do estorno.");
+    expect(bodies).toEqual([]);
+
+    await giveReason("  Pago pela conta errada.  ");
+    await userEvent.click(screen.getByRole("button", { name: "Estornar pagamento" }));
+    await waitFor(() => expect(onReversed).toHaveBeenCalled());
+    expect(bodies).toEqual([{ reason: "Pago pela conta errada." }]);
   });
 });
 
@@ -145,6 +172,7 @@ describe("ReverseSettlementDialog with an inter-company baixa", () => {
 
     expect(await screen.findByText("Estornar a baixa de 11/11/2026?")).toBeInTheDocument();
     expect(screen.getByText(/lançamento sai da conta Cartão SCVC da Fazenda São Carlos/)).toBeInTheDocument();
+    await giveReason();
     await userEvent.click(screen.getByRole("button", { name: "Estornar baixa" }));
 
     await waitFor(() => expect(calls).toEqual([PAYMENT_ID]));
@@ -183,6 +211,7 @@ describe("A's statement line (AC-11, AC-30)", () => {
     await userEvent.click(screen.getByRole("menuitem", { name: "Estornar pagamento" }));
     const dialog = await screen.findByRole("alertdialog", { name: "Estornar o pagamento da Cerealista Pioneiro?" });
     expect(dialog).toHaveTextContent("O lançamento de R$ 1.250,00 sai desta conta");
+    await giveReason();
     await userEvent.click(within(dialog).getByRole("button", { name: "Estornar pagamento" }));
 
     await waitFor(() => expect(calls).toEqual([PAYMENT_ID]));
@@ -203,6 +232,7 @@ describe("A's statement line (AC-11, AC-30)", () => {
     const dialog = await screen.findByRole("alertdialog", { name: "Estornar o pagamento da Cerealista Pioneiro?" });
 
     otherTabChooses("company-2");
+    await giveReason();
     await userEvent.click(within(dialog).getByRole("button", { name: "Estornar pagamento" }));
 
     await waitFor(() => expect(companies).toEqual(["company-1"]));

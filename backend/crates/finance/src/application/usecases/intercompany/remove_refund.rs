@@ -133,7 +133,7 @@ impl RemoveIntercompanyRefundUseCase {
                 .ok_or(UseCaseError::NotFound("title"))?;
             for mut settlement in settlements {
                 title.unsettle(settlement.installment_number(), settlement.amount())?;
-                settlement.remove();
+                settlement.remove("O reembolso entre as companhias foi desfeito.");
                 changes.settlements.push(Stored::Changed(settlement));
             }
             offset.undo_refund(user_id);

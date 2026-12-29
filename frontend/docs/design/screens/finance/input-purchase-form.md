@@ -71,7 +71,7 @@ A clerk types many notas a day, so the form is a short header and a table of ite
 | Como foi pago | `RadioGroup`: "A pagar", "Já foi pago" | yes | A pagar | — | `installments` or `paid_from` |
 | Parcelas | `InstallmentsField` (6.14), expected total = the items' total | when "A pagar" | one parcela, due on the date of the purchase | the messages of 6.14 · from the API: `installments_total_mismatch` | `installments[]` |
 | Pago com a conta (with cards: Pago com) | `AccountSelect` with the cards (`cards.md`, "Where an account already paid"); with a credit card, "Parcelas no cartão", its bills, and "A conta a pagar nasce já paga com o cartão {nome}: {valor} entram na fatura, e nenhuma conta bancária muda agora." | when "Já foi pago" | the only account, when there is one | "Escolha a conta." | `paid_from.account_id` |
-| Data do pagamento | `DateInput` | when "Já foi pago" | the date of the purchase | "Informe a data do pagamento." · "Data inválida. Use dd/mm/aaaa." | `paid_from.settled_on` |
+| Data do pagamento | `DateInput` | when "Já foi pago" | the date of the purchase | "Informe a data do pagamento." · "Data inválida. Use dd/mm/aaaa." · "A data não pode ser depois de hoje." | `paid_from.settled_on` |
 
 **Rules the screen follows (the API enforces them):**
 

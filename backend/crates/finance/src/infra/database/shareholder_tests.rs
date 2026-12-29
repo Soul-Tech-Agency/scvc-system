@@ -139,7 +139,7 @@ fn reversed_settlement(kit: &Shareholders, title: &Title, amount: i64) -> Settle
         settled_on: date("2026-08-20"),
     })
     .unwrap();
-    settlement.remove();
+    settlement.remove("Lançada em duplicidade.");
     settlement
 }
 

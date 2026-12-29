@@ -195,14 +195,14 @@ test.describe("Perfil fiscal with the keyboard only", () => {
     await page.keyboard.press("Enter");
 
     await expect(page.getByText("Ambiente alterado para produção.")).toBeVisible();
-    await expect(page.getByRole("heading", { name: "Situação: Pronto para emitir notas", exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Situação: Cadastro completo", exact: true })).toBeVisible();
     await expect(page.getByRole("heading", { name: "Ambiente das notas" })).toBeFocused();
     await expect(page.getByRole("status").filter({ hasText: "Ambiente: Produção." })).toHaveCount(1);
   });
 
   test("shows a visible focus ring on every stop of the profile page", { tag: "@visual" }, async ({ page }) => {
     await open(page, "/fiscal/perfil");
-    await expect(page.getByRole("heading", { name: "Situação: Pronto para emitir notas de teste" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Situação: Cadastro completo, em homologação" })).toBeVisible();
     await waitForHydration(page);
 
     expect(await focusIndicatorProblems(page, 30)).toEqual([]);

@@ -16,7 +16,7 @@ import { restrictedTo } from "@/test/render";
 import { AttachDocumentDialog } from "../documents/components/attach-document-dialog";
 import { CARD_OFFER, PAYMENT_ID, failure } from "../shared-accounts/test/serve";
 import { ACCOUNT_TOTALS, aSettlement, aTitle, anAccount } from "../test/factories";
-import { renderPage } from "../test/helpers";
+import { giveReason, renderPage } from "../test/helpers";
 import { SettlementDialog } from "./settlement-dialog";
 import { TitlePage } from "./title-page";
 import { TitlesPage } from "./titles-page";
@@ -311,6 +311,7 @@ describe("the pages behind the settlement window", () => {
     await userEvent.click((await screen.findAllByRole("button", { name: /^Estornar a baixa/ }))[0]);
     const dialog = await screen.findByRole("alertdialog");
     switchCompany();
+    await giveReason();
     await userEvent.click(within(dialog).getByRole("button", { name: "Estornar baixa" }));
 
     await waitFor(() => expect(asked.filter((each) => /^(settlement|payment) /.test(each))).toEqual([`${route} first`]));

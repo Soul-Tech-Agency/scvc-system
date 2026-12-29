@@ -1,12 +1,13 @@
 import { z } from "zod";
 
 import {
-  dateSchema,
   moneySchema,
   optionalMoneySchema,
   type NumberFieldValue,
 } from "@/lib/form-schemas";
 import { formatMoney } from "@/lib/formatters";
+
+import { paymentDateSchema } from "./payment-date";
 
 export const SETTLEMENT_MESSAGES = {
   installment: "Escolha a parcela.",
@@ -51,7 +52,7 @@ export function cardInstallmentsOf(text: string | undefined): number | null {
 }
 
 const extraSchema = optionalMoneySchema({ positive: false });
-const dateOfSettlement = dateSchema({ requiredMessage: SETTLEMENT_MESSAGES.date });
+const dateOfSettlement = paymentDateSchema(SETTLEMENT_MESSAGES.date);
 
 export function settlementNet(amount: number, interest: number, discount: number): number {
   return amount + interest - discount;

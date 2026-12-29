@@ -73,7 +73,7 @@ The dialog takes the conta (its id, kind, description, partner, `version`, and p
 | Parcela | `Select` of the parcelas not settled: "{n} · vence {data} · falta {valor}" | yes | the parcela the button came from, else the next one open | "Escolha a parcela." | `installment_number` |
 | Pagar com (a receber: Receber na conta) | `AccountSelect`; the company's debit cards come in a second group, "Cartões" (`cards.md`); for a conta a pagar and an owner or a member with `shared_account:use`, a second group "De outras companhias" with the accounts other companies offer (#78, `intercompany-payment.md` section 1) | yes | the only own account, when there is one; else empty (an offered account is never preselected) | "Escolha a conta." · when the account or the card was removed: "Esta conta não está disponível para esta companhia." | `account_id` |
 | Valor pago (a receber: Valor recebido) | `MoneyInput` | yes | what the chosen parcela still owes | "Informe o valor." · "Informe um valor maior que zero." · "O valor não pode passar do que falta: R$ 10.980,00." (the screen's own check; the API's `settlement_exceeds_installment`, "O valor passa do que falta pagar desta parcela.", lands under the same field when the parcela changed meanwhile) | `amount` |
-| Data da baixa | `DateInput` | yes | today | "Informe a data da baixa." · "Data inválida. Use dd/mm/aaaa." · from the API: a date before the account's opening is refused ("A data não pode ser antes da abertura da conta.") | `settled_on` |
+| Data da baixa | `DateInput` | yes | today | "Informe a data da baixa." · "Data inválida. Use dd/mm/aaaa." · "A data não pode ser depois de hoje." (user, 2026-12-29; also from the API) · from the API: a date before the account's opening is refused ("A data não pode ser antes da abertura da conta.") | `settled_on` |
 | Juros e multa | `MoneyInput`, zero allowed | no | R$ 0,00 | — | `interest` |
 | Desconto | `MoneyInput`, zero allowed | no | R$ 0,00 | — | `discount` |
 
@@ -112,6 +112,9 @@ When a credit card receives (AC-27), the value is a credit in the bill of the da
 | Sicredi Principal. A parcela 1 volta a ficar em aberto.      |
 | A baixa continua no registro de alterações.                  |
 |                                                              |
+| Motivo do estorno                                            |
+| [                                                          ] |
+|                                                              |
 |                      [ Cancelar ] [ Estornar baixa ]         |
 +--------------------------------------------------------------+
 ```
@@ -120,7 +123,7 @@ When a credit card receives (AC-27), the value is a credit in the bill of the da
 - The confirm is `destructive`: "Estornar baixa"; pending "Estornando…", both buttons disabled. The dialog does not close until the API answers.
 - **Success:** toast "Baixa estornada."; the conta page reloads; the parcela shows its new situation. Focus goes to the "Baixas" heading.
 - **Error:** a 404 (someone estornou first) closes the dialog with the toast "Essa baixa não existe mais." and reloads the conta; a 409 `conflict` (the conta changed at the same time) is an `Alert` inside the dialog with the API's message and "Atualizar"; any other error is a toast with the API's message, and the dialog stays open (section 9). A baixa that came from a conta can be estornada only from the conta: the lançamento it made cannot be removed on its own (`transaction_from_settlement`, `transactions.md`).
-- A reason is not asked, because the API takes none (Q39).
+- **Motivo do estorno** (user, 2026-12-29; replaces Q39): a required `Textarea`, the `reason` of `ConfirmDialog`, sent trimmed as `reason` in the body of the DELETE. Empty or only spaces: "Informe o motivo do estorno." under the field, which takes the focus, and nothing is sent. No visible character limit. A 422 `invalid` on `reason` shows the API's message under the field. Focus still starts on "Cancelar".
 
 **Editar a baixa** (correcting date, account, value, juros e multa, desconto in place) is `settlement-edit-dialog.md`.
 
@@ -175,4 +178,4 @@ None (no feature spec). Derived from Settlement: a baixa belongs to one parcela 
 ## Open points
 
 - The module has no code for "the parcela is already settled": a baixa on a parcela that someone else settled meanwhile comes back as `settlement_exceeds_installment` (nothing is left to owe), which the dialog handles as above.
-- A reason for the estorno (Q39) and the effect on a conta kept by an undone operation (Q38) are in `design-system.md`, 14.2.
+- The effect on a conta kept by an undone operation (Q38) is in `design-system.md`, 14.2.

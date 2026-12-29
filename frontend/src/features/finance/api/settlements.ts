@@ -15,6 +15,7 @@ import {
   transactionKeys,
 } from "./keys";
 import { refreshPermissionsOnForbidden } from "@/lib/account/refresh-permissions";
+import { reversalApi, type Reversal } from "./reversals";
 import { refreshTitleQueries } from "./titles";
 import type { UpdateSettlementBody } from "./correction-contract";
 import { documentKeys } from "../documents/api/keys";
@@ -36,9 +37,13 @@ export async function registerSettlement(
   return { settlement: dataOf(result).data, alreadySaved: result.response.status === 200 };
 }
 
-export async function removeSettlement(id: string, companyId?: string): Promise<Settlement> {
+export async function removeSettlement({ id, reason }: Reversal, companyId?: string): Promise<Settlement> {
   return dataOf(
-    await api.DELETE("/settlements/{id}", { params: { path: { id } }, headers: companyHeaders(companyId) }),
+    await reversalApi.DELETE("/settlements/{id}", {
+      params: { path: { id } },
+      body: { reason },
+      headers: companyHeaders(companyId),
+    }),
   ).data;
 }
 
@@ -98,7 +103,7 @@ export function useRegisterSettlement() {
 export function useRemoveSettlement(companyId?: string) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (id: string) => removeSettlement(id, companyId),
+    mutationFn: (reversal: Reversal) => removeSettlement(reversal, companyId),
     onError: (error) => refreshPermissionsOnForbidden(queryClient, error),
     onSettled: () => refreshAfterSettlement(queryClient),
   });

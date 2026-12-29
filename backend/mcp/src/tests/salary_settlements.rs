@@ -99,7 +99,7 @@ fn correct(id: &str, amount: i64) -> Value {
 }
 
 fn remove(id: &str) -> Value {
-    json!({ "operation_id": "finance_settlement_remove", "path_params": { "id": id } })
+    json!({ "operation_id": "finance_settlement_remove", "path_params": { "id": id }, "body": { "reason": "Lançada em duplicidade." } })
 }
 
 fn lines(item: &Value) -> Vec<String> {

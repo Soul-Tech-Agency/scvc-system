@@ -725,7 +725,6 @@ function ReconciliationView({ accountId, month }: { accountId: string; month: st
           closedByName={reconciliation.close?.closed_by_name ?? null}
           preview={reconciliation.reopen_preview}
           ownerCount={reconciliation.owner_count}
-          withFunrural={withFunrural}
           onReopened={() => {
             setLock(null);
             setFocusHeading(true);

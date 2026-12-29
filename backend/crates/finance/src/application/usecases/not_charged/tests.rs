@@ -955,7 +955,13 @@ async fn deleting_a_not_charged_settlement_is_refused() {
 
     assert_code(
         RemoveSettlementUseCase::new(kit.repositories.clone(), kit.ports.clone())
-            .handle(&owner, RemoveSettlementRequest { id: settlement_id })
+            .handle(
+                &owner,
+                RemoveSettlementRequest {
+                    id: settlement_id,
+                    reason: "Lançada em duplicidade.".to_string(),
+                },
+            )
             .await
             .map(|_| ()),
         "offset_reason_required",
@@ -1836,6 +1842,7 @@ async fn a_title_whose_only_offset_history_is_a_reversed_barter_can_still_be_pur
         settled_on: today(),
         created_at: Utc::now(),
         deleted_at: removed_at,
+        reversal_reason: None,
     })
     .unwrap();
     kit.store.seed(|state| {

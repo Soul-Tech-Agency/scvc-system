@@ -24,7 +24,7 @@ import {
   sacks,
 } from "../test/factories";
 import { STEP_NAMES, continueTo, fillAbout, fillFixedPrice, reachExtras, setupContractForm } from "../test/contract-form";
-import { renderPage, serveContract, serveInputPurchases, serveTitle } from "../test/helpers";
+import { giveReason, renderPage, serveContract, serveInputPurchases, serveTitle } from "../test/helpers";
 import { ContractCreatePage, ContractEditPage } from "./contract-form";
 import { TitlePage } from "./title-page";
 
@@ -198,6 +198,7 @@ describe("QA: estorno da compensação, conflito", () => {
       (await screen.findAllByRole("button", { name: "Estornar a compensação de 12/03/2026" }))[0] as HTMLElement,
     );
     const dialog = await screen.findByRole("alertdialog", { name: "Estornar a compensação de 12/03/2026?" });
+    await giveReason();
     await userEvent.click(within(dialog).getByRole("button", { name: "Estornar compensação" }));
     expect(await within(dialog).findByText("A venda foi alterada. Atualize a página.")).toBeInTheDocument();
     expect(within(dialog).getByRole("button", { name: "Atualizar" })).toBeInTheDocument();

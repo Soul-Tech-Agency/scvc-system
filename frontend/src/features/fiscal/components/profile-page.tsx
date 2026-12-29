@@ -1,7 +1,7 @@
 "use client";
 
 import { useQueryClient } from "@tanstack/react-query";
-import { CheckCircle2, Info, TriangleAlert, XCircle } from "lucide-react";
+import { Info, TriangleAlert, XCircle } from "lucide-react";
 import { parseAsStringLiteral, useQueryState } from "nuqs";
 import { useId, useRef, useState, type ReactNode, type Ref } from "react";
 
@@ -42,6 +42,7 @@ export const PROFILE_TEXTS = {
   sendCertificate: "Enviar certificado",
   sendNewCertificate: "Enviar novo certificado",
   replaceCertificate: "Trocar certificado",
+  notIssuingYet: "A emissão de notas por este sistema ainda não está disponível, nem a de teste.",
   currentEnvironment: "Ambiente atual",
   homologation:
     "As notas vão para o ambiente de testes da SEFAZ e não têm valor fiscal. Antes de passar para produção, preencha as regras fiscais com o seu contador.",
@@ -115,17 +116,14 @@ function ProfileStatus({
       );
     case "homologation":
       return (
-        <StatusBlock variant="info" icon={Info} title="Pronto para emitir notas de teste">
-          <p>
-            A companhia está em homologação: as notas vão para o ambiente de testes da SEFAZ e não têm valor
-            fiscal.
-          </p>
+        <StatusBlock variant="info" icon={Info} title="Cadastro completo, em homologação">
+          <p>{PROFILE_TEXTS.notIssuingYet}</p>
         </StatusBlock>
       );
     case "production":
       return (
-        <StatusBlock variant="success" icon={CheckCircle2} title="Pronto para emitir notas">
-          <p>As notas vão para a SEFAZ de produção e têm valor fiscal.</p>
+        <StatusBlock variant="info" icon={Info} title="Cadastro completo">
+          <p>{PROFILE_TEXTS.notIssuingYet}</p>
         </StatusBlock>
       );
   }

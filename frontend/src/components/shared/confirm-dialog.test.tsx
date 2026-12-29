@@ -479,3 +479,36 @@ describe("ConfirmDialog, extra lines and notices", () => {
     ).toBeInTheDocument();
   });
 });
+
+describe("ConfirmDialog with a reason", () => {
+  const reason = { label: "Motivo", required: "Informe o motivo." };
+
+  it("refuses a blank reason on the field, then gives it trimmed", async () => {
+    const onConfirm = vi.fn();
+    render(<Harness onConfirm={onConfirm} reason={reason} />);
+    await userEvent.click(screen.getByRole("button", { name: "Remover João" }));
+    const field = screen.getByRole("textbox", { name: "Motivo" });
+    await userEvent.type(field, "   ");
+    await userEvent.click(screen.getByRole("button", { name: "Remover" }));
+
+    expect(field).toHaveAccessibleDescription("Informe o motivo.");
+    expect(field).toBeInvalid();
+    expect(field).toHaveFocus();
+    expect(onConfirm).not.toHaveBeenCalled();
+
+    await userEvent.type(field, "Cadastro repetido. ");
+    expect(field).toBeValid();
+    await userEvent.click(screen.getByRole("button", { name: "Remover" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    expect(onConfirm).toHaveBeenCalledExactlyOnceWith("Cadastro repetido.");
+  });
+
+  it("shows no field and gives nothing when no reason is asked", async () => {
+    const onConfirm = vi.fn();
+    render(<Harness onConfirm={onConfirm} />);
+    await userEvent.click(screen.getByRole("button", { name: "Remover João" }));
+    expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Remover" }));
+    expect(onConfirm).toHaveBeenCalledExactlyOnceWith();
+  });
+});

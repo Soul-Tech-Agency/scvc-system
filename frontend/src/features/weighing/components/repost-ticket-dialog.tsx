@@ -41,7 +41,7 @@ import { isGrainTicket, participantOf, refusedBeforeText } from "../lib/ticket-v
 
 export const LET_STOCK_CHOOSE = "estoque-escolhe";
 export const HARVEST_HELP =
-  "Sem escolher, o estoque usa a safra do período do ticket (entrada) ou a mais recente com saldo (saída).";
+  "Sem escolher: na entrada, o estoque usa a safra do período do ticket; na saída, usa primeiro o grão sem safra e depois a safra mais antiga, dividindo a carga quando uma não basta.";
 export const HARVEST_NOT_FOUND = "Safra não encontrada.";
 export const CHOOSE_ANOTHER_HARVEST = "Escolha outra safra.";
 export const NEWEST_HARVEST = "Mais recente";

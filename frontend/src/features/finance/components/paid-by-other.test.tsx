@@ -13,7 +13,7 @@ import { restrictedTo } from "@/test/render";
 import { canOfferNotCharged } from "../api/not-charged";
 import { paidByOtherSchema } from "../schemas/paid-by-other-schema";
 import { SETTLEMENT_ID, TITLE_ID, aSettlement, aTitle, anAccount, anInstallment } from "../test/factories";
-import { renderPage, serveAccounts, serveCards, serveCategories, servePartners, serveTitle, servePayables } from "../test/helpers";
+import { giveReason, renderPage, serveAccounts, serveCards, serveCategories, servePartners, serveTitle, servePayables } from "../test/helpers";
 import { AccountsPage } from "./accounts-page";
 import { TitlePage } from "./title-page";
 import { TitlesPage } from "./titles-page";
@@ -377,6 +377,7 @@ describe("a bill to pay back", () => {
     renderPage(<TitlePage id={TITLE_ID} kind="payable" />);
     await userEvent.click(await screen.findByRole("button", { name: /^Estornar a baixa/ }));
     const dialog = await screen.findByRole("alertdialog");
+    await giveReason();
     await userEvent.click(within(dialog).getByRole("button", { name: "Estornar baixa" }));
     expect(await within(dialog).findByText(message)).toBeInTheDocument();
   });

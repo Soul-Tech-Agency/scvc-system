@@ -104,7 +104,7 @@ With "Já foi pago", "Vencimento" is replaced by "Pago com a conta" (`AccountSel
 | Como foi pago | `RadioGroup`: "A pagar", "Já foi pago" | none | yes | A pagar | none | `due_on` or `paid_from` (one of them) |
 | Vencimento | `DateInput` | `dd/mm/aaaa` | when "A pagar" | today | "Informe o vencimento." · "Data inválida. Use dd/mm/aaaa." | `due_on` (`yyyy-MM-dd`) |
 | Pago com a conta (with cards: Pago com) | `AccountSelect` (6.12) with the cards, as in `input-purchase-form.md` | none | when "Já foi pago" | the only account, when there is one | "Escolha a conta." | `paid_from.account_id` |
-| Data do pagamento | `DateInput` | `dd/mm/aaaa` | when "Já foi pago" | today | "Informe a data do pagamento." · "Data inválida. Use dd/mm/aaaa." · from the API: a date before the account's opening | `paid_from.settled_on` |
+| Data do pagamento | `DateInput` | `dd/mm/aaaa` | when "Já foi pago" | today | "Informe a data do pagamento." · "Data inválida. Use dd/mm/aaaa." · "A data não pode ser depois de hoje." · from the API: a date before the account's opening | `paid_from.settled_on` |
 | Categoria | `CategorySelect` of despesas (6.12) | none | yes | the company's category named "Salários", when it has one; otherwise empty | "Escolha a categoria." · from the API: `category_kind_mismatch` + "Escolha uma categoria de despesa." | `category_id` |
 | Observações (opcional) | `Textarea`, 2 rows, counter "0/200" | none | no | empty | "Use no máximo 200 caracteres." | `notes` |
 

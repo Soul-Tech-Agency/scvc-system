@@ -8,6 +8,7 @@ import { useCan } from "@/lib/account/active-company-context";
 import { notify } from "@/lib/notify";
 
 import { isNotFound } from "../../lib/page-errors";
+import { REVERSAL_REASON } from "../../lib/reversal-reason";
 import { PERIOD_CLOSED } from "../../period-close/lib/errors";
 import { useRemoveIntercompanyPayment } from "../api/shared-accounts";
 import { payableSettlementHref, receivableSettlementHref } from "../intercompany";
@@ -78,10 +79,11 @@ export function ReverseIntercompanyDialog({
         account_not_offered: otherOwnerHint(company),
       }}
       blockingCodes={{ intercompany_payment_side_purged: null, card_purchase_has_refund: null }}
-      onConfirm={async () => {
+      reason={REVERSAL_REASON}
+      onConfirm={async (reason) => {
         if (!paymentId) return;
         try {
-          await remove.mutateAsync(paymentId);
+          await remove.mutateAsync({ id: paymentId, reason });
         } catch (error) {
           if (!isNotFound(error)) throw error;
           notify.info(expense ? REVERSE_TEXTS.expenseGone : REVERSE_TEXTS.accountGone);

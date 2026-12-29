@@ -44,8 +44,8 @@ describe("TicketPage, the scale block", () => {
     const block = await scaleBlock();
     expect(block).toHaveTextContent(/Este ticket foi excluído na balança em .*, por Operador Teste\. Nada foi estornado\./);
     expect(within(block).getByText("Por que está aqui:")).toBeInTheDocument();
-    expect(within(block).getByText("Estorno automático desligado nesta balança.")).toBeInTheDocument();
-    expect(within(block).getByRole("link", { name: "Ligar em Balanças" })).toBeInTheDocument();
+    expect(within(block).getByText("O sistema não estorna sozinho: uma pessoa precisa decidir.")).toBeInTheDocument();
+    expect(within(block).queryByRole("link", { name: "Ligar em Balanças" })).not.toBeInTheDocument();
     expect(within(block).getByRole("button", { name: "Estornar do estoque: ticket 48213" })).toBeInTheDocument();
     expect(within(block).getByRole("button", { name: "Manter no sistema: ticket 48213" })).toBeInTheDocument();
     expect(within(block).getByRole("button", { name: "Corrigir ticket: ticket 48213" })).toBeInTheDocument();

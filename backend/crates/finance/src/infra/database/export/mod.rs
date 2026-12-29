@@ -787,6 +787,7 @@ struct SettlementRow {
     created_at: DateTime<Utc>,
     deleted_at: Option<DateTime<Utc>>,
     other_account: Option<String>,
+    reversal_reason: Option<String>,
 }
 
 async fn settlements(
@@ -808,6 +809,7 @@ async fn settlements(
         "Id da compensação",
         "Id do cartão",
         "Conta de outra companhia",
+        "Motivo do estorno",
     ]);
     each_row(
         conn,
@@ -820,7 +822,8 @@ async fn settlements(
                  LEFT JOIN finance.card_entries e ON e.transaction_id = x.id
                  WHERE x.company_id = s.company_id AND x.origin = 'settlement'
                    AND x.origin_id = s.id) AS card_id,
-                p.account_name || ' (' || p.account_company_name || ')' AS other_account
+                p.account_name || ' (' || p.account_company_name || ')' AS other_account,
+                s.reversal_reason
          FROM finance.settlements s
          JOIN finance.titles t ON t.id = s.title_id AND t.company_id = s.company_id
          LEFT JOIN finance.offsets o ON o.id = s.offset_id AND o.company_id = s.company_id
@@ -852,6 +855,7 @@ async fn settlements(
                 row.offset_id.map(CsvField::uuid).unwrap_or_default(),
                 row.card_id.map(CsvField::uuid).unwrap_or_default(),
                 row.other_account.map(CsvField::text).unwrap_or_default(),
+                row.reversal_reason.map(CsvField::text).unwrap_or_default(),
             ]);
             Ok(())
         },

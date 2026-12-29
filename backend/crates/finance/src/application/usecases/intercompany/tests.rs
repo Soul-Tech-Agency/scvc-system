@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use chrono::NaiveDate;
+use chrono::{Duration, NaiveDate};
 use shared_kernel::{Actor, DomainError, UseCaseError};
 use uuid::Uuid;
 
@@ -24,6 +24,7 @@ use crate::enterprise::entities::category::Category;
 use crate::enterprise::entities::intercompany_payment::PaymentSide;
 use crate::enterprise::entities::title::{InstallmentDraft, Title, TitleDraft};
 use crate::enterprise::value_objects::account_kind::AccountKind;
+use crate::enterprise::value_objects::calendar::today;
 use crate::enterprise::value_objects::category_kind::CategoryKind;
 use crate::enterprise::value_objects::title_kind::TitleKind;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
@@ -322,6 +323,59 @@ async fn the_refusals_come_in_the_bound_order_and_write_nothing() {
 }
 
 #[tokio::test]
+async fn a_payment_is_never_after_today_and_its_reversal_keeps_the_reason_in_both_companies() {
+    let kit = Kit::new().await;
+    let title = kit.title(kit.grain, TitleKind::Payable);
+    let owner = kit.owner_in(kit.grain);
+    let tomorrow = RegisterIntercompanyPaymentRequest {
+        settled_on: today() + Duration::days(1),
+        ..kit.request(title.id(), kit.card)
+    };
+    assert_eq!(
+        rule_code(&kit.register(&owner, tomorrow).await),
+        "settled_on"
+    );
+    let view = kit
+        .register(&owner, kit.request(title.id(), kit.card))
+        .await
+        .unwrap();
+    let remove = RemoveIntercompanyPaymentUseCase::new(kit.sharing.clone());
+    let because = |reason: &str| RemoveIntercompanyPaymentRequest {
+        id: view.id,
+        reason: reason.to_string(),
+    };
+
+    let blank = remove.handle(&owner, because(" ")).await;
+    assert_eq!(rule_code(&blank), "reason");
+    remove
+        .handle(&owner, because("Pago pela conta errada."))
+        .await
+        .unwrap();
+
+    let state = kit.store.state();
+    assert_eq!(
+        state.settlements[0].reversal_reason(),
+        Some("Pago pela conta errada.")
+    );
+    let copies: Vec<_> = state
+        .actions
+        .iter()
+        .filter(|action| action.action == "finance.intercompany_payment.remove")
+        .collect();
+    assert_eq!(copies.len(), 2);
+    for copy in copies {
+        assert_eq!(
+            copy.after.as_ref().unwrap()["reversal_reason"],
+            "Pago pela conta errada."
+        );
+        assert!(
+            copy.personal_fields
+                .contains(&"/reversal_reason".to_string())
+        );
+    }
+}
+
+#[tokio::test]
 async fn an_owner_of_a_reverses_without_a_shared_owner_and_b_does_not() {
     let kit = Kit::new().await;
     let title = kit.title(kit.grain, TitleKind::Payable);
@@ -331,7 +385,10 @@ async fn an_owner_of_a_reverses_without_a_shared_owner_and_b_does_not() {
         .unwrap();
     kit.owners.disown(kit.farm, kit.owner);
     let remove = RemoveIntercompanyPaymentUseCase::new(kit.sharing.clone());
-    let request = || RemoveIntercompanyPaymentRequest { id: view.id };
+    let request = || RemoveIntercompanyPaymentRequest {
+        id: view.id,
+        reason: "Lançada em duplicidade.".to_string(),
+    };
 
     let from_b = remove
         .handle(
@@ -536,7 +593,10 @@ async fn a_payment_made_before_a_reimbursement_mark_is_not_reversed_by_either_si
         let refused = RemoveIntercompanyPaymentUseCase::new(kit.sharing.clone())
             .handle(
                 &kit.owner_in(company),
-                RemoveIntercompanyPaymentRequest { id: view.id },
+                RemoveIntercompanyPaymentRequest {
+                    id: view.id,
+                    reason: "Lançada em duplicidade.".to_string(),
+                },
             )
             .await;
         assert_eq!(rule_code(&refused), "installment_marked_for_reimbursement");
@@ -567,7 +627,10 @@ async fn a_reversal_on_a_locked_date_is_refused_and_keeps_the_payment() {
     let refused = RemoveIntercompanyPaymentUseCase::new(kit.sharing.clone())
         .handle(
             &kit.owner_in(kit.farm),
-            RemoveIntercompanyPaymentRequest { id: view.id },
+            RemoveIntercompanyPaymentRequest {
+                id: view.id,
+                reason: "Lançada em duplicidade.".to_string(),
+            },
         )
         .await;
 

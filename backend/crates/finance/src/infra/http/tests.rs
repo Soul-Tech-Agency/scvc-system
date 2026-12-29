@@ -220,6 +220,11 @@ async fn api(pool: &PgPool) -> Api {
     }
 }
 
+/// The body every reversal of a payment needs.
+fn reversal() -> Option<Value> {
+    Some(json!({ "reason": "Lançada em duplicidade." }))
+}
+
 fn id(value: &Value) -> String {
     value["id"].as_str().unwrap().to_string()
 }
@@ -617,7 +622,7 @@ async fn a_title_is_settled_listed_with_totals_and_its_estorno_reopens_it(pool: 
     api.ok(
         Method::DELETE,
         &format!("/settlements/{}", id(&settlement)),
-        None,
+        reversal(),
     )
     .await;
     let reopened = api
@@ -2611,7 +2616,7 @@ fn routes() -> Vec<Route> {
         route(
             Method::DELETE,
             "/settlements/{a}",
-            None,
+            reversal(),
             Some("settlement:delete"),
         ),
         route(
@@ -3255,7 +3260,7 @@ async fn a_record_of_another_company_is_not_found_on_every_route_and_stays_untou
         ),
         (Method::DELETE, a("titles", &title), None),
         (Method::POST, format!("{}/purge", a("titles", &title)), None),
-        (Method::DELETE, a("settlements", &settlement), None),
+        (Method::DELETE, a("settlements", &settlement), reversal()),
         (Method::DELETE, a("board-prices", &board_price), None),
         (
             Method::PATCH,
@@ -4907,7 +4912,7 @@ async fn every_typed_text_of_the_audit_trail_is_marked_and_each_record_about_a_p
     api.ok(
         Method::DELETE,
         &format!("/settlements/{}", id(&settlement)),
-        None,
+        reversal(),
     )
     .await;
     api.ok(Method::DELETE, &format!("/titles/{}", id(&title)), None)
@@ -6412,7 +6417,11 @@ async fn the_estorno_of_an_offset_answers_its_offset_and_of_a_payment_answers_no
         .clone();
 
     let removed = api
-        .ok(Method::DELETE, &format!("/settlements/{}", id(&side)), None)
+        .ok(
+            Method::DELETE,
+            &format!("/settlements/{}", id(&side)),
+            reversal(),
+        )
         .await;
 
     assert_eq!(removed["data"]["kind"], "offset");
@@ -6434,7 +6443,7 @@ async fn the_estorno_of_an_offset_answers_its_offset_and_of_a_payment_answers_no
         .ok(
             Method::DELETE,
             &format!("/settlements/{}", id(&payment)),
-            None,
+            reversal(),
         )
         .await;
     assert_eq!(removed["data"]["kind"], "payment");
@@ -8822,8 +8831,12 @@ async fn a_live_mark_refuses_the_title_purge_over_http_and_keeps_the_title(pool:
     let listed = api.ok(Method::GET, "/settlements", None).await;
     let settlement = id(&listed["data"][0]);
     let (with_settlement, _) = api.owner(Method::POST, &purge, None).await;
-    api.ok(Method::DELETE, &format!("/settlements/{settlement}"), None)
-        .await;
+    api.ok(
+        Method::DELETE,
+        &format!("/settlements/{settlement}"),
+        reversal(),
+    )
+    .await;
 
     let (status, body) = api.owner(Method::POST, &purge, None).await;
     let (still_there, _) = api

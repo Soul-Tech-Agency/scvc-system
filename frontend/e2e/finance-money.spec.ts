@@ -546,6 +546,7 @@ test.describe("Uma conta: baixa and estorno", () => {
       "A baixa é desfeita e o lançamento dela sai da conta Sicredi Principal. A parcela 1 volta a ficar em aberto. A baixa continua no registro de alterações.",
     );
     await expect(dialog.getByRole("button", { name: "Cancelar" })).toBeFocused();
+    await dialog.getByRole("textbox", { name: "Motivo do estorno" }).fill("Lançada em duplicidade.");
     await dialog.getByRole("button", { name: "Estornar baixa" }).click();
     await expect(page.getByText("Baixa estornada.")).toBeVisible();
     await expect(page.getByRole("heading", { level: 2, name: "Baixas" })).toBeFocused();

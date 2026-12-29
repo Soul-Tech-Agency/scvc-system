@@ -11,7 +11,7 @@ import { server } from "@/test/msw/server";
 
 import type { Title } from "../api/titles";
 import { aDebitCard, aSettlement, aTitle, anAccount, anInstallment } from "../test/factories";
-import { renderPage, serveAccounts, serveCards } from "../test/helpers";
+import { giveReason, renderPage, serveAccounts, serveCards } from "../test/helpers";
 import { ReverseSettlementDialog, SettlementDialog } from "./settlement-dialog";
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
@@ -275,6 +275,11 @@ describe("SettlementDialog: closing and the keyboard", () => {
     await userEvent.type(date, "31022026");
     await give(dialog);
     expect(await within(dialog).findByText("Data inválida. Use dd/mm/aaaa.")).toBeInTheDocument();
+
+    await userEvent.clear(date);
+    await userEvent.type(date, "31122099");
+    await give(dialog);
+    expect(await within(dialog).findByText("A data não pode ser depois de hoje.")).toBeInTheDocument();
   });
 
   it("asks for the value when it is cleared", async () => {
@@ -341,11 +346,32 @@ describe("ReverseSettlementDialog", () => {
     );
   }
 
+  it("sends the reason, and puts the API's refusal of it under the field", async () => {
+    const bodies: unknown[] = [];
+    server.use(
+      http.delete("/settlements/{id}", async ({ request, response }) => {
+        bodies.push(await request.json());
+        return response(422).json(errorBody("invalid", "O motivo tem caracteres inválidos.", "reason"));
+      }),
+    );
+    renderPage(<Reverser />);
+    const dialog = await screen.findByRole("alertdialog");
+    await giveReason("Data errada.");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Estornar baixa" }));
+
+    const reason = within(dialog).getByRole("textbox", { name: "Motivo do estorno" });
+    await waitFor(() => expect(reason).toHaveAccessibleDescription("O motivo tem caracteres inválidos."));
+    expect(reason).toHaveFocus();
+    expect(reason).toHaveValue("Data errada.");
+    expect(bodies).toEqual([{ reason: "Data errada." }]);
+  });
+
   it("shows a network failure as a toast and keeps the dialog open", async () => {
     server.use(http.delete("/settlements/{id}", () => HttpResponse.error()));
     const error = vi.spyOn(notify, "error");
     renderPage(<Reverser />);
     const dialog = await screen.findByRole("alertdialog", { name: "Estornar a baixa de 13/11/2026?" });
+    await giveReason();
     await userEvent.click(within(dialog).getByRole("button", { name: "Estornar baixa" }));
 
     await waitFor(() => expect(error).toHaveBeenCalledWith(NETWORK));
@@ -357,6 +383,7 @@ describe("ReverseSettlementDialog", () => {
     const error = vi.spyOn(notify, "error");
     renderPage(<Reverser />);
     const dialog = await screen.findByRole("alertdialog");
+    await giveReason();
     await userEvent.click(within(dialog).getByRole("button", { name: "Estornar baixa" }));
 
     await waitFor(() => expect(error).toHaveBeenCalledWith(INTERNAL));
@@ -372,6 +399,7 @@ describe("ReverseSettlementDialog", () => {
     const onRefresh = vi.fn();
     renderPage(<Reverser onRefresh={onRefresh} />);
     const dialog = await screen.findByRole("alertdialog");
+    await giveReason();
     await userEvent.click(within(dialog).getByRole("button", { name: "Estornar baixa" }));
 
     expect(await within(dialog).findByText("A conta mudou ao mesmo tempo.")).toBeInTheDocument();
@@ -388,6 +416,7 @@ describe("ReverseSettlementDialog", () => {
     const onRefresh = vi.fn();
     renderPage(<Reverser onRefresh={onRefresh} />);
     const dialog = await screen.findByRole("alertdialog");
+    await giveReason();
     await userEvent.click(within(dialog).getByRole("button", { name: "Estornar baixa" }));
 
     await waitFor(() => expect(info).toHaveBeenCalledWith("Essa baixa não existe mais."));

@@ -8114,7 +8114,10 @@ mod tests {
 
         for settlement in &settlements[..2] {
             let path = format!("/settlements/{settlement}");
-            for (method, body) in [("PATCH", correction.clone()), ("DELETE", Value::Null)] {
+            for (method, body) in [
+                ("PATCH", correction.clone()),
+                ("DELETE", json!({ "reason": "Lançada em duplicidade." })),
+            ] {
                 let (status, answer) =
                     confirmed_send(&api, &access, method, &path, body.clone()).await;
                 assert_eq!(status, StatusCode::FORBIDDEN, "{method} {path} {answer}");
@@ -12063,7 +12066,13 @@ mod tests {
             .unwrap()
             .to_string();
         let (s, _, r) = api
-            .call("DELETE", &format!("/settlements/{sid}"), t, c, None)
+            .call(
+                "DELETE",
+                &format!("/settlements/{sid}"),
+                t,
+                c,
+                Some(json!({ "reason": "Lançada em duplicidade." })),
+            )
             .await;
         assert_eq!(s, StatusCode::OK, "{r}");
         let (s, _, r) = api

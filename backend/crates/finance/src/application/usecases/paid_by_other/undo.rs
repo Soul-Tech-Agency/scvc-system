@@ -97,7 +97,7 @@ impl UndoPaidByOtherUseCase {
                 .filter(|settlement| settlement.offset_id() == Some(offset.id()))
             {
                 title.unsettle(number, settlement.amount())?;
-                settlement.remove();
+                settlement.remove("A marca de pago com cartão de outra pessoa foi desfeita.");
                 changes.settlements.push(Stored::Changed(settlement));
             }
             let before = json!({

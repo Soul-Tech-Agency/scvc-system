@@ -168,7 +168,7 @@ describe("settlements", () => {
     );
     spy.mockClear();
     const remove = renderHook(() => useRemoveSettlement(), { wrapper });
-    await remove.result.current.mutateAsync(SETTLEMENT_ID);
+    await remove.result.current.mutateAsync({ id: SETTLEMENT_ID, reason: "Lançada em duplicidade." });
     await waitFor(() => expect(invalidatedKeys(spy)).toContainEqual(transactionKeys.all));
     expect(bodies).toHaveLength(1);
   });

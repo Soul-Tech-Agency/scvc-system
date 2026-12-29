@@ -3,7 +3,7 @@ use shared_kernel::DomainError;
 use uuid::Uuid;
 
 use crate::enterprise::value_objects::account_kind::AccountKind;
-use crate::enterprise::value_objects::calendar::format_date;
+use crate::enterprise::value_objects::calendar::{check_not_future, format_date};
 use crate::enterprise::value_objects::card_number::{ACCOUNT_NAME_REFUSED, check_no_card_number};
 use crate::enterprise::value_objects::text::{ACCOUNT_NUMBER, BANK_CODE, BRANCH, NAME};
 
@@ -271,7 +271,7 @@ impl Account {
                 ),
             });
         }
-        Ok(())
+        check_not_future(date, field)
     }
 
     pub fn remove(&mut self) {
@@ -288,7 +288,10 @@ impl Account {
 
 #[cfg(test)]
 mod tests {
+    use chrono::Duration;
+
     use super::*;
+    use crate::enterprise::value_objects::calendar::{AFTER_TODAY, today};
 
     fn date(text: &str) -> NaiveDate {
         text.parse().unwrap()
@@ -494,6 +497,28 @@ mod tests {
             Err(DomainError::Invalid { field, message }) => {
                 assert_eq!(field, "occurred_on");
                 assert!(message.contains("10/01/2026"));
+            }
+            other => panic!("expected invalid, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn no_date_after_today() {
+        let account = Account::new(
+            Uuid::now_v7(),
+            "Caixa",
+            AccountKind::Cash,
+            None,
+            0,
+            date("2026-01-10"),
+        )
+        .unwrap();
+
+        assert!(account.check_date(today(), "settled_on").is_ok());
+        match account.check_date(today() + Duration::days(1), "settled_on") {
+            Err(DomainError::Invalid { field, message }) => {
+                assert_eq!(field, "settled_on");
+                assert_eq!(message, AFTER_TODAY);
             }
             other => panic!("expected invalid, got {other:?}"),
         }

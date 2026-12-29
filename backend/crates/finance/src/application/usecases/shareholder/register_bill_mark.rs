@@ -388,7 +388,7 @@ mod tests {
         let bill = kit.paid_bill(1_000);
         kit.kit.store.seed(|state| {
             for settlement in &mut state.settlements {
-                settlement.remove();
+                settlement.remove("Lançada em duplicidade.");
             }
         });
 

@@ -24,7 +24,7 @@ use crate::application::usecases::period_lock::check_month;
 use crate::application::usecases::{Repositories, invalid, rule};
 use crate::enterprise::entities::offset::{NotChargedDraft, Offset, PlannedOffset};
 use crate::enterprise::entities::title::{Title, title_has_reimbursement};
-use crate::enterprise::value_objects::calendar::{date_of, today};
+use crate::enterprise::value_objects::calendar::{AFTER_TODAY, date_of, today};
 use crate::enterprise::value_objects::commission_origin::CommissionOrigin;
 use crate::enterprise::value_objects::commission_status::CommissionStatus;
 use crate::enterprise::value_objects::not_charged_reason::NotChargedReason;
@@ -41,7 +41,6 @@ pub const TITLE_INTERCOMPANY: &str =
 pub const COMMISSION_PENDING: &str = "Esta conta tem comissão de corretor. O Não cobrar dela estará disponível junto com o estorno de comissões.";
 pub const PREVIEW_STALE: &str =
     "A conta mudou depois da prévia. Confira de novo antes de confirmar.";
-pub const AFTER_TODAY: &str = "A data não pode ser depois de hoje.";
 pub const BEFORE_ISSUE: &str = "A data não pode ser antes da emissão da conta.";
 
 pub fn owner_only() -> UseCaseError {

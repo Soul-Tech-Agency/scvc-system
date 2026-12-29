@@ -26,9 +26,9 @@ Desktop, a company that already has a profile and a certificate, still in homolo
 | Os dados com que a companhia emite notas fiscais.                |
 |                                                                  |
 | +--------------------------------------------------------------+ |
-| | (i) Pronto para emitir notas de teste                        | |
-| |     A companhia está em homologação: as notas vão para o     | |
-| |     ambiente de testes da SEFAZ e não têm valor fiscal.      | |
+| | (i) Cadastro completo, em homologação                        | |
+| |     A emissão de notas por este sistema ainda não está       | |
+| |     disponível, nem a de teste.                              | |
 | +--------------------------------------------------------------+ |
 |                                                                  |
 | Dados do emitente                                                |
@@ -85,8 +85,8 @@ One `Alert`, always first, whose title (`h2`) is the situation in words with the
 | No profile yet | `info` | "Perfil fiscal ainda não preenchido" · "Para emitir notas, preencha os dados do emitente e envie o certificado digital." and the list "O que falta:" with "Os dados do emitente." and "O certificado digital." | none (the form is right below) |
 | Profile saved, no certificate | `warning` | "Falta o certificado digital" · "Sem um certificado válido, não é possível emitir notas fiscais." | "Enviar certificado" (opens the dialog) |
 | Certificate expired | `destructive` | "O certificado digital venceu" · "Venceu em {dd/mm/aaaa}. Envie um novo para voltar a emitir notas." | "Enviar novo certificado" |
-| Ready, Homologação | `info` | "Pronto para emitir notas de teste" · "A companhia está em homologação: as notas vão para o ambiente de testes da SEFAZ e não têm valor fiscal." | none |
-| Ready, Produção | `success` | "Pronto para emitir notas" · "As notas vão para a SEFAZ de produção e têm valor fiscal." | none |
+| Ready, Homologação | `info` | "Cadastro completo, em homologação" · "A emissão de notas por este sistema ainda não está disponível, nem a de teste." (user, 2026-12-29: every issue is refused today; back to "Pronto para emitir" when issuing works) | none |
+| Ready, Produção | `info` | "Cadastro completo" · "A emissão de notas por este sistema ainda não está disponível, nem a de teste." (same decision) | none |
 
 A certificate that expires within 30 days does not change the block; the certificate section shows the badge and the shell shows the banner (`certificate-expiry-notice.md`).
 

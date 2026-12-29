@@ -62,7 +62,7 @@ The scale (backlog #6, #7, #8), grain merchants only:
 | Motivo da exclusão (a dialog and a group of fields; no route) | none | `screens/weighing/scale-removal-reason.md` |
 | Aviso da balança (two banners in the shell and the counter of "Para revisar"; no route) | none | `screens/weighing/scale-review-banner.md` |
 | O que a balança fez com o ticket (the scale block, the redo link, the history, "Transporte"; the marks and the filter "Na balança" of the list) | `/balanca/tickets/{id}`, `/balanca/tickets` (`balanca_status`) | `screens/weighing/ticket-scale-status.md` |
-| Estorno automático (a section of the scale's page; no route of its own) | `/balanca/balancas/{id}` | `screens/weighing/scale-auto-reversal.md` |
+| Estorno automático (removed, user 2026-12-29) | none | `screens/weighing/scale-auto-reversal.md` |
 | Balanças | `/balanca/balancas` | `screens/weighing/scales.md` |
 | Cadastrar ou editar balança | `/balanca/balancas/nova`, `/balanca/balancas/{id}` | `screens/weighing/scale-form.md` |
 | Baixar o programa da balança (a dialog opened from the scales list; no route) | none | `screens/weighing/scale-program-download.md` |

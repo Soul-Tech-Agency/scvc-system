@@ -148,7 +148,7 @@ async fn ac_27_a_receivable_on_a_credit_card_lowers_its_bill_and_is_one_income(p
 
     let entry = api.entry_of(&saved).await;
     assert_eq!(code(api.undone(&entry).await), not_found());
-    api.ok(Method::DELETE, &at("settlements", &saved), None)
+    api.ok(Method::DELETE, &at("settlements", &saved), reversal())
         .await;
     assert_eq!(api.bills(&card).await, due(&[("2026-02-05", 100_000)]));
     assert_eq!(api.january_of("Venda de grão").await, 0);
@@ -183,7 +183,7 @@ async fn ac_27_a_receivable_on_a_debit_card_enters_its_bank_account(pool: PgPool
     assert_eq!(api.balance_of(&bank["id"]).await, banked + 10_000);
     assert_eq!(api.january_of("Venda de grão").await, 10_000);
 
-    api.ok(Method::DELETE, &at("settlements", &saved), None)
+    api.ok(Method::DELETE, &at("settlements", &saved), reversal())
         .await;
     assert_eq!(api.balance_of(&bank["id"]).await, banked);
     let read = api.ok(Method::GET, &at("titles", &title), None).await;

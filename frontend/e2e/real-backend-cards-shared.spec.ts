@@ -116,6 +116,7 @@ test("pays with another company's credit card, refunds a part, undoes it and rev
   await expectMoney(world, { expense: NET, debt: NET });
 
   await openSettlementAction(b, titleId, "Estornar");
+  await b.page.getByRole("alertdialog").getByRole("textbox", { name: "Motivo do estorno" }).fill("Lançada em duplicidade.");
   await b.page.getByRole("alertdialog").getByRole("button", { name: "Estornar baixa" }).click();
   await expect(shown(b.page, "Baixa estornada.")).toBeVisible();
   await expectMoney(world, { expense: 0, debt: 0, unpaid: NET });

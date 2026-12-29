@@ -281,11 +281,15 @@ async fn title_in<'a>(
     }
 }
 
+/// The reason kept when the barter comes back with its sale, with nobody asked for one.
+const SALE_UNDONE: &str = "A venda foi desfeita e a compensação da troca voltou junto.";
+
 async fn reverse(
     repositories: &Repositories,
     ports: Option<&Ports>,
     actor: &Actor,
     mut offset: Offset,
+    reason: &str,
     titles: &mut BTreeMap<Uuid, Title>,
     changes: &mut Changes,
 ) -> Result<(), UseCaseError> {
@@ -304,7 +308,7 @@ async fn reverse(
         }
         title.unsettle(settlement.installment_number(), settlement.amount())?;
         partner_ids.extend(title.partner_id());
-        settlement.remove();
+        settlement.remove(reason);
         removed.push(settlement);
     }
     offset.remove();
@@ -316,7 +320,9 @@ async fn reverse(
             .after(json!({
                 "offset": offset_json(&offset),
                 "settlements": removed.iter().map(settlement_json).collect::<Vec<_>>(),
+                "reversal_reason": reason,
             }))
+            .personal_fields(["/reversal_reason"])
             .subject_ids(partner_ids),
     );
     changes.offsets.push(Stored::Changed(offset));
@@ -331,6 +337,7 @@ pub async fn reverse_offset(
     ports: &Ports,
     actor: &Actor,
     offset_id: Uuid,
+    reason: &str,
     changes: &mut Changes,
 ) -> Result<Vec<Title>, UseCaseError> {
     let offset = repositories
@@ -351,6 +358,7 @@ pub async fn reverse_offset(
         Some(ports),
         actor,
         offset,
+        reason,
         &mut titles,
         changes,
     )
@@ -417,7 +425,16 @@ pub async fn undo_offsets(
         changes.touched_contracts.extend(contract);
     }
     for offset in offsets {
-        reverse(repositories, None, actor, offset, &mut titles, changes).await?;
+        reverse(
+            repositories,
+            None,
+            actor,
+            offset,
+            SALE_UNDONE,
+            &mut titles,
+            changes,
+        )
+        .await?;
     }
     if let Some(title) = titles.remove(&receivable.id()) {
         *receivable = title;
@@ -826,6 +843,7 @@ mod tests {
                 &kit.member(&["settlement:delete"]),
                 RemoveSettlementRequest {
                     id: payable_side.id(),
+                    reason: "Lançada em duplicidade.".to_string(),
                 },
             )
             .await
@@ -868,7 +886,13 @@ mod tests {
 
         for side in sides {
             let refused = RemoveSettlementUseCase::new(kit.repositories.clone(), kit.ports.clone())
-                .handle(&kit.owner(), RemoveSettlementRequest { id: side.id() })
+                .handle(
+                    &kit.owner(),
+                    RemoveSettlementRequest {
+                        id: side.id(),
+                        reason: "Lançada em duplicidade.".to_string(),
+                    },
+                )
                 .await;
             assert_eq!(code_of(refused), "installment_marked_for_reimbursement");
         }
@@ -1099,7 +1123,10 @@ mod tests {
         let response = RemoveSettlementUseCase::new(kit.repositories.clone(), kit.ports.clone())
             .handle(
                 &kit.member(&["settlement:delete"]),
-                RemoveSettlementRequest { id: side.id() },
+                RemoveSettlementRequest {
+                    id: side.id(),
+                    reason: "Lançada em duplicidade.".to_string(),
+                },
             )
             .await
             .unwrap();
@@ -1124,7 +1151,17 @@ mod tests {
         assert_eq!(action.action, "finance.offset.remove");
         assert_eq!(action.subject_ids, [kit.buyer]);
         assert!(action.before.as_ref().unwrap()["deleted_at"].is_null());
-        assert!(!action.after.as_ref().unwrap()["offset"]["deleted_at"].is_null());
+        let after = action.after.as_ref().unwrap();
+        assert!(!after["offset"]["deleted_at"].is_null());
+        assert_eq!(after["reversal_reason"], "Lançada em duplicidade.");
+        assert_eq!(action.personal_fields, ["/reversal_reason"]);
+        assert!(
+            state
+                .settlements
+                .iter()
+                .filter(|settlement| settlement.offset_id() == side.offset_id())
+                .all(|settlement| settlement.reversal_reason() == Some("Lançada em duplicidade."))
+        );
     }
 
     #[tokio::test]
@@ -1137,7 +1174,10 @@ mod tests {
         let result = RemoveSettlementUseCase::new(kit.repositories.clone(), kit.ports.clone())
             .handle(
                 &kit.member(&["settlement:read"]),
-                RemoveSettlementRequest { id: side.id() },
+                RemoveSettlementRequest {
+                    id: side.id(),
+                    reason: "Lançada em duplicidade.".to_string(),
+                },
             )
             .await;
 
@@ -1158,7 +1198,13 @@ mod tests {
         assert_eq!(
             code_of(
                 RemoveSettlementUseCase::new(kit.repositories.clone(), kit.ports.clone())
-                    .handle(&stranger, RemoveSettlementRequest { id: side.id() })
+                    .handle(
+                        &stranger,
+                        RemoveSettlementRequest {
+                            id: side.id(),
+                            reason: "Lançada em duplicidade.".to_string()
+                        }
+                    )
                     .await
             ),
             "settlement"

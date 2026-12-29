@@ -232,7 +232,7 @@ function ReviewItem({
             {inReview && removal.reasons.length > 0 ? (
               <>
                 <h3 className="text-sm font-semibold">Por que está aqui</h3>
-                <ReviewReasons removal={removal} stockRejection={ticket.stock_rejection} scaleId={ticket.scale_id} />
+                <ReviewReasons removal={removal} stockRejection={ticket.stock_rejection} />
               </>
             ) : null}
             <RemovalReasonLine removal={removal} ticketCode={code} onOpen={() => onReason(ticket)} />
@@ -246,7 +246,7 @@ function ReviewItem({
             {change.reasons.length > 0 ? (
               <>
                 <h3 className="text-sm font-semibold">Por que está aqui</h3>
-                <ReviewReasons removal={change} stockRejection={ticket.stock_rejection} scaleId={ticket.scale_id} />
+                <ReviewReasons removal={change} stockRejection={ticket.stock_rejection} />
               </>
             ) : null}
           </div>
@@ -441,7 +441,7 @@ function ReviewQueue() {
         icon={CheckCircle2}
         title="Nenhuma alteração da balança para revisar."
         description={
-          "Quando a balança alterar um ticket que já está no estoque e o sistema não resolve sozinho, ele aparece aqui."
+          "Quando a balança alterar um ticket que já está no estoque, ele aparece aqui para uma pessoa decidir."
         }
       />
     );
@@ -458,7 +458,7 @@ function ReviewQueue() {
       <EmptyState
         icon={CheckCircle2}
         title="Nenhuma exclusão da balança para revisar."
-        description="Quando a balança excluir um ticket que o sistema não resolve sozinho, ele aparece aqui."
+        description="Quando a balança excluir um ticket que já está no estoque, ele aparece aqui para uma pessoa decidir."
       />
     );
   }

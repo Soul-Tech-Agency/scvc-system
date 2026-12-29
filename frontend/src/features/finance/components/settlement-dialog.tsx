@@ -74,6 +74,7 @@ import { pendingReimbursementOf } from "../lib/paid-by-other";
 import { toReimburseText } from "../lib/paid-by-other-texts";
 import { titleHref } from "../lib/paths";
 import { usePoliteText } from "../lib/use-polite-text";
+import { REVERSAL_REASON } from "../lib/reversal-reason";
 import {
   cardInstallmentsOf,
   settlementFormSchema,
@@ -1023,10 +1024,11 @@ export function ReverseSettlementDialog({
           </Button>
         ),
       }}
-      onConfirm={async () => {
+      reason={REVERSAL_REASON}
+      onConfirm={async (reason) => {
         if (!settlement) return;
         try {
-          await remove.mutateAsync(settlement.id);
+          await remove.mutateAsync({ id: settlement.id, reason });
         } catch (error) {
           if (!isNotFound(error)) throw error;
           notify.info(offset ? SETTLEMENT_TEXTS.offsetGone : SETTLEMENT_TEXTS.gone);

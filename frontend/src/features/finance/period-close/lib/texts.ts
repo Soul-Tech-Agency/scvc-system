@@ -58,15 +58,12 @@ export const MONTH_TEXTS = {
   reopenMonth: "Reabrir mês",
   closeMonth: "Fechar mês",
   missing: "Falta fechar: ",
-  stockNotice: "Neste mês o estoque ainda não fica travado.",
+  notLockedYet: notLockedText,
   changedTitle: "Alterado após o fechamento",
   changedText: (month: string) =>
     `Depois do fechamento de ${formatYearMonth(month)}, uma nota deste mês foi cancelada na SEFAZ. O mês continua fechado. Avise o contador se a apuração dele precisa mudar.`,
   markLine: (date: string, number: number | null) => `${date} · Nota ${number ?? ""} cancelada na SEFAZ`.replace("  ", " "),
-  reopened: (withFunrural: boolean) =>
-    withFunrural
-      ? "Este mês está reaberto: notas, Funrural, folha, encontros de contas e pagamentos entre companhias voltam a aceitar alterações."
-      : "Este mês está reaberto: notas, folha, encontros de contas e pagamentos entre companhias voltam a aceitar alterações.",
+  reopened: (withStock: boolean) => `Este mês está reaberto: ${lockedList(withStock)} voltam a aceitar alterações.`,
   accounts: "Contas",
   caption: (month: string) => `Contas exigidas em ${spokenMonth(month)}`,
   account: "Conta",
@@ -92,7 +89,6 @@ export const MONTH_TEXTS = {
   reopen: "Reabrir",
   rowAction: (label: string, account: string, month: string) => `${label} ${account} em ${formatYearMonth(month)}`,
   locksTitle: "O que este mês trava",
-  locked: "Travado",
   unlocked: "Aberto",
   historyTitle: "Histórico do fechamento",
   historyEmpty: "Nada foi fechado nem reaberto neste mês ainda.",
@@ -104,56 +100,38 @@ export const MONTH_TEXTS = {
   monthClosedStatus: "Mês fechado.",
 } as const;
 
-export const LOCK_LINES = [
-  {
-    key: "money",
-    name: "Dinheiro das contas",
-    closed: "Travado: lançamentos, baixas e transferências de cada conta fechada",
-    open: "Trava conta por conta, quando a conta fecha",
-    grainMerchantOnly: false,
-    stockOnly: false,
-  },
-  {
-    key: "invoices",
-    name: "Notas fiscais recebidas",
-    closed: "Travado: anexar, importar, alterar e remover notas deste mês",
-    open: "Trava quando o mês fecha",
-    grainMerchantOnly: false,
-    stockOnly: false,
-  },
-  {
-    key: "funrural",
-    name: "Funrural",
-    closed: "Travado: a competência deste mês",
-    open: "Trava quando o mês fecha",
-    grainMerchantOnly: true,
-    stockOnly: false,
-  },
-  {
-    key: "payroll",
-    name: "Folha de pagamento",
-    closed: "Travado: lançar ou corrigir a folha desta competência",
-    open: "Trava quando o mês fecha",
-    grainMerchantOnly: false,
-    stockOnly: false,
-  },
-  {
-    key: "offsets",
-    name: "Encontros de contas e pagamentos entre companhias",
-    closed: "Travado: com data neste mês",
-    open: "Trava quando o mês fecha",
-    grainMerchantOnly: false,
-    stockOnly: false,
-  },
-  {
-    key: "stock",
-    name: "Estoque",
-    closed: "Travado: movimentos, tickets e aplicações deste mês",
-    open: "Trava quando o mês fecha",
-    grainMerchantOnly: false,
-    stockOnly: true,
-  },
-] as const;
+const NOT_LOCKED_YET = "Ainda não trava, mesmo com o mês fechado";
+
+export type LockLine = { key: string; name: string; closed: string | null; open: string; grainMerchantOnly?: true };
+
+export function lockLines(stockLocked: boolean): readonly LockLine[] {
+  return [
+    {
+      key: "money",
+      name: "Dinheiro das contas",
+      closed: "Travado: lançamentos, baixas e transferências de cada conta fechada",
+      open: "Trava conta por conta, quando a conta fecha",
+    },
+    {
+      key: "month",
+      name: "Valores não cobrados, contas pagas por outra pessoa e pagamentos entre companhias",
+      closed: "Travado: com data neste mês",
+      open: "Trava quando o mês fecha",
+    },
+    { key: "invoices", name: "Notas fiscais recebidas", closed: null, open: NOT_LOCKED_YET },
+    { key: "funrural", name: "Funrural", closed: null, open: NOT_LOCKED_YET, grainMerchantOnly: true },
+    { key: "payroll", name: "Folha de pagamento", closed: null, open: NOT_LOCKED_YET },
+    { key: "barter", name: "Compensações da troca por insumos", closed: null, open: NOT_LOCKED_YET },
+    stockLocked
+      ? {
+          key: "stock",
+          name: "Estoque",
+          closed: "Travado: movimentos, tickets e aplicações deste mês",
+          open: "Trava quando o mês fecha",
+        }
+      : { key: "stock", name: "Estoque", closed: null, open: NOT_LOCKED_YET },
+  ];
+}
 
 export function historyText(entry: {
   kind: string;
@@ -340,9 +318,9 @@ export const DIALOG_TEXTS = {
     `Depois de fechada, ninguém lança, altera nem remove movimentos desta conta em ${spokenMonth(month)}. Só o dono pode reabrir, com um motivo.`,
   closeSummaryStatement: (cents: number) => `Saldo do sistema e do extrato: ${formatMoney(cents)}.`,
   closeSummaryCounted: (cents: number) => `Saldo contado e do sistema: ${formatMoney(cents)}.`,
-  lastAccount: (month: string, withFunrural: boolean, withStock: boolean) =>
-    `Esta é a última conta aberta: o mês ${formatYearMonth(month)} também fecha e trava ${lockedList(withFunrural, withStock)}.`,
-  stockNotice: "Neste mês o estoque ainda não fica travado.",
+  lastAccount: (month: string, withStock: boolean) =>
+    `Esta é a última conta aberta: o mês ${formatYearMonth(month)} também fecha e trava ${lockedList(withStock)}.`,
+  notLockedYet: notLockedText,
   closeAccount: "Fechar conta",
   closing: "Fechando…",
   accountClosed: "Conta fechada.",
@@ -356,7 +334,7 @@ export const DIALOG_TEXTS = {
   alsoAccount: (account: string, month: string) => `${account} em ${formatYearMonth(month)}`,
   alsoMonth: (month: string, detail: string | null) =>
     `O mês ${formatYearMonth(month)}${detail ? ` (${detail})` : ""}`,
-  alsoMonthDetail: (withFunrural: boolean) => lockedList(withFunrural, false),
+  alsoMonthDetail: () => lockedList(false),
   ownersTold: "Os outros donos serão avisados por e-mail e WhatsApp, com o seu nome e o motivo.",
   onlyOwner: "Fica registrado quem reabriu e o motivo.",
   reopenAccount: "Reabrir conta",
@@ -365,14 +343,14 @@ export const DIALOG_TEXTS = {
   alreadyReopened: "Essa conta já tinha sido reaberta.",
   monthAlreadyReopened: "Esse mês já tinha sido reaberto.",
   closeMonthTitle: (month: string) => `Fechar o mês de ${spokenMonth(month)}?`,
-  closeMonthBody: (withFunrural: boolean, withStock: boolean) =>
-    `O mês volta a travar ${lockedList(withFunrural, withStock)}. As contas continuam fechadas.`,
+  closeMonthBody: (withStock: boolean) =>
+    `O mês volta a travar ${lockedList(withStock)}. As contas continuam fechadas.`,
   closeMonth: "Fechar mês",
   monthClosed: "Mês fechado.",
   reopenMonthTitle: (month: string) => `Reabrir o mês de ${spokenMonth(month)}?`,
   monthClosedOn: (date: string) => `Fechado em ${date}.`,
-  reopenMonthBody: (withFunrural: boolean, withStock: boolean) =>
-    `Só o mês reabre: ${lockedList(withFunrural, withStock)} deste mês voltam a aceitar alterações. As contas continuam fechadas.`,
+  reopenMonthBody: (withStock: boolean) =>
+    `Só o mês reabre: ${lockedList(withStock)} deste mês voltam a aceitar alterações. As contas continuam fechadas.`,
   reopenMonth: "Reabrir mês",
   monthReopened: "Mês reaberto.",
   settingsTitle: (account: string) => `Configurar o fechamento de ${account}`,
@@ -393,17 +371,27 @@ export const DIALOG_TEXTS = {
   saved: "Configuração salva.",
 } as const;
 
-function lockedList(withFunrural: boolean, withStock: boolean): string {
+function lockedList(withStock: boolean): string {
   const items = [
-    "notas fiscais",
-    ...(withFunrural ? ["Funrural"] : []),
-    "folha",
-    "encontros de contas",
+    "valores não cobrados",
+    "contas pagas por outra pessoa",
     "pagamentos entre companhias",
     ...(withStock ? ["estoque"] : []),
   ];
   const last = items.pop() ?? "";
   return `${items.join(", ")} e ${last}`;
+}
+
+function notLockedText(withFunrural: boolean, withStock: boolean): string {
+  const items = [
+    "notas fiscais",
+    ...(withFunrural ? ["Funrural"] : []),
+    "folha",
+    "compensações da troca por insumos",
+    ...(withStock ? [] : ["estoque"]),
+  ];
+  const last = items.pop() ?? "";
+  return `O mês fechado ainda não trava ${items.join(", ")} nem ${last}.`;
 }
 
 export function formatShortDate(date: string): string {

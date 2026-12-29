@@ -94,7 +94,7 @@ impl Api {
     }
 
     async fn refusal(&self, granted: Option<&[&str]>, method: Method, uri: &str) -> String {
-        let (_, answer) = self.call(granted, method, uri, None).await;
+        let (_, answer) = self.call(granted, method, uri, reversal()).await;
         answer["error"]["message"].as_str().unwrap().to_string()
     }
 
@@ -163,7 +163,7 @@ async fn ac_28_what_the_company_will_not_pay_back_is_an_expense_with_no_account(
         api.error(
             Method::DELETE,
             &format!("/settlements/{}", id(settlement)),
-            None
+            reversal()
         )
         .await,
         refused("settlement_paid_by_other")
@@ -233,7 +233,7 @@ async fn ac_28b_what_the_company_pays_back_counts_once_when_it_pays(pool: PgPool
     api.owner(
         Method::DELETE,
         &format!("/settlements/{}", id(&payment)),
-        None,
+        reversal(),
     )
     .await;
     assert_eq!(api.undo_other(&title).await, ok_code());
@@ -438,7 +438,7 @@ async fn a_payment_made_before_the_mark_is_neither_reversed_nor_given_another_am
     let uri = at("settlements", &before);
     let marked = || refused("installment_marked_for_reimbursement");
 
-    assert_eq!(api.error(Method::DELETE, &uri, None).await, marked());
+    assert_eq!(api.error(Method::DELETE, &uri, reversal()).await, marked());
     let less = Some(json!({ "amount": 3_000 }));
     assert_eq!(api.error(Method::PATCH, &uri, less).await, marked());
     assert_eq!(
@@ -466,7 +466,7 @@ async fn a_payment_made_before_the_mark_is_neither_reversed_nor_given_another_am
         )
         .await;
     moments.undo(&to_the_person).await;
-    api.ok(Method::DELETE, &uri, None).await;
+    api.ok(Method::DELETE, &uri, reversal()).await;
 }
 
 #[sqlx::test(migrations = false)]
@@ -561,7 +561,7 @@ impl Moments {
 
     async fn undo(&self, payment: &Value) {
         let uri = at("settlements", payment);
-        self.api.ok(Method::DELETE, &uri, None).await;
+        self.api.ok(Method::DELETE, &uri, reversal()).await;
         assert_eq!(self.api.undo_other(&self.title).await, ok_code());
     }
 }

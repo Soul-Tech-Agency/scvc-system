@@ -488,7 +488,7 @@ async fn what_was_removed_or_reversed_is_not_read(pool: PgPool) {
         .await;
     assert_eq!(old.preview(json!({})).await["accounts"][0]["movements"], 1);
     old.api
-        .owner(Method::DELETE, &at("settlements", &settled), None)
+        .owner(Method::DELETE, &at("settlements", &settled), reversal())
         .await;
     let gone = old.api.old_card("Cartão removido", 0).await;
     assert_eq!(

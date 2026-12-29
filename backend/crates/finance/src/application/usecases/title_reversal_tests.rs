@@ -83,6 +83,7 @@ async fn removing_a_reversals_settlement_is_refused_as_final() {
             &kit.owner(),
             RemoveSettlementRequest {
                 id: settlements[0].id(),
+                reason: "Lançada em duplicidade.".to_string(),
             },
         )
         .await

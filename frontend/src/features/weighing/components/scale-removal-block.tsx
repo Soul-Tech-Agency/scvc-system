@@ -110,7 +110,7 @@ export function ScaleRemovalBlock({
         {reviewing ? (
           <div className="flex flex-col gap-1.5">
             <span>Por que está aqui:</span>
-            <ReviewReasons removal={removal} stockRejection={ticket.stock_rejection} scaleId={ticket.scale_id} />
+            <ReviewReasons removal={removal} stockRejection={ticket.stock_rejection} />
           </div>
         ) : null}
         <RemovalReasonLine removal={removal} ticketCode={code} onOpen={onReason} />

@@ -52,6 +52,11 @@ mod removal;
 const NOT_OFFERED: &str = "Esta conta não está disponível para esta companhia.";
 const PAY: &str = "/intercompany-payments";
 
+/// The body every reversal of a payment needs.
+fn reversal() -> Option<Value> {
+    Some(json!({ "reason": "Lançada em duplicidade." }))
+}
+
 #[derive(Clone, Copy)]
 enum Who<'a> {
     Owner,
@@ -355,7 +360,7 @@ impl Api {
             who,
             Method::DELETE,
             &format!("{PAY}/{}", id.as_str().unwrap()),
-            None,
+            reversal(),
         )
         .await
     }
@@ -1402,7 +1407,7 @@ async fn ac33_every_indirect_path_is_refused_and_changes_nothing(pool: PgPool) {
             api.grain,
             Method::DELETE,
             format!("/settlements/{settlement}"),
-            None,
+            reversal(),
             StatusCode::UNPROCESSABLE_ENTITY,
             "settlement_intercompany",
         ),
@@ -1517,7 +1522,7 @@ async fn ac33_every_indirect_path_is_refused_and_changes_nothing(pool: PgPool) {
             api.grain,
             Method::DELETE,
             &format!("/settlements/{settlement}"),
-            None,
+            reversal(),
         )
         .await;
     assert_eq!(
@@ -3047,7 +3052,7 @@ async fn sec_a_third_company_reads_and_reverses_a_payment_like_a_random_id(pool:
                 Who::Owner,
                 method.clone(),
                 &format!("{PAY}/{random}"),
-                None,
+                reversal(),
             )
             .await;
         let expected = refusal(status, &body);
@@ -3058,7 +3063,7 @@ async fn sec_a_third_company_reads_and_reverses_a_payment_like_a_random_id(pool:
                 Who::Owner,
                 method.clone(),
                 &format!("{PAY}/{id}"),
-                None,
+                reversal(),
             )
             .await;
         assert_eq!(refusal(status, &body), expected, "{method}: {body}");

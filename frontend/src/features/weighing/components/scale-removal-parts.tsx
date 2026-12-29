@@ -4,13 +4,11 @@ import { CircleHelp, Hourglass, Info, Pin, Trash2, TriangleAlert, type LucideIco
 import Link from "next/link";
 
 import { StatusBadge } from "@/components/shared/status-badge";
-import { TextLink } from "@/components/shared/text-link";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { useActiveCompany, useCan, useIsOwner } from "@/lib/account/active-company-context";
+import { useCan } from "@/lib/account/active-company-context";
 
 import type { ScaleRemoval, TicketLink } from "../api/scale-removals";
-import { scaleHref } from "../lib/labels";
 import {
   REASON_PENDING,
   deletionReasonLabel,
@@ -98,15 +96,11 @@ export function LinkChips({ links }: { links: readonly TicketLink[] }) {
 export function ReviewReasons({
   removal,
   stockRejection,
-  scaleId,
 }: {
   removal: { reasons: readonly string[]; links?: readonly TicketLink[] };
   stockRejection: string | null;
-  scaleId: string | null;
 }) {
-  const owner = useIsOwner();
   const links = removal.links ?? [];
-  const merchant = useActiveCompany()?.company.kind === "grain_merchant";
   return (
     <ul className="flex flex-col gap-1.5 text-sm">
       {removal.reasons.map((code) => {
@@ -116,15 +110,7 @@ export function ReviewReasons({
           <li key={code} className="flex flex-col gap-1.5">
             <span className={known ? "flex items-start gap-2" : "flex items-start gap-2 text-muted-foreground"}>
               <Info aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
-              <span>
-                {text}
-                {code === "auto_off" && owner && merchant && scaleId !== null ? (
-                  <>
-                    {" "}
-                    <TextLink href={scaleHref(scaleId)}>Ligar em Balanças</TextLink>
-                  </>
-                ) : null}
-              </span>
+              <span>{text}</span>
             </span>
             {withChips ? <LinkChips links={links} /> : null}
             {code === "insufficient_stock" ? (

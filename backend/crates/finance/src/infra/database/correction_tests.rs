@@ -476,7 +476,8 @@ async fn a_correction_racing_its_estorno_never_leaves_the_installment_out_of_ste
             remove.handle(
                 &owner,
                 RemoveSettlementRequest {
-                    id: settlement.id()
+                    id: settlement.id(),
+                    reason: "Lançada em duplicidade.".to_string()
                 }
             ),
         );

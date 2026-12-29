@@ -142,7 +142,7 @@ Under the table, only when the conta has such a baixa: "Uma baixa paga com a con
 +--------------------------------------------------------------+
 ```
 
-- `DELETE /intercompany-payments/{payment_id}` (`finance_intercompany_payment_remove`), not `DELETE /settlements/{id}` (which answers `settlement_intercompany`). Destructive confirm, pending "Estornando…", focus starts on "Cancelar".
+- `DELETE /intercompany-payments/{payment_id}` (`finance_intercompany_payment_remove`), not `DELETE /settlements/{id}` (which answers `settlement_intercompany`). It asks for "Motivo do estorno" and sends it as `reason` (`settlement-dialog.md`), on both companies' sides. Destructive confirm, pending "Estornando…", focus starts on "Cancelar".
 - 204: toast "Baixa estornada."; the conta reloads; focus to the "Baixas" heading.
 - 404 (already estornada, here or by A): close, toast "Essa baixa não existe mais.", reload.
 - 422 `intercompany_title_has_settlements`: `Alert` destructive in the dialog with the API's message ("O acerto entre as companhias já tem baixas. Estorne-as antes.") and the link "Ver o acerto" (as above).

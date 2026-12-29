@@ -10,7 +10,7 @@ import { resetNavigation, router } from "@/test/navigation";
 import { restrictedTo } from "@/test/render";
 
 import { PLANTING_ID, TITLE_ID, aSettlement, aTitle, anAccount, anInstallment } from "../test/factories";
-import { farmCompany, renderPage, serveAccounts, serveTitle } from "../test/helpers";
+import { giveReason, farmCompany, renderPage, serveAccounts, serveTitle } from "../test/helpers";
 import { TitlePage } from "./title-page";
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
@@ -141,11 +141,13 @@ describe("TitlePage", () => {
     expect(confirm).toHaveTextContent(
       "A baixa é desfeita e o lançamento dela sai da conta Sicredi Principal. A parcela 1 volta a ficar em aberto.",
     );
+    await giveReason();
     await userEvent.click(within(confirm).getByRole("button", { name: "Estornar baixa" }));
     await waitFor(() => expect(success).toHaveBeenCalledWith("Baixa estornada."));
     await waitFor(() => expect(screen.getByRole("heading", { level: 2, name: "Baixas" })).toHaveFocus());
 
     await userEvent.click(screen.getByRole("button", { name: "Estornar a baixa de 13/10/2026" }));
+    await giveReason();
     await userEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Estornar baixa" }));
     await waitFor(() => expect(info).toHaveBeenCalledWith("Essa baixa não existe mais."));
   });

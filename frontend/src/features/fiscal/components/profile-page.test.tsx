@@ -136,7 +136,7 @@ describe("ProfilePage", () => {
     ownerPage();
 
     expect(
-      await screen.findByRole("region", { name: "Situação: Pronto para emitir notas de teste" }),
+      await screen.findByRole("region", { name: "Situação: Cadastro completo, em homologação" }),
     ).toBeInTheDocument();
     expect(screen.getByText("BOA SAFRA LTDA:11222333000181")).toBeInTheDocument();
     expect(screen.getByText("30/06/2027")).toBeInTheDocument();
@@ -270,7 +270,7 @@ describe("ProfilePage", () => {
     ownerPage();
 
     expect(await screen.findByText("Vence em 12 dias")).toBeInTheDocument();
-    expect(screen.getByRole("region", { name: "Situação: Pronto para emitir notas de teste" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Situação: Cadastro completo, em homologação" })).toBeInTheDocument();
   });
 
   it("moves to production after the typed confirmation", async () => {
@@ -297,7 +297,7 @@ describe("ProfilePage", () => {
 
     await waitFor(() => expect(success).toHaveBeenCalledWith("Ambiente alterado para produção."));
     expect(sent).toEqual({ environment: "production" });
-    expect(await screen.findByRole("region", { name: "Situação: Pronto para emitir notas" })).toBeInTheDocument();
+    expect(await screen.findByRole("region", { name: "Situação: Cadastro completo" })).toBeInTheDocument();
     expect(screen.getByText("Ambiente: Produção.")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Passar para produção" })).toBeNull();
   });

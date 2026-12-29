@@ -71,7 +71,7 @@ Every field starts with the saved value.
 | Parcela | **Locked** (AC-15): no field; the description line says "Parcela 1 de 1 · vence 30/09/2026" | — | not sent |
 | Pagar com (a receber: Receber na conta) | editable; it starts with the saved card, when there is one, and offers the debit cards (`cards.md`); removed accounts are not listed. A saved account removed since: see "A saved account removed" below (Q-1) | "Escolha a conta." · from the API: its message | `account_id` |
 | Valor pago (a receber: Valor recebido) | editable. The limit is what the parcela owes without this baixa: the parcela's `open` plus this baixa's saved value. Helper: "Esta baixa pode ir até R$ 50.000,00." | "Informe o valor." · "Informe um valor maior que zero." · "O valor não pode passar do que falta: R$ 50.000,00." (the screen's check) · from the API: `settlement_exceeds_installment`, "O valor passa do que falta pagar desta parcela." (AC-14) | `amount` |
-| Data da baixa | editable | "Informe a data da baixa." · "Data inválida. Use dd/mm/aaaa." · from the API (AC-16): "A data não pode ser antes da abertura da conta." | `settled_on` |
+| Data da baixa | editable | "Informe a data da baixa." · "Data inválida. Use dd/mm/aaaa." · "A data não pode ser depois de hoje." (also for a future date saved before 2026-12-29: it must be corrected to save) · from the API (AC-16): "A data não pode ser antes da abertura da conta." | `settled_on` |
 | Juros e multa | editable, zero allowed; the `Collapsible` opens by itself when the saved value is above zero | — · from the API on `interest` | `interest` |
 | Desconto | editable, zero allowed; same | — · from the API on `discount` | `discount` |
 

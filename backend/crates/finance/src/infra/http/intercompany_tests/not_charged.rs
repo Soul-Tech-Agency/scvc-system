@@ -501,7 +501,7 @@ async fn ac15_each_company_alone_can_t_undo_it(pool: PgPool) {
         let settlement = id(&title["settlements"][0]["id"]);
         let uri = format!("/settlements/{settlement}");
         for (method, body) in [
-            (Method::DELETE, None),
+            (Method::DELETE, reversal()),
             (Method::PATCH, Some(json!({ "amount": 50 }))),
         ] {
             let (status, refused) = api.finance(company_id, method, &uri, body).await;

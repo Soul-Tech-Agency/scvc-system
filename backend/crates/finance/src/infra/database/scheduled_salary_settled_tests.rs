@@ -160,6 +160,7 @@ impl Pg {
                 &self.kit.owner(),
                 RemoveSettlementRequest {
                     id: settlement.id(),
+                    reason: "Lançada em duplicidade.".to_string(),
                 },
             )
             .await

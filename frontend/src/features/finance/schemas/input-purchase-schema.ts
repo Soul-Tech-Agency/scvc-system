@@ -16,6 +16,7 @@ import {
   installmentValues,
   type InstallmentValue,
 } from "./installments-schema";
+import { paymentDateSchema } from "./payment-date";
 import { SETTLEMENT_MESSAGES, cardInstallmentsOf, type CardRules } from "./settlement-schema";
 
 export const INPUT_PURCHASE_MESSAGES = {
@@ -75,7 +76,7 @@ export function itemsTotal(items: readonly InputPurchaseItemInput[]): number {
 }
 
 const purchaseDate = dateSchema({ requiredMessage: INPUT_PURCHASE_MESSAGES.date });
-const paymentDate = dateSchema({ requiredMessage: INPUT_PURCHASE_MESSAGES.paidOn });
+const paymentDate = paymentDateSchema(INPUT_PURCHASE_MESSAGES.paidOn);
 
 function numberIssue(value: NumberFieldValue, required: string, positive: string | null): string | null {
   if (value === null) return required;

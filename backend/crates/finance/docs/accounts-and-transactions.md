@@ -31,7 +31,7 @@ Money in or out of an account.
 | account_id | `Uuid` | an account of the company, not removed |
 | direction | `CashDirection` | `In` or `Out` |
 | amount | `i64` | cents; greater than 0 |
-| occurred_on | `NaiveDate` | not before the account's `opening_on` |
+| occurred_on | `NaiveDate` | not before the account's `opening_on`, nor after today in Brasília, transfers included (`invalid`, "A data não pode ser depois de hoje."; FIN-P1, user 2026-12-29); checked as the date or the account is set, so a row saved before the rule keeps its date |
 | description | `String` | required |
 | origin | `TransactionOrigin` | `Manual(category_id)`: typed by the user, with an `Income` category for `In` or an `Expense` one for `Out`; `Settlement(settlement_id)`: created by a settlement, whose title carries the category; `Transfer(transfer_id)`: one side of a transfer between accounts, both sides with the same `transfer_id`; `Intercompany(payment_id)`: the `Out` of another company's payment with this company's offered account (ADR 0025), removed or corrected only through the payment (`transaction_from_intercompany_payment`, `docs/intercompany-payments.md`) |
 | planting_id | `Option<Uuid>` | only on a manual `Out`: the `farming` plantio it is an expense of; set by `register` and by `update` (set, changed, or cleared; see `docs/planting-expenses.md`) |

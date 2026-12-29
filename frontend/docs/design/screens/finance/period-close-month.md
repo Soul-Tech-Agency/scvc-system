@@ -16,7 +16,7 @@ One month, all accounts. The owner sees what is still open, goes to each account
 | Novembro de 2026  [Aberto]                     [ Reabrir mês ] / [ Fechar mês ]|
 | 2 de 4 contas fechadas. O mês fecha sozinho quando a última conta fechar.    |
 |                                                                              |
-| (i) Neste mês o estoque ainda não fica travado.        (optional, Q-21)      |
+| (i) O mês fechado ainda não trava notas fiscais, Funrural, folha, ...        |
 | (!) Uma nota deste mês foi cancelada na SEFAZ depois do fechamento. ...      |
 |                                                                              |
 | Contas                                                                       |
@@ -30,8 +30,8 @@ One month, all accounts. The owner sees what is still open, goes to each account
 | +--------------------------------------------------------------------------+ |
 |                                                                              |
 | O que este mês trava                                                         |
-|  Dinheiro das contas · Notas fiscais recebidas · Funrural · Folha de pagamento|
-|  · Encontros de contas e pagamentos entre companhias                         |
+|  Dinheiro das contas · Valores não cobrados, contas pagas por outra pessoa e  |
+|  pagamentos entre companhias · Notas fiscais recebidas · Funrural · ...       |
 |                                                                              |
 | Histórico do fechamento                                                      |
 |  14/12/2026 10:32  Magno reabriu a conta Caixa em 10/2026 · "Nota de ..."    |
@@ -55,9 +55,9 @@ A non-owner sees no button. For a month that is Aberto and whose accounts are al
 
 | Notice | When | Component and text |
 |---|---|---|
-| Stock (Q-21, optional) | month Fechado or about to close, and `locks.stock` false | `Alert` info: "Neste mês o estoque ainda não fica travado." (Q-21). Disappears when `locks.stock` is true (6.28) |
+| Not locked yet | month Fechado or about to close | `Alert` info: "O mês fechado ainda não trava notas fiscais, Funrural, folha, compensações da troca por insumos nem estoque." (user, 2026-12-29: say only what the server locks today). "Funrural" only for a grain merchant; "estoque" leaves the sentence when `locks.stock` is true (6.28) |
 | After the close | `changed_after_close` true | `Alert` warning, `TriangleAlert`, title "Alterado após o fechamento", text "Depois do fechamento de {mm/aaaa}, uma nota deste mês foi cancelada na SEFAZ. O mês continua fechado. Avise o contador se a apuração dele precisa mudar.", and under it the list of what changed, each with a link: "{dd/mm/aaaa} · Nota {número} cancelada na SEFAZ" → the note |
-| Reopened | state Reaberto | `Alert` warning, `LockOpen`: "Este mês está reaberto: notas, Funrural, folha, encontros de contas e pagamentos entre companhias voltam a aceitar alterações." ("Funrural" only for a grain merchant; wording decided 2026-12-16) |
+| Reopened | state Reaberto | `Alert` warning, `LockOpen`: "Este mês está reaberto: valores não cobrados, contas pagas por outra pessoa e pagamentos entre companhias voltam a aceitar alterações." (with `locks.stock` true, "estoque" closes the list) |
 | Why it is not closed | none: each account's state says it |
 
 How the mark clears (Q-26) is the API's: the page shows the mark when `changed_after_close` is true, and every past mark stays in "Histórico do fechamento" as an event entry. Either answer fits: with (a) a new close starts without the mark and the old one is in the history; with (b) the mark stays and the list under the `Alert` keeps growing.
@@ -91,13 +91,15 @@ A short list, in plain words, that says what a closed month locks, with the stat
 | Line | Shown for | When the month is Fechado | When it is open or Reaberto |
 |---|---|---|---|
 | Dinheiro das contas | both | "Travado: lançamentos, baixas e transferências de cada conta fechada" | "Trava conta por conta, quando a conta fecha" |
-| Notas fiscais recebidas | both | "Travado: anexar, importar, alterar e remover notas deste mês" | "Trava quando o mês fecha" |
-| Funrural | grain merchant | "Travado: a competência deste mês" | idem |
-| Folha de pagamento | both | "Travado: lançar ou corrigir a folha desta competência" | idem |
-| Encontros de contas e pagamentos entre companhias | both | "Travado: com data neste mês" | idem |
-| Estoque | both, only when `locks.stock` is true | "Travado: movimentos, tickets e aplicações deste mês" | idem |
+| Valores não cobrados, contas pagas por outra pessoa e pagamentos entre companhias | both | "Travado: com data neste mês" | "Trava quando o mês fecha" |
+| Notas fiscais recebidas | both | "Ainda não trava, mesmo com o mês fechado" | idem |
+| Funrural | grain merchant | "Ainda não trava, mesmo com o mês fechado" | idem |
+| Folha de pagamento | both | "Ainda não trava, mesmo com o mês fechado" | idem |
+| Compensações da troca por insumos | both | "Ainda não trava, mesmo com o mês fechado" | idem |
+| Estoque, `locks.stock` false | both | "Ainda não trava, mesmo com o mês fechado" | idem |
+| Estoque, `locks.stock` true | both | "Travado: movimentos, tickets e aplicações deste mês" | "Trava quando o mês fecha" |
 
-Each line has `Lock` or `LockOpen` and the word "Travado" / "Aberto" (state never by icon alone). Texts approved 2026-12-16 (T-78). **The "Estoque" line is drawn only when the stock lock is active (`locks.stock` true, slice 2b); until then the notice "Neste mês o estoque ainda não fica travado." (T-71) takes its place** (6.28). Q-22 (what titles, contracts, and fixations do) adds no line: those are not locked by this list; if the user answers otherwise, a line is added here and in `period-lock.md`.
+A line that is locked now has `Lock` and the word "Travado"; every other line has `LockOpen` and its words (state never by icon alone). User, 2026-12-29: the list says what the server locks today, so a line moves to "Travado" in the same change that builds its lock. Q-22 (what titles, contracts, and fixations do) adds no line.
 
 ## "Histórico do fechamento"
 

@@ -690,7 +690,7 @@ mod tests {
             })
             .unwrap();
             if reversed {
-                settlement.remove();
+                settlement.remove("Lançada em duplicidade.");
             } else {
                 kit.pay(title, amount);
             }

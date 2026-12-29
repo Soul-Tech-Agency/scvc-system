@@ -13,7 +13,9 @@ use crate::application::usecases::paid_by_other::{check_reversal, settlement_pai
 use crate::application::usecases::period_lock;
 use crate::application::usecases::{Labels, Ports, Repositories, rule};
 use crate::enterprise::entities::offset::reversal_is_final;
-use crate::enterprise::entities::settlement::{Settlement, settlement_intercompany};
+use crate::enterprise::entities::settlement::{
+    Settlement, reversal_reason, settlement_intercompany,
+};
 use crate::enterprise::value_objects::offset_purpose::OffsetPurpose;
 
 pub const OFFSET_REASON_REQUIRED: &str =
@@ -21,6 +23,7 @@ pub const OFFSET_REASON_REQUIRED: &str =
 
 pub struct RemoveSettlementRequest {
     pub id: Uuid,
+    pub reason: String,
 }
 
 pub struct RemoveSettlementResponse {
@@ -47,6 +50,7 @@ impl RemoveSettlementUseCase {
         request: RemoveSettlementRequest,
     ) -> Result<RemoveSettlementResponse, UseCaseError> {
         actor.require("settlement:delete")?;
+        let reason = reversal_reason(&request.reason)?;
 
         let stored = self
             .repositories
@@ -88,6 +92,7 @@ impl RemoveSettlementUseCase {
                 &self.ports,
                 actor,
                 offset_id,
+                &reason,
                 &mut changes,
             )
             .await?;
@@ -95,7 +100,7 @@ impl RemoveSettlementUseCase {
                 .titles
                 .extend(titles.into_iter().map(Stored::Changed));
             let mut settlement = stored;
-            settlement.remove();
+            settlement.remove(&reason);
             period_lock::commit(&self.repositories, changes).await?;
             return Ok(RemoveSettlementResponse {
                 data: settlement,
@@ -122,7 +127,7 @@ impl RemoveSettlementUseCase {
             .of_settlement(actor.company_id(), stored.id())
             .await?;
         let mut settlement = stored.clone();
-        settlement.remove();
+        settlement.remove(&reason);
         let entry = match &transaction {
             Some(transaction) => {
                 purchase_to_undo(&self.repositories, actor.company_id(), transaction.id()).await?
@@ -140,7 +145,9 @@ impl RemoveSettlementUseCase {
         .after(json!({
             "settlement": settlement_json(&settlement),
             "transaction_id": transaction.as_ref().map(|transaction| transaction.id()),
+            "reversal_reason": reason,
         }))
+        .personal_fields(["/reversal_reason"])
         .subject_ids(title.partner_id());
         let mut changes = Changes::audited(action);
         changes.titles.push(Stored::Changed(title));
@@ -168,6 +175,8 @@ impl RemoveSettlementUseCase {
 
 #[cfg(test)]
 mod tests {
+    use shared_kernel::DomainError;
+
     use super::*;
     use crate::application::usecases::fixtures::{Kit, assert_text_is_absent, date};
     use crate::application::usecases::settlement::register::{
@@ -208,6 +217,7 @@ mod tests {
                 &kit.member(&["settlement:delete"]),
                 RemoveSettlementRequest {
                     id: settlement.id(),
+                    reason: "Lançada em duplicidade.".to_string(),
                 },
             )
             .await
@@ -216,6 +226,10 @@ mod tests {
 
         let state = kit.store.state();
         assert!(removed.is_removed());
+        assert_eq!(
+            state.settlements[0].reversal_reason(),
+            Some("Lançada em duplicidade.")
+        );
         assert_eq!(state.titles[0].status(), InstallmentStatus::Open);
         assert!(state.transactions[0].is_removed());
         assert_eq!(state.titles[0].version(), 2);
@@ -230,17 +244,51 @@ mod tests {
             usecase
                 .handle(
                     &kit.member(&["settlement:create"]),
-                    RemoveSettlementRequest { id: Uuid::now_v7() }
+                    RemoveSettlementRequest {
+                        id: Uuid::now_v7(),
+                        reason: "Lançada em duplicidade.".to_string()
+                    }
                 )
                 .await,
             Err(UseCaseError::Forbidden("settlement:delete"))
         ));
         assert!(matches!(
             usecase
-                .handle(&kit.owner(), RemoveSettlementRequest { id: Uuid::now_v7() })
+                .handle(
+                    &kit.owner(),
+                    RemoveSettlementRequest {
+                        id: Uuid::now_v7(),
+                        reason: "Lançada em duplicidade.".to_string()
+                    }
+                )
                 .await,
             Err(UseCaseError::NotFound("settlement"))
         ));
+    }
+
+    #[tokio::test]
+    async fn a_reversal_without_a_reason_is_refused_after_the_permission() {
+        let kit = Kit::new();
+        let usecase = RemoveSettlementUseCase::new(kit.repositories.clone(), kit.ports.clone());
+        let blank = || RemoveSettlementRequest {
+            id: Uuid::now_v7(),
+            reason: "  ".to_string(),
+        };
+
+        assert!(matches!(
+            usecase
+                .handle(&kit.member(&["settlement:create"]), blank())
+                .await,
+            Err(UseCaseError::Forbidden("settlement:delete"))
+        ));
+        assert!(matches!(
+            usecase.handle(&kit.owner(), blank()).await,
+            Err(UseCaseError::Domain(DomainError::Invalid {
+                field: "reason",
+                ..
+            }))
+        ));
+        assert_eq!(kit.store.commits(), 0);
     }
 
     #[tokio::test]
@@ -275,6 +323,7 @@ mod tests {
                 &kit.owner(),
                 RemoveSettlementRequest {
                     id: settlement.id(),
+                    reason: "Lançada em duplicidade.".to_string(),
                 },
             )
             .await
@@ -285,7 +334,11 @@ mod tests {
             .iter()
             .find(|action| action.action == "finance.settlement.remove")
             .unwrap();
-        assert!(action.personal_fields.is_empty());
+        assert_eq!(action.personal_fields, ["/reversal_reason"]);
+        assert_eq!(
+            action.after.as_ref().unwrap()["reversal_reason"],
+            "Lançada em duplicidade."
+        );
         assert_eq!(action.subject_ids, [kit.buyer]);
         assert_text_is_absent(action, &["Conta manual"]);
     }

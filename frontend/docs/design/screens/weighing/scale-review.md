@@ -102,9 +102,9 @@ The reasons the system stopped (`reasons[]`) as one sentence per reason, in `tex
 | Reason (API code, ADR 0008 §R17) | Sentence | Chip or note |
 |---|---|---|
 | `linked` | "Tem lançamentos ligados:" | the chips below |
-| `backlog` | "Exclusão antiga: nenhuma exclusão anterior ao estorno automático é estornada sem revisão." | none |
-| `auto_off` | "Estorno automático desligado nesta balança." (the owner sees the link "Ligar em Balanças", to `/balanca/balancas/{id}`) | none |
-| `daily_cap` | "Limite diário de estornos automáticos atingido." | none |
+| `backlog` | "Exclusão antiga: espera a decisão de uma pessoa." | none |
+| `auto_off` | "O sistema não estorna sozinho: uma pessoa precisa decidir." (user, 2026-12-29; the link "Ligar em Balanças" is gone with the switch) | none |
+| `daily_cap` | "Limite diário de estornos automáticos atingido." (old tickets only) | none |
 | `insufficient_stock` | "Grão já consumido: vendido, comprado ou retirado." | none |
 | `stock_rejected` | "O estoque recusou o estorno: {motivo}." (`{motivo}` is the API's code message) | none |
 | `linked_after_reversal` | "Lançamento ligado depois do estorno. O estoque já foi estornado." | the chips |
@@ -270,8 +270,8 @@ After any success: the item leaves the list (or updates in place in "Sem motivo"
 |---|---|
 | Loading, first | the real header, tabs (counts appear when the summary arrives; until then no number), the filter bar; 3 skeleton items (3 on a phone) |
 | Loading, again | items at `opacity-60`, `aria-busy` |
-| Empty, Exclusões | `Empty`, icon `CheckCircle2`, title "Nenhuma exclusão da balança para revisar.", text "Quando a balança excluir um ticket que o sistema não resolve sozinho, ele aparece aqui." No button |
-| Empty, Alterações | the same shape: "Nenhuma alteração da balança para revisar.", "Quando a balança alterar um ticket que já está no estoque e o sistema não resolve sozinho, ele aparece aqui." |
+| Empty, Exclusões | `Empty`, icon `CheckCircle2`, title "Nenhuma exclusão da balança para revisar.", text "Quando a balança excluir um ticket que já está no estoque, ele aparece aqui para uma pessoa decidir." No button |
+| Empty, Alterações | the same shape: "Nenhuma alteração da balança para revisar.", "Quando a balança alterar um ticket que já está no estoque, ele aparece aqui para uma pessoa decidir." |
 | Empty, Sem motivo | "Nenhum ticket sem motivo.", "Todo ticket excluído na balança já tem o motivo da exclusão." |
 | Empty, filtered | `Empty`, `SearchX`, "Nada encontrado", "Nenhum ticket corresponde à busca ou à balança escolhida.", "Limpar filtros" |
 | Error | `Alert` `destructive` with the API's message and "Tentar de novo" (6.6) |
