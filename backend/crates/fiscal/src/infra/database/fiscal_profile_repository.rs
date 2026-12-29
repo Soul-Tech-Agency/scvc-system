@@ -10,7 +10,7 @@ use super::corrupt;
 use super::numbering::{HIGHEST_ISSUED_NUMBER, NEXT_FREE_NUMBER};
 use crate::application::repositories::traits::fiscal_profile_repository::{
     COUNTER_LOCKED_CONFLICT, CertificateExpiry, CounterChanges, CounterLocks,
-    FiscalProfileRepository, NUMBER_BELOW_HIGHEST_CONFLICT,
+    FiscalProfileRepository, NUMBER_BELOW_HIGHEST_CONFLICT, VOIDING_PENDING_CONFLICT,
 };
 use crate::enterprise::entities::certificate::{Certificate, CertificateRecord};
 use crate::enterprise::entities::fiscal_profile::{
@@ -148,6 +148,21 @@ impl PgFiscalProfileRepository {
         .bind(profile.company_id())
         .fetch_optional(&mut *tx)
         .await?;
+        let voiding_pending: bool = sqlx::query_scalar(
+            "SELECT EXISTS (
+               SELECT 1 FROM fiscal.profiles p
+               JOIN fiscal.number_voidings v ON v.company_id = p.company_id
+               WHERE p.company_id = $1 AND p.state <> $2 AND v.status = 'sending')",
+        )
+        .bind(profile.company_id())
+        .bind(address.state())
+        .fetch_one(&mut *tx)
+        .await?;
+        if voiding_pending {
+            return Err(RepositoryError::Conflict(
+                VOIDING_PENDING_CONFLICT.to_string(),
+            ));
+        }
         if let Some((Some(series), next_number, next_production_number)) = stored
             && profile.series() == Some(series)
         {
@@ -426,7 +441,9 @@ mod tests {
     use shared_kernel::events::CertificateExpiryDetected;
 
     use super::*;
-    use crate::application::usecases::fixtures::{certificate, profile, profile_data, sealed};
+    use crate::application::usecases::fixtures::{
+        address, certificate, profile, profile_data, sealed,
+    };
     use crate::infra::database::testing::{action, migrate, outbox_types};
 
     fn expiry(profile: &FiscalProfile, last_warned_days: Option<i16>) -> CertificateExpiry {
@@ -767,6 +784,58 @@ mod tests {
         repository.save(&read, &action(company_id)).await.unwrap();
         let kept = repository.find(company_id).await.unwrap().unwrap();
         assert_eq!((kept.series(), kept.next_number()), (Some(2), None));
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn no_save_changes_the_state_while_a_voiding_is_sending(pool: PgPool) {
+        migrate(&pool).await;
+        let repository = PgFiscalProfileRepository::new(pool.clone());
+        let company_id = Uuid::now_v7();
+        let stored = profile(company_id);
+        repository.save(&stored, &action(company_id)).await.unwrap();
+        sqlx::query(
+            "INSERT INTO fiscal.number_voidings
+               (id, company_id, environment, series, first_number, last_number, year, reason,
+                status, sent_at)
+             VALUES (gen_random_uuid(), $1, 'homologation', 1, 1, 1, 2026,
+                     'Números pulados no sistema', 'sending', now())",
+        )
+        .bind(company_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+        let mut moved = stored.clone();
+        moved
+            .change(ProfileData {
+                address: address("SP"),
+                ..profile_data()
+            })
+            .unwrap();
+
+        for refused in [
+            repository
+                .save_update(&moved, CounterChanges::default(), &action(company_id))
+                .await,
+            repository.save(&moved, &action(company_id)).await,
+        ] {
+            assert!(matches!(
+                refused,
+                Err(RepositoryError::Conflict(name)) if name == VOIDING_PENDING_CONFLICT
+            ));
+        }
+        repository.save(&stored, &action(company_id)).await.unwrap();
+        sqlx::query(
+            "UPDATE fiscal.number_voidings SET status = 'rejected', code = '241',
+               message = 'Recusada' WHERE company_id = $1",
+        )
+        .bind(company_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+        repository.save(&moved, &action(company_id)).await.unwrap();
+
+        let kept = repository.find(company_id).await.unwrap().unwrap();
+        assert_eq!(kept.address().state(), "SP");
     }
 
     #[sqlx::test(migrations = false)]

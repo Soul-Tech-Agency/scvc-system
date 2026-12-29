@@ -950,8 +950,9 @@ impl InvoiceRepository for PgInvoiceRepository {
     async fn register_correction(
         &self,
         correction: &InvoiceCorrection,
+        action: &ActionPerformed,
     ) -> Result<(), RepositoryError> {
-        correction_writes::register(&self.pool, correction).await
+        correction_writes::register(&self.pool, correction, action).await
     }
 
     async fn save_correction(
@@ -1036,9 +1037,10 @@ impl InvoiceRepository for PgInvoiceRepository {
     async fn register_voiding(
         &self,
         voiding: &NumberVoiding,
+        state: &str,
         action: &ActionPerformed,
     ) -> Result<(), RepositoryError> {
-        voiding_writes::register(&self.pool, voiding, action).await
+        voiding_writes::register(&self.pool, voiding, state, action).await
     }
 
     async fn save_voiding(
@@ -1908,13 +1910,20 @@ mod tests {
         let mut first = letter(&[]);
         let mut second = letter(std::slice::from_ref(&first));
 
-        repository.register_correction(&first).await.unwrap();
+        let written = outbox_types(&pool).await.len();
+        repository
+            .register_correction(&first, &action(note.id()))
+            .await
+            .unwrap();
         for refused in [&first, &second] {
             assert!(matches!(
-                repository.register_correction(refused).await,
+                repository
+                    .register_correction(refused, &action(note.id()))
+                    .await,
                 Err(RepositoryError::Conflict(_))
             ));
         }
+        assert_eq!(outbox_types(&pool).await.len(), written + 1);
         let waiting = repository
             .sending_corrections(setup.company_id, now)
             .await
@@ -1938,7 +1947,10 @@ mod tests {
             .save_correction(&first, None, Some(&action(note.id())))
             .await
             .unwrap();
-        repository.register_correction(&second).await.unwrap();
+        repository
+            .register_correction(&second, &action(note.id()))
+            .await
+            .unwrap();
         second.register(
             "135",
             "Evento registrado",
@@ -1958,7 +1970,10 @@ mod tests {
         let mut reused = letter(std::slice::from_ref(&first));
         assert_eq!(reused.sequence, first.sequence);
         reused.sent_at = first.sent_at + TimeDelta::minutes(1);
-        repository.register_correction(&reused).await.unwrap();
+        repository
+            .register_correction(&reused, &action(note.id()))
+            .await
+            .unwrap();
 
         assert_eq!(
             repository
@@ -2023,7 +2038,7 @@ mod tests {
         let mut registered = voiding(&setup, 1, 1);
         setup
             .repository
-            .register_voiding(&registered, &action(registered.id))
+            .register_voiding(&registered, "PR", &action(registered.id))
             .await
             .unwrap();
         registered.register(
@@ -2166,20 +2181,26 @@ mod tests {
         for refused in &taken {
             assert!(matches!(
                 repository
-                    .register_voiding(refused, &action(refused.id))
+                    .register_voiding(refused, "PR", &action(refused.id))
                     .await,
                 Err(RepositoryError::Conflict(_))
             ));
         }
+        assert!(matches!(
+            repository
+                .register_voiding(&first, "SP", &action(first.id))
+                .await,
+            Err(RepositoryError::Conflict(_))
+        ));
         assert_eq!(outbox_types(&pool).await.len(), written);
         repository
-            .register_voiding(&first, &action(first.id))
+            .register_voiding(&first, "PR", &action(first.id))
             .await
             .unwrap();
         assert_eq!(outbox_types(&pool).await.len(), written + 1);
         assert!(matches!(
             repository
-                .register_voiding(&voiding(&setup, 1, 2), &action(first.id))
+                .register_voiding(&voiding(&setup, 1, 2), "PR", &action(first.id))
                 .await,
             Err(RepositoryError::Conflict(_))
         ));
@@ -2293,7 +2314,7 @@ mod tests {
             Some(first.id)
         );
         repository
-            .register_voiding(&voiding(&setup, 2, 2), &action(first.id))
+            .register_voiding(&voiding(&setup, 2, 2), "PR", &action(first.id))
             .await
             .unwrap();
         let page = shared_kernel::PageRequest::new(None, Some(1)).unwrap();
@@ -2331,7 +2352,10 @@ mod tests {
             .unwrap();
 
         assert!(matches!(
-            setup.repository.register_correction(&letter).await,
+            setup
+                .repository
+                .register_correction(&letter, &action(note.id()))
+                .await,
             Err(RepositoryError::Conflict(_))
         ));
         assert!(

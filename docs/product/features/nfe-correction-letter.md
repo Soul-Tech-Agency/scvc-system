@@ -64,7 +64,7 @@ All point to [fiscal, issuing](../../../backend/crates/fiscal/docs/issuing.md) a
 
 ### Audit
 
-- **AC-15** Each letter sent writes one `ActionPerformed` `fiscal.invoice.correct` (entity `invoice`, the note's id) with the sequence, the text, the environment, and the result; the text is a personal field (`/correction/text`), as `additional_info` and the cancellation reason are. Its resolution by the 5-minute check writes `fiscal.invoice.correct` with actor `System`. A refusal before sending (AC-2 to AC-4, AC-7, AC-9, AC-11) writes none, as the issue's refusals.
+- **AC-15** Each letter writes `ActionPerformed` `fiscal.invoice.correction_send` (entity `invoice`, the note's id) when it is saved, before the send, and `fiscal.invoice.correct` with its answer, both with the sequence, the text, the environment, and the result; the text is a personal field (`/correction/text`), as `additional_info` and the cancellation reason are. Its resolution by the 5-minute check writes `fiscal.invoice.correct` with actor `System`. A refusal before sending (AC-2 to AC-4, AC-7, AC-9, AC-11) writes none, as the issue's refusals.
 - **AC-16** A letter sent through the assistant carries the "via assistente" mark and the connection ([mcp-assistant](mcp-assistant.md) AC-40, AC-52).
 
 ### Assistant (MCP)

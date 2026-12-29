@@ -2,6 +2,7 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use chrono::Utc;
+use fiscal_core::FiscalError;
 use fiscal_core::state_codes::get_state_by_code;
 use fiscal_crypto::certificate::{sign_event_xml, sign_inutilizacao_xml, sign_xml};
 use fiscal_sefaz::request_builders::{
@@ -14,7 +15,7 @@ use shared_kernel::{DomainError, UseCaseError};
 use tokio::sync::Semaphore;
 
 use super::nfe_xml::{
-    BuildError, DATA_PENDING, PendingData, build, environment as sefaz_environment,
+    BuildError, DATA_PENDING, PendingData, build, engine_detail, environment as sefaz_environment,
 };
 use super::pfx::Interrupted;
 use super::sefaz_client::SefazClient;
@@ -45,7 +46,7 @@ where
 {
     tokio::task::spawn_blocking(work)
         .await
-        .map_err(gateway_error)?
+        .map_err(|_| gateway_error("the work on the note stopped"))?
 }
 
 async fn opening<T, F>(work: F) -> Result<T, UseCaseError>
@@ -71,13 +72,17 @@ where
             tracing::warn!("the certificate openings stayed busy past the wait limit");
             Err(gateway_error("the certificate openings were busy"))
         }
-        Err(Interrupted::Stopped(error)) => Err(gateway_error(error)),
+        Err(Interrupted::Stopped) => Err(gateway_error("the work with the certificate stopped")),
     }
 }
 
 fn open(certificate: &CertificateSecret) -> Result<pfx::OpenedCertificate, UseCaseError> {
     pfx::open(certificate.pfx(), certificate.password())
         .map_err(|_| gateway_error("the A1 certificate does not open"))
+}
+
+fn engine_failed(error: FiscalError) -> UseCaseError {
+    gateway_error(engine_detail(&error))
 }
 
 const NOT_BUILDABLE: &str = "Não foi possível montar a nota com estes dados.";
@@ -140,7 +145,7 @@ fn signed_event(
     let identity = certificate.clone();
     move || {
         let data = open(&identity)?;
-        sign_event_xml(&unsigned, &data.private_key, &data.certificate).map_err(gateway_error)
+        sign_event_xml(&unsigned, &data.private_key, &data.certificate).map_err(engine_failed)
     }
 }
 
@@ -256,7 +261,7 @@ impl NfeGateway for FiscalCrateGateway {
                     let xml = canonical_quotes(xml);
                     sign_xml(&xml, &identity.private_key, &identity.certificate)
                 })
-                .map_err(gateway_error)?;
+                .map_err(engine_failed)?;
             Ok(SignedNfe {
                 xml: signed.signed_xml().to_string(),
                 access_key: AccessKey::new(signed.access_key())?,
@@ -410,7 +415,7 @@ impl NfeGateway for FiscalCrateGateway {
         let signed = opening(move || {
             let data = open(&identity)?;
             sign_inutilizacao_xml(&unsigned, &data.private_key, &data.certificate)
-                .map_err(gateway_error)
+                .map_err(engine_failed)
         })
         .await?;
         let raw = self
@@ -652,6 +657,59 @@ mod tests {
         match result {
             Err(UseCaseError::Domain(DomainError::Rule { code, message })) => (code, message),
             other => panic!("expected a rule, got {other:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn no_failure_carries_the_suppliers_code_the_certificate_or_its_key() {
+        let certificate = CertificateSecret::new(
+            pfx::tests::real_file_bytes().remove(0),
+            pfx::tests::PASSWORD.to_string(),
+        );
+        let opened = open(&certificate).unwrap();
+        let group = configured()
+            .group_for("PR", NfeEnvironment::Homologation)
+            .unwrap()
+            .unwrap();
+        let secrets = [
+            group.code.expose(),
+            opened.certificate.as_str(),
+            opened.private_key.as_str(),
+            certificate.password(),
+        ];
+        let all = secrets.join(" ");
+        let text = || all.clone();
+        let panicking =
+            |message: String| move || -> Result<(), UseCaseError> { panic!("{message}") };
+        let mut failures: Vec<UseCaseError> = [
+            FiscalError::InvalidTaxData(text()),
+            FiscalError::UnsupportedIcmsCst(text()),
+            FiscalError::UnsupportedIcmsCsosn(text()),
+            FiscalError::MissingRequiredField { field: text() },
+            FiscalError::InvalidGtin(text()),
+            FiscalError::XmlGeneration(text()),
+            FiscalError::XmlParsing(text()),
+            FiscalError::Certificate(text()),
+            FiscalError::InvalidStateCode(text()),
+            FiscalError::Contingency(text()),
+            FiscalError::WrongDocument(text()),
+            FiscalError::ConfigValidation(text()),
+        ]
+        .into_iter()
+        .map(engine_failed)
+        .collect();
+        failures.push(blocking(panicking(text())).await.unwrap_err());
+        failures.push(opening(panicking(text())).await.unwrap_err());
+
+        for failure in failures {
+            let UseCaseError::Gateway { source, .. } = failure else {
+                panic!("expected a gateway failure");
+            };
+            let logged = format!("{source} {source:?}");
+            assert!(
+                secrets.iter().all(|secret| !logged.contains(secret)),
+                "a secret would be logged"
+            );
         }
     }
 

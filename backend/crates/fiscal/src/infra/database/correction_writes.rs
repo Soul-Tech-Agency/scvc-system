@@ -117,6 +117,7 @@ pub async fn event_xml(
 pub async fn register(
     pool: &PgPool,
     correction: &InvoiceCorrection,
+    action: &ActionPerformed,
 ) -> Result<(), RepositoryError> {
     let mut tx = pool.begin().await?;
     let locked: Option<Uuid> = sqlx::query_scalar(
@@ -154,6 +155,7 @@ pub async fn register(
     .bind(correction.id)
     .execute(&mut *tx)
     .await?;
+    outbox::enqueue(&mut tx, action, &[]).await?;
     tx.commit().await?;
     Ok(())
 }

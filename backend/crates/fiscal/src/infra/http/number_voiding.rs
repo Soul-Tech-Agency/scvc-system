@@ -11,9 +11,9 @@ use uuid::Uuid;
 
 use super::FiscalState;
 use super::invoice::attachment;
-use crate::application::usecases::number_voiding::VoidNumbersRequest;
 use crate::application::usecases::number_voiding::download::DownloadVoidingRequest;
 use crate::application::usecases::number_voiding::list::ListVoidingsRequest;
+use crate::application::usecases::number_voiding::{PreviewVoidingRequest, VoidNumbersRequest};
 use crate::enterprise::entities::number_voiding::NumberVoiding;
 use crate::enterprise::value_objects::invoice::InvoiceOperation;
 
@@ -30,7 +30,7 @@ pub struct VoidNumbersBody {
         example = "Números pulados na troca de sistema"
     )]
     reason: String,
-    preview_sha256: Option<String>,
+    preview_sha256: String,
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -178,15 +178,15 @@ pub struct VoidingPreviewBody {
     security(("session" = []), ("integration_key" = [])),
     request_body(
         content = VoidNumbersBody,
-        description = "Asks SEFAZ to void (inutilizar) numbers of the profile's current series and environment that the system already passed, at most 10,000 at once. `reason` has 15 to 255 characters, only those of the official schema (from the space to `ÿ`). It can't be undone. With `preview_sha256` (the one the preview answered) it is sent only if the numbers did not change since"
+        description = "Asks SEFAZ to void (inutilizar) numbers of the profile's current series and environment that the system already passed, at most 10,000 at once. `reason` has 15 to 255 characters, only those of the official schema (from the space to `ÿ`). It can't be undone. `preview_sha256` is the one the preview answered: the numbers are voided only if they did not change since"
     ),
     responses(
         (status = 201, description = "The numbers voided at SEFAZ, with the protocol; each rejected note among them became `voided`", body = NumberVoidingBody),
         (status = 400, description = "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `invoice:update` (`forbidden`)", body = ErrorBody),
-        (status = 409, description = "The numbers changed after the preview (`voiding_preview_changed`), or changed at the same time (`conflict`); nothing is sent", body = ErrorBody),
-        (status = 422, description = "A number or a reason outside the limits (`invalid` on the field), a company whose document is a CPF (`voiding_needs_cnpj`), numbers at or above the next one (`numbers_not_skipped`), a number of a note not rejected (`numbers_in_use`), numbers already voided or being voided (`numbers_already_voided`), an incomplete profile (`fiscal_profile_incomplete`, `nfe_data_pending`), or SEFAZ refused it (`voiding_rejected`, with SEFAZ's message; the request is kept as refused)", body = ErrorBody),
+        (status = 409, description = "The numbers changed after the preview, or can not be voided any more (`voiding_preview_changed`), or changed at the same time (`conflict`); nothing is sent", body = ErrorBody),
+        (status = 422, description = "A number or a reason outside the limits (`invalid` on the field), a company whose document is a CPF (`voiding_needs_cnpj`), an incomplete profile (`fiscal_profile_incomplete`, `nfe_data_pending`), or SEFAZ refused it (`voiding_rejected`, with SEFAZ's message; the request is kept as refused)", body = ErrorBody),
         (status = 502, description = "SEFAZ could not be reached (`gateway_error`): the request stays `sending` and the 5-minute check settles it", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
@@ -201,9 +201,11 @@ pub async fn register(
         .handle(
             &actor,
             VoidNumbersRequest {
-                first_number: body.first_number,
-                last_number: body.last_number,
-                reason: body.reason,
+                numbers: PreviewVoidingRequest {
+                    first_number: body.first_number,
+                    last_number: body.last_number,
+                    reason: body.reason,
+                },
                 preview_sha256: body.preview_sha256,
             },
         )
@@ -245,11 +247,10 @@ pub async fn preview(
         .preview_voiding
         .handle(
             &actor,
-            VoidNumbersRequest {
+            PreviewVoidingRequest {
                 first_number: body.first_number,
                 last_number: body.last_number,
                 reason: body.reason,
-                preview_sha256: None,
             },
         )
         .await?;

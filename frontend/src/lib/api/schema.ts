@@ -10139,7 +10139,7 @@ export interface components {
              * Format: int32
              * @example 1
              */
-            expected_sequence?: number | null;
+            expected_sequence: number;
             /** @example A transportadora correta é a Boa Viagem */
             text: string;
         };
@@ -22293,7 +22293,7 @@ export interface components {
              * @example 15
              */
             last_number: number;
-            preview_sha256?: string | null;
+            preview_sha256: string;
             /** @example Números pulados na troca de sistema */
             reason: string;
         };
@@ -39648,7 +39648,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Invalid data (`invalid`, with `field`: `series` outside 0 to 889, a last number outside 0 to 999,999,998, below a note of that environment and series, or right before a voided number), or an environment's counter changed, without a series change, after that environment's first issued note on the current series (`next_number_locked`) */
+            /** @description Invalid data (`invalid`, with `field`: `series` outside 0 to 889, a last number outside 0 to 999,999,998, below a note of that environment and series, or right before a voided number), or an environment's counter changed, without a series change, after that environment's first issued note on the current series (`next_number_locked`), or the address's state changed while a voiding waits for SEFAZ's answer (`voiding_pending`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -45659,7 +45659,7 @@ export interface operations {
             };
             cookie?: never;
         };
-        /** @description Sends a correction letter (CC-e) of an authorized note to SEFAZ, in the note's own environment. `text` has 15 to 1,000 characters in one line, only those of the event's official schema (from the space to `ÿ`), and replaces every earlier letter. With `expected_sequence` (the one the preview answered) it is sent only if that is still the note's next sequence */
+        /** @description Sends a correction letter (CC-e) of an authorized note to SEFAZ, in the note's own environment. `text` has 15 to 1,000 characters in one line, only those of the event's official schema (from the space to `ÿ`), and replaces every earlier letter. `expected_sequence` is the one the preview answered: the letter is sent only if it is still the note's next sequence */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["CorrectInvoiceBody"];
@@ -45711,7 +45711,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The earlier letter has no answer yet (`correction_pending`), or the note changed after `expected_sequence` was read (`correction_preview_changed`); nothing is sent */
+            /** @description The earlier letter has no answer yet (`correction_pending`), or the note changed after the preview: it is not authorized any more, has an unanswered cancellation, or has another next sequence (`correction_preview_changed`); nothing is sent */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -45720,7 +45720,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description A note not authorized or with an unanswered cancellation (`invoice_not_correctable`), a text outside the limits or with a character SEFAZ does not accept (`invalid` on `text`), 20 numbers already taken (`correction_limit_reached`), no valid certificate (`fiscal_profile_incomplete`), or SEFAZ refused it (`correction_rejected`, with SEFAZ's message; the letter is kept as refused) */
+            /** @description A text outside the limits or with a character SEFAZ does not accept (`invalid` on `text`), 20 numbers already taken (`correction_limit_reached`), no valid certificate (`fiscal_profile_incomplete`), or SEFAZ refused it (`correction_rejected`, with SEFAZ's message; the letter is kept as refused) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -48270,7 +48270,7 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        /** @description Asks SEFAZ to void (inutilizar) numbers of the profile's current series and environment that the system already passed, at most 10,000 at once. `reason` has 15 to 255 characters, only those of the official schema (from the space to `ÿ`). It can't be undone. With `preview_sha256` (the one the preview answered) it is sent only if the numbers did not change since */
+        /** @description Asks SEFAZ to void (inutilizar) numbers of the profile's current series and environment that the system already passed, at most 10,000 at once. `reason` has 15 to 255 characters, only those of the official schema (from the space to `ÿ`). It can't be undone. `preview_sha256` is the one the preview answered: the numbers are voided only if they did not change since */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["VoidNumbersBody"];
@@ -48313,7 +48313,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The numbers changed after the preview (`voiding_preview_changed`), or changed at the same time (`conflict`); nothing is sent */
+            /** @description The numbers changed after the preview, or can not be voided any more (`voiding_preview_changed`), or changed at the same time (`conflict`); nothing is sent */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -48322,7 +48322,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description A number or a reason outside the limits (`invalid` on the field), a company whose document is a CPF (`voiding_needs_cnpj`), numbers at or above the next one (`numbers_not_skipped`), a number of a note not rejected (`numbers_in_use`), numbers already voided or being voided (`numbers_already_voided`), an incomplete profile (`fiscal_profile_incomplete`, `nfe_data_pending`), or SEFAZ refused it (`voiding_rejected`, with SEFAZ's message; the request is kept as refused) */
+            /** @description A number or a reason outside the limits (`invalid` on the field), a company whose document is a CPF (`voiding_needs_cnpj`), an incomplete profile (`fiscal_profile_incomplete`, `nfe_data_pending`), or SEFAZ refused it (`voiding_rejected`, with SEFAZ's message; the request is kept as refused) */
             422: {
                 headers: {
                     [name: string]: unknown;

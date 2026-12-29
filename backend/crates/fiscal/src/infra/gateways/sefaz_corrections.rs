@@ -6,6 +6,7 @@ use fiscal_sefaz::response_parsers::{
 };
 use roxmltree::{Document as Xml, Node};
 
+use super::nfe_xml::engine_detail;
 use super::sefaz_answers::{Outcome, child, classify, names_the_note, text_of, transient};
 use crate::application::gateways::nfe_gateway::{
     CorrectionReply, CorrectionRequest, RegisteredCorrection, SequenceStatus,
@@ -50,8 +51,8 @@ pub fn correction(
         .protocol_number
         .filter(|protocol| !protocol.trim().is_empty())
         .ok_or_else(|| "SEFAZ registered the letter without its protocol".to_string())?;
-    let event_xml =
-        attach_event_protocol(signed_event_xml, raw).map_err(|error| error.to_string())?;
+    let event_xml = attach_event_protocol(signed_event_xml, raw)
+        .map_err(|error| engine_detail(&error).to_string())?;
     let registered_at = moment(extract_xml_tag_value(raw, "dhRegEvento").as_deref(), now);
     Ok(CorrectionReply::Registered(RegisteredCorrection {
         code,

@@ -116,6 +116,7 @@ The company as the issuer of notes. One per company.
 |---|---|---|---|
 | `fiscal_profile_incomplete` | 422 | Para emitir notas, complete o perfil fiscal e envie um certificado digital válido. | issue, retry, or cancel without a profile or a valid certificate; production without a valid certificate |
 | `next_number_locked` | 422 | O próximo número é controlado pelo sistema depois da primeira nota emitida. | profile `update` changing an environment's counter after that environment's first issued note on the current series, without changing the series |
+| `voiding_pending` | 422 | Há uma inutilização de números esperando a resposta da SEFAZ. O estado do endereço só pode mudar depois dela. | profile `update` changing the address's state while a voiding of the company, in any environment, is `Sending`; checked again in the save's own transaction (proposed text) |
 | `production_number_missing` | 422 | Falta preencher o número da última nota emitida em produção. Preencha no Perfil fiscal antes de passar para produção. (approved by the user, 2026-12-18, C1) | set environment to `Production` while the production counter is empty, after `fiscal_profile_incomplete`; the text lives in one constant, `PRODUCTION_NUMBER_MISSING` (Q-27 (nfe) (b)) |
 | `series_reserved` (name for the Architect) | 422 | A série {série} é reservada pela SEFAZ e não pode ser usada por este sistema. Mude a série no Perfil fiscal. (proposed, not approved) | proposal, pending Q-28 (nfe): issue, its preview, or the switch to production with a stored series of 890 to 999 |
 

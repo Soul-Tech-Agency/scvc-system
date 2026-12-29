@@ -2307,7 +2307,10 @@ mod tests {
         let uri = format!("/invoices/{id}/corrections");
         let send = |body: Value| api.owner(Method::POST, &uri, Some(body));
 
-        let (refused, refusal) = send(json!({ "text": LETTER })).await;
+        let (unseen, malformed) = send(json!({ "text": LETTER })).await;
+        assert_eq!(unseen, StatusCode::BAD_REQUEST);
+        assert_eq!(malformed["error"]["code"], "bad_request");
+        let (refused, refusal) = send(json!({ "text": LETTER, "expected_sequence": 1 })).await;
         assert_eq!(refused, StatusCode::UNPROCESSABLE_ENTITY);
         assert_eq!(refusal["error"]["code"], "correction_rejected");
         assert_eq!(
@@ -2329,7 +2332,7 @@ mod tests {
         let (stale, conflict) = send(json!({ "text": LETTER, "expected_sequence": 2 })).await;
         assert_eq!(stale, StatusCode::CONFLICT);
         assert_eq!(conflict["error"]["code"], "correction_preview_changed");
-        let (short, invalid) = send(json!({ "text": "curto" })).await;
+        let (short, invalid) = send(json!({ "text": "curto", "expected_sequence": 1 })).await;
         assert_eq!(short, StatusCode::UNPROCESSABLE_ENTITY);
         assert_eq!(invalid["error"]["field"], "text");
         let (created, letter) = send(json!({ "text": LETTER, "expected_sequence": 1 })).await;
@@ -2388,10 +2391,19 @@ mod tests {
             |last: i64| json!({ "first_number": number, "last_number": last, "reason": SKIPPED });
 
         let (ahead, refusal) = api
-            .owner(Method::POST, "/number-voidings", Some(body(number + 1)))
+            .owner(
+                Method::POST,
+                "/number-voidings/preview",
+                Some(body(number + 1)),
+            )
             .await;
         assert_eq!(ahead, StatusCode::UNPROCESSABLE_ENTITY);
         assert_eq!(refusal["error"]["code"], "numbers_not_skipped");
+        let (unseen, malformed) = api
+            .owner(Method::POST, "/number-voidings", Some(body(number)))
+            .await;
+        assert_eq!(unseen, StatusCode::BAD_REQUEST);
+        assert_eq!(malformed["error"]["code"], "bad_request");
 
         let (status, preview) = api
             .owner(Method::POST, "/number-voidings/preview", Some(body(number)))

@@ -8,6 +8,7 @@ use fiscal_sefaz::response_parsers::{
 use roxmltree::{Document as Xml, Node};
 
 use super::fiscal_crate_gateway::key_in;
+use super::nfe_xml::engine_detail;
 use crate::application::gateways::nfe_gateway::{
     CancelReply, CancellationStatus, QueryReply, RegisteredCancellation, SefazReply,
 };
@@ -95,7 +96,10 @@ fn authorized(
         return Err(INCOMPLETE.to_string());
     };
     let xml = attach_protocol(signed_xml, raw).map_err(|error| {
-        tracing::warn!(error = %error, "the authorized XML could not be assembled");
+        tracing::warn!(
+            error = engine_detail(&error),
+            "the authorized XML could not be assembled"
+        );
         INCOMPLETE.to_string()
     })?;
     Ok(reply(
@@ -179,7 +183,10 @@ pub fn cancellation(
         match attach_event_protocol(signed_event_xml, raw) {
             Ok(xml) => Some(xml),
             Err(error) => {
-                tracing::error!(error = %error, "the cancellation event XML could not be assembled");
+                tracing::error!(
+                    error = engine_detail(&error),
+                    "the cancellation event XML could not be assembled"
+                );
                 None
             }
         }

@@ -238,12 +238,13 @@ pub async fn is_live(
 pub async fn register(
     pool: &PgPool,
     voiding: &NumberVoiding,
+    state: &str,
     action: &ActionPerformed,
 ) -> Result<(), RepositoryError> {
     let range = &voiding.range;
     let mut tx = pool.begin().await?;
     let skipped: Option<bool> = sqlx::query_scalar(
-        "SELECT series = $2 AND CASE WHEN $3 = 'production' THEN next_production_number
+        "SELECT series = $2 AND state = $5 AND CASE WHEN $3 = 'production' THEN next_production_number
                                      ELSE next_number END > $4
          FROM fiscal.profiles WHERE company_id = $1 FOR UPDATE",
     )
@@ -251,6 +252,7 @@ pub async fn register(
     .bind(range.series)
     .bind(range.environment.as_str())
     .bind(range.last)
+    .bind(state)
     .fetch_optional(&mut *tx)
     .await?
     .flatten();

@@ -135,6 +135,7 @@ pub trait InvoiceRepository: Send + Sync {
     async fn register_correction(
         &self,
         correction: &InvoiceCorrection,
+        action: &ActionPerformed,
     ) -> Result<(), RepositoryError>;
 
     async fn save_correction(
@@ -186,9 +187,12 @@ pub trait InvoiceRepository: Send + Sync {
         id: Uuid,
     ) -> Result<Option<Vec<u8>>, RepositoryError>;
 
+    /// Refused with `Conflict` when the profile's state is no longer `state`, the one the
+    /// request is sent with.
     async fn register_voiding(
         &self,
         voiding: &NumberVoiding,
+        state: &str,
         action: &ActionPerformed,
     ) -> Result<(), RepositoryError>;
 

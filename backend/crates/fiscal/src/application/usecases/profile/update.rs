@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use chrono::Utc;
 use shared_kernel::events::ActionPerformed;
 use shared_kernel::value_objects::{Address, AddressFields, Document};
 use shared_kernel::{Actor, RepositoryError, UseCaseError};
@@ -8,7 +9,7 @@ use super::{PERSONAL_FIELDS, company_document, profile_json};
 use crate::application::ports::company_directory::CompanyDirectory;
 use crate::application::repositories::traits::fiscal_profile_repository::{
     COUNTER_LOCKED_CONFLICT, CounterChanges, CounterLocks, FiscalProfileRepository,
-    NUMBER_BELOW_HIGHEST_CONFLICT,
+    NUMBER_BELOW_HIGHEST_CONFLICT, VOIDING_PENDING_CONFLICT,
 };
 use crate::application::repositories::traits::invoice_repository::InvoiceRepository;
 use crate::application::usecases::{invalid, rule};
@@ -66,6 +67,13 @@ fn counter_locked() -> UseCaseError {
     rule(
         "next_number_locked",
         "O próximo número é controlado pelo sistema depois da primeira nota emitida.",
+    )
+}
+
+fn voiding_pending() -> UseCaseError {
+    rule(
+        "voiding_pending",
+        "Há uma inutilização de números esperando a resposta da SEFAZ. O estado do endereço só pode mudar depois dela.",
     )
 }
 
@@ -295,6 +303,15 @@ impl UpdateProfileUseCase {
             }
         }
         self.check_next_number(actor, &data, changes).await?;
+        if data.address.state() != profile.address().state()
+            && !self
+                .invoice_repository
+                .sending_voidings(actor.company_id(), Utc::now())
+                .await?
+                .is_empty()
+        {
+            return Err(voiding_pending());
+        }
         profile.change(data.clone())?;
 
         let after = profile_json(&profile);
@@ -324,6 +341,9 @@ impl UpdateProfileUseCase {
         {
             Err(RepositoryError::Conflict(name)) if name == COUNTER_LOCKED_CONFLICT => {
                 return Err(counter_locked());
+            }
+            Err(RepositoryError::Conflict(name)) if name == VOIDING_PENDING_CONFLICT => {
+                return Err(voiding_pending());
             }
             Err(RepositoryError::Conflict(name)) if name == NUMBER_BELOW_HIGHEST_CONFLICT => {
                 self.check_next_number(actor, &data, changes).await?;
@@ -358,6 +378,7 @@ mod tests {
         COMPANY_CNPJ, document, member, owner, profile, ready_profile,
     };
     use crate::enterprise::entities::invoice::{Invoice, IssuedDraft};
+    use crate::enterprise::entities::number_voiding::{NumberRange, NumberVoiding};
 
     struct Setup {
         profiles: Arc<FakeFiscalProfileRepository>,
@@ -1251,6 +1272,62 @@ mod tests {
         ) -> Result<bool, RepositoryError> {
             self.0.warn(warned, previous, event, action).await
         }
+    }
+
+    #[tokio::test]
+    async fn the_state_changes_only_after_the_answer_of_a_voiding() {
+        let company_id = Uuid::now_v7();
+        let invoices = Arc::new(FakeInvoiceRepository::with(vec![]));
+        let usecase = UpdateProfileUseCase::new(
+            Arc::new(FakeFiscalProfileRepository::with(vec![profile(company_id)])),
+            invoices.clone(),
+            Arc::new(FakeCompanyDirectory::default().with(company_id, COMPANY_CNPJ)),
+        );
+        let owner = owner(company_id);
+        let mut voiding = NumberVoiding::send(
+            company_id,
+            NumberRange {
+                environment: NfeEnvironment::Production,
+                series: 1,
+                first: 1,
+                last: 1,
+            },
+            "Números pulados no sistema".to_string(),
+            None,
+            Utc::now(),
+        );
+        let action = ActionPerformed::new(&owner, "teste", "number_voiding", voiding.id);
+        invoices
+            .register_voiding(&voiding, "PR", &action)
+            .await
+            .unwrap();
+        let moved_to = async |state: &str| {
+            usecase
+                .handle(
+                    &owner,
+                    UpdateProfileRequest {
+                        address: Some(AddressFields {
+                            state: state.to_string(),
+                            ..address_fields()
+                        }),
+                        ..UpdateProfileRequest::default()
+                    },
+                )
+                .await
+        };
+
+        assert!(moved_to("PR").await.is_ok());
+        assert!(matches!(
+            moved_to("SP").await,
+            Err(UseCaseError::Domain(DomainError::Rule { code: "voiding_pending", message }))
+                if message == "Há uma inutilização de números esperando a resposta da SEFAZ. O estado do endereço só pode mudar depois dela."
+        ));
+        voiding.reject("241", "Recusada");
+        invoices
+            .save_voiding(&voiding, None, None, &[])
+            .await
+            .unwrap();
+        assert_eq!(moved_to("SP").await.unwrap().data.address().state(), "SP");
     }
 
     #[tokio::test]

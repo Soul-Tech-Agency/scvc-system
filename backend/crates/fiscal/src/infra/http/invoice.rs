@@ -458,7 +458,7 @@ pub struct CorrectInvoiceBody {
     )]
     text: String,
     #[schema(minimum = 1, maximum = 20, example = 1)]
-    expected_sequence: Option<i16>,
+    expected_sequence: i16,
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -1228,7 +1228,7 @@ pub async fn cancel(
     params(("id" = Uuid, Path, description = "The note's id")),
     request_body(
         content = CorrectInvoiceBody,
-        description = "Sends a correction letter (CC-e) of an authorized note to SEFAZ, in the note's own environment. `text` has 15 to 1,000 characters in one line, only those of the event's official schema (from the space to `ÿ`), and replaces every earlier letter. With `expected_sequence` (the one the preview answered) it is sent only if that is still the note's next sequence"
+        description = "Sends a correction letter (CC-e) of an authorized note to SEFAZ, in the note's own environment. `text` has 15 to 1,000 characters in one line, only those of the event's official schema (from the space to `ÿ`), and replaces every earlier letter. `expected_sequence` is the one the preview answered: the letter is sent only if it is still the note's next sequence"
     ),
     responses(
         (status = 201, description = "The letter registered at SEFAZ, with its protocol", body = InvoiceCorrectionBody),
@@ -1236,8 +1236,8 @@ pub async fn cancel(
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `invoice:update` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such note in the company (`not_found`)", body = ErrorBody),
-        (status = 409, description = "The earlier letter has no answer yet (`correction_pending`), or the note changed after `expected_sequence` was read (`correction_preview_changed`); nothing is sent", body = ErrorBody),
-        (status = 422, description = "A note not authorized or with an unanswered cancellation (`invoice_not_correctable`), a text outside the limits or with a character SEFAZ does not accept (`invalid` on `text`), 20 numbers already taken (`correction_limit_reached`), no valid certificate (`fiscal_profile_incomplete`), or SEFAZ refused it (`correction_rejected`, with SEFAZ's message; the letter is kept as refused)", body = ErrorBody),
+        (status = 409, description = "The earlier letter has no answer yet (`correction_pending`), or the note changed after the preview: it is not authorized any more, has an unanswered cancellation, or has another next sequence (`correction_preview_changed`); nothing is sent", body = ErrorBody),
+        (status = 422, description = "A text outside the limits or with a character SEFAZ does not accept (`invalid` on `text`), 20 numbers already taken (`correction_limit_reached`), no valid certificate (`fiscal_profile_incomplete`), or SEFAZ refused it (`correction_rejected`, with SEFAZ's message; the letter is kept as refused)", body = ErrorBody),
         (status = 502, description = "SEFAZ could not be reached (`gateway_error`): the letter stays `sending` and the 5-minute check settles it", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )

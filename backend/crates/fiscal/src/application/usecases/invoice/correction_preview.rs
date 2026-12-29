@@ -3,7 +3,7 @@ use std::sync::Arc;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
-use super::correct::{CorrectInvoiceRequest, ReadyCorrection, prepare_correction};
+use super::correct::{ReadyCorrection, prepare_correction};
 use super::issuing::IssuingDeps;
 use super::{LabelSources, load_labels};
 use crate::enterprise::entities::correction::{InvoiceCorrection, in_force};
@@ -46,16 +46,7 @@ impl PreviewCorrectionUseCase {
             letters,
             correction,
             ..
-        } = prepare_correction(
-            deps,
-            actor,
-            &CorrectInvoiceRequest {
-                id: request.id,
-                text: request.text,
-                expected_sequence: None,
-            },
-        )
-        .await?;
+        } = prepare_correction(deps, actor, request.id, &request.text, None).await?;
         let labels = load_labels(
             LabelSources {
                 invoices: deps.invoices.as_ref(),

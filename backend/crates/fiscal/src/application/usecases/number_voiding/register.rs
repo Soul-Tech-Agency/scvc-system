@@ -30,7 +30,13 @@ impl VoidNumbersUseCase {
         request: VoidNumbersRequest,
     ) -> Result<VoidNumbersResponse, UseCaseError> {
         actor.require("invoice:update")?;
-        let ready = prepare(&self.deps, actor, &request).await?;
+        let ready = prepare(
+            &self.deps,
+            actor,
+            &request.numbers,
+            Some(&request.preview_sha256),
+        )
+        .await?;
         let (deps, actor) = (Arc::clone(&self.deps), actor.clone());
         let data = detached(async move { register_and_send(&deps, &actor, &request, ready).await })
             .await?;
@@ -48,9 +54,13 @@ async fn register_and_send(
         voiding, issuer, ..
     } = ready;
     let action = voiding_action(actor, SEND_ACTION, &voiding);
-    if let Err(error) = deps.invoices.register_voiding(&voiding, &action).await {
+    if let Err(error) = deps
+        .invoices
+        .register_voiding(&voiding, &issuer.state, &action)
+        .await
+    {
         if matches!(error, RepositoryError::Conflict(_)) {
-            prepare(deps, actor, request).await?;
+            prepare(deps, actor, &request.numbers, Some(&request.preview_sha256)).await?;
         }
         return Err(error.into());
     }
@@ -95,6 +105,7 @@ pub(crate) mod tests {
         Options, World, calls_of, dropped_after, ids, refusal, world,
     };
     use crate::application::usecases::invoice::retry::{RetryInvoiceRequest, RetryInvoiceUseCase};
+    use crate::application::usecases::number_voiding::PreviewVoidingRequest;
     use crate::application::usecases::number_voiding::preview::PreviewVoidingUseCase;
     use crate::enterprise::entities::fiscal_profile::ProfileData;
     use crate::enterprise::entities::number_voiding::{NumberRange, PERSONAL_FIELDS};
@@ -132,31 +143,52 @@ pub(crate) mod tests {
         numbered(gateway, NfeEnvironment::Homologation)
     }
 
-    pub fn asked(first_number: i64, last_number: i64) -> VoidNumbersRequest {
-        VoidNumbersRequest {
+    pub fn asked(first_number: i64, last_number: i64) -> PreviewVoidingRequest {
+        PreviewVoidingRequest {
             first_number,
             last_number,
             reason: REASON.to_string(),
-            preview_sha256: None,
         }
     }
 
+    /// Previews the numbers and sends them with the hash of that preview.
     pub async fn void(
         world: &World,
-        request: VoidNumbersRequest,
+        numbers: PreviewVoidingRequest,
+    ) -> Result<NumberVoiding, UseCaseError> {
+        let previewed = PreviewVoidingRequest {
+            reason: numbers.reason.clone(),
+            ..numbers
+        };
+        let preview_sha256 = preview(world, previewed).await?;
+        send_with(world, numbers, &preview_sha256).await
+    }
+
+    async fn send_with(
+        world: &World,
+        numbers: PreviewVoidingRequest,
+        preview_sha256: &str,
     ) -> Result<NumberVoiding, UseCaseError> {
         VoidNumbersUseCase::new(world.deps.clone())
-            .handle(&member(world.company_id, &["invoice:update"]), request)
+            .handle(
+                &member(world.company_id, &["invoice:update"]),
+                VoidNumbersRequest {
+                    numbers,
+                    preview_sha256: preview_sha256.to_string(),
+                },
+            )
             .await
             .map(|response| response.data)
     }
 
-    async fn preview(world: &World, request: VoidNumbersRequest) -> String {
+    async fn preview(
+        world: &World,
+        numbers: PreviewVoidingRequest,
+    ) -> Result<String, UseCaseError> {
         PreviewVoidingUseCase::new(world.deps.clone())
-            .handle(&member(world.company_id, &["invoice:update"]), request)
+            .handle(&member(world.company_id, &["invoice:update"]), numbers)
             .await
-            .unwrap()
-            .sha256
+            .map(|response| response.sha256)
     }
 
     pub fn sent(world: &World) -> usize {
@@ -248,7 +280,7 @@ pub(crate) mod tests {
             (asked(5, 4), "invalid last_number"),
             (asked(0, 4), "invalid first_number"),
             (
-                VoidNumbersRequest {
+                PreviewVoidingRequest {
                     reason: "curto".to_string(),
                     ..asked(3, 4)
                 },
@@ -261,7 +293,10 @@ pub(crate) mod tests {
             VoidNumbersUseCase::new(world.deps.clone())
                 .handle(
                     &member(world.company_id, &["invoice:read", "invoice:create"]),
-                    asked(3, 4)
+                    VoidNumbersRequest {
+                        numbers: asked(3, 4),
+                        preview_sha256: "outra".to_string(),
+                    }
                 )
                 .await,
             Err(UseCaseError::Forbidden("invoice:update"))
@@ -298,10 +333,10 @@ pub(crate) mod tests {
             );
 
             assert_eq!(refusal(void(&world, asked(3, 6)).await), wanted);
-            let preview = PreviewVoidingUseCase::new(world.deps.clone())
-                .handle(&member(world.company_id, &["invoice:update"]), asked(3, 6))
-                .await;
-            assert_eq!(refusal(preview), wanted);
+            assert_eq!(
+                refusal(send_with(&world, asked(3, 6), "outra").await),
+                wanted
+            );
 
             assert!(world.invoices.stored_voidings().is_empty());
             assert!(world.invoices.actions().is_empty());
@@ -412,22 +447,18 @@ pub(crate) mod tests {
     #[tokio::test]
     async fn what_changed_after_the_preview_is_not_sent() {
         let world = homologation(rejecting());
-        let sha256 = preview(&world, asked(3, 9)).await;
-        let with = |first, last, sha256: &str| VoidNumbersRequest {
-            preview_sha256: Some(sha256.to_string()),
-            ..asked(first, last)
-        };
+        let sha256 = preview(&world, asked(3, 9)).await.unwrap();
 
-        for request in [with(3, 8, &sha256), with(3, 9, "outra")] {
+        for (last, sha256) in [(8, sha256.as_str()), (9, "outra"), (11, sha256.as_str())] {
             assert_eq!(
-                code_of(void(&world, request).await),
+                code_of(send_with(&world, asked(3, last), sha256).await),
                 "voiding_preview_changed"
             );
         }
         assert_eq!(sent(&world), 0);
-        void(&world, with(3, 9, &sha256)).await.unwrap();
+        send_with(&world, asked(3, 9), &sha256).await.unwrap();
         assert_eq!(
-            code_of(void(&world, with(3, 9, &sha256)).await),
+            code_of(send_with(&world, asked(3, 9), &sha256).await),
             "voiding_preview_changed"
         );
     }

@@ -3,6 +3,7 @@ use fiscal_core::complement::attach_inutilizacao;
 use fiscal_sefaz::response_parsers::parse_inutilizacao_response;
 use roxmltree::{Document as Xml, Node};
 
+use super::nfe_xml::engine_detail;
 use super::sefaz_answers::{Outcome, classify, text_of, transient};
 use super::sefaz_corrections::moment;
 use crate::application::gateways::nfe_gateway::{RegisteredVoiding, VoidingReply};
@@ -51,7 +52,8 @@ pub fn voiding(raw: &str, signed_xml: &str, now: DateTime<Utc>) -> Result<Voidin
     let (protocol, xml) = match (code.as_str(), protocol) {
         (VOIDED, Some(protocol)) => (
             protocol,
-            attach_inutilizacao(signed_xml, raw).map_err(|error| error.to_string())?,
+            attach_inutilizacao(signed_xml, raw)
+                .map_err(|error| engine_detail(&error).to_string())?,
         ),
         (VOIDED, None) => {
             return Err("SEFAZ voided the numbers without the protocol".to_string());

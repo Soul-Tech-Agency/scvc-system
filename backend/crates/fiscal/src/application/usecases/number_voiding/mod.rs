@@ -32,11 +32,15 @@ const CNPJ_ONLY: &str =
     "A SEFAZ só aceita inutilizar números de companhia com CNPJ, e esta companhia tem CPF.";
 const PREVIEW_CHANGED: &str = "Os números mudaram depois da prévia. Gere uma nova prévia.";
 
-pub struct VoidNumbersRequest {
+pub struct PreviewVoidingRequest {
     pub first_number: i64,
     pub last_number: i64,
     pub reason: String,
-    pub preview_sha256: Option<String>,
+}
+
+pub struct VoidNumbersRequest {
+    pub numbers: PreviewVoidingRequest,
+    pub preview_sha256: String,
 }
 
 pub(crate) struct Issuer {
@@ -124,7 +128,8 @@ async fn issuer(deps: &IssuingDeps, profile: &FiscalProfile) -> Result<Issuer, U
 pub(crate) async fn prepare(
     deps: &IssuingDeps,
     actor: &Actor,
-    request: &VoidNumbersRequest,
+    request: &PreviewVoidingRequest,
+    preview_sha256: Option<&str>,
 ) -> Result<ReadyVoiding, UseCaseError> {
     let company_id = actor.company_id();
     let now = Utc::now();
@@ -147,7 +152,7 @@ pub(crate) async fn prepare(
     check_free(deps, company_id, &range, next_number)
         .await
         .map_err(|error| match error {
-            UseCaseError::Domain(_) if request.preview_sha256.is_some() => changed(),
+            UseCaseError::Domain(_) if preview_sha256.is_some() => changed(),
             error => error,
         })?;
     let rejected = deps.invoices.rejected_in_range(company_id, &range).await?;
@@ -160,11 +165,7 @@ pub(crate) async fn prepare(
         "reason": reason,
         "rejected": rejected.iter().map(Invoice::id).collect::<Vec<_>>(),
     }));
-    if request
-        .preview_sha256
-        .as_ref()
-        .is_some_and(|expected| *expected != sha256)
-    {
+    if preview_sha256.is_some_and(|expected| expected != sha256) {
         return Err(changed());
     }
     Ok(ReadyVoiding {

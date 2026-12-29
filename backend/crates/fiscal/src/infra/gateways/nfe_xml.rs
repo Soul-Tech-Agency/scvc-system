@@ -29,13 +29,13 @@ pub struct ItemBase<'a> {
     pub quantity_kg: f64,
 }
 
-pub type TaxMapping = fn(&ItemBase<'_>) -> Result<InvoiceItemData, String>;
+pub type TaxMapping = fn(&ItemBase<'_>) -> Result<InvoiceItemData, &'static str>;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BuildError {
     Pending,
     Refused(String),
-    Engine(String),
+    Engine(&'static str),
 }
 
 const NAME_LENGTH: usize = 60;
@@ -121,21 +121,25 @@ pub fn check_limits(document: &NfeDocument) -> Result<(), BuildError> {
     )
 }
 
-pub fn engine_detail(error: &FiscalError) -> String {
+/// The engine's errors hold values of the note, of the certificate and of the supplier: only
+/// these fixed texts are logged.
+pub fn engine_detail(error: &FiscalError) -> &'static str {
     match error {
-        FiscalError::MissingRequiredField { field } => format!("missing required field {field}"),
-        FiscalError::InvalidStateCode(code) => format!("invalid state code {code}"),
-        FiscalError::UnsupportedIcmsCst(cst) => format!("unsupported ICMS CST {cst}"),
-        FiscalError::UnsupportedIcmsCsosn(csosn) => format!("unsupported ICMS CSOSN {csosn}"),
-        FiscalError::InvalidTaxData(_) => "invalid tax data".to_string(),
-        FiscalError::InvalidGtin(_) => "invalid GTIN".to_string(),
-        FiscalError::XmlGeneration(_) => "XML generation failed".to_string(),
-        _ => "the engine refused the note".to_string(),
+        FiscalError::MissingRequiredField { .. } => "a required field is missing",
+        FiscalError::InvalidStateCode(_) => "invalid state code",
+        FiscalError::UnsupportedIcmsCst(_) => "unsupported ICMS CST",
+        FiscalError::UnsupportedIcmsCsosn(_) => "unsupported ICMS CSOSN",
+        FiscalError::InvalidTaxData(_) => "invalid tax data",
+        FiscalError::InvalidGtin(_) => "invalid GTIN",
+        FiscalError::XmlGeneration(_) => "XML generation failed",
+        FiscalError::XmlParsing(_) => "XML parsing failed",
+        FiscalError::Certificate(_) => "the certificate could not sign the document",
+        _ => "the engine refused the document",
     }
 }
 
-fn engine(reason: &str) -> BuildError {
-    BuildError::Engine(reason.to_string())
+fn engine(reason: &'static str) -> BuildError {
+    BuildError::Engine(reason)
 }
 
 #[derive(Clone, Copy)]
@@ -144,8 +148,8 @@ pub struct PendingData {
     pub payment_method: Option<&'static str>,
 }
 
-fn taxes_pending(_: &ItemBase<'_>) -> Result<InvoiceItemData, String> {
-    Err(DATA_PENDING.to_string())
+fn taxes_pending(_: &ItemBase<'_>) -> Result<InvoiceItemData, &'static str> {
+    Err(DATA_PENDING)
 }
 
 impl PendingData {
@@ -250,7 +254,7 @@ pub fn build(
             if message == DATA_PENDING {
                 BuildError::Pending
             } else {
-                BuildError::Engine(message)
+                engine(message)
             }
         })?);
     }
@@ -364,7 +368,7 @@ pub fn build(
     }
     builder
         .build()
-        .map_err(|error| BuildError::Engine(engine_detail(&error)))
+        .map_err(|error| engine(engine_detail(&error)))
 }
 
 #[cfg(test)]
@@ -390,7 +394,7 @@ pub(crate) mod tests {
         super::build(document, pending, None)
     }
 
-    pub fn sample_taxes(base: &ItemBase<'_>) -> Result<InvoiceItemData, String> {
+    pub fn sample_taxes(base: &ItemBase<'_>) -> Result<InvoiceItemData, &'static str> {
         let item = base.item;
         Ok(InvoiceItemData::new(
             base.number,
@@ -861,7 +865,7 @@ pub(crate) mod tests {
             engine_detail(&FiscalError::MissingRequiredField {
                 field: "xNome".to_string()
             }),
-            "missing required field xNome"
+            "a required field is missing"
         );
     }
 

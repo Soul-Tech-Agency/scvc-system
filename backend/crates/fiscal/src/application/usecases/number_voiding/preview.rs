@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use shared_kernel::{Actor, UseCaseError};
 
-use super::{ReadyVoiding, VoidNumbersRequest, prepare};
+use super::{PreviewVoidingRequest, ReadyVoiding, prepare};
 use crate::application::usecases::invoice::issuing::IssuingDeps;
 use crate::application::usecases::invoice::{InvoiceLabels, LabelSources, load_labels};
 use crate::enterprise::entities::invoice::Invoice;
@@ -28,7 +28,7 @@ impl PreviewVoidingUseCase {
     pub async fn handle(
         &self,
         actor: &Actor,
-        request: VoidNumbersRequest,
+        request: PreviewVoidingRequest,
     ) -> Result<PreviewVoidingResponse, UseCaseError> {
         actor.require("invoice:update")?;
         let deps = self.deps.as_ref();
@@ -38,7 +38,7 @@ impl PreviewVoidingUseCase {
             next_number,
             sha256,
             ..
-        } = prepare(deps, actor, &request).await?;
+        } = prepare(deps, actor, &request, None).await?;
         let labels = load_labels(
             LabelSources {
                 invoices: deps.invoices.as_ref(),

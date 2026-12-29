@@ -531,6 +531,7 @@ impl InvoiceRepository for FakeInvoiceRepository {
     async fn register_correction(
         &self,
         correction: &InvoiceCorrection,
+        action: &ActionPerformed,
     ) -> Result<(), RepositoryError> {
         let note = self
             .find_by_id(correction.company_id, correction.invoice_id)
@@ -548,6 +549,7 @@ impl InvoiceRepository for FakeInvoiceRepository {
             ));
         }
         stored.push((correction.clone(), None));
+        self.actions.lock().unwrap().push(action.clone());
         Ok(())
     }
 
@@ -670,6 +672,7 @@ impl InvoiceRepository for FakeInvoiceRepository {
     async fn register_voiding(
         &self,
         voiding: &NumberVoiding,
+        _state: &str,
         action: &ActionPerformed,
     ) -> Result<(), RepositoryError> {
         let used = self

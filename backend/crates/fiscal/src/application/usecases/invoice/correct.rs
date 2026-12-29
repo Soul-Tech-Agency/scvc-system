@@ -21,13 +21,14 @@ use crate::enterprise::value_objects::correction_status::CorrectionStatus;
 use crate::enterprise::value_objects::nfe_environment::NfeEnvironment;
 use crate::enterprise::value_objects::sealed_secret::CertificateSecret;
 
+const SEND_ACTION: &str = "fiscal.invoice.correction_send";
 const ACTION: &str = "fiscal.invoice.correct";
 const PENDING: &str = "A carta de correção anterior ainda não teve resposta da SEFAZ. Tente de novo em alguns minutos.";
 
 pub struct CorrectInvoiceRequest {
     pub id: Uuid,
     pub text: String,
-    pub expected_sequence: Option<i16>,
+    pub expected_sequence: i16,
 }
 
 pub struct CorrectInvoiceResponse {
@@ -49,19 +50,20 @@ pub struct ReadyCorrection {
 pub async fn prepare_correction(
     deps: &IssuingDeps,
     actor: &Actor,
-    request: &CorrectInvoiceRequest,
+    id: Uuid,
+    text: &str,
+    expected_sequence: Option<i16>,
 ) -> Result<ReadyCorrection, UseCaseError> {
     let company_id = actor.company_id();
     let now = Utc::now();
     let invoice = deps
         .invoices
-        .find_by_id(company_id, request.id)
+        .find_by_id(company_id, id)
         .await?
         .ok_or(UseCaseError::NotFound("invoice"))?;
     let letters = deps.invoices.corrections(company_id, invoice.id()).await?;
     let correctable = check_correctable(&invoice);
-    if request
-        .expected_sequence
+    if expected_sequence
         .is_some_and(|expected| correctable.is_err() || expected != next_sequence(&letters))
     {
         return Err(UseCaseError::Conflict {
@@ -70,7 +72,7 @@ pub async fn prepare_correction(
         });
     }
     correctable?;
-    let text = check_text(&request.text)?;
+    let text = check_text(text)?;
     let correction = InvoiceCorrection::send(&invoice, &letters, text, actor.user_id(), now)?;
     if letters
         .iter()
@@ -99,7 +101,11 @@ pub fn sent_action(
     correction: &InvoiceCorrection,
 ) -> ActionPerformed {
     let protocol = correction.protocol.as_ref();
-    ActionPerformed::new(actor, ACTION, "invoice", correction.invoice_id)
+    let name = match correction.status {
+        CorrectionStatus::Sending => SEND_ACTION,
+        CorrectionStatus::Registered | CorrectionStatus::Rejected => ACTION,
+    };
+    ActionPerformed::new(actor, name, "invoice", correction.invoice_id)
         .after(json!({
             "id": correction.invoice_id,
             "correction": {
@@ -176,10 +182,11 @@ pub async fn save_answer(
     correction: InvoiceCorrection,
     event_xml: Option<&str>,
 ) -> Result<InvoiceCorrection, UseCaseError> {
-    let action = sent_action(actor, environment, &correction);
+    let action = (correction.status != CorrectionStatus::Sending)
+        .then(|| sent_action(actor, environment, &correction));
     match deps
         .invoices
-        .save_correction(&correction, event_xml, Some(&action))
+        .save_correction(&correction, event_xml, action.as_ref())
         .await
     {
         Ok(()) => Ok(correction),
@@ -202,7 +209,14 @@ impl CorrectInvoiceUseCase {
         request: CorrectInvoiceRequest,
     ) -> Result<CorrectInvoiceResponse, UseCaseError> {
         actor.require("invoice:update")?;
-        let ready = prepare_correction(&self.deps, actor, &request).await?;
+        let ready = prepare_correction(
+            &self.deps,
+            actor,
+            request.id,
+            &request.text,
+            Some(request.expected_sequence),
+        )
+        .await?;
         let (deps, actor) = (Arc::clone(&self.deps), actor.clone());
         let data = detached(async move { register_and_send(&deps, &actor, &request, ready).await })
             .await?;
@@ -223,9 +237,21 @@ async fn register_and_send(
         secret,
         ..
     } = ready;
-    if let Err(error) = deps.invoices.register_correction(&correction).await {
+    let action = sent_action(actor, note.environment, &correction);
+    if let Err(error) = deps
+        .invoices
+        .register_correction(&correction, &action)
+        .await
+    {
         if matches!(error, RepositoryError::Conflict(_)) {
-            prepare_correction(deps, actor, request).await?;
+            prepare_correction(
+                deps,
+                actor,
+                request.id,
+                &request.text,
+                Some(request.expected_sequence),
+            )
+            .await?;
         }
         return Err(error.into());
     }
@@ -285,6 +311,9 @@ pub(crate) mod tests {
     use crate::application::usecases::invoice::cancel::{
         CancelInvoiceRequest, CancelInvoiceUseCase,
     };
+    use crate::application::usecases::invoice::correction_preview::{
+        PreviewCorrectionRequest, PreviewCorrectionResponse, PreviewCorrectionUseCase,
+    };
     use crate::application::usecases::invoice::issue::tests::{Options, World, ids, world};
     use crate::application::usecases::invoice::issue::{IssueInvoiceRequest, IssueInvoiceUseCase};
     use crate::enterprise::value_objects::invoice::IssueStatus;
@@ -314,12 +343,17 @@ pub(crate) mod tests {
         })
     }
 
+    /// Without an expected sequence, sends the note's next one, as the preview answers it.
     pub async fn correct(
         world: &World,
         id: Uuid,
         text: &str,
         expected_sequence: Option<i16>,
     ) -> Result<InvoiceCorrection, UseCaseError> {
+        let expected_sequence = match expected_sequence {
+            Some(expected) => expected,
+            None => next_sequence(&letters(world, id).await),
+        };
         CorrectInvoiceUseCase::new(world.deps.clone())
             .handle(
                 &member(world.company_id, &["invoice:update"]),
@@ -331,6 +365,18 @@ pub(crate) mod tests {
             )
             .await
             .map(|response| response.data)
+    }
+
+    async fn preview(world: &World, id: Uuid) -> Result<PreviewCorrectionResponse, UseCaseError> {
+        PreviewCorrectionUseCase::new(world.deps.clone())
+            .handle(
+                &member(world.company_id, &["invoice:update"]),
+                PreviewCorrectionRequest {
+                    id,
+                    text: TEXT.to_string(),
+                },
+            )
+            .await
     }
 
     pub async fn letters(world: &World, id: Uuid) -> Vec<InvoiceCorrection> {
@@ -379,7 +425,7 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
-    async fn a_letter_is_registered_audited_once_and_leaves_the_note_authorized() {
+    async fn a_letter_is_audited_when_sent_and_when_answered_and_leaves_the_note_authorized() {
         let world = with_gateway(FakeNfeGateway::authorizing());
         let note = issued(&world).await;
         let actions = world.invoices.actions().len();
@@ -415,8 +461,25 @@ pub(crate) mod tests {
             b"<procEventoNFe>carta</procEventoNFe>"
         );
         let written = world.invoices.actions().split_off(actions);
-        assert_eq!(written.len(), 2);
-        assert_eq!(written[0].action, "fiscal.invoice.correct");
+        assert_eq!(
+            written
+                .iter()
+                .map(|action| action.action.as_str())
+                .collect::<Vec<_>>(),
+            [
+                "fiscal.invoice.correction_send",
+                "fiscal.invoice.correct",
+                "fiscal.invoice.correction_send",
+                "fiscal.invoice.correct",
+            ]
+        );
+        let sending = written[0].after.as_ref().unwrap();
+        assert_eq!(sending["correction"]["status"], "sending");
+        assert_eq!(
+            sending.pointer(PERSONAL_FIELDS[0]).unwrap().as_str(),
+            Some(TEXT)
+        );
+        let written = &written[1..];
         assert_eq!(written[0].entity_id, note.id());
         let after = written[0].after.clone().unwrap();
         assert_eq!(
@@ -452,7 +515,7 @@ pub(crate) mod tests {
                     CorrectInvoiceRequest {
                         id: note.id(),
                         text: TEXT.to_string(),
-                        expected_sequence: None,
+                        expected_sequence: 1,
                     },
                 )
                 .await,
@@ -482,17 +545,21 @@ pub(crate) mod tests {
         assert!(cancel().await.is_err());
         assert_eq!(
             code_of(correct(&world, note.id(), TEXT, None).await),
+            "correction_preview_changed"
+        );
+        assert_eq!(
+            code_of(preview(&world, note.id()).await),
             "invoice_not_correctable"
         );
         crate::application::usecases::invoice::cancel::tests::age_mark(&world, note.id()).await;
         cancel().await.unwrap();
         assert_eq!(
             code_of(correct(&world, note.id(), "curto", None).await),
-            "invoice_not_correctable"
+            "correction_preview_changed"
         );
         assert_eq!(
-            code_of(correct(&world, note.id(), TEXT, Some(1)).await),
-            "correction_preview_changed"
+            code_of(preview(&world, note.id()).await),
+            "invoice_not_correctable"
         );
         assert!(sent(&world).is_empty());
     }
@@ -586,6 +653,15 @@ pub(crate) mod tests {
             );
             let written = world.invoices.actions().split_off(actions);
             assert_eq!(written.len(), 1);
+            assert_eq!(written[0].action, "fiscal.invoice.correction_send");
+            assert_eq!(
+                std::mem::discriminant(&written[0].actor),
+                std::mem::discriminant(
+                    member(world.company_id, &["invoice:update"])
+                        .caller()
+                        .kind()
+                )
+            );
             assert_eq!(
                 written[0].after.as_ref().unwrap()["correction"]["status"],
                 "sending"
