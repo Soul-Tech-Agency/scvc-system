@@ -8,7 +8,7 @@ import { ticketKeys } from "@/features/weighing/api/keys";
 import type { CompanyKind } from "@/lib/navigation";
 import { GATHER_MS, forgetNoticeSounds } from "@/lib/notice-sound";
 import { POSSIBLE_DUPLICATES_KEY } from "@/lib/records/possible-duplicates";
-import { NEGATIVE_COUNT_PARAMS, stockBalanceKeys } from "@/lib/records/stock-balances";
+import { NEGATIVE_NOTICE_PARAMS, stockBalanceKeys } from "@/lib/records/stock-balances";
 import { aCompany } from "@/test/factories";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
@@ -82,6 +82,7 @@ describe("the notices that count a list", () => {
     expect(Object.fromEntries(new URLSearchParams(asked.balances[0]))).toEqual({
       negative: "true",
       exclude_closed_harvests: "true",
+      exclude_dismissed: "true",
       per_page: "1",
     });
   });
@@ -117,7 +118,7 @@ describe("the notices that count a list", () => {
     vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-29T12:00:00Z") });
     serveCounts(0, 0);
     const { queryClient } = renderBell();
-    const key = stockBalanceKeys.list(NEGATIVE_COUNT_PARAMS);
+    const key = stockBalanceKeys.list(NEGATIVE_NOTICE_PARAMS);
     await waitFor(() => {
       expect(queryClient.getQueryData(key)).toBeDefined();
       expect(queryClient.getQueryData(POSSIBLE_DUPLICATES_KEY)).toBeDefined();
@@ -136,6 +137,66 @@ describe("the notices that count a list", () => {
     await act(() => new Promise((resolve) => setTimeout(resolve, GATHER_MS + 200)));
     expect(await screen.findByRole("button", { name: "Avisos: 1" })).toBeInTheDocument();
     expect(screen.queryByText("Saldos negativos.")).not.toBeInTheDocument();
+  });
+
+  it("hide the negative balances for the person, saying the count seen, and focus the next card", async () => {
+    let negatives = 2;
+    const sent: unknown[] = [];
+    serveCounts(1, 0);
+    server.use(
+      http.get("/stock-balances", ({ response }) => response(200).json(empty(negatives))),
+      http.post("/stock-balances/dismiss-negative", async ({ request, response }) => {
+        sent.push(await request.json());
+        negatives = 0;
+        return response(200).json({ data: { dismissed: 2 } });
+      }),
+    );
+    renderBell();
+    await openBell("Avisos: 2");
+    expect(screen.queryByRole("button", { name: /^Estou ciente: Possível/ })).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Estou ciente: Saldos negativos" }));
+
+    expect(await screen.findByText("Aviso escondido para você.")).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByText("Saldos negativos")).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole("link", { name: /Possível ticket repetido/ })).toHaveFocus());
+    expect(sent).toEqual([{ expected_total: 2 }]);
+  });
+
+  it("give the focus to the title when the last card is hidden", async () => {
+    let negatives = 1;
+    server.use(
+      http.get("/stock-balances", ({ response }) => response(200).json(empty(negatives))),
+      http.post("/stock-balances/dismiss-negative", ({ response }) => {
+        negatives = 0;
+        return response(200).json({ data: { dismissed: 1 } });
+      }),
+    );
+    renderBell();
+    await openBell("Avisos: 1");
+
+    await userEvent.click(screen.getByRole("button", { name: "Estou ciente: Saldo negativo" }));
+
+    expect(await screen.findByText("Nenhum aviso.")).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole("heading", { name: "Avisos" })).toHaveFocus());
+  });
+
+  it("keep the card, with the new count, when the count was no longer the one seen", async () => {
+    let negatives = 1;
+    server.use(
+      http.get("/stock-balances", ({ response }) => response(200).json(empty(negatives))),
+      http.post("/stock-balances/dismiss-negative", ({ response }) => {
+        negatives = 2;
+        return response(409).json({ error: { code: "conflict", message: "Conflito.", field: null } });
+      }),
+    );
+    renderBell();
+    await openBell("Avisos: 1");
+
+    await userEvent.click(screen.getByRole("button", { name: "Estou ciente: Saldo negativo" }));
+
+    expect(await screen.findByText("Não foi possível esconder o aviso. Tente de novo.")).toBeInTheDocument();
+    expect(await screen.findByText("Saldos negativos")).toBeInTheDocument();
   });
 
   it("are read again every 5 minutes, not every minute", async () => {

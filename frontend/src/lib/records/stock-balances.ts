@@ -17,6 +17,15 @@ export const NEGATIVE_COUNT_PARAMS: StockBalanceListParams = {
   per_page: 1,
 };
 
+export const NEGATIVE_NOTICE_PARAMS: StockBalanceListParams = {
+  ...NEGATIVE_COUNT_PARAMS,
+  exclude_dismissed: true,
+};
+
+export async function dismissNegativeBalances(expectedTotal: number): Promise<void> {
+  dataOf(await api.POST("/stock-balances/dismiss-negative", { body: { expected_total: expectedTotal } }));
+}
+
 export const stockBalanceKeys = {
   all: ["stock-balances"] as const,
   lists: () => [...stockBalanceKeys.all, "list"] as const,

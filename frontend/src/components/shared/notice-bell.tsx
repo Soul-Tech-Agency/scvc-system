@@ -77,6 +77,7 @@ export function NoticeBell({
   const sources = useNoticeSources(kind, membership);
   const isDesktop = useMediaQuery("(min-width: 768px)", true);
   const titleId = useId();
+  const title = useRef<HTMLHeadingElement>(null);
   const [open, setOpen] = useState(false);
   const target = useRef<string | null>(null);
   const notices = sources.flatMap((source) => source.notices);
@@ -125,7 +126,13 @@ export function NoticeBell({
 
   const content = (
     <div className="flex flex-col gap-3">
-      {notices.length > 0 ? <NoticeList notices={notices} onFollow={() => setOpen(false)} /> : null}
+      {notices.length > 0 ? (
+        <NoticeList
+          notices={notices}
+          onFollow={() => setOpen(false)}
+          onEmptied={() => title.current?.focus()}
+        />
+      ) : null}
       {failed.length > 0 ? (
         <Button
           type="button"
@@ -153,7 +160,7 @@ export function NoticeBell({
         <SheetTrigger asChild>{trigger}</SheetTrigger>
         <SheetContent side="bottom" aria-describedby={undefined} onOpenAutoFocus={focusTarget}>
           <SheetHeader>
-            <SheetTitle>{NOTICES_TEXTS.title}</SheetTitle>
+            <SheetTitle ref={title} tabIndex={-1} className="outline-none">{NOTICES_TEXTS.title}</SheetTitle>
           </SheetHeader>
           <div className="px-4 pb-4">{content}</div>
         </SheetContent>
@@ -170,7 +177,7 @@ export function NoticeBell({
         onOpenAutoFocus={focusTarget}
         className="max-h-(--radix-popover-content-available-height) w-96 max-w-[calc(100vw-2rem)] gap-3 overflow-y-auto"
       >
-        <h2 id={titleId} className="font-heading text-base font-semibold">
+        <h2 ref={title} id={titleId} tabIndex={-1} className="font-heading text-base font-semibold outline-none">
           {NOTICES_TEXTS.title}
         </h2>
         {content}

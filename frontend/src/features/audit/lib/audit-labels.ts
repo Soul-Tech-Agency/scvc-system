@@ -56,6 +56,7 @@ export const USECASE_NOUNS: Readonly<Record<string, string>> = {
 export const ACTION_LABELS: Readonly<Record<string, string>> = {
   "inventory.movement.register": "Registro de movimento",
   "inventory.movement.reverse": "Estorno de movimento",
+  "inventory.negative_balance.dismiss": "Ciência do aviso de saldos negativos",
   "party.company_purge_request.register": "Pedido para apagar a companhia",
   "party.company_purge_request.confirm": "Confirmação do pedido para apagar a companhia",
   "party.company_purge_request.cancel": "Cancelamento do pedido para apagar a companhia",

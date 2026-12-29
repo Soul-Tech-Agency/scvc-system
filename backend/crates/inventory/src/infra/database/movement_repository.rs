@@ -260,7 +260,7 @@ async fn increase(
     value: i64,
     reversal: bool,
 ) -> Result<bool, RepositoryError> {
-    let written = sqlx::query(
+    let left: Option<i64> = sqlx::query_scalar(
         "INSERT INTO inventory.stock_balances AS b
            (company_id, product_id, owner_id, harvest_id, quantity, value)
          VALUES ($1, $2, $3, $4, $5, $6)
@@ -273,7 +273,8 @@ async fn increase(
                           / EXCLUDED.quantity)::bigint
              END
          WHERE b.quantity::numeric + EXCLUDED.quantity <= 9223372036854775807
-           AND b.value::numeric + EXCLUDED.value <= 9223372036854775807",
+           AND b.value::numeric + EXCLUDED.value <= 9223372036854775807
+         RETURNING b.quantity",
     )
     .bind(key.0)
     .bind(key.1)
@@ -282,9 +283,27 @@ async fn increase(
     .bind(quantity)
     .bind(value)
     .bind(reversal)
-    .execute(&mut *conn)
+    .fetch_optional(&mut *conn)
     .await?;
-    Ok(written.rows_affected() == 1)
+    let Some(left) = left else {
+        return Ok(false);
+    };
+    if left >= 0 && left < quantity {
+        sqlx::query(
+            "UPDATE inventory.negative_balance_dismissals SET covered_at = $5
+             WHERE company_id = $1 AND product_id = $2
+               AND owner_id IS NOT DISTINCT FROM $3 AND harvest_id IS NOT DISTINCT FROM $4
+               AND covered_at IS NULL",
+        )
+        .bind(key.0)
+        .bind(key.1)
+        .bind(key.2)
+        .bind(key.3)
+        .bind(shared_kernel::now())
+        .execute(&mut *conn)
+        .await?;
+    }
+    Ok(true)
 }
 
 /// Adds the cost of an entry already applied by `increase` with cost 0. Only the

@@ -14,6 +14,7 @@ export type AppNotice = {
   count?: number;
   href: string;
   shortcut?: { label: string; href: string };
+  dismiss?: () => Promise<boolean>;
 };
 
 export type NoticeSignal = {

@@ -95,6 +95,8 @@ impl CompanyStockRepository for PgCompanyStockRepository {
         ) = sqlx::query_as(concat!(
             "WITH actions AS (
                         DELETE FROM inventory.grain_debt_actions WHERE company_id = $1),
+                      dismissals AS (
+                        DELETE FROM inventory.negative_balance_dismissals WHERE company_id = $1),
                       movements AS (DELETE FROM inventory.movements m WHERE ",
             own_movements!(),
             " RETURNING 1),

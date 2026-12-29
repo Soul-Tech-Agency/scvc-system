@@ -621,6 +621,7 @@ mod tests {
             include_zero: false,
             negative: false,
             exclude_closed_harvests: false,
+            exclude_dismissed: false,
         }
     }
 

@@ -54,6 +54,7 @@ use crate::application::usecases::product::remove::RemoveProductUseCase;
 use crate::application::usecases::product::update::UpdateProductUseCase;
 use crate::application::usecases::residue_setting::get::GetResidueSettingsUseCase;
 use crate::application::usecases::residue_setting::update::UpdateResidueSettingsUseCase;
+use crate::application::usecases::stock_balance::dismiss_negative::DismissNegativeBalancesUseCase;
 use crate::application::usecases::stock_balance::list::ListStockBalancesUseCase;
 use crate::infra::database::covered_tickets::CoveredTickets;
 use crate::infra::database::grain_debt_repository::PgGrainDebtRepository;
@@ -82,6 +83,7 @@ struct UseCases {
     get_movement: GetMovementUseCase,
     reverse_movement: ReverseMovementUseCase,
     list_stock_balances: ListStockBalancesUseCase,
+    dismiss_negative_balances: DismissNegativeBalancesUseCase,
     list_grain_debts: ListGrainDebtsUseCase,
     grain_debt_summary: GrainDebtSummaryUseCase,
     grain_debt_history: GrainDebtHistoryUseCase,
@@ -163,12 +165,13 @@ pub fn router(
             harvest_closings.clone(),
         ),
         list_stock_balances: ListStockBalancesUseCase::new(
-            balances,
+            balances.clone(),
             products.clone(),
             harvests.clone(),
             partners.clone(),
-            harvest_closings,
+            harvest_closings.clone(),
         ),
+        dismiss_negative_balances: DismissNegativeBalancesUseCase::new(balances, harvest_closings),
         list_grain_debts: ListGrainDebtsUseCase::new(
             debts.clone(),
             products.clone(),
@@ -224,6 +227,10 @@ pub fn router(
         .route("/movements/{id}", get(movement::get))
         .route("/movements/{id}/reverse", post(movement::reverse))
         .route("/stock-balances", get(stock_balance::list))
+        .route(
+            "/stock-balances/dismiss-negative",
+            post(stock_balance::dismiss_negative),
+        )
         .route("/grain-debts", get(grain_debt::list))
         .route("/grain-debts/summary", get(grain_debt::summary))
         .route("/grain-debts/history", get(grain_debt::history))
@@ -269,6 +276,7 @@ pub fn residue_settings_router(pool: PgPool) -> Router {
         movement::get,
         movement::reverse,
         stock_balance::list,
+        stock_balance::dismiss_negative,
         grain_debt::list,
         grain_debt::summary,
         grain_debt::history,
@@ -312,6 +320,9 @@ pub fn residue_settings_router(pool: PgPool) -> Router {
         movement::MovementListBody,
         stock_balance::StockBalanceData,
         stock_balance::StockBalanceListBody,
+        stock_balance::DismissNegativeBalancesBody,
+        stock_balance::NegativeBalanceDismissalData,
+        stock_balance::NegativeBalanceDismissalBody,
         grain_debt::GrainDebtStatusData,
         grain_debt::GrainDebtActionsData,
         grain_debt::GrainDebtData,
@@ -773,6 +784,47 @@ mod tests {
             .await;
         assert_eq!(status, StatusCode::CREATED, "{reader}");
         assert_eq!(reader["negative_balances"][0]["quantity"], -3_500);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_dismissed_negative_balance_leaves_only_the_count_of_who_dismissed_it(pool: PgPool) {
+        let api = api(&pool).await;
+        api.seeded_debt(&pool, 1_000, 700).await;
+        let counted = "/stock-balances?negative=true&exclude_closed_harvests=true&exclude_dismissed=true&per_page=1";
+        let dismiss = "/stock-balances/dismiss-negative";
+        let colleague = Actor::user(None, Uuid::now_v7(), api.company_id, true, BTreeSet::new());
+        let key = Actor::integration(
+            None,
+            Uuid::now_v7(),
+            api.company_id,
+            BTreeSet::from(["stock_balance:read".to_string()]),
+        );
+        let body = |total: i64| Some(json!({ "expected_total": total }));
+
+        let (stale, _) = api.owner(Method::POST, dismiss, body(2)).await;
+        let (refused, _) = api.call_as(key, Method::POST, dismiss, body(1)).await;
+        let (unknown, _) = api
+            .owner(
+                Method::POST,
+                dismiss,
+                Some(json!({ "expected_total": 1, "user_id": Uuid::now_v7() })),
+            )
+            .await;
+        let (status, dismissed) = api.owner(Method::POST, dismiss, body(1)).await;
+        let (_, mine) = api.owner(Method::GET, counted, None).await;
+        let (_, theirs) = api.call_as(colleague, Method::GET, counted, None).await;
+        let (_, listed) = api
+            .owner(Method::GET, "/stock-balances?negative=true", None)
+            .await;
+
+        assert_eq!(stale, StatusCode::CONFLICT);
+        assert_eq!(refused, StatusCode::FORBIDDEN);
+        assert_eq!(unknown, StatusCode::BAD_REQUEST);
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(dismissed, json!({ "data": { "dismissed": 1 } }));
+        assert_eq!(mine["meta"]["total"], 0);
+        assert_eq!(theirs["meta"]["total"], 1);
+        assert_eq!(listed["data"][0]["quantity"], -700);
     }
 
     #[sqlx::test(migrations = false)]

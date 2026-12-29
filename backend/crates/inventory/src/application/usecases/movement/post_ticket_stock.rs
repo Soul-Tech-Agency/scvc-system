@@ -1113,6 +1113,19 @@ mod tests {
                 }
             }
         }
+
+        async fn dismiss_negative(
+            &self,
+            company_id: Uuid,
+            user_id: Uuid,
+            without_harvests: &[Uuid],
+            expected: i64,
+            action: &shared_kernel::events::ActionPerformed,
+        ) -> Result<i64, RepositoryError> {
+            self.fresh
+                .dismiss_negative(company_id, user_id, without_harvests, expected, action)
+                .await
+        }
     }
 
     fn reading_stale(scale: &mut Scale, times: usize) {

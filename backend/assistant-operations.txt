@@ -400,6 +400,7 @@ inventory_movement_get                     read       -        Consultar movimen
 inventory_movement_list                    read       -        Listar movimentações de estoque
 inventory_movement_register                write      -        Registrar movimentação de estoque
 inventory_movement_reverse                 write      soft     Estornar movimentação de estoque
+inventory_negative_balance_dismiss         closed     -        -
 inventory_product_get                      read       -        Consultar produto
 inventory_product_list                     read       -        Listar produtos
 inventory_product_purge                    purge      physical Excluir produto de vez

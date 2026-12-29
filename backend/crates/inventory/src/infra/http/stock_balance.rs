@@ -1,13 +1,14 @@
 use axum::Json;
 use axum::extract::State;
 use serde::{Deserialize, Serialize};
-use shared_kernel::http::{ApiQuery, ErrorBody};
+use shared_kernel::http::{ApiJson, ApiQuery, ErrorBody};
 use shared_kernel::{Actor, PageMeta, UseCaseError};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 use super::InventoryState;
 use crate::application::usecases::Labels;
+use crate::application::usecases::stock_balance::dismiss_negative::DismissNegativeBalancesRequest;
 use crate::application::usecases::stock_balance::list::ListStockBalancesRequest;
 use crate::enterprise::entities::stock_balance::StockBalance;
 
@@ -97,6 +98,8 @@ pub struct StockBalanceListQuery {
     negative: Option<bool>,
     /// `true` leaves out the balances of the harvests with a closing in force ("Fechar safra", partial included), which no longer raise warnings; the ones without harvest stay, and a harvest reopened comes back. With `negative=true`, the balances the notice counts. `false`, as without it, answers every harvest.
     exclude_closed_harvests: Option<bool>,
+    /// `true` leaves out the negative balances the person asking has dismissed ("Estou ciente", `POST /stock-balances/dismiss-negative`), until they are covered and go below zero again. With `negative=true` and `exclude_closed_harvests=true`, the balances the bell counts. An integration key has dismissed none.
+    exclude_dismissed: Option<bool>,
 }
 
 #[utoipa::path(
@@ -137,6 +140,7 @@ pub async fn list(
                 include_zero: query.include_zero.unwrap_or(false),
                 negative: query.negative.unwrap_or(false),
                 exclude_closed_harvests: query.exclude_closed_harvests.unwrap_or(false),
+                exclude_dismissed: query.exclude_dismissed.unwrap_or(false),
             },
         )
         .await?;
@@ -147,5 +151,63 @@ pub async fn list(
             .map(|balance| StockBalanceData::new(balance, &response.labels))
             .collect(),
         meta: response.meta,
+    }))
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct DismissNegativeBalancesBody {
+    #[schema(example = 2)]
+    expected_total: i64,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct NegativeBalanceDismissalData {
+    #[schema(example = 2)]
+    dismissed: i64,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct NegativeBalanceDismissalBody {
+    data: NegativeBalanceDismissalData,
+}
+
+#[utoipa::path(
+    post,
+    path = "/stock-balances/dismiss-negative",
+    operation_id = "inventory_negative_balance_dismiss",
+    tag = "inventory",
+    security(("session" = [])),
+    request_body(
+        content = DismissNegativeBalancesBody,
+        description = "`expected_total` is the count the notice showed (`negative=true&exclude_closed_harvests=true&exclude_dismissed=true`), so nothing the person has not seen is hidden. Any other field answers 400 `bad_request`"
+    ),
+    responses(
+        (status = 200, description = "\"Estou ciente\": hides from the notice, for this person only, the negative balances it counts, and answers how many; 0 when none was left, and nothing is written. No balance changes, and `GET /stock-balances` without `exclude_dismissed` still lists them. A balance covered (0 or more) and negative again is counted again", body = NegativeBalanceDismissalBody),
+        (status = 400, description = "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `stock_balance:read`, or not a person: an integration key or an assistant connection gets `forbidden`", body = ErrorBody),
+        (status = 409, description = "The count is no longer the expected one, or a balance changed at the same time (`conflict`): nothing is hidden", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn dismiss_negative(
+    State(usecases): InventoryState,
+    actor: Actor,
+    ApiJson(body): ApiJson<DismissNegativeBalancesBody>,
+) -> Result<Json<NegativeBalanceDismissalBody>, UseCaseError> {
+    let response = usecases
+        .dismiss_negative_balances
+        .handle(
+            &actor,
+            DismissNegativeBalancesRequest {
+                expected_total: body.expected_total,
+            },
+        )
+        .await?;
+    Ok(Json(NegativeBalanceDismissalBody {
+        data: NegativeBalanceDismissalData {
+            dismissed: response.dismissed,
+        },
     }))
 }

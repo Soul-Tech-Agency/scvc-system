@@ -1,4 +1,5 @@
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
 
 import {
   noticeSource,
@@ -13,10 +14,18 @@ import { hasPermission, type Membership } from "@/lib/permissions";
 import { isUnauthenticated } from "@/lib/query-client";
 import { possibleDuplicateCountQueryOptions } from "@/lib/records/possible-duplicates";
 import { canSeeScaleReviewCounter } from "@/lib/records/scale-review-summary";
-import { NEGATIVE_COUNT_PARAMS, stockBalanceListQueryOptions } from "@/lib/records/stock-balances";
+import {
+  NEGATIVE_NOTICE_PARAMS,
+  dismissNegativeBalances,
+  stockBalanceListQueryOptions,
+} from "@/lib/records/stock-balances";
 import { STOCK_BALANCES_PATH, TICKETS_PATH } from "@/lib/routes";
 
 export const COUNT_REFRESH_MS = 300_000;
+export const DISMISS_TEXTS = {
+  done: "Aviso escondido para você.",
+  failed: "Não foi possível esconder o aviso. Tente de novo.",
+} as const;
 
 function refreshing(enabled: boolean, inHiddenTab: boolean) {
   return {
@@ -49,7 +58,7 @@ function duplicateNotices(count: number): AppNotice[] {
   ];
 }
 
-function negativeNotices(count: number): AppNotice[] {
+function negativeNotices(count: number, dismiss: () => Promise<boolean>): AppNotice[] {
   if (count === 0) return [];
   return [
     {
@@ -59,6 +68,7 @@ function negativeNotices(count: number): AppNotice[] {
       detail: "Há saldo abaixo de zero",
       count,
       href: `${STOCK_BALANCES_PATH}?negativo=sim&safra=${ALL_HARVESTS_PARAM}`,
+      dismiss,
     },
   ];
 }
@@ -73,10 +83,28 @@ export function useDuplicateNotices(kind: CompanyKind, membership: Membership): 
 export function useNegativeStockNotices(membership: Membership): NoticeSource {
   const allowed = hasPermission(membership, "stock_balance:read");
   const isSoundOn = useNoticeSoundOn();
+  const queryClient = useQueryClient();
+  const { queryKey } = stockBalanceListQueryOptions(NEGATIVE_NOTICE_PARAMS);
+  const hiding = useMutation({
+    mutationFn: dismissNegativeBalances,
+    onSuccess: () => toast.success(DISMISS_TEXTS.done),
+    onError: () => toast.error(DISMISS_TEXTS.failed),
+    onSettled: () => queryClient.invalidateQueries({ queryKey }),
+  });
+  const dismiss = (seen: number) =>
+    hiding.mutateAsync(seen).then(
+      () => true,
+      () => false,
+    );
   const count = useQuery({
-    ...stockBalanceListQueryOptions(NEGATIVE_COUNT_PARAMS),
+    ...stockBalanceListQueryOptions(NEGATIVE_NOTICE_PARAMS),
     ...refreshing(allowed, isSoundOn),
     select: (page) => page.meta.total,
   });
-  return noticeSource(count, allowed, negativeNotices, appearing("stock-negative"));
+  return noticeSource(
+    count,
+    allowed,
+    (total) => negativeNotices(total, () => dismiss(total)),
+    appearing("stock-negative"),
+  );
 }

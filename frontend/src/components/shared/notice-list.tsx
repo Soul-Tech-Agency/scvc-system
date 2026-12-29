@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { formatCount } from "@/lib/formatters";
 import { cn } from "@/lib/utils";
 
+const DISMISS_LABEL = "Estou ciente";
 const URGENT = { word: "Urgente", card: "bg-destructive-soft", accent: "text-destructive" } as const;
 const CATEGORY_ORDER = Object.keys(NOTICE_CATEGORIES) as NoticeCategory[];
 
@@ -21,7 +22,23 @@ export function noticeLinkId(noticeId: string): string {
   return `aviso-${noticeId}`;
 }
 
-function NoticeCard({ notice, onFollow }: { notice: AppNotice; onFollow: () => void }) {
+function NoticeCard({
+  notice,
+  onFollow,
+  onDismissed,
+}: {
+  notice: AppNotice;
+  onFollow: () => void;
+  onDismissed: () => void;
+}) {
+  const [isHiding, setIsHiding] = useState(false);
+  const hide = async () => {
+    if (isHiding || !notice.dismiss) return;
+    setIsHiding(true);
+    const isDone = await notice.dismiss();
+    setIsHiding(false);
+    if (isDone) onDismissed();
+  };
   const category = NOTICE_CATEGORIES[notice.category];
   const { card, accent } = notice.isUrgent ? URGENT : category;
   const pill = notice.isUrgent ? URGENT.word : notice.count === undefined ? null : formatCount(notice.count);
@@ -58,6 +75,20 @@ function NoticeCard({ notice, onFollow }: { notice: AppNotice; onFollow: () => v
             {notice.shortcut.label}
           </Link>
         ) : null}
+        {notice.dismiss ? (
+          <button
+            type="button"
+            aria-label={`${DISMISS_LABEL}: ${notice.title}`}
+            aria-disabled={isHiding}
+            onClick={() => void hide()}
+            className={cn(
+              "relative z-10 inline-flex min-h-6 items-center rounded-sm font-medium underline underline-offset-3 outline-none focus-visible:ring-2 focus-visible:ring-ring aria-disabled:opacity-50 max-md:min-h-11",
+              accent,
+            )}
+          >
+            {DISMISS_LABEL}
+          </button>
+        ) : null}
       </div>
       {pill ? (
         <span
@@ -75,7 +106,15 @@ function NoticeCard({ notice, onFollow }: { notice: AppNotice; onFollow: () => v
   );
 }
 
-export function NoticeList({ notices, onFollow }: { notices: AppNotice[]; onFollow: () => void }) {
+export function NoticeList({
+  notices,
+  onFollow,
+  onEmptied,
+}: {
+  notices: AppNotice[];
+  onFollow: () => void;
+  onEmptied?: () => void;
+}) {
   const [chosen, setChosen] = useState<NoticeCategory | null>(null);
   const present = CATEGORY_ORDER.filter((category) => notices.some((notice) => notice.category === category));
   const current = chosen && present.length > 1 && present.includes(chosen) ? chosen : null;
@@ -86,6 +125,13 @@ export function NoticeList({ notices, onFollow }: { notices: AppNotice[]; onFoll
       notices.filter((notice) => !notice.isUrgent && !notice.isSoon && notice.category === category),
     ),
   ];
+  const shown = ordered.filter((notice) => current === null || notice.category === current);
+  const focusAfter = (index: number) => {
+    const next = shown[index + 1] ?? shown[index - 1] ?? ordered.find(({ id }) => id !== shown[index].id);
+    const link = next ? document.getElementById(noticeLinkId(next.id)) : null;
+    if (link) link.focus();
+    else onEmptied?.();
+  };
   const options = [
     { value: null, label: "Todos", count: notices.length },
     ...present.map((category) => ({
@@ -115,11 +161,9 @@ export function NoticeList({ notices, onFollow }: { notices: AppNotice[]; onFoll
         </div>
       ) : null}
       <ul className="@container flex flex-col gap-2">
-        {ordered
-          .filter((notice) => current === null || notice.category === current)
-          .map((notice) => (
-            <NoticeCard key={notice.id} notice={notice} onFollow={onFollow} />
-          ))}
+        {shown.map((notice, index) => (
+          <NoticeCard key={notice.id} notice={notice} onFollow={onFollow} onDismissed={() => focusAfter(index)} />
+        ))}
       </ul>
     </div>
   );

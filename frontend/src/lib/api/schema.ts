@@ -6295,6 +6295,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/stock-balances/dismiss-negative": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["inventory_negative_balance_dismiss"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/tasks": {
         parameters: {
             query?: never;
@@ -11041,6 +11057,13 @@ export interface components {
             /** @example 540.5 */
             weight_kg: string;
         };
+        DismissNegativeBalancesBody: {
+            /**
+             * Format: int64
+             * @example 2
+             */
+            expected_total: number;
+        };
         DismissShortfallChargeBody: {
             /**
              * @description Free text, 1 to 500 characters after trimming, no control character (personal data)
@@ -13929,6 +13952,16 @@ export interface components {
              * @example -1500000
              */
             quantity: number | null;
+        };
+        NegativeBalanceDismissalBody: {
+            data: components["schemas"]["NegativeBalanceDismissalData"];
+        };
+        NegativeBalanceDismissalData: {
+            /**
+             * Format: int64
+             * @example 2
+             */
+            dismissed: number;
         };
         NewEmailBody: {
             /** @example nova@example.com */
@@ -69350,6 +69383,8 @@ export interface operations {
                 negative?: boolean;
                 /** @description `true` leaves out the balances of the harvests with a closing in force ("Fechar safra", partial included), which no longer raise warnings; the ones without harvest stay, and a harvest reopened comes back. With `negative=true`, the balances the notice counts. `false`, as without it, answers every harvest. */
                 exclude_closed_harvests?: boolean;
+                /** @description `true` leaves out the negative balances the person asking has dismissed ("Estou ciente", `POST /stock-balances/dismiss-negative`), until they are covered and go below zero again. With `negative=true` and `exclude_closed_harvests=true`, the balances the bell counts. An integration key has dismissed none. */
+                exclude_dismissed?: boolean;
             };
             header?: {
                 /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
@@ -69398,6 +69433,80 @@ export interface operations {
             };
             /** @description Invalid page, category, sub-item, or filters that exclude each other (`invalid`, with `field`) */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    inventory_negative_balance_dismiss: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        /** @description `expected_total` is the count the notice showed (`negative=true&exclude_closed_harvests=true&exclude_dismissed=true`), so nothing the person has not seen is hidden. Any other field answers 400 `bad_request` */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DismissNegativeBalancesBody"];
+            };
+        };
+        responses: {
+            /** @description "Estou ciente": hides from the notice, for this person only, the negative balances it counts, and answers how many; 0 when none was left, and nothing is written. No balance changes, and `GET /stock-balances` without `exclude_dismissed` still lists them. A balance covered (0 or more) and negative again is counted again */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NegativeBalanceDismissalBody"];
+                };
+            };
+            /** @description Malformed request or an unknown field (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `stock_balance:read`, or not a person: an integration key or an assistant connection gets `forbidden` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The count is no longer the expected one, or a balance changed at the same time (`conflict`): nothing is hidden */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

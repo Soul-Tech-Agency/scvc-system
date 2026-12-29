@@ -875,6 +875,17 @@ mod tests {
                 .await
                 .unwrap();
 
+            sqlx::query(
+                "INSERT INTO inventory.negative_balance_dismissals
+                   (id, company_id, user_id, product_id, dismissed_at)
+                 VALUES ($1, $2, $1, $1, now())",
+            )
+            .bind(Uuid::now_v7())
+            .bind(world.company_id)
+            .execute(&world.pool)
+            .await
+            .unwrap();
+
             world
                 .deliver(&shared_kernel::events::CompanyPurged {
                     company_id: world.company_id,
@@ -895,6 +906,7 @@ mod tests {
             };
             assert_eq!(remaining("products").await, 0);
             assert_eq!(remaining("stock_balances").await, 0);
+            assert_eq!(remaining("negative_balance_dismissals").await, 0);
             assert_eq!(remaining("movements").await, 0);
             let others: i64 = sqlx::query_scalar("SELECT count(*) FROM inventory.products")
                 .fetch_one(&world.pool)

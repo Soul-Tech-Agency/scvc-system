@@ -27,6 +27,7 @@ pub struct ListStockBalancesRequest {
     pub include_zero: bool,
     pub negative: bool,
     pub exclude_closed_harvests: bool,
+    pub exclude_dismissed: bool,
 }
 
 pub struct ListStockBalancesResponse {
@@ -78,6 +79,7 @@ impl ListStockBalancesUseCase {
             include_zero: request.include_zero,
             negative: request.negative,
             without_harvests: Vec::new(),
+            not_dismissed_by: request.exclude_dismissed.then(|| actor.user_id()).flatten(),
         };
         if request.exclude_closed_harvests {
             filter.without_harvests = self
@@ -199,6 +201,7 @@ mod tests {
             include_zero: false,
             negative: false,
             exclude_closed_harvests: false,
+            exclude_dismissed: false,
         }
     }
 
