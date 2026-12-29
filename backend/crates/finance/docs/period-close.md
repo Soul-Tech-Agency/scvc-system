@@ -211,7 +211,7 @@ Only the writes that carry a `PeriodTouch::month`, or that the unit of work or a
 - the category or plantio of a title with an intercompany or paid-by-other settlement in the month;
 - a new account or a new `opening_on` in the month or before it, and a write on a transaction of a removed or restored account.
 
-Not built: every row of the table below except the paying company's month for a credit card. `find_closed_months` has no caller, and `STOCK_LOCK_ACTIVE` is false.
+Not built: every row of the table below except the paying company's month for a credit card; cards are not offered yet (`CREDIT_CARDS_OFFERED` is false), so the screens list "pagamentos entre companhias" among what the month does not lock. `find_closed_months` has no caller, and `STOCK_LOCK_ACTIVE` is false.
 
 ### What the rule locks
 
@@ -224,7 +224,7 @@ Not built: every row of the table below except the paying company's month for a 
 | Intercompany, the paying company's side | Intercompany, below | 2 |
 | Stock movements dated in M | `crates/inventory/docs/period-close.md`, `crates/weighing/docs/stock.md`, `crates/farming/docs/applications.md` | 2b |
 
-- **Before slice 2b (Q-21):** the month close ships without the stock lock; a closed month's screens name what it does not lock yet: "O mês fechado ainda não trava notas fiscais, Funrural, folha, compensações da troca por insumos nem estoque." (farm: without "Funrural"; `locks.stock` true: without "estoque").
+- **Before slice 2b (Q-21):** the month close ships without the stock lock; a closed month's screens name what it does not lock yet: "O mês fechado ainda não trava notas fiscais, Funrural, folha, compensações da troca por insumos, pagamentos entre companhias nem estoque." (farm: without "Funrural"; `locks.stock` true: without "estoque").
 - `period_closed` on a month: "O mês {mm/aaaa} está fechado no financeiro. Para lançar ou corrigir nesse mês, o dono precisa reabrir o mês." (*proposed*).
 
 ### Funrural (decision 3, Q-11, Q-30 (fech.))
@@ -272,7 +272,7 @@ Approved by the Maestro under the user's delegation of 2026-12-19. Sent by `noti
 | Notice | Channel | Text |
 |---|---|---|
 | Account reopen | e-mail | Subject: `Conta {account_name} reaberta em {month} — {company_name}`. Body, one line each: `{reopened_by_name} reabriu a conta {account_name} em {month} na companhia {company_name}, em {date} às {time}.` · `Motivo: {reason}` · `Também foram reabertos: {also}.` (left out when `{also}` is empty) · `Até a conta ser fechada de novo, os lançamentos dela nesse mês podem ser alterados. Veja no {app_name}.` |
-| Month reopen | e-mail | Subject: `Mês {month} reaberto — {company_name}`. Body, one line each: `{reopened_by_name} reabriu o mês {month} no financeiro da companhia {company_name}, em {date} às {time}.` · `Motivo: {reason}` · `Até o mês ser fechado de novo, notas fiscais, Funrural, folha, encontros de contas e pagamentos entre companhias desse mês podem ser alterados. As contas continuam fechadas. Veja no {app_name}.` (farm: without "Funrural, "; once the stock lock is active, `locks.stock`: "…pagamentos entre companhias e estoque desse mês…") |
+| Month reopen | e-mail | Subject: `Mês {month} reaberto — {company_name}`. Body, one line each: `{reopened_by_name} reabriu o mês {month} no financeiro da companhia {company_name}, em {date} às {time}.` · `Motivo: {reason}` · `Até o mês ser fechado de novo, notas fiscais, Funrural, folha, encontros de contas e pagamentos entre companhias desse mês podem ser alterados. As contas continuam fechadas. Veja no {app_name}.` (farm: without "Funrural, "; once the stock lock is active, `locks.stock`: "…valores não cobrados, contas pagas por outra pessoa e estoque desse mês…") |
 | Both | WhatsApp (short; fits a Meta utility template) | `Fechamento reaberto na companhia {{1}}: {{2}} reabriu {{3}} no dia {{4}}. Motivo: {{5}}. Veja os detalhes no {app_name}.` `{{1}}` company; `{{2}}` who reopened; `{{3}}` `a conta {account_name} em {mm/aaaa}` or `o mês {mm/aaaa}`; `{{4}}` `{dd/mm/aaaa} às {HH:mm}`; `{{5}}` the reason without a final period. `{app_name}` is fixed text when the template is registered. No variable at the start or the end, none with a line break (Meta's template rules). Example: "Fechamento reaberto na companhia Cerealista Exemplo: Magno reabriu o mês 11/2026 no dia 19/12/2026 às 14:30. Motivo: Chegou uma nota de novembro depois do fechamento. Veja os detalhes no SCVC." |
 
 Who reopened is named as in `notification`'s other notices (a name not found follows that module's rule).

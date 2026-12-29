@@ -71,8 +71,9 @@ describe("MonthPage", () => {
     expect(within(table).getByRole("link", { name: "Ver Caixa da balança em 07/2026" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "O que este mês trava" })).toBeInTheDocument();
     expect(screen.getByText("Funrural")).toBeInTheDocument();
-    expect(screen.getByText("O mês fechado ainda não trava notas fiscais, Funrural, folha, compensações da troca por insumos nem estoque.")).toBeInTheDocument();
-    expect(screen.getAllByText("Ainda não trava, mesmo com o mês fechado")).toHaveLength(5);
+    expect(screen.getByText("O mês fechado ainda não trava notas fiscais, Funrural, folha, compensações da troca por insumos, pagamentos entre companhias nem estoque.")).toBeInTheDocument();
+    expect(screen.getAllByText("Ainda não trava, mesmo com o mês fechado")).toHaveLength(6);
+    expect(screen.getByText("Pagamentos entre companhias")).toBeInTheDocument();
     expect(screen.getByText("Conta Caixa da balança reaberta")).toBeInTheDocument();
     expect(screen.getByText("Motivo: “Nota de julho chegou depois.”")).toBeInTheDocument();
     expect(await seriousAxeViolations()).toEqual([]);
@@ -312,9 +313,9 @@ describe("MonthPage", () => {
     const dialog = await screen.findByRole("dialog", { name: "Reabrir Sicredi Principal em 07/2026?" });
     expect(within(dialog).getByText("Fechada em 03/08/2026 por Magno.")).toBeInTheDocument();
     expect(document.activeElement).toBe(within(dialog).getByLabelText("Motivo"));
-    expect(await within(dialog).findByText("O mês 07/2026 (valores não cobrados, contas pagas por outra pessoa e pagamentos entre companhias)")).toBeInTheDocument();
+    expect(await within(dialog).findByText("O mês 07/2026 (valores não cobrados e contas pagas por outra pessoa)")).toBeInTheDocument();
     expect(within(dialog).getByText("Sicredi Principal em 08/2026")).toBeInTheDocument();
-    expect(within(dialog).getByText("O mês 08/2026 (valores não cobrados, contas pagas por outra pessoa e pagamentos entre companhias)")).toBeInTheDocument();
+    expect(within(dialog).getByText("O mês 08/2026 (valores não cobrados e contas pagas por outra pessoa)")).toBeInTheDocument();
     expect(
       await within(dialog).findByText("Os outros donos serão avisados por e-mail e WhatsApp, com o seu nome e o motivo."),
     ).toBeInTheDocument();
@@ -342,7 +343,7 @@ describe("MonthPage", () => {
     expect(within(dialog).getByText("Fica registrado quem reabriu e o motivo.")).toBeInTheDocument();
     expect(
       within(dialog).getByText(
-        "Só o mês reabre: valores não cobrados, contas pagas por outra pessoa e pagamentos entre companhias deste mês voltam a aceitar alterações. As contas continuam fechadas.",
+        "Só o mês reabre: valores não cobrados e contas pagas por outra pessoa deste mês voltam a aceitar alterações. As contas continuam fechadas.",
       ),
     ).toBeInTheDocument();
     await user.type(within(dialog).getByLabelText("Motivo"), "Nota atrasada de julho.");
@@ -359,7 +360,7 @@ describe("MonthPage", () => {
     const button = await screen.findByRole("button", { name: "Fechar mês" });
     expect(button).toBeDisabled();
     expect(text(document.getElementById(button.getAttribute("aria-describedby") ?? ""))).toBe("Falta fechar: Caixa da balança.");
-    expect(screen.getByText("Este mês está reaberto: valores não cobrados, contas pagas por outra pessoa e pagamentos entre companhias voltam a aceitar alterações.")).toBeInTheDocument();
+    expect(screen.getByText("Este mês está reaberto: valores não cobrados e contas pagas por outra pessoa voltam a aceitar alterações.")).toBeInTheDocument();
     expect(screen.queryByText("Funrural")).not.toBeInTheDocument();
     first.unmount();
 
@@ -376,12 +377,12 @@ describe("MonthPage", () => {
     renderPage(<MonthPage month={MONTH} />);
     expect(
       await screen.findByText(
-        "Este mês está reaberto: valores não cobrados, contas pagas por outra pessoa e pagamentos entre companhias voltam a aceitar alterações.",
+        "Este mês está reaberto: valores não cobrados e contas pagas por outra pessoa voltam a aceitar alterações.",
       ),
     ).toBeInTheDocument();
     await user.click(await screen.findByRole("button", { name: "Fechar mês" }));
     const dialog = await screen.findByRole("alertdialog", { name: "Fechar o mês de julho de 2026?" });
-    expect(within(dialog).getByText("O mês volta a travar valores não cobrados, contas pagas por outra pessoa e pagamentos entre companhias. As contas continuam fechadas.")).toBeInTheDocument();
+    expect(within(dialog).getByText("O mês volta a travar valores não cobrados e contas pagas por outra pessoa. As contas continuam fechadas.")).toBeInTheDocument();
     await user.click(within(dialog).getByRole("button", { name: "Fechar mês" }));
     expect(await within(dialog).findByText("Ainda há contas abertas neste mês: Caixa da balança.")).toBeInTheDocument();
     expect(within(dialog).getByRole("link", { name: "Caixa da balança" })).toHaveAttribute(
@@ -469,9 +470,9 @@ describe("MonthPage", () => {
     expect(screen.getByText("Estoque")).toBeInTheDocument();
     expect(screen.getByText("Travado: movimentos, tickets e aplicações deste mês")).toBeInTheDocument();
     expect(screen.getByText("Travado: com data neste mês")).toBeInTheDocument();
-    expect(screen.getAllByText("Ainda não trava, mesmo com o mês fechado")).toHaveLength(4);
+    expect(screen.getAllByText("Ainda não trava, mesmo com o mês fechado")).toHaveLength(5);
     expect(
-      screen.getByText("O mês fechado ainda não trava notas fiscais, Funrural, folha nem compensações da troca por insumos."),
+      screen.getByText("O mês fechado ainda não trava notas fiscais, Funrural, folha, compensações da troca por insumos nem pagamentos entre companhias."),
     ).toBeInTheDocument();
   });
 

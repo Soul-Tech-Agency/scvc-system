@@ -114,7 +114,7 @@ export function lockLines(stockLocked: boolean): readonly LockLine[] {
     },
     {
       key: "month",
-      name: "Valores não cobrados, contas pagas por outra pessoa e pagamentos entre companhias",
+      name: "Valores não cobrados e contas pagas por outra pessoa",
       closed: "Travado: com data neste mês",
       open: "Trava quando o mês fecha",
     },
@@ -122,6 +122,7 @@ export function lockLines(stockLocked: boolean): readonly LockLine[] {
     { key: "funrural", name: "Funrural", closed: null, open: NOT_LOCKED_YET, grainMerchantOnly: true },
     { key: "payroll", name: "Folha de pagamento", closed: null, open: NOT_LOCKED_YET },
     { key: "barter", name: "Compensações da troca por insumos", closed: null, open: NOT_LOCKED_YET },
+    { key: "intercompany", name: "Pagamentos entre companhias", closed: null, open: NOT_LOCKED_YET },
     stockLocked
       ? {
           key: "stock",
@@ -375,7 +376,6 @@ function lockedList(withStock: boolean): string {
   const items = [
     "valores não cobrados",
     "contas pagas por outra pessoa",
-    "pagamentos entre companhias",
     ...(withStock ? ["estoque"] : []),
   ];
   const last = items.pop() ?? "";
@@ -388,6 +388,7 @@ function notLockedText(withFunrural: boolean, withStock: boolean): string {
     ...(withFunrural ? ["Funrural"] : []),
     "folha",
     "compensações da troca por insumos",
+    "pagamentos entre companhias",
     ...(withStock ? [] : ["estoque"]),
   ];
   const last = items.pop() ?? "";
