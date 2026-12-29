@@ -1,5 +1,6 @@
-//! CON-P1 (user, 2026-12-29): the preview of `finance_sale_update` says by how much a whole load
-//! passes its contract, and only then does the write carry `confirm_over_contract`.
+//! CON-P1 (user, 2026-12-29): the previews of `finance_sale_update` and
+//! `finance_sale_allocations_set` say by how much a load passes each contract, and only then does
+//! the write carry `confirm_over_contract`.
 
 use axum::extract::Path;
 use axum::http::StatusCode;
@@ -15,6 +16,7 @@ const PLACED: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000d1";
 const CONTRACT: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000d2";
 const DENIED: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000d3";
 const BY_VALUE: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000d4";
+const OTHER: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000d5";
 const UNREAD: &str = "Não foi possível conferir a quantidade do contrato agora. Se a carga passar do contrato, ela não será lançada.";
 
 const fn sc(sacks: i64) -> i64 {
@@ -141,4 +143,84 @@ async fn a_load_that_leaves_the_contract_makes_room_for_the_next_one_of_the_batc
 
     assert_eq!(line(&shown, 1), None);
     assert_eq!(flag(&shown, 1), None);
+}
+
+fn split(parts: &[(&str, i64)]) -> Value {
+    let allocations: Vec<Value> = parts
+        .iter()
+        .map(|(contract, quantity)| json!({ "contract_id": contract, "quantity": quantity }))
+        .collect();
+    json!({
+        "operation_id": "finance_sale_allocations_set",
+        "path_params": { "id": FREE },
+        "body": { "allocations": allocations, "confirm_over_contract": true },
+    })
+}
+
+fn warnings(shown: &Value) -> Vec<&str> {
+    shown["items"][0]["lines"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(Value::as_str)
+        .filter(|line| line.starts_with("Acima do contrato") || *line == UNREAD)
+        .collect()
+}
+
+#[tokio::test]
+async fn a_split_part_past_its_contract_shows_the_excess_and_is_confirmed() {
+    let server = server().await;
+
+    let shown = preview(&server, json!([split(&[(CONTRACT, sc(350))])])).await;
+
+    assert_eq!(
+        warnings(&shown),
+        [
+            "Acima do contrato: esta carga passa a quantidade do contrato 015 em 3.000 kg (50,00 sc). Ao confirmar, a carga é lançada mesmo assim."
+        ]
+    );
+    assert_eq!(flag(&shown, 0), Some(&json!(true)));
+}
+
+#[tokio::test]
+async fn a_split_part_that_fills_its_contract_exactly_is_not_confirmed() {
+    let server = server().await;
+
+    let shown = preview(&server, json!([split(&[(CONTRACT, sc(300))])])).await;
+
+    assert_eq!(warnings(&shown), Vec::<&str>::new());
+    assert_eq!(flag(&shown, 0), None);
+}
+
+#[tokio::test]
+async fn only_the_part_past_its_contract_is_shown() {
+    let server = server().await;
+
+    let shown = preview(
+        &server,
+        json!([split(&[(OTHER, sc(30)), (CONTRACT, sc(320))])]),
+    )
+    .await;
+
+    assert_eq!(
+        warnings(&shown),
+        [
+            "Acima do contrato: esta carga passa a quantidade do contrato 015 em 1.200 kg (20,00 sc). Ao confirmar, a carga é lançada mesmo assim."
+        ]
+    );
+    assert_eq!(flag(&shown, 0), Some(&json!(true)));
+}
+
+#[tokio::test]
+async fn a_split_with_a_contract_that_cannot_be_read_is_not_confirmed() {
+    let server = server().await;
+
+    let shown = preview(
+        &server,
+        json!([split(&[(DENIED, sc(30)), (CONTRACT, sc(320))])]),
+    )
+    .await;
+
+    assert_eq!(warnings(&shown), [UNREAD]);
+    assert_eq!(flag(&shown, 0), None);
 }

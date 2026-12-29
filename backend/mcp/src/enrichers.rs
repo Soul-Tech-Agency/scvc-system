@@ -41,6 +41,7 @@ pub const INVOICE_RETRY: &str = "fiscal_invoice_retry";
 pub const INVOICE_CANCEL: &str = "fiscal_invoice_cancel";
 const PURCHASE_REGISTER: &str = "finance_purchase_register";
 const SALE_UPDATE: &str = "finance_sale_update";
+const SALE_SPLIT: &str = "finance_sale_allocations_set";
 const OVER_CONTRACT_FLAG: &str = "confirm_over_contract";
 pub const OVER_CONTRACT_UNREAD: &str = "Não foi possível conferir a quantidade do contrato agora. Se a carga passar do contrato, ela não será lançada.";
 const REQUEST_REGISTER: &str = "procurement_purchase_request_register";
@@ -1092,7 +1093,7 @@ impl Assistant {
                     .extend(self.purchase_moment_line(identity, employees, body).await);
                 Ok(enriched)
             }
-            SALE_UPDATE => Ok(self
+            SALE_UPDATE | SALE_SPLIT => Ok(self
                 .sale_over_contract(identity, employees, body, before, batch)
                 .await),
             REQUEST_REGISTER => {
@@ -1268,9 +1269,9 @@ impl Assistant {
         }
     }
 
-    /// CON-P1: by how much a whole load passes its contract. The model's `confirm_over_contract` is
-    /// always dropped; it is set only with the line. Items of one batch on the same contract count
-    /// in sequence.
+    /// CON-P1: by how much a whole load, or each part of a split one, passes its contract. The
+    /// model's `confirm_over_contract` is always dropped; it is set only with the lines. Items of
+    /// one batch on the same contract count in sequence.
     async fn sale_over_contract(
         &self,
         identity: &Identity,
@@ -1284,7 +1285,6 @@ impl Assistant {
             _ => Map::new(),
         };
         sent.remove(OVER_CONTRACT_FLAG);
-        let target = uuid(&body["contract_id"]);
         let quantity = before.and_then(|sale| sale["quantity"].as_i64());
         let parts: Vec<(Uuid, i64)> = before
             .and_then(|sale| sale["allocations"].as_array())
@@ -1292,29 +1292,41 @@ impl Assistant {
             .flatten()
             .filter_map(|part| uuid(&part["contract_id"]).zip(part["quantity"].as_i64()))
             .collect();
-        let stays = target
-            .zip(quantity)
-            .is_some_and(|whole| parts.as_slice() == [whole]);
-        if target.is_some() || !body["price_per_sack"].is_null() {
+        let split = body["allocations"].as_array();
+        let targets: Vec<(Uuid, Option<i64>)> = match split {
+            Some(split) => split
+                .iter()
+                .filter_map(|part| Some((uuid(&part["contract_id"])?, part["quantity"].as_i64())))
+                .collect(),
+            None => uuid(&body["contract_id"])
+                .map(|contract| (contract, quantity))
+                .into_iter()
+                .collect(),
+        };
+        if split.is_some() || !targets.is_empty() || !body["price_per_sack"].is_null() {
             for (contract, part) in &parts {
                 batch.load(*contract, part.saturating_neg());
             }
         }
         let mut lines = Vec::new();
-        if let Some(contract) = target {
-            if !stays {
-                let after =
-                    quantity.map(|quantity| batch.loaded(contract).saturating_add(quantity));
+        let mut unread = false;
+        for (contract, added) in targets {
+            if !added.is_some_and(|added| parts.contains(&(contract, added))) {
+                let after = added.map(|added| batch.loaded(contract).saturating_add(added));
                 match self.excess(identity, employees, contract, after).await {
                     Some((number, excess)) if excess > 0 => {
-                        sent.insert(OVER_CONTRACT_FLAG.to_owned(), Value::Bool(true));
                         lines.push(over_contract_line(number.as_deref(), excess));
                     }
                     Some(_) => {}
-                    None => lines.push(OVER_CONTRACT_UNREAD.to_owned()),
+                    None => unread = true,
                 }
             }
-            batch.load(contract, quantity.unwrap_or_default());
+            batch.load(contract, added.unwrap_or_default());
+        }
+        if unread {
+            lines = vec![OVER_CONTRACT_UNREAD.to_owned()];
+        } else if !lines.is_empty() {
+            sent.insert(OVER_CONTRACT_FLAG.to_owned(), Value::Bool(true));
         }
         Enriched {
             lines,
