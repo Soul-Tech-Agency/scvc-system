@@ -186,10 +186,13 @@ pub(crate) mod tests {
     use crate::enterprise::entities::customer_tax_profile::CustomerTaxProfile;
     use crate::enterprise::entities::fiscal_profile::FiscalProfile;
     use crate::enterprise::entities::partner_tax_profile::PartnerTaxProfile;
-    use crate::enterprise::entities::tax_rule::TaxRule;
+    use crate::enterprise::entities::tax_rule::{
+        TaxRule, TaxRuleRecord, TaxRuleVersion, TaxRuleVersionRecord, VersionData,
+    };
     use crate::enterprise::value_objects::destination::Destination;
     use crate::enterprise::value_objects::invoice::{FileKind, IssueStatus};
     use crate::enterprise::value_objects::nfe_environment::NfeEnvironment;
+    use crate::enterprise::value_objects::payment_means::PaymentMeans;
     use crate::enterprise::value_objects::system_tax_profile::SystemTaxProfile;
 
     pub struct World {
@@ -804,6 +807,8 @@ pub(crate) mod tests {
         let item = &document.items[0];
         assert_eq!(item.quantity_grams, 30_000_000);
         assert_eq!(item.unit_price, 217);
+        assert_eq!(item.unit_price_decimal, "2.1666666667");
+        assert_eq!(document.payment_means, PaymentMeans::BankSlip);
         assert_eq!(item.value, 6_500_000);
         assert_eq!(item.unit, "KG");
         assert_eq!(item.description, "Milho em grão");
@@ -962,6 +967,82 @@ pub(crate) mod tests {
                 .next_number(),
             None
         );
+    }
+
+    fn without_taxes(rule: &TaxRule) -> TaxRule {
+        let version = rule.version().unwrap();
+        TaxRule::restore(TaxRuleRecord {
+            id: rule.id(),
+            company_id: rule.company_id(),
+            name: rule.name().to_string(),
+            scope: rule.scope().clone(),
+            revision: rule.revision(),
+            version: Some(
+                TaxRuleVersion::restore(TaxRuleVersionRecord {
+                    id: version.id(),
+                    company_id: version.company_id(),
+                    rule_id: version.rule_id(),
+                    data: VersionData {
+                        taxes: json!({}),
+                        ..version.data()
+                    },
+                    created_at: version.created_at(),
+                    deleted_at: None,
+                })
+                .unwrap(),
+            ),
+            next_change_on: None,
+            created_at: rule.created_at(),
+            deleted_at: None,
+        })
+        .unwrap()
+    }
+
+    #[tokio::test]
+    async fn each_setting_not_filled_has_its_sentence_and_no_number_is_taken() {
+        const TAXES: &str = "Falta preencher os impostos na regra fiscal Venda 5101 in_state todos. Preencha em Fiscal > Regras fiscais.";
+        const MEANS: &str =
+            "Falta preencher o meio de pagamento das parcelas. Preencha no Perfil fiscal.";
+        for (empty_taxes, empty_means, expected) in [
+            (true, false, TAXES.to_string()),
+            (false, true, MEANS.to_string()),
+            (true, true, format!("{TAXES}\n{MEANS}")),
+        ] {
+            let ids = ids();
+            let mut profile = ready_profile(ids.0);
+            if empty_means {
+                profile
+                    .change(crate::enterprise::entities::fiscal_profile::ProfileData {
+                        payment_means: None,
+                        ..profile.data()
+                    })
+                    .unwrap();
+            }
+            let world = world(ids, |producer| {
+                let rule = tax_rule(ids.0, producer.id(), Destination::InState, None, "5101");
+                Options {
+                    profile: Some(profile),
+                    rules: vec![if empty_taxes {
+                        without_taxes(&rule)
+                    } else {
+                        rule
+                    }],
+                    ..Options::default()
+                }
+            });
+
+            assert_eq!(pending_message(world.issue().await), expected);
+            assert!(world.invoices.all().is_empty());
+            assert!(world.gateway.calls().is_empty());
+            assert_eq!(
+                world
+                    .profiles
+                    .stored(world.company_id)
+                    .unwrap()
+                    .next_number(),
+                Some(1)
+            );
+        }
     }
 
     #[tokio::test]

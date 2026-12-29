@@ -19,6 +19,7 @@ use crate::enterprise::value_objects::invoice::{
     FileKind, InvoiceDirection, InvoiceKind, IssueStatus, OperationKind, SefazStep,
 };
 use crate::enterprise::value_objects::nfe_environment::NfeEnvironment;
+use crate::enterprise::value_objects::payment_means::PaymentMeans;
 use crate::enterprise::value_objects::system_tax_profile::SystemTaxProfile;
 use crate::enterprise::value_objects::tax_regime::TaxRegime;
 use crate::infra::gateways::danfe;
@@ -133,6 +134,7 @@ struct ProfileRow {
     series: Option<i32>,
     next_number: Option<i64>,
     next_production_number: Option<i64>,
+    payment_means: Option<String>,
     updated_at: DateTime<Utc>,
     certificate_owner: Option<String>,
     certificate_expires_at: Option<DateTime<Utc>>,
@@ -149,7 +151,7 @@ async fn profile(
         next_free_number!("p.next_number", "'homologation'"),
         " AS next_number, ",
         next_free_number!("p.next_production_number", "'production'"),
-        " AS next_production_number, p.updated_at,
+        " AS next_production_number, p.payment_means, p.updated_at,
                 c.owner AS certificate_owner, c.expires_at AS certificate_expires_at
          FROM fiscal.profiles p
          LEFT JOIN fiscal.certificates c ON c.company_id = p.company_id
@@ -180,6 +182,7 @@ async fn profile(
         "Atualizado em",
         "Titular do certificado",
         "Certificado vence em",
+        "Meio de pagamento das parcelas",
     ]);
     if let Some(row) = row {
         let regime: TaxRegime = row.tax_regime.parse().map_err(corrupt)?;
@@ -212,6 +215,12 @@ async fn profile(
                 .unwrap_or_default(),
             row.certificate_expires_at
                 .map(CsvField::date_time)
+                .unwrap_or_default(),
+            row.payment_means
+                .map(|means| means.parse::<PaymentMeans>())
+                .transpose()
+                .map_err(corrupt)?
+                .map(|means| CsvField::text(labels::payment_means(means)))
                 .unwrap_or_default(),
         ]);
     }
@@ -1518,7 +1527,7 @@ mod tests {
         assert_eq!(
             headers,
             [
-                "Id da companhia;Razão social;Nome fantasia;Inscrição estadual;Regime tributário;Rua;Número;Complemento;Bairro;Cidade;Código IBGE da cidade;UF;CEP;Ambiente;Série;Próximo número (homologação);Próximo número (produção);Atualizado em;Titular do certificado;Certificado vence em",
+                "Id da companhia;Razão social;Nome fantasia;Inscrição estadual;Regime tributário;Rua;Número;Complemento;Bairro;Cidade;Código IBGE da cidade;UF;CEP;Ambiente;Série;Próximo número (homologação);Próximo número (produção);Atualizado em;Titular do certificado;Certificado vence em;Meio de pagamento das parcelas",
                 "Id;Nome;Perfil do sistema;Criado em;Removido em",
                 "Id do parceiro;Id do perfil fiscal",
                 "Id;Nome;Operação;Id do perfil fiscal;Destino;NCM;Natureza da operação;CFOP;Impostos;Informações complementares;Criada em;Removida em",
@@ -1547,7 +1556,7 @@ mod tests {
         assert_eq!(
             lines(&files, TABLES[0])[1],
             format!(
-                "{};Cerealista Boa Safra Ltda;Boa Safra;9012345678;Regime normal;Rua das Flores;100;;Centro;Curitiba;4106902;PR;80010000;Homologação;1;2;;15/10/2026 10:30;TITULAR DO CERTIFICADO;15/10/2027 10:30",
+                "{};Cerealista Boa Safra Ltda;Boa Safra;9012345678;Regime normal;Rua das Flores;100;;Centro;Curitiba;4106902;PR;80010000;Homologação;1;2;;15/10/2026 10:30;TITULAR DO CERTIFICADO;15/10/2027 10:30;",
                 company.id
             )
         );
@@ -1889,7 +1898,7 @@ mod tests {
             assert!(!entry.path().contains("certificado"));
         }
         assert!(
-            lines(&exported, TABLES[0])[1].ends_with(";TITULAR DO CERTIFICADO;15/10/2027 10:30")
+            lines(&exported, TABLES[0])[1].ends_with(";TITULAR DO CERTIFICADO;15/10/2027 10:30;")
         );
     }
 
@@ -2232,7 +2241,7 @@ mod tests {
         assert_eq!(
             lines(&files, TABLES[0])[1],
             format!(
-                "{company_id};Cerealista Boa Safra Ltda;Boa Safra;9012345678;Regime normal;Rua das Flores;100;;Centro;Curitiba;4106902;PR;80010000;Homologação;;;7;15/10/2026 10:30;;"
+                "{company_id};Cerealista Boa Safra Ltda;Boa Safra;9012345678;Regime normal;Rua das Flores;100;;Centro;Curitiba;4106902;PR;80010000;Homologação;;;7;15/10/2026 10:30;;;"
             )
         );
     }
@@ -2276,13 +2285,18 @@ mod tests {
         let seed = Seed { pool: &pool };
         let company_id = Uuid::now_v7();
         seed.profile(company_id).await;
+        sqlx::query("UPDATE fiscal.profiles SET payment_means = '15' WHERE company_id = $1")
+            .bind(company_id)
+            .execute(&pool)
+            .await
+            .unwrap();
 
         let (files, _) = page(&pool, company_id, 1).await;
 
         assert_eq!(
             lines(&files, TABLES[0])[1],
             format!(
-                "{company_id};Cerealista Boa Safra Ltda;Boa Safra;9012345678;Regime normal;Rua das Flores;100;;Centro;Curitiba;4106902;PR;80010000;Homologação;1;2;;15/10/2026 10:30;;"
+                "{company_id};Cerealista Boa Safra Ltda;Boa Safra;9012345678;Regime normal;Rua das Flores;100;;Centro;Curitiba;4106902;PR;80010000;Homologação;1;2;;15/10/2026 10:30;;;Boleto bancário"
             )
         );
     }

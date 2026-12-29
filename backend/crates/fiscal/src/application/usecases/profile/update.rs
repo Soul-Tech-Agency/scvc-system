@@ -17,6 +17,7 @@ use crate::enterprise::entities::fiscal_profile::{
     FiscalProfile, ProfileData, next_after_last, typed_series,
 };
 use crate::enterprise::value_objects::nfe_environment::NfeEnvironment;
+use crate::enterprise::value_objects::payment_means::PaymentMeans;
 use crate::enterprise::value_objects::tax_regime::TaxRegime;
 
 #[derive(Default)]
@@ -29,6 +30,7 @@ pub struct UpdateProfileRequest {
     pub series: Option<i32>,
     pub last_homologation_number: Option<i64>,
     pub last_production_number: Option<i64>,
+    pub payment_means: Option<String>,
 }
 
 struct Numbering {
@@ -127,6 +129,10 @@ fn required<T>(value: Option<T>, field: &'static str, message: &str) -> Result<T
     value.ok_or_else(|| invalid(field, message))
 }
 
+fn typed_payment_means(means: Option<String>) -> Result<Option<PaymentMeans>, UseCaseError> {
+    Ok(means.map(|means| means.parse()).transpose()?)
+}
+
 fn first_data(
     request: UpdateProfileRequest,
     numbering: Numbering,
@@ -153,6 +159,7 @@ fn first_data(
         series: numbering.series,
         next_number: numbering.next_number,
         next_production_number: numbering.next_production_number,
+        payment_means: typed_payment_means(request.payment_means)?,
     })
 }
 
@@ -271,6 +278,7 @@ impl UpdateProfileUseCase {
             next_production_number: numbering
                 .next_production_number
                 .or(kept(series_changed, current.next_production_number)),
+            payment_means: typed_payment_means(request.payment_means)?.or(current.payment_means),
         };
         let changes = CounterChanges {
             homologation: data.next_number != current.next_number
@@ -420,6 +428,7 @@ mod tests {
             series: Some(1),
             last_homologation_number: Some(500),
             last_production_number: None,
+            payment_means: None,
         }
     }
 
@@ -532,6 +541,64 @@ mod tests {
         let action = &setup.profiles.actions()[0];
         assert_eq!(action.before.as_ref().unwrap()["series"], 1);
         assert_eq!(action.after.as_ref().unwrap()["series"], 2);
+    }
+
+    #[tokio::test]
+    async fn the_payment_means_starts_empty_and_only_a_code_of_the_list_fills_it() {
+        let company_id = Uuid::now_v7();
+        let setup = setup(vec![], vec![], company_id);
+        let with = |means: &str| UpdateProfileRequest {
+            payment_means: Some(means.to_string()),
+            ..UpdateProfileRequest::default()
+        };
+
+        let created = setup
+            .usecase
+            .handle(&owner(company_id), whole())
+            .await
+            .unwrap()
+            .data;
+        assert_eq!(created.payment_means(), None);
+
+        match setup.usecase.handle(&owner(company_id), with("99")).await {
+            Err(UseCaseError::Domain(DomainError::Invalid { field, message })) => {
+                assert_eq!(field, "payment_means");
+                assert_eq!(message, "Escolha o meio de pagamento das parcelas.");
+            }
+            other => panic!("expected invalid, got {:?}", other.err()),
+        }
+        assert!(matches!(
+            setup
+                .usecase
+                .handle(&member(company_id, &[]), with("15"))
+                .await,
+            Err(UseCaseError::Forbidden("owner"))
+        ));
+
+        let filled = setup
+            .usecase
+            .handle(&owner(company_id), with("15"))
+            .await
+            .unwrap()
+            .data;
+        assert_eq!(filled.payment_means(), Some(PaymentMeans::BankSlip));
+        let kept = setup
+            .usecase
+            .handle(
+                &owner(company_id),
+                UpdateProfileRequest {
+                    trade_name: Some(None),
+                    ..UpdateProfileRequest::default()
+                },
+            )
+            .await
+            .unwrap()
+            .data;
+        assert_eq!(kept.payment_means(), Some(PaymentMeans::BankSlip));
+        let actions = setup.profiles.actions();
+        assert_eq!(actions.len(), 3);
+        assert!(actions[1].before.as_ref().unwrap()["payment_means"].is_null());
+        assert_eq!(actions[1].after.as_ref().unwrap()["payment_means"], "15");
     }
 
     #[tokio::test]

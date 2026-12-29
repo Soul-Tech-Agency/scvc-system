@@ -8,6 +8,7 @@ use crate::enterprise::value_objects::access_key::AccessKey;
 use crate::enterprise::value_objects::destination::Destination;
 use crate::enterprise::value_objects::invoice::IssueStatus;
 use crate::enterprise::value_objects::nfe_environment::NfeEnvironment;
+use crate::enterprise::value_objects::payment_means::PaymentMeans;
 use crate::enterprise::value_objects::sealed_secret::CertificateSecret;
 use crate::enterprise::value_objects::state_registration::StateRegistration;
 use crate::enterprise::value_objects::tax_regime::TaxRegime;
@@ -48,6 +49,7 @@ pub struct NfeItem {
     pub cfop: String,
     pub quantity_grams: i64,
     pub unit_price: i64,
+    pub unit_price_decimal: String,
     pub value: i64,
     pub taxes: serde_json::Value,
 }
@@ -100,6 +102,7 @@ pub struct NfeDocument {
     pub recipient: NfeRecipient,
     pub items: Vec<NfeItem>,
     pub transport: NfeTransport,
+    pub payment_means: PaymentMeans,
     pub installments: Vec<NfeInstallment>,
     pub total: i64,
     pub additional_info: Option<String>,

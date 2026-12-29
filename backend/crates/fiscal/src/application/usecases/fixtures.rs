@@ -23,6 +23,7 @@ use crate::enterprise::value_objects::destination::Destination;
 use crate::enterprise::value_objects::fiscal_operation::FiscalOperation;
 use crate::enterprise::value_objects::invoice::{InvoiceKind, InvoiceOperation};
 use crate::enterprise::value_objects::ncm::Ncm;
+use crate::enterprise::value_objects::payment_means::PaymentMeans;
 use crate::enterprise::value_objects::sealed_secret::SealedSecret;
 use crate::enterprise::value_objects::tax_regime::TaxRegime;
 
@@ -105,6 +106,7 @@ pub fn profile_data() -> ProfileData {
         series: Some(1),
         next_number: Some(1),
         next_production_number: Some(1),
+        payment_means: Some(PaymentMeans::BankSlip),
     }
 }
 

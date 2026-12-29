@@ -73,6 +73,22 @@ impl Percent {
             whole.parse::<i64>().ok()? * 10_000 + format!("{fraction:0<4}").parse::<i64>().ok()?;
         (value <= FULL_PERCENT).then_some(Self(value))
     }
+
+    pub fn ten_thousandths(self) -> i64 {
+        self.0
+    }
+
+    /// With four decimals and a point, as the NF-e writes it.
+    pub fn text(self) -> String {
+        format!("{}.{:04}", self.0 / 10_000, self.0 % 10_000)
+    }
+
+    /// This share of an amount in cents, rounded half up. The amount is never negative.
+    pub fn of(self, amount: i64) -> i64 {
+        let full = i128::from(FULL_PERCENT);
+        let share = (i128::from(amount) * i128::from(self.0) + full / 2) / full;
+        i64::try_from(share).unwrap_or(i64::MAX)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -479,6 +495,19 @@ mod tests {
             Err(DomainError::Invalid { field, .. }) => field,
             other => panic!("expected invalid, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn a_percent_takes_its_share_rounded_half_up_and_writes_four_decimals() {
+        let percent = |text: &str| Percent::parse(text).unwrap();
+
+        assert_eq!(percent("12").of(6_500_000), 780_000);
+        assert_eq!(percent("50").of(1), 1);
+        assert_eq!(percent("49.9999").of(1), 0);
+        assert_eq!(percent("100").of(i64::MAX), i64::MAX);
+        assert_eq!(percent("7.6").text(), "7.6000");
+        assert_eq!(percent("0.05").text(), "0.0500");
+        assert_eq!(percent("1.65").ten_thousandths(), 16_500);
     }
 
     #[test]

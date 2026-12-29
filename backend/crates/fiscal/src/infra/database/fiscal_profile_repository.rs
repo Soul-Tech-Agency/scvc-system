@@ -17,6 +17,7 @@ use crate::enterprise::entities::fiscal_profile::{
     FiscalProfile, FiscalProfileRecord, ProfileData, company_name,
 };
 use crate::enterprise::value_objects::nfe_environment::NfeEnvironment;
+use crate::enterprise::value_objects::payment_means::PaymentMeans;
 use crate::enterprise::value_objects::sealed_secret::SealedSecret;
 use crate::enterprise::value_objects::tax_regime::TaxRegime;
 
@@ -29,7 +30,7 @@ macro_rules! select_profiles {
             next_free_number!("p.next_number", "'homologation'"),
             " AS next_number, ",
             next_free_number!("p.next_production_number", "'production'"),
-            " AS next_production_number, p.updated_at,
+            " AS next_production_number, p.payment_means, p.updated_at,
                     c.pfx, c.password, c.owner, c.expires_at, c.last_warned_days
              FROM fiscal.profiles p ",
             $join,
@@ -57,6 +58,7 @@ struct ProfileRow {
     series: Option<i32>,
     next_number: Option<i64>,
     next_production_number: Option<i64>,
+    payment_means: Option<String>,
     updated_at: DateTime<Utc>,
     pfx: Option<Vec<u8>>,
     password: Option<Vec<u8>>,
@@ -109,6 +111,11 @@ impl ProfileRow {
                 series: self.series,
                 next_number: self.next_number,
                 next_production_number: self.next_production_number,
+                payment_means: self
+                    .payment_means
+                    .map(|means| means.parse::<PaymentMeans>())
+                    .transpose()
+                    .map_err(corrupt)?,
             },
             environment: self
                 .environment
@@ -236,9 +243,9 @@ impl PgFiscalProfileRepository {
             "INSERT INTO fiscal.profiles
                (company_id, legal_name, trade_name, state_registration, tax_regime, street, number,
                 complement, district, city, city_code, state, zip, environment, series, next_number,
-                updated_at, next_production_number)
+                updated_at, next_production_number, payment_means)
              VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17,
-                     $18)
+                     $18, $20)
              ON CONFLICT (company_id) DO UPDATE SET
                legal_name = EXCLUDED.legal_name,
                trade_name = EXCLUDED.trade_name,
@@ -278,6 +285,10 @@ impl PgFiscalProfileRepository {
                  THEN fiscal.profiles.next_production_number
                  ELSE EXCLUDED.next_production_number
                END,
+               payment_means = CASE
+                 WHEN $19 THEN EXCLUDED.payment_means
+                 ELSE fiscal.profiles.payment_means
+               END,
                updated_at = EXCLUDED.updated_at",
         )
         .bind(profile.company_id())
@@ -299,6 +310,7 @@ impl PgFiscalProfileRepository {
         .bind(profile.updated_at())
         .bind(profile.next_production_number())
         .bind(numbering)
+        .bind(profile.payment_means().map(|means| means.as_str()))
         .execute(&mut *tx)
         .await?;
         if let Some(certificate) = profile.certificate() {
@@ -486,6 +498,84 @@ mod tests {
             [expiry(&stored, None)]
         );
         assert!(repository.find(Uuid::now_v7()).await.unwrap().is_none());
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn an_update_changes_the_payment_means_and_the_other_saves_keep_the_stored_one(
+        pool: PgPool,
+    ) {
+        migrate(&pool).await;
+        let repository = PgFiscalProfileRepository::new(pool.clone());
+        let company_id = Uuid::now_v7();
+        let stale = profile(company_id);
+        repository.save(&stale, &action(company_id)).await.unwrap();
+        let mut changed = stale.clone();
+        changed
+            .change(ProfileData {
+                payment_means: Some(PaymentMeans::StaticPix),
+                ..changed.data()
+            })
+            .unwrap();
+        repository
+            .save_update(&changed, CounterChanges::default(), &action(company_id))
+            .await
+            .unwrap();
+
+        repository.save(&stale, &action(company_id)).await.unwrap();
+
+        let found = repository.find(company_id).await.unwrap().unwrap();
+        assert_eq!(found.payment_means(), Some(PaymentMeans::StaticPix));
+    }
+
+    const PAYMENT_MEANS_VERSION: i64 = 20_270_104_120_000;
+    const PAYMENT_MEANS_DOWN: &str =
+        include_str!("../../../migrations/20270104120000_add_payment_means.down.sql");
+
+    #[sqlx::test(migrations = false)]
+    async fn the_payment_means_column_starts_empty_on_the_stored_profiles_and_is_not_dropped_filled(
+        pool: PgPool,
+    ) {
+        migrate(&pool).await;
+        sqlx::raw_sql(PAYMENT_MEANS_DOWN)
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query("DELETE FROM fiscal._sqlx_migrations WHERE version = $1")
+            .bind(PAYMENT_MEANS_VERSION)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let company_id = Uuid::now_v7();
+        sqlx::query(
+            "INSERT INTO fiscal.profiles
+               (company_id, legal_name, state_registration, tax_regime, street, number, district,
+                city, city_code, state, zip, environment, series, next_number, updated_at)
+             VALUES ($1, 'Cerealista Boa Safra Ltda', '9012345678', 'normal', 'Rua das Flores',
+                     '100', 'Centro', 'Curitiba', '4106902', 'PR', '80010000', 'homologation', 1,
+                     43, now())",
+        )
+        .bind(company_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        crate::migrate(&pool).await.unwrap();
+
+        let repository = PgFiscalProfileRepository::new(pool.clone());
+        let found = repository.find(company_id).await.unwrap().unwrap();
+        assert_eq!(found.payment_means(), None);
+        assert_eq!((found.series(), found.next_number()), (Some(1), Some(43)));
+
+        sqlx::query("UPDATE fiscal.profiles SET payment_means = '15'")
+            .execute(&pool)
+            .await
+            .unwrap();
+        assert!(
+            sqlx::raw_sql(PAYMENT_MEANS_DOWN)
+                .execute(&pool)
+                .await
+                .is_err()
+        );
     }
 
     #[sqlx::test(migrations = false)]

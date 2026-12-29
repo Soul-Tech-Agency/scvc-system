@@ -5,6 +5,7 @@ use crate::enterprise::value_objects::invoice::{
     InvoiceDirection, InvoiceKind, IssueStatus, OperationKind, SefazStep,
 };
 use crate::enterprise::value_objects::nfe_environment::NfeEnvironment;
+use crate::enterprise::value_objects::payment_means::PaymentMeans;
 use crate::enterprise::value_objects::system_tax_profile::SystemTaxProfile;
 use crate::enterprise::value_objects::tax_regime::TaxRegime;
 
@@ -14,6 +15,19 @@ pub fn tax_regime(regime: TaxRegime) -> &'static str {
         TaxRegime::SimplesExcess => "Simples Nacional, excesso de sublimite",
         TaxRegime::Normal => "Regime normal",
         TaxRegime::Mei => "MEI",
+    }
+}
+
+pub fn payment_means(means: PaymentMeans) -> &'static str {
+    match means {
+        PaymentMeans::Cash => "Dinheiro",
+        PaymentMeans::Check => "Cheque",
+        PaymentMeans::BankSlip => "Boleto bancário",
+        PaymentMeans::Deposit => "Depósito bancário",
+        PaymentMeans::DynamicPix => "PIX dinâmico",
+        PaymentMeans::BankTransfer => "Transferência bancária",
+        PaymentMeans::StaticPix => "PIX estático",
+        PaymentMeans::NoPayment => "Sem pagamento",
     }
 }
 
@@ -106,6 +120,8 @@ mod tests {
         );
         assert_eq!(tax_regime(TaxRegime::Normal), "Regime normal");
         assert_eq!(tax_regime(TaxRegime::Mei), "MEI");
+        assert_eq!(payment_means(PaymentMeans::BankSlip), "Boleto bancário");
+        assert_eq!(payment_means(PaymentMeans::NoPayment), "Sem pagamento");
         assert_eq!(environment(NfeEnvironment::Homologation), "Homologação");
         assert_eq!(environment(NfeEnvironment::Production), "Produção");
         assert_eq!(fiscal_operation(FiscalOperation::Sale), "Venda");

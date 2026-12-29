@@ -476,6 +476,8 @@ mod tests {
         assert_eq!(document["items"][0]["cfop"], "5101");
         assert_eq!(document["items"][0]["quantity_grams"], 30_000_000);
         assert_eq!(document["items"][0]["unit_price"], 217);
+        assert_eq!(document["items"][0]["unit_price_decimal"], "2.1666666667");
+        assert_eq!(document["payment_means"], "15");
         assert_eq!(document["items"][0]["value"], 6_500_000);
         assert_eq!(document["installments"][0]["amount"], 6_500_000);
         assert_eq!(document["installments"][0]["due_on"], "2026-11-10");
@@ -861,6 +863,17 @@ mod tests {
         let changes: Vec<(&str, Change)> = vec![
             ("quantity", Box::new(|d| d.items[0].quantity_grams += 1_000)),
             ("price", Box::new(|d| d.items[0].unit_price += 1)),
+            (
+                "exact price",
+                Box::new(|d| d.items[0].unit_price_decimal = "2.1666666668".to_string()),
+            ),
+            (
+                "payment means",
+                Box::new(|d| {
+                    d.payment_means =
+                        crate::enterprise::value_objects::payment_means::PaymentMeans::Cash;
+                }),
+            ),
             ("value", Box::new(|d| d.items[0].value += 1)),
             (
                 "installment",

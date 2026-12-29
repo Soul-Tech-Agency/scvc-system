@@ -14,9 +14,7 @@ use fiscal_sefaz::urls::get_sefaz_url;
 use shared_kernel::{DomainError, UseCaseError};
 use tokio::sync::Semaphore;
 
-use super::nfe_xml::{
-    BuildError, DATA_PENDING, PendingData, build, engine_detail, environment as sefaz_environment,
-};
+use super::nfe_xml::{BuildError, build, engine_detail, environment as sefaz_environment};
 use super::pfx::Interrupted;
 use super::sefaz_client::SefazClient;
 use super::{danfe, icp_brasil, pfx, sefaz_answers, sefaz_corrections, sefaz_voidings};
@@ -35,7 +33,6 @@ const TURN_WAIT: Duration = Duration::from_secs(30);
 
 pub struct FiscalCrateGateway {
     client: SefazClient,
-    pending: PendingData,
     supplier: TechnicalSupplier,
 }
 
@@ -85,11 +82,22 @@ fn engine_failed(error: FiscalError) -> UseCaseError {
     gateway_error(engine_detail(&error))
 }
 
+const PRODUCTION_CLOSED: &str = "A emissão de notas em produção ainda não está liberada neste sistema. Use o ambiente de homologação.";
+
+fn only_homologation(environment: NfeEnvironment) -> Result<(), DomainError> {
+    match environment {
+        NfeEnvironment::Homologation => Ok(()),
+        NfeEnvironment::Production => Err(DomainError::Rule {
+            code: "production_issuing_closed",
+            message: PRODUCTION_CLOSED.to_string(),
+        }),
+    }
+}
+
 const NOT_BUILDABLE: &str = "Não foi possível montar a nota com estes dados.";
 
 fn not_buildable(error: BuildError) -> UseCaseError {
     let (code, message) = match error {
-        BuildError::Pending => ("nfe_data_pending", DATA_PENDING.to_string()),
         BuildError::Refused(message) => ("nfe_not_buildable", message),
         BuildError::Engine(detail) => {
             tracing::warn!(detail = %detail, "the NF-e engine could not build the note");
@@ -190,7 +198,6 @@ impl FiscalCrateGateway {
         let roots = icp_brasil::bundled()?;
         Ok(Self {
             client: SefazClient::new(roots).map_err(|error| error.to_string())?,
-            pending: PendingData::undefined(),
             supplier,
         })
     }
@@ -221,11 +228,11 @@ impl FiscalCrateGateway {
 #[async_trait]
 impl NfeGateway for FiscalCrateGateway {
     async fn validate(&self, document: &NfeDocument) -> Result<(), UseCaseError> {
+        only_homologation(document.environment)?;
         let supplier = self.supplier_of(document)?;
         let document = document.clone();
-        let pending = self.pending;
         blocking(move || {
-            build(&document, pending, supplier.as_ref())
+            build(&document, supplier.as_ref())
                 .map(|_| ())
                 .map_err(not_buildable)
         })
@@ -238,6 +245,7 @@ impl NfeGateway for FiscalCrateGateway {
         environment: NfeEnvironment,
         document: &NfeDocument,
     ) -> Result<SignedNfe, UseCaseError> {
+        only_homologation(environment)?;
         if document.environment != environment {
             return Err(gateway_error("the note was built for another environment"));
         }
@@ -252,19 +260,14 @@ impl NfeGateway for FiscalCrateGateway {
         let supplier = self.supplier_of(document)?;
         let document = document.clone();
         let certificate = certificate.clone();
-        let pending = self.pending;
         opening(move || {
-            let built = build(&document, pending, supplier.as_ref()).map_err(not_buildable)?;
+            let built = build(&document, supplier.as_ref()).map_err(not_buildable)?;
             let identity = open(&certificate)?;
-            let signed = built
-                .sign_with(|xml| {
-                    let xml = canonical_quotes(xml);
-                    sign_xml(&xml, &identity.private_key, &identity.certificate)
-                })
-                .map_err(engine_failed)?;
+            let xml = canonical_quotes(built.xml());
             Ok(SignedNfe {
-                xml: signed.signed_xml().to_string(),
-                access_key: AccessKey::new(signed.access_key())?,
+                xml: sign_xml(&xml, &identity.private_key, &identity.certificate)
+                    .map_err(engine_failed)?,
+                access_key: AccessKey::new(built.access_key())?,
             })
         })
         .await
@@ -276,6 +279,7 @@ impl NfeGateway for FiscalCrateGateway {
         environment: NfeEnvironment,
         signed_xml: &str,
     ) -> Result<SefazReply, UseCaseError> {
+        only_homologation(environment)?;
         let access_key =
             key_in(signed_xml).ok_or_else(|| gateway_error("the signed XML has no access key"))?;
         let state = state_of(access_key)?;
@@ -435,13 +439,12 @@ mod tests {
     use super::*;
     use crate::enterprise::value_objects::technical_supplier::SupplierField;
     use crate::enterprise::value_objects::technical_supplier::tests::{configured, with};
-    use crate::infra::gateways::nfe_xml::tests::{code_hash, document, sample_data};
+    use crate::infra::gateways::nfe_xml::tests::{code_hash, document, sixty_five_thousand, taxed};
 
-    fn gateway(pending: PendingData) -> FiscalCrateGateway {
+    fn gateway() -> FiscalCrateGateway {
         FiscalCrateGateway {
             client: SefazClient::new(vec![reqwest::Certificate::from_der(&[0x30, 0x00]).unwrap()])
                 .unwrap(),
-            pending,
             supplier: configured(),
         }
     }
@@ -586,7 +589,7 @@ mod tests {
         ] {
             assert_eq!(canonical_quotes(engine), canonical);
         }
-        let without_quotes = build(&document(), sample_data(), None).unwrap();
+        let without_quotes = build(&document(), None).unwrap();
         assert_eq!(canonical_quotes(without_quotes.xml()), without_quotes.xml());
     }
 
@@ -596,7 +599,7 @@ mod tests {
         const TYPED_ENTITY: &str = "Lote d'água \"A\" &quot; & < 5 > 3";
         let gateway = FiscalCrateGateway {
             supplier: with(SupplierField::Contact, Some(NAME)).0,
-            ..gateway(sample_data())
+            ..gateway()
         };
         let certificate = CertificateSecret::new(
             pfx::tests::real_file_bytes().remove(0),
@@ -604,15 +607,13 @@ mod tests {
         );
         let mut quoted = document();
         quoted.emitter.legal_name = NAME.to_string();
-        quoted.recipient.party.name = NAME.to_string();
         quoted.items[0].description = NAME.to_string();
         quoted.transport.carrier.as_mut().unwrap().name = NAME.to_string();
         quoted.additional_info = Some(TYPED_ENTITY.to_string());
 
-        for mut note in [document(), quoted] {
-            note.environment = NfeEnvironment::Production;
+        for note in [document(), quoted] {
             let signed = gateway
-                .sign(&certificate, NfeEnvironment::Production, &note)
+                .sign(&certificate, NfeEnvironment::Homologation, &note)
                 .await
                 .unwrap()
                 .xml;
@@ -639,24 +640,70 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn while_the_accountants_data_is_pending_validation_refuses_the_note() {
-        match gateway(PendingData::undefined())
-            .validate(&document())
-            .await
-        {
-            Err(UseCaseError::Domain(DomainError::Rule { code, message })) => {
-                assert_eq!(code, "nfe_data_pending");
-                assert_eq!(message, DATA_PENDING);
-            }
-            other => panic!("expected nfe_data_pending, got {other:?}"),
-        }
-    }
-
     fn rule_of(result: Result<(), UseCaseError>) -> (&'static str, String) {
         match result {
             Err(UseCaseError::Domain(DomainError::Rule { code, message })) => (code, message),
             other => panic!("expected a rule, got {other:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn the_signature_covers_the_price_and_the_taxes_written_after_the_build() {
+        let certificate = CertificateSecret::new(
+            pfx::tests::real_file_bytes().remove(0),
+            pfx::tests::PASSWORD.to_string(),
+        );
+        let mut note = sixty_five_thousand();
+        note.items[0].taxes = taxed();
+
+        let signed = gateway()
+            .sign(&certificate, NfeEnvironment::Homologation, &note)
+            .await
+            .unwrap();
+
+        assert_signed_as_read(&signed.xml, "infNFe");
+        let read = roxmltree::Document::parse(&signed.xml).unwrap();
+        for (field, expected) in [
+            ("vUnCom", "2.1666666667"),
+            ("vUnTrib", "2.1666666667"),
+            ("vICMSDif", "3900.00"),
+            ("vNF", "65000.00"),
+        ] {
+            assert_eq!(
+                sefaz_answers::text_of(read.root(), field),
+                Some(expected),
+                "{field}"
+            );
+        }
+        assert_eq!(key_in(&signed.xml), Some(signed.access_key.as_str()));
+    }
+
+    #[tokio::test]
+    async fn a_note_in_production_is_never_validated_signed_or_transmitted() {
+        let mut production = document();
+        production.environment = NfeEnvironment::Production;
+        let certificate = CertificateSecret::new(
+            pfx::tests::real_file_bytes().remove(0),
+            pfx::tests::PASSWORD.to_string(),
+        );
+
+        let refused = [
+            gateway().validate(&production).await,
+            gateway()
+                .sign(&certificate, NfeEnvironment::Production, &production)
+                .await
+                .map(|_| ()),
+            gateway()
+                .transmit(&certificate, NfeEnvironment::Production, "<NFe/>")
+                .await
+                .map(|_| ()),
+        ];
+
+        for result in refused {
+            assert_eq!(
+                rule_of(result),
+                ("production_issuing_closed", PRODUCTION_CLOSED.to_string())
+            );
         }
     }
 
@@ -718,7 +765,7 @@ mod tests {
         let mut long = document();
         long.items[0].description = "M".repeat(121);
 
-        let (code, message) = rule_of(gateway(sample_data()).validate(&long).await);
+        let (code, message) = rule_of(gateway().validate(&long).await);
 
         assert_eq!(code, "nfe_not_buildable");
         assert!(message.starts_with("O nome do produto passa de 120 caracteres"));
@@ -729,7 +776,7 @@ mod tests {
         let mut series_too_long = document();
         series_too_long.series = 1_000;
 
-        let (code, message) = rule_of(gateway(sample_data()).validate(&series_too_long).await);
+        let (code, message) = rule_of(gateway().validate(&series_too_long).await);
 
         assert_eq!(code, "nfe_not_buildable");
         assert_eq!(message, NOT_BUILDABLE);
@@ -740,7 +787,7 @@ mod tests {
         let mut mei = document();
         mei.emitter.tax_regime = crate::enterprise::value_objects::tax_regime::TaxRegime::Mei;
 
-        let (code, message) = rule_of(gateway(sample_data()).validate(&mei).await);
+        let (code, message) = rule_of(gateway().validate(&mei).await);
 
         assert_eq!(code, "nfe_not_buildable");
         assert_eq!(
@@ -751,14 +798,14 @@ mod tests {
 
     #[tokio::test]
     async fn with_complete_data_the_note_validates() {
-        assert!(gateway(sample_data()).validate(&document()).await.is_ok());
+        assert!(gateway().validate(&document()).await.is_ok());
     }
 
     #[tokio::test]
     async fn without_the_suppliers_code_only_a_note_of_parana_is_refused() {
         let unconfigured = FiscalCrateGateway {
             supplier: TechnicalSupplier::default(),
-            ..gateway(sample_data())
+            ..gateway()
         };
         let mut sao_paulo = document();
         sao_paulo.emitter.address = crate::application::usecases::fixtures::address("SP");
@@ -799,7 +846,7 @@ mod tests {
             let mut note = document();
             note.number = number;
 
-            let signed = gateway(sample_data())
+            let signed = gateway()
                 .sign(&certificate, NfeEnvironment::Homologation, &note)
                 .await
                 .unwrap();
@@ -817,7 +864,7 @@ mod tests {
 
     #[tokio::test]
     async fn signing_needs_a_certificate_that_opens() {
-        let result = gateway(sample_data())
+        let result = gateway()
             .sign(
                 &CertificateSecret::new(b"not a pfx".to_vec(), "senha".to_string()),
                 NfeEnvironment::Homologation,
@@ -832,7 +879,7 @@ mod tests {
     async fn signing_refuses_fast_a_certificate_that_asks_for_too_many_iterations() {
         let started = std::time::Instant::now();
 
-        let result = gateway(sample_data())
+        let result = gateway()
             .sign(
                 &CertificateSecret::new(
                     crate::infra::gateways::pfx::tests::costly_certificate(),
@@ -944,7 +991,7 @@ mod tests {
 
     #[tokio::test]
     async fn signing_a_certificate_that_panics_fiscal_crypto_is_a_gateway_failure() {
-        let result = gateway(sample_data())
+        let result = gateway()
             .sign(
                 &CertificateSecret::new(
                     crate::infra::gateways::pfx::tests::panicking_certificate(),
@@ -978,7 +1025,7 @@ mod tests {
         let issuer = document(COMPANY_CNPJ);
         let key = access_key(1);
 
-        let result = within_two_seconds(gateway(sample_data()).cancel(
+        let result = within_two_seconds(gateway().cancel(
             &costly_certificate(),
             NfeEnvironment::Homologation,
             CancelRequest {
@@ -1000,13 +1047,13 @@ mod tests {
         let key = access_key(1);
         let signed = format!("<NFe><infNFe Id=\"NFe{}\"></infNFe></NFe>", key.as_str());
 
-        let transmitted = within_two_seconds(gateway(sample_data()).transmit(
+        let transmitted = within_two_seconds(gateway().transmit(
             &costly_certificate(),
             NfeEnvironment::Homologation,
             &signed,
         ))
         .await;
-        let queried = within_two_seconds(gateway(sample_data()).query(
+        let queried = within_two_seconds(gateway().query(
             &costly_certificate(),
             NfeEnvironment::Homologation,
             &key,
@@ -1020,7 +1067,7 @@ mod tests {
 
     #[tokio::test]
     async fn renders_the_danfe_off_the_runtime() {
-        let pdf = gateway(sample_data())
+        let pdf = gateway()
             .danfe(&crate::infra::gateways::danfe::data::tests::authorized_xml())
             .await
             .unwrap();

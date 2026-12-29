@@ -8962,7 +8962,8 @@ mod tests {
                     },
                     "series": 1,
                     "last_homologation_number": 0,
-                    "last_production_number": 0
+                    "last_production_number": 0,
+                    "payment_means": "15"
                 })),
             )
             .await;

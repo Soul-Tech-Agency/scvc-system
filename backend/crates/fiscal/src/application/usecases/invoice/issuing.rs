@@ -36,16 +36,17 @@ use crate::application::usecases::tax_profile::ensure_defaults;
 use crate::enterprise::entities::certificate::brasilia_date;
 use crate::enterprise::entities::fiscal_profile::{FiscalProfile, incomplete};
 use crate::enterprise::entities::invoice::{Invoice, SefazAnswer};
-use crate::enterprise::entities::tax_rule::{RULE_CHANGED, TaxRule, missing_rule};
+use crate::enterprise::entities::tax_rule::{RULE_CHANGED, TaxRule, TaxRuleVersion, missing_rule};
 use crate::enterprise::value_objects::destination::Destination;
 use crate::enterprise::value_objects::fiscal_operation::FiscalOperation;
 use crate::enterprise::value_objects::invoice::{
     FileKind, InvoiceOperation, IssueStatus, SefazStep,
 };
 use crate::enterprise::value_objects::nfe_environment::NfeEnvironment;
+use crate::enterprise::value_objects::payment_means::PaymentMeans;
 use crate::enterprise::value_objects::sealed_secret::CertificateSecret;
 use crate::enterprise::value_objects::state_registration::StateRegistration;
-use crate::enterprise::value_objects::unit_price::price_per_kilogram;
+use crate::enterprise::value_objects::unit_price::{exact_price_per_kilogram, price_per_kilogram};
 use crate::enterprise::value_objects::vehicle::{
     NoteVehicle, VehicleRole, VehicleUf, plate_invalid, plate_key, uf_missing,
 };
@@ -303,6 +304,35 @@ async fn ticket_vehicles(
         .collect()
 }
 
+const PAYMENT_MEANS_MISSING: &str =
+    "Falta preencher o meio de pagamento das parcelas. Preencha no Perfil fiscal.";
+
+fn filled_settings(
+    rule_name: &str,
+    version: &TaxRuleVersion,
+    profile: &FiscalProfile,
+) -> Result<PaymentMeans, UseCaseError> {
+    let taxes_missing = (!version.pending_taxes().is_empty()).then(|| {
+        format!(
+            "Falta preencher os impostos na regra fiscal {rule_name}. Preencha em Fiscal > Regras fiscais."
+        )
+    });
+    match (taxes_missing, profile.payment_means()) {
+        (None, Some(means)) => Ok(means),
+        (taxes, means) => Err(rule(
+            "nfe_data_pending",
+            &[
+                taxes,
+                means.is_none().then(|| PAYMENT_MEANS_MISSING.to_string()),
+            ]
+            .into_iter()
+            .flatten()
+            .collect::<Vec<_>>()
+            .join("\n"),
+        )),
+    }
+}
+
 pub struct PrepareInput {
     pub mode: PrepareMode,
     pub profile: FiscalProfile,
@@ -445,6 +475,7 @@ pub async fn prepare(
         .version()
         .cloned()
         .ok_or(UseCaseError::NotFound("tax_rule_version"))?;
+    let payment_means = filled_settings(chosen.name(), &version, &profile)?;
 
     let transport = match &sale.freight {
         None => NfeTransport {
@@ -529,11 +560,13 @@ pub async fn prepare(
                 cfop: version.cfop().as_str().to_string(),
                 quantity_grams: item.quantity,
                 unit_price: price_per_kilogram(item.price_per_sack),
+                unit_price_decimal: exact_price_per_kilogram(item.price_per_sack),
                 value: item.value,
                 taxes: version.taxes().clone(),
             })
             .collect(),
         transport,
+        payment_means,
         installments: sale
             .installments
             .iter()
@@ -817,6 +850,7 @@ pub fn preview_document(document: &NfeDocument) -> Value {
             "cfop": item.cfop,
             "quantity_grams": item.quantity_grams,
             "unit_price": item.unit_price,
+            "unit_price_decimal": item.unit_price_decimal,
             "value": item.value,
             "taxes": item.taxes,
         })).collect::<Vec<_>>(),
@@ -834,6 +868,7 @@ pub fn preview_document(document: &NfeDocument) -> Value {
                 "uf": vehicle.uf.as_ref().map(VehicleUf::as_str),
             })).collect::<Vec<_>>(),
         },
+        "payment_means": document.payment_means.as_str(),
         "installments": document.installments.iter().map(|installment| json!({
             "number": installment.number,
             "due_on": installment.due_on,

@@ -16,6 +16,7 @@ The company as the issuer of notes. One per company.
 | series | `Option<i32>` | **starts empty**, set only by the owner; typed **0 to 889** (890 to 899, NF-e avulsa, and 900 to 999, the old SCAN contingency, are reserved by SEFAZ and never used by the company's system; user, 2026-12-17, Q-26 (nfe)); a stored value of 0 to 999 is kept as stored (the database's `CHECK` is 0 to 999); see Series and last number start empty |
 | next_number | `Option<i64>` | the **homologation** counter: the next homologation note's number in the series, 1 to 999,999,999, or 1,000,000,000 once 999,999,999 was issued (the series is exhausted, `series_exhausted`) (ADR 0050 D3.1: the counter every note issued before N1 used); **starts empty**: the owner types the last number issued (0 to 999,999,998) and the system stores it plus 1 |
 | next_production_number | `Option<i64>` | the **production** counter (ADR 0050 D3.1, N1), set the same way; starts empty on every profile |
+| payment_means | `Option<PaymentMeans>` | the payment means of every note's installments (`tPag`), by its NF-e code: `01` dinheiro, `02` cheque, `15` boleto, `16` depósito, `17` PIX dinâmico, `18` transferência, `20` PIX estático, `90` sem pagamento. The codes that need more data on the note (cards, `99` outros) are not offered. **Starts empty**; set, it can be changed but not cleared. Empty, no note is issued (`nfe_data_pending`) |
 | certificate | `Option<Certificate>` | the A1 certificate, once uploaded: the `.pfx` file and its password, encrypted, the `owner` (the name in it), `expires_at`, and `last_warned_days` (see Certificate and Certificate expiry warning) |
 | updated_at | `DateTime<Utc>` | |
 
@@ -100,7 +101,7 @@ The company as the issuer of notes. One per company.
 
 | Usecase | Who can | Rules |
 |---|---|---|
-| profile get / update | owner only (`get` also `fiscal_profile:read`: decided, not built, #142) | `update` changes everything but `environment`, each counter after the first issued note of its own environment on the current series (`next_number_locked`), and the certificate; a series change empties both counters (Changing the series). The series and counters start empty and each counter is set from the last number issued (Series and last number start empty). No permission lets anyone else change the profile, the accountant included: he sees it and asks the owner (user, 2026-12-17, Q-21 (nfe) (a)). Decided, not built (#142): the installments' payment means joins the profile, starting empty (Q-23 (nfe) (a)) |
+| profile get / update | owner only (`get` also `fiscal_profile:read`: decided, not built, #142) | `update` changes everything but `environment`, each counter after the first issued note of its own environment on the current series (`next_number_locked`), and the certificate; a series change empties both counters (Changing the series). The series and counters start empty and each counter is set from the last number issued (Series and last number start empty). No permission lets anyone else change the profile, the accountant included: he sees it and asks the owner (user, 2026-12-17, Q-21 (nfe) (a)). The installments' payment means starts empty too (Q-23 (nfe) (a)) |
 | profile set certificate | owner only | see Certificate |
 | profile set environment | owner only | see Homologation first |
 | alert_expiring_certificates | `System` only | `AlertExpiringCertificatesUseCase`, run daily by `app`; see Certificate expiry warning |
@@ -124,5 +125,5 @@ The company as the issuer of notes. One per company.
 
 | Table | Description |
 |---|---|
-| `fiscal.profiles` | one row per company, with the address in its columns; `trade_name`, the address's `complement`, `series`, `next_number` and `next_production_number` are its nullable columns (no default for the series and counters) |
+| `fiscal.profiles` | one row per company, with the address in its columns; `trade_name`, the address's `complement`, `series`, `next_number`, `next_production_number` and `payment_means` (two digits) are its nullable columns (no default for the series, the counters, and the payment means) |
 | `fiscal.certificates` | the certificate of each profile that has one, 1:1 (primary key `company_id`): the encrypted file and password, the owner, the expiry, and `last_warned_days` (`SMALLINT`, its only nullable column) |

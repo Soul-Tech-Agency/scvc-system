@@ -904,7 +904,8 @@ mod tests {
                         },
                         "series": 1,
                         "last_homologation_number": 0,
-                        "last_production_number": 0
+                        "last_production_number": 0,
+                        "payment_means": "15"
                     })),
                 )
                 .await;
@@ -1063,6 +1064,7 @@ mod tests {
         assert_eq!(profile["data"]["next_number"], 2);
         assert_eq!(profile["data"]["next_number_locked"], true);
         assert_eq!(profile["data"]["next_production_number_locked"], false);
+        assert_eq!(profile["data"]["payment_means"], "15");
         assert_eq!(profile["data"]["document"], COMPANY_CNPJ);
         assert!(profile["data"]["certificate"]["owner"].is_string());
         assert!(!profile.to_string().contains(PFX_PASSWORD));
