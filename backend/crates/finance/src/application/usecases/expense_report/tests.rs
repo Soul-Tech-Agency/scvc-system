@@ -224,7 +224,7 @@ impl<'a> Books<'a> {
         self.kit.store.seed(|state| {
             for stored in state.settlements.iter_mut() {
                 if stored.id() == settlement.id() {
-                    stored.remove();
+                    stored.remove("Lançada em duplicidade.");
                 }
             }
         });

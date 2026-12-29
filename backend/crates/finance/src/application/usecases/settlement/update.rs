@@ -936,7 +936,7 @@ mod tests {
         let example = example().await;
         let other = Kit::new();
         let mut reversed = example.settlement.clone();
-        reversed.remove();
+        reversed.remove("Lançada em duplicidade.");
         example.kit.store.seed(|state| {
             state
                 .settlements
