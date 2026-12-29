@@ -173,6 +173,7 @@ impl Pg {
                     buyer_id: None,
                     price_per_sack: price,
                     contract_id: contract.map(Contract::id),
+                    due_on: None,
                 },
             )
             .await

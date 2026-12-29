@@ -116289,6 +116289,14 @@
               "shareholder_mark"
             ],
             "properties": {
+              "contract_sales_open_amount": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int64",
+                "description": "Only on a broker's payable of a sale contract, for who has `sale:read`: what the buyers of the contract's sales still owe, in cents"
+              },
               "partner_payment_account": {
                 "oneOf": [
                   {
@@ -118851,6 +118859,14 @@
               "null"
             ],
             "format": "uuid"
+          },
+          "due_on": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "description": "Only with `price_per_sack`: the receivable's due date, not before the sale's; without it, the sale's date"
           },
           "price_per_sack": {
             "type": [

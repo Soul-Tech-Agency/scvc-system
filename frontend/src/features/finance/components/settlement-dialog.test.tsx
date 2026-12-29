@@ -217,3 +217,19 @@ describe("SettlementDialog", () => {
     expect(within(dialog).getByRole("button", { name: "Dar baixa" })).toBeDisabled();
   });
 });
+
+it("warns that the buyer has not paid before paying the broker, without blocking", async () => {
+  const bill = aTitle({ kind: "payable", origin: "brokerage" });
+  serveAccounts([anAccount()]);
+  server.use(
+    http.get("/titles/{id}", ({ response }) =>
+      response(200).json({
+        data: { ...bill, partner_payment_account: null, shareholder_mark: null, contract_sales_open_amount: 123_456 },
+      }),
+    ),
+  );
+  renderPage(<SettlementDialog open onOpenChange={() => undefined} title={bill} />);
+
+  expect(await screen.findByText(/O comprador ainda não pagou: R\$\s1\.234,56/)).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: /baixa/i })).toBeEnabled();
+});

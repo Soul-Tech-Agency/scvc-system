@@ -21081,6 +21081,11 @@ export interface components {
             data: components["schemas"]["TitleWithPaymentAccountData"];
         };
         TitleWithPaymentAccountData: components["schemas"]["TitleDetailData"] & {
+            /**
+             * Format: int64
+             * @description Only on a broker's payable of a sale contract, for who has `sale:read`: what the buyers of the contract's sales still owe, in cents
+             */
+            contract_sales_open_amount?: number | null;
             partner_payment_account: components["schemas"]["TitlePaymentAccountData"] | null;
             shareholder_mark: components["schemas"]["TitleShareholderMark"] | null;
         };
@@ -21881,6 +21886,11 @@ export interface components {
             buyer_id?: string | null;
             /** Format: uuid */
             contract_id?: string | null;
+            /**
+             * Format: date
+             * @description Only with `price_per_sack`: the receivable's due date, not before the sale's; without it, the sale's date
+             */
+            due_on?: string | null;
             /**
              * Format: int64
              * @example 6500

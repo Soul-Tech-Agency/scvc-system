@@ -205,6 +205,7 @@ describe("SalePage", () => {
     await userEvent.click(within(dialog).getByRole("combobox", { name: "Comprador" }));
     await userEvent.click(await screen.findByRole("option", { name: /^Empresa B/ }));
     await userEvent.type(within(dialog).getByRole("textbox", { name: "Preço por saca" }), "5800");
+    expect(within(dialog).getByRole("textbox", { name: "Vencimento" })).toHaveValue("11/03/2026");
     expect(plain(within(dialog).getByText(/^Valor:/, { ignore: "[role=status]" }))).toBe(
       "Valor: R$ 26.100,00. A conta a receber vence em 11/03/2026.",
     );

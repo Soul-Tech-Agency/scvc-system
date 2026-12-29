@@ -604,6 +604,7 @@ async fn find_sales_answers_the_version_and_the_buyers_every_allocated_contract_
                 buyer_id: None,
                 price_per_sack: None,
                 contract_id: Some(second.id()),
+                due_on: None,
             },
         )
         .await
@@ -1453,6 +1454,7 @@ async fn find_sales_gives_a_share_priced_by_fixations_only_its_fixation_installm
                 buyer_id: None,
                 price_per_sack: None,
                 contract_id: Some(contract.id()),
+                due_on: None,
             },
         )
         .await

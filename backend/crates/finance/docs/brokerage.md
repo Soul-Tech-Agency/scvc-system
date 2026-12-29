@@ -107,3 +107,7 @@ A broker without a rate is `invalid` on `rate` ("Informe a comissão do corretor
 | `finance.commissions` | commissions; index on `brokerage_id`; unique `(origin, origin_id)` among those not `canceled` where `origin_id` is set (`commissions_origin_key`), and among those neither `canceled` nor `reversed` (`commissions_origin_active_key`): the first one goes in the release that writes the first reversal. A `reversed` row never changes, is deleted only by the company purge, and needs its reversal at commit |
 | `finance.commission_reversals` | one per reversed commission: amount, `reason_code`, reason, `reversed_on`, `created_by`; insert-only (deleted only by the company purge). Read by the purge and the export; nothing writes it yet |
 | `finance.broker_debit_proposals` | the part of a reversed commission already paid to the broker (ADR 0037 R2 §12.3); insert-only, one per reversal, all of one company and brokerage. Read by the purge and the export; nothing writes it yet |
+
+## Paying before the buyer paid
+
+`GET /titles/{id}` of a broker's payable of a sale contract answers `contract_sales_open_amount` to who has `sale:read`: the open amount of the receivables of the contract's sales and fixations. The "Dar baixa" dialog warns when it is above zero and never blocks (COR K4). A purchase contract answers nothing.

@@ -7,6 +7,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
 import { useForm, useWatch } from "react-hook-form";
 
 import { CANCEL_LABEL } from "@/components/shared/confirm-dialog";
+import { DateInput } from "@/components/shared/date-input";
 import { Form } from "@/components/shared/form";
 import { FormField } from "@/components/shared/form-field";
 import { MoneyInput } from "@/components/shared/money-input";
@@ -30,6 +31,7 @@ import type { ApiErrorOptions } from "@/lib/form-errors";
 import { notify } from "@/lib/notify";
 import { partnerKeys } from "@/lib/records/partners";
 import { useReturnFocus } from "@/lib/use-return-focus";
+import { isCalendarDate } from "@/lib/validators";
 
 import { useContractCandidates, type Contract } from "../api/contracts";
 import { contractKeys, saleKeys } from "../api/keys";
@@ -61,6 +63,7 @@ export const SALE_PRICE_TEXTS = {
   contract: "Contrato de venda",
   price: "Preço por saca",
   perSack: "por saca",
+  due: "Vencimento",
   contractField: "Contrato",
   toBeFixed: "O preço virá das fixações do contrato. A parte sem fixação continua pendente.",
   noHarvest: "Esta venda saiu sem safra, e contratos são de uma safra.",
@@ -125,7 +128,7 @@ const API_ERRORS: ApiErrorOptions<SalePriceInput> = {
     not_found: "alert",
     forbidden: "alert",
   },
-  fields: { buyer_id: "buyer", price_per_sack: "price", contract_id: "contract" },
+  fields: { buyer_id: "buyer", price_per_sack: "price", contract_id: "contract", due_on: "due" },
 };
 
 function stopOuterSubmit(event: FormEvent) {
@@ -151,7 +154,10 @@ function SalePriceForm({
     mode: "onTouched",
     defaultValues: salePriceDefaults(sale),
   });
-  const [buyer, mode, price, contract] = useWatch({ control: form.control, name: ["buyer", "mode", "price", "contract"] });
+  const [buyer, mode, price, contract, due] = useWatch({
+    control: form.control,
+    name: ["buyer", "mode", "price", "contract", "due"],
+  });
   const seen = useRef(sale);
   const [reread, setReread] = useState<Sale | null>(null);
   const [blocking, setBlocking] = useState<Blocking | null>(null);
@@ -202,7 +208,7 @@ function SalePriceForm({
 
   let line: string | null = null;
   if (mode === "typed" && typeof price === "number" && price > 0) {
-    line = `Valor: ${formatMoney(valueOf(sale.quantity, price))}. ${spotDueSentence(sale.sold_on, "receber")}`;
+    line = `Valor: ${formatMoney(valueOf(sale.quantity, price))}. ${spotDueSentence(due && isCalendarDate(due) ? due : sale.sold_on, "receber")}`;
   } else if (mode === "contract" && chosen) {
     const due = terms ? ` ${contractDueSentence(terms, sale.sold_on, "receber")}` : "";
     if (chosen.pricing === "to_be_fixed") line = SALE_PRICE_TEXTS.toBeFixed;
@@ -334,6 +340,24 @@ function SalePriceForm({
               onChange={field.onChange}
               onBlur={field.onBlur}
               suffix={SALE_PRICE_TEXTS.perSack}
+              className="sm:max-w-60"
+            />
+          )}
+        />
+      ) : null}
+      {mode === "typed" ? (
+        <FormField
+          control={form.control}
+          name="due"
+          label={SALE_PRICE_TEXTS.due}
+          render={({ field, controlProps }) => (
+            <DateInput
+              {...controlProps}
+              ref={field.ref}
+              name={field.name}
+              value={field.value ?? ""}
+              onChange={field.onChange}
+              onBlur={field.onBlur}
               className="sm:max-w-60"
             />
           )}

@@ -25,6 +25,8 @@ pub struct UpdateSaleBody {
     #[schema(example = 6_500)]
     price_per_sack: Option<i64>,
     contract_id: Option<Uuid>,
+    /// Only with `price_per_sack`: the receivable's due date, not before the sale's; without it, the sale's date
+    due_on: Option<NaiveDate>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -419,6 +421,7 @@ pub async fn update(
                 buyer_id: body.buyer_id,
                 price_per_sack: body.price_per_sack,
                 contract_id: body.contract_id,
+                due_on: body.due_on,
             },
         )
         .await?;

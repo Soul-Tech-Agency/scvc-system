@@ -11,7 +11,10 @@ use crate::application::usecases::document::summary::{
 use crate::application::usecases::shareholder;
 use crate::application::usecases::{Labels, Ports, Repositories, load_labels};
 use crate::enterprise::entities::shareholder_bill_mark::ShareholderBillMark;
+use crate::enterprise::entities::title::Title;
+use crate::enterprise::value_objects::contract_kind::ContractKind;
 use crate::enterprise::value_objects::title_kind::TitleKind;
+use crate::enterprise::value_objects::title_origin::TitleOrigin;
 
 pub struct GetTitleRequest {
     pub id: Uuid,
@@ -26,6 +29,8 @@ pub struct GetTitleResponse {
     pub shareholder_mark: Option<TitleShareholderMark>,
     /// #140 A11.10: whether the caller may "Não cobrar" this title now.
     pub can_not_charge: bool,
+    /// On a broker's payable of a sale contract, for who reads sales: what the buyers still owe.
+    pub contract_sales_open_amount: Option<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -133,7 +138,16 @@ impl GetTitleUseCase {
         )
         .await?;
 
+        let contract_sales_open_amount = match title.origin() {
+            TitleOrigin::Brokerage(brokerage_id) if actor.has("sale:read") => {
+                self.owed_by_buyers(actor.company_id(), brokerage_id)
+                    .await?
+            }
+            _ => None,
+        };
+
         Ok(GetTitleResponse {
+            contract_sales_open_amount,
             can_not_charge,
             data: TitleView { title, settlements },
             labels,
@@ -143,6 +157,63 @@ impl GetTitleUseCase {
             shareholder_mark,
         })
     }
+
+    /// `None` for a purchase contract: nobody buys from it.
+    async fn owed_by_buyers(
+        &self,
+        company_id: Uuid,
+        brokerage_id: Uuid,
+    ) -> Result<Option<i64>, UseCaseError> {
+        let brokerages = self
+            .repositories
+            .brokerages
+            .find_many(company_id, &[brokerage_id])
+            .await?;
+        let Some(brokerage) = brokerages.first() else {
+            return Ok(None);
+        };
+        let contract_id = brokerage.contract_id();
+        let contract = self
+            .repositories
+            .contracts
+            .find(company_id, contract_id)
+            .await?;
+        if contract.is_none_or(|contract| contract.kind() != ContractKind::Sale) {
+            return Ok(None);
+        }
+        let mut origins = Vec::new();
+        for sale in self
+            .repositories
+            .sales
+            .of_contract(company_id, contract_id)
+            .await?
+        {
+            if sale.contract_id() == Some(contract_id) {
+                origins.push(TitleOrigin::Sale(sale.id()));
+            }
+            origins.extend(
+                sale.allocations()
+                    .active()
+                    .iter()
+                    .filter(|allocation| allocation.target_id() == contract_id)
+                    .map(|allocation| TitleOrigin::SaleAllocation(allocation.id())),
+            );
+        }
+        origins.extend(
+            self.repositories
+                .fixations
+                .of_contract(company_id, contract_id)
+                .await?
+                .iter()
+                .map(|fixation| TitleOrigin::Fixation(fixation.id())),
+        );
+        let titles = self
+            .repositories
+            .titles
+            .by_origins(company_id, &origins)
+            .await?;
+        Ok(Some(titles.iter().map(Title::open_amount).sum()))
+    }
 }
 
 #[cfg(test)]
@@ -150,9 +221,10 @@ mod tests {
     use super::*;
     use crate::application::ports::partner_directory::PartnerPix;
     use crate::application::usecases::fixtures::{Kit, date};
-    use crate::enterprise::entities::title::{InstallmentDraft, Title, TitleDraft};
-    use crate::enterprise::value_objects::title_kind::TitleKind;
-    use crate::enterprise::value_objects::title_origin::TitleOrigin;
+    use crate::enterprise::entities::title::{InstallmentDraft, TitleDraft};
+    use crate::enterprise::value_objects::commission_rate::CommissionRate;
+    use crate::enterprise::value_objects::payment_modality::PaymentModality;
+    use crate::enterprise::value_objects::pricing::Pricing;
 
     pub fn title(kit: &Kit) -> Title {
         let title = Title::new(TitleDraft {
@@ -170,6 +242,61 @@ mod tests {
         .unwrap();
         kit.store.seed(|state| state.titles.push(title.clone()));
         title
+    }
+
+    fn seeded(kit: &Kit, kind: TitleKind, origin: TitleOrigin, amount: i64) -> Title {
+        let title = Title::new(TitleDraft {
+            company_id: kit.company_id,
+            kind,
+            partner_id: Some(kit.supplier),
+            description: "Contrato",
+            category_id: kit.expense().id(),
+            origin,
+            installments: vec![InstallmentDraft {
+                due_on: date("2026-04-10"),
+                amount,
+            }],
+        })
+        .unwrap();
+        kit.store.seed(|state| state.titles.push(title.clone()));
+        title
+    }
+
+    #[tokio::test]
+    async fn a_brokers_bill_shows_what_the_buyers_still_owe_to_who_reads_sales() {
+        let kit = Kit::new();
+        let mut bills = Vec::new();
+        for kind in [ContractKind::Sale, ContractKind::Purchase] {
+            let contract = kit.contract(
+                kind,
+                1_000,
+                Pricing::Fixed(12_000),
+                PaymentModality::OnDelivery,
+                None,
+                None,
+            );
+            let brokerage = kit.brokerage(&contract, CommissionRate::PerSack(10), None);
+            let fixation = kit.fixation(&contract, 100, 12_000, "2026-03-01");
+            seeded(
+                &kit,
+                TitleKind::Receivable,
+                TitleOrigin::Fixation(fixation.id()),
+                5_000,
+            );
+            bills.push(seeded(
+                &kit,
+                TitleKind::Payable,
+                TitleOrigin::Brokerage(brokerage.id()),
+                100,
+            ));
+        }
+        let reader = kit.member(&["title:read", "sale:read"]);
+        let other = kit.member(&["title:read"]);
+
+        let owed = |response: GetTitleResponse| response.contract_sales_open_amount;
+        assert_eq!(owed(get_as(&kit, &reader, &bills[0]).await), Some(5_000));
+        assert_eq!(owed(get_as(&kit, &other, &bills[0]).await), None);
+        assert_eq!(owed(get_as(&kit, &reader, &bills[1]).await), None);
     }
 
     #[tokio::test]

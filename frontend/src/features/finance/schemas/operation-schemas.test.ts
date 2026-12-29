@@ -191,6 +191,15 @@ describe("purchasePriceSchema", () => {
 });
 
 describe("salePriceSchema", () => {
+  it("sends a typed due date only when it is not the sale's date, and never before it", () => {
+    const typed = { buyer: "b1", mode: "typed" as const, price: 5_800, contract: null, soldOn: "2026-03-11" };
+    expect(salePriceSchema.safeParse({ ...typed, due: "2026-03-11" }).data).toEqual({ buyer_id: "b1", price_per_sack: 5_800 });
+    expect(salePriceSchema.safeParse({ ...typed, due: "2026-04-10" }).data?.due_on).toBe("2026-04-10");
+    expect(issues(salePriceSchema.safeParse({ ...typed, due: "2026-03-10" }))).toEqual({
+      due: "O vencimento não pode ser antes da data da venda.",
+    });
+  });
+
   it("validates the buyer and the price", () => {
     expect(issues(salePriceSchema.safeParse({ buyer: null, mode: "typed", price: null, contract: null }))).toEqual({
       buyer: "Escolha o comprador.",

@@ -592,6 +592,11 @@ pub struct TitleWithPaymentAccountData {
     partner_payment_account: Option<TitlePaymentAccountData>,
     #[schema(required = true)]
     shareholder_mark: Option<TitleShareholderMarkData>,
+    /// Only on a broker's payable of a sale contract, for who has `sale:read`: what the buyers of
+    /// the contract's sales still owe, in cents
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(value_type = Option<i64>)]
+    contract_sales_open_amount: Option<i64>,
 }
 
 /// "Pago em nome do sócio" (ADR 0042 D8.4): the title's live mark, for an owner or a caller with
@@ -847,6 +852,7 @@ pub async fn get(
                 .with_documents(response.documents.as_ref(), &response.settlement_documents)
                 .with_can_not_charge(response.can_not_charge)
                 .with_can_not_charge_pair(can_not_charge_pair),
+            contract_sales_open_amount: response.contract_sales_open_amount,
             partner_payment_account: response
                 .partner_payment_account
                 .map(TitlePaymentAccountData::from),

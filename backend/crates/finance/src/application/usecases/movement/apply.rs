@@ -2643,6 +2643,7 @@ mod tests {
                     buyer_id: None,
                     price_per_sack: Some(6_500),
                     contract_id: None,
+                    due_on: None,
                 },
             )
             .await
@@ -2691,6 +2692,7 @@ mod tests {
                         buyer_id: None,
                         price_per_sack: None,
                         contract_id: Some(contract.id()),
+                        due_on: None,
                     },
                 )
                 .await
@@ -3100,6 +3102,7 @@ mod tests {
                     buyer_id: None,
                     price_per_sack: None,
                     contract_id: Some(contract.id()),
+                    due_on: None,
                 },
             )
             .await
@@ -3295,6 +3298,7 @@ mod tests {
                             buyer_id: None,
                             price_per_sack: None,
                             contract_id: Some(contract.id()),
+                            due_on: None,
                         },
                     )
                     .await
@@ -3598,6 +3602,7 @@ mod tests {
                     buyer_id: None,
                     price_per_sack: None,
                     contract_id: Some(contract.id()),
+                    due_on: None,
                 },
             )
             .await
@@ -3724,6 +3729,7 @@ mod tests {
                     buyer_id: None,
                     price_per_sack: None,
                     contract_id: Some(contract.id()),
+                    due_on: None,
                 },
             )
             .await

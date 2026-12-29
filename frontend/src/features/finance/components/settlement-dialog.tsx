@@ -1,7 +1,7 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Building2, ChevronRight, CircleAlert } from "lucide-react";
 import { useCallback, useEffect, useEffectEvent, useId, useMemo, useRef, useState, type FormEvent } from "react";
 import { useForm, useFormState, useWatch } from "react-hook-form";
@@ -14,6 +14,7 @@ import { Form } from "@/components/shared/form";
 import { FieldLabelText, FormField } from "@/components/shared/form-field";
 import { MoneyInput } from "@/components/shared/money-input";
 import { SubmitButton } from "@/components/shared/submit-button";
+import { WarningNote } from "@/components/shared/warning-note";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
@@ -813,6 +814,10 @@ export type SettlementDialogProps = {
   onCloseAutoFocus?: (event: Event) => void;
 };
 
+export function buyerNotPaidText(cents: number): string {
+  return `O comprador ainda não pagou: ${formatMoney(cents)} em aberto nas vendas do contrato. A comissão pode ser paga mesmo assim.`;
+}
+
 export function settlementDialogTitle(title: Pick<Title, "description">): string {
   return `Dar baixa em ${title.description}`;
 }
@@ -836,6 +841,11 @@ export function SettlementDialog({
   const sendingInParts = busy && isReleased("finance_document");
   if (failure && (!open || title?.id !== failure.titleId)) setFailure(null);
   const canAttach = useCan("settlement:create");
+  const brokerBill = useQuery({
+    ...titleQueryOptions(title?.id ?? "", companyId),
+    enabled: open && title?.origin === "brokerage",
+  });
+  const owedByBuyers = brokerBill.data?.contract_sales_open_amount ?? 0;
   const canShowReceipt = canAttach && title !== null && !documentInfoOf(title).documents_restricted;
 
   const giveUp = () => {
@@ -889,6 +899,11 @@ export function SettlementDialog({
                 {sendingInParts ? settlementDialogTitle(title) : `${payeeLabel(title)} · ${TITLE_KIND_TEXTS[kind].single}`}
               </DialogDescription>
             </DialogHeader>
+            {title.origin === "brokerage" && owedByBuyers > 0 ? (
+              <p role="status">
+                <WarningNote>{buyerNotPaidText(owedByBuyers)}</WarningNote>
+              </p>
+            ) : null}
             <SettlementForm
               key={`${title.id}-${installmentNumber ?? "next"}`}
               register={register}

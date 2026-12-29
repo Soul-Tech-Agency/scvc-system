@@ -1,3 +1,4 @@
+use chrono::NaiveDate;
 use serde_json::json;
 use shared_kernel::events::ActionPerformed;
 use shared_kernel::value_objects::capped_money;
@@ -14,6 +15,7 @@ use crate::application::usecases::brokerage::{
 };
 use crate::application::usecases::commercial::{
     FixationPool, check_sale_contract, fixation_titles, release_fixation_items, sale_title,
+    sale_title_due_on,
 };
 use crate::application::usecases::{
     Labels, Ports, Repositories, invalid, load_labels, product_name, require_partner,
@@ -31,6 +33,8 @@ pub struct UpdateSaleRequest {
     pub buyer_id: Option<Uuid>,
     pub price_per_sack: Option<i64>,
     pub contract_id: Option<Uuid>,
+    /// Only with a typed price; without it the receivable is due on the sale's date.
+    pub due_on: Option<NaiveDate>,
 }
 
 pub struct UpdateSaleResponse {
@@ -75,11 +79,31 @@ impl UpdateSaleUseCase {
                 "Informe o preço ou o contrato da venda, não os dois.",
             ));
         }
+        if let Some(due_on) = request.due_on {
+            if request.price_per_sack.is_none() {
+                return Err(invalid(
+                    "due_on",
+                    "O vencimento só pode ser escolhido com um preço digitado.",
+                ));
+            }
+            if due_on < stored.sold_on() {
+                return Err(invalid(
+                    "due_on",
+                    "O vencimento não pode ser antes da data da venda.",
+                ));
+            }
+        }
         let mut sale = stored.clone();
         let mut changes = Changes::default();
         if let Some(buyer_id) = request.buyer_id {
             require_partner(&self.ports, actor.company_id(), buyer_id).await?;
             sale.set_buyer(buyer_id)?;
+        }
+        if request.due_on.is_some() && sale.buyer_id().is_none() {
+            return Err(invalid(
+                "due_on",
+                "Informe o comprador para escolher o vencimento.",
+            ));
         }
 
         let repricing = request.price_per_sack.is_some()
@@ -184,7 +208,10 @@ impl UpdateSaleUseCase {
             books.extend(earn(&self.repositories, contract, &sale_delivery(&sale)).await?);
         }
         settle_books(&mut books, &self.repositories, &self.ports, actor).await?;
-        let mut title = sale_title(&sale, contract.as_ref(), name.as_deref(), category.id())?;
+        let mut title = match request.due_on {
+            Some(due_on) => sale_title_due_on(&sale, due_on, name.as_deref(), category.id())?,
+            None => sale_title(&sale, contract.as_ref(), name.as_deref(), category.id())?,
+        };
         if let (Some(contract), Some(title)) = (&contract, title.as_mut()) {
             offset_sale(
                 &self.repositories,
@@ -277,6 +304,7 @@ mod tests {
             buyer_id: None,
             price_per_sack: None,
             contract_id: None,
+            due_on: None,
         }
     }
 
@@ -304,6 +332,36 @@ mod tests {
         assert_eq!(title.partner_id(), Some(kit.buyer));
         assert_eq!(title.installments()[0].due_on(), date("2026-03-10"));
         assert_eq!(title.description(), "Venda de Soja em 10/03/2026");
+    }
+
+    #[tokio::test]
+    async fn a_typed_price_takes_a_typed_due_date_never_before_the_sale() {
+        let kit = Kit::new();
+        let sale = kit.sale(kit.buyer, 100, "2026-03-10T15:00:00Z");
+        let usecase = UpdateSaleUseCase::new(kit.repositories.clone(), kit.ports.clone());
+        let priced = |due_on: &str| UpdateSaleRequest {
+            price_per_sack: Some(6_500),
+            due_on: Some(date(due_on)),
+            ..request(sale.id())
+        };
+
+        assert!(matches!(
+            usecase.handle(&kit.owner(), priced("2026-03-09")).await,
+            Err(UseCaseError::Domain(DomainError::Invalid {
+                field: "due_on",
+                ..
+            }))
+        ));
+        assert!(kit.store.titles().is_empty());
+
+        usecase
+            .handle(&kit.owner(), priced("2026-04-20"))
+            .await
+            .unwrap();
+        assert_eq!(
+            kit.store.titles()[0].installments()[0].due_on(),
+            date("2026-04-20")
+        );
     }
 
     #[tokio::test]

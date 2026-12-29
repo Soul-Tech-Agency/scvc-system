@@ -55,6 +55,7 @@ async fn allocate(kit: &Kit, sale_id: Uuid, contract: &Contract) -> Sale {
                 buyer_id: None,
                 price_per_sack: None,
                 contract_id: Some(contract.id()),
+                due_on: None,
             },
         )
         .await

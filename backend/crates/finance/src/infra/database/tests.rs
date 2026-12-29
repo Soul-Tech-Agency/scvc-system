@@ -633,6 +633,7 @@ async fn allocating_a_sale_and_removing_its_fixation_at_once_never_leaves_a_pric
                     buyer_id: None,
                     price_per_sack: None,
                     contract_id: Some(contract.id()),
+                    due_on: None,
                 }
             ),
             remove.handle(&owner, RemoveFixationRequest { id: fixation.id() }),
@@ -7387,6 +7388,7 @@ mod barter {
             buyer_id: None,
             price_per_sack: None,
             contract_id: Some(contract.id()),
+            due_on: None,
         }
     }
 

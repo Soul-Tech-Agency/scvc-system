@@ -411,6 +411,7 @@ async fn sale_priced_by_a_not_charged_fixation(
                 buyer_id: None,
                 price_per_sack: None,
                 contract_id: Some(contract.id()),
+                due_on: None,
             },
         )
         .await
@@ -453,6 +454,7 @@ async fn repricing_a_sale_whose_fixation_receivable_has_a_live_not_charged_is_re
                 buyer_id: None,
                 price_per_sack: Some(14_000),
                 contract_id: None,
+                due_on: None,
             },
         )
         .await
@@ -580,6 +582,7 @@ async fn allocate_to(kit: &Kit, sale: Uuid, contract: Uuid) {
                 buyer_id: None,
                 price_per_sack: None,
                 contract_id: Some(contract),
+                due_on: None,
             },
         )
         .await
