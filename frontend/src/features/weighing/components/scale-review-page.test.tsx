@@ -10,7 +10,7 @@ import { restrictedTo } from "@/test/render";
 import { notify } from "@/lib/notify";
 
 import type { Ticket } from "../api/tickets";
-import { CAME_BACK, OUT_OF_STOCK } from "../lib/scale-removal";
+import { CAME_BACK, LINKS_NOT_READ, OUT_OF_STOCK } from "../lib/scale-removal";
 import { TICKET_ID, aScale, aScaleRemoval, aTicket } from "../test/factories";
 import { renderPage, serveScales, serveTickets, type Served } from "../test/helpers";
 import { ScaleReviewPage } from "./scale-review-page";
@@ -22,7 +22,7 @@ configure({ asyncUtilTimeout: 8_000 });
 
 const SECOND_ID = "01960000-0000-7000-8000-000000000e02";
 
-function serveSummary(summary = { removals: 2, changes: 0, reasons_pending: 1, awaiting_links: 0, rejected: 0, can_decide: true }) {
+function serveSummary(summary = { removals: 2, changes: 0, reasons_pending: 1, awaiting_links: 0, rejected: 0, possible_duplicates: 0, can_decide: true }) {
   server.use(http.get("/scale-reviews/summary", ({ response }) => response(200).json({ data: summary })));
 }
 
@@ -76,8 +76,8 @@ describe("ScaleReviewPage", () => {
     expect(within(item).getByRole("link", { name: "Frete" })).toHaveAttribute("href", "/financeiro/fretes/f1");
     expect(within(item).getByText(/Excluído na balança em .* por Operador Teste · detectado em/)).toBeInTheDocument();
     expect(within(item).getByText("Motivo pendente")).toBeInTheDocument();
-    expect(within(item).getByRole("button", { name: "Estornar do estoque: ticket 48213" })).toBeInTheDocument();
-    expect(within(item).getByRole("button", { name: "Manter no sistema: ticket 48213" })).toBeInTheDocument();
+    expect(within(item).getByRole("button", { name: "Aceitar: ticket 48213" })).toBeInTheDocument();
+    expect(within(item).getByRole("button", { name: "Manter como está: ticket 48213" })).toBeInTheDocument();
     expect(await screen.findByRole("tab", { name: "Exclusões, 2 para revisar" })).toHaveAttribute("aria-selected", "true");
     expect(screen.getByRole("button", { name: "Sem motivo (1)" })).toHaveAttribute("aria-pressed", "false");
   });
@@ -98,7 +98,7 @@ describe("ScaleReviewPage", () => {
     expect(within(item).queryByRole("link", { name: /Venda/ })).not.toBeInTheDocument();
     expect(within(item).queryByText(/R\$/)).not.toBeInTheDocument();
     expect(screen.getByText("Você pode ver estes tickets, mas não pode decidir. Peça a quem corrige tickets.")).toBeInTheDocument();
-    expect(within(item).queryByRole("button", { name: /Estornar|Manter|Informar motivo/ })).not.toBeInTheDocument();
+    expect(within(item).queryByRole("button", { name: /Aceitar|Manter|Informar motivo/ })).not.toBeInTheDocument();
   });
 
   it("asks for the reason before reverting and then confirms the reversal", async () => {
@@ -117,31 +117,31 @@ describe("ScaleReviewPage", () => {
     );
     server.use(
       http.get("/scale-reviews/summary", ({ response }) =>
-        response(200).json({ data: { removals: removed ? 1 : 2, changes: 0, reasons_pending: 1, awaiting_links: 0, rejected: 0, can_decide: true } }),
+        response(200).json({ data: { removals: removed ? 1 : 2, changes: 0, reasons_pending: 1, awaiting_links: 0, rejected: 0, possible_duplicates: 0, can_decide: true } }),
       ),
     );
     const success = vi.spyOn(notify, "success");
     renderPage(<ScaleReviewPage />);
 
-    await userEvent.click(await screen.findByRole("button", { name: "Estornar do estoque: ticket 48213" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Aceitar: ticket 48213" }));
     const dialog = await screen.findByRole("dialog", { name: "Estornar o ticket 48213 do estoque?" });
     expect(within(dialog).getByText(/A NF-e 1234 continua emitida/)).toBeInTheDocument();
     expect(within(dialog).getByRole("link", { name: "Abrir a NF-e" })).toHaveAttribute("href", "/fiscal/notas/n1");
     expect(within(dialog).getByText(/o financeiro não cria nem cancela cobrança/)).toBeInTheDocument();
     expect(within(dialog).getByText("O frete continua; ajuste-o no registro de cada um.")).toBeInTheDocument();
 
-    await userEvent.click(within(dialog).getByRole("button", { name: "Estornar do estoque" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Aceitar" }));
     expect(await within(dialog).findByText("Informe o motivo da exclusão para continuar.")).toBeInTheDocument();
     expect(bodies).toEqual([]);
 
     await userEvent.click(within(dialog).getByRole("combobox", { name: "Motivo da exclusão" }));
     await userEvent.click(await screen.findByRole("option", { name: "Outro" }));
     await userEvent.type(within(dialog).getByRole("textbox", { name: "Explique o motivo" }), "curto");
-    await userEvent.click(within(dialog).getByRole("button", { name: "Estornar do estoque" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Aceitar" }));
     expect(await within(dialog).findByText("Descreva o motivo com pelo menos 10 caracteres.")).toBeInTheDocument();
 
     await userEvent.type(within(dialog).getByRole("textbox", { name: "Explique o motivo" }), " demais aqui");
-    await userEvent.click(within(dialog).getByRole("button", { name: "Estornar do estoque" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Aceitar" }));
 
     await waitFor(() => expect(bodies).toEqual([{ reason: "other", note: "curto demais aqui" }]));
     expect(success).toHaveBeenCalledWith("Estorno pedido. O estoque está estornando o ticket 48213.");
@@ -175,13 +175,13 @@ describe("ScaleReviewPage", () => {
     const item = await screen.findByRole("region", { name: "Ticket 48213" });
     expect(within(item).getByText("Motivo da exclusão: Pesagem duplicada")).toBeInTheDocument();
     expect(within(item).getByText(/^por Ana Souza, /)).toBeInTheDocument();
-    expect(within(item).getByRole("button", { name: "Confirmar exclusão: ticket 48213" })).toBeInTheDocument();
+    expect(within(item).getByRole("button", { name: "Aceitar: ticket 48213" })).toBeInTheDocument();
 
-    await userEvent.click(within(item).getByRole("button", { name: "Manter no sistema: ticket 48213" }));
+    await userEvent.click(within(item).getByRole("button", { name: "Manter como está: ticket 48213" }));
     const dialog = await screen.findByRole("dialog", { name: "Manter o ticket 48213 no sistema?" });
     expect(within(dialog).getByText(/O estoque já foi estornado: o ticket fica como «Lançamento desfeito»/)).toBeInTheDocument();
     expect(within(dialog).getByText("Motivo da exclusão: Pesagem duplicada")).toBeInTheDocument();
-    await userEvent.click(within(dialog).getByRole("button", { name: "Manter no sistema" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Manter como está" }));
 
     expect(await within(dialog).findByRole("alert")).toHaveTextContent("Outra pessoa decidiu este ticket.");
     expect(bodies).toEqual([{}]);
@@ -198,11 +198,11 @@ describe("ScaleReviewPage", () => {
     );
     renderPage(<ScaleReviewPage />);
 
-    await userEvent.click(await screen.findByRole("button", { name: "Manter no sistema: ticket 48213" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Manter como está: ticket 48213" }));
     const dialog = await screen.findByRole("dialog");
     await userEvent.click(within(dialog).getByRole("combobox", { name: "Motivo da exclusão" }));
     await userEvent.click(await screen.findByRole("option", { name: "Teste" }));
-    await userEvent.click(within(dialog).getByRole("button", { name: "Manter no sistema" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Manter como está" }));
     expect(await within(dialog).findByText("Informe o motivo da exclusão para continuar.")).toBeInTheDocument();
   });
 
@@ -243,7 +243,7 @@ describe("ScaleReviewPage", () => {
     const first = await screen.findByRole("region", { name: "Ticket 48213" });
     expect(served.queries.at(-1)?.get("scale_review")).toBe("reason_pending");
     expect(within(first).getByText("Excluído na balança · estoque estornado")).toBeInTheDocument();
-    expect(within(first).queryByRole("button", { name: /Estornar/ })).not.toBeInTheDocument();
+    expect(within(first).queryByRole("button", { name: /Aceitar/ })).not.toBeInTheDocument();
     await userEvent.click(within(first).getByRole("button", { name: "Informar motivo: ticket 48213" }));
     let dialog = await screen.findByRole("dialog", { name: "Motivo da exclusão" });
     expect(within(dialog).getByText(/Ticket 48213 · excluído na balança em .* por Operador Teste\./)).toBeInTheDocument();
@@ -263,7 +263,7 @@ describe("ScaleReviewPage", () => {
   });
 
   it("shows the empty states, the filtered empty state and the Alterações tab", async () => {
-    serveSummary({ removals: 0, changes: 0, reasons_pending: 0, awaiting_links: 0, rejected: 0, can_decide: true });
+    serveSummary({ removals: 0, changes: 0, reasons_pending: 0, awaiting_links: 0, rejected: 0, possible_duplicates: 0, can_decide: true });
     const served = serveQueue(() => []);
     renderPage(<ScaleReviewPage />);
 
@@ -276,6 +276,17 @@ describe("ScaleReviewPage", () => {
     await userEvent.type(screen.getByRole("textbox", { name: "Buscar tickets para revisar" }), "48");
     expect(await screen.findByText("Nada encontrado")).toBeInTheDocument();
     await waitFor(() => expect(served.queries.at(-1)?.get("search")).toBe("48"));
+  });
+
+  it("says when the links of a deletion were not read yet, also before accepting it", async () => {
+    serveSummary();
+    serveQueue(() => [aTicket({ scale_removal: aScaleRemoval({ reasons: ["auto_off"], links_checked_at: null }) })]);
+    renderPage(<ScaleReviewPage />);
+
+    const item = await screen.findByRole("region", { name: "Ticket 48213" });
+    expect(within(item).getByText(LINKS_NOT_READ)).toBeInTheDocument();
+    await userEvent.click(within(item).getByRole("button", { name: "Aceitar: ticket 48213" }));
+    expect(within(await screen.findByRole("dialog")).getByText(LINKS_NOT_READ)).toBeInTheDocument();
   });
 
   it("shows the error with a retry and the forbidden state", async () => {

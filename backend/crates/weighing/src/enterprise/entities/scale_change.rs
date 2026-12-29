@@ -1,4 +1,4 @@
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, Duration, Utc};
 use shared_kernel::DomainError;
 use shared_kernel::value_objects::PartnerType;
 use uuid::Uuid;
@@ -7,9 +7,14 @@ use crate::enterprise::entities::ticket::{
     Participant, ParticipantChange, TicketChanges, TicketProduct,
 };
 use crate::enterprise::entities::ticket_change::{FieldChange, FieldValue};
+use crate::enterprise::value_objects::reason::Reason;
 use crate::enterprise::value_objects::scale_review::{ReviewReason, ScaleChangeStatus};
 use crate::enterprise::value_objects::ticket_link::TicketLink;
 use crate::enterprise::value_objects::weights::moment;
+
+/// How long a change may stay `open` before it is counted and listed with the ones in review.
+/// `ticket_repository.rs` says the same in SQL.
+pub const OPEN_LIMIT: Duration = Duration::minutes(10);
 
 const NOT_IN_REVIEW: &str = "Este ticket não tem alteração da balança para revisar.";
 
@@ -68,6 +73,7 @@ pub struct ScaleChange {
     applied_at: Option<DateTime<Utc>>,
     resolved_at: Option<DateTime<Utc>>,
     resolved_by_user_id: Option<Uuid>,
+    decision_reason: Option<String>,
     notified_at: Option<DateTime<Utc>>,
     created_at: DateTime<Utc>,
 }
@@ -90,6 +96,7 @@ pub struct ScaleChangeRecord {
     pub applied_at: Option<DateTime<Utc>>,
     pub resolved_at: Option<DateTime<Utc>>,
     pub resolved_by_user_id: Option<Uuid>,
+    pub decision_reason: Option<String>,
     pub notified_at: Option<DateTime<Utc>>,
     pub created_at: DateTime<Utc>,
 }
@@ -129,6 +136,7 @@ impl ScaleChange {
             applied_at: None,
             resolved_at: None,
             resolved_by_user_id: None,
+            decision_reason: None,
             notified_at: None,
             created_at: at,
         }
@@ -165,6 +173,7 @@ impl ScaleChange {
             applied_at: record.applied_at,
             resolved_at: record.resolved_at,
             resolved_by_user_id: record.resolved_by_user_id,
+            decision_reason: record.decision_reason,
             notified_at: record.notified_at,
             created_at: record.created_at,
         })
@@ -255,6 +264,21 @@ impl ScaleChange {
         self.resolved_by_user_id
     }
 
+    /// Why the person applied or kept; `None` on a change decided before the reason was asked.
+    pub fn decision_reason(&self) -> Option<&str> {
+        self.decision_reason.as_deref()
+    }
+
+    /// In review, or `open` for longer than the job needs: a person must see it, even if it can
+    /// only be decided once in review.
+    pub fn shows_in_review(&self, now: DateTime<Utc>) -> bool {
+        match self.status {
+            ScaleChangeStatus::InReview => true,
+            ScaleChangeStatus::Open => self.detected_at < now - OPEN_LIMIT,
+            _ => false,
+        }
+    }
+
     pub fn notified_at(&self) -> Option<DateTime<Utc>> {
         self.notified_at
     }
@@ -336,34 +360,46 @@ impl ScaleChange {
         Ok(())
     }
 
-    fn decide(&mut self, user_id: Uuid, at: DateTime<Utc>) {
+    fn decide(&mut self, user_id: Uuid, reason: &Reason, at: DateTime<Utc>) {
         self.resolved_at = Some(moment(at).max(self.detected_at));
         self.resolved_by_user_id = Some(user_id);
+        self.decision_reason = Some(reason.as_str().to_string());
     }
 
     pub fn request_reversal(
         &mut self,
         user_id: Uuid,
+        reason: &Reason,
         at: DateTime<Utc>,
     ) -> Result<(), DomainError> {
         self.ensure_in_review()?;
         self.status = ScaleChangeStatus::Reverting;
         self.reversal_requested_at = Some(moment(at));
-        self.decide(user_id, at);
+        self.decide(user_id, reason, at);
         Ok(())
     }
 
-    pub fn apply_now(&mut self, user_id: Uuid, at: DateTime<Utc>) -> Result<(), DomainError> {
+    pub fn apply_now(
+        &mut self,
+        user_id: Uuid,
+        reason: &Reason,
+        at: DateTime<Utc>,
+    ) -> Result<(), DomainError> {
         self.ensure_in_review()?;
-        self.decide(user_id, at);
+        self.decide(user_id, reason, at);
         self.status = ScaleChangeStatus::Applied;
         self.applied_at = Some(moment(at).max(self.detected_at));
         Ok(())
     }
 
-    pub fn decline(&mut self, user_id: Uuid, at: DateTime<Utc>) -> Result<(), DomainError> {
+    pub fn decline(
+        &mut self,
+        user_id: Uuid,
+        reason: &Reason,
+        at: DateTime<Utc>,
+    ) -> Result<(), DomainError> {
         self.ensure_in_review()?;
-        self.decide(user_id, at);
+        self.decide(user_id, reason, at);
         self.status = ScaleChangeStatus::Declined;
         Ok(())
     }
@@ -395,6 +431,7 @@ impl ScaleChange {
         self.automatic = false;
         self.resolved_at = None;
         self.resolved_by_user_id = None;
+        self.decision_reason = None;
         self.reasons = vec![ReviewReason::of_refused_reversal(code)];
         true
     }
@@ -611,9 +648,10 @@ mod tests {
     #[test]
     fn a_person_decides_only_a_change_in_review() {
         let user = Uuid::now_v7();
+        let reason = Reason::of_mark("Conferido no papel").unwrap();
         let mut open = detected(vec![weight(30_000, 30_100)]);
         assert!(matches!(
-            open.decline(user, Utc::now()),
+            open.decline(user, &reason, Utc::now()),
             Err(DomainError::Rule {
                 code: "scale_change_not_in_review",
                 ..
@@ -621,19 +659,43 @@ mod tests {
         ));
 
         let mut in_review = detected(vec![producer()]);
-        in_review.decline(user, Utc::now()).unwrap();
+        in_review.decline(user, &reason, Utc::now()).unwrap();
         assert_eq!(in_review.status(), ScaleChangeStatus::Declined);
         assert_eq!(in_review.resolved_by_user_id(), Some(user));
-        assert!(in_review.apply_now(user, Utc::now()).is_err());
+        assert_eq!(in_review.decision_reason(), Some("Conferido no papel"));
+        assert!(in_review.apply_now(user, &reason, Utc::now()).is_err());
 
         let mut applied = detected(vec![producer()]);
-        applied.apply_now(user, Utc::now()).unwrap();
+        applied.apply_now(user, &reason, Utc::now()).unwrap();
         assert_eq!(applied.status(), ScaleChangeStatus::Applied);
 
         let mut reverting = detected(vec![producer()]);
-        reverting.request_reversal(user, Utc::now()).unwrap();
+        reverting
+            .request_reversal(user, &reason, Utc::now())
+            .unwrap();
         assert_eq!(reverting.status(), ScaleChangeStatus::Reverting);
         assert!(!reverting.automatic());
+        assert_eq!(reverting.decision_reason(), Some("Conferido no papel"));
+
+        assert!(reverting.refuse_reversal("insufficient_stock", Utc::now()));
+        assert_eq!(reverting.resolved_by_user_id(), None);
+        assert_eq!(reverting.decision_reason(), None);
+    }
+
+    #[test]
+    fn an_open_change_is_shown_only_after_ten_minutes_and_one_in_review_at_once() {
+        let open = detected(vec![weight(30_000, 30_100)]);
+        let limit = open.detected_at() + OPEN_LIMIT;
+        assert!(!open.shows_in_review(open.detected_at()));
+        assert!(!open.shows_in_review(limit));
+        assert!(open.shows_in_review(limit + Duration::seconds(1)));
+
+        let in_review = detected(vec![producer()]);
+        assert!(in_review.shows_in_review(in_review.detected_at()));
+
+        let mut reverting = open.clone();
+        reverting.revert_automatically(Utc::now());
+        assert!(!reverting.shows_in_review(limit + Duration::hours(1)));
     }
 
     #[test]
@@ -695,6 +757,7 @@ mod tests {
             applied_at: None,
             resolved_at: resolved.then(Utc::now),
             resolved_by_user_id: None,
+            decision_reason: None,
             notified_at: None,
             created_at: Utc::now(),
         };

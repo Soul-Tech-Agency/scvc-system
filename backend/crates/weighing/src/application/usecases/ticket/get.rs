@@ -242,7 +242,7 @@ mod tests {
         ));
         world
             .store
-            .update_ticket(ticket.id(), |ticket| ticket.remove().unwrap());
+            .update_ticket(ticket.id(), |ticket| ticket.remove_for_test());
         assert!(matches!(
             usecase(&world)
                 .handle(

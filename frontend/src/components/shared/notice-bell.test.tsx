@@ -28,7 +28,7 @@ function serveEveryNotice() {
       }),
     ),
     http.get("/scale-reviews/summary", ({ response }) =>
-      response(200).json({ data: { can_decide: true, removals: 3, changes: 1, reasons_pending: 2, awaiting_links: 12, rejected: 1 } }),
+      response(200).json({ data: { can_decide: true, removals: 3, changes: 1, reasons_pending: 2, awaiting_links: 12, rejected: 1, possible_duplicates: 0 } }),
     ),
   );
 }
@@ -134,6 +134,7 @@ describe("NoticeBell", () => {
         reasons_pending: 0,
         awaiting_links: 0,
         rejected: 0,
+        possible_duplicates: 0,
       }),
     );
 
@@ -177,7 +178,7 @@ describe("NoticeBell", () => {
         response(500).json({ error: { code: "internal", message: "Erro.", field: null } }),
       ),
       http.get("/scale-reviews/summary", ({ response }) =>
-        response(200).json({ data: { can_decide: true, removals: 0, changes: 0, reasons_pending: 0, awaiting_links: 0, rejected: 0 } }),
+        response(200).json({ data: { can_decide: true, removals: 0, changes: 0, reasons_pending: 0, awaiting_links: 0, rejected: 0, possible_duplicates: 0 } }),
       ),
     );
     renderInCompany(<NoticeBell kind="grain_merchant" membership={OWNER} />);

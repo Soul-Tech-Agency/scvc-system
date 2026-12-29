@@ -213,7 +213,13 @@ async fn a_manual_ticket_that_covers_another_is_not_reverted_corrected_or_remove
     );
     assert_covers(
         RemoveTicketUseCase::new(world.store.clone(), world.sources())
-            .handle(&actor, RemoveTicketRequest { id: exit.id() })
+            .handle(
+                &actor,
+                RemoveTicketRequest {
+                    id: exit.id(),
+                    reason: "Ticket duplicado".to_string(),
+                },
+            )
             .await,
         covered,
     );

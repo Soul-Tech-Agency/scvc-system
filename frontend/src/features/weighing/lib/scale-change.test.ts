@@ -130,7 +130,14 @@ describe("historyEntries", () => {
           changes: null,
         },
       ],
-      scale_changes: [aScaleChange({ status: "declined", resolved_by: { user_id: "u1", name: "Ana Souza" } })],
+      scale_changes: [
+        aScaleChange({
+          status: "declined",
+          resolved_at: "2026-12-03T17:40:00Z",
+          resolved_by: { user_id: "u1", name: "Ana Souza" },
+          decision_reason: "Conferido no papel",
+        }),
+      ],
       scale_removals: [
         aScaleRemoval({
           status: "kept",
@@ -162,7 +169,7 @@ describe("historyEntries", () => {
       "Corrigido por Ana Souza em D",
       "Corrigido por um ex-membro em D",
     ]);
-    expect(entries[0]?.outcomes).toEqual(["Enviado para revisão: Troca de produtor.", "Mantida a versão do sistema por Ana Souza."]);
+    expect(entries[0]?.outcomes).toEqual(["Enviado para revisão: Troca de produtor.", "Mantido como estava por Ana Souza em 03/12/2026 14:40. Motivo: Conferido no papel"]);
     expect(entries[5]?.reason).toBe("Motivo: Corrigido pela balança");
     expect(entries[5]?.outcomes).toEqual(["Estoque estornado e relançado automaticamente."]);
     expect(entries[6]?.reason).toBeUndefined();
@@ -192,7 +199,7 @@ describe("historyEntries", () => {
     const entries = historyEntries(ticket);
     expect(entries).toHaveLength(1);
     expect(entries[0]?.header).toBe("Alterado na balança em 03/12/2026 14:20");
-    expect(entries[0]?.outcomes).toEqual(["Enviado para revisão: Troca de produtor.", "Aplicado na revisão por Ana Souza."]);
+    expect(entries[0]?.outcomes).toEqual(["Enviado para revisão: Troca de produtor.", "Aceito por Ana Souza."]);
   });
 
   it("draws an applied change with no correction, and names nobody when resolved_by is null", () => {

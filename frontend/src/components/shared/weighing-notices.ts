@@ -15,6 +15,7 @@ export const LINK_CODES_LABEL = "Vincular códigos";
 const REVIEW_NOTICE = "scale-review";
 const LINKS_NOTICE = "tickets-awaiting-links";
 const REJECTED_NOTICE = "tickets-rejected";
+const DUPLICATES_NOTICE = "tickets-possible-duplicates";
 
 function counted(count: number, one: string, many: string): string {
   return `${formatCount(count)} ${count === 1 ? one : many}`;
@@ -65,7 +66,7 @@ function codesPath(membership: Membership): string | null {
 }
 
 function ticketNotices(summary: ScaleReviewSummary, membership: Membership): AppNotice[] {
-  const { awaiting_links: awaiting, rejected } = summary;
+  const { awaiting_links: awaiting, rejected, possible_duplicates: duplicates } = summary;
   const codes = codesPath(membership);
   const notices: AppNotice[] = [];
   if (awaiting > 0) {
@@ -87,6 +88,16 @@ function ticketNotices(summary: ScaleReviewSummary, membership: Membership): App
       detail: rejected === 1 ? "Precisa de correção" : "Precisam de correção",
       count: rejected,
       href: `${TICKETS_PATH}?situacao=rejected&periodo=todos`,
+    });
+  }
+  if (duplicates > 0) {
+    notices.push({
+      id: DUPLICATES_NOTICE,
+      category: "tickets",
+      title: "Conferir duplicado",
+      detail: duplicates === 1 ? "Espera uma pessoa para entrar no estoque" : "Esperam uma pessoa para entrar no estoque",
+      count: duplicates,
+      href: `${TICKETS_PATH}?situacao=conferir_duplicado&periodo=todos`,
     });
   }
   return notices;
@@ -115,6 +126,13 @@ function weighingSignals(summary: ScaleReviewSummary, readAt: number): NoticeSig
       tone: "notice",
       readAt,
       toastFor: REJECTED_NOTICE,
+    },
+    {
+      id: DUPLICATES_NOTICE,
+      count: summary.possible_duplicates > 0 ? 1 : 0,
+      tone: "notice",
+      readAt,
+      toastFor: DUPLICATES_NOTICE,
     },
   ];
 }

@@ -134,6 +134,7 @@ export function RemoveTicketDialog({
             ? `${REMOVE_TEXT} ${MARKED_REMOVE_TEXT}`
             : REMOVE_TEXT
         }
+        reason={{ label: "Motivo", required: "Informe o motivo." }}
         confirmLabel="Remover"
         pendingLabel="Removendo…"
         codes={["ticket_in_stock", "conflict"]}
@@ -148,8 +149,8 @@ export function RemoveTicketDialog({
             />
           ),
         }}
-        onConfirm={async () => {
-          await remove.mutateAsync(ticket.id);
+        onConfirm={async (reason) => {
+          await remove.mutateAsync({ id: ticket.id, reason });
           notify.success("Ticket removido.");
           onRemoved();
         }}

@@ -51,8 +51,8 @@ const REJECTIONS: Readonly<Record<string, Omit<RejectionCause, "code">>> = {
     fix: null,
   },
   possible_duplicate: {
-    text: "Possível duplicado de outro ticket, marcado «Não lançar». Confira antes de lançar.",
-    short: "possível duplicado de outro ticket, marcado «Não lançar».",
+    text: "Possível duplicado de outro ticket. Confira antes de lançar.",
+    short: "possível duplicado de outro ticket.",
     fix: null,
   },
 };

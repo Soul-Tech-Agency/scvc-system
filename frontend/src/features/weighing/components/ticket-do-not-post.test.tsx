@@ -608,6 +608,23 @@ describe("«Conferir duplicado» (AC-17, AC-18, AC-20, AC-21)", () => {
     await findStatus("Aguardando o estoque");
   });
 
+  it("names a ticket of the same truck that is in the stock and warns before posting it anyway", async () => {
+    serveTicket({
+      ...waiting(),
+      possible_duplicates: [{ ticket_id: OTHER_ID, scale_code: "M-1", do_not_post: false, removed_at_scale: false }],
+    });
+    renderPage(<TicketPage id={TICKET_ID} />, { membership: restrictedTo("ticket:read", "ticket:update") });
+
+    const block = await findStatus("Conferir duplicado");
+    expect(block).toHaveTextContent(
+      "Possível duplicado do ticket M-1, do mesmo caminhão e dia, já no estoque. Confira antes de lançar.",
+    );
+    await userEvent.click(within(block).getByRole("button", { name: "Lançar mesmo assim" }));
+    expect(await screen.findByRole("dialog", { name: "Lançar o ticket 48213 mesmo assim?" })).toHaveTextContent(
+      "O outro ticket deste caminhão já está no estoque. Se for a mesma carga, ela conta duas vezes. Lance só se for outra carga.",
+    );
+  });
+
   it("turns a relaunch the API stops as a possible duplicate into the same question", async () => {
     const message = "Possível duplicado do ticket 1234, marcado «Não lançar». Confira antes de lançar.";
     serveTicket(anOwnExitTicket());

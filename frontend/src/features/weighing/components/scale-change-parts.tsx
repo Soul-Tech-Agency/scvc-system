@@ -33,7 +33,15 @@ import {
   redoMarkText,
   redoNoticeParts,
 } from "../lib/scale-change";
-import { OUT_OF_STOCK, isOutOfStock, stayingText } from "../lib/scale-removal";
+import {
+  ACCEPT_LABEL,
+  KEEP_LABEL,
+  LINKS_NOT_READ,
+  OUT_OF_STOCK,
+  isOutOfStock,
+  linksNotRead,
+  stayingText,
+} from "../lib/scale-removal";
 import { INBOUND_REVIEW_FINANCE, NfeWarning, OUTBOUND_REVIEW_FINANCE } from "./scale-removal-dialogs";
 
 export function ScaleChangeBadge({ ticket }: { ticket: Pick<Ticket, "corrections"> }) {
@@ -183,6 +191,7 @@ function ApplyNotice({ ticket }: { ticket: Ticket }) {
       {isOut ? null : <p>{ticket.direction === "outbound" ? OUTBOUND_REVIEW_FINANCE : INBOUND_REVIEW_FINANCE}</p>}
       {staying ? <p>{staying}</p> : null}
       <NfeWarning links={links} />
+      {linksNotRead(changeOf(ticket)) ? <p>{LINKS_NOT_READ}</p> : null}
     </div>
   );
 }
@@ -224,15 +233,15 @@ export function ScaleChangeDialog({
   );
   const hints = Object.fromEntries(REFRESH_CODES.map((each) => [each, refreshHint]));
 
-  const confirm = async () => {
+  const confirm = async (reason: string) => {
     if (mode === "apply") {
-      const next = await apply.mutateAsync(ticket.id);
-      const message = `Alteração aplicada no ticket ${code}. O estoque está sendo refeito.`;
+      const next = await apply.mutateAsync({ id: ticket.id, reason });
+      const message = `Alteração aceita no ticket ${code}. O estoque está sendo refeito.`;
       notify.success(message);
       onDone?.(next, message);
       return;
     }
-    const next = await decline.mutateAsync(ticket.id);
+    const next = await decline.mutateAsync({ id: ticket.id, reason });
     if (mode === "decline-correct") {
       const message = `Ticket ${code} mantido no sistema. Corrija o que for preciso.`;
       notify.success(message);
@@ -240,7 +249,7 @@ export function ScaleChangeDialog({
       router.push(correctionHref(ticket.id));
       return;
     }
-    const message = `Versão do sistema mantida no ticket ${code}.`;
+    const message = `Ticket ${code} mantido como está.`;
     notify.success(message);
     onDone?.(next, message);
   };
@@ -251,12 +260,12 @@ export function ScaleChangeDialog({
   const texts =
     mode === "apply"
       ? {
-          title: `Aplicar a alteração da balança no ticket ${code}?`,
+          title: `Aceitar a alteração da balança no ticket ${code}?`,
           description: isOut
             ? `O ticket já está fora do estoque. A versão da balança será aplicada e ele será lançado de novo: ${summary}.`
             : `O estoque do ticket será estornado e a versão da balança será aplicada: ${summary}.`,
-          confirm: "Aplicar alteração",
-          pending: "Aplicando…",
+          confirm: ACCEPT_LABEL,
+          pending: "Aceitando…",
           variant: "destructive" as const,
         }
       : mode === "decline-correct"
@@ -268,9 +277,9 @@ export function ScaleChangeDialog({
             variant: "default" as const,
           }
         : {
-            title: `Manter a versão do sistema no ticket ${code}?`,
+            title: `Manter o ticket ${code} como está?`,
             description: `O ticket continua como está. A versão da balança deixa de ser enviada. Se a balança mudar o ticket de novo, ele volta para esta lista.${outNote}`,
-            confirm: "Manter versão do sistema",
+            confirm: KEEP_LABEL,
             pending: "Mantendo…",
             variant: "default" as const,
           };
@@ -285,6 +294,7 @@ export function ScaleChangeDialog({
       pendingLabel={texts.pending}
       variant={texts.variant}
       notice={mode === "apply" ? <ApplyNotice ticket={ticket} /> : undefined}
+      reason={{ label: "Motivo", required: "Informe o motivo." }}
       codes={REFRESH_CODES}
       codeHints={hints}
       onConfirm={confirm}

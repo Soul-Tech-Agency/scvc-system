@@ -26,6 +26,7 @@ type Summary = {
   reasons_pending?: number;
   awaiting_links?: number;
   rejected?: number;
+  possible_duplicates?: number;
   can_decide?: boolean;
 };
 
@@ -36,6 +37,7 @@ const NOTHING = {
   reasons_pending: 0,
   awaiting_links: 0,
   rejected: 0,
+  possible_duplicates: 0,
 };
 
 function serveSummary(summary: Summary) {
@@ -174,7 +176,7 @@ describe("the ticket notices in the bell", () => {
   beforeEach(() => resetNavigation());
 
   it("leads to the tickets of each situation in every period, and to the codes in a link of its own", async () => {
-    serveSummary({ awaiting_links: 12, rejected: 3 });
+    serveSummary({ awaiting_links: 12, rejected: 3, possible_duplicates: 0 });
     renderBell();
 
     await openBell("Avisos: 2");
@@ -190,7 +192,7 @@ describe("the ticket notices in the bell", () => {
   });
 
   it("says one ticket in the singular", async () => {
-    serveSummary({ awaiting_links: 1, rejected: 1 });
+    serveSummary({ awaiting_links: 1, rejected: 1, possible_duplicates: 0 });
     renderBell();
 
     await openBell("Avisos: 2");
@@ -223,6 +225,17 @@ describe("the ticket notices in the bell", () => {
     expect(screen.getByText("Aguardando vínculo")).toBeInTheDocument();
     expect(screen.queryByText(/para revisar/)).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Vincular códigos" })).not.toBeInTheDocument();
+  });
+
+  it("counts the tickets that wait as a possible duplicate and leads to them", async () => {
+    serveSummary({ possible_duplicates: 2 });
+    renderBell(READER);
+
+    await openBell("Avisos: 1");
+    expect(screen.getByRole("link", { name: /Conferir duplicado/ })).toHaveAttribute(
+      "href",
+      "/balanca/tickets?situacao=conferir_duplicado&periodo=todos",
+    );
   });
 
   it("leads to the product codes when only those are readable", async () => {

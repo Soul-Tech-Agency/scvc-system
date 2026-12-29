@@ -268,7 +268,7 @@ impl FakeStore {
             && filter.scale_review.is_none_or(|review| match review {
                 ScaleReview::Change => ticket
                     .pending_scale_change()
-                    .is_some_and(|change| change.status() == ScaleChangeStatus::InReview),
+                    .is_some_and(|change| change.shows_in_review(Utc::now())),
                 ScaleReview::Removal | ScaleReview::ReasonPending => ticket
                     .pending_scale_removal()
                     .is_some_and(|removal| match review {
@@ -586,7 +586,9 @@ impl TicketRepository for FakeStore {
         let mut tickets: Vec<Ticket> = self
             .tickets()
             .into_iter()
-            .filter(|ticket| ticket.company_id() == company_id && !ticket.is_removed())
+            .filter(|ticket| {
+                ticket.company_id() == company_id && ticket.is_removed() == filter.removed
+            })
             .filter(|ticket| self.matches(ticket, filter))
             .collect();
         tickets.sort_by_key(|ticket| std::cmp::Reverse((ticket.second_weighing_at(), ticket.id())));
@@ -833,7 +835,6 @@ impl TicketRepository for FakeStore {
             .filter(|ticket| {
                 ticket.company_id() == company_id
                     && !ticket.is_removed()
-                    && ticket.manual().is_none()
                     && ticket.load_key().is_some()
             })
             .collect();
@@ -846,15 +847,30 @@ impl TicketRepository for FakeStore {
                 compared
                     .iter()
                     .filter(move |other| {
+                        if other.id() == ticket.id() || other.load_key() != ticket.load_key() {
+                            return false;
+                        }
+                        match (ticket.manual().is_some(), other.manual().is_some()) {
+                            (true, true) => return false,
+                            (false, false) => {}
+                            _ => {
+                                let status = ticket.stock().status();
+                                return !matches!(
+                                    status,
+                                    StockStatus::Skipped
+                                        | StockStatus::Posted
+                                        | StockStatus::ReversalRequested
+                                ) && other.stock().status().in_stock()
+                                    && !dismissed(ticket);
+                            }
+                        }
                         let (unmarked, wanted) = if ticket.stock().do_not_post() {
                             (*other, other.stock().status().in_stock())
                         } else {
                             let status = ticket.stock().status();
                             (ticket, status != StockStatus::Skipped)
                         };
-                        other.id() != ticket.id()
-                            && other.load_key() == ticket.load_key()
-                            && other.stock().do_not_post() != ticket.stock().do_not_post()
+                        other.stock().do_not_post() != ticket.stock().do_not_post()
                             && wanted
                             && !dismissed(unmarked)
                     })
@@ -1184,7 +1200,7 @@ impl TicketRepository for FakeStore {
             .filter(|ticket| {
                 ticket
                     .pending_scale_change()
-                    .is_some_and(|change| change.status() == ScaleChangeStatus::InReview)
+                    .is_some_and(|change| change.shows_in_review(Utc::now()))
             })
             .count() as i64;
         let in_stock_situation = |status: StockStatus| {
@@ -1208,6 +1224,12 @@ impl TicketRepository for FakeStore {
                 .count() as i64,
             awaiting_links: in_stock_situation(StockStatus::AwaitingLinks),
             rejected: in_stock_situation(StockStatus::Rejected),
+            possible_duplicates: self
+                .tickets()
+                .iter()
+                .filter(|ticket| ticket.company_id() == company_id && !ticket.is_removed())
+                .filter(|ticket| ticket.waits_as_possible_duplicate())
+                .count() as i64,
         })
     }
 
@@ -1568,39 +1590,6 @@ impl TicketRepository for FakeStore {
             self.record(&repost.action, &repost.events);
         }
         Ok(true)
-    }
-
-    async fn purge(
-        &self,
-        ticket: &Ticket,
-        action: &ActionPerformed,
-    ) -> Result<(), RepositoryError> {
-        let mut tickets = self.tickets.lock().unwrap();
-        if tickets.iter().any(|stored| {
-            stored.id() == ticket.id()
-                && stored.company_id() == ticket.company_id()
-                && (stored.stock().status().in_stock() || stored.has_scale_history())
-        }) || self
-            .redos()
-            .iter()
-            .any(|redo| redo.old_ticket_id() == ticket.id() || redo.new_ticket_id() == ticket.id())
-        {
-            return Err(conflict());
-        }
-        let before = tickets.len();
-        tickets.retain(|stored| {
-            stored.id() != ticket.id() || stored.company_id() != ticket.company_id()
-        });
-        if tickets.len() == before {
-            return Err(conflict());
-        }
-        drop(tickets);
-        self.scale_events
-            .lock()
-            .unwrap()
-            .retain(|event| event.ticket_id != ticket.id());
-        self.record(action, &[]);
-        Ok(())
     }
 
     async fn awaiting_complete(

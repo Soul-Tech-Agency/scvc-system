@@ -69,7 +69,7 @@ mod tests {
         world.give_removal_reason(with_reason, "test");
         world
             .store
-            .update_ticket(removed, |ticket| ticket.remove().unwrap());
+            .update_ticket(removed, |ticket| ticket.remove_for_test());
 
         let reader = usecase(&world)
             .handle(
@@ -89,6 +89,7 @@ mod tests {
                 reasons_pending: 1,
                 awaiting_links: 3,
                 rejected: 0,
+                possible_duplicates: 0,
             }
         );
         let other = usecase(&world)
@@ -134,7 +135,7 @@ mod tests {
         let gone = ticket(&world, "4").await;
         world
             .store
-            .update_ticket(gone, |ticket| ticket.remove().unwrap());
+            .update_ticket(gone, |ticket| ticket.remove_for_test());
 
         let response = usecase(&world)
             .handle(

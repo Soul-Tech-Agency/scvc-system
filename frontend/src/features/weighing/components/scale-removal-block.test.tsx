@@ -46,15 +46,15 @@ describe("TicketPage, the scale block", () => {
     expect(within(block).getByText("Por que está aqui:")).toBeInTheDocument();
     expect(within(block).getByText("O sistema não estorna sozinho: uma pessoa precisa decidir.")).toBeInTheDocument();
     expect(within(block).queryByRole("link", { name: "Ligar em Balanças" })).not.toBeInTheDocument();
-    expect(within(block).getByRole("button", { name: "Estornar do estoque: ticket 48213" })).toBeInTheDocument();
-    expect(within(block).getByRole("button", { name: "Manter no sistema: ticket 48213" })).toBeInTheDocument();
+    expect(within(block).getByRole("button", { name: "Aceitar: ticket 48213" })).toBeInTheDocument();
+    expect(within(block).getByRole("button", { name: "Manter como está: ticket 48213" })).toBeInTheDocument();
     expect(within(block).getByRole("button", { name: "Corrigir ticket: ticket 48213" })).toBeInTheDocument();
     expect(within(block).getByRole("link", { name: "Balança: para revisar" })).toHaveAttribute("href", "/balanca/revisao");
     expect(screen.getAllByText("Excluído na balança · para revisar").length).toBeGreaterThan(0);
     expect(screen.queryByRole("button", { name: "Desfazer lançamento" })).not.toBeInTheDocument();
     expect(screen.getByText("Decida a exclusão acima antes de mexer no estoque.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Corrigir" })).toBeDisabled();
-    expect(screen.getByText("Use «Manter no sistema» antes de alterar o ticket.")).toBeInTheDocument();
+    expect(screen.getByText("Decida a exclusão na balança antes de alterar o ticket.")).toBeInTheDocument();
   });
 
   it("shows a reason set by the pairing as the current, disabled choice", async () => {
@@ -72,6 +72,7 @@ describe("TicketPage, the scale block", () => {
     renderPage(<TicketPage id={aTicket().id} />);
 
     const block = await scaleBlock();
+    expect(within(block).getByRole("button", { name: "Manter no sistema: ticket 48213" })).toBeInTheDocument();
     await userEvent.click(within(block).getByRole("button", { name: "Alterar motivo: ticket 48213" }));
     const dialog = await screen.findByRole("dialog", { name: "Motivo da exclusão" });
     expect(within(dialog).getByRole("combobox", { name: "Motivo" })).toHaveTextContent("Refeito em outro ticket");

@@ -450,6 +450,7 @@ describe("TicketPage", () => {
     await userEvent.click(screen.getByRole("button", { name: "Mais ações" }));
     await userEvent.click(await screen.findByRole("menuitem", { name: "Remover" }));
     const dialog = await screen.findByRole("alertdialog", { name: "Remover o ticket 48213?" });
+    await userEvent.type(within(dialog).getByRole("textbox", { name: "Motivo" }), "Pesagem repetida");
     await userEvent.click(within(dialog).getByRole("button", { name: "Remover" }));
 
     await waitFor(() => expect(router.push).toHaveBeenCalledWith("/balanca/tickets"));

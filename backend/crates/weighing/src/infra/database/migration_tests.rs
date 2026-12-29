@@ -735,7 +735,8 @@ async fn the_scale_events_are_additive_and_the_down_file_leaves_every_ticket_as_
     let mut resend = pg.request();
     resend.scale_code = "48299".to_string();
     pg.import(resend).await;
-    let tickets = "SELECT (to_jsonb(t) - 'discount_weight_kg' - 'last_presence_observed_at')::text
+    let tickets = "SELECT (to_jsonb(t) - 'discount_weight_kg' - 'last_presence_observed_at'
+                           - 'removal_reason' - 'removed_by_user_id')::text
                    FROM weighing.tickets t ORDER BY id";
     let corrections = "SELECT (to_jsonb(c) - 'source' - 'changes' - 'scale_change_id')::text
                        FROM weighing.ticket_corrections c ORDER BY corrected_at";
@@ -1370,7 +1371,8 @@ async fn the_scale_removals_go_up_down_and_up_again_and_leave_every_ticket_and_s
 ) {
     let (pg, ticket) = ticket_for_removals(pool.clone()).await;
     assert_eq!(removal_objects(&pool).await, (2, 1, 3));
-    let tickets = "SELECT (to_jsonb(t) - 'last_presence_observed_at')::text
+    let tickets = "SELECT (to_jsonb(t) - 'last_presence_observed_at' - 'removal_reason'
+                           - 'removed_by_user_id')::text
                    FROM weighing.tickets t ORDER BY id";
     let scales = "SELECT (to_jsonb(s) - 'auto_resolve_since' - 'auto_resolve_enabled_by_user_id'
                           - 'presence_first_accepted_at' - 'auto_cap_notified_at' - 'kind')::text
@@ -1684,7 +1686,8 @@ async fn the_automatic_reversal_columns_are_additive_and_leave_every_episode_and
                     FROM weighing.ticket_scale_removals r ORDER BY id";
     let scales = "SELECT (to_jsonb(s) - 'auto_cap_notified_at' - 'kind')::text
                   FROM weighing.scales s ORDER BY id";
-    let tickets = "SELECT to_jsonb(t)::text FROM weighing.tickets t ORDER BY id";
+    let tickets = "SELECT (to_jsonb(t) - 'removal_reason' - 'removed_by_user_id')::text
+                   FROM weighing.tickets t ORDER BY id";
     let before = (
         rows(&pool, episodes).await,
         rows(&pool, scales).await,
@@ -1780,7 +1783,8 @@ async fn the_scale_changes_columns_are_additive_and_leave_every_ticket_and_corre
                          - 'covered_by' - 'covered_by_id' - 'covered_quantity_grams'
                          - 'posted_anyway_for' - 'ever_posted')::text
                  FROM weighing.ticket_stock k ORDER BY ticket_id";
-    let tickets = "SELECT to_jsonb(t)::text FROM weighing.tickets t ORDER BY id";
+    let tickets = "SELECT (to_jsonb(t) - 'removal_reason' - 'removed_by_user_id')::text
+                   FROM weighing.tickets t ORDER BY id";
     let before = (
         rows(&pool, corrections).await,
         rows(&pool, stock).await,
@@ -1933,4 +1937,34 @@ async fn the_checks_refuse_a_change_or_a_pair_out_of_shape(pool: PgPool) {
         ))
     );
     assert_eq!(pair(ticket, other, "rejected").await, Ok(()));
+}
+
+const REMOVAL_REASON_VERSION: i64 = 20270115100100;
+
+#[sqlx::test(migrations = false)]
+async fn the_removal_reason_is_additive_and_a_ticket_removed_before_it_has_none(pool: PgPool) {
+    use crate::infra::database::testing::PgWorld;
+
+    let pg = PgWorld::new(pool.clone()).await;
+    let ticket = pg.import(pg.request()).await;
+    sqlx::query("UPDATE weighing.tickets SET deleted_at = now()")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let tickets = "SELECT (to_jsonb(t) - 'removal_reason' - 'removed_by_user_id')::text
+                   FROM weighing.tickets t ORDER BY id";
+    let before = rows(&pool, tickets).await;
+
+    sqlx::migrate!()
+        .undo(&pool, REMOVAL_REASON_VERSION - 1)
+        .await
+        .unwrap();
+    assert_eq!(rows(&pool, tickets).await, before);
+    crate::migrate(&pool).await.unwrap();
+
+    assert_eq!(rows(&pool, tickets).await, before);
+    let stored = pg.stored(ticket.id()).await;
+    assert!(stored.is_removed());
+    assert_eq!(stored.removal_reason(), None);
+    assert_eq!(stored.removed_by_user_id(), None);
 }

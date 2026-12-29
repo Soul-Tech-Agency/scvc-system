@@ -70,6 +70,7 @@ import {
   type Situation,
 } from "../lib/labels";
 import { isForbidden } from "../lib/page-errors";
+import { removalLine } from "../lib/removal";
 import { SENT_BEFORE_RULE, discountsTotal, participantOf, sentBeforeRule } from "../lib/ticket-view";
 import { ActionsMenu } from "@/components/shared/actions-menu";
 import { CodeName } from "./code-text";
@@ -94,6 +95,7 @@ export const MANUAL_NO_SCALE_HELP = "Tickets manuais não têm balança.";
 const DOC_MAX = 20;
 const DEFAULT_PERIOD = "7d";
 const BOOLEAN_VALUES = ["true", "false"] as const;
+const REMOVED_VALUES = ["true"] as const;
 const SCALE_STATUSES = ["excluidos", "revisar", "mantidos", "sem-motivo"] as const;
 type ScaleStatusFilter = (typeof SCALE_STATUSES)[number];
 const SCALE_STATUS_OPTIONS: { value: ScaleStatusFilter; label: string }[] = [
@@ -122,12 +124,13 @@ const ticketFilters = {
   papel: parseAsStringLiteral(PARTNER_TYPES),
   avulsa: parseAsStringLiteral(BOOLEAN_VALUES),
   corrigido: parseAsStringLiteral(BOOLEAN_VALUES),
+  removidos: parseAsStringLiteral(REMOVED_VALUES),
   balanca_status: parseAsStringLiteral(SCALE_STATUSES),
   produto_balanca: parseAsString,
   participante: parseAsString,
 };
 
-const SHEET_KEYS = ["situacao", "sentido", "balanca_status", "origem", "balanca", "produto", "parceiro", "papel", "avulsa", "corrigido"] as const;
+const SHEET_KEYS = ["situacao", "sentido", "balanca_status", "origem", "balanca", "produto", "parceiro", "papel", "avulsa", "corrigido", "removidos"] as const;
 
 const periodKeys = { periodo: parseAsString, de: parseAsString, ate: parseAsString };
 
@@ -144,6 +147,8 @@ const CORRECTED_OPTIONS = [
   { value: "false", label: "Sem correção" },
 ];
 
+const REMOVED_OPTIONS = [{ value: "true", label: "Só removidos" }];
+
 type Bool = (typeof BOOLEAN_VALUES)[number];
 
 type FilterValues = {
@@ -157,11 +162,26 @@ type FilterValues = {
   papel: PartnerType | null;
   avulsa: Bool | null;
   corrigido: Bool | null;
+  removidos: (typeof REMOVED_VALUES)[number] | null;
   balanca_status: ScaleStatusFilter | null;
 };
 
 function pick<T extends string>(values: readonly T[], value: string | null): T | null {
   return values.find((candidate) => candidate === value) ?? null;
+}
+
+function TicketCode({ ticket, className }: { ticket: Ticket; className?: string }) {
+  if (ticket.removal) return <span className={className}>{ticket.scale_code}</span>;
+  return (
+    <TextLink href={ticketHref(ticket.id)} className={className}>
+      {ticket.scale_code}
+    </TextLink>
+  );
+}
+
+function RemovalLine({ ticket }: { ticket: Ticket }) {
+  const line = removalLine(ticket);
+  return line ? <span className="text-sm text-muted-foreground">{line}</span> : null;
 }
 
 function ProductText({ ticket }: { ticket: Ticket }) {
@@ -323,6 +343,7 @@ function TicketsList() {
     ...(filters.parceiro && filters.papel ? { partner_type: filters.papel } : {}),
     ...(filters.avulsa ? { third_party: filters.avulsa === "true" } : {}),
     ...(filters.corrigido ? { corrected: filters.corrigido === "true" } : {}),
+    ...(filters.removidos ? { removed: true } : {}),
     ...(filters.balanca_status && filters.origem !== "manual" ? SCALE_STATUS_PARAMS[filters.balanca_status] : {}),
     ...(filters.produto_balanca ? { product_alias_id: filters.produto_balanca } : {}),
     ...(filters.participante ? { participant_alias_id: filters.participante } : {}),
@@ -383,7 +404,7 @@ function TicketsList() {
         const ticket = info.row.original;
         return (
           <span className="flex flex-col items-start gap-1">
-            <TextLink href={ticketHref(ticket.id)}>{ticket.scale_code}</TextLink>
+            <TicketCode ticket={ticket} />
             <span className="text-sm xl:hidden">
               <DateTime value={ticket.second_weighing_at} />
             </span>
@@ -469,7 +490,12 @@ function TicketsList() {
       id: "situation",
       header: "Situação",
       meta: { className: "whitespace-normal" },
-      cell: (info) => <SituationWithMarks ticket={info.row.original} />,
+      cell: (info) => (
+        <span className="flex flex-col items-start gap-1">
+          <SituationWithMarks ticket={info.row.original} />
+          <RemovalLine ticket={info.row.original} />
+        </span>
+      ),
     }),
     helper.display({
       id: "actions",
@@ -544,10 +570,11 @@ function TicketsList() {
     papel: filters.papel,
     avulsa: filters.avulsa,
     corrigido: filters.corrigido,
+    removidos: filters.removidos,
     balanca_status: filters.balanca_status,
   };
-  const filterCount = 8 + (showScaleFilter ? 1 : 0) + (filters.parceiro ? 1 : 0);
-  const moreKeys = ["balanca_status", "origem", "balanca", "produto", "parceiro", "papel", "avulsa", "corrigido"] as const;
+  const filterCount = 9 + (showScaleFilter ? 1 : 0) + (filters.parceiro ? 1 : 0);
+  const moreKeys = ["balanca_status", "origem", "balanca", "produto", "parceiro", "papel", "avulsa", "corrigido", "removidos"] as const;
   const moreActive = moreKeys.filter((key) => key !== "papel" || filters.parceiro).filter((key) => filters[key] !== null).length;
   const chipOf = (key: string, label: string, value: string, patch: Partial<FilterValues>): FilterChip => ({
     key,
@@ -617,6 +644,9 @@ function TicketsList() {
   if (filters.corrigido) {
     const text = CORRECTED_OPTIONS.find((option) => option.value === filters.corrigido)?.label ?? "";
     filterChips.push(chipOf("corrigido", "Correção", text, { corrigido: null }));
+  }
+  if (filters.removidos) {
+    filterChips.push(chipOf("removidos", "Removidos", "Só removidos", { removidos: null }));
   }
 
   return (
@@ -784,6 +814,15 @@ function TicketsList() {
                   onChange={(next) => change({ corrigido: pick(BOOLEAN_VALUES, next) })}
                 />
               </FilterField>
+              <FilterField kind="select">
+                <FilterSelect
+                  label="Removidos"
+                  allLabel="Não mostrar"
+                  options={REMOVED_OPTIONS}
+                  value={draft.removidos}
+                  onChange={(next) => change({ removidos: pick(REMOVED_VALUES, next) })}
+                />
+              </FilterField>
             </>
           )}
           moreActiveCount={moreActive}
@@ -821,9 +860,7 @@ function TicketsList() {
               <div className="flex flex-col gap-1">
                 <div className="flex items-start justify-between gap-3">
                   <span className="flex flex-wrap items-center gap-2">
-                    <TextLink href={ticketHref(ticket.id)} className="inline-flex min-h-11 items-center">
-                      {ticket.scale_code}
-                    </TextLink>
+                    <TicketCode ticket={ticket} className="inline-flex min-h-11 items-center" />
                     <DirectionBadge direction={ticket.direction} />
                   </span>
                   {actions(ticket)}
@@ -857,6 +894,7 @@ function TicketsList() {
                   Líquido <Kilos value={ticket.net_weight_kg} />
                 </span>
                 <SituationWithMarks ticket={ticket} manual={manual} />
+                <RemovalLine ticket={ticket} />
                 {!manual && showScaleLine && ticket.scale_name ? (
                   <span className="text-sm text-muted-foreground">{ticket.scale_name}</span>
                 ) : null}

@@ -805,7 +805,7 @@ mod tests {
         let (world, id) = imported().await;
         world
             .store
-            .update_ticket(id, |ticket| ticket.remove().unwrap());
+            .update_ticket(id, |ticket| ticket.remove_for_test());
 
         assert!(matches!(
             send(&world, false, 30).await,

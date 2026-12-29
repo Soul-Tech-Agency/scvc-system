@@ -17904,6 +17904,10 @@ export interface components {
              */
             reason: string;
         };
+        RemoveTicketBody: {
+            /** @example Pesagem repetida */
+            reason: string;
+        };
         RemovedAccountData: components["schemas"]["AccountData"] & {
             /**
              * @description Whether it was offered to another company when it was removed; the restore withdraws that
@@ -18792,11 +18796,22 @@ export interface components {
             /** Format: date-time */
             changed_at_scale_at: string | null;
             changes: components["schemas"]["FieldChangeData"][];
+            /**
+             * @description Why the person accepted or kept; null on a change decided before the reason was asked.
+             * @example Conferi com o ticket de papel
+             */
+            decision_reason: string | null;
             /** Format: date-time */
             detected_at: string;
             /** Format: uuid */
             id: string;
             links: components["schemas"]["TicketLinkData"][];
+            /**
+             * Format: date-time
+             * @description When `links` was last read; null while it was not, so an empty list is not "nothing linked"
+             *     yet. Producer purchases are not checked.
+             */
+            links_checked_at: string | null;
             reasons: components["schemas"]["ScaleReviewReasonData"][];
             /** Format: date-time */
             resolved_at: string | null;
@@ -18804,6 +18819,10 @@ export interface components {
             /** Format: date-time */
             reversed_at: string | null;
             status: components["schemas"]["ScaleChangeStatusData"];
+        };
+        ScaleChangeDecisionBody: {
+            /** @example Conferi com o ticket de papel */
+            reason?: string | null;
         };
         /** @enum {string} */
         ScaleChangeStatusData: "open" | "in_review" | "reverting" | "applied" | "declined" | "superseded";
@@ -18881,6 +18900,12 @@ export interface components {
             /** Format: uuid */
             id: string;
             links: components["schemas"]["TicketLinkData"][];
+            /**
+             * Format: date-time
+             * @description When `links` was last read; null while it was not, so an empty list is not "nothing linked"
+             *     yet. Producer purchases are not checked.
+             */
+            links_checked_at: string | null;
             origin: components["schemas"]["RemovalOriginData"];
             outcome: components["schemas"]["RemovalOutcomeData"];
             reason: components["schemas"]["DeletionReasonData"] | null;
@@ -18941,6 +18966,11 @@ export interface components {
              * @example 0
              */
             changes: number;
+            /**
+             * Format: int64
+             * @example 1
+             */
+            possible_duplicates: number;
             /**
              * Format: int64
              * @example 5
@@ -20485,6 +20515,7 @@ export interface components {
             participants: components["schemas"]["TicketParticipantData"][];
             possible_duplicates?: components["schemas"]["TicketPossibleDuplicateData"][];
             product: components["schemas"]["TicketProductData"] | null;
+            removal?: components["schemas"]["TicketRemovalData"];
             scale_change: components["schemas"]["ScaleChangeData"] | null;
             scale_changes?: components["schemas"]["ScaleChangeData"][];
             /** @example 48213 */
@@ -20671,7 +20702,7 @@ export interface components {
             partner_name: string | null;
             partner_type: components["schemas"]["PartnerType"];
         };
-        /** @description A scale ticket with the same tractor plate, direction and Brasília day of the second weighing, one of the two marked "Não lançar". */
+        /** @description A ticket with the same tractor plate, direction and Brasília day of the second weighing: between scale tickets, one of the two marked "Não lançar"; between a manual and a scale one, the one already posted or on its way. */
         TicketPossibleDuplicateData: {
             /** @description Whether the other ticket is the one marked "Não lançar". */
             do_not_post: boolean;
@@ -20699,6 +20730,17 @@ export interface components {
             product_subcategory: string | null;
             /** @example kilogram */
             product_unit: string | null;
+        };
+        TicketRemovalData: {
+            /**
+             * @description `null` on a ticket removed before the reason was asked
+             * @example Pesagem repetida
+             */
+            reason: string | null;
+            /** Format: uuid */
+            user_id: string | null;
+            /** @example Ana Souza */
+            user_name: string | null;
         };
         TicketSummaryData: {
             /** Format: int64 */
@@ -46646,7 +46688,7 @@ export interface operations {
                     "application/json": components["schemas"]["TicketBody"];
                 };
             };
-            /** @description The manual ticket, numbered `M-{n}` in `scale_code` and `external_id`, with `origin: manual` and its `manual` data; it went to the stock (`requested`) or never goes (`skipped`, final weight 0) */
+            /** @description The manual ticket, numbered `M-{n}` in `scale_code` and `external_id`, with `origin: manual` and its `manual` data; it went to the stock (`requested`), waits for a person because a scale ticket of the same load is in the stock (`rejected` with `possible_duplicate`), or never goes (`skipped`, final weight 0) */
             201: {
                 headers: {
                     [name: string]: unknown;
@@ -64916,7 +64958,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The company's on-screen warning: `removals` counts the tickets not removed whose deletion episode is `in_review` (`GET /tickets?scale_review=removal`); `changes` the changes at the scale to review (`scale_review=change`); `reasons_pending` the tickets not removed with an episode not returned and no deletion reason (`scale_review=reason_pending`); `awaiting_links` the tickets not removed that wait for a link (`stock_status=awaiting_links`) and `rejected` the ones the stock refused, without the possible duplicates (`stock_status=rejected&possible_duplicate=false`), whatever `can_decide` says; `can_decide` is `true` when the caller is a user who can decide them (owner or `ticket:update`): the warning of the reviews is shown only to them */
+            /** @description The company's on-screen warning: `removals` counts the tickets not removed whose deletion episode is `in_review` (`GET /tickets?scale_review=removal`); `changes` the changes at the scale to review, with the ones still `open` after 10 minutes (`scale_review=change`); `reasons_pending` the tickets not removed with an episode not returned and no deletion reason (`scale_review=reason_pending`); `awaiting_links` the tickets not removed that wait for a link (`stock_status=awaiting_links`) and `rejected` the ones the stock refused, without the possible duplicates (`stock_status=rejected&possible_duplicate=false`), which `possible_duplicates` counts (`possible_duplicate=true`), whatever `can_decide` says; `can_decide` is `true` when the caller is a user who can decide them (owner or `ticket:update`): the warning of the reviews is shown only to them */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -73038,6 +73080,8 @@ export interface operations {
                 origin?: string;
                 possible_duplicate?: boolean;
                 do_not_post?: boolean;
+                /** @description `true`: only the removed tickets; otherwise they are left out */
+                removed?: boolean;
             };
             header?: {
                 /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
@@ -73048,7 +73092,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The company's tickets not removed, latest second weighing first (`second_weighing_at`, then `id`). `from` and `to` bound `second_weighing_at`, both included (URL-encode the `+` of an offset). `scale_code` matches the whole code. `product_id` keeps the tickets whose product code is linked to that product; `partner_id` those where any participant's code is linked to that partner, only in the role `partner_type` when given. `search` matches part of the ticket code, the scale's ticket id, a plate, or a participant's or product's name (without accents or capitals). `negative_balance=true` keeps the tickets whose posting left the producer's grain balance below zero (`stock_negative_balance` set), `false` the others. `possible_duplicate=true` keeps the tickets waiting for a person because one of the same load is marked "Não lançar" (`rejected` with `possible_duplicate`), `false` the others. `do_not_post=true` keeps the tickets marked "Não lançar", `false` the others. In every ticket, `stock_negative_balance.quantity_kg` (the balance after the posting) is `null` unless the caller is an owner or has `stock_balance:read`. `do_not_post` is the mark "Não lançar", `null` without one; its `exit` is the exit that covers the ticket (`code` only for a manual ticket), absent when it is no longer found, and its partner and quantities are `null` without `movement:read` for a manual `Exit`, or `ticket:read` for a manual ticket */
+            /** @description The company's tickets not removed, latest second weighing first (`second_weighing_at`, then `id`). `from` and `to` bound `second_weighing_at`, both included (URL-encode the `+` of an offset). `scale_code` matches the whole code. `product_id` keeps the tickets whose product code is linked to that product; `partner_id` those where any participant's code is linked to that partner, only in the role `partner_type` when given. `search` matches part of the ticket code, the scale's ticket id, a plate, or a participant's or product's name (without accents or capitals). `negative_balance=true` keeps the tickets whose posting left the producer's grain balance below zero (`stock_negative_balance` set), `false` the others. `possible_duplicate=true` keeps the tickets waiting for a person because one of the same load is marked "Não lançar", or is in the stock and one of the two was typed by hand (`rejected` with `possible_duplicate`), `false` the others. `do_not_post=true` keeps the tickets marked "Não lançar", `false` the others. In every ticket, `stock_negative_balance.quantity_kg` (the balance after the posting) is `null` unless the caller is an owner or has `stock_balance:read`. `do_not_post` is the mark "Não lançar", `null` without one; its `exit` is the exit that covers the ticket (`code` only for a manual ticket), absent when it is no longer found, and its partner and quantities are `null` without `movement:read` for a manual `Exit`, or `ticket:read` for a manual ticket */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -73293,9 +73337,13 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RemoveTicketBody"];
+            };
+        };
         responses: {
-            /** @description The ticket, removed; its `external_id` stays taken in the scale */
+            /** @description The ticket, removed, with who removed it and why (`removal`); its `external_id` stays taken in the scale */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -73304,7 +73352,7 @@ export interface operations {
                     "application/json": components["schemas"]["TicketBody"];
                 };
             };
-            /** @description Malformed id (`bad_request`) or no active company (`company_required`) */
+            /** @description Malformed id or body (`bad_request`) or no active company (`company_required`) */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -73349,7 +73397,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The ticket is in the stock: `requested`, `posted`, or `reversal_requested` (`ticket_in_stock`); a manual ticket that covers one marked "Não lançar" (`exit_covers_ticket`, with `ticket_id` and `scale_code` in `error.details`) */
+            /** @description No reason, or one under 3 or over 500 characters (`invalid` on `reason`); the ticket is in the stock: `requested`, `posted`, or `reversal_requested` (`ticket_in_stock`); a manual ticket that covers one marked "Não lançar" (`exit_covers_ticket`, with `ticket_id` and `scale_code` in `error.details`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -73751,15 +73799,6 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The ticket as it was before being deleted for good, removed or not; its `external_id` is free in the scale again */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["TicketBody"];
-                };
-            };
             /** @description Malformed id (`bad_request`) or no active company (`company_required`) */
             400: {
                 headers: {
@@ -73778,34 +73817,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Only an owner purges (`forbidden`) */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            /** @description No such ticket in the company (`not_found`) */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            /** @description The ticket went to the stock at the same time (`conflict`) */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            /** @description The ticket is in the stock (`ticket_in_stock`) */
+            /** @description Always, for everyone: no ticket is deleted for good by a person (`ticket_never_purged`); remove it instead */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -73846,7 +73858,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The ticket sent through the stock check again, its refusal cleared: `requested` (the stock is asked again), `awaiting_links`, or `skipped`; or `rejected` with `possible_duplicate` when a ticket of the same load was marked "Não lançar" at that moment */
+            /** @description The ticket sent through the stock check again, its refusal cleared: `requested` (the stock is asked again), `awaiting_links`, or `skipped`; or `rejected` with `possible_duplicate` when a ticket of the same load was marked "Não lançar", or one typed by hand (or of the scale, for a manual ticket) went to the stock, at that moment */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -73900,7 +73912,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The ticket is not `rejected` or `reverted` (`ticket_not_repostable`); a manual ticket's date, product or direction changed into a harvest with a closing in force, or a person's repost of a manual ticket in such a harvest (`manual_ticket_harvest_closed`, with `harvest_id`); a ticket of the same load (tractor plate, direction and Brasília day of the second weighing) is marked "Não lançar" and `post_anyway` didn't come (`possible_duplicate`, naming it) */
+            /** @description The ticket is not `rejected` or `reverted` (`ticket_not_repostable`); a manual ticket's date, product or direction changed into a harvest with a closing in force, or a person's repost of a manual ticket in such a harvest (`manual_ticket_harvest_closed`, with `harvest_id`); a ticket of the same load (tractor plate, direction and Brasília day of the second weighing) is marked "Não lançar", or is in the stock and one of the two was typed by hand, and `post_anyway` didn't come (`possible_duplicate`, naming it) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -74024,9 +74036,14 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        /** @description `reason`: required, 3 to 500 characters */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ScaleChangeDecisionBody"];
+            };
+        };
         responses: {
-            /** @description "Aplicar alteração": a `posted` ticket is reverted by the user and its change is `reverting` (the server applies the stored `changes` as "Corrigido pela balança" and reposts it with its pinned harvest when the stock answers); a ticket out of the stock has the change applied at once and sent to the stock again; the change becomes `applied` and its version becomes the scale's last sent version */
+            /** @description "Aceitar": a `posted` ticket is reverted by the user and its change is `reverting` (the server applies the stored `changes` as "Corrigido pela balança" and reposts it with its pinned harvest when the stock answers); a ticket out of the stock has the change applied at once and sent to the stock again; the change becomes `applied` and its version becomes the scale's last sent version */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -74035,7 +74052,7 @@ export interface operations {
                     "application/json": components["schemas"]["TicketBody"];
                 };
             };
-            /** @description No active company (`company_required`) */
+            /** @description Malformed request or an unknown field (`bad_request`), or no active company (`company_required`) */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -74080,7 +74097,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The ticket has no change in review (`scale_change_not_in_review`); it is `requested` (`ticket_not_posted`); it is "Excluído na balança" (`ticket_removed_at_scale`); or the stored version breaks a rule of the ticket (`invalid`) */
+            /** @description The ticket has no change in review (`scale_change_not_in_review`); it is `requested` (`ticket_not_posted`); it is "Excluído na balança" (`ticket_removed_at_scale`); or `reason` or the stored version is invalid (`invalid`, with `field`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -74114,9 +74131,14 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        /** @description `reason`: required, 3 to 500 characters */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ScaleChangeDecisionBody"];
+            };
+        };
         responses: {
-            /** @description "Manter versão do sistema": the change is `declined` and the ticket stays as it is; the import answers 200, unchanged, to that version of the scale */
+            /** @description "Manter como está": the change is `declined` and the ticket stays as it is; the import answers 200, unchanged, to that version of the scale */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -74125,7 +74147,7 @@ export interface operations {
                     "application/json": components["schemas"]["TicketBody"];
                 };
             };
-            /** @description No active company (`company_required`) */
+            /** @description Malformed request or an unknown field (`bad_request`), or no active company (`company_required`) */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -74170,7 +74192,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The ticket has no change in review (`scale_change_not_in_review`) */
+            /** @description The ticket has no change in review (`scale_change_not_in_review`), or `reason` is invalid (`invalid`, with `field`) */
             422: {
                 headers: {
                     [name: string]: unknown;

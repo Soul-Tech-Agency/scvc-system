@@ -12,7 +12,6 @@ use super::decide_scale_change::{
 };
 use super::get::{GetTicketRequest, GetTicketUseCase};
 use super::list::{ListTicketsRequest, ListTicketsUseCase};
-use super::purge::{PurgeTicketRequest, PurgeTicketUseCase};
 use super::redo::{
     PairScaleRedosRequest, PairScaleRedosUseCase, RejectScaleRedoRequest, RejectScaleRedoUseCase,
 };
@@ -151,7 +150,13 @@ impl Bench {
         decision: ScaleChangeDecision,
     ) -> Result<Ticket, UseCaseError> {
         DecideScaleChangeUseCase::new(self.world.store.clone(), self.sources(), decision)
-            .handle(actor, DecideScaleChangeRequest { id: ticket.id() })
+            .handle(
+                actor,
+                DecideScaleChangeRequest {
+                    id: ticket.id(),
+                    reason: "Conferido no papel".to_string(),
+                },
+            )
             .await
             .map(|response| response.data)
     }
@@ -1000,10 +1005,21 @@ async fn applying_on_a_posted_ticket_reverts_it_and_the_answer_applies_and_repos
     assert_eq!(change.status(), ScaleChangeStatus::Reverting);
     assert!(!change.automatic());
     assert_eq!(change.resolved_by_user_id(), person.user_id());
+    assert_eq!(change.decision_reason(), Some("Conferido no papel"));
+    let actions = bench.world.store.actions();
+    let requested = actions
+        .iter()
+        .find(|action| action.action == "weighing.ticket.scale_change_reversal_requested")
+        .unwrap();
+    assert_eq!(requested.personal_fields, ["/decision_reason"]);
 
     bench.answer(&reverting, StockResult::Reversed).await;
 
     let applied = bench.stored(&ticket);
+    assert_eq!(
+        applied.latest_scale_change().unwrap().decision_reason(),
+        Some("Conferido no papel")
+    );
     assert_eq!(applied.gross_weight_kg(), 33_100);
     assert_eq!(applied.stock().status(), StockStatus::Requested);
     assert_eq!(
@@ -1095,6 +1111,101 @@ async fn deciding_needs_ticket_update_a_user_and_a_change_in_review_of_the_compa
             .await
             .is_ok()
     );
+}
+
+#[tokio::test]
+async fn a_decision_without_a_reason_is_refused_and_changes_nothing() {
+    let bench = Bench::switched_off();
+    let ticket = bench.weight_change_held().await;
+    bench.resolve().await;
+    bench.world.store.forget_writes();
+
+    for decision in [ScaleChangeDecision::Apply, ScaleChangeDecision::Decline] {
+        let refused =
+            DecideScaleChangeUseCase::new(bench.world.store.clone(), bench.sources(), decision)
+                .handle(
+                    &owner(bench.world.company_id),
+                    DecideScaleChangeRequest {
+                        id: ticket.id(),
+                        reason: "  ".to_string(),
+                    },
+                )
+                .await;
+        assert!(matches!(
+            refused,
+            Err(UseCaseError::Domain(DomainError::Invalid {
+                field: "reason",
+                ..
+            }))
+        ));
+    }
+
+    assert!(bench.actions().is_empty());
+    let stored = bench.stored(&ticket);
+    let change = stored.pending_scale_change().unwrap();
+    assert_eq!(change.status(), ScaleChangeStatus::InReview);
+    assert_eq!(change.decision_reason(), None);
+}
+
+#[tokio::test]
+async fn a_plate_changed_after_the_system_version_was_kept_does_not_reopen_the_review() {
+    let bench = Bench::switched_off();
+    let ticket = bench.weight_change_held().await;
+    bench.resolve().await;
+    bench
+        .decide(
+            &owner(bench.world.company_id),
+            &ticket,
+            ScaleChangeDecision::Decline,
+        )
+        .await
+        .unwrap();
+
+    let resent = bench
+        .send(bench.version("e-3", |request| {
+            request.gross_weight_kg = 33_100;
+            request.tractor_plate = Some("XYZ9A88".to_string());
+        }))
+        .await
+        .unwrap()
+        .data;
+
+    assert_eq!(resent.tractor_plate().unwrap().as_str(), "XYZ9A88");
+    assert_eq!(resent.gross_weight_kg(), 33_000);
+    assert!(resent.pending_scale_change().is_none());
+    assert_eq!(resent.scale_changes().len(), 1);
+
+    let other_weight = bench
+        .send(bench.version("e-4", |request| request.gross_weight_kg = 33_200))
+        .await;
+    assert_eq!(conflict(other_weight), "ticket_in_stock");
+    assert!(bench.stored(&ticket).pending_scale_change().is_some());
+}
+
+#[tokio::test]
+async fn a_change_held_out_of_the_stock_does_not_ask_to_undo_a_posting() {
+    let bench = Bench::switched_off();
+    let ticket = bench.posted().await;
+    bench.world.store.update_ticket(ticket.id(), |ticket| {
+        ticket.revert().unwrap();
+        ticket.record_reversed();
+    });
+
+    for _ in 0..2 {
+        match bench
+            .send(bench.version("e-2", |request| request.gross_weight_kg = 33_100))
+            .await
+        {
+            Err(UseCaseError::Conflict { code, message }) => {
+                assert_eq!(code, "ticket_in_stock");
+                assert_eq!(
+                    message,
+                    "A alteração feita na balança espera a decisão de uma pessoa em Balança: para revisar."
+                );
+            }
+            _ => panic!("expected ticket_in_stock"),
+        }
+    }
 }
 
 #[tokio::test]
@@ -1366,27 +1477,6 @@ async fn the_new_ticket_of_a_pair_may_not_be_deleted_at_the_scale_nor_paired_twi
             ..
         })
     ));
-}
-
-#[tokio::test]
-async fn a_ticket_with_a_pair_is_never_purged() {
-    let redo = Redo::new(|_| {}).await;
-    redo.pair().await;
-    let new = redo.new_ticket();
-    redo.bench.world.store.update_ticket(new.id(), |ticket| {
-        ticket.record_posted(Uuid::now_v7(), None);
-        ticket.revert().unwrap();
-        ticket.record_reversed();
-    });
-
-    let result = PurgeTicketUseCase::new(redo.bench.world.store.clone(), redo.bench.sources())
-        .handle(
-            &owner(redo.bench.world.company_id),
-            PurgeTicketRequest { id: new.id() },
-        )
-        .await;
-
-    assert_eq!(rule(result), "ticket_has_scale_history");
 }
 
 #[tokio::test]

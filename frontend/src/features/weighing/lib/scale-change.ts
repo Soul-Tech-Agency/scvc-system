@@ -185,12 +185,18 @@ export type HistoryEntry = {
 
 const AUTOMATIC_OUTCOME = "Estoque estornado e relançado automaticamente.";
 
+function decisionText(episode: ScaleChange, decision: string): string {
+  const when = episode.resolved_at ? ` em ${formatDateTime(episode.resolved_at)}` : "";
+  const reason = episode.decision_reason ? ` Motivo: ${episode.decision_reason}` : "";
+  return `${decision} por ${personName(episode.resolved_by)}${when}.${reason}`;
+}
+
 function appliedOutcomes(episode: ScaleChange | null, source: CorrectionSource): string[] | undefined {
   if (source === "scale_redo" || episode?.automatic) return [AUTOMATIC_OUTCOME];
   if (!episode) return undefined;
   const outcomes: string[] = [];
   if (episode.reasons.length > 0) outcomes.push(`Enviado para revisão: ${reasonsShort(episode.reasons)}.`);
-  if (episode.resolved_by) outcomes.push(`Aplicado na revisão por ${personName(episode.resolved_by)}.`);
+  if (episode.resolved_by) outcomes.push(decisionText(episode, "Aceito"));
   return outcomes.length > 0 ? outcomes : undefined;
 }
 
@@ -246,8 +252,9 @@ function episodeEntry(episode: ScaleChange, joined: ReadonlySet<string>): Histor
   const outcomes: string[] = [];
   if (episode.reasons.length > 0) outcomes.push(`Enviado para revisão: ${reasonsShort(episode.reasons)}.`);
   if (episode.status === "declined" && episode.resolved_by) {
-    outcomes.push(`Mantida a versão do sistema por ${personName(episode.resolved_by)}.`);
+    outcomes.push(decisionText(episode, "Mantido como estava"));
   }
+  if (episode.status === "reverting" && episode.resolved_by) outcomes.push(decisionText(episode, "Aceito"));
   entry.outcomes = outcomes;
   return entry;
 }

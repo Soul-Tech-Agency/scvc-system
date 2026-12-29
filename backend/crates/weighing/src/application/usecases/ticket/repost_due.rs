@@ -325,7 +325,7 @@ mod tests {
             .store
             .update_ticket(posted.id(), Ticket::mark_repost_due);
         world.store.update_ticket(removed.id(), |ticket| {
-            ticket.remove().unwrap();
+            ticket.remove_for_test();
         });
         world.store.update_ticket(other_code.id(), |ticket| {
             ticket.record_rejected("product_not_found");

@@ -700,10 +700,49 @@ describe("TicketsPage states", () => {
       expect(dialog).toHaveTextContent(
         "Ele sai da lista de tickets e nunca entra no estoque. A balança não consegue enviá-lo de novo. Esta ação não pode ser desfeita.",
       );
+      await userEvent.type(within(dialog).getByRole("textbox", { name: "Motivo" }), "Pesagem repetida");
       await userEvent.click(within(dialog).getByRole("button", { name: "Remover" }));
 
       await waitFor(() => expect(success).toHaveBeenCalledWith("Ticket removido."));
       await waitFor(() => expect(screen.getByRole("heading", { level: 1, name: "Tickets" })).toHaveFocus());
+    });
+
+    it("asks for the reason before removing and sends it", async () => {
+      serveTickets(() => [skipped]);
+      const bodies: unknown[] = [];
+      server.use(
+        http.delete("/tickets/{id}", async ({ request, response }) => {
+          bodies.push(await request.json());
+          return response(200).json({ data: skipped });
+        }),
+      );
+      renderPage(<TicketsPage />);
+
+      await userEvent.click(within(await openMenu("48302")).getByRole("menuitem", { name: "Remover" }));
+      const dialog = await screen.findByRole("alertdialog", { name: "Remover o ticket 48302?" });
+      await userEvent.click(within(dialog).getByRole("button", { name: "Remover" }));
+      expect(await within(dialog).findByText("Informe o motivo.")).toBeInTheDocument();
+      expect(bodies).toEqual([]);
+
+      await userEvent.type(within(dialog).getByRole("textbox", { name: "Motivo" }), "Pesagem repetida");
+      await userEvent.click(within(dialog).getByRole("button", { name: "Remover" }));
+      await waitFor(() => expect(bodies).toEqual([{ reason: "Pesagem repetida" }]));
+    });
+
+    it("shows only the removed tickets with who, when and why, and only the history to open", async () => {
+      const served = serveTickets(() => [
+        {
+          ...skipped,
+          deleted_at: "2026-12-29T13:00:00Z",
+          removal: { reason: "Pesagem repetida", user_id: "u1", user_name: "Ana Souza" },
+        },
+      ]);
+      renderPage(<TicketsPage />, { searchParams: "?removidos=true" });
+
+      expect(await screen.findByText(/^Removido por Ana Souza em .*Motivo: Pesagem repetida$/)).toBeInTheDocument();
+      expect(lastQuery(served).get("removed")).toBe("true");
+      expect(screen.queryByRole("link", { name: "48302" })).not.toBeInTheDocument();
+      expect(texts(await openMenu("48302"))).toEqual(["Ver histórico"]);
     });
 
     it("shows the API's message inside the removal dialog when the ticket entered the stock", async () => {
@@ -719,6 +758,7 @@ describe("TicketsPage states", () => {
 
       await userEvent.click(within(await openMenu("48302")).getByRole("menuitem", { name: "Remover" }));
       const dialog = await screen.findByRole("alertdialog");
+      await userEvent.type(within(dialog).getByRole("textbox", { name: "Motivo" }), "Pesagem repetida");
       await userEvent.click(within(dialog).getByRole("button", { name: "Remover" }));
 
       expect(

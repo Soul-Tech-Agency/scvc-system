@@ -66,7 +66,7 @@ pub const MAX_CHANGES_PER_DAY: usize = 5;
 const CHANGE_WINDOW: Duration = Duration::hours(24);
 const REMOVAL_WINDOW: Duration = Duration::hours(24);
 const REMOVED_AT_SCALE: &str =
-    "Este ticket foi excluído na balança. Use \"Manter no sistema\" antes de alterá-lo.";
+    "Este ticket foi excluído na balança. Decida a exclusão antes de alterá-lo.";
 
 fn rule(code: &'static str, message: &str) -> DomainError {
     DomainError::Rule {
@@ -342,9 +342,14 @@ impl TicketStock {
     }
 
     /// Restores whether the ticket was ever in the stock; `None` on a row written before it
-    /// was recorded.
+    /// was recorded. A situation only a posted ticket has says so by itself, and is recorded
+    /// when the ticket is next saved.
     pub fn with_ever_posted(mut self, ever_posted: Option<bool>) -> Self {
-        self.ever_posted = ever_posted;
+        let posted = matches!(
+            self.status,
+            StockStatus::Posted | StockStatus::ReversalRequested | StockStatus::Reverted
+        );
+        self.ever_posted = if posted { Some(true) } else { ever_posted };
         self
     }
 
@@ -559,6 +564,8 @@ pub struct TicketRecord {
     pub last_presence_observed_at: Option<DateTime<Utc>>,
     pub created_at: DateTime<Utc>,
     pub deleted_at: Option<DateTime<Utc>>,
+    pub removal_reason: Option<String>,
+    pub removed_by_user_id: Option<Uuid>,
     pub version: i32,
 }
 
@@ -611,6 +618,8 @@ pub struct Ticket {
     last_presence_observed_at: Option<DateTime<Utc>>,
     created_at: DateTime<Utc>,
     deleted_at: Option<DateTime<Utc>>,
+    removal_reason: Option<String>,
+    removed_by_user_id: Option<Uuid>,
     version: i32,
 }
 
@@ -757,6 +766,8 @@ impl Ticket {
             last_presence_observed_at: None,
             created_at: moment(Utc::now()),
             deleted_at: None,
+            removal_reason: None,
+            removed_by_user_id: None,
             version: 0,
         })
     }
@@ -797,6 +808,8 @@ impl Ticket {
             last_presence_observed_at: record.last_presence_observed_at,
             created_at: record.created_at,
             deleted_at: record.deleted_at,
+            removal_reason: record.removal_reason,
+            removed_by_user_id: record.removed_by_user_id,
             version: record.version,
         })
     }
@@ -969,10 +982,6 @@ impl Ticket {
             .find(|change| change.status() != ScaleChangeStatus::Superseded)
     }
 
-    pub fn has_scale_history(&self) -> bool {
-        !self.scale_removals.is_empty() || !self.scale_changes.is_empty()
-    }
-
     pub fn pinned_harvest(&self) -> Option<Option<Uuid>> {
         self.stock
             .posted_harvest
@@ -1025,6 +1034,10 @@ impl Ticket {
         if edited.changes.is_empty() {
             return Ok(wrote);
         }
+        if self.kept_the_system_version_of(&edited.changes) {
+            self.last_sent_fingerprint = Some(fingerprint.to_string());
+            return Ok(true);
+        }
         let second_weighing_at = self.second_weighing_at;
         let detected = DetectedChange {
             fingerprint,
@@ -1065,6 +1078,13 @@ impl Ticket {
             }
         }
         Ok(wrote)
+    }
+
+    /// The last decision on the ticket kept the system's version of these same differences.
+    fn kept_the_system_version_of(&self, changes: &[FieldChange]) -> bool {
+        self.latest_scale_change().is_some_and(|change| {
+            change.status() == ScaleChangeStatus::Declined && change.same_changes(changes)
+        })
     }
 
     fn close_scale_change_by_import(&mut self, fingerprint: &str, at: DateTime<Utc>) {
@@ -1129,10 +1149,11 @@ impl Ticket {
     pub fn decline_scale_change(
         &mut self,
         user_id: Uuid,
+        reason: &Reason,
         at: DateTime<Utc>,
     ) -> Result<(), DomainError> {
         let change = self.pending_scale_change_mut()?;
-        change.decline(user_id, at)?;
+        change.decline(user_id, reason, at)?;
         let fingerprint = change.fingerprint().to_string();
         self.last_sent_fingerprint = Some(fingerprint);
         Ok(())
@@ -1141,6 +1162,7 @@ impl Ticket {
     pub fn apply_scale_change_in_review(
         &mut self,
         user_id: Uuid,
+        reason: &Reason,
         at: DateTime<Utc>,
     ) -> Result<Option<Uuid>, DomainError> {
         self.ensure_not_held_by_scale_removal()?;
@@ -1153,19 +1175,20 @@ impl Ticket {
             StockStatus::Posted => {
                 let movement_id = self.revert()?;
                 self.pending_scale_change_mut()?
-                    .request_reversal(user_id, at)?;
+                    .request_reversal(user_id, reason, at)?;
                 Ok(Some(movement_id))
             }
             StockStatus::ReversalRequested => {
                 self.pending_scale_change_mut()?
-                    .request_reversal(user_id, at)?;
+                    .request_reversal(user_id, reason, at)?;
                 Ok(None)
             }
             StockStatus::Skipped
             | StockStatus::AwaitingLinks
             | StockStatus::Rejected
             | StockStatus::Reverted => {
-                self.pending_scale_change_mut()?.apply_now(user_id, at)?;
+                self.pending_scale_change_mut()?
+                    .apply_now(user_id, reason, at)?;
                 Ok(None)
             }
         }
@@ -1609,6 +1632,15 @@ impl Ticket {
         self.deleted_at
     }
 
+    /// `None` on a ticket removed before the reason was asked.
+    pub fn removal_reason(&self) -> Option<&str> {
+        self.removal_reason.as_deref()
+    }
+
+    pub fn removed_by_user_id(&self) -> Option<Uuid> {
+        self.removed_by_user_id
+    }
+
     pub fn is_removed(&self) -> bool {
         self.deleted_at.is_some()
     }
@@ -1916,31 +1948,23 @@ impl Ticket {
         true
     }
 
-    pub fn ensure_removable(&self) -> Result<(), DomainError> {
+    pub fn remove(&mut self, reason: Reason, user_id: Option<Uuid>) -> Result<(), DomainError> {
         if self.stock.status.in_stock() {
             return Err(rule("ticket_in_stock", IN_STOCK_REMOVAL));
         }
-        Ok(())
-    }
-
-    pub fn ensure_purgeable(&self) -> Result<(), DomainError> {
-        self.ensure_removable()?;
-        if self.has_scale_history() {
-            return Err(rule(
-                "ticket_has_scale_history",
-                "Este ticket tem histórico da balança e não pode ser apagado de vez.",
-            ));
-        }
-        Ok(())
-    }
-
-    pub fn remove(&mut self) -> Result<(), DomainError> {
-        self.ensure_removable()?;
         self.stock.do_not_post = None;
         if self.deleted_at.is_none() {
             self.deleted_at = Some(moment(Utc::now()));
+            self.removal_reason = Some(reason.as_str().to_string());
+            self.removed_by_user_id = user_id;
         }
         Ok(())
+    }
+
+    #[cfg(test)]
+    pub fn remove_for_test(&mut self) {
+        self.remove(Reason::of_mark("Ticket duplicado").unwrap(), None)
+            .unwrap();
     }
 
     pub fn correct(
@@ -2571,7 +2595,7 @@ mod tests {
         let mut ticket = exit_in(StockStatus::Rejected);
         ticket.mark_for_test();
 
-        ticket.remove().unwrap();
+        ticket.remove_for_test();
 
         assert_eq!(ticket.stock().mark(), None);
         assert_eq!(ticket.stock().status(), StockStatus::Skipped);
@@ -2799,7 +2823,7 @@ mod tests {
             StockStatus::ReversalRequested,
         ] {
             assert!(matches!(
-                ticket_in(status).remove(),
+                ticket_in(status).remove(Reason::of_mark("Ticket duplicado").unwrap(), None),
                 Err(DomainError::Rule {
                     code: "ticket_in_stock",
                     ..
@@ -2807,7 +2831,7 @@ mod tests {
             ));
         }
         let mut reverted = ticket_in(StockStatus::Reverted);
-        reverted.remove().unwrap();
+        reverted.remove_for_test();
         assert!(reverted.is_removed());
     }
 
@@ -3247,6 +3271,23 @@ mod tests {
         ticket.repost(None, &linked()).unwrap().unwrap();
         ticket.record_rejected("insufficient_stock");
         assert!(ticket.was_ever_posted());
+    }
+
+    #[test]
+    fn a_reversed_ticket_counts_as_posted_whatever_its_row_recorded_and_keeps_it() {
+        for recorded in [None, Some(false)] {
+            let mut ticket = Ticket::new(draft()).unwrap();
+            ticket.stock =
+                TicketStock::restore(StockStatus::Reverted, None, None, None, None, None)
+                    .unwrap()
+                    .with_ever_posted(recorded);
+            ticket.third_party = true;
+
+            ticket.restock(&linked());
+
+            assert_eq!(ticket.stock().status(), StockStatus::Skipped);
+            assert!(ticket.was_ever_posted(), "{recorded:?}");
+        }
     }
 
     #[test]
@@ -3813,7 +3854,9 @@ mod tests {
                 "repost on {status:?}"
             );
             assert_eq!(
-                ticket_in(status).remove().is_ok(),
+                ticket_in(status)
+                    .remove(Reason::of_mark("Ticket duplicado").unwrap(), None)
+                    .is_ok(),
                 !in_the_stock(status),
                 "remove on {status:?}"
             );

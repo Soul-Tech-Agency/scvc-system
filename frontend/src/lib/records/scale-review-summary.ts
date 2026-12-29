@@ -12,9 +12,10 @@ export const SCALE_REVIEW_HREF = "/balanca/revisao";
 export const SCALE_REVIEW_SUMMARY_KEY = ["weighing", "scale-reviews", "summary"] as const;
 export const SUMMARY_REFRESH_MS = 60_000;
 
-const NEWER_COUNTS: Pick<ScaleReviewSummary, "awaiting_links" | "rejected"> = {
+const NEWER_COUNTS: Pick<ScaleReviewSummary, "awaiting_links" | "rejected" | "possible_duplicates"> = {
   awaiting_links: 0,
   rejected: 0,
+  possible_duplicates: 0,
 };
 
 export async function fetchScaleReviewSummary(signal?: AbortSignal): Promise<ScaleReviewSummary> {

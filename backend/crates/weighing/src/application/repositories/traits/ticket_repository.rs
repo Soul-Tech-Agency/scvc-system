@@ -182,6 +182,7 @@ pub struct ScaleReviewSummary {
     pub reasons_pending: i64,
     pub awaiting_links: i64,
     pub rejected: i64,
+    pub possible_duplicates: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -383,6 +384,8 @@ pub struct TicketFilter {
     pub origin: Option<OriginFilter>,
     pub possible_duplicate: Option<bool>,
     pub do_not_post: Option<bool>,
+    /// `false` hides the removed tickets; `true` shows only them.
+    pub removed: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -482,10 +485,12 @@ pub trait TicketRepository: Send + Sync {
         day: NaiveDate,
     ) -> Result<Duplicates, RepositoryError>;
 
-    /// The scale tickets not removed with the same load key (`Ticket::load_key`)
-    /// as each of `ticket_ids`: for one not marked "Não lançar", the marked ones,
-    /// unless a person already posted it anyway for that key; for a marked one,
-    /// those posted or on their way. Read each time, never stored.
+    /// The tickets not removed with the same load key (`Ticket::load_key`) as each
+    /// of `ticket_ids`. Between scale tickets: for one not marked "Não lançar", the
+    /// marked ones; for a marked one, those posted or on their way. Between a scale
+    /// ticket and a manual one: for one out of the stock, those of the other origin
+    /// posted or on their way. A person's posting anyway for that key ends the
+    /// comparison. Read each time, never stored.
     async fn possible_duplicates(
         &self,
         company_id: Uuid,
@@ -699,9 +704,6 @@ pub trait TicketRepository: Send + Sync {
         inbox: &InboxEntry,
         reposts: &[Admission],
     ) -> Result<bool, RepositoryError>;
-
-    async fn purge(&self, ticket: &Ticket, action: &ActionPerformed)
-    -> Result<(), RepositoryError>;
 
     async fn awaiting_complete(
         &self,

@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { CheckCircle2, FileDiff, Info, MoreHorizontal, SearchX } from "lucide-react";
+import { CheckCircle2, FileDiff, Hourglass, Info, MoreHorizontal, SearchX } from "lucide-react";
 import Link from "next/link";
 import { parseAsString, parseAsStringLiteral, useQueryStates } from "nuqs";
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -41,13 +41,19 @@ import { removalOf, useScaleReviewSummary, type ScaleReviewSummary } from "../ap
 import { useScales } from "../api/scales";
 import { ticketQueryOptions, useTickets, type Ticket, type TicketListParams } from "../api/tickets";
 import { ticketHref } from "../lib/labels";
-import { changeLines, changedLine } from "../lib/scale-change";
+import { CHANGE_IN_REVIEW, changeLines, changedLine } from "../lib/scale-change";
 import {
+  ACCEPT_LABEL,
   CAME_BACK,
+  CHANGE_PROCESSING,
+  KEEP_LABEL,
   OUT_OF_STOCK,
   cameBack,
+  changeWaitsFor,
   exclusionsLeftText,
   isOutOfStock,
+  keepLabel,
+  linksNotRead,
   originText,
   removedLine,
   showsLinkedReason,
@@ -61,10 +67,9 @@ import { DirectionBadge } from "./ticket-badges";
 import {
   ScaleRemovalDecisionDialog,
   ScaleRemovalReasonDialog,
-  revertLabel,
   type DecisionMode,
 } from "./scale-removal-dialogs";
-import { LinkedRecords, RemovalReasonLine, ReviewReasons, ScaleRemovalBadge } from "./scale-removal-parts";
+import { LinkedRecords, LinksNotRead, RemovalReasonLine, ReviewReasons, ScaleRemovalBadge } from "./scale-removal-parts";
 
 export const REVIEW_TITLE = "Balança: para revisar";
 const PER_PAGE = 20;
@@ -177,6 +182,8 @@ function ReviewItem({
   const keepable = removal?.status === "in_review" || removal?.status === "excluded";
   const episode = tab === "alteracoes" ? change : removal;
   const isOut = episode?.status === "in_review" && isOutOfStock(ticket, episode);
+  const processing = tab === "alteracoes" && change?.status === "open";
+  const waitsFor = processing ? changeWaitsFor(ticket) : null;
   const entries: MenuEntry[] = [];
   if (tab === "exclusoes" && removal) {
     if (canUpdate && keepable) {
@@ -190,7 +197,7 @@ function ReviewItem({
       });
     }
   }
-  if (tab === "alteracoes" && change && canUpdate) {
+  if (tab === "alteracoes" && change?.status === "in_review" && canUpdate) {
     entries.push({ kind: "action", label: "Corrigir ticket", onSelect: () => onChange(ticket, "decline-correct") });
   }
   entries.push({ kind: "link", label: "Ver ticket", href: ticketHref(ticket.id) });
@@ -211,7 +218,11 @@ function ReviewItem({
           ) : null}
         </div>
         {tab === "alteracoes" ? (
-          <StatusBadge variant="warning" icon={FileDiff} label="Alteração para revisar" />
+          <StatusBadge
+            variant={processing ? "info" : "warning"}
+            icon={processing ? Hourglass : FileDiff}
+            label={processing ? "Alteração em processamento" : CHANGE_IN_REVIEW}
+          />
         ) : (
           <ScaleRemovalBadge removal={removal} />
         )}
@@ -236,6 +247,8 @@ function ReviewItem({
             </span>
           </p>
           {tab === "alteracoes" && change ? <p className="text-sm">{changedLine(change)}</p> : null}
+          {processing ? <p className="text-sm">{CHANGE_PROCESSING}</p> : null}
+          {waitsFor ? <p className="text-sm">{waitsFor}</p> : null}
           {tab === "exclusoes" && inReview && removal.reversed_at ? <CameBackNotice ticketId={ticket.id} /> : null}
           {isOut ? <p className="text-sm">{OUT_OF_STOCK}</p> : null}
           {tab === "exclusoes" && removal ? (
@@ -254,6 +267,7 @@ function ReviewItem({
               </>
             ) : null}
             {inReview && showsLinkedReason(removal.reasons) ? null : <LinkedRecords links={removal.links} />}
+            {linksNotRead(removal) ? <LinksNotRead /> : null}
             <RemovalReasonLine removal={removal} ticketCode={code} onOpen={() => onReason(ticket)} />
             <RedoSection ticket={ticket} onRefresh={onRefresh} roles="old" />
           </div>
@@ -263,6 +277,7 @@ function ReviewItem({
             <h3 className="text-sm font-semibold">O que mudou</h3>
             <ChangeLines lines={changeLines(change.changes)} label={`O que mudou no ticket ${code}`} />
             {showsLinkedReason(change.reasons) ? null : <LinkedRecords links={change.links} />}
+            {linksNotRead(change) ? <LinksNotRead /> : null}
             {change.reasons.length > 0 ? (
               <>
                 <h3 className="text-sm font-semibold">Por que está aqui</h3>
@@ -278,21 +293,21 @@ function ReviewItem({
             type="button"
             variant="outline"
             className="max-md:w-full"
-            aria-label={`${revertLabel(ticket)}: ticket ${code}`}
+            aria-label={`${ACCEPT_LABEL}: ticket ${code}`}
             onClick={() => onDecide(ticket, "revert")}
           >
-            {revertLabel(ticket)}
+            {ACCEPT_LABEL}
           </Button>
         ) : null}
-        {tab === "exclusoes" && canUpdate && keepable ? (
+        {tab === "exclusoes" && canUpdate && removal && keepable ? (
           <Button
             type="button"
             variant="outline"
             className="max-md:w-full"
-            aria-label={`Manter no sistema: ticket ${code}`}
+            aria-label={`${keepLabel(removal)}: ticket ${code}`}
             onClick={() => onDecide(ticket, "keep")}
           >
-            Manter no sistema
+            {keepLabel(removal)}
           </Button>
         ) : null}
         {tab === "alteracoes" && canUpdate && change?.status === "in_review" ? (
@@ -301,19 +316,19 @@ function ReviewItem({
               type="button"
               variant="outline"
               className="max-md:w-full"
-              aria-label={`Aplicar alteração: ticket ${code}`}
+              aria-label={`${ACCEPT_LABEL}: ticket ${code}`}
               onClick={() => onChange(ticket, "apply")}
             >
-              Aplicar alteração
+              {ACCEPT_LABEL}
             </Button>
             <Button
               type="button"
               variant="outline"
               className="max-md:w-full"
-              aria-label={`Manter versão do sistema: ticket ${code}`}
+              aria-label={`${KEEP_LABEL}: ticket ${code}`}
               onClick={() => onChange(ticket, "decline")}
             >
-              Manter versão do sistema
+              {KEEP_LABEL}
             </Button>
           </>
         ) : null}

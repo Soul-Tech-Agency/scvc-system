@@ -54,7 +54,6 @@ use crate::application::usecases::ticket::get::GetTicketUseCase;
 use crate::application::usecases::ticket::keep_scale_removal::KeepScaleRemovalUseCase;
 use crate::application::usecases::ticket::list::ListTicketsUseCase;
 use crate::application::usecases::ticket::mark_do_not_post::MarkDoNotPostUseCase;
-use crate::application::usecases::ticket::purge::PurgeTicketUseCase;
 use crate::application::usecases::ticket::redo::RejectScaleRedoUseCase;
 use crate::application::usecases::ticket::register::RegisterTicketUseCase;
 use crate::application::usecases::ticket::register_manual::RegisterManualTicketUseCase;
@@ -90,7 +89,6 @@ struct UseCases {
     get_ticket: GetTicketUseCase,
     update_ticket: UpdateTicketUseCase,
     remove_ticket: RemoveTicketUseCase,
-    purge_ticket: PurgeTicketUseCase,
     repost_ticket: RepostTicketUseCase,
     revert_ticket: RevertTicketUseCase,
     list_covering_exits: ListCoveringExitsUseCase,
@@ -170,7 +168,6 @@ pub fn router(
         get_ticket: GetTicketUseCase::new(tickets.clone(), sources.clone()),
         update_ticket: UpdateTicketUseCase::new(tickets.clone(), sources.clone()),
         remove_ticket: RemoveTicketUseCase::new(tickets.clone(), sources.clone()),
-        purge_ticket: PurgeTicketUseCase::new(tickets.clone(), sources.clone()),
         repost_ticket: RepostTicketUseCase::new(tickets.clone(), sources.clone()),
         revert_ticket: RevertTicketUseCase::new(tickets.clone(), sources.clone()),
         list_covering_exits: ListCoveringExitsUseCase::new(tickets.clone(), sources.clone()),
@@ -429,6 +426,7 @@ pub fn manual_ticket_router(
         ticket::ScaleRedoCandidateData,
         ticket::ScaleRemovalStatusData,
         ticket::ScaleReviewReasonData,
+        ticket::ScaleChangeDecisionBody,
         ticket::RemovalOriginData,
         ticket::RemovalOutcomeData,
         ticket::RemovalEventKindData,
@@ -1161,6 +1159,35 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
+    async fn deciding_a_scale_change_asks_for_a_reason_before_anything(pool: PgPool) {
+        let api = api(&pool).await;
+        let scale = api.scale().await;
+        let (_, created) = api.send(&scale["id"], api.ticket()).await;
+        let id = created["data"]["id"].as_str().unwrap();
+
+        for decision in ["apply", "decline"] {
+            let route = format!("/tickets/{id}/scale-change/{decision}");
+            let (missing, no_reason) = api.owner(Method::POST, &route, Some(json!({}))).await;
+            let (unknown, _) = api
+                .owner(Method::POST, &route, Some(json!({ "note": "x" })))
+                .await;
+            let (nothing, no_change) = api
+                .owner(
+                    Method::POST,
+                    &route,
+                    Some(json!({ "reason": "Conferido no papel" })),
+                )
+                .await;
+
+            assert_eq!(missing, StatusCode::UNPROCESSABLE_ENTITY);
+            assert_eq!(no_reason["error"]["field"], "reason");
+            assert_eq!(unknown, StatusCode::BAD_REQUEST);
+            assert_eq!(nothing, StatusCode::UNPROCESSABLE_ENTITY);
+            assert_eq!(no_change["error"]["code"], "scale_change_not_in_review");
+        }
+    }
+
+    #[sqlx::test(migrations = false)]
     async fn a_third_party_weighing_stays_out_of_the_stock_until_a_user_unmarks_it(pool: PgPool) {
         let api = api(&pool).await;
         let scale = api.scale().await;
@@ -1357,7 +1384,8 @@ mod tests {
             ])
         );
         assert_eq!(undone, StatusCode::OK, "{answer}");
-        assert_eq!(answer["data"]["stock_status"], "requested");
+        assert_eq!(answer["data"]["stock_status"], "rejected");
+        assert_eq!(answer["data"]["stock_rejection"], "possible_duplicate");
         assert!(answer["data"]["do_not_post"].is_null());
         assert_eq!(again, StatusCode::UNPROCESSABLE_ENTITY);
         assert_eq!(body["error"]["code"], "ticket_not_marked");
@@ -2431,33 +2459,90 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
-    async fn only_owners_purge_whatever_permissions_a_user_or_a_key_holds(pool: PgPool) {
+    async fn only_owners_purge_a_scale_whatever_permissions_a_user_or_a_key_holds(pool: PgPool) {
         let api = api(&pool).await;
         let seed = seeded(&api).await;
         let everything: &'static [&'static str] = crate::PERMISSIONS;
-        let ticket_purge = format!("/tickets/{}/purge", seed.ticket);
-        let scale_purge = format!("/scales/{}/purge", seed.scale);
+        let uri = format!("/scales/{}/purge", seed.scale);
 
-        for uri in [&ticket_purge, &scale_purge] {
-            let (member, _) = api
-                .call(As::Member(everything), Method::POST, uri, None)
-                .await;
-            let (key, _) = api.call(As::Key(everything), Method::POST, uri, None).await;
-            assert_eq!(member, StatusCode::FORBIDDEN, "{uri}");
-            assert_eq!(key, StatusCode::FORBIDDEN, "{uri}");
-        }
-        let (stranger, _) = api
-            .call(As::Stranger, Method::POST, &ticket_purge, None)
+        let (member, _) = api
+            .call(As::Member(everything), Method::POST, &uri, None)
             .await;
-        let (owner, refused) = api.owner(Method::POST, &scale_purge, None).await;
+        let (key, _) = api
+            .call(As::Key(everything), Method::POST, &uri, None)
+            .await;
+        let (owner, refused) = api.owner(Method::POST, &uri, None).await;
+
+        assert_eq!(member, StatusCode::FORBIDDEN);
+        assert_eq!(key, StatusCode::FORBIDDEN);
+        assert_eq!(owner, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(refused["error"]["code"], "scale_has_tickets");
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn no_ticket_is_deleted_for_good_whoever_asks(pool: PgPool) {
+        let api = api(&pool).await;
+        let seed = seeded(&api).await;
+        let everything: &'static [&'static str] = crate::PERMISSIONS;
+        let uri = format!("/tickets/{}/purge", seed.ticket);
+
+        for (who, answer) in [
+            ("owner", api.owner(Method::POST, &uri, None).await),
+            (
+                "member",
+                api.call(As::Member(everything), Method::POST, &uri, None)
+                    .await,
+            ),
+            (
+                "another company",
+                api.call(As::Stranger, Method::POST, &uri, None).await,
+            ),
+        ] {
+            let (status, body) = answer;
+            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{who}");
+            assert_eq!(body["error"]["code"], "ticket_never_purged", "{who}");
+        }
         let (_, still) = api
             .owner(Method::GET, &format!("/tickets/{}", seed.ticket), None)
             .await;
-
-        assert_eq!(stranger, StatusCode::NOT_FOUND);
-        assert_eq!(owner, StatusCode::UNPROCESSABLE_ENTITY);
-        assert_eq!(refused["error"]["code"], "scale_has_tickets");
         assert_eq!(still["data"]["id"], json!(seed.ticket));
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn removing_asks_for_a_reason_and_the_removed_filter_shows_it(pool: PgPool) {
+        let api = api(&pool).await;
+        let seed = seeded(&api).await;
+        let uri = format!("/tickets/{}", seed.ticket);
+
+        for body in [None, Some(json!({ "reason": " " }))] {
+            let (status, refused) = api.owner(Method::DELETE, &uri, body).await;
+            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
+            assert_eq!(refused["error"]["code"], "invalid");
+            assert_eq!(refused["error"]["field"], "reason");
+        }
+        let (status, removed) = api
+            .owner(
+                Method::DELETE,
+                &uri,
+                Some(json!({ "reason": "Pesagem repetida" })),
+            )
+            .await;
+        let (_, usual) = api.owner(Method::GET, "/tickets", None).await;
+        let (_, hidden) = api.owner(Method::GET, "/tickets?removed=false", None).await;
+        let (_, shown) = api.owner(Method::GET, "/tickets?removed=true", None).await;
+        let (_, elsewhere) = api
+            .call(As::Stranger, Method::GET, "/tickets?removed=true", None)
+            .await;
+
+        assert_eq!(status, StatusCode::OK, "{removed}");
+        assert_eq!(removed["data"]["removal"]["reason"], "Pesagem repetida");
+        assert_eq!(usual["meta"]["total"], 0);
+        assert_eq!(hidden["meta"]["total"], 0);
+        assert_eq!(shown["meta"]["total"], 1);
+        assert_eq!(shown["data"][0]["id"], json!(seed.ticket));
+        assert_eq!(shown["data"][0]["removal"]["reason"], "Pesagem repetida");
+        assert!(shown["data"][0]["removal"]["user_id"].is_string());
+        assert_eq!(elsewhere["meta"]["total"], 0);
     }
 
     #[sqlx::test(migrations = false)]
@@ -2553,8 +2638,11 @@ mod tests {
                 ticket.clone(),
                 Some(json!({ "reason": "Invasão", "tractor_plate": "ZZZ9Z99" })),
             ),
-            (Method::DELETE, ticket.clone(), None),
-            (Method::POST, format!("{ticket}/purge"), None),
+            (
+                Method::DELETE,
+                ticket.clone(),
+                Some(json!({ "reason": "Invasão" })),
+            ),
             (Method::POST, format!("{ticket}/repost"), Some(json!({}))),
             (Method::POST, format!("{ticket}/revert"), None),
             (
@@ -3597,7 +3685,8 @@ mod tests {
             summary["data"],
             json!({
                 "removals": 1, "changes": 0, "reasons_pending": 1,
-                "awaiting_links": 2, "rejected": 0, "can_decide": false
+                "awaiting_links": 2, "rejected": 0,
+                "possible_duplicates": 0, "can_decide": false
             })
         );
 
@@ -3684,7 +3773,8 @@ mod tests {
             summary["data"],
             json!({
                 "removals": 0, "changes": 0, "reasons_pending": 0,
-                "awaiting_links": 2, "rejected": 0, "can_decide": true
+                "awaiting_links": 2, "rejected": 0,
+                "possible_duplicates": 0, "can_decide": true
             })
         );
         let (status, again) = api
@@ -3800,7 +3890,7 @@ mod tests {
             .owner(Method::POST, &format!("/tickets/{id}/purge"), None)
             .await;
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{purge}");
-        assert_eq!(purge["error"]["code"], "ticket_has_scale_history");
+        assert_eq!(purge["error"]["code"], "ticket_never_purged");
     }
 
     #[sqlx::test(migrations = false)]
@@ -3808,8 +3898,12 @@ mod tests {
         let api = api(&pool).await;
         let scale = api.scale().await;
         let id = send_ticket(&api, &scale, "9001").await;
-        api.owner(Method::DELETE, &format!("/tickets/{id}"), None)
-            .await;
+        api.owner(
+            Method::DELETE,
+            &format!("/tickets/{id}"),
+            Some(json!({ "reason": "Pesagem repetida" })),
+        )
+        .await;
 
         let (status, body) = put_presence(&api, &scale, "9001", presence(false, 30)).await;
 

@@ -30,7 +30,7 @@ Aggregate: loaded and saved together with its product, participants, discounts, 
 | harvest_id | `Option<Uuid>` | the harvest a user chose for the ticket's stock (see `docs/stock.md`); `None` = `inventory` picks it |
 | alerted_at | `Option<DateTime<Utc>>` | when the last alert about this ticket went out (see `docs/stock.md`) |
 | created_at | `DateTime<Utc>` | set in `new` |
-| deleted_at | `Option<DateTime<Utc>>` | set by `remove` |
+| deleted_at | `Option<DateTime<Utc>>` | set by `remove`, with `removal_reason` and `removed_by_user_id` (both `None` on a ticket removed before the reason was asked; the user also `None` when an integration key removed it) |
 
 Computed, never received from outside:
 - `net_weight_kg()` = `gross_weight_kg - tare_weight_kg`
@@ -94,7 +94,7 @@ A discount the scale applied to the ticket. Exists only inside a `Ticket`.
 | Closed harvest | a manual ticket whose date falls in a harvest of its product with a closing in force is refused: 422 "A safra {safra} está fechada. Reabra a safra para lançar um ticket nela." (code for the Architect). When the month close (#129) exists, a manual ticket follows the same lock as the other typed dates (Q-8 (b)). The same refusal applies to a person's correction that changes its date, product, or direction, and to a person's repost (Q-20 (manual) (a), user 2026-12-16); the system's automatic reposts (the closing's sobra, the rollout's and the stock job's re-sends) are never blocked (Q-C 2026-11-04). See `docs/manual-tickets.md` |
 | Pesagem avulsa | never: the create form doesn't offer it, and a correction of a manual ticket cannot mark it (Q-10 (a)) |
 | Lists, filters, export | in the same list as the scale's tickets, with the mark "Manual" in place of the scale's name; a filter by origin ("Balança" / "Manual"); a filter by a scale never returns a manual ticket; the search finds the number and the "Nº do documento de origem"; every other filter works on it; the company's data export carries each ticket's origin (Q-5 (a)) |
-| Possible duplicate | **S1:** on saving, when another ticket not removed (scale or manual) has the same tractor plate and the same direction on the same day (of the second weighing, Brasília time), the screen warns "Já existe o ticket {código} com a placa {placa} neste dia. Confira se não é o mesmo caminhão." and the user may still save. **S4:** a scale ticket that arrives matching a manual ticket the same way gives both the mark "Possível duplicado", with a filter; nothing is reversed automatically. No "Substituir pelo ticket da balança" button for now (Q-7, changed by the user) |
+| Possible duplicate | *(Since 2026-12-29 the mark of S4 is replaced: the later of the two waits for a person, `docs/manual-tickets.md`.)* **S1:** on saving, when another ticket not removed (scale or manual) has the same tractor plate and the same direction on the same day (of the second weighing, Brasília time), the screen warns "Já existe o ticket {código} com a placa {placa} neste dia. Confira se não é o mesmo caminhão." and the user may still save. **S4:** a scale ticket that arrives matching a manual ticket the same way gives both the mark "Possível duplicado", with a filter; nothing is reversed automatically. No "Substituir pelo ticket da balança" button for now (Q-7, changed by the user) |
 | Scale flows | outside every one: the import never finds, updates, or conflicts with it; no presence report, deletion or change episode, or place in the scale app's reconciliation; not in a scale's daily cap or daily ticket average; never the redo ticket of a ticket deleted at the scale, for now (Q-13 (a); see `docs/scale-removals.md`) |
 | Refusal alert (#101) | to the user who created it, if still a member, else to the owners (Q-12 (a)) |
 | The assistant | creates a manual ticket only through the preview and the confirmation token, recorded "via assistente", and only for a user who is the owner or has "Criar ticket manual" (Q-11 (a), changed by the user) |
@@ -117,12 +117,14 @@ Terms (pt-BR → code, the code names for the Architect): "Ticket manual" (origi
 | repost | owner or `ticket:update` | `RepostTicketUseCase`; only for a `Rejected` or `Reverted` ticket (`DomainError::Rule` with code `ticket_not_repostable`); takes an optional `harvest_id`, which must be a harvest of the company (`HarvestCatalog`, `NotFound` otherwise); see `docs/stock.md` |
 | revert | owner or `ticket:update` | `RevertTicketUseCase`; only for a `Posted` ticket (`DomainError::Rule` with code `ticket_not_posted`); see `docs/stock.md` |
 | update | owner or `ticket:update`, users only | `UpdateTicketUseCase`; see `docs/corrections.md` |
-| remove | owner or `ticket:delete` | blocked while `Requested`, `Posted`, or `ReversalRequested` (`DomainError::Rule` with code `ticket_in_stock`) |
-| purge | owner only | same block as `remove`; frees the `external_id` |
+| remove | owner or `ticket:delete` | needs a `reason` (3 to 500 characters), kept with who and when; blocked while `Requested`, `Posted`, or `ReversalRequested` (`DomainError::Rule` with code `ticket_in_stock`) |
+| purge | nobody | always 422 `ticket_never_purged` |
 | request_stock | `System` only | `RequestTicketStockUseCase`, run every minute by `app` (see `docs/stock.md`) |
 | alert_awaiting | `System` only | `AlertAwaitingTicketsUseCase`, run every hour by `app` (see `docs/stock.md`) |
 | apply_stock_result | `System` only | `ApplyStockResultUseCase`, called by the `TicketStockPosted`, `TicketStockRejected`, `TicketStockReversed`, and `TicketStockReversalRejected` subscribers (see `docs/stock.md`) |
 | repost_surplus_tickets | `System` only | `RepostSurplusTicketsUseCase`, called by the `HarvestSurplusRecorded` subscriber: reposts a harvest closing's sobra tickets (see `docs/stock.md`) |
+
+**A ticket is never deleted for good (user, 2026-12-29).** Removing hides it, asks for a reason and keeps it findable: `list` leaves removed tickets out, and `removed=true` lists only them, each with `removal` (reason, who; the time is `deleted_at`). `get` and every other usecase still answer 404. Only the company purge deletes tickets.
 
 ## Routes
 
@@ -134,7 +136,8 @@ Terms (pt-BR → code, the code names for the Architect): "Ticket manual" (origi
 
 | Code | Status | Message | When |
 |---|---|---|---|
-| `ticket_in_stock` | 422 | Desfaça o lançamento do ticket no estoque antes de removê-lo. | ticket `remove` or `purge` while `Requested`, `Posted`, or `ReversalRequested` |
+| `ticket_in_stock` | 422 | Desfaça o lançamento do ticket no estoque antes de removê-lo. | ticket `remove` while `Requested`, `Posted`, or `ReversalRequested` |
+| `ticket_never_purged` | 422 | Um ticket não é apagado de vez. Use Remover: ele sai das listas e continua guardado com o motivo. | ticket `purge`, whoever asks |
 
 ## Tables
 

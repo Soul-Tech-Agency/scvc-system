@@ -185,7 +185,10 @@ async fn a_weight_changed_at_the_scale_is_applied_only_by_a_person_through_the_d
     )
     .handle(
         &owner(bench.pg.company_id()),
-        DecideScaleChangeRequest { id: ticket.id() },
+        DecideScaleChangeRequest {
+            id: ticket.id(),
+            reason: "Conferido no papel".to_string(),
+        },
     )
     .await
     .unwrap();
@@ -194,10 +197,9 @@ async fn a_weight_changed_at_the_scale_is_applied_only_by_a_person_through_the_d
     let applied = bench.pg.stored(ticket.id()).await;
     assert_eq!(applied.gross_weight_kg(), 33_100);
     assert_eq!(applied.stock().status(), StockStatus::Requested);
-    assert_eq!(
-        applied.latest_scale_change().unwrap().status(),
-        ScaleChangeStatus::Applied
-    );
+    let change = applied.latest_scale_change().unwrap();
+    assert_eq!(change.status(), ScaleChangeStatus::Applied);
+    assert_eq!(change.decision_reason(), Some("Conferido no papel"));
     let correction = applied.corrections().last().unwrap();
     assert_eq!(correction.source(), CorrectionSource::Scale);
     assert_eq!(
@@ -354,7 +356,8 @@ async fn the_routes_list_and_count_a_change_in_review_alike(pool: PgPool) {
     assert_eq!(
         summary["data"],
         json!({ "removals": 0, "changes": 1, "reasons_pending": 0,
-                "awaiting_links": 0, "rejected": 0, "can_decide": true })
+                "awaiting_links": 0, "rejected": 0,
+                "possible_duplicates": 0, "can_decide": true })
     );
 }
 
@@ -696,7 +699,8 @@ async fn the_posting_history_columns_are_additive_and_leave_every_row_as_it_was(
     in_stock(bench.send(weight("9001", 33_100, "e-2", &bench.pg)).await);
     let rows = || async {
         sqlx::query_as::<_, (String, String)>(
-            "SELECT (to_jsonb(k) - 'ever_posted')::text, (to_jsonb(g) - 'links_checked_at')::text
+            "SELECT (to_jsonb(k) - 'ever_posted')::text,
+                    (to_jsonb(g) - 'links_checked_at' - 'decision_reason')::text
              FROM weighing.ticket_stock k
              JOIN weighing.ticket_scale_changes g ON g.ticket_id = k.ticket_id",
         )
@@ -730,12 +734,124 @@ async fn the_posting_history_columns_are_additive_and_leave_every_row_as_it_was(
     assert_eq!(columns().await, 2);
     assert_eq!(rows().await, before);
     let stored = bench.pg.stored(ticket.id()).await;
-    assert_eq!(stored.stock().ever_posted(), None);
     assert!(stored.was_ever_posted());
     assert_eq!(
         stored.pending_scale_change().unwrap().links_checked_at(),
         None
     );
+}
+
+const DECISION_REASON_VERSION: i64 = 20270115100000;
+
+#[sqlx::test(migrations = false)]
+async fn the_decision_reason_is_additive_and_a_change_waiting_before_it_still_opens(pool: PgPool) {
+    let bench = Bench::new(pool.clone()).await;
+    let ticket = bench.posted("9001").await;
+    in_stock(bench.send(weight("9001", 33_100, "e-2", &bench.pg)).await);
+    let rows = || async {
+        sqlx::query_scalar::<_, String>(
+            "SELECT (to_jsonb(g) - 'decision_reason')::text FROM weighing.ticket_scale_changes g",
+        )
+        .fetch_all(&pool)
+        .await
+        .unwrap()
+    };
+    let before = rows().await;
+    assert_eq!(before.len(), 1);
+
+    sqlx::migrate!()
+        .undo(&pool, DECISION_REASON_VERSION - 1)
+        .await
+        .unwrap();
+    assert_eq!(rows().await, before);
+
+    crate::migrate(&pool).await.unwrap();
+    assert_eq!(rows().await, before);
+    let stored = bench.pg.stored(ticket.id()).await;
+    assert_eq!(
+        stored.pending_scale_change().unwrap().decision_reason(),
+        None
+    );
+}
+
+async fn changes_shown(bench: &Bench, company_id: Uuid) -> (i64, i64) {
+    let tickets = bench.pg.tickets();
+    let counted = tickets.scale_review_summary(company_id).await.unwrap();
+    let listed = tickets
+        .list(
+            company_id,
+            &TicketFilter {
+                scale_review: Some(ScaleReview::Change),
+                ..TicketFilter::default()
+            },
+            &PageRequest::new(None, None).unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(listed.total, listed.items.len() as i64);
+    (counted.changes, listed.total)
+}
+
+async fn detected_ago(bench: &Bench, age: &str) {
+    sqlx::query(
+        "UPDATE weighing.ticket_scale_changes SET detected_at = now() - $1::text::interval",
+    )
+    .bind(age)
+    .execute(&bench.pg.pool)
+    .await
+    .unwrap();
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_change_open_for_more_than_ten_minutes_is_counted_and_listed_as_one_in_review(
+    pool: PgPool,
+) {
+    let bench = Bench::new(pool).await;
+    let ticket = bench.posted("9001").await;
+    in_stock(bench.send(weight("9001", 33_100, "e-2", &bench.pg)).await);
+    let company_id = bench.pg.company_id();
+
+    detected_ago(&bench, "9 minutes").await;
+    assert_eq!(changes_shown(&bench, company_id).await, (0, 0));
+
+    detected_ago(&bench, "11 minutes").await;
+    assert_eq!(changes_shown(&bench, company_id).await, (1, 1));
+    assert_eq!(changes_shown(&bench, Uuid::now_v7()).await, (0, 0));
+    let stored = bench.pg.stored(ticket.id()).await;
+    assert_eq!(
+        stored.pending_scale_change().unwrap().status(),
+        ScaleChangeStatus::Open
+    );
+
+    bench.run_jobs().await;
+    assert_eq!(changes_shown(&bench, company_id).await, (1, 1));
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_change_made_after_the_deletion_is_shown_even_if_the_job_leaves_it_open(pool: PgPool) {
+    let bench = Bench::new(pool).await;
+    let ticket = bench.posted("9001").await;
+    sqlx::query(
+        "INSERT INTO weighing.ticket_scale_removals
+           (id, ticket_id, status, origin, outcome, reasons, automatic, detected_at, created_at)
+         VALUES (gen_random_uuid(), $1, 'in_review', 'app_report', 'pending', '{auto_off}',
+                 false, now() - interval '1 hour', now() - interval '1 hour')",
+    )
+    .bind(ticket.id())
+    .execute(&bench.pg.pool)
+    .await
+    .unwrap();
+    in_stock(bench.send(weight("9001", 33_100, "e-2", &bench.pg)).await);
+    detected_ago(&bench, "11 minutes").await;
+
+    bench.run_jobs().await;
+
+    let stored = bench.pg.stored(ticket.id()).await;
+    assert_eq!(
+        stored.pending_scale_change().unwrap().status(),
+        ScaleChangeStatus::Open
+    );
+    assert_eq!(changes_shown(&bench, bench.pg.company_id()).await, (1, 1));
 }
 
 #[sqlx::test(migrations = false)]

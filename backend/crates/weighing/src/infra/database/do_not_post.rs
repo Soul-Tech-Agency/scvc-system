@@ -64,7 +64,7 @@ pub(super) async fn possible_duplicates(
                           AND r.status IN ('open', 'reverting', 'in_review', 'excluded'))
          FROM weighing.tickets t
          JOIN weighing.ticket_stock k ON k.ticket_id = t.id
-         JOIN weighing.scales s ON s.id = t.scale_id AND s.kind = 'scale'
+         JOIN weighing.scales s ON s.id = t.scale_id
          CROSS JOIN LATERAL (
            SELECT date_trunc('day', t.second_weighing_at AT TIME ZONE 'America/Sao_Paulo')
                     AS starts_at) bounds
@@ -78,14 +78,20 @@ pub(super) async fn possible_duplicates(
           AND o.second_weighing_at
               < ((bounds.starts_at + interval '1 day') AT TIME ZONE 'America/Sao_Paulo')
          JOIN weighing.ticket_stock ok ON ok.ticket_id = o.id
-         JOIN weighing.scales os ON os.id = o.scale_id AND os.kind = 'scale'
+         JOIN weighing.scales os ON os.id = o.scale_id
          WHERE t.company_id = $1 AND t.id = ANY($2) AND t.deleted_at IS NULL
-           AND ((k.not_posted_at IS NULL AND ok.not_posted_at IS NOT NULL
+           AND ((s.kind = 'scale' AND os.kind = 'scale'
+                 AND k.not_posted_at IS NULL AND ok.not_posted_at IS NOT NULL
                  AND k.stock_status <> 'skipped'
                  AND k.posted_anyway_for IS DISTINCT FROM compared.load_key)
-                OR (k.not_posted_at IS NOT NULL AND ok.not_posted_at IS NULL
+                OR (s.kind = 'scale' AND os.kind = 'scale'
+                    AND k.not_posted_at IS NOT NULL AND ok.not_posted_at IS NULL
                     AND ok.stock_status IN ('requested', 'posted', 'reversal_requested')
-                    AND ok.posted_anyway_for IS DISTINCT FROM compared.load_key))
+                    AND ok.posted_anyway_for IS DISTINCT FROM compared.load_key)
+                OR (s.kind <> os.kind AND k.not_posted_at IS NULL
+                    AND k.stock_status NOT IN ('skipped', 'posted', 'reversal_requested')
+                    AND ok.stock_status IN ('requested', 'posted', 'reversal_requested')
+                    AND k.posted_anyway_for IS DISTINCT FROM compared.load_key))
          ORDER BY t.id, o.second_weighing_at, o.id",
     )
     .bind(company_id)
@@ -109,7 +115,8 @@ pub(super) async fn possible_duplicates(
 }
 
 /// Keeps a ticket just written as `Requested` out of the stock when one marked
-/// "Não lançar" has the same load; its row already has the plate, the direction
+/// "Não lançar", or a manual ticket in the stock for a scale one (and the other
+/// way around), has the same load; its row already has the plate, the direction
 /// and the day being saved.
 pub(super) async fn hold_possible_duplicate(
     conn: &mut PgConnection,

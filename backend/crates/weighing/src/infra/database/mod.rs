@@ -595,15 +595,6 @@ pub(crate) mod testing {
             self.inner.answer_reposts(entry, reposts).await
         }
 
-        async fn purge(
-            &self,
-            ticket: &Ticket,
-            action: &ActionPerformed,
-        ) -> Result<(), RepositoryError> {
-            self.rival_writes_first().await;
-            self.inner.purge(ticket, action).await
-        }
-
         async fn awaiting_complete(
             &self,
             after: Option<TicketKey>,

@@ -11,6 +11,7 @@ import { useCan } from "@/lib/account/active-company-context";
 import type { ScaleRemoval, TicketLink } from "../api/scale-removals";
 import {
   LINKED_RECORDS,
+  LINKS_NOT_READ,
   REASON_PENDING,
   deletionReasonLabel,
   isReasonPending,
@@ -102,6 +103,10 @@ export function LinkedRecords({ links = [] }: { links?: readonly TicketLink[] })
       <LinkChips links={links} />
     </div>
   );
+}
+
+export function LinksNotRead() {
+  return <p className="text-sm">{LINKS_NOT_READ}</p>;
 }
 
 export function ReviewReasons({

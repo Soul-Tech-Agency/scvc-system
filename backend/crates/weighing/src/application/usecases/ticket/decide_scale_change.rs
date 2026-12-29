@@ -11,11 +11,13 @@ use super::{
 };
 use crate::application::repositories::traits::ticket_repository::{Recorded, TicketRepository};
 use crate::enterprise::entities::ticket::Ticket;
+use crate::enterprise::value_objects::reason::Reason;
 use crate::enterprise::value_objects::scale_review::ScaleChangeStatus;
 use crate::enterprise::value_objects::weights::moment;
 
 pub struct DecideScaleChangeRequest {
     pub id: Uuid,
+    pub reason: String,
 }
 
 pub struct DecideScaleChangeResponse {
@@ -55,6 +57,7 @@ impl DecideScaleChangeUseCase {
     ) -> Result<DecideScaleChangeResponse, UseCaseError> {
         actor.require("ticket:update")?;
         let user_id = actor.user_id().ok_or(UseCaseError::Forbidden("user"))?;
+        let reason = Reason::of_mark(&request.reason)?;
 
         let mut ticket = self
             .ticket_repository
@@ -69,10 +72,12 @@ impl DecideScaleChangeUseCase {
         let mut records = Vec::new();
         match self.decision {
             ScaleChangeDecision::Decline => {
-                ticket.decline_scale_change(user_id, now)?;
+                ticket.decline_scale_change(user_id, &reason, now)?;
             }
             ScaleChangeDecision::Apply => {
-                if let Some(movement_id) = ticket.apply_scale_change_in_review(user_id, now)? {
+                if let Some(movement_id) =
+                    ticket.apply_scale_change_in_review(user_id, &reason, now)?
+                {
                     records.push(Recorded {
                         action: ActionPerformed::new(
                             actor,

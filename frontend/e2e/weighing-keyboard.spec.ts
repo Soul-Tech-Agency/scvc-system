@@ -414,8 +414,9 @@ test.describe("Balança with the keyboard only", () => {
     await page.getByRole("menuitem", { name: "Remover" }).focus();
     await page.keyboard.press("Enter");
     const dialog = page.getByRole("alertdialog", { name: "Remover o ticket 48207?" });
-    await expect(dialog.getByRole("button", { name: "Cancelar" })).toBeFocused();
-    await page.keyboard.press("Tab");
+    await tabTo(page, dialog.getByRole("textbox", { name: "Motivo" }));
+    await page.keyboard.type("Pesagem repetida");
+    await tabTo(page, dialog.getByRole("button", { name: "Remover" }));
     await page.keyboard.press("Enter");
 
     await expect(page.getByText("Ticket removido.")).toBeVisible();

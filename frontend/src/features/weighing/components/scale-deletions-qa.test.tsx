@@ -23,7 +23,7 @@ const SECOND_SCALE = "01960000-0000-7000-8000-000000000f09";
 function serveSummary() {
   server.use(
     http.get("/scale-reviews/summary", ({ response }) =>
-      response(200).json({ data: { removals: 1, changes: 0, reasons_pending: 1, awaiting_links: 0, rejected: 0, can_decide: true } }),
+      response(200).json({ data: { removals: 1, changes: 0, reasons_pending: 1, awaiting_links: 0, rejected: 0, possible_duplicates: 0, can_decide: true } }),
     ),
   );
 }
@@ -51,7 +51,7 @@ describe("Scale deletions, QA checks", () => {
 
     await screen.findByRole("region", { name: "Ticket 48213" });
     expect(await seriousAxeViolations(container)).toEqual([]);
-    await userEvent.click(screen.getByRole("button", { name: "Estornar do estoque: ticket 48213" }));
+    await userEvent.click(screen.getByRole("button", { name: "Aceitar: ticket 48213" }));
     await screen.findByRole("dialog", { name: "Estornar o ticket 48213 do estoque?" });
     expect(await seriousAxeViolations(document.body, { modalOpen: true })).toEqual([]);
   });

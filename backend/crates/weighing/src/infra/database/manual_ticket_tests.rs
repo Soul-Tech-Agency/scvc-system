@@ -64,7 +64,7 @@ fn another(pool: &PgPool) -> PgWorld {
     }
 }
 
-fn manual(pg: &PgWorld) -> RegisterManualTicketRequest {
+pub(super) fn manual(pg: &PgWorld) -> RegisterManualTicketRequest {
     RegisterManualTicketRequest {
         retry: None,
         direction: "inbound".to_string(),
@@ -103,7 +103,7 @@ fn creator(pg: &PgWorld) -> Actor {
     member(pg.company_id(), &["manual_ticket:create"])
 }
 
-async fn create(pg: &PgWorld, request: RegisterManualTicketRequest) -> Ticket {
+pub(super) async fn create(pg: &PgWorld, request: RegisterManualTicketRequest) -> Ticket {
     usecase(pg)
         .handle(&creator(pg), request)
         .await
@@ -149,7 +149,8 @@ async fn manual_objects(pool: &PgPool) -> (i64, i64, i64) {
 
 const SNAPSHOT: [&str; 10] = [
     "SELECT (to_jsonb(s) - 'kind')::text FROM weighing.scales s ORDER BY id",
-    "SELECT to_jsonb(t)::text FROM weighing.tickets t ORDER BY id",
+    "SELECT (to_jsonb(t) - 'removal_reason' - 'removed_by_user_id')::text
+     FROM weighing.tickets t ORDER BY id",
     "SELECT to_jsonb(r)::text FROM weighing.ticket_products r ORDER BY ticket_id",
     "SELECT to_jsonb(r)::text FROM weighing.ticket_participants r ORDER BY ticket_id, partner_type",
     "SELECT to_jsonb(r)::text FROM weighing.ticket_discounts r ORDER BY ticket_id, alias_id",
@@ -395,7 +396,7 @@ async fn twenty_creates_at_once_take_numbers_1_to_20_on_one_manual_scale(pool: P
 }
 
 #[sqlx::test(migrations = false)]
-async fn companies_number_apart_a_failure_leaves_no_gap_and_a_purged_number_never_returns(
+async fn companies_number_apart_a_failure_leaves_no_gap_and_a_deleted_number_never_returns(
     pool: PgPool,
 ) {
     let pg = PgWorld::new(pool.clone()).await;
@@ -439,8 +440,9 @@ async fn companies_number_apart_a_failure_leaves_no_gap_and_a_purged_number_neve
         .unwrap()
         .items
         .remove(0);
-    pg.tickets()
-        .purge(&third, &action(third.id()))
+    sqlx::query("DELETE FROM weighing.tickets WHERE id = $1")
+        .bind(third.id())
+        .execute(&pool)
         .await
         .unwrap();
 

@@ -29,7 +29,7 @@ describe("the counts of what waits for a review", () => {
     server.use(
       http.get("/scale-reviews/summary", ({ response }) =>
         response(200).json({
-          data: { removals: 1, changes: 2, reasons_pending: 0, awaiting_links: 0, rejected: 0, can_decide: true },
+          data: { removals: 1, changes: 2, reasons_pending: 0, awaiting_links: 0, rejected: 0, possible_duplicates: 0, can_decide: true },
         }),
       ),
     );

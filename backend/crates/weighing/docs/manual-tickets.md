@@ -12,7 +12,7 @@ A ticket a person types with no scale ("Ticket manual", #132). The business rule
 | Motivo do ticket manual | `ManualReason` |
 | Lançado manualmente por | `created_by_user_id` |
 | Criar ticket manual (the permission) | `manual_ticket:create` |
-| Possível duplicado (S4, not built) | — |
+| Conferir duplicado | `possible_duplicate` (`docs/stock.md`) |
 
 ## The model
 
@@ -43,7 +43,7 @@ Owner or `manual_ticket:create` (owner-granted, people only): a user is required
 4. **The 60 t confirmation** (`MANUAL_GROSS_CONFIRM_FROM_KG`): from 60.000 kg inclusive without `weight_confirmed: true`, 422 `weight_confirmation_required` on `gross_weight_kg`, "Confirme o peso bruto: é de 60.000 kg ou mais.". Not stored.
 5. The registries: the product (404; not in kilograms: 422 `product_not_in_kilograms`, "O ticket só aceita produto medido em quilos."), each partner (404), the harvest (404).
 6. **Closed harvest**, through the `ClosedHarvests` port: the chosen harvest, or without one the harvest of the product's crop holding the second weighing's date in Brasília, with a closing in force: 422 `manual_ticket_harvest_closed` "A safra {safra} está fechada. Reabra a safra para lançar um ticket nela.", with `harvest_id`. A harvest closed between the check and the commit lets the ticket in (ADR 0032 D8).
-7. Write, in one transaction: the manual scale if missing, the number, the aliases, the ticket and its rows, `manual_tickets`, `ticket_stock` through `register`'s check (`Requested` with `TicketStockRequested`, or `Skipped` for a final weight of 0; never `AwaitingLinks`, no alert), and one `ActionPerformed` `weighing.ticket.register_manual`. Answer 201 with the ticket.
+7. Write, in one transaction: the manual scale if missing, the number, the aliases, the ticket and its rows, `manual_tickets`, `ticket_stock` through `register`'s check (`Requested` with `TicketStockRequested`, `Rejected` with `possible_duplicate` beside a scale ticket of the same load (Same truck twice), or `Skipped` for a final weight of 0; never `AwaitingLinks`, no alert), and one `ActionPerformed` `weighing.ticket.register_manual`. Answer 201 with the ticket.
 
 **Reason** (`ManualReason`): `scale_down` ("Balança fora do ar"), `other_scale` ("Pesado em outra balança"), `paper_ticket` ("Ticket antigo em papel"), `other` ("Outro") with a text. Absent: "Escolha o motivo.". The text only with `other` and required with it, under the "Não cobrar" rule: trimmed, then counted in characters, from `MANUAL_REASON_OTHER_MIN_CHARS` (10, "Use pelo menos 10 caracteres.") to `MANUAL_REASON_OTHER_MAX_CHARS` (200, "Use no máximo 200 caracteres."); blank: "Explique o motivo."; a control character or line break: "O motivo não pode ter quebra de linha nem caracteres de controle.". With another reason, `invalid` on `reason_text`.
 
@@ -74,11 +74,15 @@ A person's repost (`RepostTicketUseCase`, `POST /tickets/{id}/repost`) of a manu
 
 - `PartnerPurged` and `ProductPurged` unlink the manual aliases as any alias (they hold no name, so nothing else to erase); those manual tickets then wait in `AwaitingLinks` if reposted, with no alert (the manual scale is never alerted).
 - `CompanyPurged` also deletes the company's `manual_ticket_counters`; `manual_tickets` goes by cascade, the manual scale and its aliases with the company's scales.
-- A ticket's purge frees `M-{n}` as an `external_id`; the counter never gives it again.
+- A ticket is never purged alone (`docs/tickets.md`); the counter never gives a number again.
 
 ## Duplicate check (`CheckManualDuplicatesUseCase`, `POST /manual-tickets/duplicate-check`)
 
 Owner or `manual_ticket:create`, users only. Body `{ tractor_plate, direction, second_weighing_at }`; writes nothing, no audit. It counts the company's tickets not removed (`deleted_at IS NULL`; a ticket held by a scale-removal episode counts), scale or manual, of the same direction, with the same tractor plate (normalized by `Plate`) and a second weighing on the same Brasília day, in one query (`count(*) OVER ()`, the first 5 by `second_weighing_at, id`). The answer is `{ count, matches }`, with `matches` (`id`, `code`, `origin`, `second_weighing_at`) only for a caller who reads tickets (owner or `ticket:read`); never a plate or a name. No plate: `count` 0. It never blocks the create. The rate limit (60 a minute per user) is `app`'s.
+
+## Same truck twice
+
+**Same truck twice (user, 2026-12-29).** A manual and a scale ticket with the same plate, direction and day: the later one waits for a person. Replaces the mark on both of 2026-12-15. The create answers 201 with the ticket `rejected` (`possible_duplicate`) when a scale ticket of the same load is already in the stock, also after the warning of the duplicate check. The person posts it with "Lançar mesmo assim" (`repost` with `post_anyway`), or removes one of the two. Without a plate nothing is compared. The rule is in "Same truck typed and weighed" (`docs/stock.md`).
 
 ## Reading
 

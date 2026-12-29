@@ -48,6 +48,8 @@ export const NEWEST_HARVEST = "Mais recente";
 export const POST_ANYWAY_LABEL = "Lançar mesmo assim";
 export const POST_ANYWAY_WARNING =
   "O grão desta carga já saiu pela venda digitada. Se for a mesma carga, ele sai duas vezes. Lance só se for outra carga.";
+export const POST_ANYWAY_SAME_TRUCK =
+  "O outro ticket deste caminhão já está no estoque. Se for a mesma carga, ela conta duas vezes. Lance só se for outra carga.";
 
 const REPOST_TOASTS: Partial<Record<Ticket["stock_status"], string>> = {
   requested: "Ticket enviado ao estoque.",
@@ -308,7 +310,7 @@ export function RepostTicketDialog({
           ) : null}
           {anyway ? (
             <p id={`${fieldId}-anyway`} className="text-sm font-medium">
-              {POST_ANYWAY_WARNING}
+              {duplicates.every((text) => text.includes("marcado «Não lançar»")) ? POST_ANYWAY_WARNING : POST_ANYWAY_SAME_TRUCK}
             </p>
           ) : null}
           <DialogFooter>

@@ -115,7 +115,9 @@ Two steps, nothing marked until the stock undoes the posting.
 
 - One sentence per item of `possible_duplicates`; with `removed_at_scale`, "…marcado «Não lançar» e excluído na balança."
 - **Lançar mesmo assim** opens the dialog "Relançar no estoque" of `ticket.md` (with "Safra"), titled "Lançar o ticket 1240 mesmo assim?". Above the footer, always visible: "O grão desta carga já saiu pela venda digitada. Se for a mesma carga, ele sai duas vezes. Lance só se for outra carga." Button `destructive` "Lançar mesmo assim"; initial focus on "Cancelar". Call `POST /tickets/{id}/repost` with `post_anyway: true`. 409 and 403 as in that dialog.
-- `possible_duplicates` empty: "Possível duplicado de outro ticket, marcado «Não lançar». Confira antes de lançar."
+- An item with `do_not_post` false on an unmarked ticket (typed by hand and weighed, user 2026-12-29): "Possível duplicado do ticket M-1, do mesmo caminhão e dia, já no estoque. Confira antes de lançar." Its "Lançar mesmo assim" says "O outro ticket deste caminhão já está no estoque. Se for a mesma carga, ela conta duas vezes. Lance só se for outra carga."
+- The bell has "Conferir duplicado" (category Tickets) with the count, leading to the list filtered by that situation.
+- `possible_duplicates` empty: "Possível duplicado de outro ticket. Confira antes de lançar."
 - A plain "Relançar no estoque" that the API answers with `possible_duplicate` becomes this same dialog, with the API's message.
 - "Relançar no estoque" (plain) is not offered for this ticket, anywhere.
 - **Already posted or on its way** (not waiting, `possible_duplicates` not empty): a `warning` `Alert` inside the status block. Unmarked: "Possível duplicado do ticket {código}, marcado «Não lançar». Se for a mesma carga, desfaça o lançamento." Marked: "O ticket {código}, da mesma carga, está indo ou já foi ao estoque. Se for a mesma carga, desfaça o lançamento dele." Each with the link to the ticket.

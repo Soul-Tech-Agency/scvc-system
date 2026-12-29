@@ -47,8 +47,8 @@ export async function revertTicket(id: string): Promise<Ticket> {
   return dataOf(await api.POST("/tickets/{id}/revert", { params: { path: { id } } })).data;
 }
 
-export async function removeTicket(id: string): Promise<Ticket> {
-  return dataOf(await api.DELETE("/tickets/{id}", { params: { path: { id } } })).data;
+export async function removeTicket(id: string, reason: string): Promise<Ticket> {
+  return dataOf(await api.DELETE("/tickets/{id}", { params: { path: { id } }, body: { reason } })).data;
 }
 
 export function ticketListQueryOptions(params: TicketListParams) {
@@ -126,7 +126,7 @@ export function useRevertTicket() {
 export function useRemoveTicket() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: removeTicket,
+    mutationFn: ({ id, reason }: { id: string; reason: string }) => removeTicket(id, reason),
     onSuccess: () =>
       Promise.all([
         queryClient.invalidateQueries({ queryKey: ticketKeys.lists() }),

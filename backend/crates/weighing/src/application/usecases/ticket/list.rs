@@ -43,6 +43,7 @@ pub struct ListTicketsRequest {
     pub origin: Option<String>,
     pub possible_duplicate: Option<bool>,
     pub do_not_post: Option<bool>,
+    pub removed: Option<bool>,
 }
 
 pub struct ListTicketsResponse {
@@ -112,6 +113,7 @@ fn filter(request: ListTicketsRequest) -> Result<TicketFilter, DomainError> {
         origin: request.origin.as_deref().map(origin).transpose()?,
         possible_duplicate: request.possible_duplicate,
         do_not_post: request.do_not_post,
+        removed: request.removed.unwrap_or(false),
     })
 }
 
@@ -510,7 +512,7 @@ mod tests {
         let world = World::new().linked();
         let tickets = three_tickets(&world).await;
         world.store.update_ticket(tickets.avulsa.id(), |ticket| {
-            ticket.remove().unwrap();
+            ticket.remove_for_test();
         });
 
         assert_eq!(

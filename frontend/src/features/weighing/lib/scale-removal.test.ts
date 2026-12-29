@@ -48,9 +48,12 @@ describe("an episode left in review", () => {
   });
 
   it("came back to the scale when its history says so", () => {
-    const events = [{ kind: "returned" }] as NonNullable<Parameters<typeof cameBack>[0]>["events"];
+    const events = [{ kind: "returned" }] as NonNullable<NonNullable<Parameters<typeof cameBack>[0]>["events"]>;
     expect(cameBack(aScaleRemoval({ events }))).toBe(true);
     expect(cameBack(aScaleRemoval({ events: null }))).toBe(false);
+    const again = [{ kind: "detected" }, { kind: "returned" }, { kind: "detected" }, { kind: "to_review" }] as typeof events;
+    expect(cameBack(aScaleRemoval({ events: again }))).toBe(false);
+    expect(cameBack(aScaleRemoval({ events: [...again, ...events] }))).toBe(true);
     expect(cameBack(aScaleRemoval({ status: "kept", events }))).toBe(false);
   });
 });

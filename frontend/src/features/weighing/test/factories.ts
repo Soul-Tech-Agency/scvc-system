@@ -249,6 +249,7 @@ export function aScaleRemoval(overrides: Partial<ScaleRemovalFixture> = {}): Sca
     removed_by_scale_user: "Operador Teste",
     reasons: ["linked"],
     links: [],
+    links_checked_at: "2026-12-03T13:51:00Z",
     reason: null,
     reason_note: null,
     reason_set_at: null,

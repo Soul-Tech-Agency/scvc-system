@@ -36,6 +36,7 @@ function serveCounting() {
           reasons_pending: 0,
           awaiting_links: 0,
           rejected: 0,
+          possible_duplicates: 0,
           can_decide: true,
         } });
     }),
@@ -174,6 +175,7 @@ describe("scale review summary refresh", () => {
                   reasons_pending: 0,
                   awaiting_links: 0,
                   rejected: 0,
+                  possible_duplicates: 0,
                   can_decide: true,
                 },
               })

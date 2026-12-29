@@ -1,10 +1,12 @@
 import { formatDateTime, formatMoney } from "@/lib/formatters";
 
-import type {
-  DeletionReason,
-  ScaleRemoval,
-  ScaleRemovalStatus,
-  TicketLink,
+import { changeOf } from "../api/scale-changes";
+import {
+  isHeldAtScale,
+  type DeletionReason,
+  type ScaleRemoval,
+  type ScaleRemovalStatus,
+  type TicketLink,
 } from "../api/scale-removals";
 import type { Ticket } from "../api/tickets";
 
@@ -13,11 +15,16 @@ export const REVIEW_PATH = "/balanca/revisao";
 export const REMOVED_AT_SCALE = "Excluído na balança";
 export const REASON_PENDING = "Motivo pendente";
 export const KEPT_LABEL = "Mantido no sistema";
-export const KEEP_FIRST = "Use «Manter no sistema» antes de alterar o ticket.";
+export const KEEP_FIRST = "Decida a exclusão na balança antes de alterar o ticket.";
 export const DECIDE_FIRST = "Decida a exclusão acima antes de mexer no estoque.";
 export const ASK_TO_DECIDE = "Peça a quem corrige tickets para decidir.";
 export const OUT_OF_STOCK = "Este ticket já está fora do estoque. Para mantê-lo no estoque, é preciso lançar de novo.";
 export const CAME_BACK = "Depois de excluído, o ticket voltou à balança.";
+export const ACCEPT_LABEL = "Aceitar";
+export const KEEP_LABEL = "Manter como está";
+export const LINKS_NOT_READ = "Os lançamentos ligados a este ticket ainda não foram conferidos.";
+export const CHANGE_PROCESSING =
+  "O sistema ainda está processando esta alteração. Você poderá decidir quando ele terminar.";
 export const LINKED_RECORDS = "Lançamentos ligados:";
 export const BY_SYSTEM = "pelo sistema";
 export const BY_EX_MEMBER = "por um ex-membro";
@@ -205,7 +212,29 @@ export function isOutOfStock(
 }
 
 export function cameBack(removal: ScaleRemoval | null): boolean {
-  return removal?.status === "in_review" && (removal.events ?? []).some((event) => event.kind === "returned");
+  if (removal?.status !== "in_review") return false;
+  const presence = (removal.events ?? []).filter((event) => event.kind === "returned" || event.kind === "detected");
+  return presence.at(-1)?.kind === "returned";
+}
+
+export function linksNotRead(episode: { status: string; links_checked_at: string | null } | null): boolean {
+  return episode?.status === "in_review" && episode.links_checked_at === null;
+}
+
+export function keepLabel(removal: Pick<ScaleRemoval, "status">): string {
+  return removal.status === "excluded" ? "Manter no sistema" : KEEP_LABEL;
+}
+
+export function changeWaitsFor(ticket: Ticket): string | null {
+  if (changeOf(ticket)?.status !== "open") return null;
+  if (ticket.stock_status === "requested" || ticket.stock_status === "reversal_requested") {
+    return "O estoque ainda não respondeu sobre este ticket.";
+  }
+  if (ticket.scale_removal?.status === "excluded") {
+    return "O ticket está excluído na balança. Para decidir a alteração, é preciso mantê-lo no sistema.";
+  }
+  if (isHeldAtScale(ticket)) return "A exclusão deste ticket na balança precisa ser decidida primeiro.";
+  return null;
 }
 
 export function showsLinkedReason(reasons: readonly string[]): boolean {

@@ -16,7 +16,9 @@ use crate::application::repositories::traits::ticket_repository::{
     Admission, ManualChoices, ManualSlot, TicketRepository,
 };
 use crate::application::usecases::{rule, unique};
-use crate::enterprise::entities::ticket::{Participant, Ticket, TicketDraft, TicketProduct};
+use crate::enterprise::entities::ticket::{
+    POSSIBLE_DUPLICATE, Participant, Ticket, TicketDraft, TicketProduct,
+};
 use crate::enterprise::value_objects::direction::Direction;
 use crate::enterprise::value_objects::manual_ticket::{
     MANUAL_OWN_STOCK_CODE, ManualReason, ManualTicketData, SourceDocument,
@@ -368,7 +370,11 @@ impl RegisterManualTicketUseCase {
         let labels = TicketLabels::load(&self.sources, company_id, &[&ticket]).await?;
         if !reads {
             let links = labels.aliases().links(&ticket);
+            let waits = ticket.waits_as_possible_duplicate();
             ticket = ticket.without_stock_answers(request.harvest_id, &links);
+            if waits {
+                ticket.record_rejected(POSSIBLE_DUPLICATE);
+            }
         }
         Ok(RegisterManualTicketResponse {
             data: ticket,
@@ -498,7 +504,6 @@ mod tests {
     use crate::application::ports::fakes::closed_harvests::FakeClosedHarvests;
     use crate::application::repositories::traits::scale_repository::ScaleRepository;
     use crate::application::usecases::fixtures::{World, integration, member, owner, system};
-    use crate::application::usecases::ticket::purge::{PurgeTicketRequest, PurgeTicketUseCase};
     use crate::application::usecases::ticket::remove::{RemoveTicketRequest, RemoveTicketUseCase};
     use crate::enterprise::entities::scale::ScaleKind;
     use crate::enterprise::value_objects::stock_status::StockStatus;
@@ -1018,7 +1023,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn removing_and_purging_a_manual_ticket_keep_its_manual_data_personal() {
+    async fn removing_a_manual_ticket_keeps_its_manual_data_personal() {
         let world = World::new();
         let ticket = create(
             &world,
@@ -1031,11 +1036,13 @@ mod tests {
         let actor = owner(world.company_id);
 
         RemoveTicketUseCase::new(world.store.clone(), world.sources())
-            .handle(&actor, RemoveTicketRequest { id: ticket.id() })
-            .await
-            .unwrap();
-        PurgeTicketUseCase::new(world.store.clone(), world.sources())
-            .handle(&actor, PurgeTicketRequest { id: ticket.id() })
+            .handle(
+                &actor,
+                RemoveTicketRequest {
+                    id: ticket.id(),
+                    reason: "Ticket duplicado".to_string(),
+                },
+            )
             .await
             .unwrap();
 

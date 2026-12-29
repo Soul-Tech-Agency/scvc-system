@@ -28,11 +28,13 @@ export type ScaleChange = {
   reasons: readonly string[];
   changes: readonly FieldChange[];
   links?: readonly TicketLink[];
+  links_checked_at: string | null;
   automatic: boolean;
   reversed_at: string | null;
   applied_at: string | null;
   resolved_at: string | null;
   resolved_by: ScalePerson | null;
+  decision_reason: string | null;
 };
 
 export type ScaleRedoActor = { kind: "system" | "user" | (string & {}); user_id: string | null; name: string | null };
@@ -92,14 +94,19 @@ type BodyRoute = {
   requestBody: { content: { "application/json": ScaleRemovalBody } };
   responses: TicketAnswer;
 };
+type DecisionRoute = {
+  parameters: PathId;
+  requestBody: { content: { "application/json": components["schemas"]["ScaleChangeDecisionBody"] } };
+  responses: TicketAnswer;
+};
 type EmptyRoute = { parameters: PathId; requestBody?: never; responses: TicketAnswer };
 
 export type ScaleB3Paths = {
   "/tickets/{id}/scale-removal/reason": { parameters: PathId; put: BodyRoute };
   "/tickets/{id}/scale-removal/revert": { parameters: PathId; post: BodyRoute };
   "/tickets/{id}/scale-removal/keep": { parameters: PathId; post: BodyRoute };
-  "/tickets/{id}/scale-change/apply": { parameters: PathId; post: EmptyRoute };
-  "/tickets/{id}/scale-change/decline": { parameters: PathId; post: EmptyRoute };
+  "/tickets/{id}/scale-change/apply": { parameters: PathId; post: DecisionRoute };
+  "/tickets/{id}/scale-change/decline": { parameters: PathId; post: DecisionRoute };
   "/scale-redos/{id}/reject": { parameters: PathId; post: EmptyRoute };
 };
 
@@ -145,12 +152,18 @@ export function isChangeInReview(ticket: Pick<Ticket, "corrections">): boolean {
   return changeOf(ticket)?.status === "in_review";
 }
 
-export async function applyScaleChange(id: string): Promise<Ticket> {
-  return dataOf(await scaleB3Client.POST("/tickets/{id}/scale-change/apply", { params: { path: { id } } })).data;
+type ChangeDecision = { id: string; reason: string };
+
+export async function applyScaleChange({ id, reason }: ChangeDecision): Promise<Ticket> {
+  return dataOf(
+    await scaleB3Client.POST("/tickets/{id}/scale-change/apply", { params: { path: { id } }, body: { reason } }),
+  ).data;
 }
 
-export async function declineScaleChange(id: string): Promise<Ticket> {
-  return dataOf(await scaleB3Client.POST("/tickets/{id}/scale-change/decline", { params: { path: { id } } })).data;
+export async function declineScaleChange({ id, reason }: ChangeDecision): Promise<Ticket> {
+  return dataOf(
+    await scaleB3Client.POST("/tickets/{id}/scale-change/decline", { params: { path: { id } }, body: { reason } }),
+  ).data;
 }
 
 export async function rejectScaleRedo(id: string): Promise<Ticket> {
@@ -170,7 +183,7 @@ export function settleTicket(queryClient: QueryClient, ticket: Ticket) {
 export function useApplyScaleChange() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (id: string) => applyScaleChange(id),
+    mutationFn: applyScaleChange,
     onSuccess: (ticket) => settleTicket(queryClient, ticket),
   });
 }
@@ -178,7 +191,7 @@ export function useApplyScaleChange() {
 export function useDeclineScaleChange() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (id: string) => declineScaleChange(id),
+    mutationFn: declineScaleChange,
     onSuccess: (ticket) => settleTicket(queryClient, ticket),
   });
 }

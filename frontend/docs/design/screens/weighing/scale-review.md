@@ -9,8 +9,11 @@ Rules: `docs/product/features/scale-app.md` (AC-58 to AC-90, decisions of 2026-1
 Wins over anything below that says the system reverses, reposts or pairs alone: nothing is done without a person.
 
 - **Links:** every deletion and change shows what the ticket is linked to (NF-e, "Venda …", "Retirada", "Compra", "Frete", contracts, closings, titles). Under the reason "Tem lançamentos ligados:" when there is one, else under "Lançamentos ligados:". "Retirada com título da taxa" only when there is a title.
-- **Already reversed** (`reversed_at` set, ticket still out of the stock): "Este ticket já está fora do estoque. Para mantê-lo no estoque, é preciso lançar de novo." The change dialogs say it too, and "Aplicar alteração" says the ticket is posted again.
-- **Came back:** a deletion still in review with a `returned` event says "Depois de excluído, o ticket voltou à balança."
+- **Already reversed** (`reversed_at` set, ticket still out of the stock): "Este ticket já está fora do estoque. Para mantê-lo no estoque, é preciso lançar de novo." The change dialogs say it too, and "Aceitar" says the ticket is posted again.
+- **Came back:** a deletion still in review whose last `returned` or `detected` event is `returned` says "Depois de excluído, o ticket voltou à balança."
+- **One pair of buttons (user, 2026-12-29):** both tabs have "Aceitar" and "Manter como está" (`outline`). They replace "Estornar do estoque", "Confirmar exclusão", "Manter no sistema", "Aplicar alteração" and "Manter versão do sistema" on items in review, wherever these names appear below; a deletion already `excluded` keeps "Manter no sistema". A change asks for "Motivo" (required, "Informe o motivo.") in its three dialogs, sent as `{ reason }`.
+- **Links not read** (`links_checked_at` null, in review): "Os lançamentos ligados a este ticket ainda não foram conferidos.", on the item and in the dialogs.
+- **Still processing:** a change `open` for more than 10 minutes is listed and counted in "Alterações" with the badge "Alteração em processamento" (`info`), "O sistema ainda está processando esta alteração. Você poderá decidir quando ele terminar." and why, when known (stock not answered, deletion pending or done). No decision and no "Corrigir ticket".
 - **Remade ticket:** the system only suggests. "Confirmar" opens "Motivo da exclusão" with "Peso errado (refeito em outro ticket)" and the ticket chosen; saving pairs them.
 
 ## Purpose

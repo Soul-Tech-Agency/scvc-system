@@ -32539,7 +32539,7 @@
             }
           },
           "201": {
-            "description": "The manual ticket, numbered `M-{n}` in `scale_code` and `external_id`, with `origin: manual` and its `manual` data; it went to the stock (`requested`) or never goes (`skipped`, final weight 0)",
+            "description": "The manual ticket, numbered `M-{n}` in `scale_code` and `external_id`, with `origin: manual` and its `manual` data; it went to the stock (`requested`), waits for a person because a scale ticket of the same load is in the stock (`rejected` with `possible_duplicate`), or never goes (`skipped`, final weight 0)",
             "content": {
               "application/json": {
                 "schema": {
@@ -57501,7 +57501,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The company's on-screen warning: `removals` counts the tickets not removed whose deletion episode is `in_review` (`GET /tickets?scale_review=removal`); `changes` the changes at the scale to review (`scale_review=change`); `reasons_pending` the tickets not removed with an episode not returned and no deletion reason (`scale_review=reason_pending`); `awaiting_links` the tickets not removed that wait for a link (`stock_status=awaiting_links`) and `rejected` the ones the stock refused, without the possible duplicates (`stock_status=rejected&possible_duplicate=false`), whatever `can_decide` says; `can_decide` is `true` when the caller is a user who can decide them (owner or `ticket:update`): the warning of the reviews is shown only to them",
+            "description": "The company's on-screen warning: `removals` counts the tickets not removed whose deletion episode is `in_review` (`GET /tickets?scale_review=removal`); `changes` the changes at the scale to review, with the ones still `open` after 10 minutes (`scale_review=change`); `reasons_pending` the tickets not removed with an episode not returned and no deletion reason (`scale_review=reason_pending`); `awaiting_links` the tickets not removed that wait for a link (`stock_status=awaiting_links`) and `rejected` the ones the stock refused, without the possible duplicates (`stock_status=rejected&possible_duplicate=false`), which `possible_duplicates` counts (`possible_duplicate=true`), whatever `can_decide` says; `can_decide` is `true` when the caller is a user who can decide them (owner or `ticket:update`): the warning of the reviews is shown only to them",
             "content": {
               "application/json": {
                 "schema": {
@@ -68830,11 +68830,20 @@
             "schema": {
               "type": "boolean"
             }
+          },
+          {
+            "name": "removed",
+            "in": "query",
+            "description": "`true`: only the removed tickets; otherwise they are left out",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
           "200": {
-            "description": "The company's tickets not removed, latest second weighing first (`second_weighing_at`, then `id`). `from` and `to` bound `second_weighing_at`, both included (URL-encode the `+` of an offset). `scale_code` matches the whole code. `product_id` keeps the tickets whose product code is linked to that product; `partner_id` those where any participant's code is linked to that partner, only in the role `partner_type` when given. `search` matches part of the ticket code, the scale's ticket id, a plate, or a participant's or product's name (without accents or capitals). `negative_balance=true` keeps the tickets whose posting left the producer's grain balance below zero (`stock_negative_balance` set), `false` the others. `possible_duplicate=true` keeps the tickets waiting for a person because one of the same load is marked \"Não lançar\" (`rejected` with `possible_duplicate`), `false` the others. `do_not_post=true` keeps the tickets marked \"Não lançar\", `false` the others. In every ticket, `stock_negative_balance.quantity_kg` (the balance after the posting) is `null` unless the caller is an owner or has `stock_balance:read`. `do_not_post` is the mark \"Não lançar\", `null` without one; its `exit` is the exit that covers the ticket (`code` only for a manual ticket), absent when it is no longer found, and its partner and quantities are `null` without `movement:read` for a manual `Exit`, or `ticket:read` for a manual ticket",
+            "description": "The company's tickets not removed, latest second weighing first (`second_weighing_at`, then `id`). `from` and `to` bound `second_weighing_at`, both included (URL-encode the `+` of an offset). `scale_code` matches the whole code. `product_id` keeps the tickets whose product code is linked to that product; `partner_id` those where any participant's code is linked to that partner, only in the role `partner_type` when given. `search` matches part of the ticket code, the scale's ticket id, a plate, or a participant's or product's name (without accents or capitals). `negative_balance=true` keeps the tickets whose posting left the producer's grain balance below zero (`stock_negative_balance` set), `false` the others. `possible_duplicate=true` keeps the tickets waiting for a person because one of the same load is marked \"Não lançar\", or is in the stock and one of the two was typed by hand (`rejected` with `possible_duplicate`), `false` the others. `do_not_post=true` keeps the tickets marked \"Não lançar\", `false` the others. In every ticket, `stock_negative_balance.quantity_kg` (the balance after the posting) is `null` unless the caller is an owner or has `stock_balance:read`. `do_not_post` is the mark \"Não lançar\", `null` without one; its `exit` is the exit that covers the ticket (`code` only for a manual ticket), absent when it is no longer found, and its partner and quantities are `null` without `movement:read` for a manual `Exit`, or `ticket:read` for a manual ticket",
             "content": {
               "application/json": {
                 "schema": {
@@ -69159,9 +69168,19 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RemoveTicketBody"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
-            "description": "The ticket, removed; its `external_id` stays taken in the scale",
+            "description": "The ticket, removed, with who removed it and why (`removal`); its `external_id` stays taken in the scale",
             "content": {
               "application/json": {
                 "schema": {
@@ -69171,7 +69190,7 @@
             }
           },
           "400": {
-            "description": "Malformed id (`bad_request`) or no active company (`company_required`)",
+            "description": "Malformed id or body (`bad_request`) or no active company (`company_required`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -69221,7 +69240,7 @@
             }
           },
           "422": {
-            "description": "The ticket is in the stock: `requested`, `posted`, or `reversal_requested` (`ticket_in_stock`); a manual ticket that covers one marked \"Não lançar\" (`exit_covers_ticket`, with `ticket_id` and `scale_code` in `error.details`)",
+            "description": "No reason, or one under 3 or over 500 characters (`invalid` on `reason`); the ticket is in the stock: `requested`, `posted`, or `reversal_requested` (`ticket_in_stock`); a manual ticket that covers one marked \"Não lançar\" (`exit_covers_ticket`, with `ticket_id` and `scale_code` in `error.details`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -69750,16 +69769,6 @@
           }
         ],
         "responses": {
-          "200": {
-            "description": "The ticket as it was before being deleted for good, removed or not; its `external_id` is free in the scale again",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/TicketBody"
-                }
-              }
-            }
-          },
           "400": {
             "description": "Malformed id (`bad_request`) or no active company (`company_required`)",
             "content": {
@@ -69780,38 +69789,8 @@
               }
             }
           },
-          "403": {
-            "description": "Only an owner purges (`forbidden`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "No such ticket in the company (`not_found`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "The ticket went to the stock at the same time (`conflict`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
           "422": {
-            "description": "The ticket is in the stock (`ticket_in_stock`)",
+            "description": "Always, for everyone: no ticket is deleted for good by a person (`ticket_never_purged`); remove it instead",
             "content": {
               "application/json": {
                 "schema": {
@@ -69875,7 +69854,7 @@
         },
         "responses": {
           "200": {
-            "description": "The ticket sent through the stock check again, its refusal cleared: `requested` (the stock is asked again), `awaiting_links`, or `skipped`; or `rejected` with `possible_duplicate` when a ticket of the same load was marked \"Não lançar\" at that moment",
+            "description": "The ticket sent through the stock check again, its refusal cleared: `requested` (the stock is asked again), `awaiting_links`, or `skipped`; or `rejected` with `possible_duplicate` when a ticket of the same load was marked \"Não lançar\", or one typed by hand (or of the scale, for a manual ticket) went to the stock, at that moment",
             "content": {
               "application/json": {
                 "schema": {
@@ -69935,7 +69914,7 @@
             }
           },
           "422": {
-            "description": "The ticket is not `rejected` or `reverted` (`ticket_not_repostable`); a manual ticket's date, product or direction changed into a harvest with a closing in force, or a person's repost of a manual ticket in such a harvest (`manual_ticket_harvest_closed`, with `harvest_id`); a ticket of the same load (tractor plate, direction and Brasília day of the second weighing) is marked \"Não lançar\" and `post_anyway` didn't come (`possible_duplicate`, naming it)",
+            "description": "The ticket is not `rejected` or `reverted` (`ticket_not_repostable`); a manual ticket's date, product or direction changed into a harvest with a closing in force, or a person's repost of a manual ticket in such a harvest (`manual_ticket_harvest_closed`, with `harvest_id`); a ticket of the same load (tractor plate, direction and Brasília day of the second weighing) is marked \"Não lançar\", or is in the stock and one of the two was typed by hand, and `post_anyway` didn't come (`possible_duplicate`, naming it)",
             "content": {
               "application/json": {
                 "schema": {
@@ -70105,9 +70084,20 @@
             }
           }
         ],
+        "requestBody": {
+          "description": "`reason`: required, 3 to 500 characters",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScaleChangeDecisionBody"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
-            "description": "\"Aplicar alteração\": a `posted` ticket is reverted by the user and its change is `reverting` (the server applies the stored `changes` as \"Corrigido pela balança\" and reposts it with its pinned harvest when the stock answers); a ticket out of the stock has the change applied at once and sent to the stock again; the change becomes `applied` and its version becomes the scale's last sent version",
+            "description": "\"Aceitar\": a `posted` ticket is reverted by the user and its change is `reverting` (the server applies the stored `changes` as \"Corrigido pela balança\" and reposts it with its pinned harvest when the stock answers); a ticket out of the stock has the change applied at once and sent to the stock again; the change becomes `applied` and its version becomes the scale's last sent version",
             "content": {
               "application/json": {
                 "schema": {
@@ -70117,7 +70107,7 @@
             }
           },
           "400": {
-            "description": "No active company (`company_required`)",
+            "description": "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -70167,7 +70157,7 @@
             }
           },
           "422": {
-            "description": "The ticket has no change in review (`scale_change_not_in_review`); it is `requested` (`ticket_not_posted`); it is \"Excluído na balança\" (`ticket_removed_at_scale`); or the stored version breaks a rule of the ticket (`invalid`)",
+            "description": "The ticket has no change in review (`scale_change_not_in_review`); it is `requested` (`ticket_not_posted`); it is \"Excluído na balança\" (`ticket_removed_at_scale`); or `reason` or the stored version is invalid (`invalid`, with `field`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -70218,9 +70208,20 @@
             }
           }
         ],
+        "requestBody": {
+          "description": "`reason`: required, 3 to 500 characters",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScaleChangeDecisionBody"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
-            "description": "\"Manter versão do sistema\": the change is `declined` and the ticket stays as it is; the import answers 200, unchanged, to that version of the scale",
+            "description": "\"Manter como está\": the change is `declined` and the ticket stays as it is; the import answers 200, unchanged, to that version of the scale",
             "content": {
               "application/json": {
                 "schema": {
@@ -70230,7 +70231,7 @@
             }
           },
           "400": {
-            "description": "No active company (`company_required`)",
+            "description": "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -70280,7 +70281,7 @@
             }
           },
           "422": {
-            "description": "The ticket has no change in review (`scale_change_not_in_review`)",
+            "description": "The ticket has no change in review (`scale_change_not_in_review`), or `reason` is invalid (`invalid`, with `field`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -106517,6 +106518,19 @@
         },
         "additionalProperties": false
       },
+      "RemoveTicketBody": {
+        "type": "object",
+        "required": [
+          "reason"
+        ],
+        "properties": {
+          "reason": {
+            "type": "string",
+            "example": "Pesagem repetida"
+          }
+        },
+        "additionalProperties": false
+      },
       "RemovedAccountData": {
         "allOf": [
           {
@@ -109192,7 +109206,8 @@
           "reversed_at",
           "applied_at",
           "resolved_at",
-          "resolved_by"
+          "resolved_by",
+          "decision_reason"
         ],
         "properties": {
           "applied_at": {
@@ -109217,6 +109232,14 @@
             "items": {
               "$ref": "#/components/schemas/FieldChangeData"
             }
+          },
+          "decision_reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why the person accepted or kept; null on a change decided before the reason was asked.",
+            "example": "Conferi com o ticket de papel"
           },
           "detected_at": {
             "type": "string",
@@ -109274,6 +109297,19 @@
             "$ref": "#/components/schemas/ScaleChangeStatusData"
           }
         }
+      },
+      "ScaleChangeDecisionBody": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Conferi com o ticket de papel"
+          }
+        },
+        "additionalProperties": false
       },
       "ScaleChangeStatusData": {
         "type": "string",
@@ -109813,6 +109849,7 @@
           "reasons_pending",
           "awaiting_links",
           "rejected",
+          "possible_duplicates",
           "can_decide"
         ],
         "properties": {
@@ -109828,6 +109865,11 @@
             "type": "integer",
             "format": "int64",
             "example": 0
+          },
+          "possible_duplicates": {
+            "type": "integer",
+            "format": "int64",
+            "example": 1
           },
           "reasons_pending": {
             "type": "integer",
@@ -114525,6 +114567,9 @@
               }
             ]
           },
+          "removal": {
+            "$ref": "#/components/schemas/TicketRemovalData"
+          },
           "scale_change": {
             "oneOf": [
               {
@@ -115164,7 +115209,7 @@
       },
       "TicketPossibleDuplicateData": {
         "type": "object",
-        "description": "A scale ticket with the same tractor plate, direction and Brasília day of the second weighing, one of the two marked \"Não lançar\".",
+        "description": "A ticket with the same tractor plate, direction and Brasília day of the second weighing: between scale tickets, one of the two marked \"Não lançar\"; between a manual and a scale one, the one already posted or on its way.",
         "required": [
           "ticket_id",
           "scale_code",
@@ -115255,6 +115300,38 @@
               "null"
             ],
             "example": "kilogram"
+          }
+        }
+      },
+      "TicketRemovalData": {
+        "type": "object",
+        "required": [
+          "reason",
+          "user_id",
+          "user_name"
+        ],
+        "properties": {
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`null` on a ticket removed before the reason was asked",
+            "example": "Pesagem repetida"
+          },
+          "user_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "user_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Ana Souza"
           }
         }
       },

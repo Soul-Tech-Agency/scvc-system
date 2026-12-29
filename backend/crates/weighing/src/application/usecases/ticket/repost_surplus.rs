@@ -179,7 +179,7 @@ mod tests {
         let removed = ticket(&world, "2", StockStatus::Rejected).await;
         world
             .store
-            .update_ticket(removed.id(), |ticket| ticket.remove().unwrap());
+            .update_ticket(removed.id(), |ticket| ticket.remove_for_test());
         world.store.forget_writes();
 
         let reposted = usecase(&world)

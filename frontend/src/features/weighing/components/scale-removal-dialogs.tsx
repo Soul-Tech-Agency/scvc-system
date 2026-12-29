@@ -36,11 +36,15 @@ import { oldRedoOf, useRejectScaleRedo } from "../api/scale-changes";
 import type { Ticket } from "../api/tickets";
 import { NETWORK_TEXT, REFRESH_LABEL, correctionHref } from "../lib/labels";
 import {
+  ACCEPT_LABEL,
   BY_EX_MEMBER,
   BY_SYSTEM,
+  LINKS_NOT_READ,
   deletionReasonLabel,
   hasNfe,
   isNotInStockForRevert,
+  keepLabel,
+  linksNotRead,
   removedAt,
   stayingText,
 } from "../lib/scale-removal";
@@ -117,10 +121,6 @@ function ownerText(ticket: Ticket): string {
   return producer.partner_name ?? producer.name ?? `código ${producer.external_id ?? ""}`;
 }
 
-export function revertLabel(ticket: Ticket): string {
-  return isNotInStockForRevert(ticket) ? "Confirmar exclusão" : "Estornar do estoque";
-}
-
 export function NfeWarning({ links }: { links: readonly TicketLink[] }) {
   const canOpenInvoice = useCan("invoice:read");
   const nfe = hasNfe(links);
@@ -178,13 +178,13 @@ function KeepBody({ ticket, correct }: { ticket: Ticket; correct: boolean }) {
   );
 }
 
-function decisionTexts(ticket: Ticket, mode: DecisionMode) {
+function decisionTexts(ticket: Ticket, removal: ScaleRemoval | null, mode: DecisionMode) {
   const code = ticket.scale_code;
   if (mode === "revert") {
     const notInStock = isNotInStockForRevert(ticket);
     return {
       title: notInStock ? `Confirmar a exclusão do ticket ${code}?` : `Estornar o ticket ${code} do estoque?`,
-      confirm: revertLabel(ticket),
+      confirm: ACCEPT_LABEL,
       pending: "Estornando…",
       destructive: true,
     };
@@ -199,7 +199,7 @@ function decisionTexts(ticket: Ticket, mode: DecisionMode) {
   }
   return {
     title: `Manter o ticket ${code} no sistema?`,
-    confirm: "Manter no sistema",
+    confirm: removal ? keepLabel(removal) : "Manter no sistema",
     pending: "Mantendo…",
     destructive: false,
   };
@@ -232,7 +232,7 @@ export function ScaleRemovalDecisionDialog({
   const [editing, setEditing] = useState(removal?.reason == null);
   const [wasOpen, setWasOpen] = useState(open);
   const pending = revert.isPending || keep.isPending;
-  const texts = decisionTexts(ticket, mode);
+  const texts = decisionTexts(ticket, removal, mode);
 
   if (open !== wasOpen) {
     setWasOpen(open);
@@ -332,7 +332,10 @@ export function ScaleRemovalDecisionDialog({
               {removal ? `Excluído na balança em ${removedAt(removal)}.` : null}
             </DialogDescription>
           </DialogHeader>
-          <div className="flex flex-col gap-3 text-sm">{body}</div>
+          <div className="flex flex-col gap-3 text-sm">
+            {body}
+            {linksNotRead(removal) ? <p>{LINKS_NOT_READ}</p> : null}
+          </div>
           {problem ? <ProblemAlert problem={problem} onRefresh={refresh} /> : null}
           <fieldset disabled={pending} className="flex flex-col gap-2">
             {editing ? (

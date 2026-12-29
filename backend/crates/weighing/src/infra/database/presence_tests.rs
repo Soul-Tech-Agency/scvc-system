@@ -13,7 +13,6 @@ use crate::application::usecases::fixtures::{integration, member, owner};
 use crate::application::usecases::ticket::keep_scale_removal::{
     KeepScaleRemovalRequest, KeepScaleRemovalUseCase,
 };
-use crate::application::usecases::ticket::purge::{PurgeTicketRequest, PurgeTicketUseCase};
 use crate::application::usecases::ticket::remove::{RemoveTicketRequest, RemoveTicketUseCase};
 use crate::application::usecases::ticket::report_presence::{
     PresenceAnswer, ReportScalePresenceRequest, ReportScalePresenceUseCase,
@@ -621,6 +620,7 @@ async fn the_list_filters_find_each_scale_state_once_and_the_review_oldest_first
             reasons_pending: 1,
             awaiting_links: 5,
             rejected: 0,
+            possible_duplicates: 0,
         }
     );
     assert!(
@@ -633,7 +633,9 @@ async fn the_list_filters_find_each_scale_state_once_and_the_review_oldest_first
 }
 
 #[sqlx::test(migrations = false)]
-async fn a_ticket_deleted_at_the_scale_is_skipped_by_the_stock_job_and_never_purged(pool: PgPool) {
+async fn a_ticket_deleted_at_the_scale_is_skipped_by_the_stock_job_and_kept_when_removed(
+    pool: PgPool,
+) {
     let pg = PgWorld::new(pool.clone()).await;
     let ticket = pg.import(pg.request()).await;
     send(&pg, false, 60).await.unwrap();
@@ -657,34 +659,16 @@ async fn a_ticket_deleted_at_the_scale_is_skipped_by_the_stock_job_and_never_pur
     RemoveTicketUseCase::new(pg.tickets(), pg.sources())
         .handle(
             &owner(pg.company_id()),
-            RemoveTicketRequest { id: ticket.id() },
+            RemoveTicketRequest {
+                id: ticket.id(),
+                reason: "Ticket duplicado".to_string(),
+            },
         )
         .await
         .unwrap();
-    let refused = PurgeTicketUseCase::new(pg.tickets(), pg.sources())
-        .handle(
-            &owner(pg.company_id()),
-            PurgeTicketRequest { id: ticket.id() },
-        )
-        .await;
-    assert!(matches!(
-        refused,
-        Err(UseCaseError::Domain(DomainError::Rule {
-            code: "ticket_has_scale_history",
-            ..
-        }))
-    ));
     let removed = pg.stored(ticket.id()).await;
     assert!(removed.is_removed());
     assert_eq!(removed.scale_removals().len(), 1);
-    let guard = pg
-        .tickets()
-        .purge(
-            &removed,
-            &crate::infra::database::testing::action(ticket.id()),
-        )
-        .await;
-    assert!(matches!(guard, Err(RepositoryError::Conflict(_))));
 }
 
 #[sqlx::test(migrations = false)]

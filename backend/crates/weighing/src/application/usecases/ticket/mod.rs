@@ -352,6 +352,11 @@ impl TicketLabels {
                         .iter()
                         .filter_map(|ticket| ticket.stock().mark())
                         .map(|mark| mark.user_id),
+                )
+                .chain(
+                    tickets
+                        .iter()
+                        .filter_map(|ticket| ticket.removed_by_user_id()),
                 ),
         );
 
@@ -568,6 +573,7 @@ pub fn scale_removal_json(removal: &ScaleRemoval) -> Value {
 }
 
 pub const SCALE_REMOVAL_PERSONAL_FIELDS: [&str; 1] = ["/reason_note"];
+const SCALE_CHANGE_PERSONAL_FIELD: &str = "/decision_reason";
 
 pub fn scale_change_json(change: &ScaleChange) -> Value {
     json!({
@@ -583,6 +589,7 @@ pub fn scale_change_json(change: &ScaleChange) -> Value {
         "applied_at": change.applied_at(),
         "resolved_at": change.resolved_at(),
         "resolved_by_user_id": change.resolved_by_user_id(),
+        "decision_reason": change.decision_reason(),
         "links": change
             .links()
             .iter()
@@ -602,6 +609,7 @@ pub fn scale_change_action(
     ActionPerformed::new(actor, name, "ticket", ticket.id())
         .before(before.map_or(Value::Null, scale_change_json))
         .after(scale_change_json(after))
+        .personal_fields([SCALE_CHANGE_PERSONAL_FIELD])
         .subject_ids(aliases.partner_ids(ticket))
 }
 
@@ -634,7 +642,11 @@ pub fn apply_scale_change(
         )
         .before(ticket_json(&before))
         .after(after)
-        .personal_fields(personal_fields(&[&before, ticket]))
+        .personal_fields(
+            personal_fields(&[&before, ticket])
+                .into_iter()
+                .chain([format!("/scale_change{SCALE_CHANGE_PERSONAL_FIELD}")]),
+        )
         .subject_ids(unique(
             aliases
                 .partner_ids(&before)
@@ -824,10 +836,12 @@ fn possible_duplicate_message(others: &[PossibleDuplicate]) -> String {
             } else {
                 ""
             };
-            format!(
-                "do ticket {}, marcado «Não lançar»{removed}",
-                other.other_code
-            )
+            let code = &other.other_code;
+            if other.other_do_not_post {
+                format!("do ticket {code}, marcado «Não lançar»{removed}")
+            } else {
+                format!("do ticket {code}, do mesmo caminhão e dia, já no estoque{removed}")
+            }
         })
         .collect();
     format!(
@@ -853,6 +867,7 @@ pub fn stock_json(ticket: &Ticket) -> Value {
 }
 
 pub const MARK_REASON: &str = "/do_not_post/reason";
+pub const REMOVAL_REASON: &str = "/removal_reason";
 
 /// The mark "Não lançar" as the audit keeps it, `null` without one; its reason is
 /// a personal field (`MARK_REASON`).
@@ -1027,7 +1042,6 @@ mod tests {
     async fn every_plate_participant_name_and_correction_reason_of_an_audited_ticket_is_declared_personal()
      {
         use crate::application::usecases::fixtures::member;
-        use crate::application::usecases::ticket::purge::{PurgeTicketRequest, PurgeTicketUseCase};
         use crate::application::usecases::ticket::remove::{
             RemoveTicketRequest, RemoveTicketUseCase,
         };
@@ -1089,14 +1103,10 @@ mod tests {
         RemoveTicketUseCase::new(world.store.clone(), world.sources())
             .handle(
                 &member(world.company_id, &["ticket:delete"]),
-                RemoveTicketRequest { id: ticket.id() },
-            )
-            .await
-            .unwrap();
-        PurgeTicketUseCase::new(world.store.clone(), world.sources())
-            .handle(
-                &owner(world.company_id),
-                PurgeTicketRequest { id: ticket.id() },
+                RemoveTicketRequest {
+                    id: ticket.id(),
+                    reason: "Ticket duplicado".to_string(),
+                },
             )
             .await
             .unwrap();
@@ -1111,8 +1121,7 @@ mod tests {
             [
                 "weighing.ticket.register",
                 "weighing.ticket.update",
-                "weighing.ticket.remove",
-                "weighing.ticket.purge"
+                "weighing.ticket.remove"
             ]
         );
         for action in &actions {
@@ -1150,7 +1159,6 @@ mod tests {
             assert_eq!(action.subject_ids, [world.magno], "{}", action.action);
         }
         assert!(actions[0].before.is_none());
-        assert!(actions[3].after.is_none());
         assert!(actions[2].after.is_some() && actions[2].before.is_some());
     }
 
@@ -1205,7 +1213,6 @@ mod tests {
     #[tokio::test]
     async fn every_partner_linked_to_a_participant_is_a_subject_of_each_audited_ticket_record() {
         use crate::application::usecases::fixtures::member;
-        use crate::application::usecases::ticket::purge::{PurgeTicketRequest, PurgeTicketUseCase};
         use crate::application::usecases::ticket::register::ImportedParticipantRequest;
         use crate::application::usecases::ticket::remove::{
             RemoveTicketRequest, RemoveTicketUseCase,
@@ -1258,14 +1265,10 @@ mod tests {
         RemoveTicketUseCase::new(world.store.clone(), world.sources())
             .handle(
                 &member(world.company_id, &["ticket:delete"]),
-                RemoveTicketRequest { id: ticket.id() },
-            )
-            .await
-            .unwrap();
-        PurgeTicketUseCase::new(world.store.clone(), world.sources())
-            .handle(
-                &owner(world.company_id),
-                PurgeTicketRequest { id: ticket.id() },
+                RemoveTicketRequest {
+                    id: ticket.id(),
+                    reason: "Ticket duplicado".to_string(),
+                },
             )
             .await
             .unwrap();
@@ -1283,8 +1286,7 @@ mod tests {
             [
                 ("weighing.ticket.register".to_string(), everyone.clone()),
                 ("weighing.ticket.update".to_string(), everyone),
-                ("weighing.ticket.remove".to_string(), without_driver.clone()),
-                ("weighing.ticket.purge".to_string(), without_driver),
+                ("weighing.ticket.remove".to_string(), without_driver),
             ]
         );
     }
@@ -1339,7 +1341,7 @@ mod tests {
         world.store.ticket(id).unwrap()
     }
 
-    async fn remove_and_purge(world: &World, id: Uuid) {
+    async fn remove_ticket(world: &World, id: Uuid) {
         world.store.update_ticket(id, |ticket| {
             ticket.record_rejected("insufficient_stock");
         });
@@ -1349,12 +1351,11 @@ mod tests {
                     world.company_id,
                     &["ticket:delete"],
                 ),
-                remove::RemoveTicketRequest { id },
+                remove::RemoveTicketRequest {
+                    id,
+                    reason: "Ticket duplicado".to_string(),
+                },
             )
-            .await
-            .unwrap();
-        purge::PurgeTicketUseCase::new(world.store.clone(), world.sources())
-            .handle(&owner(world.company_id), purge::PurgeTicketRequest { id })
             .await
             .unwrap();
     }
@@ -1460,7 +1461,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn removing_and_purging_a_corrected_ticket_declare_every_reason_where_it_is_kept() {
+    async fn removing_a_corrected_ticket_declares_every_reason_where_it_is_kept() {
         let world = World::new().linked();
         let ticket = world.import(&owner(world.company_id)).await;
         let reasons = ["Primeira correção", "Segunda correção"];
@@ -1468,22 +1469,16 @@ mod tests {
             correct_plate(&world, ticket.id(), plate, reason).await;
         }
 
-        remove_and_purge(&world, ticket.id()).await;
+        remove_ticket(&world, ticket.id()).await;
 
         let actions = world.store.actions();
         let removal = actions
             .iter()
             .find(|action| action.action == "weighing.ticket.remove")
             .unwrap();
-        let purge = actions
-            .iter()
-            .find(|action| action.action == "weighing.ticket.purge")
-            .unwrap();
-        assert!(purge.after.is_none());
         let states = [
             (removal, removal.before.as_ref().unwrap()),
             (removal, removal.after.as_ref().unwrap()),
-            (purge, purge.before.as_ref().unwrap()),
         ];
         for (action, state) in states {
             for (index, reason) in reasons.into_iter().enumerate() {
@@ -1522,7 +1517,7 @@ mod tests {
         let ticket = world.import_request(request).await;
         correct_plate(&world, ticket.id(), "XYZ9A87", "Primeira correção").await;
         correct_plate(&world, ticket.id(), "QWE1R23", "Segunda correção").await;
-        remove_and_purge(&world, ticket.id()).await;
+        remove_ticket(&world, ticket.id()).await;
         let allowed: BTreeSet<&str> = [
             "/id",
             "/company_id",
@@ -1558,7 +1553,7 @@ mod tests {
         .collect();
 
         let actions = world.store.actions();
-        assert_eq!(actions.len(), 5);
+        assert_eq!(actions.len(), 4);
         let mut marked = BTreeSet::new();
         let mut unmarked = BTreeSet::new();
         for action in &actions {
@@ -1589,6 +1584,7 @@ mod tests {
             [
                 "/corrections/*/reason",
                 "/participants/*/name",
+                "/removal_reason",
                 "/tractor_plate",
                 "/trailer_plates/*"
             ]
@@ -1623,7 +1619,7 @@ mod tests {
         ]);
         let ticket = world.import_request(request).await;
         correct_plate(&world, ticket.id(), "XYZ9A87", "Placa digitada errada").await;
-        remove_and_purge(&world, ticket.id()).await;
+        remove_ticket(&world, ticket.id()).await;
 
         let everyone = unique([world.magno, driver, carrier, customer, merchant]);
         let subjects: Vec<(String, Vec<Uuid>)> = world
@@ -1637,8 +1633,7 @@ mod tests {
             [
                 ("weighing.ticket.register".to_string(), everyone.clone()),
                 ("weighing.ticket.update".to_string(), everyone.clone()),
-                ("weighing.ticket.remove".to_string(), everyone.clone()),
-                ("weighing.ticket.purge".to_string(), everyone),
+                ("weighing.ticket.remove".to_string(), everyone),
             ]
         );
     }

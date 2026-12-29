@@ -13,6 +13,7 @@ import { removalOf, type ScaleRemoval } from "../api/scale-removals";
 import type { Ticket } from "../api/tickets";
 import { EX_MEMBER } from "../lib/labels";
 import {
+  ACCEPT_LABEL,
   ASK_TO_DECIDE,
   CAME_BACK,
   OUT_OF_STOCK,
@@ -21,11 +22,13 @@ import {
   cameBack,
   canDecide,
   isOutOfStock,
+  keepLabel,
+  linksNotRead,
   removedAt,
   showsLinkedReason,
 } from "../lib/scale-removal";
-import { revertLabel, type DecisionMode } from "./scale-removal-dialogs";
-import { LinkedRecords, RemovalReasonLine, ReviewReasons } from "./scale-removal-parts";
+import type { DecisionMode } from "./scale-removal-dialogs";
+import { LinkedRecords, LinksNotRead, RemovalReasonLine, ReviewReasons } from "./scale-removal-parts";
 
 export const SCALE_HEADING_ID = "situacao-na-balanca";
 
@@ -129,6 +132,7 @@ export function ScaleRemovalBlock({
           </div>
         ) : null}
         {reviewing && showsLinkedReason(removal.reasons) ? null : <LinkedRecords links={removal.links} />}
+        {linksNotRead(removal) ? <LinksNotRead /> : null}
         <RemovalReasonLine removal={removal} ticketCode={code} onOpen={onReason} />
         {decisions && canUpdate ? (
           <div className="mt-1 flex flex-col gap-2 sm:flex-row sm:flex-wrap">
@@ -137,20 +141,20 @@ export function ScaleRemovalBlock({
                 type="button"
                 variant="outline"
                 className="text-foreground max-sm:w-full"
-                aria-label={`${revertLabel(ticket)}: ticket ${code}`}
+                aria-label={`${ACCEPT_LABEL}: ticket ${code}`}
                 onClick={() => onDecide("revert")}
               >
-                {revertLabel(ticket)}
+                {ACCEPT_LABEL}
               </Button>
             ) : null}
             <Button
               type="button"
               variant="outline"
               className="text-foreground max-sm:w-full"
-              aria-label={`Manter no sistema: ticket ${code}`}
+              aria-label={`${keepLabel(removal)}: ticket ${code}`}
               onClick={() => onDecide("keep")}
             >
-              Manter no sistema
+              {keepLabel(removal)}
             </Button>
             {decide.keep ? (
               <Button

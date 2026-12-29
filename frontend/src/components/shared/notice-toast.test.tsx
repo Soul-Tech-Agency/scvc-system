@@ -19,7 +19,7 @@ import { NoticeBell } from "./notice-bell";
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
 
 const CLERK = restrictedTo("ticket:read", "ticket:update");
-const NOTHING = { can_decide: true, removals: 0, changes: 0, reasons_pending: 0, awaiting_links: 0, rejected: 0 };
+const NOTHING = { can_decide: true, removals: 0, changes: 0, reasons_pending: 0, awaiting_links: 0, rejected: 0, possible_duplicates: 0 };
 const ANY_TOAST = /avisos novos\.|para revisar\.|sem motivo\.|Aguardando vínculo\.|pelo estoque\./;
 
 function pass(ms: number): void {

@@ -37,6 +37,8 @@ const RESENT_AFTER_REMOVAL: &str =
     "Este ticket foi removido do sistema e não pode ser recebido de novo.";
 const EVENT_REUSED: &str = "Este evento da balança já foi recebido com outros dados.";
 const IN_STOCK_RESEND: &str = "Desfaça o lançamento do ticket no estoque antes de reenviá-lo.";
+const HELD_OUT_OF_STOCK: &str =
+    "A alteração feita na balança espera a decisão de uma pessoa em Balança: para revisar.";
 const CHANGED_IN_THE_FUTURE: &str =
     "A data da alteração na balança está adiantada. Acerte a data e a hora do Windows.";
 const CLOCK_TOLERANCE: chrono::Duration = chrono::Duration::minutes(5);
@@ -101,10 +103,15 @@ struct AlertSetup<'a> {
     changed_at_scale_at: Option<DateTime<Utc>>,
 }
 
-fn in_stock() -> DomainError {
+fn held(ticket: &Ticket) -> DomainError {
+    let message = if ticket.stock().status().in_stock() {
+        IN_STOCK_RESEND
+    } else {
+        HELD_OUT_OF_STOCK
+    };
     DomainError::Rule {
         code: "ticket_in_stock",
-        message: IN_STOCK_RESEND.to_string(),
+        message: message.to_string(),
     }
 }
 
@@ -130,7 +137,7 @@ fn hold_change(
         setup.now,
     )?;
     if !wrote {
-        return Err(in_stock());
+        return Err(held(ticket));
     }
     let events = if next.notify_scale_change_review(setup.now) {
         vec![review_notice(
@@ -149,7 +156,11 @@ fn hold_change(
         .map_or(serde_json::Value::Null, scale_change_json);
     let action = ActionPerformed::new(
         actor,
-        "weighing.ticket.scale_change_detected",
+        if next.pending_scale_change().is_some() {
+            "weighing.ticket.scale_change_detected"
+        } else {
+            "weighing.ticket.update"
+        },
         "ticket",
         next.id(),
     )
@@ -869,7 +880,8 @@ impl RegisterTicketUseCase {
         };
         let result = self.ticket_repository.resend(candidates, &apply).await;
         match (result, failure.into_inner().ok().flatten()) {
-            (Ok(_), _) => Err(domain_error(in_stock())),
+            (Ok(saved), _) if saved.pending_scale_change().is_none() => Ok(saved),
+            (Ok(saved), _) => Err(domain_error(held(&saved))),
             (Err(_), Some(error)) => Err(domain_error(error)),
             (Err(error), None) => Err(error.into()),
         }
@@ -1761,7 +1773,10 @@ mod tests {
         )
         .handle(
             &owner(world.company_id),
-            DecideScaleChangeRequest { id: ticket.id() },
+            DecideScaleChangeRequest {
+                id: ticket.id(),
+                reason: "Conferido no papel".to_string(),
+            },
         )
         .await
         .unwrap()
@@ -1864,7 +1879,7 @@ mod tests {
         let ticket = world.ticket_in(StockStatus::Rejected).await;
         world
             .store
-            .update_ticket(ticket.id(), |ticket| ticket.remove().unwrap());
+            .update_ticket(ticket.id(), |ticket| ticket.remove_for_test());
 
         assert!(matches!(
             usecase(&world)
@@ -2232,33 +2247,6 @@ mod tests {
         assert!(waiting.store.actions().is_empty() && skipped.store.actions().is_empty());
     }
 
-    #[tokio::test]
-    async fn a_purged_ticket_can_be_sent_again_as_a_new_one() {
-        let world = World::new().linked();
-        let ticket = world.ticket_in(StockStatus::Rejected).await;
-        world
-            .store
-            .update_ticket(ticket.id(), |ticket| ticket.remove().unwrap());
-        crate::application::usecases::ticket::purge::PurgeTicketUseCase::new(
-            world.store.clone(),
-            world.sources(),
-        )
-        .handle(
-            &owner(world.company_id),
-            crate::application::usecases::ticket::purge::PurgeTicketRequest { id: ticket.id() },
-        )
-        .await
-        .unwrap();
-
-        let response = usecase(&world)
-            .handle(&scale_key(&world), world.request())
-            .await
-            .unwrap();
-
-        assert!(response.created);
-        assert_ne!(response.data.id(), ticket.id());
-    }
-
     fn event(world: &World, event_id: &str) -> RegisterTicketRequest {
         RegisterTicketRequest {
             event_id: Some(event_id.to_string()),
@@ -2530,12 +2518,12 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn any_event_of_a_removed_ticket_is_a_conflict_and_the_purge_frees_its_ids() {
+    async fn any_event_of_a_removed_ticket_is_a_conflict() {
         let world = World::new().linked();
         let ticket = rejected_with_event(&world, "e-1").await;
         world
             .store
-            .update_ticket(ticket.id(), |ticket| ticket.remove().unwrap());
+            .update_ticket(ticket.id(), |ticket| ticket.remove_for_test());
 
         for event_id in ["e-1", "e-9"] {
             assert!(matches!(
@@ -2546,22 +2534,6 @@ mod tests {
                 })
             ));
         }
-        crate::application::usecases::ticket::purge::PurgeTicketUseCase::new(
-            world.store.clone(),
-            world.sources(),
-        )
-        .handle(
-            &owner(world.company_id),
-            crate::application::usecases::ticket::purge::PurgeTicketRequest { id: ticket.id() },
-        )
-        .await
-        .unwrap();
-        assert!(world.store.scale_events().is_empty());
-
-        let response = send(&world, event(&world, "e-1")).await.unwrap();
-
-        assert!(response.created);
-        assert_ne!(response.data.id(), ticket.id());
     }
 
     #[tokio::test]
