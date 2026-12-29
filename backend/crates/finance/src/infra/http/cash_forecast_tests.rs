@@ -245,7 +245,8 @@ async fn what_has_no_price_or_delivery_is_counted_and_never_summed(pool: PgPool)
 async fn another_company_sees_nothing_of_it(pool: PgPool) {
     let api = api(&pool).await;
     api.cash_with(100_000).await;
-    api.bill("payable", &[(on(-1), 7_000), (on(3), 40_000)]).await;
+    api.bill("payable", &[(on(-1), 7_000), (on(3), 40_000)])
+        .await;
     api.sale_of(&api.exit_to(Some(api.buyer), 100)).await;
 
     let theirs = api.another_company().forecast(None, 30).await;
