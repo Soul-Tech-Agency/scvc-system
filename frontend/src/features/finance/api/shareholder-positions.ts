@@ -6,6 +6,7 @@ import { api, companyHeaders, dataOf } from "@/lib/api/client";
 import { mayHaveBeenSaved, refuseUnexpectedRepeat, useRegisterKeys } from "@/lib/api/register-key";
 import type { components } from "@/lib/api/schema";
 import { SHAREHOLDER_ACCOUNT_POST, SHAREHOLDER_ACCOUNT_READ } from "@/lib/permissions";
+import { fetchShareholderPositions, shareholderListKey } from "@/lib/records/shareholders";
 
 import { FINANCE_SCOPE, titleKeys } from "./keys";
 import type { TitleWithPaymentAccount } from "./titles";
@@ -29,13 +30,11 @@ export type TitleShareholderMark = Schemas["TitleShareholderMark"];
 
 export const shareholderKeys = {
   all: [FINANCE_SCOPE, "shareholder-positions"] as const,
-  list: () => [...shareholderKeys.all, "list"] as const,
+  list: () => shareholderListKey,
   detail: (partnerId: string) => [...shareholderKeys.all, "detail", partnerId] as const,
 };
 
-export async function fetchShareholderPositions(signal?: AbortSignal): Promise<ShareholderPositionSummary[]> {
-  return dataOf(await api.GET("/shareholder-positions", { signal })).data;
-}
+export { fetchShareholderPositions };
 
 export async function fetchShareholderPosition(partnerId: string, signal?: AbortSignal): Promise<ShareholderPosition> {
   return dataOf(

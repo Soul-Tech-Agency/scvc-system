@@ -6,6 +6,14 @@ Texts: approved by the user 2026-12-17 (72 items, with the changes listed in doc
 
 Rules: `docs/product/features/partner-current-account.md` (#128, slice S0: AC-25, AC-25a, AC-26, AC-26a, AC-27, AC-28, AC-29, AC-29a, AC-9, AC-22; decisions E-1 to E-13). Contract: ADR 0042 D8 and `0042-shared-no-bank-settlement-and-waiver.openapi.yaml` (`finance_shareholder_position_list`, `finance_shareholder_position_get`, `finance_shareholder_reference_price_set`, `finance_shareholder_bill_mark_register`, `finance_shareholder_bill_mark_unmark`, and `shareholder_mark` on `GET /titles/{id}`). The ADR is under revision; D8's shape is stable, so the names here follow it and the ADR wins. Patterns: `patterns-dialogs.md` (6.4, 6.5), `patterns-states.md` (6.6 to 6.8), `patterns-print.md` (6.23), `inputs-numbers-dates.md` (7.1, 7.2), `permissions-errors.md` (8, 9), `accessibility.md` (10).
 
+## Where it lives (SOC-12, 2026-12-29)
+
+Replaces every mention below of the menu entry, the list screen and the old routes.
+
+- One sócio's position is `/parceiros/{partner_id}/posicao`, a page of the partner's record: the tab "Posição do sócio" in "Páginas do parceiro", for a current sócio, in a `grain_merchant`, for the owner or `shareholder_account:read`. The page's permission does not ask for `partner:read`. Breadcrumb "Parceiros" and the name; not found offers "Voltar para o cadastro".
+- There is no list screen and no menu entry. `/financeiro/posicao-de-socios` leads to `/parceiros`; `/financeiro/posicao-de-socios/{partner_id}` leads to the new page.
+- **Not built, waiting for the server:** what the sócio's Fazenda owes, on a separate line outside the total (SOC-P7), and a broker's debt in the total (SOC-30).
+
 ## Purpose
 
 Answer one question for the owner: **after the offset, who owes whom between the Cerealista and this sócio, and how much?** The screen adds up, from records that already exist, what the Cerealista owes the sócio, what he owes the Cerealista (in R$ and in sacas), and the net.

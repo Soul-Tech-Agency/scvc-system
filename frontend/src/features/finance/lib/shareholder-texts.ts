@@ -1,12 +1,8 @@
-export const SHAREHOLDER_POSITIONS_PATH = "/financeiro/posicao-de-socios";
-
 export function shareholderPositionPath(partnerId: string): string {
-  return `${SHAREHOLDER_POSITIONS_PATH}/${partnerId}`;
+  return `/parceiros/${partnerId}/posicao`;
 }
 
 export const SHAREHOLDER_TEXTS = {
-  listTitle: "Posição dos sócios",
-  listDescription: "Quanto a Cerealista deve a cada sócio, quanto ele deve, e o saldo. Nada é lançado aqui.",
   detailTitle: "Posição do sócio",
   notice: "Posição para conferência: nada foi lançado.",
   noName: "Sem nome",
@@ -17,16 +13,10 @@ export const SHAREHOLDER_TEXTS = {
   netMissing: "Saldo sem o valor do grão",
   favorCompany: "A favor da Cerealista",
   zero: "Zerado",
-  withoutGrainValue: "sem o valor do grão",
   noPrice: "Sem preço de referência",
-  emptyTitle: "Nenhum sócio cadastrado",
-  emptyText:
-    "Os sócios são escolhidos nas configurações do Financeiro. Quando houver sócios, a posição de cada um aparece aqui.",
-  openSettings: "Abrir configurações",
-  settingsPath: "/financeiro/configuracoes",
   notFoundTitle: "Sócio não encontrado",
-  notFoundText: "O cadastro pode ter sido retirado da lista de sócios nas configurações. Volte para a lista e tente de novo.",
-  backToList: "Voltar para a posição dos sócios",
+  notFoundText: "O cadastro pode ter sido retirado da lista de sócios nas configurações.",
+  backToPartner: "Voltar para o cadastro",
   refresh: "Atualizar",
   refreshName: "Atualizar a posição",
   refreshing: "Atualizando…",

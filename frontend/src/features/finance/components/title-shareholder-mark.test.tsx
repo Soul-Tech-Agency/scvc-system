@@ -85,7 +85,7 @@ describe("Pago em nome do sócio on the conta (AC-26a)", () => {
     expect(await screen.findByText("Magno Antônio Moreira Lemos, desde 11/12/2026")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Ver a posição" })).toHaveAttribute(
       "href",
-      `/financeiro/posicao-de-socios/${PARTNER_ID}`,
+      `/parceiros/${PARTNER_ID}/posicao`,
     );
   });
 

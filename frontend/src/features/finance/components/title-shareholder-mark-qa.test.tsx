@@ -267,7 +267,7 @@ describe("Pago em nome do sócio: keyboard, focus and accessibility", () => {
     });
     expect(await screen.findByRole("link", { name: "Ver a posição" })).toHaveAttribute(
       "href",
-      `/financeiro/posicao-de-socios/${PARTNER_ID}`,
+      `/parceiros/${PARTNER_ID}/posicao`,
     );
   });
 

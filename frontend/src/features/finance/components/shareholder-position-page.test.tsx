@@ -362,10 +362,7 @@ describe("Posição do sócio (detail)", () => {
     serve(() => failure(404, "not_found", "Registro não encontrado."));
     renderInCompany(<ShareholderPositionPage partnerId="x" />);
     expect(await screen.findByRole("heading", { level: 1, name: "Sócio não encontrado" })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Voltar para a posição dos sócios" })).toHaveAttribute(
-      "href",
-      "/financeiro/posicao-de-socios",
-    );
+    expect(screen.getByRole("link", { name: "Voltar para o cadastro" })).toHaveAttribute("href", "/parceiros/x");
   });
 
   it("keeps the header and shows the API's message on error, such as an overflow", async () => {

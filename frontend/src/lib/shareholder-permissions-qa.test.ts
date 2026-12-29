@@ -22,33 +22,14 @@ function financeLabels(kind: "farm" | "grain_merchant", membership: ReturnType<t
   );
 }
 
-describe("menu entry Posição dos sócios (AC-22, AC-23)", () => {
-  it("is shown to the owner of a cerealista, between Categorias and Configurações", () => {
-    const labels = financeLabels("grain_merchant", owner);
-    expect(labels).toContain("Posição dos sócios");
-    expect(labels.indexOf("Posição dos sócios")).toBe(labels.indexOf("Categorias") + 1);
-    expect(labels.indexOf("Configurações")).toBe(labels.indexOf("Posição dos sócios") + 1);
+describe("menu without Posição dos sócios (SOC-12)", () => {
+  it("has no entry for anyone", () => {
+    expect(financeLabels("grain_merchant", owner)).not.toContain("Posição dos sócios");
+    expect(financeLabels("grain_merchant", restricted("shareholder_account:read"))).toEqual([]);
   });
 
-  it("is shown with the read permission and hidden without it, with post alone, or with title:read alone", () => {
-    expect(financeLabels("grain_merchant", restricted("shareholder_account:read"))).toEqual(["Posição dos sócios"]);
-    expect(financeLabels("grain_merchant", restricted("shareholder_account:post"))).not.toContain("Posição dos sócios");
-    expect(financeLabels("grain_merchant", restricted("title:read"))).not.toContain("Posição dos sócios");
-  });
-
-  it("is hidden on a farm even for the owner or with the permission", () => {
-    expect(financeLabels("farm", owner)).not.toContain("Posição dos sócios");
-    expect(financeLabels("farm", restricted("shareholder_account:read"))).not.toContain("Posição dos sócios");
-  });
-
-  it("stays active on the detail route", () => {
-    expect(activeNavHref("/financeiro/posicao-de-socios/0c000000-0000-4000-8000-000000000001", NAV_ITEMS)).toBe(
-      "/financeiro/posicao-de-socios",
-    );
-  });
-
-  it("does not change what the other finance permissions see", () => {
-    expect(financeLabels("grain_merchant", restricted("finance_report:read"))).toEqual([]);
+  it("lights Parceiros on the position of a sócio", () => {
+    expect(activeNavHref("/parceiros/0c000000-0000-4000-8000-000000000001/posicao", NAV_ITEMS)).toBe("/parceiros");
   });
 });
 
