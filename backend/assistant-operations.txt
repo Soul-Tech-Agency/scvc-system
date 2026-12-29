@@ -334,6 +334,9 @@ finance_withholding_tax_remove             write      soft     Remover imposto r
 finance_withholding_tax_update             write      -        Atualizar imposto retido
 fiscal_invoice_attach                      closed     -        -
 fiscal_invoice_cancel                      write_s    soft     Cancelar nota fiscal
+fiscal_invoice_correct                     closed     -        Enviar carta de correção
+fiscal_invoice_correct_preview             closed     -        -
+fiscal_invoice_correction_download         closed     -        -
 fiscal_invoice_download                    closed     -        -
 fiscal_invoice_download_pdf                closed     -        -
 fiscal_invoice_get                         read       -        Consultar nota fiscal
@@ -356,6 +359,10 @@ fiscal_invoice_remove                      write      soft     Remover nota fisc
 fiscal_invoice_retry                       write_s    -        Reenviar nota fiscal rejeitada
 fiscal_invoice_retry_preview               full_read  -        Prévia do reenvio de nota fiscal rejeitada
 fiscal_invoice_update                      write      -        Atualizar nota fiscal
+fiscal_number_void                         closed     -        Inutilizar números de nota fiscal
+fiscal_number_void_preview                 closed     -        -
+fiscal_number_voiding_download             closed     -        -
+fiscal_number_voiding_list                 closed     -        -
 fiscal_partner_tax_profile_get             read       -        Consultar perfil fiscal do parceiro
 fiscal_partner_tax_profile_list            read       -        Listar perfis fiscais dos parceiros
 fiscal_partner_tax_profile_update          write      physical Atualizar perfil fiscal do parceiro

@@ -40,6 +40,7 @@ macro_rules! text_enum {
 pub mod access_key;
 pub mod cfop;
 pub mod commercial_unit;
+pub mod correction_status;
 pub mod destination;
 pub mod file_location;
 pub mod fiscal_operation;
@@ -51,6 +52,7 @@ pub mod sealed_secret;
 pub mod state_registration;
 pub mod system_tax_profile;
 pub mod tax_regime;
+pub mod technical_supplier;
 pub mod text;
 pub mod unit_price;
 pub mod vehicle;

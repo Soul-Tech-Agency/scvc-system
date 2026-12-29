@@ -9,3 +9,5 @@ pub mod nfe_xml;
 pub mod pfx;
 pub mod sefaz_answers;
 pub mod sefaz_client;
+pub mod sefaz_corrections;
+pub mod sefaz_voidings;

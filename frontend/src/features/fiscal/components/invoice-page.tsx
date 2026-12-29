@@ -5,6 +5,8 @@ import {
   Ban,
   CheckCircle2,
   ChevronDown,
+  CircleSlash,
+  FilePenLine,
   FlaskConical,
   Hourglass,
   OctagonX,
@@ -25,6 +27,7 @@ import { NotFoundState } from "@/components/shared/not-found-state";
 import { PageBreadcrumb } from "@/components/shared/page-breadcrumb";
 import { PageHeader } from "@/components/shared/page-header";
 import { PendingButton } from "@/components/shared/pending-button";
+import { StatusBadge } from "@/components/shared/status-badge";
 import { StillWaitingNotice } from "@/components/shared/still-waiting-notice";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -54,6 +57,7 @@ import { useMediaQuery } from "@/lib/use-media-query";
 import { useInvoice, useRetryInvoice } from "../api/invoices";
 import { useSaleBuyer } from "../api/operations";
 import { answerText, latestAnswerWith, refusedCancellation } from "../lib/invoice-answers";
+import { correctionInForce, correctionsOf } from "../lib/invoice-corrections";
 import {
   counterpartyOf,
   hasDanfe,
@@ -68,6 +72,7 @@ import { noteImportFields } from "../lib/note-import-fields";
 import { OPERATION_SEE_LABELS } from "../lib/labels";
 import { isForbidden, isNotFound } from "../lib/page-errors";
 import { CancelInvoiceDialog } from "./cancel-invoice-dialog";
+import { CorrectInvoiceDialog, CORRECT_TEXTS } from "./correct-invoice-dialog";
 import { InvoiceDirectionBadge, InvoiceSituation, NoteMarkBadges } from "./fiscal-badges";
 import { createLabel, type CategoryPickerProps } from "./duplicatas-dialog";
 import {
@@ -78,11 +83,14 @@ import {
 } from "./duplicatas-section";
 import { LinkSuggestionAlert } from "./link-suggestion-alert";
 import { useInvoiceDownloads } from "./invoice-actions";
+import { VOIDINGS_PATH } from "./fiscal-section-nav";
+import { InvoiceCorrections } from "./invoice-corrections";
 import { InvoiceFacts, InvoiceFiles, LINK_VALUE_ID, SefazAnswers } from "./invoice-details";
 import { useOperationTarget } from "./operation-link";
 import { AlertButton, ErrorNotice, REFRESH_LABEL, SectionHeading } from "./page-parts";
 import { RemoveInvoiceDialog } from "./remove-invoice-dialog";
 import { StatusBlock } from "./status-block";
+import { VOID_TEXTS, VoidNumbersDialog, useCompanyHasCpf } from "./void-numbers-dialog";
 import { TextLink } from "@/components/shared/text-link";
 
 const LIST_PATH = "/fiscal/notas";
@@ -107,6 +115,12 @@ export const INVOICE_TEXTS = {
   processing:
     "A nota foi enviada e a SEFAZ ainda não respondeu. O sistema consulta a SEFAZ sozinho a cada 5 minutos.",
   whereToFix: "Onde corrigir:",
+  corrected: "Com carta de correção",
+  voidings: "Ver as inutilizações",
+  voidable:
+    "Se esta nota não vai mais ser enviada, inutilize o número dela na SEFAZ.",
+  correctable:
+    "Para um erro que não muda valores nem quem é o emitente ou o destinatário, envie uma carta de correção.",
   authorizedToast: "Nota autorizada.",
   resentToast: "Nota reenviada. Aguardando a SEFAZ.",
   refusedAgain: "A SEFAZ recusou a nota de novo.",
@@ -121,6 +135,7 @@ const HOW_TO_FIX: Readonly<Record<InvoiceIssueStatus | "received", string>> = {
     "Corrija o que a SEFAZ apontou, onde estiver o erro, e reenvie. A nota sai com o mesmo número, e a regra fiscal é escolhida de novo.",
   denied: "Uma nota denegada não pode ser corrigida nem reenviada. Fale com o seu contador antes de emitir outra.",
   canceled: "Nada a corrigir. A venda pode receber uma nova nota.",
+  voided: "Nada a corrigir. O número não pode mais ser usado, e a venda pode receber uma nova nota.",
   received:
     "Para mudar o vínculo ou os dados digitados, use Editar. Os arquivos não mudam: para trocar um arquivo, remova a nota e anexe de novo.",
 };
@@ -183,6 +198,9 @@ function InvoiceDetail({ id, renderCategory }: { id: string; renderCategory: (pr
   const [conflict, setConflict] = useState<string | null>(null);
   const [announcement, setAnnouncement] = useState("");
   const [canceling, setCanceling] = useState(false);
+  const [correcting, setCorrecting] = useState(false);
+  const [voiding, setVoiding] = useState(false);
+  const hasCpf = useCompanyHasCpf();
   const canceledRef = useRef(false);
   const cancelOpener = useRef<HTMLElement | null>(null);
   const moreTrigger = useRef<HTMLButtonElement>(null);
@@ -350,6 +368,7 @@ function InvoiceDetail({ id, renderCategory }: { id: string; renderCategory: (pr
       : []),
   ];
   const canCancel = issued && status === "authorized" && canUpdate;
+  const canVoid = issued && status === "rejected" && canUpdate;
   const canEdit = !issued && canUpdate;
   const canRemove = !issued && canDelete;
   const hasEnd = canCancel || canEdit || canRemove;
@@ -405,6 +424,17 @@ function InvoiceDetail({ id, renderCategory }: { id: string; renderCategory: (pr
           </DropdownMenuItem>
         ) : null}
         {hasEnd ? <DropdownMenuSeparator /> : null}
+        {canCancel ? (
+          <DropdownMenuItem
+            onSelect={() => {
+              menuOpensDialog.current = true;
+              setCorrecting(true);
+            }}
+            className="max-md:min-h-11"
+          >
+            {CORRECT_TEXTS.confirm}
+          </DropdownMenuItem>
+        ) : null}
         {canCancel ? (
           <DropdownMenuItem
             variant="destructive"
@@ -512,6 +542,13 @@ function InvoiceDetail({ id, renderCategory }: { id: string; renderCategory: (pr
             </p>
           </StatusBlock>
         );
+      case "voided":
+        return (
+          <StatusBlock variant="default" icon={CircleSlash} title={INVOICE_STATUS_BADGES.voided.label} headingRef={statusHeading}>
+            <p>{`O número ${invoice.number} foi inutilizado na SEFAZ. Esta nota não pode mais ser reenviada.`}</p>
+            <TextLink href={VOIDINGS_PATH}>{INVOICE_TEXTS.voidings}</TextLink>
+          </StatusBlock>
+        );
       default:
         return null;
     }
@@ -522,6 +559,9 @@ function InvoiceDetail({ id, renderCategory }: { id: string; renderCategory: (pr
   if (status === "processing" && issued) howToFixActions.push(refreshButton(wide));
   if (status === "authorized" && canCancel) {
     howToFixActions.push(
+      <Button key="correct" type="button" variant="outline" onClick={() => setCorrecting(true)} className={wide}>
+        {CORRECT_TEXTS.confirm}
+      </Button>,
       <Button
         key="cancel"
         type="button"
@@ -534,7 +574,14 @@ function InvoiceDetail({ id, renderCategory }: { id: string; renderCategory: (pr
     );
   }
   if (status === "rejected" && canCreate) howToFixActions.push(retryButton(wide));
-  if (status === "canceled" && target?.href) {
+  if (canVoid && !hasCpf) {
+    howToFixActions.push(
+      <Button key="void" type="button" variant="outline" onClick={() => setVoiding(true)} className={wide}>
+        {VOID_TEXTS.titleOfNote}
+      </Button>,
+    );
+  }
+  if ((status === "canceled" || status === "voided") && target?.href) {
     howToFixActions.push(
       <TextLink key="sale" href={target.href} className="max-md:py-3">
         {OPERATION_SEE_LABELS[target.operation]}
@@ -567,6 +614,9 @@ function InvoiceDetail({ id, renderCategory }: { id: string; renderCategory: (pr
           <>
             <InvoiceDirectionBadge direction={invoice.direction} />
             {issued ? <InvoiceSituation invoice={invoice} /> : null}
+            {correctionInForce(correctionsOf(invoice)) ? (
+              <StatusBadge variant="outline" icon={FilePenLine} label={INVOICE_TEXTS.corrected} />
+            ) : null}
             <NoteMarkBadges invoice={invoice} />
           </>
         }
@@ -631,11 +681,14 @@ function InvoiceDetail({ id, renderCategory }: { id: string; renderCategory: (pr
         onCreated={() => pendingFocus.current = TITLE_LINK_ID}
       />
       {issued ? <SefazAnswers invoice={invoice} /> : null}
+      <InvoiceCorrections invoice={invoice} />
       <InvoiceFiles invoice={invoice} />
       {howToFixKey ? (
         <section aria-labelledby="como-corrigir" className="flex flex-col gap-3">
           <SectionHeading id="como-corrigir">{INVOICE_TEXTS.howToFix}</SectionHeading>
           <p className="max-w-prose">{HOW_TO_FIX[howToFixKey]}</p>
+          {canCancel ? <p className="max-w-prose">{INVOICE_TEXTS.correctable}</p> : null}
+          {canVoid ? <p className="max-w-prose">{hasCpf ? VOID_TEXTS.needsCnpj : INVOICE_TEXTS.voidable}</p> : null}
           {howToFixActions.length > 0 ? (
             <div className="flex flex-col flex-wrap gap-2 sm:flex-row sm:items-center">{howToFixActions}</div>
           ) : null}
@@ -682,6 +735,26 @@ function InvoiceDetail({ id, renderCategory }: { id: string; renderCategory: (pr
               event.preventDefault();
               statusHeading.current?.focus();
             }
+          }}
+        />
+      ) : null}
+      {issued ? (
+        <CorrectInvoiceDialog
+          invoice={invoice}
+          open={correcting}
+          onOpenChange={setCorrecting}
+          onChanged={() => void query.refetch()}
+        />
+      ) : null}
+      {issued ? (
+        <VoidNumbersDialog
+          note={invoice}
+          open={voiding}
+          onOpenChange={setVoiding}
+          onCloseAutoFocus={(event) => {
+            if (canVoid) return;
+            event.preventDefault();
+            statusHeading.current?.focus();
           }}
         />
       ) : null}

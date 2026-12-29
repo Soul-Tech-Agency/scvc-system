@@ -4,7 +4,7 @@ use fiscal_core::newtypes::{Cents, IbgeCode};
 use fiscal_core::types::{
     AdditionalInfo, BillingData, BillingInvoice, CarrierData, Installment, InvoiceItemData,
     InvoiceModel, IssuerData, PaymentData, RecipientData, SefazEnvironment,
-    TaxRegime as CoreRegime, TransportData, VehicleData,
+    TaxRegime as CoreRegime, TechResponsibleData, TransportData, VehicleData,
 };
 use fiscal_core::xml_builder::{Built, InvoiceBuilder};
 
@@ -16,6 +16,7 @@ use crate::application::gateways::nfe_gateway::{FreightMode, NfeDocument, NfeIte
 use crate::enterprise::value_objects::destination::Destination;
 use crate::enterprise::value_objects::nfe_environment::NfeEnvironment;
 use crate::enterprise::value_objects::tax_regime::TaxRegime;
+use crate::enterprise::value_objects::technical_supplier::SupplierGroup;
 
 pub const DATA_PENDING: &str = "Os impostos da regra fiscal (CST ou CSOSN, alíquotas de ICMS, PIS, COFINS, IBS e CBS) e o meio de pagamento das parcelas ainda não foram definidos com o contador. A nota não pode ser montada.";
 
@@ -180,9 +181,20 @@ pub fn quantity_kg(grams: i64) -> f64 {
 
 const MAX_TRAILERS: usize = 5;
 
+fn technical_group(supplier: &SupplierGroup) -> TechResponsibleData {
+    TechResponsibleData::new(
+        supplier.cnpj.as_str(),
+        supplier.contact.as_str(),
+        supplier.email.as_str(),
+    )
+    .phone(supplier.phone.as_str())
+    .csrt(supplier.code.expose(), supplier.code_id.as_str())
+}
+
 pub fn build(
     document: &NfeDocument,
     pending: PendingData,
+    supplier: Option<&SupplierGroup>,
 ) -> Result<InvoiceBuilder<Built>, BuildError> {
     check_limits(document)?;
     let emitter = &document.emitter;
@@ -347,6 +359,9 @@ pub fn build(
     if let Some(info) = &document.additional_info {
         builder = builder.additional_info(AdditionalInfo::new().taxpayer_note(info.as_str()));
     }
+    if let Some(supplier) = supplier {
+        builder = builder.tech_responsible(technical_group(supplier));
+    }
     builder
         .build()
         .map_err(|error| BuildError::Engine(engine_detail(&error)))
@@ -365,7 +380,15 @@ pub(crate) mod tests {
     };
     use crate::application::usecases::fixtures::{address, date};
     use crate::enterprise::value_objects::state_registration::StateRegistration;
+    use crate::enterprise::value_objects::technical_supplier::tests::configured;
     use crate::enterprise::value_objects::vehicle::VehicleUf;
+
+    fn build(
+        document: &NfeDocument,
+        pending: PendingData,
+    ) -> Result<InvoiceBuilder<Built>, BuildError> {
+        super::build(document, pending, None)
+    }
 
     pub fn sample_taxes(base: &ItemBase<'_>) -> Result<InvoiceItemData, String> {
         let item = base.item;
@@ -728,6 +751,103 @@ pub(crate) mod tests {
                 Err(BuildError::Engine(_))
             ));
         }
+    }
+
+    fn built_with(document: &NfeDocument, supplier: Option<&SupplierGroup>) -> (String, String) {
+        let built = super::build(document, sample_data(), supplier).unwrap();
+        (built.xml().to_string(), built.access_key().to_string())
+    }
+
+    fn without_random_parts((xml, key): (String, String)) -> String {
+        xml.replace(&key, "KEY")
+            .replace(&format!("<cNF>{}</cNF>", &key[35..43]), "<cNF/>")
+            .replace(&format!("<cDV>{}</cDV>", &key[43..]), "<cDV/>")
+    }
+
+    fn supplier_of(document: &NfeDocument) -> Option<SupplierGroup> {
+        configured()
+            .group_for(document.emitter.address.state(), document.environment)
+            .unwrap()
+    }
+
+    pub fn code_hash(code: &str, access_key: &str) -> String {
+        use sha1::{Digest, Sha1};
+        use x509_cert::der::pem::{LineEnding, encode_string};
+
+        let digest = Sha1::digest(format!("{code}{access_key}").as_bytes());
+        let armored = encode_string("SHA", LineEnding::LF, &digest).unwrap();
+        armored.lines().nth(1).unwrap().to_string()
+    }
+
+    #[test]
+    fn the_code_hash_is_the_one_of_the_example_of_nt_2018_005() {
+        let key = "41180678393592000146558900000006041028190697";
+        let code = "G8063VRTNDMO886SFNK5LDUDEI24XJ22YIPO";
+        let group = fiscal_core::xml_builder::optional::build_tech_responsible_with_key(
+            &TechResponsibleData::new(
+                "99999999999999",
+                "Nome do Contato",
+                "email@empresaficticia.com.br",
+            )
+            .phone("41999999999")
+            .csrt(code, "01"),
+            key,
+        );
+
+        assert_eq!(
+            group,
+            "<infRespTec><CNPJ>99999999999999</CNPJ><xContato>Nome do Contato</xContato><email>email@empresaficticia.com.br</email><fone>41999999999</fone><idCSRT>01</idCSRT><hashCSRT>aWv6LeEM4X6u4+qBI2OYZ8grigw=</hashCSRT></infRespTec>"
+        );
+        assert_eq!(code_hash(code, key), "aWv6LeEM4X6u4+qBI2OYZ8grigw=");
+    }
+
+    #[test]
+    fn a_note_of_parana_gains_only_the_group_with_the_hash_of_its_own_key() {
+        let document = document();
+        let supplier = supplier_of(&document).unwrap();
+
+        let (xml, key) = built_with(&document, Some(&supplier));
+
+        let group = format!(
+            "<infRespTec><CNPJ>11222333000181</CNPJ><xContato>Contato Inventado</xContato><email>contato@example.com</email><fone>41999999999</fone><idCSRT>01</idCSRT><hashCSRT>{}</hashCSRT></infRespTec>",
+            code_hash(supplier.code.expose(), &key)
+        );
+        assert!(xml.contains(&format!("{group}</infNFe>")), "{xml}");
+        assert!(!xml.contains(supplier.code.expose()));
+        assert_eq!(
+            without_random_parts((xml.replace(&group, ""), key)),
+            without_random_parts(built_with(&document, None))
+        );
+    }
+
+    #[test]
+    fn a_note_of_sao_paulo_is_the_same_with_the_supplier_configured() {
+        let mut document = document();
+        document.emitter.address = address("SP");
+        let supplier = supplier_of(&document);
+
+        let (xml, key) = built_with(&document, supplier.as_ref());
+
+        assert!(key.starts_with("35"));
+        assert!(!xml.contains("infRespTec"));
+        let parsed = roxmltree::Document::parse(&xml).unwrap();
+        let groups: Vec<&str> = parsed
+            .descendants()
+            .find(|node| node.has_tag_name("infNFe"))
+            .unwrap()
+            .children()
+            .map(|node| node.tag_name().name())
+            .collect();
+        assert_eq!(
+            groups,
+            [
+                "ide", "emit", "dest", "det", "total", "transp", "cobr", "pag", "infAdic"
+            ]
+        );
+        assert_eq!(
+            without_random_parts((xml, key)),
+            without_random_parts(built_with(&document, None))
+        );
     }
 
     #[test]

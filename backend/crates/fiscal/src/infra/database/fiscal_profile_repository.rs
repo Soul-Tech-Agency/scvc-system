@@ -7,7 +7,7 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use super::corrupt;
-use super::invoice_repository::HIGHEST_ISSUED_NUMBER;
+use super::numbering::{HIGHEST_ISSUED_NUMBER, NEXT_FREE_NUMBER};
 use crate::application::repositories::traits::fiscal_profile_repository::{
     COUNTER_LOCKED_CONFLICT, CertificateExpiry, CounterChanges, CounterLocks,
     FiscalProfileRepository, NUMBER_BELOW_HIGHEST_CONFLICT,
@@ -25,8 +25,11 @@ macro_rules! select_profiles {
         concat!(
             "SELECT p.company_id, p.legal_name, p.trade_name, p.state_registration, p.tax_regime,
                     p.street, p.number, p.complement, p.district, p.city, p.city_code, p.state,
-                    p.zip, p.environment, p.series, p.next_number, p.next_production_number,
-                    p.updated_at,
+                    p.zip, p.environment, p.series, ",
+            next_free_number!("p.next_number", "'homologation'"),
+            " AS next_number, ",
+            next_free_number!("p.next_production_number", "'production'"),
+            " AS next_production_number, p.updated_at,
                     c.pfx, c.password, c.owner, c.expires_at, c.last_warned_days
              FROM fiscal.profiles p ",
             $join,
@@ -200,7 +203,14 @@ impl PgFiscalProfileRepository {
                     .bind(series)
                     .fetch_one(&mut *tx)
                     .await?;
-                if highest.is_some_and(|highest| next <= highest) {
+                let free: i64 = sqlx::query_scalar(NEXT_FREE_NUMBER)
+                    .bind(profile.company_id())
+                    .bind(environment.as_str())
+                    .bind(series)
+                    .bind(next)
+                    .fetch_one(&mut *tx)
+                    .await?;
+                if highest.is_some_and(|highest| next <= highest) || free != next {
                     return Err(RepositoryError::Conflict(
                         NUMBER_BELOW_HIGHEST_CONFLICT.to_string(),
                     ));

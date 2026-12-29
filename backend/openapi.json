@@ -23015,7 +23015,7 @@
             }
           },
           "422": {
-            "description": "Invalid data (`invalid`, with `field`: `series` outside 0 to 889, a last number outside 0 to 999,999,998 or below a note of that environment and series), or an environment's counter changed, without a series change, after that environment's first issued note on the current series (`next_number_locked`)",
+            "description": "Invalid data (`invalid`, with `field`: `series` outside 0 to 889, a last number outside 0 to 999,999,998, below a note of that environment and series, or right before a voided number), or an environment's counter changed, without a series change, after that environment's first issued note on the current series (`next_number_locked`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -30814,7 +30814,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The note, an issued one with its answers and cancellation; a received one with its signature, protocol, duplicatas, title and link suggestion",
+            "description": "The note, an issued one with its answers, cancellation, and correction letters (`corrections`, newest first: `status` sending, registered or rejected; `in_force` on the latest registered one); a received one with its signature, protocol, duplicatas, title and link suggestion",
             "content": {
               "application/json": {
                 "schema": {
@@ -31260,6 +31260,386 @@
           },
           "502": {
             "description": "SEFAZ could not be reached (`gateway_error`; the note keeps a mark that a cancellation was sent without an answer, and the next cancellation asks SEFAZ first), or SEFAZ could not say whether an earlier unanswered cancellation was registered (`cancel_status_unknown`; nothing was sent)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      }
+    },
+    "/invoices/{id}/corrections": {
+      "post": {
+        "tags": [
+          "fiscal"
+        ],
+        "operationId": "fiscal_invoice_correct",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The note's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "Sends a correction letter (CC-e) of an authorized note to SEFAZ, in the note's own environment. `text` has 15 to 1,000 characters in one line, only those of the event's official schema (from the space to `ÿ`), and replaces every earlier letter. With `expected_sequence` (the one the preview answered) it is sent only if that is still the note's next sequence",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CorrectInvoiceBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The letter registered at SEFAZ, with its protocol",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvoiceCorrectionBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `invoice:update` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such note in the company (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The earlier letter has no answer yet (`correction_pending`), or the note changed after `expected_sequence` was read (`correction_preview_changed`); nothing is sent",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A note not authorized or with an unanswered cancellation (`invoice_not_correctable`), a text outside the limits or with a character SEFAZ does not accept (`invalid` on `text`), 20 numbers already taken (`correction_limit_reached`), no valid certificate (`fiscal_profile_incomplete`), or SEFAZ refused it (`correction_rejected`, with SEFAZ's message; the letter is kept as refused)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "SEFAZ could not be reached (`gateway_error`): the letter stays `sending` and the 5-minute check settles it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      }
+    },
+    "/invoices/{id}/corrections/preview": {
+      "post": {
+        "tags": [
+          "fiscal"
+        ],
+        "operationId": "fiscal_invoice_correct_preview",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The note's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "Runs every check of the correction letter without saving, signing, or calling SEFAZ",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CorrectionPreviewRequestBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The note, the letter in force that this one would replace, the text as it would be sent, and `expected_sequence`, to send with the letter",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CorrectionPreviewBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `invoice:update` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such note in the company (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The earlier letter has no answer yet (`correction_pending`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The letter's own codes: `invoice_not_correctable`, `invalid` on `text`, `correction_limit_reached`, `fiscal_profile_incomplete`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "finance or party could not be read (`gateway_error`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      }
+    },
+    "/invoices/{id}/corrections/{sequence}/xml": {
+      "get": {
+        "tags": [
+          "fiscal"
+        ],
+        "operationId": "fiscal_invoice_correction_download",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The note's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "sequence",
+            "in": "path",
+            "description": "The letter's sequence in the note, 1 to 20",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The registered letter's event XML (`procEventoNFe`), named `<access_key>-cce-<sequence>.xml`",
+            "content": {
+              "application/xml": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed id or sequence (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `invoice:read` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such note in the company, or no registered letter with this sequence (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -34277,6 +34657,433 @@
           },
           "422": {
             "description": "`grain_debt_charge_reversal_unavailable` for a grain-debt charge (not reversible yet, nothing written); `movement_not_reversible` with `error.reason` (`already_reversed`, `is_reversal` or `not_reversible`); `harvest_closing_in_force` with `error.harvest_id` (manual reversals only: a closing in force, partial included, on the original's `used_in_harvest_id` or a line's `harvest_id`); `exit_covers_ticket`, with `ticket_id` and `scale_code` in `error.details` (a manual exit that covers a ticket marked \"Não lançar\"; undo the mark first); `negative_balance_unconfirmed` with `error.balance` (a manual reversal taking a partner's balance below zero without `confirm_negative_balance`); `insufficient_stock` (with `error.balance` on a manual reversal of the company's own stock, flag or not; as today on the other reversals); `invalid` on `reason`, or with `field` `lines.<index>.quantity` when a balance would pass the largest quantity or value it holds",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      }
+    },
+    "/number-voidings": {
+      "get": {
+        "tags": [
+          "fiscal"
+        ],
+        "operationId": "fiscal_number_voiding_list",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 1
+            },
+            "example": 1
+          },
+          {
+            "name": "per_page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "maximum": 100,
+              "minimum": 1
+            },
+            "example": 20
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The company's voidings, newest first (`status` sending, registered or rejected; `late` when SEFAZ has not answered for an hour)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NumberVoidingListBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed parameters (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `invoice:read` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid page (`invalid`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "fiscal"
+        ],
+        "operationId": "fiscal_number_void",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          }
+        ],
+        "requestBody": {
+          "description": "Asks SEFAZ to void (inutilizar) numbers of the profile's current series and environment that the system already passed, at most 10,000 at once. `reason` has 15 to 255 characters, only those of the official schema (from the space to `ÿ`). It can't be undone. With `preview_sha256` (the one the preview answered) it is sent only if the numbers did not change since",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VoidNumbersBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The numbers voided at SEFAZ, with the protocol; each rejected note among them became `voided`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NumberVoidingBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `invoice:update` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The numbers changed after the preview (`voiding_preview_changed`), or changed at the same time (`conflict`); nothing is sent",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A number or a reason outside the limits (`invalid` on the field), a company whose document is a CPF (`voiding_needs_cnpj`), numbers at or above the next one (`numbers_not_skipped`), a number of a note not rejected (`numbers_in_use`), numbers already voided or being voided (`numbers_already_voided`), an incomplete profile (`fiscal_profile_incomplete`, `nfe_data_pending`), or SEFAZ refused it (`voiding_rejected`, with SEFAZ's message; the request is kept as refused)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "SEFAZ could not be reached (`gateway_error`): the request stays `sending` and the 5-minute check settles it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      }
+    },
+    "/number-voidings/preview": {
+      "post": {
+        "tags": [
+          "fiscal"
+        ],
+        "operationId": "fiscal_number_void_preview",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          }
+        ],
+        "requestBody": {
+          "description": "Runs every check of the voiding without saving, signing, or calling SEFAZ",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VoidingPreviewRequestBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The series, environment and numbers as they would be sent, the rejected notes among them, and `preview_sha256`, to send with the voiding",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VoidingPreviewBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `invoice:update` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The voiding's own codes: `invalid`, `voiding_needs_cnpj`, `numbers_not_skipped`, `numbers_in_use`, `numbers_already_voided`, `fiscal_profile_incomplete`, `nfe_data_pending`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "finance or party could not be read (`gateway_error`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      }
+    },
+    "/number-voidings/{id}/xml": {
+      "get": {
+        "tags": [
+          "fiscal"
+        ],
+        "operationId": "fiscal_number_voiding_download",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The voiding's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The registered voiding's XML (`ProcInutNFe`)",
+            "content": {
+              "application/xml": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed id (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `invoice:read` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such voiding in the company, or not registered (`not_found`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -82879,6 +83686,31 @@
         },
         "additionalProperties": false
       },
+      "CorrectInvoiceBody": {
+        "type": "object",
+        "required": [
+          "text"
+        ],
+        "properties": {
+          "expected_sequence": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "example": 1,
+            "maximum": 20,
+            "minimum": 1
+          },
+          "text": {
+            "type": "string",
+            "example": "A transportadora correta é a Boa Viagem",
+            "maxLength": 1000,
+            "minLength": 15
+          }
+        },
+        "additionalProperties": false
+      },
       "CorrectRunBody": {
         "type": "object",
         "required": [
@@ -82906,6 +83738,108 @@
             "$ref": "#/components/schemas/TotalsData"
           }
         }
+      },
+      "CorrectionPreviewBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/CorrectionPreviewData"
+          }
+        }
+      },
+      "CorrectionPreviewData": {
+        "type": "object",
+        "required": [
+          "invoice_id",
+          "environment",
+          "number",
+          "series",
+          "access_key",
+          "recipient_name",
+          "issued_on",
+          "total",
+          "in_force",
+          "text",
+          "expected_sequence"
+        ],
+        "properties": {
+          "access_key": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "environment": {
+            "type": "string",
+            "example": "homologation"
+          },
+          "expected_sequence": {
+            "type": "integer",
+            "format": "int32",
+            "example": 1
+          },
+          "in_force": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/InvoiceCorrectionData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "invoice_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "issued_on": {
+            "type": "string",
+            "format": "date"
+          },
+          "number": {
+            "type": "string"
+          },
+          "recipient_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "João da Silva"
+          },
+          "series": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "text": {
+            "type": "string",
+            "example": "A transportadora correta é a Boa Viagem"
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64",
+            "example": 6500000
+          }
+        }
+      },
+      "CorrectionPreviewRequestBody": {
+        "type": "object",
+        "required": [
+          "text"
+        ],
+        "properties": {
+          "text": {
+            "type": "string",
+            "example": "A transportadora correta é a Boa Viagem",
+            "maxLength": 1000,
+            "minLength": 15
+          }
+        },
+        "additionalProperties": false
       },
       "CorrectionSourceData": {
         "type": "string",
@@ -91733,6 +92667,120 @@
           }
         }
       },
+      "InvoiceCorrectionBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/InvoiceCorrectionData"
+          }
+        }
+      },
+      "InvoiceCorrectionData": {
+        "type": "object",
+        "required": [
+          "id",
+          "sequence",
+          "status",
+          "text",
+          "sent_by",
+          "sent_at",
+          "protocol",
+          "registered_at",
+          "code",
+          "message"
+        ],
+        "properties": {
+          "code": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "135"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "message": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Evento registrado e vinculado a NF-e"
+          },
+          "protocol": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "141260000000088"
+          },
+          "registered_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "sent_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "sent_by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "sequence": {
+            "type": "integer",
+            "format": "int32",
+            "example": 1
+          },
+          "status": {
+            "type": "string",
+            "example": "registered"
+          },
+          "text": {
+            "type": "string",
+            "example": "A transportadora correta é a Boa Viagem"
+          }
+        }
+      },
+      "InvoiceCorrectionItemData": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/InvoiceCorrectionData"
+          },
+          {
+            "type": "object",
+            "required": [
+              "in_force",
+              "late",
+              "sent_by_name"
+            ],
+            "properties": {
+              "in_force": {
+                "type": "boolean"
+              },
+              "late": {
+                "type": "boolean"
+              },
+              "sent_by_name": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "example": "Ana Souza"
+              }
+            }
+          }
+        ]
+      },
       "InvoiceData": {
         "type": "object",
         "required": [
@@ -91912,6 +92960,7 @@
           {
             "type": "object",
             "required": [
+              "corrections",
               "signature_problem",
               "signature_kept_by",
               "signature_kept_by_name",
@@ -91923,6 +92972,12 @@
               "purge_on_removal"
             ],
             "properties": {
+              "corrections": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/InvoiceCorrectionItemData"
+                }
+              },
               "duplicatas": {
                 "oneOf": [
                   {
@@ -94901,6 +95956,157 @@
           "min": {
             "type": "string",
             "example": "0"
+          }
+        }
+      },
+      "NumberVoidingBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/NumberVoidingData"
+          }
+        }
+      },
+      "NumberVoidingData": {
+        "type": "object",
+        "required": [
+          "id",
+          "environment",
+          "series",
+          "first_number",
+          "last_number",
+          "count",
+          "reason",
+          "status",
+          "late",
+          "sent_by",
+          "sent_at",
+          "protocol",
+          "registered_at",
+          "code",
+          "message"
+        ],
+        "properties": {
+          "code": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "102"
+          },
+          "count": {
+            "type": "integer",
+            "format": "int64",
+            "example": 4
+          },
+          "environment": {
+            "type": "string",
+            "example": "homologation"
+          },
+          "first_number": {
+            "type": "integer",
+            "format": "int64",
+            "example": 12
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "last_number": {
+            "type": "integer",
+            "format": "int64",
+            "example": 15
+          },
+          "late": {
+            "type": "boolean"
+          },
+          "message": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Inutilização de número homologado"
+          },
+          "protocol": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "141260000000102"
+          },
+          "reason": {
+            "type": "string",
+            "example": "Números pulados na troca de sistema"
+          },
+          "registered_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "sent_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "sent_by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "series": {
+            "type": "integer",
+            "format": "int32",
+            "example": 1
+          },
+          "status": {
+            "type": "string",
+            "example": "registered"
+          }
+        }
+      },
+      "NumberVoidingItemData": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/NumberVoidingData"
+          },
+          {
+            "type": "object",
+            "required": [
+              "sent_by_name"
+            ],
+            "properties": {
+              "sent_by_name": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "example": "Ana Souza"
+              }
+            }
+          }
+        ]
+      },
+      "NumberVoidingListBody": {
+        "type": "object",
+        "required": [
+          "data",
+          "meta"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NumberVoidingItemData"
+            }
+          },
+          "meta": {
+            "$ref": "#/components/schemas/PageMeta"
           }
         }
       },
@@ -119286,6 +120492,176 @@
           "action": {
             "type": "string",
             "example": "read"
+          }
+        },
+        "additionalProperties": false
+      },
+      "VoidNumbersBody": {
+        "type": "object",
+        "required": [
+          "first_number",
+          "last_number",
+          "reason"
+        ],
+        "properties": {
+          "first_number": {
+            "type": "integer",
+            "format": "int64",
+            "example": 12,
+            "maximum": 999999999,
+            "minimum": 1
+          },
+          "last_number": {
+            "type": "integer",
+            "format": "int64",
+            "example": 15,
+            "maximum": 999999999,
+            "minimum": 1
+          },
+          "preview_sha256": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reason": {
+            "type": "string",
+            "example": "Números pulados na troca de sistema",
+            "maxLength": 255,
+            "minLength": 15
+          }
+        },
+        "additionalProperties": false
+      },
+      "VoidingNoteData": {
+        "type": "object",
+        "required": [
+          "id",
+          "number",
+          "sale_id",
+          "recipient_name"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "number": {
+            "type": "string",
+            "example": "12"
+          },
+          "recipient_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "João da Silva"
+          },
+          "sale_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
+      "VoidingPreviewBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/VoidingPreviewData"
+          }
+        }
+      },
+      "VoidingPreviewData": {
+        "type": "object",
+        "required": [
+          "environment",
+          "series",
+          "first_number",
+          "last_number",
+          "count",
+          "next_number",
+          "reason",
+          "rejected_notes",
+          "preview_sha256"
+        ],
+        "properties": {
+          "count": {
+            "type": "integer",
+            "format": "int64",
+            "example": 4
+          },
+          "environment": {
+            "type": "string",
+            "example": "homologation"
+          },
+          "first_number": {
+            "type": "integer",
+            "format": "int64",
+            "example": 12
+          },
+          "last_number": {
+            "type": "integer",
+            "format": "int64",
+            "example": 15
+          },
+          "next_number": {
+            "type": "integer",
+            "format": "int64",
+            "example": 20
+          },
+          "preview_sha256": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string",
+            "example": "Números pulados na troca de sistema"
+          },
+          "rejected_notes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/VoidingNoteData"
+            }
+          },
+          "series": {
+            "type": "integer",
+            "format": "int32",
+            "example": 1
+          }
+        }
+      },
+      "VoidingPreviewRequestBody": {
+        "type": "object",
+        "required": [
+          "first_number",
+          "last_number",
+          "reason"
+        ],
+        "properties": {
+          "first_number": {
+            "type": "integer",
+            "format": "int64",
+            "example": 12,
+            "maximum": 999999999,
+            "minimum": 1
+          },
+          "last_number": {
+            "type": "integer",
+            "format": "int64",
+            "example": 15,
+            "maximum": 999999999,
+            "minimum": 1
+          },
+          "reason": {
+            "type": "string",
+            "example": "Números pulados na troca de sistema",
+            "maxLength": 255,
+            "minLength": 15
           }
         },
         "additionalProperties": false

@@ -29,6 +29,7 @@ pub use application::usecases::import::{
 };
 pub use enterprise::value_objects::invoice::{IssueStatus, OperationKind};
 pub use enterprise::value_objects::nfe_environment::NfeEnvironment;
+pub use enterprise::value_objects::technical_supplier::{SupplierField, TechnicalSupplier};
 pub use infra::assistant::{assistant_write_environment, sends_to_sefaz};
 pub use infra::database::export::export_company_page;
 pub use infra::database::public_queries::{

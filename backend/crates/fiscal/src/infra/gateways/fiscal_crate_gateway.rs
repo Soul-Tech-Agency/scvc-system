@@ -3,9 +3,10 @@ use std::time::Duration;
 use async_trait::async_trait;
 use chrono::Utc;
 use fiscal_core::state_codes::get_state_by_code;
-use fiscal_crypto::certificate::{sign_event_xml, sign_xml};
+use fiscal_crypto::certificate::{sign_event_xml, sign_inutilizacao_xml, sign_xml};
 use fiscal_sefaz::request_builders::{
-    build_autorizacao_request, build_cancela_request, build_consulta_request,
+    build_autorizacao_request, build_cancela_request, build_cce_request, build_consulta_request,
+    build_inutilizacao_request,
 };
 use fiscal_sefaz::services::SefazService;
 use fiscal_sefaz::urls::get_sefaz_url;
@@ -17,20 +18,24 @@ use super::nfe_xml::{
 };
 use super::pfx::Interrupted;
 use super::sefaz_client::SefazClient;
-use super::{danfe, icp_brasil, pfx, sefaz_answers};
+use super::{danfe, icp_brasil, pfx, sefaz_answers, sefaz_corrections, sefaz_voidings};
 use crate::application::gateways::nfe_gateway::{
-    CancelReply, CancelRequest, CancellationStatus, NfeDocument, NfeGateway, QueryReply,
-    SefazReply, SignedNfe, gateway_error,
+    CancelReply, CancelRequest, CancellationStatus, CorrectionReply, CorrectionRequest,
+    NfeDocument, NfeGateway, QueryReply, SefazReply, SequenceStatus, SignedNfe, VoidingReply,
+    VoidingRequest, gateway_error,
 };
 use crate::enterprise::value_objects::access_key::AccessKey;
 use crate::enterprise::value_objects::nfe_environment::NfeEnvironment;
 use crate::enterprise::value_objects::sealed_secret::CertificateSecret;
+use crate::enterprise::value_objects::technical_supplier::{SupplierGroup, TechnicalSupplier};
 
+const NFE_MODEL: &str = "55";
 const TURN_WAIT: Duration = Duration::from_secs(30);
 
 pub struct FiscalCrateGateway {
     client: SefazClient,
     pending: PendingData,
+    supplier: TechnicalSupplier,
 }
 
 async fn blocking<T, F>(work: F) -> Result<T, UseCaseError>
@@ -150,13 +155,45 @@ fn cancellation_event(environment: NfeEnvironment, request: &CancelRequest<'_>) 
     )
 }
 
+fn correction_event(environment: NfeEnvironment, request: &CorrectionRequest<'_>) -> String {
+    build_cce_request(
+        request.access_key.as_str(),
+        &signed_text(request.text),
+        request.sequence.unsigned_abs().into(),
+        sefaz_environment(environment),
+        request.issuer_document.as_str(),
+    )
+}
+
+fn unsigned_voiding(request: &VoidingRequest<'_>) -> Result<String, UseCaseError> {
+    let part = |value: i64| u32::try_from(value).map_err(gateway_error);
+    Ok(build_inutilizacao_request(
+        (request.year % 100).unsigned_abs(),
+        request.issuer_document.as_str(),
+        NFE_MODEL,
+        part(request.range.series.into())?,
+        part(request.range.first)?,
+        part(request.range.last)?,
+        &signed_text(request.reason),
+        sefaz_environment(request.range.environment),
+        request.state,
+    ))
+}
+
 impl FiscalCrateGateway {
-    pub fn new() -> Result<Self, String> {
+    pub fn new(supplier: TechnicalSupplier) -> Result<Self, String> {
         let roots = icp_brasil::bundled()?;
         Ok(Self {
             client: SefazClient::new(roots).map_err(|error| error.to_string())?,
             pending: PendingData::undefined(),
+            supplier,
         })
+    }
+
+    fn supplier_of(&self, document: &NfeDocument) -> Result<Option<SupplierGroup>, UseCaseError> {
+        Ok(self
+            .supplier
+            .group_for(document.emitter.address.state(), document.environment)?)
     }
 
     async fn post(
@@ -179,9 +216,15 @@ impl FiscalCrateGateway {
 #[async_trait]
 impl NfeGateway for FiscalCrateGateway {
     async fn validate(&self, document: &NfeDocument) -> Result<(), UseCaseError> {
+        let supplier = self.supplier_of(document)?;
         let document = document.clone();
         let pending = self.pending;
-        blocking(move || build(&document, pending).map(|_| ()).map_err(not_buildable)).await
+        blocking(move || {
+            build(&document, pending, supplier.as_ref())
+                .map(|_| ())
+                .map_err(not_buildable)
+        })
+        .await
     }
 
     async fn sign(
@@ -201,11 +244,12 @@ impl NfeGateway for FiscalCrateGateway {
         {
             return Err(gateway_error("a vehicle of the note has no UF"));
         }
+        let supplier = self.supplier_of(document)?;
         let document = document.clone();
         let certificate = certificate.clone();
         let pending = self.pending;
         opening(move || {
-            let built = build(&document, pending).map_err(not_buildable)?;
+            let built = build(&document, pending, supplier.as_ref()).map_err(not_buildable)?;
             let identity = open(&certificate)?;
             let signed = built
                 .sign_with(|xml| {
@@ -309,6 +353,72 @@ impl NfeGateway for FiscalCrateGateway {
             .map_err(gateway_error)
     }
 
+    async fn correct(
+        &self,
+        certificate: &CertificateSecret,
+        environment: NfeEnvironment,
+        request: CorrectionRequest<'_>,
+    ) -> Result<CorrectionReply, UseCaseError> {
+        let state = state_of(request.access_key.as_str())?;
+        let signed = opening(signed_event(
+            certificate,
+            correction_event(environment, &request),
+        ))
+        .await?;
+        let raw = self
+            .post(
+                certificate,
+                url(state, environment, SefazService::RecepcaoEvento)?,
+                SefazService::RecepcaoEvento,
+                signed.clone(),
+            )
+            .await?;
+        sefaz_corrections::correction(&raw, &signed, Utc::now()).map_err(gateway_error)
+    }
+
+    async fn correction_status(
+        &self,
+        certificate: &CertificateSecret,
+        environment: NfeEnvironment,
+        request: CorrectionRequest<'_>,
+    ) -> Result<SequenceStatus, UseCaseError> {
+        let access_key = request.access_key.as_str();
+        let state = state_of(access_key)?;
+        let raw = self
+            .post(
+                certificate,
+                url(state, environment, SefazService::ConsultaProtocolo)?,
+                SefazService::ConsultaProtocolo,
+                build_consulta_request(access_key, sefaz_environment(environment)),
+            )
+            .await?;
+        sefaz_corrections::correction_status(&raw, &request, Utc::now()).map_err(gateway_error)
+    }
+
+    async fn void_numbers(
+        &self,
+        certificate: &CertificateSecret,
+        request: VoidingRequest<'_>,
+    ) -> Result<VoidingReply, UseCaseError> {
+        let url = url(
+            request.state,
+            request.range.environment,
+            SefazService::Inutilizacao,
+        )?;
+        let unsigned = unsigned_voiding(&request)?;
+        let identity = certificate.clone();
+        let signed = opening(move || {
+            let data = open(&identity)?;
+            sign_inutilizacao_xml(&unsigned, &data.private_key, &data.certificate)
+                .map_err(gateway_error)
+        })
+        .await?;
+        let raw = self
+            .post(certificate, url, SefazService::Inutilizacao, signed.clone())
+            .await?;
+        sefaz_voidings::voiding(&raw, &signed, Utc::now()).map_err(gateway_error)
+    }
+
     async fn danfe(&self, authorized_xml: &str) -> Result<Vec<u8>, UseCaseError> {
         let xml = authorized_xml.to_string();
         blocking(move || danfe::render(&xml).map_err(gateway_error)).await
@@ -318,13 +428,16 @@ impl NfeGateway for FiscalCrateGateway {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::infra::gateways::nfe_xml::tests::{document, sample_data};
+    use crate::enterprise::value_objects::technical_supplier::SupplierField;
+    use crate::enterprise::value_objects::technical_supplier::tests::{configured, with};
+    use crate::infra::gateways::nfe_xml::tests::{code_hash, document, sample_data};
 
     fn gateway(pending: PendingData) -> FiscalCrateGateway {
         FiscalCrateGateway {
             client: SefazClient::new(vec![reqwest::Certificate::from_der(&[0x30, 0x00]).unwrap()])
                 .unwrap(),
             pending,
+            supplier: configured(),
         }
     }
 
@@ -376,36 +489,77 @@ mod tests {
     }
 
     #[test]
-    fn the_signature_of_a_cancellation_matches_the_reason_the_reader_finds() {
+    fn the_signature_of_a_free_text_matches_the_text_the_reader_finds() {
+        use crate::enterprise::entities::number_voiding::NumberRange;
+        use shared_kernel::value_objects::Document;
+
         let certificate = CertificateSecret::new(
             pfx::tests::real_file_bytes().remove(0),
             pfx::tests::PASSWORD.to_string(),
         );
-        let issuer = shared_kernel::value_objects::Document::new("11222333000181").unwrap();
-        let key = crate::application::usecases::fixtures::access_key(1);
-        for reason in [
-            "Nota emitida com dados incorretos",
-            "Pedido da Sant'Ana \"Matriz\" & Filhos <PR> &quot;",
+        let issuer = Document::new("11222333000181").unwrap();
+        let key = AccessKey::new("41261011222333000181550010000000421123456780").unwrap();
+        for text in [
+            "Transportadora correta: Silva e Filhos",
+            "Silva & Filhos <matriz>",
+            "Rua Joana d'Arc, 100",
+            "Milho \"tipo 1\" ensacado",
+            "Correção: ç ã é º &quot;",
         ] {
-            let event = cancellation_event(
+            let correction = correction_event(
+                NfeEnvironment::Homologation,
+                &CorrectionRequest {
+                    issuer_document: &issuer,
+                    access_key: &key,
+                    protocol: "141260000000001",
+                    sequence: 1,
+                    text,
+                },
+            );
+            let cancellation = cancellation_event(
                 NfeEnvironment::Homologation,
                 &CancelRequest {
                     issuer_document: &issuer,
                     access_key: &key,
                     protocol: "141260000000001",
-                    reason,
+                    reason: text,
                 },
             );
-
-            let signed = signed_event(&certificate, event)().unwrap();
-
-            assert_signed_as_read(&signed, "infEvento");
-            let read = roxmltree::Document::parse(&signed).unwrap();
-            let written = read
-                .descendants()
-                .find(|node| node.tag_name().name() == "xJust")
-                .and_then(|node| node.text());
-            assert_eq!(written, Some(reason));
+            let data = open(&certificate).unwrap();
+            let voiding = unsigned_voiding(&VoidingRequest {
+                issuer_document: &issuer,
+                state: "PR",
+                year: 2026,
+                range: NumberRange {
+                    environment: NfeEnvironment::Homologation,
+                    series: 1,
+                    first: 42,
+                    last: 45,
+                },
+                reason: text,
+            })
+            .unwrap();
+            for (signed, element, field) in [
+                (
+                    signed_event(&certificate, correction)().unwrap(),
+                    "infEvento",
+                    "xCorrecao",
+                ),
+                (
+                    signed_event(&certificate, cancellation)().unwrap(),
+                    "infEvento",
+                    "xJust",
+                ),
+                (
+                    sign_inutilizacao_xml(&voiding, &data.private_key, &data.certificate).unwrap(),
+                    "infInut",
+                    "xJust",
+                ),
+            ] {
+                assert_signed_as_read(&signed, element);
+                let read = roxmltree::Document::parse(&signed).unwrap();
+                assert_eq!(sefaz_answers::text_of(read.root(), field), Some(text));
+            }
         }
     }
 
@@ -427,7 +581,7 @@ mod tests {
         ] {
             assert_eq!(canonical_quotes(engine), canonical);
         }
-        let without_quotes = build(&document(), sample_data()).unwrap();
+        let without_quotes = build(&document(), sample_data(), None).unwrap();
         assert_eq!(canonical_quotes(without_quotes.xml()), without_quotes.xml());
     }
 
@@ -435,7 +589,10 @@ mod tests {
     async fn the_signature_of_a_note_matches_the_texts_the_reader_finds() {
         const NAME: &str = "Sant'Ana \"Matriz\" & Filhos <PR>";
         const TYPED_ENTITY: &str = "Lote d'água \"A\" &quot; & < 5 > 3";
-        let gateway = gateway(sample_data());
+        let gateway = FiscalCrateGateway {
+            supplier: with(SupplierField::Contact, Some(NAME)).0,
+            ..gateway(sample_data())
+        };
         let certificate = CertificateSecret::new(
             pfx::tests::real_file_bytes().remove(0),
             pfx::tests::PASSWORD.to_string(),
@@ -463,6 +620,7 @@ mod tests {
                     .filter_map(|node| node.text())
                     .collect()
             };
+            assert_eq!(texts("xContato"), [NAME]);
             assert_eq!(texts("xProd"), [note.items[0].description.as_str()]);
             assert_eq!(texts("infCpl"), [note.additional_info.as_deref().unwrap()]);
             assert_eq!(
@@ -536,6 +694,67 @@ mod tests {
     #[tokio::test]
     async fn with_complete_data_the_note_validates() {
         assert!(gateway(sample_data()).validate(&document()).await.is_ok());
+    }
+
+    #[tokio::test]
+    async fn without_the_suppliers_code_only_a_note_of_parana_is_refused() {
+        let unconfigured = FiscalCrateGateway {
+            supplier: TechnicalSupplier::default(),
+            ..gateway(sample_data())
+        };
+        let mut sao_paulo = document();
+        sao_paulo.emitter.address = crate::application::usecases::fixtures::address("SP");
+
+        let validated = unconfigured.validate(&document()).await;
+        let signed = unconfigured
+            .sign(
+                &CertificateSecret::new(b"not a pfx".to_vec(), "senha".to_string()),
+                NfeEnvironment::Homologation,
+                &document(),
+            )
+            .await
+            .map(|_| ());
+
+        for refused in [validated, signed] {
+            let (code, message) = rule_of(refused);
+            assert_eq!(code, "nfe_not_buildable");
+            assert_eq!(
+                message,
+                "A Receita do Paraná exige o código do responsável técnico (CSRT), e ele ainda não foi configurado neste sistema. Fale com o suporte."
+            );
+        }
+        assert!(unconfigured.validate(&sao_paulo).await.is_ok());
+    }
+
+    #[tokio::test]
+    async fn a_note_signed_again_has_a_new_key_and_the_hash_of_that_key() {
+        let certificate = CertificateSecret::new(
+            pfx::tests::real_file_bytes().remove(0),
+            pfx::tests::PASSWORD.to_string(),
+        );
+        let group = configured()
+            .group_for("PR", NfeEnvironment::Homologation)
+            .unwrap()
+            .unwrap();
+        let mut keys = Vec::new();
+        for number in [42, 43] {
+            let mut note = document();
+            note.number = number;
+
+            let signed = gateway(sample_data())
+                .sign(&certificate, NfeEnvironment::Homologation, &note)
+                .await
+                .unwrap();
+
+            let key = signed.access_key.as_str().to_string();
+            let hash = code_hash(group.code.expose(), &key);
+            assert!(signed.xml.contains(&format!(
+                "<hashCSRT>{hash}</hashCSRT></infRespTec></infNFe>"
+            )));
+            assert!(!signed.xml.contains(group.code.expose()));
+            keys.push(key);
+        }
+        assert_ne!(keys[0], keys[1]);
     }
 
     #[tokio::test]

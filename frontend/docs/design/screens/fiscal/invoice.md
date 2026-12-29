@@ -101,6 +101,7 @@ One block, always first. Its title is the situation's word with the hidden prefi
 | Denegada | `destructive` | "A SEFAZ denegou a nota: {código} · {mensagem}. Esta nota não pode ser enviada de novo, e o número {n} não volta. Fale com o seu contador." | none |
 | Autorizada, with a cancellation sent and never answered (the note's mark, backlog #94; decided 2026-12-16, decision 19) | `success`, plus the `warning` `Badge` "cancelamento enviado sem resposta" in the title row next to the situation badge (6.9, fiscal), with a hidden prefix "Situação: "; the mark clears when the module learns the result | the badge's text is the only new text (approved); no button: the module queries the note's status at SEFAZ before any new cancellation and every 5 minutes, so the screen needs no action from the user | none |
 | Cancelada | neutral (`Alert` default) | "A nota foi cancelada em {dd/mm/aaaa HH:mm}. Motivo: {motivo}. Protocolo do cancelamento {protocolo}." | none |
+| Inutilizada | neutral (`Alert` default, `CircleSlash`) | "O número {n} foi inutilizado na SEFAZ. Esta nota não pode mais ser reenviada." | the link "Ver as inutilizações" (`voidings.md`) |
 
 When the note was sent to the test environment, a second `Alert` (`warning`, icon `FlaskConical`) follows the block: "Nota de teste: foi emitida em homologação e não tem valor fiscal." It never replaces the situation.
 
@@ -164,9 +165,10 @@ Before authorization, an issued note has no files to download: the section says 
 |---|---|---|
 | Processando | "Aguarde a resposta da SEFAZ. Se demorar, use Atualizar." | "Atualizar" |
 | Autorizada, issued | "Uma nota autorizada não muda. Se os dados estão errados, cancele a nota e emita outra pela venda. A SEFAZ só aceita o cancelamento dentro do prazo dela." | "Cancelar nota" |
-| Rejeitada | "Corrija o que a SEFAZ apontou, onde estiver o erro, e reenvie. A nota sai com o mesmo número, e a regra fiscal é escolhida de novo." | "Reenviar nota" |
+| Rejeitada | "Corrija o que a SEFAZ apontou, onde estiver o erro, e reenvie. A nota sai com o mesmo número, e a regra fiscal é escolhida de novo." | "Reenviar nota"; and, owner or `invoice:update`, "Se esta nota não vai mais ser enviada, inutilize o número dela na SEFAZ." with "Inutilizar este número" (`voidings.md`); in a company with a CPF, "A SEFAZ só aceita inutilizar números de companhia com CNPJ, e esta companhia tem CPF." in place of both |
 | Denegada | "Uma nota denegada não pode ser corrigida nem reenviada. Fale com o seu contador antes de emitir outra." | none |
 | Cancelada | "Nada a corrigir. A venda pode receber uma nova nota." | the link "Ver a venda" |
+| Inutilizada | "Nada a corrigir. O número não pode mais ser usado, e a venda pode receber uma nova nota." | the link "Ver a venda" |
 | Received | "Para mudar o vínculo ou os dados digitados, use Editar. Os arquivos não mudam. Para incluir ou confirmar o XML, use Importar notas. Se é a nota errada, remova-a e anexe a certa." (AC-38; "Importar notas" is a link to `/fiscal/importar`, and its sentence shows only to the owner or `invoice:create`) | "Editar", "Remover nota" |
 
 An issued note is never removed while the company exists: the text for it says only what the table says.
@@ -196,12 +198,26 @@ An issued note is never removed while the company exists: the text for it says o
 
 The confirm button is `destructive`; pending "Cancelando…" with `Spinner`, both buttons disabled. **Success:** the dialog closes, toast "Nota cancelada.", the page asks for the note again and the situation becomes Cancelada. **`cancel_rejected`** (422; its message is SEFAZ's): the dialog stays open with an `Alert` (destructive) "A SEFAZ não aceitou o cancelamento: {mensagem}. A nota continua autorizada.", and the page behind asks for the note again, so the answers table shows the refusal. **`invalid`** on `reason` (outside 15 to 255 characters) goes under the field. **`invoice_not_authorized`** ("Só uma nota autorizada pela SEFAZ pode ser cancelada.") and **`fiscal_profile_incomplete`** (no valid certificate: for an owner the link "Abrir o perfil fiscal") are `Alert`s inside the dialog; the first adds "Atualizar". **502 `gateway_error`** (SEFAZ could not be reached): `Alert` "Não conseguimos falar com a SEFAZ. Tente de novo em alguns minutos." (the screen's words; the API's message is shown under it), and the note is unchanged. Other errors follow section 9. The dialog never promises how long the deadline is; the module does not say.
 
+## The correction letter
+
+Rules: `backend/crates/fiscal/docs/issuing.md` (The correction letter), spec `docs/product/features/nfe-correction-letter.md`. Offered on an issued Autorizada note, owner or `invoice:update`: "Enviar carta de correção" in "Mais ações" (before "Cancelar nota") and in "Como corrigir", which adds "Para um erro que não muda valores nem quem é o emitente ou o destinatário, envie uma carta de correção."
+
+**The dialog** (`sm:max-w-lg`, title "Carta de correção da nota {número}") shows, before sending, what a letter can't correct (AC-6) and the environment line. With a letter in force the field starts with its text and the dialog says "Esta carta substitui as anteriores. Mantenha no texto todas as correções que ainda valem." The field "Texto da correção" is a `Textarea` of 5 rows with a counter; its messages are "A correção precisa ter de 15 a 1.000 caracteres, em uma só linha." and "A correção tem um caractere que a SEFAZ não aceita: {caractere}. Troque ou apague." Curly quotes, long dashes, and the ellipsis become `"`, `'`, `-`, and `...` in the field as they are typed or pasted, so the user reads what goes to SEFAZ. On a note of more than 30 days it adds "Esta nota tem mais de 30 dias. A SEFAZ pode recusar a carta; se recusar, o motivo aparece aqui." (**proposed**) and still lets the user send. Buttons: "Voltar" and "Enviar carta de correção" (`default`; pending "Enviando à SEFAZ…").
+
+- **Success:** the dialog closes, toast "Carta de correção registrada.", and the page asks for the note again.
+- **Refusals** are an `Alert` inside the dialog, the typed text stays, and the page asks for the note again: `correction_rejected` ("A SEFAZ recusou a carta de correção: {mensagem}"), `correction_pending`, `correction_limit_reached`, `invoice_not_correctable`, and `fiscal_profile_incomplete` (the API's message; an owner gets "Abrir o perfil fiscal").
+- **`correction_preview_changed`:** "As cartas desta nota mudaram enquanto você escrevia. Confira o texto e envie de novo.", with "Carta em vigor agora: {texto}" when it is another one.
+- **502 `gateway_error`:** "A SEFAZ ainda não respondeu. O sistema continua consultando sozinho. Não é preciso enviar de novo."
+
+**On the page:** the `outline` badge "Com carta de correção" in the header while a letter is in force, and the section "Cartas de correção" after "Respostas da SEFAZ" (hidden without letters), newest first: "Carta {n}", the state ("Enviando à SEFAZ", "Registrada", "Recusada pela SEFAZ"), "em vigor" or "substituída" on a registered one, the text, who sent it and when, the protocol, on a sending one the sentence of the 502 above (after an hour, `late`: "A SEFAZ ainda não confirmou esta carta. O sistema continua consultando. Confira a nota no portal da SEFAZ."), SEFAZ's code and message on a refused one, and "Baixar XML da carta {n}" on a registered one.
+
 ## Actions
 
 | Action | What it does | Call |
 |---|---|---|
 | Open the page | loads the note with its answers and cancellation | `GET /invoices/{id}` (`fiscal_invoice_get`; a 502 `gateway_error` means `finance` or `party` could not be read: the page's error state) |
 | Reenviar nota | sends the note again with the same number and chooses its rule again. While it runs the button shows "Reenviando…". The answer is 200 with the note: on `authorized`: toast "Nota autorizada."; on `processing`: toast "Nota reenviada. Aguardando a SEFAZ."; on `rejected` or `denied`: no toast, the status block changes and a polite status says "A SEFAZ recusou a nota de novo." with focus on the block's heading. The request has no body: the text of "Informações adicionais" kept with the note is used again (the API accepts a new text but does not return the current one, so the page does not offer to change it) | `POST /invoices/{id}/retry` (`fiscal_invoice_retry`) |
+| Enviar carta de correção | the dialog of The correction letter | `POST /invoices/{id}/corrections` `{ text, expected_sequence }` (`fiscal_invoice_correct`) |
 | Cancelar nota | the dialog above | `POST /invoices/{id}/cancel` `{ reason }` (`fiscal_invoice_cancel`) |
 | Atualizar | asks for the note again | `GET /invoices/{id}` |
 | Baixar … | downloads the file (6.18), named after the access key | `GET /invoices/{id}/xml`, `GET /invoices/{id}/pdf` |

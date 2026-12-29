@@ -3,6 +3,7 @@ use chrono::{DateTime, NaiveDate, Utc};
 use shared_kernel::UseCaseError;
 use shared_kernel::value_objects::{Address, Document};
 
+use crate::enterprise::entities::number_voiding::NumberRange;
 use crate::enterprise::value_objects::access_key::AccessKey;
 use crate::enterprise::value_objects::destination::Destination;
 use crate::enterprise::value_objects::invoice::IssueStatus;
@@ -158,6 +159,69 @@ pub struct CancelRequest<'a> {
     pub reason: &'a str,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RegisteredCorrection {
+    pub code: String,
+    pub message: String,
+    pub protocol: String,
+    pub registered_at: DateTime<Utc>,
+    pub event_xml: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CorrectionReply {
+    Registered(RegisteredCorrection),
+    Refused { code: String, message: String },
+    Duplicate { code: String, message: String },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SequenceStatus {
+    Registered(RegisteredCorrection),
+    Free,
+    TakenByAnotherText,
+}
+
+pub struct CorrectionRequest<'a> {
+    pub issuer_document: &'a Document,
+    pub access_key: &'a AccessKey,
+    pub protocol: &'a str,
+    pub sequence: i16,
+    pub text: &'a str,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RegisteredVoiding {
+    pub code: String,
+    pub message: String,
+    pub protocol: String,
+    pub registered_at: DateTime<Utc>,
+    pub xml: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum VoidingReply {
+    Registered(RegisteredVoiding),
+    Refused {
+        code: String,
+        message: String,
+    },
+    /// SEFAZ already has these numbers voided and did not say under which protocol.
+    Duplicate {
+        code: String,
+        message: String,
+    },
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct VoidingRequest<'a> {
+    pub issuer_document: &'a Document,
+    pub state: &'a str,
+    pub year: i16,
+    pub range: NumberRange,
+    pub reason: &'a str,
+}
+
 #[async_trait]
 pub trait NfeGateway: Send + Sync {
     async fn validate(&self, document: &NfeDocument) -> Result<(), UseCaseError>;
@@ -198,6 +262,26 @@ pub trait NfeGateway: Send + Sync {
         access_key: &AccessKey,
         protocol: &str,
     ) -> Result<CancellationStatus, UseCaseError>;
+
+    async fn correct(
+        &self,
+        certificate: &CertificateSecret,
+        environment: NfeEnvironment,
+        request: CorrectionRequest<'_>,
+    ) -> Result<CorrectionReply, UseCaseError>;
+
+    async fn correction_status(
+        &self,
+        certificate: &CertificateSecret,
+        environment: NfeEnvironment,
+        request: CorrectionRequest<'_>,
+    ) -> Result<SequenceStatus, UseCaseError>;
+
+    async fn void_numbers(
+        &self,
+        certificate: &CertificateSecret,
+        request: VoidingRequest<'_>,
+    ) -> Result<VoidingReply, UseCaseError>;
 
     async fn danfe(&self, authorized_xml: &str) -> Result<Vec<u8>, UseCaseError>;
 }

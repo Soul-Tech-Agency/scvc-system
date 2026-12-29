@@ -17,3 +17,14 @@ export function FiscalProfilesNav() {
   if (!canSeeProfiles || !canSeePartners) return null;
   return <SectionNav label="Perfis de cliente" links={LINKS} />;
 }
+
+export const VOIDINGS_PATH = "/fiscal/notas/inutilizacoes";
+
+const INVOICE_LINKS = [
+  { href: "/fiscal/notas", label: "Notas" },
+  { href: VOIDINGS_PATH, label: "Inutilizações" },
+] as const;
+
+export function InvoicesNav() {
+  return <SectionNav label="Notas fiscais" links={INVOICE_LINKS} />;
+}

@@ -9,7 +9,9 @@ use shared_kernel::{Page, PageRequest, RepositoryError, UseCaseError};
 use super::import_repository::{KeyedNote, NoteOutcome, NoteWrite, TitleGuard};
 use uuid::Uuid;
 
+use crate::enterprise::entities::correction::InvoiceCorrection;
 use crate::enterprise::entities::invoice::Invoice;
+use crate::enterprise::entities::number_voiding::{NumberRange, NumberVoiding};
 use crate::enterprise::value_objects::invoice::{
     FileKind, InvoiceDirection, InvoiceKind, InvoiceOperation, IssueStatus, OperationKind,
 };
@@ -111,6 +113,93 @@ pub trait InvoiceRepository: Send + Sync {
         sent_before: DateTime<Utc>,
     ) -> Result<Vec<Invoice>, RepositoryError>;
 
+    async fn corrections(
+        &self,
+        company_id: Uuid,
+        invoice_id: Uuid,
+    ) -> Result<Vec<InvoiceCorrection>, RepositoryError>;
+
+    async fn sending_corrections(
+        &self,
+        company_id: Uuid,
+        sent_before: DateTime<Utc>,
+    ) -> Result<Vec<InvoiceCorrection>, RepositoryError>;
+
+    async fn correction_xml(
+        &self,
+        company_id: Uuid,
+        invoice_id: Uuid,
+        sequence: i16,
+    ) -> Result<Option<Vec<u8>>, RepositoryError>;
+
+    async fn register_correction(
+        &self,
+        correction: &InvoiceCorrection,
+    ) -> Result<(), RepositoryError>;
+
+    async fn save_correction(
+        &self,
+        correction: &InvoiceCorrection,
+        event_xml: Option<&str>,
+        action: Option<&ActionPerformed>,
+    ) -> Result<(), RepositoryError>;
+
+    async fn rejected_in_range(
+        &self,
+        company_id: Uuid,
+        range: &NumberRange,
+    ) -> Result<Vec<Invoice>, RepositoryError>;
+
+    async fn number_in_use(
+        &self,
+        company_id: Uuid,
+        range: &NumberRange,
+    ) -> Result<Option<(i64, IssueStatus)>, RepositoryError>;
+
+    async fn overlapping_voiding(
+        &self,
+        company_id: Uuid,
+        range: &NumberRange,
+    ) -> Result<Option<NumberVoiding>, RepositoryError>;
+
+    async fn voidings(
+        &self,
+        company_id: Uuid,
+        page: &PageRequest,
+    ) -> Result<Page<NumberVoiding>, RepositoryError>;
+
+    async fn find_voiding(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+    ) -> Result<Option<NumberVoiding>, RepositoryError>;
+
+    async fn sending_voidings(
+        &self,
+        company_id: Uuid,
+        sent_before: DateTime<Utc>,
+    ) -> Result<Vec<NumberVoiding>, RepositoryError>;
+
+    async fn voiding_xml(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+    ) -> Result<Option<Vec<u8>>, RepositoryError>;
+
+    async fn register_voiding(
+        &self,
+        voiding: &NumberVoiding,
+        action: &ActionPerformed,
+    ) -> Result<(), RepositoryError>;
+
+    async fn save_voiding(
+        &self,
+        voiding: &NumberVoiding,
+        xml: Option<&str>,
+        action: Option<&ActionPerformed>,
+        voided: &[(Invoice, ActionPerformed)],
+    ) -> Result<(), RepositoryError>;
+
     async fn last_vehicle_ufs(
         &self,
         company_id: Uuid,
@@ -130,6 +219,15 @@ pub trait InvoiceRepository: Send + Sync {
         environment: NfeEnvironment,
         series: i32,
     ) -> Result<Option<i64>, RepositoryError>;
+
+    /// The first number from `number` on that no voiding, sending or registered, holds.
+    async fn next_free_number(
+        &self,
+        company_id: Uuid,
+        environment: NfeEnvironment,
+        series: i32,
+        number: i64,
+    ) -> Result<i64, RepositoryError>;
 
     async fn details(
         &self,

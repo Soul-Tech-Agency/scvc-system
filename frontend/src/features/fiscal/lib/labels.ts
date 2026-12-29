@@ -167,6 +167,10 @@ export function invoiceCountText(count: number): string {
   return countText(count, "nota", "notas");
 }
 
+export function voidingCountText(count: number): string {
+  return countText(count, "inutilização", "inutilizações");
+}
+
 export function profileCountText(count: number): string {
   return countText(count, "perfil", "perfis");
 }

@@ -81,16 +81,32 @@ fn grouped(number: i64) -> String {
     text
 }
 
-fn number_below_highest(environment: NfeEnvironment, highest: i64) -> UseCaseError {
-    let (field, name) = match environment {
+fn field_and_name(environment: NfeEnvironment) -> (&'static str, &'static str) {
+    match environment {
         NfeEnvironment::Homologation => ("last_homologation_number", "homologação"),
         NfeEnvironment::Production => ("last_production_number", "produção"),
-    };
+    }
+}
+
+fn number_below_highest(environment: NfeEnvironment, highest: i64) -> UseCaseError {
+    let (field, name) = field_and_name(environment);
     invalid(
         field,
         &format!(
             "Este sistema já tem a nota nº {} nesta série em {name}. Informe um número igual ou maior.",
             grouped(highest)
+        ),
+    )
+}
+
+fn number_voided(environment: NfeEnvironment, next: i64, last_voided: i64) -> UseCaseError {
+    let (field, name) = field_and_name(environment);
+    invalid(
+        field,
+        &format!(
+            "O número {} desta série já foi inutilizado ou está sendo inutilizado em {name}. O último número usado precisa ser {} ou maior.",
+            grouped(next),
+            grouped(last_voided)
         ),
     )
 }
@@ -145,7 +161,7 @@ impl UpdateProfileUseCase {
         }
     }
 
-    async fn above_every_note(
+    async fn check_next_number(
         &self,
         actor: &Actor,
         data: &ProfileData,
@@ -175,6 +191,13 @@ impl UpdateProfileUseCase {
                 .await?;
             if let Some(highest) = highest.filter(|highest| next <= *highest) {
                 return Err(number_below_highest(environment, highest));
+            }
+            let free = self
+                .invoice_repository
+                .next_free_number(actor.company_id(), environment, series, next)
+                .await?;
+            if free != next {
+                return Err(number_voided(environment, next, free - 1));
             }
         }
         Ok(())
@@ -271,7 +294,7 @@ impl UpdateProfileUseCase {
                 }
             }
         }
-        self.above_every_note(actor, &data, changes).await?;
+        self.check_next_number(actor, &data, changes).await?;
         profile.change(data.clone())?;
 
         let after = profile_json(&profile);
@@ -303,7 +326,7 @@ impl UpdateProfileUseCase {
                 return Err(counter_locked());
             }
             Err(RepositoryError::Conflict(name)) if name == NUMBER_BELOW_HIGHEST_CONFLICT => {
-                self.above_every_note(actor, &data, changes).await?;
+                self.check_next_number(actor, &data, changes).await?;
                 return Err(RepositoryError::Conflict(name).into());
             }
             other => other?,

@@ -888,15 +888,18 @@ pub struct Fingerprinted<'a> {
 }
 
 pub fn fingerprint(input: Fingerprinted<'_>) -> String {
-    let value = json!({
+    hash_of(&json!({
         "company_id": input.company_id,
         "operation": input.operation.as_str(),
         "sale_id": input.sale_id,
         "invoice_id": input.invoice_id,
         "tax_rule_id": input.tax_rule_id,
         "document": input.document,
-    });
-    Sha256::digest(canonical(&value).as_bytes())
+    }))
+}
+
+pub fn hash_of(value: &Value) -> String {
+    Sha256::digest(canonical(value).as_bytes())
         .iter()
         .map(|byte| format!("{byte:02x}"))
         .collect()

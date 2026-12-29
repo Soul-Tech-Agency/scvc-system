@@ -1,3 +1,4 @@
+use crate::enterprise::value_objects::correction_status::CorrectionStatus;
 use crate::enterprise::value_objects::destination::Destination;
 use crate::enterprise::value_objects::fiscal_operation::FiscalOperation;
 use crate::enterprise::value_objects::invoice::{
@@ -30,6 +31,14 @@ pub fn system_profile(key: SystemTaxProfile) -> &'static str {
 pub fn fiscal_operation(operation: FiscalOperation) -> &'static str {
     match operation {
         FiscalOperation::Sale => "Venda",
+    }
+}
+
+pub fn correction(status: CorrectionStatus) -> &'static str {
+    match status {
+        CorrectionStatus::Sending => "Enviando",
+        CorrectionStatus::Registered => "Registrada",
+        CorrectionStatus::Rejected => "Recusada",
     }
 }
 

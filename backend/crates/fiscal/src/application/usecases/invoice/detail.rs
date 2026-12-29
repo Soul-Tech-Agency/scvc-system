@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use chrono::{DateTime, Utc};
 use shared_kernel::nfe::CompanyRole;
 use shared_kernel::value_objects::PAYROLL_READ;
@@ -14,6 +16,8 @@ use crate::application::repositories::traits::invoice_repository::{
     InvoiceRepository, ReceivedDetails,
 };
 use crate::application::usecases::import::view::visibility;
+use crate::application::usecases::unique;
+use crate::enterprise::entities::correction::{InvoiceCorrection, in_force};
 use crate::enterprise::entities::invoice::Invoice;
 
 pub const DUPLICATAS_READ: &str = "read";
@@ -38,8 +42,16 @@ pub struct Protocol {
     pub number: String,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CorrectionView {
+    pub letter: InvoiceCorrection,
+    pub in_force: bool,
+    pub sent_by_name: Option<String>,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct InvoiceDetail {
+    pub corrections: Vec<CorrectionView>,
     pub signature_problem: Option<String>,
     pub signature_kept_by: Option<Uuid>,
     pub signature_kept_by_name: Option<String>,
@@ -154,6 +166,32 @@ async fn link_suggestion(
     })
 }
 
+async fn corrections(
+    sources: &DetailSources<'_>,
+    company_id: Uuid,
+    invoice: &Invoice,
+) -> Result<Vec<CorrectionView>, UseCaseError> {
+    let letters = sources
+        .invoices
+        .corrections(company_id, invoice.id())
+        .await?;
+    let senders = unique(letters.iter().filter_map(|letter| letter.sent_by).collect());
+    let names = if senders.is_empty() {
+        HashMap::new()
+    } else {
+        sources.members.names(company_id, &senders).await?
+    };
+    let current = in_force(&letters).map(|letter| letter.id);
+    Ok(letters
+        .into_iter()
+        .map(|letter| CorrectionView {
+            in_force: current == Some(letter.id),
+            sent_by_name: letter.sent_by.and_then(|id| names.get(&id).cloned()),
+            letter,
+        })
+        .collect())
+}
+
 pub async fn load_detail(
     sources: &DetailSources<'_>,
     actor: &Actor,
@@ -161,7 +199,10 @@ pub async fn load_detail(
     details: Option<&ReceivedDetails>,
 ) -> Result<InvoiceDetail, UseCaseError> {
     if !invoice.is_received() {
-        return Ok(InvoiceDetail::default());
+        return Ok(InvoiceDetail {
+            corrections: corrections(sources, actor.company_id(), invoice).await?,
+            ..InvoiceDetail::default()
+        });
     }
     let company_id = actor.company_id();
     let kept_by = details.and_then(|details| details.signature_kept_by);
@@ -186,6 +227,7 @@ pub async fn load_detail(
     let retention_ended =
         shared_kernel::retention::retained_until(invoice.issued_on()) < today_brasilia();
     Ok(InvoiceDetail {
+        corrections: Vec::new(),
         signature_problem: details.and_then(|details| details.signature_problem.clone()),
         signature_kept_by: kept_by,
         signature_kept_by_name,

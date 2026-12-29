@@ -3076,6 +3076,54 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/invoices/{id}/corrections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["fiscal_invoice_correct"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/invoices/{id}/corrections/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["fiscal_invoice_correct_preview"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/invoices/{id}/corrections/{sequence}/xml": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["fiscal_invoice_correction_download"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/invoices/{id}/partner-draft": {
         parameters: {
             query?: never;
@@ -3390,6 +3438,54 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["inventory_movement_reverse"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/number-voidings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["fiscal_number_voiding_list"];
+        put?: never;
+        post: operations["fiscal_number_void"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/number-voidings/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["fiscal_number_void_preview"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/number-voidings/{id}/xml": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["fiscal_number_voiding_download"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -10038,6 +10134,15 @@ export interface components {
         CopyTemplateBody: {
             name?: string | null;
         };
+        CorrectInvoiceBody: {
+            /**
+             * Format: int32
+             * @example 1
+             */
+            expected_sequence?: number | null;
+            /** @example A transportadora correta é a Boa Viagem */
+            text: string;
+        };
         CorrectRunBody: {
             /** Format: int32 */
             base_number: number;
@@ -10045,6 +10150,39 @@ export interface components {
             /** @example Faltou a gratificação */
             reason: string;
             reported: components["schemas"]["TotalsData"];
+        };
+        CorrectionPreviewBody: {
+            data: components["schemas"]["CorrectionPreviewData"];
+        };
+        CorrectionPreviewData: {
+            access_key: string | null;
+            /** @example homologation */
+            environment: string;
+            /**
+             * Format: int32
+             * @example 1
+             */
+            expected_sequence: number;
+            in_force: components["schemas"]["InvoiceCorrectionData"] | null;
+            /** Format: uuid */
+            invoice_id: string;
+            /** Format: date */
+            issued_on: string;
+            number: string;
+            /** @example João da Silva */
+            recipient_name: string | null;
+            series: string | null;
+            /** @example A transportadora correta é a Boa Viagem */
+            text: string;
+            /**
+             * Format: int64
+             * @example 6500000
+             */
+            total: number;
+        };
+        CorrectionPreviewRequestBody: {
+            /** @example A transportadora correta é a Boa Viagem */
+            text: string;
         };
         /** @enum {string} */
         CorrectionSourceData: "user" | "scale" | "scale_transport" | "scale_redo";
@@ -12965,6 +13103,40 @@ export interface components {
             protocol: string;
             reason: string;
         };
+        InvoiceCorrectionBody: {
+            data: components["schemas"]["InvoiceCorrectionData"];
+        };
+        InvoiceCorrectionData: {
+            /** @example 135 */
+            code: string | null;
+            /** Format: uuid */
+            id: string;
+            /** @example Evento registrado e vinculado a NF-e */
+            message: string | null;
+            /** @example 141260000000088 */
+            protocol: string | null;
+            /** Format: date-time */
+            registered_at: string | null;
+            /** Format: date-time */
+            sent_at: string;
+            /** Format: uuid */
+            sent_by: string | null;
+            /**
+             * Format: int32
+             * @example 1
+             */
+            sequence: number;
+            /** @example registered */
+            status: string;
+            /** @example A transportadora correta é a Boa Viagem */
+            text: string;
+        };
+        InvoiceCorrectionItemData: components["schemas"]["InvoiceCorrectionData"] & {
+            in_force: boolean;
+            late: boolean;
+            /** @example Ana Souza */
+            sent_by_name: string | null;
+        };
         InvoiceData: {
             access_key: string | null;
             /** @example recipient */
@@ -13011,6 +13183,7 @@ export interface components {
             data: components["schemas"]["InvoiceDetailData"];
         };
         InvoiceDetailData: components["schemas"]["InvoiceData"] & {
+            corrections: components["schemas"]["InvoiceCorrectionItemData"][];
             duplicatas: components["schemas"]["InvoiceDuplicatasData"] | null;
             link_suggestion: components["schemas"]["LinkSuggestionData"] | null;
             protocol: components["schemas"]["InvoiceProtocolData"] | null;
@@ -13968,6 +14141,60 @@ export interface components {
             max_decimals: number;
             /** @example 0 */
             min: string;
+        };
+        NumberVoidingBody: {
+            data: components["schemas"]["NumberVoidingData"];
+        };
+        NumberVoidingData: {
+            /** @example 102 */
+            code: string | null;
+            /**
+             * Format: int64
+             * @example 4
+             */
+            count: number;
+            /** @example homologation */
+            environment: string;
+            /**
+             * Format: int64
+             * @example 12
+             */
+            first_number: number;
+            /** Format: uuid */
+            id: string;
+            /**
+             * Format: int64
+             * @example 15
+             */
+            last_number: number;
+            late: boolean;
+            /** @example Inutilização de número homologado */
+            message: string | null;
+            /** @example 141260000000102 */
+            protocol: string | null;
+            /** @example Números pulados na troca de sistema */
+            reason: string;
+            /** Format: date-time */
+            registered_at: string | null;
+            /** Format: date-time */
+            sent_at: string;
+            /** Format: uuid */
+            sent_by: string | null;
+            /**
+             * Format: int32
+             * @example 1
+             */
+            series: number;
+            /** @example registered */
+            status: string;
+        };
+        NumberVoidingItemData: components["schemas"]["NumberVoidingData"] & {
+            /** @example Ana Souza */
+            sent_by_name: string | null;
+        };
+        NumberVoidingListBody: {
+            data: components["schemas"]["NumberVoidingItemData"][];
+            meta: components["schemas"]["PageMeta"];
         };
         OAuthError: {
             /** @example invalid_grant */
@@ -22054,6 +22281,81 @@ export interface components {
         ViewerTokenRequestBody: {
             /** @example read */
             action: string;
+        };
+        VoidNumbersBody: {
+            /**
+             * Format: int64
+             * @example 12
+             */
+            first_number: number;
+            /**
+             * Format: int64
+             * @example 15
+             */
+            last_number: number;
+            preview_sha256?: string | null;
+            /** @example Números pulados na troca de sistema */
+            reason: string;
+        };
+        VoidingNoteData: {
+            /** Format: uuid */
+            id: string;
+            /** @example 12 */
+            number: string;
+            /** @example João da Silva */
+            recipient_name: string | null;
+            /** Format: uuid */
+            sale_id: string | null;
+        };
+        VoidingPreviewBody: {
+            data: components["schemas"]["VoidingPreviewData"];
+        };
+        VoidingPreviewData: {
+            /**
+             * Format: int64
+             * @example 4
+             */
+            count: number;
+            /** @example homologation */
+            environment: string;
+            /**
+             * Format: int64
+             * @example 12
+             */
+            first_number: number;
+            /**
+             * Format: int64
+             * @example 15
+             */
+            last_number: number;
+            /**
+             * Format: int64
+             * @example 20
+             */
+            next_number: number;
+            preview_sha256: string;
+            /** @example Números pulados na troca de sistema */
+            reason: string;
+            rejected_notes: components["schemas"]["VoidingNoteData"][];
+            /**
+             * Format: int32
+             * @example 1
+             */
+            series: number;
+        };
+        VoidingPreviewRequestBody: {
+            /**
+             * Format: int64
+             * @example 12
+             */
+            first_number: number;
+            /**
+             * Format: int64
+             * @example 15
+             */
+            last_number: number;
+            /** @example Números pulados na troca de sistema */
+            reason: string;
         };
         /**
          * @description Grams: the linked tickets' measured final weight, what the client's withdrawals took with the
@@ -39346,7 +39648,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Invalid data (`invalid`, with `field`: `series` outside 0 to 889, a last number outside 0 to 999,999,998 or below a note of that environment and series), or an environment's counter changed, without a series change, after that environment's first issued note on the current series (`next_number_locked`) */
+            /** @description Invalid data (`invalid`, with `field`: `series` outside 0 to 889, a last number outside 0 to 999,999,998, below a note of that environment and series, or right before a voided number), or an environment's counter changed, without a series change, after that environment's first issued note on the current series (`next_number_locked`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -44981,7 +45283,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The note, an issued one with its answers and cancellation; a received one with its signature, protocol, duplicatas, title and link suggestion */
+            /** @description The note, an issued one with its answers, cancellation, and correction letters (`corrections`, newest first: `status` sending, registered or rejected; `in_force` on the latest registered one); a received one with its signature, protocol, duplicatas, title and link suggestion */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -45334,6 +45636,288 @@ export interface operations {
             };
             /** @description SEFAZ could not be reached (`gateway_error`; the note keeps a mark that a cancellation was sent without an answer, and the next cancellation asks SEFAZ first), or SEFAZ could not say whether an earlier unanswered cancellation was registered (`cancel_status_unknown`; nothing was sent) */
             502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    fiscal_invoice_correct: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The note's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        /** @description Sends a correction letter (CC-e) of an authorized note to SEFAZ, in the note's own environment. `text` has 15 to 1,000 characters in one line, only those of the event's official schema (from the space to `ÿ`), and replaces every earlier letter. With `expected_sequence` (the one the preview answered) it is sent only if that is still the note's next sequence */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CorrectInvoiceBody"];
+            };
+        };
+        responses: {
+            /** @description The letter registered at SEFAZ, with its protocol */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvoiceCorrectionBody"];
+                };
+            };
+            /** @description Malformed request or an unknown field (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `invoice:update` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such note in the company (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The earlier letter has no answer yet (`correction_pending`), or the note changed after `expected_sequence` was read (`correction_preview_changed`); nothing is sent */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description A note not authorized or with an unanswered cancellation (`invoice_not_correctable`), a text outside the limits or with a character SEFAZ does not accept (`invalid` on `text`), 20 numbers already taken (`correction_limit_reached`), no valid certificate (`fiscal_profile_incomplete`), or SEFAZ refused it (`correction_rejected`, with SEFAZ's message; the letter is kept as refused) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description SEFAZ could not be reached (`gateway_error`): the letter stays `sending` and the 5-minute check settles it */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    fiscal_invoice_correct_preview: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The note's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        /** @description Runs every check of the correction letter without saving, signing, or calling SEFAZ */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CorrectionPreviewRequestBody"];
+            };
+        };
+        responses: {
+            /** @description The note, the letter in force that this one would replace, the text as it would be sent, and `expected_sequence`, to send with the letter */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CorrectionPreviewBody"];
+                };
+            };
+            /** @description Malformed request or an unknown field (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `invoice:update` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such note in the company (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The earlier letter has no answer yet (`correction_pending`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The letter's own codes: `invoice_not_correctable`, `invalid` on `text`, `correction_limit_reached`, `fiscal_profile_incomplete` */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description finance or party could not be read (`gateway_error`) */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    fiscal_invoice_correction_download: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The note's id */
+                id: string;
+                /** @description The letter's sequence in the note, 1 to 20 */
+                sequence: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The registered letter's event XML (`procEventoNFe`), named `<access_key>-cce-<sequence>.xml` */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/xml": string;
+                };
+            };
+            /** @description Malformed id or sequence (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `invoice:read` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such note in the company, or no registered letter with this sequence (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -47583,6 +48167,327 @@ export interface operations {
             };
             /** @description `grain_debt_charge_reversal_unavailable` for a grain-debt charge (not reversible yet, nothing written); `movement_not_reversible` with `error.reason` (`already_reversed`, `is_reversal` or `not_reversible`); `harvest_closing_in_force` with `error.harvest_id` (manual reversals only: a closing in force, partial included, on the original's `used_in_harvest_id` or a line's `harvest_id`); `exit_covers_ticket`, with `ticket_id` and `scale_code` in `error.details` (a manual exit that covers a ticket marked "Não lançar"; undo the mark first); `negative_balance_unconfirmed` with `error.balance` (a manual reversal taking a partner's balance below zero without `confirm_negative_balance`); `insufficient_stock` (with `error.balance` on a manual reversal of the company's own stock, flag or not; as today on the other reversals); `invalid` on `reason`, or with `field` `lines.<index>.quantity` when a balance would pass the largest quantity or value it holds */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    fiscal_number_voiding_list: {
+        parameters: {
+            query?: {
+                /** @example 1 */
+                page?: number;
+                /** @example 20 */
+                per_page?: number;
+            };
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The company's voidings, newest first (`status` sending, registered or rejected; `late` when SEFAZ has not answered for an hour) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NumberVoidingListBody"];
+                };
+            };
+            /** @description Malformed parameters (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `invoice:read` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Invalid page (`invalid`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    fiscal_number_void: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Asks SEFAZ to void (inutilizar) numbers of the profile's current series and environment that the system already passed, at most 10,000 at once. `reason` has 15 to 255 characters, only those of the official schema (from the space to `ÿ`). It can't be undone. With `preview_sha256` (the one the preview answered) it is sent only if the numbers did not change since */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VoidNumbersBody"];
+            };
+        };
+        responses: {
+            /** @description The numbers voided at SEFAZ, with the protocol; each rejected note among them became `voided` */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NumberVoidingBody"];
+                };
+            };
+            /** @description Malformed request or an unknown field (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `invoice:update` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The numbers changed after the preview (`voiding_preview_changed`), or changed at the same time (`conflict`); nothing is sent */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description A number or a reason outside the limits (`invalid` on the field), a company whose document is a CPF (`voiding_needs_cnpj`), numbers at or above the next one (`numbers_not_skipped`), a number of a note not rejected (`numbers_in_use`), numbers already voided or being voided (`numbers_already_voided`), an incomplete profile (`fiscal_profile_incomplete`, `nfe_data_pending`), or SEFAZ refused it (`voiding_rejected`, with SEFAZ's message; the request is kept as refused) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description SEFAZ could not be reached (`gateway_error`): the request stays `sending` and the 5-minute check settles it */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    fiscal_number_void_preview: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Runs every check of the voiding without saving, signing, or calling SEFAZ */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VoidingPreviewRequestBody"];
+            };
+        };
+        responses: {
+            /** @description The series, environment and numbers as they would be sent, the rejected notes among them, and `preview_sha256`, to send with the voiding */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VoidingPreviewBody"];
+                };
+            };
+            /** @description Malformed request or an unknown field (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `invoice:update` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The voiding's own codes: `invalid`, `voiding_needs_cnpj`, `numbers_not_skipped`, `numbers_in_use`, `numbers_already_voided`, `fiscal_profile_incomplete`, `nfe_data_pending` */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description finance or party could not be read (`gateway_error`) */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    fiscal_number_voiding_download: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The voiding's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The registered voiding's XML (`ProcInutNFe`) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/xml": string;
+                };
+            };
+            /** @description Malformed id (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `invoice:read` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such voiding in the company, or not registered (`not_found`) */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
