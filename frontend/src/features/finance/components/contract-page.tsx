@@ -21,15 +21,16 @@ import { StatusBadge } from "@/components/shared/status-badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useActiveCompany, useCan } from "@/lib/account/active-company-context";
-import { errorMessage } from "@/lib/api/api-error";
+import { errorMessage, isHandledByTheShell } from "@/lib/api/api-error";
 import { focusPageHeading } from "@/lib/focus-page-heading";
-import { formatCalendarDate, formatMoney } from "@/lib/formatters";
+import { formatCalendarDate, formatDateTime, formatMoney } from "@/lib/formatters";
+import { notify } from "@/lib/notify";
 import { usePageError } from "@/lib/page-hold";
 import { todayInBrasilia } from "@/lib/period";
 import { useMediaQuery } from "@/lib/use-media-query";
 
 import { useContractLinks, type ContractLink } from "../api/contract-links";
-import { useContract, type Barter, type BarterPurchase, type Contract } from "../api/contracts";
+import { useContract, useTolerateContract, type Barter, type BarterPurchase, type Contract } from "../api/contracts";
 import { useContractFixations, type Fixation } from "../api/fixations";
 import { contractKeys } from "../api/keys";
 import { LATEST_DELIVERIES, usePurchases } from "../api/purchases";
@@ -141,8 +142,30 @@ function dueWordOf(contract: Contract): string {
   return CONTRACT_KIND_TEXTS[kind].word;
 }
 
-function Notices({ contract, today }: { contract: Contract; today: string }) {
+const TOLERANCE_TEXTS = {
+  tolerate: "Tolerar diferença",
+  undo: "Voltar a avisar",
+  tolerated: "Diferença tolerada.",
+  undone: "O aviso da diferença voltou.",
+};
+
+function Notices({ contract, today, onUndo }: { contract: Contract; today: string; onUndo: (() => void) | null }) {
   const notices: ReactNode[] = [];
+  if (contract.tolerated) {
+    notices.push(
+      <Alert key="tolerated" variant="info" role="status">
+        <Info aria-hidden="true" />
+        <AlertDescription>
+          {`Diferença tolerada por ${contract.tolerated.by.name ?? "um usuário removido"} em ${formatDateTime(contract.tolerated.at)}. Os números não mudam.`}
+          {onUndo ? (
+            <Button type="button" variant="outline" className="mt-2 flex" onClick={onUndo}>
+              {TOLERANCE_TEXTS.undo}
+            </Button>
+          ) : null}
+        </AlertDescription>
+      </Alert>,
+    );
+  }
   if (contract.status === "closed" && contract.closed_at) {
     notices.push(
       <Alert key="closed" variant="info" role="status">
@@ -501,7 +524,15 @@ function ProgressLine({ label, value, of }: { label: string; value: number | nul
   );
 }
 
-function ValueProgressSection({ progress, open }: { progress: ValueProgress; open: boolean }) {
+function ValueProgressSection({
+  progress,
+  open,
+  tolerated,
+}: {
+  progress: ValueProgress;
+  open: boolean;
+  tolerated: boolean;
+}) {
   return (
     <section aria-labelledby="andamento" className="flex flex-col gap-3">
       <SectionHeading id="andamento">{CONTRACT_PAGE_TEXTS.progress}</SectionHeading>
@@ -535,7 +566,7 @@ function ValueProgressSection({ progress, open }: { progress: ValueProgress; ope
           <span className="text-muted-foreground">{BY_VALUE_TEXTS.countsWhenPriced}</span>
         </p>
       ) : null}
-      {!open && progress.missing > 0 ? (
+      {!open && !tolerated && progress.missing > 0 ? (
         <p className="text-sm font-medium tabular-nums">{`Faltaram ${formatMoney(progress.missing)}`}</p>
       ) : null}
     </section>
@@ -617,6 +648,18 @@ function ContractView({ contract }: { contract: Contract }) {
     commissions: useCan("commission:read"),
   };
   const queryClient = useQueryClient();
+  const tolerance = useTolerateContract();
+  const setTolerated = async (tolerated: boolean) => {
+    if (tolerance.isPending) return;
+    try {
+      await tolerance.mutateAsync({ id: contract.id, tolerated });
+      notify.success(tolerated ? TOLERANCE_TEXTS.tolerated : TOLERANCE_TEXTS.undone);
+      if (!tolerated) focusPageHeading();
+    } catch (error) {
+      if (!isHandledByTheShell(error)) notify.error(errorMessage(error));
+    }
+  };
+  const short = contract.delivered > 0 && ((contract.missing ?? 0) > 0 || (contract.missing_value ?? 0) > 0);
   const fixations = useContractFixations(contract.id, { enabled: saleToBeFixed && can.readFixations });
   const links = useContractLinks(contract, { enabled: can.readLinks && !isFarm && !byValue });
   const purchases = usePurchases(
@@ -675,6 +718,9 @@ function ContractView({ contract }: { contract: Contract }) {
       : []),
     ...(open && can.update
       ? [{ kind: "select" as const, label: "Encerrar contrato", onSelect: () => show({ kind: "close" }) }]
+      : []),
+    ...(can.update && short && !contract.tolerated
+      ? [{ kind: "select" as const, label: TOLERANCE_TEXTS.tolerate, onSelect: () => void setTolerated(true) }]
       : []),
     ...(canReadDeliveries
       ? [
@@ -802,12 +848,12 @@ function ContractView({ contract }: { contract: Contract }) {
           </div>
         }
       />
-      <Notices contract={contract} today={today} />
+      <Notices contract={contract} today={today} onUndo={can.update ? () => void setTolerated(false) : null} />
       <AboutSection contract={contract} today={today} onNumber={() => show({ kind: "number" })} onBuyers={() => show({ kind: "buyers" })} buyersButton={buyersButton} />
       {contract.barter ? <BarterSection contract={contract} barter={contract.barter} /> : null}
       <SignedCopiesSection contract={contract} headingRef={copiesHeading} />
       {kind === "sale" ? <QualitySection contract={contract} /> : null}
-      {progress ? <ValueProgressSection progress={progress} open={open} /> : <ProgressSection contract={contract} />}
+      {progress ? <ValueProgressSection progress={progress} open={open} tolerated={Boolean(contract.tolerated)} /> : <ProgressSection contract={contract} />}
       {contract.brokerage ? (
         <BrokerageSection
           contract={contract}

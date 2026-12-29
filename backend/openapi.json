@@ -13337,6 +13337,122 @@
         ]
       }
     },
+    "/contracts/{id}/tolerance": {
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_contract_tolerance",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The contract's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ContractToleranceBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The contract with `tolerated` set, or absent once taken back: it stops the warning of what is missing and changes no quantity, value, or account. Asking for what it already is changes nothing",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContractBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed id or body, or an unknown field (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `contract:update`, or a caller that is no user (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such contract in the company, or it was removed (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Nothing is missing (`contract_nothing_missing`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      }
+    },
     "/daily-reports/{date}": {
       "get": {
         "tags": [
@@ -83173,6 +83289,17 @@
             "type": "string",
             "example": "open"
           },
+          "tolerated": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ContractToleranceData"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Absent while the difference is not tolerated."
+          },
           "uncovered": {
             "type": [
               "integer",
@@ -83593,6 +83720,34 @@
               "null"
             ],
             "format": "int64"
+          }
+        }
+      },
+      "ContractToleranceBody": {
+        "type": "object",
+        "required": [
+          "tolerated"
+        ],
+        "properties": {
+          "tolerated": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      },
+      "ContractToleranceData": {
+        "type": "object",
+        "required": [
+          "at",
+          "by"
+        ],
+        "properties": {
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "by": {
+            "$ref": "#/components/schemas/AttachmentMemberData"
           }
         }
       },

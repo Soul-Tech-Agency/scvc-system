@@ -279,6 +279,19 @@ impl ContractRepository for FakeFinance {
             .collect())
     }
 
+    async fn tolerances(
+        &self,
+        _company_id: Uuid,
+        ids: &[Uuid],
+    ) -> Result<HashMap<Uuid, crate::enterprise::entities::partner_contract::Stamp>, RepositoryError>
+    {
+        let state = self.state();
+        Ok(ids
+            .iter()
+            .filter_map(|id| state.tolerances.get(id).map(|stamp| (*id, *stamp)))
+            .collect())
+    }
+
     async fn in_use(&self, company_id: Uuid, id: Uuid) -> Result<bool, RepositoryError> {
         let state = self.state();
         Ok(state.purchases.iter().any(|purchase| {

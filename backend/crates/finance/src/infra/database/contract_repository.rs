@@ -12,6 +12,7 @@ use crate::application::repositories::traits::contract_repository::{
     AggregateFigure, ContractFilter, ContractGroupTotals, ContractRepository, ContractTotals,
 };
 use crate::enterprise::entities::contract::{Contract, ContractRecord};
+use crate::enterprise::entities::partner_contract::Stamp;
 use crate::enterprise::value_objects::contract_kind::ContractKind;
 use crate::enterprise::value_objects::contract_number::ContractNumber;
 use crate::enterprise::value_objects::contract_shortfall::{ContractShortfall, ShortfallDebtor};
@@ -583,6 +584,25 @@ impl ContractRepository for PgContractRepository {
             .into_iter()
             .map(GroupRow::into_totals)
             .collect()
+    }
+
+    async fn tolerances(
+        &self,
+        company_id: Uuid,
+        ids: &[Uuid],
+    ) -> Result<HashMap<Uuid, Stamp>, RepositoryError> {
+        let rows: Vec<(Uuid, chrono::DateTime<chrono::Utc>, Uuid)> = sqlx::query_as(
+            "SELECT id, tolerated_at, tolerated_by FROM finance.contracts
+             WHERE company_id = $1 AND id = ANY($2) AND tolerated_at IS NOT NULL",
+        )
+        .bind(company_id)
+        .bind(ids)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows
+            .into_iter()
+            .map(|(id, at, by)| (id, Stamp { at, by }))
+            .collect())
     }
 
     async fn in_use(&self, company_id: Uuid, id: Uuid) -> Result<bool, RepositoryError> {

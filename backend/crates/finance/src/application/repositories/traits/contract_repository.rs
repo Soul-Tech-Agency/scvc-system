@@ -5,6 +5,7 @@ use shared_kernel::{Page, PageRequest, RepositoryError};
 use uuid::Uuid;
 
 use crate::enterprise::entities::contract::Contract;
+use crate::enterprise::entities::partner_contract::Stamp;
 use crate::enterprise::value_objects::contract_kind::ContractKind;
 use crate::enterprise::value_objects::contract_number::ContractNumber;
 use crate::enterprise::value_objects::payment_modality::PaymentModality;
@@ -93,6 +94,13 @@ pub trait ContractRepository: Send + Sync {
         company_id: Uuid,
         filter: &ContractFilter,
     ) -> Result<Vec<ContractGroupTotals>, RepositoryError>;
+
+    /// Who tolerated the difference of each contract, and when; the others are absent.
+    async fn tolerances(
+        &self,
+        company_id: Uuid,
+        ids: &[Uuid],
+    ) -> Result<HashMap<Uuid, Stamp>, RepositoryError>;
 
     async fn in_use(&self, company_id: Uuid, id: Uuid) -> Result<bool, RepositoryError>;
 

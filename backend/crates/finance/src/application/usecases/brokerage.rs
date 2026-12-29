@@ -889,6 +889,9 @@ pub async fn register_brokerage(
     Ok(book)
 }
 
+pub const CONTRACT_STARTED: &str =
+    "O contrato já começou: para incluir um corretor, use outro contrato.";
+
 pub async fn change_brokerage(
     repositories: &Repositories,
     ports: &Ports,
@@ -900,20 +903,18 @@ pub async fn change_brokerage(
     let (input, mut book) = match (patch, current) {
         (BrokeragePatch::Remove, None) => return Ok(Vec::new()),
         (BrokeragePatch::Set(input), None) => {
+            if !contract.barter_purchase_ids().is_empty()
+                || contract.shortfall().is_some()
+                || repositories
+                    .contracts
+                    .in_use(contract.company_id(), contract.id())
+                    .await?
+            {
+                return Err(invalid("broker_id", CONTRACT_STARTED));
+            }
             let terms = input.new_terms()?;
             require_partner(ports, contract.company_id(), terms.broker_id).await?;
             let mut book = Book::start(contract, terms);
-            let earlier = repositories
-                .brokerages
-                .of_contract(contract.company_id(), contract.id())
-                .await?;
-            if earlier.is_empty() {
-                for delivery in
-                    uncovered_deliveries(repositories, contract, book.brokerage.id()).await?
-                {
-                    book.earn(&delivery)?;
-                }
-            }
             book.settle(repositories, ports, actor).await?;
             return Ok(vec![book]);
         }

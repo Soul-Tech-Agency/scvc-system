@@ -246,6 +246,7 @@ pub fn router(
                 .delete(contract::remove),
         )
         .route("/contracts/{id}/close", post(contract::close))
+        .route("/contracts/{id}/tolerance", post(contract::tolerance))
         .route(
             "/partner-contracts",
             post(partner_contract::register).get(partner_contract::list),
@@ -936,6 +937,7 @@ pub struct StatementsApiDoc;
         contract::get,
         contract::update,
         contract::close,
+        contract::tolerance,
         contract::remove,
         partner_contract::register,
         partner_contract::list,

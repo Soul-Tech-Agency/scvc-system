@@ -263,27 +263,6 @@ async fn a_new_rate_revalues_the_commission_wherever_it_is_stored() {
 }
 
 #[tokio::test]
-async fn a_new_brokerage_never_earns_again_what_an_ended_one_earned() {
-    for under in BOTH {
-        let kit = Kit::new();
-        let fixed = contract(&kit, Pricing::Fixed(6_500));
-        let ended = kit.brokerage(&fixed, CommissionRate::PerSack(10), Some("2026-06-30"));
-        let sale = kit.sale(kit.buyer, 500, "2026-03-10T15:00:00Z");
-        let sale = allocate(&kit, sale.id(), &fixed).await;
-        kit.pay(&kit.broker_payable(ended.id()).unwrap(), 5_000);
-        store_under(&kit, &sale, under);
-        change_brokerage(&kit, &fixed, BrokeragePatch::Remove).await;
-        change_brokerage(&kit, &fixed, rate(&kit, "fixed", 50_000)).await;
-
-        change_brokerage(&kit, &fixed, rate(&kit, "per_sack", 20)).await;
-
-        let live = live_commissions(&kit, &sale);
-        assert_eq!(live.len(), 1, "{under:?}");
-        assert_eq!(live[0].brokerage_id(), ended.id(), "{under:?}");
-    }
-}
-
-#[tokio::test]
 async fn a_fixation_values_the_percentage_commission_wherever_it_is_stored() {
     for under in BOTH {
         let kit = Kit::new();

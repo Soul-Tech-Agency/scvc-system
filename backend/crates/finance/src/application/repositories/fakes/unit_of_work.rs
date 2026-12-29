@@ -1333,6 +1333,7 @@ impl UnitOfWork for FakeFinance {
             deleted_board_prices,
             settings,
             contracts,
+            tolerances,
             suggested_numbers: _,
             touched_contracts,
             removed_attachments,
@@ -1567,6 +1568,12 @@ impl UnitOfWork for FakeFinance {
             state.settings.push(current);
         }
         apply_versioned!(state.contracts, contracts);
+        for tolerance in tolerances {
+            match tolerance.stamp {
+                Some(stamp) => state.tolerances.insert(tolerance.contract_id, stamp),
+                None => state.tolerances.remove(&tolerance.contract_id),
+            };
+        }
         for touched in touched_contracts {
             if let Some(slot) = state
                 .contracts

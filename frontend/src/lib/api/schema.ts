@@ -1360,6 +1360,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/contracts/{id}/tolerance": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["finance_contract_tolerance"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/daily-reports/{date}": {
         parameters: {
             query?: never;
@@ -10024,6 +10040,8 @@ export interface components {
             signed: boolean;
             /** @example open */
             status: string;
+            /** @description Absent while the difference is not tolerated. */
+            tolerated?: components["schemas"]["ContractToleranceData"] | null;
             /** Format: int64 */
             uncovered: number | null;
             /** Format: int64 */
@@ -10159,6 +10177,14 @@ export interface components {
             contract_pricing: string | null;
             /** Format: int64 */
             contract_quantity: number | null;
+        };
+        ContractToleranceBody: {
+            tolerated: boolean;
+        };
+        ContractToleranceData: {
+            /** Format: date-time */
+            at: string;
+            by: components["schemas"]["AttachmentMemberData"];
         };
         ContractsTotalsBody: {
             company_kind: components["schemas"]["CompanyKind"];
@@ -32630,6 +32656,91 @@ export interface operations {
                 };
             };
             /** @description With a `charge`, and the contract stays open: nothing is missing, or it is by value at the lousa of the day (`invalid`, `charge`), an amount of 0 or less (`invalid`, `charge.amount`), a due date before today (`invalid`, `charge.due_on`), or a sale contract, not charged here yet (`contract_shortfall_unavailable`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    finance_contract_tolerance: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The contract's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ContractToleranceBody"];
+            };
+        };
+        responses: {
+            /** @description The contract with `tolerated` set, or absent once taken back: it stops the warning of what is missing and changes no quantity, value, or account. Asking for what it already is changes nothing */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContractBody"];
+                };
+            };
+            /** @description Malformed id or body, or an unknown field (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `contract:update`, or a caller that is no user (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such contract in the company, or it was removed (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Nothing is missing (`contract_nothing_missing`) */
             422: {
                 headers: {
                     [name: string]: unknown;

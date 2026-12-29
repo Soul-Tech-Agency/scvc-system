@@ -177,6 +177,16 @@ describe("ContractEditPage", () => {
 });
 
 describe("ContractEditPage, the broker", () => {
+  it("offers no new broker once the contract started, and says why", async () => {
+    editSetup(aContract({ number: "012/2026", delivered: sacks(200) }));
+    renderPage(<ContractEditPage id={CONTRACT_ID} />);
+
+    expect(
+      await screen.findByText("O contrato já começou: para incluir um corretor, use outro contrato."),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("combobox", { name: /Corretor/ })).not.toBeInTheDocument();
+  });
+
   it("changes only the rate while the broker's conta has no payment", async () => {
     const patches = editSetup(aSaleContract({ brokerage: aBrokerage() }));
     renderPage(<ContractEditPage id="c" />);

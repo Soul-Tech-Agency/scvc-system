@@ -5,6 +5,7 @@ pub mod list;
 pub mod next_number;
 pub mod register;
 pub mod remove;
+pub mod tolerate;
 pub mod update;
 
 #[cfg(test)]
@@ -153,6 +154,7 @@ pub fn label_ids<'a>(views: impl Iterator<Item = &'a ContractView>) -> LabelIds 
                 .as_ref()
                 .map(|brokerage| brokerage.broker_id()),
         );
+        ids.members.extend(view.tolerated.map(|stamp| stamp.by));
         for attachment in &view.attachments {
             ids.members.push(attachment.uploaded_by());
             ids.members

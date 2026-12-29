@@ -2897,6 +2897,19 @@ impl PgUnitOfWork {
                 return Err(conflict("contract_attachments"));
             }
         }
+        for tolerance in &changes.tolerances {
+            let updated = sqlx::query(
+                "UPDATE finance.contracts SET tolerated_at = $3, tolerated_by = $4
+                 WHERE id = $1 AND company_id = $2 AND deleted_at IS NULL",
+            )
+            .bind(tolerance.contract_id)
+            .bind(tolerance.company_id)
+            .bind(tolerance.stamp.map(|stamp| stamp.at))
+            .bind(tolerance.stamp.map(|stamp| stamp.by))
+            .execute(&mut *tx)
+            .await?;
+            expect_one(updated.rows_affected(), "contracts")?;
+        }
         for quality in &changes.contract_qualities {
             write_contract_quality(&mut tx, quality).await?;
         }

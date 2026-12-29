@@ -335,6 +335,33 @@ describe("ContractPage", () => {
     await waitFor(() => expect(success).toHaveBeenCalledWith("Contrato encerrado."));
   });
 
+  it("asks to tolerate the difference from the menu", async () => {
+    const bodies: unknown[] = [];
+    serveSaleContract();
+    server.use(
+      http.post("/contracts/{id}/tolerance", async ({ request, response }) => {
+        bodies.push(await request.json());
+        return response(200).json({ data: saleContract });
+      }),
+    );
+    renderPage(<ContractPage id={SALE_CONTRACT_ID} />);
+
+    await userEvent.click(await screen.findByRole("button", { name: "Mais ações" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Tolerar diferença" }));
+
+    await waitFor(() => expect(bodies).toEqual([{ tolerated: true }]));
+  });
+
+  it("says who tolerated, offers to take it back, and keeps the figures", async () => {
+    const tolerated = { at: "2026-03-12T12:00:00Z", by: { user_id: SALE_CONTRACT_ID, name: "Ana" } };
+    serveSaleContract({ ...saleContract, tolerated });
+    renderPage(<ContractPage id={SALE_CONTRACT_ID} />);
+
+    expect(await screen.findByText(/^Diferença tolerada por Ana em /)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Voltar a avisar" })).toBeInTheDocument();
+    expect(plain(section("Andamento"))).toContain("Falta entregar9.000,00 de 10.000,00 sc");
+  });
+
   it("shows dashes, and no warning, for a contract without a quantity", async () => {
     serveSaleContract({ ...saleContract, ...WITHOUT_QUANTITY });
     renderPage(<ContractPage id={SALE_CONTRACT_ID} />);

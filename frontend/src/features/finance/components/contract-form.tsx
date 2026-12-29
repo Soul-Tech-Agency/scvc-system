@@ -125,6 +125,7 @@ import { SuggestedNumberInput } from "./suggested-number-input";
 import { RadioField } from "@/components/shared/radio-field";
 
 export const CONTRACT_FORM_TEXTS = {
+  noNewBroker: "O contrato já começou: para incluir um corretor, use outro contrato.",
   newTitle: "Novo contrato",
   submit: "Cadastrar contrato",
   submitting: "Cadastrando…",
@@ -1215,9 +1216,18 @@ function useContractSteps({
     </>
   );
 
+  const brokerClosed =
+    current !== null &&
+    !current.brokerage &&
+    (current.delivered > 0 || current.fixed > 0 || Boolean(current.barter) || Boolean(current.shortfall));
+
   const extrasStep = (
     <>
-      <ContractBrokerFields form={form} current={current} onAnnounce={onAnnounce} />
+      {brokerClosed ? (
+        <p className="text-sm text-muted-foreground">{CONTRACT_FORM_TEXTS.noNewBroker}</p>
+      ) : (
+        <ContractBrokerFields form={form} current={current} onAnnounce={onAnnounce} />
+      )}
       {dateLocked ? <BrokerDateError form={form} /> : null}
       {kind === "sale" ? <ContractQualityFields form={form} /> : null}
     </>

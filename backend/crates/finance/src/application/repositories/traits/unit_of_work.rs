@@ -28,6 +28,7 @@ use crate::enterprise::entities::intercompany_refund::IntercompanyRefund;
 use crate::enterprise::entities::intercompany_settlement::IntercompanySettlement;
 use crate::enterprise::entities::monthly_withholding::MonthlyWithholding;
 use crate::enterprise::entities::offset::Offset;
+use crate::enterprise::entities::partner_contract::Stamp;
 use crate::enterprise::entities::partner_contract::PartnerContract;
 use crate::enterprise::entities::partner_contract_attachment::PartnerContractAttachment;
 use crate::enterprise::entities::producer_withholding::ProducerWithholding;
@@ -242,6 +243,14 @@ pub struct SettingsChange {
     pub after: Settings,
 }
 
+/// Sets or, with no stamp, takes back the tolerated difference of a contract.
+#[derive(Debug, Clone, Copy)]
+pub struct ContractTolerance {
+    pub company_id: Uuid,
+    pub contract_id: Uuid,
+    pub stamp: Option<Stamp>,
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct Changes {
     /// The request's `Idempotency-Key` and the record it saves: claimed first, before any lock.
@@ -299,6 +308,7 @@ pub struct Changes {
     pub deleted_board_prices: Vec<BoardPrice>,
     pub settings: Option<SettingsChange>,
     pub contracts: Vec<Stored<Contract>>,
+    pub tolerances: Vec<ContractTolerance>,
     pub suggested_numbers: Vec<uuid::Uuid>,
     pub touched_contracts: Vec<Contract>,
     pub removed_attachments: Vec<ContractAttachment>,

@@ -11,6 +11,7 @@ use crate::enterprise::entities::commission::Commission;
 use crate::enterprise::entities::contract::Contract;
 use crate::enterprise::entities::contract_attachment::ContractAttachment;
 use crate::enterprise::entities::contract_link::ContractLink;
+use crate::enterprise::entities::partner_contract::Stamp;
 use crate::enterprise::entities::quality_standard::QualityItems;
 use crate::enterprise::entities::title::Title;
 use crate::enterprise::value_objects::contract_kind::ContractKind;
@@ -57,6 +58,8 @@ pub struct ContractView {
     pub owed: Option<BrokerageOwed>,
     /// The live account of what was charged at the closing (#148), only for who reads titles.
     pub shortfall_title_id: Option<Uuid>,
+    /// Stops the warning of what is missing only; no figure changes.
+    pub tolerated: Option<Stamp>,
     pub quality_items: QualityItems,
     pub barter: Option<BarterView>,
     pub attachments: Vec<ContractAttachment>,
@@ -75,6 +78,7 @@ impl ContractView {
             brokerage: None,
             owed: None,
             shortfall_title_id: None,
+            tolerated: None,
             quality_items,
             barter: None,
             attachments,
@@ -315,6 +319,7 @@ pub async fn views(
             })
             .collect()
     };
+    let mut tolerances = repositories.contracts.tolerances(company_id, &ids).await?;
     let mut barters = barter_views(repositories, &contracts).await?;
     let mut attachments: HashMap<Uuid, Vec<ContractAttachment>> = HashMap::new();
     for attachment in repositories
@@ -355,6 +360,7 @@ pub async fn views(
                 attachments: attachments.remove(&contract.id()).unwrap_or_default(),
                 owed: None,
                 shortfall_title_id: None,
+                tolerated: tolerances.remove(&contract.id()),
                 contract,
                 figures,
                 quality_items,

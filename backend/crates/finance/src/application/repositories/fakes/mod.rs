@@ -107,6 +107,8 @@ pub struct State {
     pub board_prices: Vec<BoardPrice>,
     pub settings: Vec<Settings>,
     pub contracts: Vec<Contract>,
+    pub tolerances:
+        std::collections::HashMap<Uuid, crate::enterprise::entities::partner_contract::Stamp>,
     pub contract_attachments: Vec<ContractAttachment>,
     pub fixations: Vec<Fixation>,
     pub links: Vec<ContractLink>,

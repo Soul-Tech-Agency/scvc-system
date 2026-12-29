@@ -887,6 +887,8 @@ struct ContractRow {
     closed_at: Option<DateTime<Utc>>,
     created_at: DateTime<Utc>,
     deleted_at: Option<DateTime<Utc>>,
+    tolerated_at: Option<DateTime<Utc>>,
+    tolerated_by: Option<Uuid>,
 }
 
 async fn contracts(
@@ -916,12 +918,15 @@ async fn contracts(
         "Contrato por",
         "Valor do contrato",
         "Preço de cada carga",
+        "Diferença tolerada em",
+        "Id de quem tolerou",
     ]);
     each_row(
         conn,
         "SELECT id, kind, number, partner_id, product_id, harvest_id, quantity, agreed_value, pricing,
                 price_per_sack, premium, payment_modality, payment_term_days, payment_due_on,
-                delivery_from, delivery_until, notes, closed_at, created_at, deleted_at
+                delivery_from, delivery_until, notes, closed_at, created_at, deleted_at,
+                tolerated_at, tolerated_by
          FROM finance.contracts
          WHERE company_id = $1 AND id > $2
          ORDER BY id
@@ -963,6 +968,10 @@ async fn contracts(
                 row.agreed_value
                     .map(|_| CsvField::text(labels::load_price(pricing)))
                     .unwrap_or_default(),
+                row.tolerated_at
+                    .map(CsvField::date_time)
+                    .unwrap_or_default(),
+                row.tolerated_by.map(CsvField::uuid).unwrap_or_default(),
             ]);
             Ok(())
         },

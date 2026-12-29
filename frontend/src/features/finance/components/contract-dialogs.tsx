@@ -45,7 +45,7 @@ export function missingValueText(cents: number): string {
 }
 
 type ContractTarget = Pick<Contract, "id" | "kind" | "number" | "partner_name"> &
-  Partial<Pick<Contract, "brokerage" | "missing" | "missing_value">>;
+  Partial<Pick<Contract, "brokerage" | "missing" | "missing_value" | "tolerated">>;
 
 export function closeContractTitle(contract: ContractTarget): string {
   return `Encerrar ${contractInSentence(contract)}?`;
@@ -100,8 +100,9 @@ export function CloseContractDialog({
     staleTime: 0,
     retry: false,
   });
-  const missing = sacks((latest.data ?? target)?.missing ?? 0);
-  const missingValue = (latest.data ?? target)?.missing_value ?? 0;
+  const tolerated = Boolean((latest.data ?? target)?.tolerated);
+  const missing = sacks(tolerated ? 0 : ((latest.data ?? target)?.missing ?? 0));
+  const missingValue = tolerated ? 0 : ((latest.data ?? target)?.missing_value ?? 0);
   return (
     <ConfirmDialog
       open={open && target !== null}

@@ -76,6 +76,11 @@ export async function closeContract(id: string): Promise<Contract> {
   return dataOf(await api.POST("/contracts/{id}/close", { params: { path: { id } } })).data;
 }
 
+export async function tolerateContract({ id, tolerated }: { id: string; tolerated: boolean }): Promise<Contract> {
+  const params = { path: { id } };
+  return dataOf(await api.POST("/contracts/{id}/tolerance", { params, body: { tolerated } })).data;
+}
+
 export async function removeContract(id: string): Promise<Contract> {
   return dataOf(await api.DELETE("/contracts/{id}", { params: { path: { id } } })).data;
 }
@@ -186,6 +191,15 @@ export function useCloseContract() {
         refreshContracts(queryClient),
         queryClient.invalidateQueries({ queryKey: contractLinkKeys.all }),
       ]),
+  });
+}
+
+export function useTolerateContract() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: tolerateContract,
+    onError: (error) => refreshPermissionsOnForbidden(queryClient, error),
+    onSettled: () => refreshContracts(queryClient),
   });
 }
 

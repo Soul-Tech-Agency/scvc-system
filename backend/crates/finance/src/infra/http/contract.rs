@@ -9,7 +9,7 @@ use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 use super::common::{FinanceState, RateBody, RateData, present};
-use super::contract_attachment::ContractAttachmentData;
+use super::contract_attachment::{AttachmentMemberData, ContractAttachmentData};
 use super::quality_standard::{QualityItemBody, QualityItemData, item_inputs};
 use crate::application::usecases::Labels;
 use crate::application::usecases::brokerage::{BrokerageInput, BrokeragePatch};
@@ -28,10 +28,25 @@ use crate::application::usecases::contract::register::{
 use crate::application::usecases::contract::remove::{
     RemoveContractRequest, RemoveContractUseCase,
 };
+use crate::application::usecases::contract::tolerate::{
+    TolerateContractRequest, TolerateContractUseCase,
+};
 use crate::application::usecases::contract::update::{
     UpdateContractRequest, UpdateContractUseCase,
 };
 use crate::enterprise::value_objects::contract_kind::ContractKind;
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct ContractToleranceData {
+    at: DateTime<Utc>,
+    by: AttachmentMemberData,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ContractToleranceBody {
+    tolerated: bool,
+}
 
 #[derive(Debug, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
@@ -350,6 +365,9 @@ impl ContractBuyerData {
 #[derive(Debug, Serialize, ToSchema)]
 pub struct ContractData {
     id: Uuid,
+    /// Absent while the difference is not tolerated.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    tolerated: Option<ContractToleranceData>,
     #[schema(example = "purchase")]
     kind: String,
     #[schema(required = true, example = "004/2026")]
@@ -478,6 +496,12 @@ impl ContractData {
             },
             closed_at: contract.closed_at(),
             shortfall: ContractShortfallData::of(view),
+            tolerated: view.tolerated.map(|stamp| ContractToleranceData {
+                at: stamp.at,
+                by: AttachmentMemberData::new(stamp.by, &|id| {
+                    labels.member(id).map(str::to_string)
+                }),
+            }),
             delivered: figures.delivered,
             missing: figures.missing,
             delivered_value: figures.delivered_value,
@@ -800,6 +824,44 @@ pub async fn update(
                     .barter
                     .map(|barter| barter.map_or_else(Vec::new, |barter| barter.input_purchase_ids)),
                 additional_buyer_ids: body.additional_buyer_ids,
+            },
+        )
+        .await?;
+    Ok(Json(ContractBody {
+        data: ContractData::new(&response.data, &response.labels),
+    }))
+}
+
+#[utoipa::path(
+    post,
+    path = "/contracts/{id}/tolerance",
+    operation_id = "finance_contract_tolerance",
+    tag = "finance",
+    security(("session" = []), ("integration_key" = [])),
+    params(("id" = Uuid, Path, description = "The contract's id")),
+    request_body = ContractToleranceBody,
+    responses(
+        (status = 200, description = "The contract with `tolerated` set, or absent once taken back: it stops the warning of what is missing and changes no quantity, value, or account. Asking for what it already is changes nothing", body = ContractBody),
+        (status = 400, description = "Malformed id or body, or an unknown field (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `contract:update`, or a caller that is no user (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "No such contract in the company, or it was removed (`not_found`)", body = ErrorBody),
+        (status = 422, description = "Nothing is missing (`contract_nothing_missing`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn tolerance(
+    State(finance): FinanceState,
+    actor: Actor,
+    ApiPath(id): ApiPath<Uuid>,
+    ApiJson(body): ApiJson<ContractToleranceBody>,
+) -> Result<Json<ContractBody>, UseCaseError> {
+    let response = TolerateContractUseCase::new(finance.repositories.clone(), finance.ports.clone())
+        .handle(
+            &actor,
+            TolerateContractRequest {
+                id,
+                tolerated: body.tolerated,
             },
         )
         .await?;
