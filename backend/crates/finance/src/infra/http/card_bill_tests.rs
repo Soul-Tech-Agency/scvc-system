@@ -1254,3 +1254,26 @@ async fn the_bills_need_their_permission_and_stay_in_their_company(pool: PgPool)
 
 #[path = "card_payment_tests.rs"]
 mod payments;
+
+#[sqlx::test(migrations = false)]
+async fn a_card_whose_account_has_closed_months_needs_the_owner_to_confirm(pool: PgPool) {
+    let api = api(&pool).await;
+    let bank = api.paying_bank().await;
+    let card = api.credit_card(&bank, NewCard::default()).await;
+    api.close(&card["credit"]["account_id"], "2026-01-01", "counted")
+        .await;
+
+    assert_eq!(
+        api.error(Method::DELETE, &at("cards", &card), None).await,
+        refused("account_has_closed_months")
+    );
+    let (removed, _) = api
+        .owner(
+            Method::DELETE,
+            &format!("{}?confirm_closed_months=true", at("cards", &card)),
+            None,
+        )
+        .await;
+
+    assert_eq!(removed, StatusCode::NO_CONTENT);
+}

@@ -2,7 +2,7 @@ use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
 
-use chrono::{DateTime, NaiveDate, Utc};
+use chrono::{DateTime, NaiveDate, TimeDelta, Utc};
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
@@ -31,31 +31,33 @@ pub struct ListReopenedUseCase {
     months: Arc<dyn MonthCloseRepository>,
 }
 
-type Key = (Option<Uuid>, NaiveDate);
+const SHOWN_AFTER_CLOSED_AGAIN_DAYS: i64 = 7;
 
 type Events<'a> =
     BTreeMap<(Reverse<DateTime<Utc>>, Option<Uuid>), (&'a ReopenEntry, Vec<NaiveDate>)>;
 
-fn not_closed_again<'a>(
-    closes: impl Iterator<Item = (Key, Option<&'a ReopenEntry>)>,
-) -> BTreeMap<Key, &'a ReopenEntry> {
-    let mut latest: BTreeMap<Key, &ReopenEntry> = BTreeMap::new();
-    let mut live: BTreeSet<Key> = BTreeSet::new();
-    for (key, reopen) in closes {
-        match reopen {
-            None => {
-                live.insert(key);
-            }
-            Some(reopen) => {
-                let found = latest.entry(key).or_insert(reopen);
-                if reopen.at > found.at {
-                    *found = reopen;
-                }
-            }
-        }
-    }
-    latest.retain(|key, _| !live.contains(key));
-    latest
+type Key = (Option<Uuid>, NaiveDate);
+
+struct Close<'a> {
+    key: Key,
+    closed_at: DateTime<Utc>,
+    reopen: Option<&'a ReopenEntry>,
+}
+
+/// Every reopening not closed again, and those closed again less than a week before `now`.
+fn still_shown<'a>(closes: &[Close<'a>], now: DateTime<Utc>) -> Vec<(Key, &'a ReopenEntry)> {
+    closes
+        .iter()
+        .filter_map(|close| Some((close.key, close.reopen?)))
+        .filter(|(key, reopen)| {
+            closes
+                .iter()
+                .filter(|other| other.key == *key && other.closed_at >= reopen.at)
+                .map(|other| other.closed_at)
+                .min()
+                .is_none_or(|again| now - again < TimeDelta::days(SHOWN_AFTER_CLOSED_AGAIN_DAYS))
+        })
+        .collect()
 }
 
 impl ListReopenedUseCase {
@@ -67,30 +69,53 @@ impl ListReopenedUseCase {
         let user_id = require_owner_user(actor)?;
         let company_id = actor.company_id();
         let record = self.months.record(company_id, NaiveDate::default()).await?;
+        let now = shared_kernel::now();
         let names_of_accounts: HashMap<Uuid, &str> = record
             .accounts
             .iter()
-            .filter(|account| !account.removed)
             .map(|account| (account.id, account.name.as_str()))
             .collect();
-        let accounts = not_closed_again(
-            record
-                .account_closes
-                .iter()
-                .filter(|close| names_of_accounts.contains_key(&close.account_id))
-                .map(|close| ((Some(close.account_id), close.month), close.reopen.as_ref())),
-        );
-        let mut months = not_closed_again(
-            record
-                .month_closes
-                .iter()
-                .map(|close| ((None, close.month), close.reopen.as_ref())),
-        );
-        months.retain(|(_, month), reopen| {
-            !accounts
-                .iter()
-                .any(|((_, of), found)| of == month && found.at == reopen.at)
+        let account_closes: Vec<Close> = record
+            .account_closes
+            .iter()
+            .map(|close| Close {
+                key: (Some(close.account_id), close.month),
+                closed_at: close.closed_at,
+                reopen: close.reopen.as_ref(),
+            })
+            .collect();
+        let month_closes: Vec<Close> = record
+            .month_closes
+            .iter()
+            .map(|close| Close {
+                key: (None, close.month),
+                closed_at: close.closed_at,
+                reopen: close.reopen.as_ref(),
+            })
+            .collect();
+        let listed: BTreeSet<Uuid> = record
+            .accounts
+            .iter()
+            .filter(|account| !account.removed)
+            .map(|account| account.id)
+            .collect();
+        let mut accounts = still_shown(&account_closes, now);
+        accounts.retain(|((id, _), reopen)| {
+            id.is_some_and(|id| listed.contains(&id))
+                || now - reopen.at < TimeDelta::days(SHOWN_AFTER_CLOSED_AGAIN_DAYS)
         });
+        let mut months = still_shown(&month_closes, now);
+        months.retain(|((_, month), reopen)| {
+            !record.account_closes.iter().any(|close| {
+                close.month == *month
+                    && close
+                        .reopen
+                        .as_ref()
+                        .is_some_and(|found| found.at == reopen.at)
+            })
+        });
+        accounts.sort_by_key(|((_, month), _)| *month);
+        months.sort_by_key(|((_, month), _)| *month);
 
         let mut events: Events = BTreeMap::new();
         for ((account_id, month), reopen) in accounts.into_iter().chain(months) {

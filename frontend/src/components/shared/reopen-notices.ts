@@ -1,4 +1,5 @@
 import { noticeSource, type AppNotice, type NoticeSource } from "@/components/shared/notice-source";
+import { formatDate } from "@/lib/formatters";
 import { formatYearMonth } from "@/lib/month";
 import { useNoticeSoundOn } from "@/lib/notice-sound-setting";
 import type { Membership } from "@/lib/permissions";
@@ -19,7 +20,7 @@ function toNotice({ account_name, months, reopened_at, reopened_by_name, reason 
     id: `${ID}-${reopened_at}-${account_name ?? ""}`.replace(/[^\p{L}\p{N}]+/gu, "-"),
     category: "closing",
     title: account_name === null ? "Mês reaberto" : `Conta ${account_name} reaberta`,
-    detail: `${months.map(formatYearMonth).join(", ")}, por ${reopened_by_name ?? "outro dono"}. Motivo: ${reason}`,
+    detail: `${months.map(formatYearMonth).join(", ")}, por ${reopened_by_name ?? "outro dono"} em ${formatDate(reopened_at)}. Motivo: ${reason}`,
     href: `/financeiro/fechamento/${months[0]}`,
   };
 }

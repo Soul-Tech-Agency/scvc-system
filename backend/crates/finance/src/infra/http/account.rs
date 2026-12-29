@@ -259,7 +259,7 @@ pub struct TransferResultBody {
 pub struct RemoveAccountQuery {
     /// Required `true`, from an owner, for an account with closed months
     #[serde(default)]
-    confirm_closed_months: bool,
+    pub(super) confirm_closed_months: bool,
 }
 
 #[derive(Debug, Deserialize, IntoParams)]

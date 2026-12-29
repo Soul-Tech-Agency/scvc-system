@@ -7894,6 +7894,15 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "name": "confirm_closed_months",
+            "in": "query",
+            "description": "Required `true`, from an owner, for an account with closed months",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -7951,7 +7960,7 @@
             }
           },
           "422": {
-            "description": "A credit card with something owed or in credit (`card_has_balance`)",
+            "description": "A credit card with something owed or in credit (`card_has_balance`), or its account has closed months and the caller is not an owner confirming with `confirm_closed_months` (`account_has_closed_months`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -46020,7 +46029,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Accounts and months reopened by another owner and not closed again. Not paged",
+            "description": "Accounts and months reopened by another owner: every one not closed again, and those closed again in the last 7 days. Not paged",
             "content": {
               "application/json": {
                 "schema": {
@@ -106462,7 +106471,7 @@
             "items": {
               "type": "string"
             },
-            "description": "`yyyy-MM`, ascending: what is still not closed again"
+            "description": "`yyyy-MM`, ascending"
           },
           "reason": {
             "type": "string",

@@ -158,7 +158,7 @@ pub struct ReopenedPeriodData {
     /// Null when only the month was reopened
     #[schema(required = true)]
     account_name: Option<String>,
-    /// `yyyy-MM`, ascending: what is still not closed again
+    /// `yyyy-MM`, ascending
     months: Vec<String>,
     reopened_at: DateTime<Utc>,
     #[schema(required = true)]
@@ -192,7 +192,7 @@ pub struct ReopenedPeriodsBody {
     tag = "finance",
     security(("session" = [])),
     responses(
-        (status = 200, description = "Accounts and months reopened by another owner and not closed again. Not paged", body = ReopenedPeriodsBody),
+        (status = 200, description = "Accounts and months reopened by another owner: every one not closed again, and those closed again in the last 7 days. Not paged", body = ReopenedPeriodsBody),
         (status = 400, description = "No active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Only an owner, signed in (`forbidden`)", body = ErrorBody),

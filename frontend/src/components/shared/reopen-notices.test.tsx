@@ -51,7 +51,7 @@ describe("reopened periods in the bell", () => {
       "href",
       "/financeiro/fechamento/2026-03",
     );
-    expect(screen.getByText("03/2026, 04/2026, por Ana. Motivo: Nota chegou atrasada.")).toBeInTheDocument();
+    expect(screen.getByText("03/2026, 04/2026, por Ana em 02/05/2026. Motivo: Nota chegou atrasada.")).toBeInTheDocument();
   });
 
   it("asks for nothing to who is not an owner", async () => {

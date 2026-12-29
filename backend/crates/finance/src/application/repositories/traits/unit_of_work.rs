@@ -271,6 +271,9 @@ pub struct Changes {
     /// reversal, its row locked `FOR UPDATE` before any title.
     pub intercompany_settlements: Vec<Stored<IntercompanySettlement>>,
     pub accounts: Vec<Stored<Account>>,
+    /// An owner confirmed removing an account with closed months; otherwise the commit refuses a
+    /// removal when a close appeared before the account's row lock.
+    pub closed_months_confirmed: bool,
     pub purged_accounts: Vec<Account>,
     /// ADR 0053 D4, step 4 of the lock order: after the name key, before any other row.
     pub cards: Vec<Stored<Card>>,

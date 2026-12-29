@@ -752,7 +752,7 @@ impl Bench {
 }
 
 #[tokio::test]
-async fn the_other_owners_see_a_reopen_until_it_is_closed_again() {
+async fn the_other_owners_see_a_reopen_until_a_week_after_it_is_closed_again() {
     let bench = Bench::new();
     let cash = bench.only_cash();
     let (actor, other) = (bench.owner(), bench.owner());
@@ -770,6 +770,15 @@ async fn the_other_owners_see_a_reopen_until_it_is_closed_again() {
     assert_eq!(month_only[0].reason, REASON);
 
     bench.close_month_as(&actor, JULY).await.unwrap();
+    assert_eq!(bench.reopened_for(&other).await.len(), 1);
+    bench.repository.with(|state| {
+        for close in &mut state.month_closes {
+            close.closed_at -= chrono::TimeDelta::days(8);
+        }
+        for reopen in &mut state.reopens {
+            reopen.at -= chrono::TimeDelta::days(8);
+        }
+    });
     assert!(bench.reopened_for(&other).await.is_empty());
 
     bench

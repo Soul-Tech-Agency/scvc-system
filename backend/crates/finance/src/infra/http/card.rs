@@ -8,6 +8,7 @@ use shared_kernel::{Actor, PageMeta, UseCaseError};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
+use super::account::RemoveAccountQuery;
 use super::common::{FinanceState, present};
 use crate::application::repositories::traits::card_repository::{CardView, CreditView};
 use crate::application::usecases::card::get::{GetCardRequest, GetCardUseCase};
@@ -432,7 +433,10 @@ pub async fn update(
     operation_id = "finance_card_remove",
     tag = "finance",
     security(("session" = []), ("integration_key" = [])),
-    params(("id" = Uuid, Path, description = "The card's id")),
+    params(
+        ("id" = Uuid, Path, description = "The card's id"),
+        RemoveAccountQuery,
+    ),
     responses(
         (status = 204, description = "Removed (soft); the payments made with it keep its name"),
         (status = 400, description = "Malformed id (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
@@ -440,7 +444,7 @@ pub async fn update(
         (status = 403, description = "Missing `account:delete` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such card in the company, or it was removed (`not_found`)", body = ErrorBody),
         (status = 409, description = "The card changed at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "A credit card with something owed or in credit (`card_has_balance`)", body = ErrorBody),
+        (status = 422, description = "A credit card with something owed or in credit (`card_has_balance`), or its account has closed months and the caller is not an owner confirming with `confirm_closed_months` (`account_has_closed_months`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -448,9 +452,16 @@ pub async fn remove(
     State(finance): FinanceState,
     actor: Actor,
     ApiPath(id): ApiPath<Uuid>,
+    ApiQuery(query): ApiQuery<RemoveAccountQuery>,
 ) -> Result<StatusCode, UseCaseError> {
     RemoveCardUseCase::new(finance.repositories.clone())
-        .handle(&actor, RemoveCardRequest { id })
+        .handle(
+            &actor,
+            RemoveCardRequest {
+                id,
+                confirm_closed_months: query.confirm_closed_months,
+            },
+        )
         .await?;
     Ok(StatusCode::NO_CONTENT)
 }

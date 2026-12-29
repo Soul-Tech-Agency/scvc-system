@@ -851,6 +851,14 @@ fn check(state: &State, changes: &Changes) -> Result<(), RepositoryError> {
     check_sharing(state, changes)?;
     check_cards(state, changes)?;
     check_versions!(state.accounts, &changes.accounts, "accounts");
+    if !changes.closed_months_confirmed
+        && changes.accounts.iter().any(|change| {
+            matches!(change, Stored::Changed(account) if account.is_removed()
+                && state.period_closes.iter().any(|close| close.account_id == account.id()))
+        })
+    {
+        return Err(conflict("accounts"));
+    }
     check_versions!(state.cards, &changes.cards, "cards");
     check_versions!(
         state.person_card_labels,

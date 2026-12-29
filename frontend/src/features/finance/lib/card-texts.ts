@@ -30,6 +30,7 @@ export const CARD_TEXTS = {
   saved: "Alterações salvas.",
   removed: "Cartão removido.",
   removeAction: "Remover cartão",
+  confirmClosedMonths: "Se você é o dono, clique em Remover de novo para confirmar.",
   credit: "Cartão de crédito",
   debitSection: "Cartões de débito",
   creditSection: "Cartões de crédito",

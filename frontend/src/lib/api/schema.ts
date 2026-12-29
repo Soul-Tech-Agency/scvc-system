@@ -17937,7 +17937,7 @@ export interface components {
         ReopenedPeriodData: {
             /** @description Null when only the month was reopened */
             account_name: string | null;
-            /** @description `yyyy-MM`, ascending: what is still not closed again */
+            /** @description `yyyy-MM`, ascending */
             months: string[];
             /** @description Personal field */
             reason: string;
@@ -28641,7 +28641,10 @@ export interface operations {
     };
     finance_card_remove: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Required `true`, from an owner, for an account with closed months */
+                confirm_closed_months?: boolean;
+            };
             header?: {
                 /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
                 "X-Company-Id"?: components["parameters"]["XCompanyId"];
@@ -28706,7 +28709,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description A credit card with something owed or in credit (`card_has_balance`) */
+            /** @description A credit card with something owed or in credit (`card_has_balance`), or its account has closed months and the caller is not an owner confirming with `confirm_closed_months` (`account_has_closed_months`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -56517,7 +56520,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Accounts and months reopened by another owner and not closed again. Not paged */
+            /** @description Accounts and months reopened by another owner: every one not closed again, and those closed again in the last 7 days. Not paged */
             200: {
                 headers: {
                     [name: string]: unknown;

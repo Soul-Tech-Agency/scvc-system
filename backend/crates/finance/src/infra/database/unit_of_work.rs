@@ -216,6 +216,7 @@ async fn write_bank(conn: &mut PgConnection, account: &Account) -> Result<(), Re
 async fn write_account(
     conn: &mut PgConnection,
     change: &Stored<Account>,
+    closed_months_confirmed: bool,
 ) -> Result<(), RepositoryError> {
     match change {
         Stored::New(account) => {
@@ -271,6 +272,19 @@ async fn write_account(
                         account_id: account.id(),
                         month,
                     }));
+                }
+            }
+            if deleted_at.is_none() && account.is_removed() && !closed_months_confirmed {
+                let closed: bool = sqlx::query_scalar(
+                    "SELECT EXISTS (SELECT 1 FROM finance.account_period_closes
+                     WHERE account_id = $1 AND company_id = $2 AND reopened_at IS NULL)",
+                )
+                .bind(account.id())
+                .bind(account.company_id())
+                .fetch_one(&mut *conn)
+                .await?;
+                if closed {
+                    return Err(conflict("accounts"));
                 }
             }
             if kind != account.kind().as_str() {
@@ -2833,7 +2847,7 @@ impl PgUnitOfWork {
         )
         .await?;
         for change in &changes.accounts {
-            write_account(&mut tx, change).await?;
+            write_account(&mut tx, change, changes.closed_months_confirmed).await?;
         }
         write_credit_cards(&mut tx, &changes.credit).await?;
         for entry in &changes.board_prices {

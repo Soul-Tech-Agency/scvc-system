@@ -9205,3 +9205,29 @@ async fn a_purchase_keeps_its_moment_and_an_old_row_has_none(pool: PgPool) {
     let moments: Vec<_> = listed.items.iter().map(Purchase::purchased_at).collect();
     assert_eq!(moments, vec![Some(agreed_at), None]);
 }
+
+#[sqlx::test(migrations = false)]
+async fn a_month_closed_before_the_row_lock_stops_an_unconfirmed_removal(pool: PgPool) {
+    let pg = Pg::new(&pool).await;
+    let mut account = pg.account("Caixa", 0).await;
+    sqlx::query(
+        "INSERT INTO finance.account_period_closes
+           (id, company_id, account_id, month, closed_by, closed_at, system_balance,
+            compared_balance, compared_source, matched_lines)
+         VALUES (gen_random_uuid(), $1, $2, '2026-01-01', gen_random_uuid(), now(), 0, 0,
+                 'counted', 0)",
+    )
+    .bind(pg.company_id())
+    .bind(account.id())
+    .execute(&pg.pool)
+    .await
+    .unwrap();
+    account.remove();
+    let mut changes = pg.audited(account.id());
+    changes.accounts.push(Stored::Changed(account));
+
+    assert!(matches!(
+        pg.repositories.unit_of_work.commit(changes).await,
+        Err(RepositoryError::Conflict(_))
+    ));
+}

@@ -2,13 +2,11 @@ use shared_kernel::events::ActionPerformed;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
-use super::{PERSONAL_FIELDS, account_json, check_without_card, has_card};
+use super::{PERSONAL_FIELDS, account_json, check_closed_months, check_without_card, has_card};
 use crate::application::repositories::traits::account_repository::AccountView;
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::card::account_of_card;
-use crate::application::usecases::period_close::require_owner_user;
 use crate::application::usecases::{Repositories, rule};
-use crate::enterprise::value_objects::calendar::format_month;
 
 pub struct RemoveAccountRequest {
     pub id: Uuid,
@@ -51,17 +49,11 @@ impl RemoveAccountUseCase {
             ));
         }
         check_without_card(&self.repositories, actor.company_id(), request.id, false).await?;
-        if let Some(month) = view.close.last_closed_month
-            && !(request.confirm_closed_months && require_owner_user(actor).is_ok())
-        {
-            return Err(rule(
-                "account_has_closed_months",
-                &format!(
-                    "Esta conta tem meses fechados até {}. Só um dono pode removê-la, confirmando.",
-                    format_month(month)
-                ),
-            ));
-        }
+        let confirmed = check_closed_months(
+            actor,
+            view.close.last_closed_month,
+            request.confirm_closed_months,
+        )?;
         let mut account = view.account.clone();
         account.remove();
 
@@ -71,6 +63,7 @@ impl RemoveAccountUseCase {
             .personal_fields(PERSONAL_FIELDS);
         let mut changes = Changes::audited(action);
         changes.accounts.push(Stored::Changed(account.clone()));
+        changes.closed_months_confirmed = confirmed;
         if let Err(error) = self.repositories.unit_of_work.commit(changes).await {
             return Err(has_card(
                 &self.repositories,
