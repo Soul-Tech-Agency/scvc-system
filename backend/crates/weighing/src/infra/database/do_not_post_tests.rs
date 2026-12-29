@@ -125,7 +125,8 @@ async fn the_columns_are_additive_mark_no_ticket_and_the_down_drops_them(pool: P
         sqlx::query_scalar::<_, String>(
             "SELECT (to_jsonb(k) - 'not_posted_at' - 'not_posted_by_user_id'
                      - 'not_posted_reason' - 'covered_by' - 'covered_by_id'
-                     - 'covered_quantity_grams' - 'posted_anyway_for')::text
+                     - 'covered_quantity_grams' - 'posted_anyway_for'
+                     - 'ever_posted')::text
              FROM weighing.ticket_stock k ORDER BY ticket_id",
         )
         .fetch_all(&pool)

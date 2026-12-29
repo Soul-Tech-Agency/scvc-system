@@ -487,6 +487,7 @@ fn amend(
     let map = TicketAliasMap::from_aliases(aliases);
     let mut events = Vec::new();
     if (moves || next.waits_as_possible_duplicate())
+        && !next.was_ever_posted()
         && let Some(request) = next.restock(&map.links(&next))
     {
         events.push(stock_requested(actor, &next, request));
@@ -926,8 +927,13 @@ mod tests {
     use crate::application::usecases::fixtures::{
         World, decimal, integration, member, moment, owner,
     };
+    use crate::application::usecases::ticket::decide_scale_change::{
+        DecideScaleChangeRequest, DecideScaleChangeUseCase, ScaleChangeDecision,
+    };
     use crate::application::usecases::ticket::update::{UpdateTicketRequest, UpdateTicketUseCase};
+    use crate::enterprise::entities::ticket::{POSSIBLE_DUPLICATE, TicketLinks};
     use crate::enterprise::value_objects::participant_link::ParticipantLink;
+    use crate::enterprise::value_objects::scale_review::{ReviewReason, ScaleChangeStatus};
     use crate::enterprise::value_objects::stock_status::StockStatus;
 
     fn usecase(world: &World) -> RegisterTicketUseCase {
@@ -1747,8 +1753,33 @@ mod tests {
         assert!(world.store.actions().is_empty());
     }
 
+    async fn accept_change(world: &World, ticket: &Ticket) -> Ticket {
+        DecideScaleChangeUseCase::new(
+            world.store.clone(),
+            world.sources(),
+            ScaleChangeDecision::Apply,
+        )
+        .handle(
+            &owner(world.company_id),
+            DecideScaleChangeRequest { id: ticket.id() },
+        )
+        .await
+        .unwrap()
+        .data
+    }
+
+    fn assert_in_stock<T>(result: Result<T, UseCaseError>) {
+        assert!(matches!(
+            result,
+            Err(UseCaseError::Conflict {
+                code: "ticket_in_stock",
+                ..
+            })
+        ));
+    }
+
     #[tokio::test]
-    async fn the_scale_unmarks_a_third_party_ticket_by_resending_it_and_it_goes_to_the_stock() {
+    async fn a_third_party_ticket_the_scale_unmarks_goes_to_the_stock_only_once_a_person_accepts() {
         let world = World::new().linked();
         let mut avulsa = world.request();
         avulsa.third_party = true;
@@ -1756,37 +1787,75 @@ mod tests {
         assert_eq!(ticket.stock().status(), StockStatus::Skipped);
         world.store.forget_writes();
 
-        let updated = usecase(&world)
-            .handle(&scale_key(&world), world.request())
-            .await
-            .unwrap()
-            .data;
+        assert_in_stock(
+            usecase(&world)
+                .handle(&scale_key(&world), world.request())
+                .await,
+        );
 
-        assert!(!updated.third_party());
-        assert_eq!(updated.stock().status(), StockStatus::Requested);
-        assert_eq!(updated.corrections()[0].fields(), ["third_party"]);
+        let held = world.store.ticket(ticket.id()).unwrap();
+        assert!(held.third_party());
+        assert_eq!(held.stock().status(), StockStatus::Skipped);
+        let change = held.pending_scale_change().unwrap();
+        assert_eq!(change.status(), ScaleChangeStatus::InReview);
+        assert_eq!(change.reasons(), [ReviewReason::ThirdPartyChange]);
+        assert!(world.store.published::<TicketStockRequested>().is_empty());
+
+        let accepted = accept_change(&world, &ticket).await;
+
+        assert!(!accepted.third_party());
+        assert_eq!(accepted.stock().status(), StockStatus::Requested);
         let requested = world.store.published::<TicketStockRequested>();
         assert_eq!(requested.len(), 1);
         assert_eq!(requested[0].quantity_grams, 17_460_000);
     }
 
     #[tokio::test]
-    async fn the_scale_marks_a_rejected_ticket_as_third_party_and_it_is_skipped() {
+    async fn a_ticket_the_scale_marks_as_third_party_is_skipped_only_once_a_person_accepts() {
         let world = World::new().linked();
-        world.ticket_in(StockStatus::Rejected).await;
+        let ticket = world.ticket_in(StockStatus::Rejected).await;
         let mut avulsa = world.request();
         avulsa.third_party = true;
 
+        assert_in_stock(usecase(&world).handle(&scale_key(&world), avulsa).await);
+
+        let held = world.store.ticket(ticket.id()).unwrap();
+        assert!(!held.third_party());
+        assert_eq!(held.stock().status(), StockStatus::Rejected);
+
+        let accepted = accept_change(&world, &ticket).await;
+
+        assert!(accepted.third_party());
+        assert_eq!(accepted.stock().status(), StockStatus::Skipped);
+        assert_eq!(accepted.stock().rejection(), None);
+        assert!(world.store.published::<TicketStockRequested>().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_plate_from_the_scale_never_posts_a_ticket_that_was_posted_before() {
+        let world = World::new().linked();
+        let ticket = world.ticket_in(StockStatus::Reverted).await;
+        let links = TicketLinks {
+            product_id: Some(world.soybean),
+            producer: ParticipantLink::OwnStock,
+            ..TicketLinks::default()
+        };
+        world.store.update_ticket(ticket.id(), |ticket| {
+            ticket.repost(None, &links).unwrap().unwrap();
+            ticket.record_rejected(POSSIBLE_DUPLICATE);
+        });
+        let mut request = world.request();
+        request.tractor_plate = Some("XYZ9A87".into());
+
         let updated = usecase(&world)
-            .handle(&scale_key(&world), avulsa)
+            .handle(&scale_key(&world), request)
             .await
             .unwrap()
             .data;
 
-        assert!(updated.third_party());
-        assert_eq!(updated.stock().status(), StockStatus::Skipped);
-        assert_eq!(updated.stock().rejection(), None);
-        assert!(world.store.events().is_empty());
+        assert_eq!(updated.tractor_plate().unwrap().as_str(), "XYZ9A87");
+        assert!(updated.waits_as_possible_duplicate());
+        assert!(world.store.published::<TicketStockRequested>().is_empty());
     }
 
     #[tokio::test]
@@ -2016,7 +2085,6 @@ mod tests {
                 "discount name",
                 Box::new(|r| r.discounts[0].name = "Umidade 2".into()),
             ),
-            ("third party", Box::new(|r| r.third_party = true)),
         ];
 
         for (label, mutate) in mutations {
@@ -2293,31 +2361,33 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn an_event_refused_for_the_stock_is_not_kept_and_applies_after_the_revert() {
+    async fn an_event_refused_for_the_stock_is_kept_only_once_a_person_decides() {
         let world = World::new().linked();
         let ticket = send(&world, event(&world, "e-1")).await.unwrap().data;
         world.store.update_ticket(ticket.id(), |ticket| {
             ticket.record_posted(Uuid::now_v7(), None);
         });
-        let mut other = event(&world, "e-2");
-        other.gross_weight_kg = 33_100;
+        let heavier = || {
+            let mut other = event(&world, "e-2");
+            other.gross_weight_kg = 33_100;
+            other
+        };
 
-        assert!(matches!(
-            send(&world, other).await,
-            Err(UseCaseError::Conflict {
-                code: "ticket_in_stock",
-                ..
-            })
-        ));
-        assert_eq!(event_ids(&world), ["e-1"]);
+        assert_in_stock(send(&world, heavier()).await);
         world.store.update_ticket(ticket.id(), |ticket| {
             ticket.revert().unwrap();
             ticket.record_reversed();
         });
-        let mut other = event(&world, "e-2");
-        other.gross_weight_kg = 33_100;
+        assert_in_stock(send(&world, heavier()).await);
+        assert_eq!(event_ids(&world), ["e-1"]);
 
-        let updated = send(&world, other).await.unwrap().data;
+        world.store.update_ticket(ticket.id(), |ticket| {
+            ticket
+                .send_scale_change_to_review(&[], Vec::new(), Utc::now())
+                .unwrap();
+        });
+        accept_change(&world, &ticket).await;
+        let updated = send(&world, heavier()).await.unwrap().data;
 
         assert_eq!(updated.gross_weight_kg(), 33_100);
         assert_eq!(event_ids(&world), ["e-1", "e-2"]);

@@ -687,7 +687,20 @@ impl ScaleRemoval {
             && self
                 .events
                 .iter()
-                .any(|event| event.kind() == RemovalEventKind::Returned)
+                .rev()
+                .map(ScaleRemovalEvent::kind)
+                .find(|kind| {
+                    matches!(
+                        kind,
+                        RemovalEventKind::Returned | RemovalEventKind::Detected
+                    )
+                })
+                == Some(RemovalEventKind::Returned)
+    }
+
+    /// Deleted at the scale once more after a return: the same review goes on.
+    pub fn delete_again(&mut self, at: DateTime<Utc>) {
+        self.record(RemovalEventKind::Detected, EventActor::integration(), at);
     }
 
     /// The answer to a reversal the system had asked before the ticket came back to the scale: the
@@ -1191,6 +1204,22 @@ mod tests {
         removal.keep(user, at("2026-12-10T18:02:00Z")).unwrap();
         removal.give_back(at("2026-12-10T18:03:00Z")).unwrap();
         assert_eq!(removal.status(), ScaleRemovalStatus::Returned);
+    }
+
+    #[test]
+    fn a_new_deletion_after_a_return_replaces_the_return_until_the_next_one() {
+        let mut removal = reversed_by_system();
+        removal.give_back(at("2026-12-10T18:00:00Z")).unwrap();
+
+        removal.delete_again(at("2026-12-10T18:10:00Z"));
+
+        assert!(!removal.is_back_in_review());
+        assert_eq!(removal.status(), ScaleRemovalStatus::InReview);
+        assert_eq!(kinds(&removal).last(), Some(&RemovalEventKind::Detected));
+
+        removal.give_back(at("2026-12-10T18:20:00Z")).unwrap();
+        assert!(removal.is_back_in_review());
+        assert_eq!(removal.status(), ScaleRemovalStatus::InReview);
     }
 
     #[test]

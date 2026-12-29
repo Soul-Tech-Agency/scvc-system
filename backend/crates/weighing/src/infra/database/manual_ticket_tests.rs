@@ -155,7 +155,7 @@ const SNAPSHOT: [&str; 10] = [
     "SELECT to_jsonb(r)::text FROM weighing.ticket_discounts r ORDER BY ticket_id, alias_id",
     "SELECT (to_jsonb(r) - 'not_posted_at' - 'not_posted_by_user_id' - 'not_posted_reason'
              - 'covered_by' - 'covered_by_id' - 'covered_quantity_grams'
-             - 'posted_anyway_for')::text
+             - 'posted_anyway_for' - 'ever_posted')::text
      FROM weighing.ticket_stock r ORDER BY ticket_id",
     "SELECT to_jsonb(r)::text FROM weighing.ticket_corrections r ORDER BY ticket_id",
     "SELECT to_jsonb(a)::text FROM weighing.participant_aliases a ORDER BY id",

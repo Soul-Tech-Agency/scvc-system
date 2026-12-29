@@ -61,6 +61,7 @@ pub struct ScaleChange {
     reasons: Vec<ReviewReason>,
     automatic: bool,
     links: Vec<TicketLink>,
+    links_checked_at: Option<DateTime<Utc>>,
     date_harvest: Option<Option<Uuid>>,
     reversal_requested_at: Option<DateTime<Utc>>,
     reversed_at: Option<DateTime<Utc>>,
@@ -82,6 +83,7 @@ pub struct ScaleChangeRecord {
     pub reasons: Vec<ReviewReason>,
     pub automatic: bool,
     pub links: Vec<TicketLink>,
+    pub links_checked_at: Option<DateTime<Utc>>,
     pub date_harvest: Option<Option<Uuid>>,
     pub reversal_requested_at: Option<DateTime<Utc>>,
     pub reversed_at: Option<DateTime<Utc>>,
@@ -120,6 +122,7 @@ impl ScaleChange {
             reasons,
             automatic: false,
             links: Vec::new(),
+            links_checked_at: None,
             date_harvest: detected.date_harvest,
             reversal_requested_at: None,
             reversed_at: None,
@@ -155,6 +158,7 @@ impl ScaleChange {
             reasons: record.reasons,
             automatic: record.automatic,
             links: record.links,
+            links_checked_at: record.links_checked_at,
             date_harvest: record.date_harvest,
             reversal_requested_at: record.reversal_requested_at,
             reversed_at: record.reversed_at,
@@ -204,6 +208,27 @@ impl ScaleChange {
 
     pub fn links(&self) -> &[TicketLink] {
         &self.links
+    }
+
+    /// When the links were last read; `None` while they were not.
+    pub fn links_checked_at(&self) -> Option<DateTime<Utc>> {
+        self.links_checked_at
+    }
+
+    pub fn owes_links(&self) -> bool {
+        self.status == ScaleChangeStatus::InReview && self.links_checked_at.is_none()
+    }
+
+    pub fn check_links(&mut self, links: Vec<TicketLink>, at: DateTime<Utc>) -> bool {
+        if !self.owes_links() {
+            return false;
+        }
+        if !links.is_empty() {
+            self.add_reasons(&[ReviewReason::Linked]);
+        }
+        self.links = links;
+        self.links_checked_at = Some(moment(at));
+        true
     }
 
     pub fn date_harvest(&self) -> Option<Option<Uuid>> {
@@ -282,7 +307,7 @@ impl ScaleChange {
         &mut self,
         reasons: &[ReviewReason],
         links: Vec<TicketLink>,
-        _at: DateTime<Utc>,
+        at: DateTime<Utc>,
     ) -> bool {
         if self.status != ScaleChangeStatus::Open {
             return false;
@@ -290,6 +315,7 @@ impl ScaleChange {
         self.status = ScaleChangeStatus::InReview;
         self.add_reasons(reasons);
         self.links = links;
+        self.links_checked_at = Some(moment(at));
         true
     }
 
@@ -388,6 +414,7 @@ impl ScaleChange {
         };
         self.reasons = reasons;
         self.links = Vec::new();
+        self.links_checked_at = None;
         self.fingerprint = detected.fingerprint.to_string();
         self.event_id = detected.event_id.map(str::to_string);
         self.changes = detected.changes;
@@ -661,6 +688,7 @@ mod tests {
             reasons: Vec::new(),
             automatic: false,
             links: Vec::new(),
+            links_checked_at: None,
             date_harvest: None,
             reversal_requested_at: None,
             reversed_at: None,

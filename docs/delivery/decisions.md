@@ -1688,3 +1688,4 @@ The whole request, with rules and acceptance examples, is in [improvement-round-
 - **Heavy load.** From 60 to 100 tonnes of peso líquido, the person confirms; above 100 it stays refused. Confirms the answer of 2026-12-03.
 - **Existing colheitas don't change**, and nothing already saved is checked.
 - Canonical doc: `backend/crates/farming/docs/harvest-records.md` (Confirmations).
+**What it covers (review of 2026-12-29, BAL-32 and BAL-35).** A change at the scale that moves the stock waits for "Aceitar" on every ticket ever posted, also when reversed or kept since, and on a swap between "avulso" and "com produtor". A ticket never posted keeps taking the scale's version by itself. The producer's purchases are not in the links: `finance` does not tie a purchase to a ticket.

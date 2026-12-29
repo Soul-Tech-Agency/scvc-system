@@ -80,7 +80,7 @@ macro_rules! select_tickets {
                 k.negative_balance_harvest_id, k.repost_due, k.posted_harvest_id,
                 k.posted_harvest_known, k.not_posted_at, k.not_posted_by_user_id,
                 k.not_posted_reason, k.covered_by, k.covered_by_id,
-                k.covered_quantity_grams, k.posted_anyway_for
+                k.covered_quantity_grams, k.posted_anyway_for, k.ever_posted
          FROM weighing.tickets t
          JOIN weighing.ticket_stock k ON k.ticket_id = t.id"
     };
@@ -216,6 +216,7 @@ struct TicketRow {
     covered_by_id: Option<Uuid>,
     covered_quantity_grams: Option<i64>,
     posted_anyway_for: Option<String>,
+    ever_posted: Option<bool>,
 }
 
 #[derive(sqlx::FromRow)]
@@ -231,6 +232,7 @@ struct ScaleChangeRow {
     reasons: Vec<String>,
     automatic: bool,
     links: Value,
+    links_checked_at: Option<DateTime<Utc>>,
     date_harvest_id: Option<Uuid>,
     date_harvest_known: bool,
     reversal_requested_at: Option<DateTime<Utc>>,
@@ -259,6 +261,7 @@ impl ScaleChangeRow {
                 .collect::<Result<_, _>>()?,
             automatic: self.automatic,
             links: links_from_json(&self.links)?,
+            links_checked_at: self.links_checked_at,
             date_harvest: self.date_harvest_known.then_some(self.date_harvest_id),
             reversal_requested_at: self.reversal_requested_at,
             reversed_at: self.reversed_at,
@@ -274,7 +277,7 @@ impl ScaleChangeRow {
 const SELECT_CHANGES: &str = "SELECT id, ticket_id, event_id, fingerprint, changes, detected_at,
         changed_at_scale_at, status, reasons, automatic, links, date_harvest_id,
         date_harvest_known, reversal_requested_at, reversed_at, applied_at, resolved_at,
-        resolved_by_user_id, notified_at, created_at
+        resolved_by_user_id, notified_at, created_at, links_checked_at
  FROM weighing.ticket_scale_changes WHERE ticket_id = ANY($1)
  ORDER BY ticket_id, detected_at, id";
 
@@ -341,6 +344,8 @@ async fn write_scale_changes(
         .collect();
     let notified: Vec<Option<DateTime<Utc>>> =
         changes.iter().map(ScaleChange::notified_at).collect();
+    let links_checked: Vec<Option<DateTime<Utc>>> =
+        changes.iter().map(ScaleChange::links_checked_at).collect();
     sqlx::query(
         "UPDATE weighing.ticket_scale_changes g
          SET status = c.status, reasons = ARRAY(SELECT jsonb_array_elements_text(c.reasons)),
@@ -350,15 +355,15 @@ async fn write_scale_changes(
              resolved_at = c.resolved_at, resolved_by_user_id = c.resolved_by_user_id,
              changes = c.changes, changed_at_scale_at = c.changed_at_scale_at,
              date_harvest_id = c.date_harvest_id, date_harvest_known = c.date_harvest_known,
-             notified_at = c.notified_at
+             notified_at = c.notified_at, links_checked_at = c.links_checked_at
          FROM UNNEST($2::uuid[], $3::text[], $4::jsonb[], $5::text[], $6::text[], $7::bool[],
                      $8::jsonb[], $9::timestamptz[], $10::timestamptz[], $11::timestamptz[],
                      $12::timestamptz[], $13::uuid[], $14::jsonb[], $15::timestamptz[],
-                     $16::uuid[], $17::bool[], $18::timestamptz[])
+                     $16::uuid[], $17::bool[], $18::timestamptz[], $19::timestamptz[])
            AS c (id, status, reasons, fingerprint, event_id, automatic, links,
                  reversal_requested_at, reversed_at, applied_at, resolved_at,
                  resolved_by_user_id, changes, changed_at_scale_at, date_harvest_id,
-                 date_harvest_known, notified_at)
+                 date_harvest_known, notified_at, links_checked_at)
          WHERE g.id = c.id AND g.ticket_id = $1",
     )
     .bind(ticket.id())
@@ -379,6 +384,7 @@ async fn write_scale_changes(
     .bind(&date_harvests)
     .bind(&date_known)
     .bind(&notified)
+    .bind(&links_checked)
     .execute(&mut *conn)
     .await?;
     sqlx::query(
@@ -386,21 +392,22 @@ async fn write_scale_changes(
            (id, ticket_id, status, reasons, fingerprint, event_id, automatic, links,
             reversal_requested_at, reversed_at, applied_at, resolved_at, resolved_by_user_id,
             changes, detected_at, changed_at_scale_at, date_harvest_id, date_harvest_known,
-            created_at, notified_at)
+            created_at, notified_at, links_checked_at)
          SELECT c.id, $1, c.status, ARRAY(SELECT jsonb_array_elements_text(c.reasons)),
                 c.fingerprint, c.event_id, c.automatic, c.links, c.reversal_requested_at,
                 c.reversed_at, c.applied_at, c.resolved_at, c.resolved_by_user_id, c.changes,
                 c.detected_at, c.changed_at_scale_at, c.date_harvest_id, c.date_harvest_known,
-                c.created_at, c.notified_at
+                c.created_at, c.notified_at, c.links_checked_at
          FROM UNNEST($2::uuid[], $3::text[], $4::jsonb[], $5::text[], $6::text[], $7::bool[],
                      $8::jsonb[], $9::timestamptz[], $10::timestamptz[], $11::timestamptz[],
                      $12::timestamptz[], $13::uuid[], $14::jsonb[], $15::timestamptz[],
                      $16::timestamptz[], $17::uuid[], $18::bool[], $19::timestamptz[],
-                     $20::timestamptz[])
+                     $20::timestamptz[], $21::timestamptz[])
            AS c (id, status, reasons, fingerprint, event_id, automatic, links,
                  reversal_requested_at, reversed_at, applied_at, resolved_at,
                  resolved_by_user_id, changes, detected_at, changed_at_scale_at,
-                 date_harvest_id, date_harvest_known, created_at, notified_at)
+                 date_harvest_id, date_harvest_known, created_at, notified_at,
+                 links_checked_at)
          ON CONFLICT (id) DO NOTHING",
     )
     .bind(ticket.id())
@@ -433,6 +440,7 @@ async fn write_scale_changes(
             .collect::<Vec<_>>(),
     )
     .bind(&notified)
+    .bind(&links_checked)
     .execute(&mut *conn)
     .await?;
     Ok(())
@@ -671,7 +679,8 @@ impl TicketRow {
             .with_repost_due(self.repost_due)
             .with_posted_harvest(self.posted_harvest_known.then_some(self.posted_harvest_id))
             .with_do_not_post(mark)
-            .with_posted_anyway_for(self.posted_anyway_for),
+            .with_posted_anyway_for(self.posted_anyway_for)
+            .with_ever_posted(self.ever_posted),
             scale_removals: children.scale_removals.remove(&self.id).unwrap_or_default(),
             scale_changes: children.scale_changes.remove(&self.id).unwrap_or_default(),
             last_presence_observed_at: self.last_presence_observed_at,
@@ -1431,8 +1440,8 @@ async fn insert_ticket(
         "INSERT INTO weighing.ticket_stock
            (ticket_id, stock_status, stock_movement_id, stock_rejection, harvest_id,
             stock_weight_grams, alerted_at, negative_balance_grams, negative_balance_harvest_id,
-            repost_due)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
+            repost_due, ever_posted)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)",
     )
     .bind(ticket.id())
     .bind(stock.status().as_str())
@@ -1448,6 +1457,7 @@ async fn insert_ticket(
             .and_then(|balance| balance.harvest_id()),
     )
     .bind(stock.repost_due())
+    .bind(stock.ever_posted())
     .execute(&mut *conn)
     .await?;
     write_children(conn, ticket).await?;
@@ -1544,7 +1554,7 @@ async fn update_ticket(
              negative_balance_harvest_id = $9, repost_due = $10, posted_harvest_id = $11,
              posted_harvest_known = $12, posted_anyway_for = $13, not_posted_at = $14,
              not_posted_by_user_id = $15, not_posted_reason = $16, covered_by = $17,
-             covered_by_id = $18, covered_quantity_grams = $19
+             covered_by_id = $18, covered_quantity_grams = $19, ever_posted = $20
          WHERE ticket_id = $1",
     )
     .bind(ticket.id())
@@ -1570,6 +1580,7 @@ async fn update_ticket(
     .bind(mark.map(|mark| mark.covered_by.as_str()))
     .bind(mark.map(|mark| mark.covered_by_id))
     .bind(mark.and_then(|mark| mark.covered_quantity_grams))
+    .bind(stock.ever_posted())
     .execute(&mut *conn)
     .await?;
     manual_tickets::update_manual(conn, ticket).await?;
@@ -1860,6 +1871,10 @@ impl PgTicketRepository {
             }
             PresenceStep::Returned { mark, after, .. } => {
                 mark_presence(&mut tx, &ticket, *mark, !after.is_returned()).await?;
+                write_removal(&mut tx, ticket.id(), after, false).await?;
+            }
+            PresenceStep::DeletedAgain { mark, after, .. } => {
+                mark_presence(&mut tx, &ticket, *mark, true).await?;
                 write_removal(&mut tx, ticket.id(), after, false).await?;
             }
         }
@@ -2524,8 +2539,10 @@ impl TicketRepository for PgTicketRepository {
              FROM weighing.ticket_scale_changes g
              JOIN weighing.tickets t ON t.id = g.ticket_id
              JOIN weighing.ticket_stock k ON k.ticket_id = t.id
-             WHERE t.deleted_at IS NULL AND g.status = 'open'
-               AND k.stock_status NOT IN ('requested', 'reversal_requested')
+             WHERE t.deleted_at IS NULL
+               AND ((g.status = 'open'
+                     AND k.stock_status NOT IN ('requested', 'reversal_requested'))
+                    OR (g.status = 'in_review' AND g.links_checked_at IS NULL))
                AND ($2::timestamptz IS NULL OR (g.detected_at, g.id) > ($2::timestamptz, $3::uuid))
              ORDER BY g.detected_at, g.id
              LIMIT $1",
@@ -4681,6 +4698,13 @@ mod resend_tests {
             "UPDATE weighing.ticket_stock
              SET stock_status = 'rejected', stock_rejection = 'insufficient_stock'
              WHERE ticket_id = $1",
+        )
+        .bind(first.id())
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "UPDATE weighing.ticket_scale_changes SET status = 'superseded' WHERE ticket_id = $1",
         )
         .bind(first.id())
         .execute(&pool)

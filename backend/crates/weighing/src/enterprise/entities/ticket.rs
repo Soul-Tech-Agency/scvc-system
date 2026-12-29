@@ -103,6 +103,11 @@ pub enum PresenceStep {
         before: Box<ScaleRemoval>,
         after: Box<ScaleRemoval>,
     },
+    DeletedAgain {
+        mark: DateTime<Utc>,
+        before: Box<ScaleRemoval>,
+        after: Box<ScaleRemoval>,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -315,6 +320,7 @@ pub struct TicketStock {
     posted_harvest: Option<Option<Uuid>>,
     do_not_post: Option<DoNotPost>,
     posted_anyway_for: Option<String>,
+    ever_posted: Option<bool>,
 }
 
 impl TicketStock {
@@ -331,7 +337,26 @@ impl TicketStock {
             posted_harvest: None,
             do_not_post: None,
             posted_anyway_for: None,
+            ever_posted: Some(false),
         }
+    }
+
+    /// Restores whether the ticket was ever in the stock; `None` on a row written before it
+    /// was recorded.
+    pub fn with_ever_posted(mut self, ever_posted: Option<bool>) -> Self {
+        self.ever_posted = ever_posted;
+        self
+    }
+
+    pub fn ever_posted(&self) -> Option<bool> {
+        self.ever_posted
+    }
+
+    /// A row that never recorded it counts as posted once its weight was sent to the stock.
+    fn was_ever_posted(&self) -> bool {
+        self.status.holds_movement()
+            || self.status == StockStatus::Reverted
+            || self.ever_posted.unwrap_or(self.weight_grams.is_some())
     }
 
     pub fn with_posted_harvest(mut self, posted_harvest: Option<Option<Uuid>>) -> Self {
@@ -405,6 +430,7 @@ impl TicketStock {
             posted_harvest: None,
             do_not_post: None,
             posted_anyway_for: None,
+            ever_posted: None,
         })
     }
 
@@ -958,6 +984,22 @@ impl Ticket {
             .is_some_and(|change| change.status() == ScaleChangeStatus::Open)
     }
 
+    pub fn check_scale_change_links(
+        &mut self,
+        links: Vec<TicketLink>,
+        at: DateTime<Utc>,
+    ) -> Option<ScaleChange> {
+        let change = self
+            .scale_changes
+            .iter_mut()
+            .find(|change| !change.is_resolved())?;
+        change.check_links(links, at).then(|| change.clone())
+    }
+
+    pub fn was_ever_posted(&self) -> bool {
+        self.stock.was_ever_posted()
+    }
+
     pub fn hold_scale_change(
         &mut self,
         fingerprint: &str,
@@ -1270,6 +1312,15 @@ impl Ticket {
                 mark: t,
                 kept_noop: false,
             }),
+            (Some(removal), false) if removal.is_back_in_review() => {
+                let mut after = removal.clone();
+                after.delete_again(t);
+                Ok(PresenceStep::DeletedAgain {
+                    mark: t,
+                    before: Box::new(removal.clone()),
+                    after: Box::new(after),
+                })
+            }
             (Some(removal), false) => Ok(PresenceStep::Moved {
                 mark: t,
                 kept_noop: removal.status() == ScaleRemovalStatus::Kept,
@@ -1305,7 +1356,8 @@ impl Ticket {
                 self.last_presence_observed_at = Some(*mark);
                 self.scale_removals.push((**removal).clone());
             }
-            PresenceStep::Returned { mark, after, .. } => {
+            PresenceStep::Returned { mark, after, .. }
+            | PresenceStep::DeletedAgain { mark, after, .. } => {
                 self.last_presence_observed_at = Some(*mark);
                 if let Some(stored) = self
                     .scale_removals
@@ -1535,7 +1587,12 @@ impl Ticket {
         .ok()
     }
 
+    /// None when the stock had refused the system's reversal: the ticket stayed posted, so the
+    /// reversal answered now is a person's.
     pub fn review_after_return(&mut self, at: DateTime<Utc>) -> Option<RemovalChange> {
+        if self.stock.rejection.is_some() {
+            return None;
+        }
         let latest = self.scale_removals.last_mut()?;
         let before = latest.clone();
         latest.review_after_return(at).then(|| RemovalChange {
@@ -1826,6 +1883,7 @@ impl Ticket {
         self.stock.movement_id = Some(movement_id);
         self.stock.negative_balance = negative_balance;
         self.stock.posted_harvest = harvest;
+        self.stock.ever_posted = Some(true);
         true
     }
 
@@ -1845,6 +1903,7 @@ impl Ticket {
         self.stock.status = StockStatus::Reverted;
         self.stock.movement_id = None;
         self.stock.negative_balance = None;
+        self.stock.ever_posted = Some(true);
         true
     }
 
@@ -1957,8 +2016,8 @@ impl Ticket {
         self.resend_at(fingerprint, changes, Utc::now())
     }
 
-    /// A change still waiting for a person holds the scale's next versions too, in the stock or
-    /// out of it.
+    /// A version that moves the stock waits for a person when the ticket was ever posted, when
+    /// another change is waiting, or when it marks or unmarks "pesagem avulsa".
     pub fn resend_at(
         &mut self,
         fingerprint: &str,
@@ -1966,7 +2025,11 @@ impl Ticket {
         at: DateTime<Utc>,
     ) -> Result<Option<bool>, DomainError> {
         let edited = self.edit(changes)?;
-        if edited.moves && self.pending_scale_change().is_some() {
+        if edited.moves
+            && (self.was_ever_posted()
+                || self.pending_scale_change().is_some()
+                || edited.next.third_party != self.third_party)
+        {
             return Err(rule("ticket_in_stock", IN_STOCK_RESEND));
         }
         let moves = self.apply_edit(Amendment::Scale, edited, IN_STOCK_RESEND)?;
@@ -3153,6 +3216,37 @@ mod tests {
         assert_eq!(ticket.stock().status(), StockStatus::Skipped);
         assert_eq!(ticket.stock().rejection(), None);
         assert_eq!(ticket.corrections()[0].fields(), ["third_party"]);
+    }
+
+    #[test]
+    fn a_ticket_counts_as_posted_once_it_was_and_an_unrecorded_row_once_it_was_sent() {
+        let rejected = |weight_grams, ever_posted| {
+            TicketStock::restore(
+                StockStatus::Rejected,
+                None,
+                Some("insufficient_stock".to_string()),
+                None,
+                weight_grams,
+                None,
+            )
+            .unwrap()
+            .with_ever_posted(ever_posted)
+            .was_ever_posted()
+        };
+        assert!(rejected(Some(1_000), None));
+        assert!(!rejected(None, None));
+        assert!(!rejected(Some(1_000), Some(false)));
+        assert!(rejected(None, Some(true)));
+
+        let mut ticket = Ticket::new(draft()).unwrap();
+        ticket.admit(&linked()).unwrap();
+        assert!(!ticket.was_ever_posted());
+        ticket.record_posted(Uuid::now_v7(), None);
+        ticket.revert().unwrap();
+        ticket.record_reversed();
+        ticket.repost(None, &linked()).unwrap().unwrap();
+        ticket.record_rejected("insufficient_stock");
+        assert!(ticket.was_ever_posted());
     }
 
     #[test]

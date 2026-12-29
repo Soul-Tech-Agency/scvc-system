@@ -987,7 +987,7 @@ impl TicketRepository for FakeStore {
             return Ok(Some(verdict));
         }
         let opened = match &verdict.step {
-            PresenceStep::Opened { .. } => true,
+            PresenceStep::Opened { .. } | PresenceStep::DeletedAgain { .. } => true,
             PresenceStep::Returned { after, .. } => !after.is_returned(),
             _ => false,
         };
@@ -1260,10 +1260,12 @@ impl TicketRepository for FakeStore {
         let mut due: Vec<DueRemoval> = self
             .tickets()
             .iter()
-            .filter(|ticket| !ticket.is_removed() && !ticket.stock_in_flight())
+            .filter(|ticket| !ticket.is_removed())
             .filter_map(|ticket| {
                 let change = ticket.pending_scale_change()?;
-                (change.status() == ScaleChangeStatus::Open).then(|| DueRemoval {
+                let due = change.owes_links()
+                    || change.status() == ScaleChangeStatus::Open && !ticket.stock_in_flight();
+                due.then(|| DueRemoval {
                     key: TicketKey {
                         company_id: ticket.company_id(),
                         id: ticket.id(),

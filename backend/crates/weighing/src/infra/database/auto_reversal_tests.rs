@@ -481,3 +481,35 @@ async fn a_reversal_saved_over_the_cap_is_refused_inside_the_locked_transaction(
         ScaleRemovalStatus::Reverting
     );
 }
+
+#[sqlx::test(migrations = false)]
+async fn a_deletion_after_a_return_is_stored_in_the_history_of_the_same_review(pool: PgPool) {
+    let bench = Bench::new(pool.clone()).await;
+    let ticket = bench.posted("9001").await;
+    bench.report("9001", false, 30).await;
+    bench.left_reverting(ticket.id()).await;
+    bench.answer(ticket.id(), StockResult::Reversed).await;
+    bench.resolve().await;
+    bench.report("9001", true, 20).await;
+    let back = bench.pg.stored(ticket.id()).await;
+    assert!(back.pending_scale_removal().unwrap().is_back_in_review());
+
+    bench.report("9001", false, 10).await;
+
+    let stored = bench.pg.stored(ticket.id()).await;
+    assert_eq!(stored.version(), back.version() + 1);
+    assert_eq!(stored.scale_removals().len(), 1);
+    let removal = stored.pending_scale_removal().unwrap();
+    assert_eq!(removal.status(), ScaleRemovalStatus::InReview);
+    assert!(!removal.is_back_in_review());
+    assert_eq!(
+        removal.events().len(),
+        back.pending_scale_removal().unwrap().events().len() + 1
+    );
+    assert_eq!(
+        actions(&pool, "weighing.ticket.scale_removal_detected")
+            .await
+            .len(),
+        2
+    );
+}

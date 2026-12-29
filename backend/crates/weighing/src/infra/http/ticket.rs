@@ -612,6 +612,10 @@ pub struct ScaleChangeData {
     reasons: Vec<ScaleReviewReasonData>,
     changes: Vec<FieldChangeData>,
     links: Vec<TicketLinkData>,
+    /// When `links` was last read; null while it was not, so an empty list is not "nothing linked"
+    /// yet. Producer purchases are not checked.
+    #[schema(required = true)]
+    links_checked_at: Option<DateTime<Utc>>,
     automatic: bool,
     #[schema(required = true)]
     reversed_at: Option<DateTime<Utc>>,
@@ -647,6 +651,7 @@ impl ScaleChangeData {
                     }
                 })
                 .collect(),
+            links_checked_at: change.links_checked_at(),
             automatic: change.automatic(),
             reversed_at: change.reversed_at(),
             applied_at: change.applied_at(),
@@ -1029,6 +1034,10 @@ pub struct ScaleRemovalData {
     removed_by_scale_user: Option<String>,
     reasons: Vec<ScaleReviewReasonData>,
     links: Vec<TicketLinkData>,
+    /// When `links` was last read; null while it was not, so an empty list is not "nothing linked"
+    /// yet. Producer purchases are not checked.
+    #[schema(required = true)]
+    links_checked_at: Option<DateTime<Utc>>,
     #[schema(required = true)]
     reason: Option<DeletionReasonData>,
     #[schema(required = true, example = "Pesagem de calibração da balança")]
@@ -1089,6 +1098,7 @@ impl ScaleRemovalData {
                     }
                 })
                 .collect(),
+            links_checked_at: removal.links_checked_at(),
             reason: removal.reason().map(|reason| reason.code().into()),
             reason_note: removal
                 .reason()

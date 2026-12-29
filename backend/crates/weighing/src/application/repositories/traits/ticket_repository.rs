@@ -590,8 +590,8 @@ pub trait TicketRepository: Send + Sync {
     ) -> Result<Option<Ticket>, RepositoryError>;
 
     /// Tickets of every company, not removed, whose change episode is
-    /// `open` with the stock not in flight; by `(detected_at, episode id)`
-    /// after `after`, at most `limit`.
+    /// `open` with the stock not in flight, or `in_review` with its links not
+    /// read yet; by `(detected_at, episode id)` after `after`, at most `limit`.
     async fn scale_changes_due(
         &self,
         after: Option<DueRemoval>,

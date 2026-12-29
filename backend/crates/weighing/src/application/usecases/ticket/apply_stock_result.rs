@@ -797,10 +797,7 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn a_ticket_back_at_the_scale_while_reverted_by_the_system_goes_to_review_once_reversed()
-    {
-        let world = World::new().linked();
+    async fn back_while_the_system_reverses(world: &World) -> Ticket {
         let ticket = world.ticket_in(StockStatus::Posted).await;
         world.detect_open_removal(ticket.id());
         world.store.update_ticket(ticket.id(), |ticket| {
@@ -826,7 +823,43 @@ mod tests {
             ticket.apply_presence(&step);
         });
         world.store.forget_writes();
+        world.store.ticket(ticket.id()).unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_reversal_by_a_person_after_the_systems_was_refused_opens_no_review() {
+        let world = World::new().linked();
+        let ticket = back_while_the_system_reverses(&world).await;
+        let posted = apply(
+            &world,
+            &ticket,
+            StockResult::ReversalRejected {
+                code: "insufficient_stock".to_string(),
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(posted.stock().status(), StockStatus::Posted);
+        world.store.update_ticket(ticket.id(), |ticket| {
+            ticket.revert().unwrap();
+        });
         let ticket = world.store.ticket(ticket.id()).unwrap();
+
+        let reverted = apply(&world, &ticket, StockResult::Reversed).await.unwrap();
+
+        assert_eq!(reverted.stock().status(), StockStatus::Reverted);
+        assert!(reverted.pending_scale_removal().is_none());
+        assert_eq!(
+            reverted.latest_scale_removal().unwrap().status(),
+            ScaleRemovalStatus::Returned
+        );
+    }
+
+    #[tokio::test]
+    async fn a_ticket_back_at_the_scale_while_reverted_by_the_system_goes_to_review_once_reversed()
+    {
+        let world = World::new().linked();
+        let ticket = back_while_the_system_reverses(&world).await;
 
         let reverted = apply(&world, &ticket, StockResult::Reversed).await.unwrap();
 

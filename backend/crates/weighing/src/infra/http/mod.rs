@@ -507,6 +507,7 @@ mod tests {
     use super::*;
     use crate::application::ports::fakes::product_catalog::FakeProductCatalog;
     use crate::application::ports::fakes::scale_program_source::FakeScaleProgramSource;
+    use crate::application::ports::fakes::ticket_link_directory::FakeTicketLinkDirectory;
     use crate::application::ports::product_catalog::CatalogProduct;
     use crate::application::ports::scale_program_source::ScaleProgramManifest;
     use crate::application::usecases::fixtures::World;
@@ -3704,6 +3705,49 @@ mod tests {
         assert_eq!(back["data"]["scale_removal"]["status"], "returned");
         assert_eq!(back["data"]["scale_removal"]["outcome"], "returned");
         assert!(listed(&api, "removed_at_scale=true").await.is_empty());
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_review_says_whether_its_links_were_read(pool: PgPool) {
+        let api = api(&pool).await;
+        let scale = api.scale().await;
+        let deleted = send_ticket(&api, &scale, "9001").await;
+        let changed = send_ticket(&api, &scale, "9002").await;
+        put_presence(&api, &scale, "9001", presence(false, 30)).await;
+        let mut swap = api.ticket();
+        swap["external_id"] = json!("9002");
+        swap["third_party"] = json!(true);
+        let (status, held) = api.send(&scale["id"], swap).await;
+        assert_eq!(status, StatusCode::CONFLICT, "{held}");
+        let read = || async {
+            let (_, removal) = api
+                .owner(Method::GET, &format!("/tickets/{deleted}"), None)
+                .await;
+            let (_, change) = api
+                .owner(Method::GET, &format!("/tickets/{changed}"), None)
+                .await;
+            (
+                removal["data"]["scale_removal"].clone(),
+                change["data"]["scale_change"].clone(),
+            )
+        };
+
+        let (removal, change) = read().await;
+        assert_eq!(removal.get("links_checked_at"), Some(&Value::Null));
+        assert_eq!(change.get("links_checked_at"), Some(&Value::Null));
+
+        crate::infra::jobs::resolve_scale_removals(
+            pool.clone(),
+            Arc::new(FakeTicketLinkDirectory::default()),
+            None,
+        )
+        .await
+        .unwrap();
+
+        let (removal, change) = read().await;
+        assert!(removal["links_checked_at"].is_string(), "{removal}");
+        assert!(change["links_checked_at"].is_string(), "{change}");
+        assert_eq!(change["status"], "in_review");
     }
 
     #[sqlx::test(migrations = false)]

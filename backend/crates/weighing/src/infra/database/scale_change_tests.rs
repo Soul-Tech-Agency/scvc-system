@@ -631,3 +631,114 @@ async fn a_change_sent_to_review_keeps_its_notice_time_so_the_next_one_stays_qui
         after[0].0
     );
 }
+
+const POSTING_HISTORY_VERSION: i64 = 20270113100000;
+
+#[sqlx::test(migrations = false)]
+async fn the_posting_history_columns_are_additive_and_leave_every_row_as_it_was(pool: PgPool) {
+    let bench = Bench::new(pool.clone()).await;
+    let ticket = bench.posted("9001").await;
+    in_stock(bench.send(weight("9001", 33_100, "e-2", &bench.pg)).await);
+    let rows = || async {
+        sqlx::query_as::<_, (String, String)>(
+            "SELECT (to_jsonb(k) - 'ever_posted')::text, (to_jsonb(g) - 'links_checked_at')::text
+             FROM weighing.ticket_stock k
+             JOIN weighing.ticket_scale_changes g ON g.ticket_id = k.ticket_id",
+        )
+        .fetch_all(&pool)
+        .await
+        .unwrap()
+    };
+    let columns = || async {
+        sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM information_schema.columns
+             WHERE table_schema = 'weighing' AND is_nullable = 'YES'
+               AND (table_name, column_name) IN (('ticket_stock', 'ever_posted'),
+                                                 ('ticket_scale_changes', 'links_checked_at'))",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap()
+    };
+    let before = rows().await;
+    assert_eq!(before.len(), 1);
+    assert_eq!(columns().await, 2);
+
+    sqlx::migrate!()
+        .undo(&pool, POSTING_HISTORY_VERSION - 1)
+        .await
+        .unwrap();
+    assert_eq!(columns().await, 0);
+    assert_eq!(rows().await, before);
+
+    crate::migrate(&pool).await.unwrap();
+    assert_eq!(columns().await, 2);
+    assert_eq!(rows().await, before);
+    let stored = bench.pg.stored(ticket.id()).await;
+    assert_eq!(stored.stock().ever_posted(), None);
+    assert!(stored.was_ever_posted());
+    assert_eq!(
+        stored.pending_scale_change().unwrap().links_checked_at(),
+        None
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_ticket_once_posted_holds_the_scales_changes_out_of_the_stock_through_the_database(
+    pool: PgPool,
+) {
+    let bench = Bench::new(pool.clone()).await;
+    let ticket = bench.posted("9001").await;
+    sqlx::query("UPDATE weighing.ticket_stock SET stock_status = 'reversal_requested'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    bench.answer(ticket.id(), StockResult::Reversed).await;
+    sqlx::query(
+        "UPDATE weighing.ticket_stock
+         SET stock_status = 'rejected', stock_rejection = 'insufficient_stock',
+             stock_weight_grams = NULL",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        bench.pg.stored(ticket.id()).await.stock().ever_posted(),
+        Some(true)
+    );
+
+    in_stock(bench.send(weight("9001", 33_100, "e-2", &bench.pg)).await);
+
+    let stored = bench.pg.stored(ticket.id()).await;
+    assert_eq!(stored.gross_weight_kg(), 33_000);
+    assert!(stored.pending_scale_change().is_some());
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_change_born_in_review_is_due_until_its_links_are_read(pool: PgPool) {
+    let bench = Bench::new(pool).await;
+    let ticket = bench.posted("9001").await;
+    let mut request = weight("9001", 33_000, "e-2", &bench.pg);
+    request.participants[0].external_id = "16".to_string();
+    in_stock(bench.send(request).await);
+    let due = || async {
+        bench
+            .pg
+            .tickets()
+            .scale_changes_due(None, 10)
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|due| due.key.id)
+            .collect::<Vec<Uuid>>()
+    };
+    assert_eq!(due().await, [ticket.id()]);
+
+    bench.run_jobs().await;
+
+    assert!(due().await.is_empty());
+    let stored = bench.pg.stored(ticket.id()).await;
+    let change = stored.pending_scale_change().unwrap();
+    assert_eq!(change.status(), ScaleChangeStatus::InReview);
+    assert!(change.links_checked_at().is_some());
+}

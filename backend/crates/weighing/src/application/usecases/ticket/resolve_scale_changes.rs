@@ -20,6 +20,7 @@ use crate::enterprise::entities::ticket::Ticket;
 use crate::enterprise::value_objects::scale_review::{
     ReviewReason, ScaleChangeStatus, ScaleRemovalStatus, daily_cap,
 };
+use crate::enterprise::value_objects::ticket_link::TicketLink;
 use crate::enterprise::value_objects::weights::moment;
 use shared_kernel::events::ScaleAutoReversalCapReached;
 
@@ -129,24 +130,27 @@ impl ResolveScaleChangesUseCase {
             .ticket_repository
             .find_by_id(key.company_id, key.id)
             .await?
-            .filter(Ticket::awaits_scale_change_resolution)
         else {
             return Ok(None);
         };
-        if ticket.stock_in_flight() {
-            return Ok(None);
-        }
         let Some(change) = ticket.pending_scale_change().cloned() else {
             return Ok(None);
         };
-        let aliases = TicketAliasMap::load(&self.aliases, key.company_id, &[&ticket]).await?;
         let now = moment(Utc::now());
+        if change.owes_links() {
+            return self.check_links(&actor, key, ticket, &change, now).await;
+        }
+        if !ticket.awaits_scale_change_resolution() || ticket.stock_in_flight() {
+            return Ok(None);
+        }
+        let aliases = TicketAliasMap::load(&self.aliases, key.company_id, &[&ticket]).await?;
 
         if ticket.held_by_scale_removal() {
-            let excluded = ticket
-                .pending_scale_removal()
-                .is_some_and(|removal| removal.status() == ScaleRemovalStatus::Excluded);
-            if !excluded {
+            let excluded_since = ticket.pending_scale_removal().is_some_and(|removal| {
+                removal.status() == ScaleRemovalStatus::Excluded
+                    && change.detected_at() <= removal.created_at()
+            });
+            if !excluded_since {
                 return Ok(None);
             }
             let Some(after) = ticket.supersede_scale_change() else {
@@ -171,17 +175,8 @@ impl ResolveScaleChangesUseCase {
         };
 
         let gates = gate_reasons(&ticket, &change, &scale);
-        let links = match self.links.links(key.company_id, key.id).await {
-            Ok(links) => links,
-            Err(error) => {
-                tracing::warn!(
-                    ticket_id = %key.id,
-                    company_id = %key.company_id,
-                    %error,
-                    "the ticket's links could not be read; the change waits for the next run"
-                );
-                return Ok(None);
-            }
+        let Some(links) = self.read_links(key).await else {
+            return Ok(None);
         };
         let (cap, cap_reached) = if gates.is_empty() && links.is_empty() {
             self.cap(&scale, now).await?
@@ -278,6 +273,47 @@ impl ResolveScaleChangesUseCase {
             },
         );
         self.save(ticket, records, cap_notice, reversal_cap).await
+    }
+
+    async fn read_links(&self, key: &TicketKey) -> Option<Vec<TicketLink>> {
+        self.links
+            .links(key.company_id, key.id)
+            .await
+            .inspect_err(|error| {
+                tracing::warn!(
+                    ticket_id = %key.id,
+                    company_id = %key.company_id,
+                    %error,
+                    "the ticket's links could not be read; the change waits for the next run"
+                );
+            })
+            .ok()
+    }
+
+    async fn check_links(
+        &self,
+        actor: &Actor,
+        key: &TicketKey,
+        mut ticket: Ticket,
+        change: &ScaleChange,
+        now: DateTime<Utc>,
+    ) -> Result<Option<Ticket>, UseCaseError> {
+        let Some(links) = self.read_links(key).await else {
+            return Ok(None);
+        };
+        let Some(after) = ticket.check_scale_change_links(links, now) else {
+            return Ok(None);
+        };
+        let aliases = TicketAliasMap::load(&self.aliases, key.company_id, &[&ticket]).await?;
+        let record = Recorded::action(scale_change_action(
+            actor,
+            "weighing.ticket.scale_change_links_checked",
+            &ticket,
+            Some(change),
+            &after,
+            &aliases,
+        ));
+        self.save(ticket, vec![record], None, None).await
     }
 
     async fn cap(&self, scale: &Scale, now: DateTime<Utc>) -> Result<(i64, bool), UseCaseError> {

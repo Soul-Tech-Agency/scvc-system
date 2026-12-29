@@ -108011,6 +108011,7 @@
           "reasons",
           "changes",
           "links",
+          "links_checked_at",
           "automatic",
           "reversed_at",
           "applied_at",
@@ -108054,6 +108055,14 @@
             "items": {
               "$ref": "#/components/schemas/TicketLinkData"
             }
+          },
+          "links_checked_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When `links` was last read; null while it was not, so an empty list is not \"nothing linked\"\nyet. Producer purchases are not checked."
           },
           "reasons": {
             "type": "array",
@@ -108351,6 +108360,7 @@
           "removed_by_scale_user",
           "reasons",
           "links",
+          "links_checked_at",
           "reason",
           "reason_note",
           "reason_set_at",
@@ -108388,6 +108398,14 @@
             "items": {
               "$ref": "#/components/schemas/TicketLinkData"
             }
+          },
+          "links_checked_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When `links` was last read; null while it was not, so an empty list is not \"nothing linked\"\nyet. Producer purchases are not checked."
           },
           "origin": {
             "$ref": "#/components/schemas/RemovalOriginData"

@@ -132,6 +132,12 @@ fn verdict(
                     .personal_fields(SCALE_REMOVAL_PERSONAL_FIELDS),
             )
         }
+        PresenceStep::DeletedAgain { before, after, .. } => Some(
+            record("weighing.ticket.scale_removal_detected")
+                .before(scale_removal_json(before))
+                .after(scale_removal_json(after))
+                .personal_fields(SCALE_REMOVAL_PERSONAL_FIELDS),
+        ),
         PresenceStep::Ignored | PresenceStep::Limited | PresenceStep::Moved { .. } => None,
     };
     PresenceVerdict {
@@ -277,6 +283,7 @@ impl ReportScalePresenceUseCase {
             PresenceStep::Moved { .. } => "moved",
             PresenceStep::Opened { .. } => "opened",
             PresenceStep::Returned { .. } => "returned",
+            PresenceStep::DeletedAgain { .. } => "deleted_again",
         };
         Ok(Done::new(outcome, ticket_id, clamped))
     }
@@ -497,6 +504,26 @@ mod tests {
 
         assert_eq!(actions(&world), ["weighing.ticket.scale_return_detected"]);
         assert_eq!(pending(&world, id), Some(ScaleRemovalStatus::InReview));
+    }
+
+    #[tokio::test]
+    async fn a_new_deletion_after_the_return_is_recorded_once_without_another_message() {
+        let (world, id) = reversed_then_deleted(true).await;
+        send(&world, true, 15).await.unwrap();
+        let version = world.store.ticket(id).unwrap().version();
+        world.store.forget_writes();
+
+        send(&world, false, 10).await.unwrap();
+        send(&world, false, 5).await.unwrap();
+
+        let ticket = world.store.ticket(id).unwrap();
+        let removal = ticket.pending_scale_removal().unwrap();
+        assert!(!removal.is_back_in_review());
+        assert_eq!(removal.status(), ScaleRemovalStatus::InReview);
+        assert_eq!(ticket.scale_removals().len(), 1);
+        assert_eq!(ticket.version(), version + 1);
+        assert_eq!(actions(&world), ["weighing.ticket.scale_removal_detected"]);
+        assert!(world.store.events().is_empty());
     }
 
     #[tokio::test]
