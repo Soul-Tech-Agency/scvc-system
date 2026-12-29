@@ -3,7 +3,7 @@ import { TZDate } from "@date-fns/tz";
 import { TIME_ZONE, formatCalendarDate, formatTime, toCalendarDate } from "@/lib/formatters";
 import { MONTH_NAMES, monthEnd, spokenMonth } from "@/lib/month";
 
-import type { Closing, DisregardedPunch, Pair } from "../api/time-clock";
+import type { Closing, DisregardedPunch, Pair, SheetDay } from "../api/time-clock";
 
 export type Mark = "adjusted" | "disregarded" | "long" | "incomplete" | "in_progress";
 
@@ -126,7 +126,25 @@ export function monthEnded(month: string, serverTime: string): boolean {
 }
 
 export function closedMonthText(month: string): string {
-  return `O mês de ${spokenMonth(month)} está fechado. Para ajustar, reabra o mês.`;
+  return `O mês de ${spokenMonth(month)} está fechado. Para ajustar, o dono precisa reabrir o mês.`;
+}
+
+export type DatedPair = { date: string; pair: Pair };
+
+export type ClosingChecks = { missing: string[]; longDays: string[]; longNights: DatedPair[] };
+
+function crossesMidnight(pair: Pair): boolean {
+  return pair.saida !== null && instantDate(pair.saida.at) !== instantDate(pair.entrada.at);
+}
+
+export function closingChecks(days: readonly SheetDay[]): ClosingChecks {
+  const pairs = days.flatMap((day) => day.pairs.map((pair) => ({ date: day.date, pair })));
+  const datesOf = (found: DatedPair[]) => [...new Set(found.map(({ date }) => date))];
+  return {
+    missing: datesOf(pairs.filter(({ pair }) => pair.saida === null)),
+    longDays: datesOf(pairs.filter(({ pair }) => pair.long && !crossesMidnight(pair))),
+    longNights: pairs.filter(({ pair }) => pair.long && crossesMidnight(pair)),
+  };
 }
 
 export function dayPunchIds(day: { pairs: readonly Pair[]; disregarded: readonly DisregardedPunch[] }): Set<string> {

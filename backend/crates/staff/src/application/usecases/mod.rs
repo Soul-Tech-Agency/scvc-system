@@ -322,20 +322,22 @@ mod tests {
             .await
             .unwrap();
         let last_month = Month::of(Month::of(days_ago(0)).first_day() - Duration::days(1));
-        CloseTimeSheetUseCase::new(store.clone(), store.clone(), memberships())
+        CloseTimeSheetUseCase::new(store.clone(), world.sources())
             .handle(
                 &manager,
                 CloseTimeSheetRequest {
                     employee_id: world.maria.id(),
                     month: last_month.label(),
                     signed_on: Some(days_ago(0)),
+                    confirm_long_days: false,
+                    long_nights: Vec::new(),
                 },
             )
             .await
             .unwrap();
         ReopenTimeSheetUseCase::new(store.clone(), store.clone(), memberships())
             .handle(
-                &manager,
+                &boss,
                 ReopenTimeSheetRequest {
                     employee_id: world.maria.id(),
                     month: last_month.label(),

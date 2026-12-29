@@ -42,6 +42,14 @@ pub const REOPEN_REASON: TextRules = TextRules {
     min_length: 1,
 };
 
+pub const LONG_NIGHT_REASON: TextRules = TextRules {
+    field: "reason",
+    missing: "Informe o motivo da jornada.",
+    invalid: "O motivo tem caracteres inválidos.",
+    too_long: "O motivo deve ter no máximo 200 caracteres.",
+    min_length: 3,
+};
+
 impl TextRules {
     fn invalid(&self, message: &str) -> DomainError {
         DomainError::Invalid {

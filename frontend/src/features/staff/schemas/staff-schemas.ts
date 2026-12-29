@@ -170,16 +170,20 @@ export const terminateSchema = z.object({
 export type TerminateInput = z.input<typeof terminateSchema>;
 export type TerminateValues = z.output<typeof terminateSchema>;
 
-export function closeSchema(today: () => string) {
+export function closeSchema(today: () => string, { hasLongDays }: { hasLongDays: boolean }) {
   return z.object({
     signed_on: dateSchema({ requiredMessage: "Informe a data da assinatura." }).superRefine(
       notFuture(today, "A data não pode ser no futuro."),
     ),
+    confirm_long_days: z
+      .boolean()
+      .refine((confirmed) => confirmed || !hasLongDays, "Confira essas jornadas e marque para fechar o mês."),
+    long_nights: z.array(z.object({ punch_id: z.string(), reason: reasonSchema("Informe o motivo da jornada.") })),
   });
 }
 
-export type CloseInput = { signed_on: string };
-export type CloseValues = { signed_on: string };
+export type CloseInput = z.input<ReturnType<typeof closeSchema>>;
+export type CloseValues = z.output<ReturnType<typeof closeSchema>>;
 
 export const reopenSchema = z.object({ reason: reasonSchema("Informe o motivo da reabertura.") });
 

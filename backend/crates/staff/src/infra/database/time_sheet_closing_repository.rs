@@ -110,7 +110,12 @@ impl TimeSheetClosingRepository for PgTimeSheetClosingRepository {
         let punched_since: bool = sqlx::query_scalar(
             "SELECT EXISTS (
                SELECT 1 FROM staff.time_punches
-               WHERE company_id = $1 AND employee_id = $2 AND created_at >= $3)",
+               WHERE company_id = $1 AND employee_id = $2 AND created_at >= $3)
+             OR EXISTS (
+               SELECT 1 FROM staff.time_punch_adjustments AS adjustment
+               JOIN staff.time_punches AS punch ON punch.id = adjustment.punch_id
+               WHERE punch.company_id = $1 AND punch.employee_id = $2
+                 AND adjustment.created_at >= $3)",
         )
         .bind(closing.company_id())
         .bind(closing.employee_id())
@@ -222,6 +227,51 @@ mod tests {
             .register(&punch, None, Some(&[][..]), None, &action(punch.id()))
             .await
             .unwrap();
+        let repository = PgTimeSheetClosingRepository::new(pool.clone());
+
+        let refused = repository.register(&closing, &action(closing.id())).await;
+        let later = october(&world);
+        let accepted = repository.register(&later, &action(later.id())).await;
+
+        assert!(matches!(refused, Err(RepositoryError::Conflict(_))));
+        assert!(accepted.is_ok());
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_closing_is_refused_when_a_punch_was_adjusted_after_its_time(pool: PgPool) {
+        migrate(&pool).await;
+        let world = World::new();
+        PgEmployeeRepository::new(pool.clone())
+            .register(&world.jose, &action(world.jose.id()))
+            .await
+            .unwrap();
+        let closing = october(&world);
+        let punch_id = Uuid::now_v7();
+        sqlx::query(
+            "INSERT INTO staff.time_punches
+               (id, company_id, employee_id, punched_at, origin, disregarded, version, created_at)
+             VALUES ($1, $2, $3, $4, 'employee', TRUE, 2, $4)",
+        )
+        .bind(punch_id)
+        .bind(world.company_id)
+        .bind(world.jose.id())
+        .bind(closing.created_at() - chrono::Duration::days(1))
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO staff.time_punch_adjustments
+               (id, company_id, punch_id, kind, reason, adjusted_by, created_at)
+             VALUES ($1, $2, $3, 'disregard', 'Duplicada', $4, $5)",
+        )
+        .bind(Uuid::now_v7())
+        .bind(world.company_id)
+        .bind(punch_id)
+        .bind(world.manager_user)
+        .bind(closing.created_at())
+        .execute(&pool)
+        .await
+        .unwrap();
         let repository = PgTimeSheetClosingRepository::new(pool.clone());
 
         let refused = repository.register(&closing, &action(closing.id())).await;

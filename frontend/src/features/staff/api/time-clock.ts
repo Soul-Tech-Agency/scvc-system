@@ -19,6 +19,7 @@ export type TimeSheetDayBody = components["schemas"]["TimeSheetDayBody"];
 export type DayEmployee = components["schemas"]["DayEmployeeData"];
 export type DayToCheck = components["schemas"]["DayToCheckData"];
 export type Closing = components["schemas"]["ClosingData"];
+export type CloseBody = components["schemas"]["CloseTimeSheetBody"];
 export type TimePunch = components["schemas"]["TimePunchData"];
 export type TimePunchList = components["schemas"]["TimePunchListBody"];
 export type Adjustment = components["schemas"]["AdjustmentData"];
@@ -194,11 +195,11 @@ export function useDisregardPunch() {
 
 export function useCloseTimeSheet(employeeId: string, month: string) {
   return useTimeMutation(
-    async (signedOn: string) =>
+    async (body: CloseBody) =>
       dataOf(
         await api.POST("/employees/{id}/time-sheets/{month}/close", {
           params: { path: { id: employeeId, month } },
-          body: { signed_on: signedOn },
+          body,
         }),
       ).data,
   );

@@ -130,7 +130,7 @@ describe("TimeClockDayPage", () => {
     ]);
     server.use(
       http.patch("/time-punches/{id}", ({ response }) =>
-        response(422).json(errorBody("month_closed", "Este mês já foi fechado. Reabra o mês para ajustar.")),
+        response(422).json(errorBody("month_closed", "Este mês já foi fechado. Para ajustar, o dono precisa reabrir o mês.")),
       ),
     );
     renderPage(<TimeClockDayPage />);
@@ -153,7 +153,7 @@ describe("TimeClockDayPage", () => {
     await user.click(within(dialog).getByRole("button", { name: "Alterar marcação" }));
     expect(
       await within(dialog).findByText(
-        "Este mês já foi fechado. Reabra o mês para ajustar.",
+        "Este mês já foi fechado. Para ajustar, o dono precisa reabrir o mês.",
       ),
     ).toBeInTheDocument();
     expect(within(dialog).getByRole("button", { name: "Alterar marcação" })).toBeDisabled();

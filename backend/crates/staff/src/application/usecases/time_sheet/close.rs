@@ -1,23 +1,31 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use chrono::NaiveDate;
+use chrono::{NaiveDate, Utc};
+use serde_json::{Value, json};
 use shared_kernel::events::ActionPerformed;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
-use super::{closing_json, closing_names};
-use crate::application::ports::membership_directory::MembershipDirectory;
+use super::{Documents, SheetSources, TimeSheetView, closing_json, closing_names, time_sheet};
 use crate::application::repositories::traits::employee_repository::EmployeeRepository;
-use crate::application::repositories::traits::time_sheet_closing_repository::TimeSheetClosingRepository;
-use crate::application::usecases::{conflict, subjects, today};
+use crate::application::usecases::{conflict, rule, subjects, today};
 use crate::enterprise::entities::time_sheet_closing::{NewClosing, TimeSheetClosing};
 use crate::enterprise::value_objects::month::Month;
+use crate::enterprise::value_objects::pairing::Pair;
+use crate::enterprise::value_objects::text::LONG_NIGHT_REASON;
+
+pub struct LongNight {
+    pub punch_id: Uuid,
+    pub reason: Option<String>,
+}
 
 pub struct CloseTimeSheetRequest {
     pub employee_id: Uuid,
     pub month: String,
     pub signed_on: Option<NaiveDate>,
+    pub confirm_long_days: bool,
+    pub long_nights: Vec<LongNight>,
 }
 
 pub struct CloseTimeSheetResponse {
@@ -27,20 +35,84 @@ pub struct CloseTimeSheetResponse {
 
 pub struct CloseTimeSheetUseCase {
     employee_repository: Arc<dyn EmployeeRepository>,
-    time_sheet_closing_repository: Arc<dyn TimeSheetClosingRepository>,
-    membership_directory: Arc<dyn MembershipDirectory>,
+    sources: SheetSources,
+}
+
+fn days_text<'a>(pairs: impl IntoIterator<Item = &'a Pair>) -> String {
+    let mut days: Vec<NaiveDate> = pairs.into_iter().map(Pair::day).collect();
+    days.dedup();
+    let days: Vec<String> = days
+        .iter()
+        .map(|day| day.format("%d/%m/%Y").to_string())
+        .collect();
+    days.join(", ")
+}
+
+fn check_days(
+    view: &TimeSheetView,
+    confirm_long_days: bool,
+    long_nights: &[LongNight],
+) -> Result<Vec<Value>, UseCaseError> {
+    let name = view
+        .header
+        .employee_name
+        .as_deref()
+        .unwrap_or("uma pessoa removida");
+    let pairs = || view.sheet.days().iter().flat_map(|day| day.pairs());
+
+    let open = days_text(pairs().filter(|pair| pair.saida().is_none()));
+    if !open.is_empty() {
+        return Err(rule(
+            "month_incomplete",
+            &format!("Falta marcação de {name} em: {open}. Corrija antes de fechar o mês."),
+        ));
+    }
+
+    let confirmation = |punch_id: Uuid| long_nights.iter().find(|night| night.punch_id == punch_id);
+    let nights = || pairs().filter(|pair| pair.long() && pair.crosses_midnight());
+    let unconfirmed = days_text(
+        nights().filter(|pair| confirmation(pair.entrada().punch_id).is_none()),
+    );
+    if !unconfirmed.is_empty() {
+        return Err(rule(
+            "long_nights_unconfirmed",
+            &format!(
+                "Jornada de {name} com mais de 12 horas que passa da meia-noite em: {unconfirmed}. \
+                 Corrija ou confirme cada uma com o motivo."
+            ),
+        ));
+    }
+
+    let long = days_text(pairs().filter(|pair| pair.long() && !pair.crosses_midnight()));
+    if !long.is_empty() && !confirm_long_days {
+        return Err(rule(
+            "long_days_unconfirmed",
+            &format!(
+                "Jornada de {name} com mais de 12 horas em: {long}. \
+                 Confira e confirme para fechar o mês."
+            ),
+        ));
+    }
+
+    let mut confirmed = Vec::new();
+    for pair in nights() {
+        let punch_id = pair.entrada().punch_id;
+        let reason = confirmation(punch_id).and_then(|night| night.reason.as_deref());
+        confirmed.push(json!({
+            "punch_id": punch_id,
+            "date": pair.day(),
+            "minutes": pair.minutes(),
+            "reason": LONG_NIGHT_REASON.required(reason)?,
+        }));
+    }
+    Ok(confirmed)
 }
 
 impl CloseTimeSheetUseCase {
-    pub fn new(
-        employee_repository: Arc<dyn EmployeeRepository>,
-        time_sheet_closing_repository: Arc<dyn TimeSheetClosingRepository>,
-        membership_directory: Arc<dyn MembershipDirectory>,
-    ) -> Self {
+    pub fn new(employee_repository: Arc<dyn EmployeeRepository>, sources: SheetSources) -> Self {
         Self {
             employee_repository,
-            time_sheet_closing_repository,
-            membership_directory,
+            sources,
         }
     }
 
@@ -68,28 +140,38 @@ impl CloseTimeSheetUseCase {
             },
             today(),
         )?;
-        if self
-            .time_sheet_closing_repository
-            .find_open(actor.company_id(), employee.id(), month)
-            .await?
-            .is_some()
-        {
+        let view = time_sheet(
+            &self.sources,
+            employee,
+            month,
+            Documents::Hidden,
+            Utc::now(),
+        )
+        .await?;
+        if view.closing.is_some() {
             return Err(conflict("month_already_closed", "Este mês já foi fechado."));
         }
+        let long_nights = check_days(&view, request.confirm_long_days, &request.long_nights)?;
 
+        let mut after = closing_json(&closing);
+        if !long_nights.is_empty() {
+            after["long_nights"] = Value::Array(long_nights);
+        }
         let action = ActionPerformed::new(
             actor,
             "staff.time_sheet_closing.register",
             "time_sheet_closing",
             closing.id(),
         )
-        .after(closing_json(&closing))
-        .subject_ids(subjects(&employee));
-        self.time_sheet_closing_repository
+        .after(after)
+        .personal_fields(["/long_nights"])
+        .subject_ids(subjects(&view.employee));
+        self.sources
+            .closings
             .register(&closing, &action)
             .await?;
 
-        let names = closing_names(self.membership_directory.as_ref(), Some(&closing)).await?;
+        let names = closing_names(self.sources.memberships.as_ref(), Some(&closing)).await?;
         Ok(CloseTimeSheetResponse {
             data: closing,
             names,
@@ -103,15 +185,11 @@ mod tests {
 
     use super::*;
     use crate::application::usecases::fixtures::{
-        World, conflict_code, days_ago, integration, invalid_field, member, owner, rule_code,
+        World, at, conflict_code, days_ago, integration, invalid_field, member, owner, rule_code,
     };
 
     fn usecase(world: &World) -> CloseTimeSheetUseCase {
-        CloseTimeSheetUseCase::new(
-            world.store.clone(),
-            world.store.clone(),
-            Arc::new(world.memberships()),
-        )
+        CloseTimeSheetUseCase::new(world.store.clone(), world.sources())
     }
 
     fn last_month() -> Month {
@@ -124,7 +202,138 @@ mod tests {
             employee_id: world.jose.id(),
             month: month.label(),
             signed_on: Some(signed_on),
+            confirm_long_days: false,
+            long_nights: Vec::new(),
         }
+    }
+
+    fn day(number: i64) -> NaiveDate {
+        last_month().first_day() + Duration::days(number - 1)
+    }
+
+    async fn close(
+        world: &World,
+        confirm_long_days: bool,
+        long_nights: Vec<LongNight>,
+    ) -> Result<CloseTimeSheetResponse, UseCaseError> {
+        usecase(world)
+            .handle(
+                &world.manager(&["time_punch:update"]),
+                CloseTimeSheetRequest {
+                    confirm_long_days,
+                    long_nights,
+                    ..request(world, last_month(), days_ago(0))
+                },
+            )
+            .await
+    }
+
+    fn message<T>(result: Result<T, UseCaseError>) -> String {
+        match result {
+            Err(UseCaseError::Domain(shared_kernel::DomainError::Rule { message, .. })) => message,
+            _ => panic!("expected a rule"),
+        }
+    }
+
+    #[tokio::test]
+    async fn refuses_a_month_with_a_missing_punch_naming_the_person_and_the_days() {
+        let world = World::new();
+        world.punches(&world.jose, day(10), &["07:58", "11:30", "13:00"]);
+        world.punches(&world.jose, day(20), &["08:00"]);
+
+        let refused = close(&world, true, Vec::new()).await;
+
+        assert_eq!(
+            message(refused),
+            format!(
+                "Falta marcação de José da Silva em: {}, {}. Corrija antes de fechar o mês.",
+                day(10).format("%d/%m/%Y"),
+                day(20).format("%d/%m/%Y")
+            )
+        );
+        assert_eq!(
+            rule_code(close(&world, true, Vec::new()).await),
+            "month_incomplete"
+        );
+        assert!(world.store.closings().is_empty());
+        assert!(world.store.actions().is_empty());
+    }
+
+    #[tokio::test]
+    async fn another_employees_missing_punch_does_not_hold_the_month() {
+        let world = World::new();
+        world.punches(&world.maria, day(10), &["07:58"]);
+
+        assert!(close(&world, false, Vec::new()).await.is_ok());
+    }
+
+    #[tokio::test]
+    async fn a_night_shift_closes_the_month() {
+        let world = World::new();
+        world.punch(&world.jose, at(day(10), "22:00"));
+        world.punch(&world.jose, at(day(11), "06:00"));
+
+        assert!(close(&world, false, Vec::new()).await.is_ok());
+    }
+
+    #[tokio::test]
+    async fn a_long_pair_past_midnight_closes_only_with_a_reason_of_its_own() {
+        let world = World::new();
+        world.punches(&world.jose, day(10), &["07:58", "11:30"]);
+        let entrada = world.punch(&world.jose, at(day(10), "13:00"));
+        world.punch(&world.jose, at(day(11), "07:00"));
+        let confirmed = |punch_id: Uuid, reason: &str| {
+            vec![LongNight {
+                punch_id,
+                reason: Some(reason.to_string()),
+            }]
+        };
+
+        let silent = close(&world, true, Vec::new()).await;
+        let other = close(&world, true, confirmed(Uuid::now_v7(), "Virou a noite")).await;
+        let blank = close(&world, true, confirmed(entrada.id(), "  ")).await;
+        let closed = close(&world, false, confirmed(entrada.id(), "Virou a noite")).await;
+
+        assert_eq!(rule_code(silent), "long_nights_unconfirmed");
+        assert_eq!(rule_code(other), "long_nights_unconfirmed");
+        assert_eq!(invalid_field(blank), "reason");
+        assert!(closed.is_ok());
+        let action = &world.store.actions()[0];
+        assert_eq!(action.personal_fields, ["/long_nights"]);
+        assert_eq!(
+            action.after.as_ref().unwrap()["long_nights"],
+            json!([{
+                "punch_id": entrada.id(),
+                "date": day(10),
+                "minutes": 18 * 60,
+                "reason": "Virou a noite",
+            }])
+        );
+    }
+
+    #[tokio::test]
+    async fn a_long_pair_within_the_day_only_asks_for_a_confirmation() {
+        let world = World::new();
+        world.punches(&world.jose, day(10), &["06:00", "20:00"]);
+
+        let asked = close(&world, false, Vec::new()).await;
+        let closed = close(&world, true, Vec::new()).await;
+
+        assert_eq!(rule_code(asked), "long_days_unconfirmed");
+        assert!(closed.is_ok());
+    }
+
+    #[tokio::test]
+    async fn a_month_closed_before_with_a_missing_punch_stays_closed() {
+        let world = World::new();
+        world.punches(&world.jose, day(10), &["07:58"]);
+        world.close_month(&world.jose, &last_month().label());
+
+        let again = close(&world, true, Vec::new()).await;
+
+        assert_eq!(conflict_code(again), "month_already_closed");
+        assert_eq!(world.store.closings().len(), 1);
+        assert!(!world.store.closings()[0].is_reopened());
     }
 
     #[tokio::test]

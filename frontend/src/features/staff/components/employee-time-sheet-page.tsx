@@ -22,7 +22,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCaption, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { useCan } from "@/lib/account/active-company-context";
+import { useCan, useIsOwner } from "@/lib/account/active-company-context";
 import { errorMessage } from "@/lib/api/api-error";
 import { formatCalendarDate, formatDateTimeText, formatDuration } from "@/lib/formatters";
 import { currentMonthInBrasilia, isYearMonth, monthEnd, monthTitle, spokenMonth } from "@/lib/month";
@@ -39,7 +39,7 @@ import { PunchDialog } from "./punch-dialogs";
 import { KindBadge, MarkBadges } from "./staff-badges";
 import { CloseTimeSheetDialog, ReopenTimeSheetDialog } from "./time-sheet-closing-dialogs";
 
-const CLOSED_LINE = "Mês fechado. Reabra o mês para ajustar.";
+const CLOSED_LINE = "Mês fechado. Para ajustar, o dono precisa reabrir o mês.";
 
 export function sheetName(sheet: Pick<TimeSheet, "employee_name">): string {
   return sheet.employee_name ?? "uma pessoa removida";
@@ -74,6 +74,7 @@ function MonthBlock({
   serverTime,
   employeeId,
   canUpdate,
+  canReopen,
   onClose,
   onReopen,
 }: {
@@ -81,6 +82,7 @@ function MonthBlock({
   serverTime: string;
   employeeId: string;
   canUpdate: boolean;
+  canReopen: boolean;
   onClose: () => void;
   onReopen: () => void;
 }) {
@@ -104,7 +106,7 @@ function MonthBlock({
         actions: (
           <>
             {print("outline", "Imprimir folha")}
-            {canUpdate ? (
+            {canReopen ? (
               <Button type="button" variant="outline" className={button} aria-label={`Reabrir o mês de ${spoken}`} onClick={onReopen}>
                 Reabrir mês
               </Button>
@@ -156,6 +158,7 @@ function MonthBlock({
 
 function SheetView({ id }: { id: string }) {
   const canUpdate = useCan("time_punch:update");
+  const canReopen = useIsOwner();
   const canReadEmployees = useCan("employee:read");
   const [param, setParam] = useQueryState("mes", parseAsString);
   const [current] = useState(() => currentMonthInBrasilia());
@@ -243,6 +246,7 @@ function SheetView({ id }: { id: string }) {
             serverTime={sheet.data.meta.server_time}
             employeeId={id}
             canUpdate={canUpdate}
+            canReopen={canReopen}
             onClose={() => setClosingDialog("close")}
             onReopen={() => setClosingDialog("reopen")}
           />
@@ -374,6 +378,7 @@ function SheetView({ id }: { id: string }) {
             employeeId={id}
             employeeName={data.employee_name ?? "o funcionário"}
             month={month}
+            days={data.days}
             open={closingDialog === "close"}
             onOpenChange={(open) => {
               if (!open) setClosingDialog(null);

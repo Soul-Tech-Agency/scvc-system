@@ -322,6 +322,16 @@ impl World {
         user(self.company_id, self.manager_user, granted)
     }
 
+    pub fn owner_with_name(&self) -> Actor {
+        Actor::user(
+            Some(Uuid::now_v7()),
+            self.manager_user,
+            self.company_id,
+            true,
+            BTreeSet::new(),
+        )
+    }
+
     pub fn punch(&self, employee: &Employee, moment: DateTime<Utc>) -> TimePunch {
         let punch = TimePunch::restore(TimePunchRecord {
             id: Uuid::now_v7(),

@@ -74,7 +74,7 @@ face_check:read  face_check:update
 
 - The salary also needs `finance`'s `employee_payment:read` (to see it) and `employee_payment:create` (to set it); see Permissions in `docs/salary.md`, the module's one exception to "modules check only their own permissions".
 - `employee:update` also covers terminating, and linking or unlinking an account, which also needs `time_punch:update` (see Employee in `docs/employees.md`). Adding the member itself is `party`'s `member:create`.
-- `time_punch:read`: every employee's punches and sheets; `time_punch:update`: adjusting punches, closing and reopening months. An employee never adjusts a punch, not even his own.
+- `time_punch:read`: every employee's punches and sheets; `time_punch:update`: adjusting punches and closing months; only an owner reopens one. An employee never adjusts a punch, not even his own.
 - `face_check:*` belong to the second slice (`docs/face-check.md`): seeing the photos of failed checks and reviewing them, recording consents and reference photos.
 
 ## To confirm with the accountant or a labor lawyer (doesn't block)

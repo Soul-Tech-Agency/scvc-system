@@ -20441,7 +20441,7 @@
             }
           },
           "422": {
-            "description": "The month hasn't ended (`month_not_ended`), or invalid data (`invalid`, with `field`: `month`, `signed_on`)",
+            "description": "The month hasn't ended (`month_not_ended`), an Entrada has no Saída (`month_incomplete`, its message lists the days), a pair over 12 hours is not confirmed (`long_nights_unconfirmed`, `long_days_unconfirmed`), or invalid data (`invalid`, with `field`: `month`, `signed_on`, `reason`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -20544,7 +20544,7 @@
             }
           },
           "403": {
-            "description": "Missing `time_punch:update`, or an integration key (`forbidden`)",
+            "description": "Not an owner, or an integration key (`forbidden`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -80176,6 +80176,23 @@
       "CloseTimeSheetBody": {
         "type": "object",
         "properties": {
+          "confirm_long_days": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "`true` once the caller checked the pairs over 12 hours that end on their own day"
+          },
+          "long_nights": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/LongNightBody"
+            },
+            "description": "One reason for each pair over 12 hours that crosses midnight"
+          },
           "signed_on": {
             "type": [
               "string",
@@ -93166,6 +93183,26 @@
           "id": {
             "type": "string",
             "format": "uuid"
+          }
+        }
+      },
+      "LongNightBody": {
+        "type": "object",
+        "required": [
+          "punch_id"
+        ],
+        "properties": {
+          "punch_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The pair's Entrada"
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Colheita até de manhã"
           }
         }
       },

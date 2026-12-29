@@ -201,12 +201,8 @@ pub fn router_with_finance(
         ),
         get_time_sheet: GetTimeSheetUseCase::new(employees.clone(), sources.clone()),
         get_own_time_sheet: GetOwnTimeSheetUseCase::new(employees.clone(), sources.clone()),
-        get_time_sheet_day: GetTimeSheetDayUseCase::new(employees.clone(), sources),
-        close_time_sheet: CloseTimeSheetUseCase::new(
-            employees.clone(),
-            closings.clone(),
-            memberships.clone(),
-        ),
+        get_time_sheet_day: GetTimeSheetDayUseCase::new(employees.clone(), sources.clone()),
+        close_time_sheet: CloseTimeSheetUseCase::new(employees.clone(), sources),
         reopen_time_sheet: ReopenTimeSheetUseCase::new(employees, closings, memberships),
     };
 
@@ -321,6 +317,7 @@ pub fn router_with_finance(
         time_sheet::TimeSheetDayData,
         time_sheet::TimeSheetDayBody,
         time_sheet::CloseTimeSheetBody,
+        time_sheet::LongNightBody,
         time_sheet::ReopenTimeSheetBody,
     )),
     modifiers(&ActiveCompanyHeader),

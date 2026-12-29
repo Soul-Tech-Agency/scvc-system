@@ -630,6 +630,9 @@ async fn an_added_punch_is_replayed_after_its_month_closed(pool: PgPool) {
     let (mut case, key) = (http.add(), Uuid::now_v7());
     case.body = added(at(last_day, "07:58"));
     let saved = http.saved(&case, Some(key)).await;
+    let mut exit = http.add();
+    exit.body = added(at(last_day, "11:30"));
+    http.saved(&exit, Some(Uuid::now_v7())).await;
     let uri = format!(
         "/employees/{}/time-sheets/{}/close",
         http.world.jose.id(),

@@ -822,7 +822,8 @@ async fn the_manager_fixes_a_forgotten_saida_and_closes_the_month(pool: PgPool) 
     let first = api.store_punch(jose, at(day, "07:58")).await;
     api.store_punch(jose, at(day, "11:30")).await;
     api.store_punch(jose, at(day, "13:00")).await;
-    api.store_punch(jose, at(day + Duration::days(1), "07:00"))
+    let morning = api
+        .store_punch(jose, at(day + Duration::days(1), "07:00"))
         .await;
     let sheet_uri = format!("/employees/{jose}/time-sheets/{}", month.label());
 
@@ -850,11 +851,30 @@ async fn the_manager_fixes_a_forgotten_saida_and_closes_the_month(pool: PgPool) 
         )
         .await;
     let (_, fixed) = api.owner(Method::GET, &sheet_uri, None).await;
-    let (closed_status, closed) = api
+    let (incomplete_status, incomplete) = api
         .owner(
             Method::POST,
             &format!("{sheet_uri}/close"),
             Some(json!({ "signed_on": days_ago(0) })),
+        )
+        .await;
+    api.store_punch(jose, at(day + Duration::days(2), "01:00"))
+        .await;
+    let (unconfirmed_status, unconfirmed) = api
+        .owner(
+            Method::POST,
+            &format!("{sheet_uri}/close"),
+            Some(json!({ "signed_on": days_ago(0) })),
+        )
+        .await;
+    let (closed_status, closed) = api
+        .owner(
+            Method::POST,
+            &format!("{sheet_uri}/close"),
+            Some(json!({
+                "signed_on": days_ago(0),
+                "long_nights": [{ "punch_id": morning, "reason": "Virou a noite" }],
+            })),
         )
         .await;
     let (twice, again) = api
@@ -869,6 +889,14 @@ async fn the_manager_fixes_a_forgotten_saida_and_closes_the_month(pool: PgPool) 
             Method::POST,
             &format!("/time-punches/{first}/disregard"),
             Some(json!({ "reason": "Duplicada" })),
+        )
+        .await;
+    let (manager_reopens, not_owner) = api
+        .call(
+            As::Member(&["time_punch:read", "time_punch:update"]),
+            Method::POST,
+            &format!("{sheet_uri}/reopen"),
+            Some(json!({ "reason": "Faltou conferir" })),
         )
         .await;
     let (reopened_status, reopened) = api
@@ -909,8 +937,21 @@ async fn the_manager_fixes_a_forgotten_saida_and_closes_the_month(pool: PgPool) 
     assert_eq!(changed["data"]["adjustments"][0]["kind"], "change");
     assert_eq!(line(&fixed)["minutes"], 3 * 60 + 40 + 4 * 60 + 30);
     assert_eq!(line(&fixed)["pairs"][0]["entrada"]["adjusted"], true);
+    assert_eq!(incomplete_status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(incomplete["error"]["code"], "month_incomplete");
+    assert_eq!(
+        incomplete["error"]["message"],
+        format!(
+            "Falta marcação de José da Silva em: {}. Corrija antes de fechar o mês.",
+            (day + Duration::days(1)).format("%d/%m/%Y")
+        )
+    );
+    assert_eq!(unconfirmed_status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(unconfirmed["error"]["code"], "long_nights_unconfirmed");
     assert_eq!(closed_status, StatusCode::OK, "{closed}");
     assert_eq!(closed["data"]["month"], month.label());
+    assert_eq!(manager_reopens, StatusCode::FORBIDDEN);
+    assert_eq!(not_owner["error"]["code"], "forbidden");
     assert_eq!(twice, StatusCode::CONFLICT);
     assert_eq!(again["error"]["code"], "month_already_closed");
     assert_eq!(in_closed, StatusCode::UNPROCESSABLE_ENTITY);
@@ -1123,7 +1164,7 @@ async fn every_route_asks_for_its_own_permission(pool: PgPool) {
             Some(json!({ "signed_on": days_ago(0) })),
         ),
         (
-            "time_punch:update",
+            "owner",
             Method::POST,
             format!("/employees/{jose}/time-sheets/{month}/reopen"),
             Some(json!({ "reason": "Ajuste" })),
@@ -1143,17 +1184,20 @@ async fn every_route_asks_for_its_own_permission(pool: PgPool) {
     ];
 
     for (permission, method, uri, body) in routes {
-        let granted: &'static [&'static str] = crate::PERMISSIONS
-            .iter()
-            .find(|candidate| **candidate == permission)
-            .map(std::slice::from_ref)
-            .unwrap();
+        let who = if permission == "owner" {
+            As::Owner
+        } else {
+            let granted: &'static [&'static str] = crate::PERMISSIONS
+                .iter()
+                .find(|candidate| **candidate == permission)
+                .map(std::slice::from_ref)
+                .unwrap();
+            As::Member(granted)
+        };
         let (nobody, _) = api
             .call(As::Member(&[]), method.clone(), &uri, body.clone())
             .await;
-        let (allowed, answer) = api
-            .call(As::Member(granted), method.clone(), &uri, body.clone())
-            .await;
+        let (allowed, answer) = api.call(who, method.clone(), &uri, body.clone()).await;
 
         assert_eq!(nobody, StatusCode::FORBIDDEN, "{method} {uri}");
         assert_ne!(allowed, StatusCode::FORBIDDEN, "{method} {uri}: {answer}");

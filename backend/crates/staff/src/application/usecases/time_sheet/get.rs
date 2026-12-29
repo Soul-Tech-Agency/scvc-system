@@ -389,21 +389,19 @@ mod tests {
     async fn the_sheet_shows_the_closing_with_who_closed_it_until_it_is_reopened() {
         let world = World::new();
         world.punches(&world.jose, date("2025-10-16"), &["07:58", "17:32"]);
-        CloseTimeSheetUseCase::new(
-            world.store.clone(),
-            world.store.clone(),
-            Arc::new(world.memberships()),
-        )
-        .handle(
-            &world.manager(&["time_punch:update"]),
-            CloseTimeSheetRequest {
-                employee_id: world.jose.id(),
-                month: "2025-10".to_string(),
-                signed_on: Some(date("2025-11-03")),
-            },
-        )
-        .await
-        .unwrap();
+        CloseTimeSheetUseCase::new(world.store.clone(), world.sources())
+            .handle(
+                &world.manager(&["time_punch:update"]),
+                CloseTimeSheetRequest {
+                    employee_id: world.jose.id(),
+                    month: "2025-10".to_string(),
+                    signed_on: Some(date("2025-11-03")),
+                    confirm_long_days: false,
+                    long_nights: Vec::new(),
+                },
+            )
+            .await
+            .unwrap();
 
         let closed = usecase(&world)
             .handle(&owner(world.company_id), request(&world, "2025-10"))

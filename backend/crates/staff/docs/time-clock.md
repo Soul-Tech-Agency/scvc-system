@@ -87,7 +87,15 @@ The screen prints it on A4, never cutting a line between pages, with a legend fo
 
 **Closing:** after the employee signs the printed sheet, a manager closes the month with the date he signed. A closed month's punches can't be added, changed, or disregarded. That includes an adjustment that would change a pair counted in that month, such as a Saída early on the next month's first day (`DomainError::Rule` with code `month_closed`). A manager's change of a punch recorded after the closing that would make it close the closed month's Entrada (06:00 to 06:10) also gets `month_closed`. Moving it beyond 24 hours of the Entrada, or disregarding it, is allowed. The employee's own punches never touch it (see A closed month never changes in Pairs and hours). Reopening needs a reason and is audited.
 
-**Reopening:** a punch recorded after a closing is held only while that closing stands. After a reopening and a new closing, it counts as usual: it was recorded before the new closing, so it closes the Entrada again, and the sheet changes at the new closing.
+**Closing only a right month (user, 2026-12-29):** the server checks the month's pairs when it closes, not the number of punches on each calendar day, so a normal night shift (22:00 to 06:00) closes:
+
+- **An Entrada without Saída**, in progress or incomplete, refuses the closing (`month_incomplete`). The message names the employee and lists the days.
+- **A pair over 12 hours that crosses midnight** (13:00 to 07:00: how a day with 3 punches looks once the next day's punch closes its last Entrada) must be corrected, or confirmed on its own with a reason, in `long_nights` (`long_nights_unconfirmed`). The reasons are kept in the closing's audit record, in `long_nights`.
+- **Any other pair over 12 hours** only asks for one confirmation, `confirm_long_days` (`long_days_unconfirmed`).
+
+Months closed before this rule stay closed and unchanged. A punch recorded or adjusted while the month is being closed answers 409 `conflict`.
+
+**Reopening:** only an owner reopens (user, 2026-12-29); `time_punch:update` is not enough. A punch recorded after a closing is held only while that closing stands. After a reopening and a new closing, it counts as usual: it was recorded before the new closing, so it closes the Entrada again, and the sheet changes at the new closing.
 
 **After the termination:** once the termination takes effect, the former employee is no longer current. "Meu ponto" and his own sheets answer `not_an_employee`. His sheets stay with the managers (`time_punch:read`) and on the printed copies.
 
@@ -104,10 +112,10 @@ The screen prints it on A4, never cutting a line between pages, with a legend fo
 | time_sheet get | owner or `time_punch:read` | `GetTimeSheetUseCase` (operation `staff_time_sheet_get`): an employee's sheet for a month |
 | time_sheet get_own | the employee himself | `GetOwnTimeSheetUseCase` (operation `staff_time_sheet_get_own`): his own sheet for a month |
 | day | owner or `time_punch:read` | `GetTimeSheetDayUseCase`: the manager's view of one day and the days to check (see The day view) |
-| close | owner or `time_punch:update` | `CloseTimeSheetUseCase`: see TimeSheetClosing |
-| reopen | owner or `time_punch:update` | `ReopenTimeSheetUseCase`: with a reason |
+| close | owner or `time_punch:update` | `CloseTimeSheetUseCase`: see TimeSheetClosing and Closing only a right month |
+| reopen | owner | `ReopenTimeSheetUseCase`: with a reason |
 
-Adding, changing, disregarding, closing, and reopening are never the employee's own: an employee without `time_punch:update` gets 403 on them, even for his own punches.
+Adding, changing, disregarding, closing, and reopening are never the employee's own: an employee without `time_punch:update` gets 403 on them, even for his own punches. Reopening answers 403 to anyone but an owner.
 
 ## Routes
 
@@ -118,7 +126,7 @@ Adding, changing, disregarding, closing, and reopening are never the employee's 
 | add | `POST /employees/{id}/time-punches`, with `punched_at` and `reason` |
 | change, disregard | `PATCH /time-punches/{id}` with `punched_at`, `reason`, and an optional `version`; `POST /time-punches/{id}/disregard` with `reason` |
 | list | `GET /time-punches` |
-| time_sheet get, close, reopen | `GET /employees/{id}/time-sheets/{yyyy-mm}`; `POST /employees/{id}/time-sheets/{yyyy-mm}/close` with `signed_on`; `POST /employees/{id}/time-sheets/{yyyy-mm}/reopen` with `reason` |
+| time_sheet get, close, reopen | `GET /employees/{id}/time-sheets/{yyyy-mm}`; `POST /employees/{id}/time-sheets/{yyyy-mm}/close` with `signed_on`, and optional `confirm_long_days` and `long_nights` (`punch_id` of the pair's Entrada, `reason`); `POST /employees/{id}/time-sheets/{yyyy-mm}/reopen` with `reason` |
 | day | `GET /time-sheets/day?date=` (`yyyy-mm-dd`; Brasília's today when absent) |
 
 - `POST /time-punches` answers 201 with `{ "data": { "id", "punched_at", "role" } }`, `role` being `entrada` or `saida` (its place in the pairs right after it is saved). The screen shows "Ponto registrado às {HH:mm}.".
@@ -151,8 +159,12 @@ Adding, changing, disregarding, closing, and reopening are never the employee's 
 |---|---|---|---|
 | `not_an_employee` | 422 | Você não está cadastrado como funcionário ativo desta companhia. | `register_own`, `list_own`, or `time_sheet get_own` by a caller who isn't a current employee (an integration key, and a former employee once his termination takes effect, included) |
 | `punches_changed` | 409 | Seus pontos mudaram. Confira a lista antes de registrar de novo. | `register_own` with a `last_punch_id` that isn't his latest punch any more; nothing is recorded |
-| `month_closed` | 422 | Este mês já foi fechado. Reabra o mês para ajustar. | an adjustment that touches a closed month |
+| `month_closed` | 422 | Este mês já foi fechado. Para ajustar, o dono precisa reabrir o mês. | an adjustment that touches a closed month |
 | `month_not_ended` | 422 | O mês ainda não terminou. | `close` of the current or a future month |
+| `month_incomplete` | 422 | Falta marcação de {nome} em: {dias}. Corrija antes de fechar o mês. | `close` of a month with an Entrada without Saída |
+| `long_nights_unconfirmed` | 422 | Jornada de {nome} com mais de 12 horas que passa da meia-noite em: {dias}. Corrija ou confirme cada uma com o motivo. | `close` with such a pair and no reason for it |
+| `long_days_unconfirmed` | 422 | Jornada de {nome} com mais de 12 horas em: {dias}. Confira e confirme para fechar o mês. | `close` with such a pair and without `confirm_long_days` |
+| `invalid` (`reason`) | 422 | Informe o motivo da jornada. | `close` with a reason in `long_nights` empty or under 3 characters |
 | `month_already_closed` | 409 | Este mês já foi fechado. | `close` of a month already closed and not reopened |
 | `punch_disregarded` | 422 | Esta marcação foi desconsiderada. | `change` or `disregard` of a disregarded punch |
 | `invalid` (`punched_at`) | 422 | O horário não pode ser no futuro nem fora do período de trabalho do funcionário. | `add` or `change` with such a time |

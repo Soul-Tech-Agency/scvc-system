@@ -97,6 +97,11 @@ impl Pair {
         date_of(self.entrada.at)
     }
 
+    pub fn crosses_midnight(&self) -> bool {
+        self.saida
+            .is_some_and(|saida| date_of(saida.at) != self.day())
+    }
+
     pub fn role_of(&self, punch_id: Uuid) -> Option<PunchRole> {
         if self.entrada.punch_id == punch_id {
             Some(PunchRole::Entrada)
@@ -345,6 +350,7 @@ mod tests {
 
         assert_eq!(pairs[0].minutes(), 14 * 60);
         assert!(pairs[0].long());
+        assert!(!pairs[0].crosses_midnight());
     }
 
     #[test]
@@ -366,6 +372,8 @@ mod tests {
         assert_eq!(pairs.len(), 1);
         assert_eq!(pairs[0].minutes(), 8 * 60);
         assert_eq!(pairs[0].day().to_string(), "2026-10-31");
+        assert!(pairs[0].crosses_midnight());
+        assert!(!pairs[0].long());
     }
 
     #[test]

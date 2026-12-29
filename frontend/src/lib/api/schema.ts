@@ -9151,6 +9151,10 @@ export interface components {
             products?: components["schemas"]["ClosingProductBody"][];
         };
         CloseTimeSheetBody: {
+            /** @description `true` once the caller checked the pairs over 12 hours that end on their own day */
+            confirm_long_days?: boolean | null;
+            /** @description One reason for each pair over 12 hours that crosses midnight */
+            long_nights?: components["schemas"]["LongNightBody"][] | null;
             /**
              * Format: date
              * @example 2026-11-03
@@ -13374,6 +13378,15 @@ export interface components {
             closed_by_name: string | null;
             /** Format: uuid */
             id: string;
+        };
+        LongNightBody: {
+            /**
+             * Format: uuid
+             * @description The pair's Entrada
+             */
+            punch_id: string;
+            /** @example Colheita até de manhã */
+            reason?: string | null;
         };
         ManualPartnersBody: {
             /** Format: uuid */
@@ -37516,7 +37529,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The month hasn't ended (`month_not_ended`), or invalid data (`invalid`, with `field`: `month`, `signed_on`) */
+            /** @description The month hasn't ended (`month_not_ended`), an Entrada has no Saída (`month_incomplete`, its message lists the days), a pair over 12 hours is not confirmed (`long_nights_unconfirmed`, `long_days_unconfirmed`), or invalid data (`invalid`, with `field`: `month`, `signed_on`, `reason`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -37588,7 +37601,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Missing `time_punch:update`, or an integration key (`forbidden`) */
+            /** @description Not an owner, or an integration key (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;

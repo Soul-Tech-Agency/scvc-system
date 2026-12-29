@@ -48,8 +48,8 @@ impl ReopenTimeSheetUseCase {
         actor: &Actor,
         request: ReopenTimeSheetRequest,
     ) -> Result<ReopenTimeSheetResponse, UseCaseError> {
-        actor.require("time_punch:update")?;
         let user_id = actor.caller().require_user()?;
+        actor.require_owner()?;
 
         let month = Month::parse(&request.month)?;
         let employee = self
@@ -105,21 +105,19 @@ mod tests {
     }
 
     async fn closed(world: &World) {
-        CloseTimeSheetUseCase::new(
-            world.store.clone(),
-            world.store.clone(),
-            Arc::new(world.memberships()),
-        )
-        .handle(
-            &owner(world.company_id),
-            CloseTimeSheetRequest {
-                employee_id: world.jose.id(),
-                month: last_month().label(),
-                signed_on: Some(days_ago(0)),
-            },
-        )
-        .await
-        .unwrap();
+        CloseTimeSheetUseCase::new(world.store.clone(), world.sources())
+            .handle(
+                &owner(world.company_id),
+                CloseTimeSheetRequest {
+                    employee_id: world.jose.id(),
+                    month: last_month().label(),
+                    signed_on: Some(days_ago(0)),
+                    confirm_long_days: false,
+                    long_nights: Vec::new(),
+                },
+            )
+            .await
+            .unwrap();
     }
 
     fn usecase(world: &World) -> ReopenTimeSheetUseCase {
@@ -145,7 +143,7 @@ mod tests {
 
         let response = usecase(&world)
             .handle(
-                &world.manager(&["time_punch:update"]),
+                &world.owner_with_name(),
                 request(&world, Some("Faltou a saída do dia 16")),
             )
             .await
@@ -199,16 +197,22 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_employee_never_reopens() {
+    async fn only_an_owner_reopens() {
         let world = World::new();
         closed(&world).await;
 
-        assert!(matches!(
-            usecase(&world)
-                .handle(&world.jose_actor(), request(&world, Some("Ajuste")))
-                .await,
-            Err(UseCaseError::Forbidden("time_punch:update"))
-        ));
+        for actor in [
+            world.jose_actor(),
+            world.manager(&["time_punch:read", "time_punch:update"]),
+        ] {
+            assert!(matches!(
+                usecase(&world)
+                    .handle(&actor, request(&world, Some("Ajuste")))
+                    .await,
+                Err(UseCaseError::Forbidden("owner"))
+            ));
+        }
+        assert!(!world.store.closings()[0].is_reopened());
     }
 
     #[tokio::test]
@@ -218,7 +222,7 @@ mod tests {
 
         usecase(&world)
             .handle(
-                &world.manager(&["time_punch:update"]),
+                &world.owner_with_name(),
                 request(&world, Some("Faltou a saída do dia 16")),
             )
             .await
@@ -316,10 +320,7 @@ mod tests {
 
         assert!(matches!(elsewhere, Err(UseCaseError::NotFound("employee"))));
         assert!(matches!(key, Err(UseCaseError::Forbidden("user"))));
-        assert!(matches!(
-            reader,
-            Err(UseCaseError::Forbidden("time_punch:update"))
-        ));
+        assert!(matches!(reader, Err(UseCaseError::Forbidden("owner"))));
         assert!(!world.store.closings()[0].is_reopened());
     }
 }

@@ -89,7 +89,7 @@ pub fn punch_json(punch: &TimePunch, reason: Option<&str>) -> Value {
 pub(crate) fn month_closed() -> UseCaseError {
     rule(
         "month_closed",
-        "Este mês já foi fechado. Reabra o mês para ajustar.",
+        "Este mês já foi fechado. Para ajustar, o dono precisa reabrir o mês.",
     )
 }
 

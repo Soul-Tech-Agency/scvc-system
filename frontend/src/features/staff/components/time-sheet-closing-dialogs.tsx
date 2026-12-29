@@ -2,12 +2,13 @@
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useId, useState, type ReactNode } from "react";
-import { useForm } from "react-hook-form";
+import { Controller, useForm } from "react-hook-form";
 
 import { DateInput } from "@/components/shared/date-input";
-import { FormField } from "@/components/shared/form-field";
+import { FieldErrorMessage, FormField } from "@/components/shared/form-field";
 import { PendingButton } from "@/components/shared/pending-button";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import {
   Dialog,
   DialogContent,
@@ -16,6 +17,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { Field } from "@/components/ui/field";
 import { Textarea } from "@/components/ui/textarea";
 import { isApiError, isHandledByTheShell } from "@/lib/api/api-error";
 import { formatCalendarDate, formatDate } from "@/lib/formatters";
@@ -23,8 +25,8 @@ import { spokenMonth } from "@/lib/month";
 import { notify } from "@/lib/notify";
 import { useReturnFocus } from "@/lib/use-return-focus";
 
-import { useCloseTimeSheet, useReopenTimeSheet, type Closing } from "../api/time-clock";
-import { todayIn } from "../lib/time";
+import { useCloseTimeSheet, useReopenTimeSheet, type Closing, type SheetDay } from "../api/time-clock";
+import { closingChecks, pairText, todayIn, type ClosingChecks } from "../lib/time";
 import {
   TEXT_MAX_LENGTH,
   closeSchema,
@@ -57,31 +59,66 @@ function Frame({ open, onOpenChange, children }: { open: boolean; onOpenChange: 
   );
 }
 
-function CloseForm({ employeeId, employeeName, month, onOpenChange, onReload }: Omit<DialogProps, "open">) {
+const RELOAD_CODES = ["month_already_closed", "month_incomplete", "long_nights_unconfirmed", "long_days_unconfirmed"];
+
+function MissingPunches({ month, dates, onOpenChange }: { month: string; dates: string[]; onOpenChange: (open: boolean) => void }) {
+  return (
+    <div className="flex flex-col gap-6">
+      <DialogHeader>
+        <DialogTitle>{`Fechar o mês de ${spokenMonth(month)}`}</DialogTitle>
+        <DialogDescription>O mês só fecha com todas as entradas e saídas marcadas.</DialogDescription>
+      </DialogHeader>
+      <ProblemAlert problem={{ variant: "warning", message: "Falta marcação nestes dias. Corrija o ponto e feche o mês de novo:" }}>
+        <ul className="flex flex-col gap-1">
+          {dates.map((date) => (
+            <li key={date}>{formatCalendarDate(date)}</li>
+          ))}
+        </ul>
+      </ProblemAlert>
+      <DialogFooter>
+        <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
+          Voltar
+        </Button>
+      </DialogFooter>
+    </div>
+  );
+}
+
+function CloseForm({
+  employeeId,
+  employeeName,
+  month,
+  checks: { longDays, longNights },
+  onOpenChange,
+  onReload,
+}: Omit<DialogProps, "open"> & { checks: ClosingChecks }) {
   const close = useCloseTimeSheet(employeeId, month);
   const consequenceId = useId();
+  const longDaysErrorId = useId();
   const [problem, setProblem] = useState<Problem | null>(null);
   const [alreadyClosed, setAlreadyClosed] = useState(false);
   const form = useForm<CloseInput, unknown, CloseValues>({
-    resolver: zodResolver(closeSchema(todayIn)),
+    resolver: zodResolver(closeSchema(todayIn, { hasLongDays: longDays.length > 0 })),
     mode: "onTouched",
-    defaultValues: { signed_on: todayIn() },
+    defaultValues: {
+      signed_on: todayIn(),
+      confirm_long_days: false,
+      long_nights: longNights.map(({ pair }) => ({ punch_id: pair.entrada.punch_id, reason: "" })),
+    },
   });
 
-  const submit = form.handleSubmit(async ({ signed_on }) => {
+  const submit = form.handleSubmit(async (values) => {
     setProblem(null);
     try {
-      await close.mutateAsync(signed_on);
+      await close.mutateAsync(values);
     } catch (error) {
       if (isApiError(error) && isHandledByTheShell(error)) return;
       if (isApiError(error) && error.code === "invalid" && error.field === "signed_on") {
         form.setError("signed_on", { type: "api", message: error.message }, { shouldFocus: true });
         return;
       }
-      if (isApiError(error) && error.code === "month_already_closed") {
-        setAlreadyClosed(true);
-        onReload();
-      }
+      if (isApiError(error) && error.code === "month_already_closed") setAlreadyClosed(true);
+      if (isApiError(error) && RELOAD_CODES.includes(error.code)) onReload();
       setProblem(problemOf(error));
       return;
     }
@@ -115,8 +152,42 @@ function CloseForm({ employeeId, employeeName, month, onOpenChange, onReload }: 
             />
           )}
         />
+        {longNights.map(({ date, pair }, index) => (
+          <FormField
+            key={pair.entrada.punch_id}
+            control={form.control}
+            name={`long_nights.${index}.reason`}
+            label={`Motivo da jornada de ${formatCalendarDate(date)}`}
+            description={`${pairText(pair)}: mais de 12 horas, passando da meia-noite. Se faltou uma marcação, volte e corrija o ponto.`}
+            render={({ field, controlProps }) => (
+              <Textarea {...controlProps} {...field} rows={2} className="max-md:text-base" />
+            )}
+          />
+        ))}
+        {longDays.length > 0 ? (
+          <Controller
+            control={form.control}
+            name="confirm_long_days"
+            render={({ field, fieldState }) => (
+              <Field data-invalid={fieldState.invalid || undefined}>
+                <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm md:min-h-9">
+                  <Checkbox
+                    ref={field.ref}
+                    checked={field.value}
+                    onBlur={field.onBlur}
+                    onCheckedChange={(checked) => field.onChange(checked === true)}
+                    aria-invalid={fieldState.invalid || undefined}
+                    aria-describedby={fieldState.invalid ? longDaysErrorId : undefined}
+                  />
+                  <span>{`Conferi a jornada com mais de 12 horas em: ${longDays.map((date) => formatCalendarDate(date)).join(", ")}.`}</span>
+                </label>
+                {fieldState.error?.message ? <FieldErrorMessage id={longDaysErrorId} message={fieldState.error.message} /> : null}
+              </Field>
+            )}
+          />
+        ) : null}
         <InfoLine id={consequenceId}>
-          {`Depois de fechado, não dá para incluir, alterar nem desconsiderar marcações de ${spokenMonth(month).split(" de ")[0]}. Para ajustar, reabra o mês com um motivo.`}
+          {`Depois de fechado, não dá para incluir, alterar nem desconsiderar marcações de ${spokenMonth(month).split(" de ")[0]}. Para ajustar, o dono precisa reabrir o mês.`}
         </InfoLine>
       </fieldset>
       <DialogFooter>
@@ -211,10 +282,16 @@ function ReopenForm({ employeeId, month, closing, onOpenChange, onReload }: Omit
   );
 }
 
-export function CloseTimeSheetDialog(props: DialogProps) {
+export function CloseTimeSheetDialog({ days, ...props }: DialogProps & { days: readonly SheetDay[] }) {
+  const checks = closingChecks(days);
+  const checked = [...checks.longDays, ...checks.longNights.map(({ pair }) => pair.entrada.punch_id)].join();
   return (
     <Frame open={props.open} onOpenChange={props.onOpenChange}>
-      <CloseForm {...props} />
+      {checks.missing.length > 0 ? (
+        <MissingPunches month={props.month} dates={checks.missing} onOpenChange={props.onOpenChange} />
+      ) : (
+        <CloseForm key={checked} {...props} checks={checks} />
+      )}
     </Frame>
   );
 }

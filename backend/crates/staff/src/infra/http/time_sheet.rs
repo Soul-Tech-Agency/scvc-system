@@ -12,7 +12,7 @@ use uuid::Uuid;
 use super::StaffState;
 use super::employee::EmploymentKindData;
 use crate::application::usecases::time_sheet::TimeSheetView;
-use crate::application::usecases::time_sheet::close::CloseTimeSheetRequest;
+use crate::application::usecases::time_sheet::close::{CloseTimeSheetRequest, LongNight};
 use crate::application::usecases::time_sheet::day::{
     DayEmployee, DayToCheck, GetTimeSheetDayRequest, TimeSheetDay,
 };
@@ -318,6 +318,18 @@ pub struct TimeSheetDayQuery {
 pub struct CloseTimeSheetBody {
     #[schema(example = "2026-11-03")]
     signed_on: Option<NaiveDate>,
+    /// `true` once the caller checked the pairs over 12 hours that end on their own day
+    confirm_long_days: Option<bool>,
+    /// One reason for each pair over 12 hours that crosses midnight
+    long_nights: Option<Vec<LongNightBody>>,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct LongNightBody {
+    /// The pair's Entrada
+    punch_id: Uuid,
+    #[schema(example = "Colheita até de manhã")]
+    reason: Option<String>,
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -446,7 +458,7 @@ pub async fn day(
         (status = 403, description = "Missing `time_punch:update`, or an integration key (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such employee in the company, or removed (`not_found`)", body = ErrorBody),
         (status = 409, description = "The month is already closed (`month_already_closed`), or was closed or punched at the same time (`conflict`); close again", body = ErrorBody),
-        (status = 422, description = "The month hasn't ended (`month_not_ended`), or invalid data (`invalid`, with `field`: `month`, `signed_on`)", body = ErrorBody),
+        (status = 422, description = "The month hasn't ended (`month_not_ended`), an Entrada has no Saída (`month_incomplete`, its message lists the days), a pair over 12 hours is not confirmed (`long_nights_unconfirmed`, `long_days_unconfirmed`), or invalid data (`invalid`, with `field`: `month`, `signed_on`, `reason`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -464,6 +476,16 @@ pub async fn close(
                 employee_id,
                 month,
                 signed_on: body.signed_on,
+                confirm_long_days: body.confirm_long_days.unwrap_or(false),
+                long_nights: body
+                    .long_nights
+                    .unwrap_or_default()
+                    .into_iter()
+                    .map(|night| LongNight {
+                        punch_id: night.punch_id,
+                        reason: night.reason,
+                    })
+                    .collect(),
             },
         )
         .await?;
@@ -487,7 +509,7 @@ pub async fn close(
         (status = 200, description = "The closing, reopened with who, when, and why; the month can be adjusted and closed again", body = ClosingBody),
         (status = 400, description = "Malformed request (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
-        (status = 403, description = "Missing `time_punch:update`, or an integration key (`forbidden`)", body = ErrorBody),
+        (status = 403, description = "Not an owner, or an integration key (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such employee in the company, or the month isn't closed (`not_found`)", body = ErrorBody),
         (status = 409, description = "The month was reopened at the same time (`conflict`)", body = ErrorBody),
         (status = 422, description = "Invalid data (`invalid`, with `field`: `month`, `reason`)", body = ErrorBody),
