@@ -40,6 +40,9 @@ pub const INVOICE_ISSUE: &str = "fiscal_invoice_issue";
 pub const INVOICE_RETRY: &str = "fiscal_invoice_retry";
 pub const INVOICE_CANCEL: &str = "fiscal_invoice_cancel";
 const PURCHASE_REGISTER: &str = "finance_purchase_register";
+const PURCHASE_UPDATE: &str = "finance_purchase_update";
+const WITHOUT_NOTE: &str = "Sem nota do produtor: o Funrural não será retido desta compra.";
+const NOTE_UNANSWERED: &str = "Nota do produtor não informada: os impostos seguem como em uma compra com nota. O produtor tem nota, emitida ou a emitir?";
 const REQUEST_REGISTER: &str = "procurement_purchase_request_register";
 const TRANSACTION_REGISTER: &str = "finance_transaction_register";
 const TITLE_REGISTER: &str = "finance_title_register";
@@ -956,6 +959,21 @@ pub fn total_line(operation_id: &str, items: &[Enriched]) -> Option<String> {
     Some(format!("{what}: {} em {count}", brl(total)))
 }
 
+/// What the producer's note means for the Funrural once the purchase is saved: the answer the
+/// body gives, else the `stored` one.
+fn producer_note_line(body: &Value, stored: &Value) -> Option<&'static str> {
+    let note = if body["producer_note"].is_null() {
+        stored
+    } else {
+        &body["producer_note"]
+    };
+    match note.as_str() {
+        Some("without_note") => Some(WITHOUT_NOTE),
+        Some(_) => None,
+        None => Some(NOTE_UNANSWERED),
+    }
+}
+
 pub(crate) fn record_path(collection: &str, id: &Value) -> Result<String, ToolFailure> {
     id.as_str()
         .and_then(|id| Uuid::parse_str(id).ok())
@@ -1034,7 +1052,10 @@ impl Assistant {
                     .await
             }
             corrections::ACCOUNT_UPDATE => Ok(corrections::account_update(body, before)),
-            SETTLEMENT_REMOVE => self.settlement_remove(identity, employees, before).await,
+            SETTLEMENT_REMOVE => {
+                self.settlement_remove(identity, employees, body, before)
+                    .await
+            }
             ACCOUNT_TRANSFER => {
                 self.account_transfer(identity, employees, path_args, body)
                     .await
@@ -1077,8 +1098,20 @@ impl Assistant {
                 enriched
                     .lines
                     .extend(self.purchase_moment_line(identity, employees, body).await);
+                enriched
+                    .lines
+                    .extend(producer_note_line(body, &Value::Null));
                 Ok(enriched)
             }
+            PURCHASE_UPDATE => Ok(Enriched {
+                lines: producer_note_line(
+                    body,
+                    before.map_or(&Value::Null, |purchase| &purchase["producer_note"]),
+                )
+                .into_iter()
+                .collect(),
+                ..Enriched::default()
+            }),
             REQUEST_REGISTER => {
                 self.request_task(identity, employees, &body["task_id"], batch)
                     .await
@@ -1555,9 +1588,14 @@ impl Assistant {
         &self,
         identity: &Identity,
         employees: &Employees,
+        body: &Value,
         before: Option<&Value>,
     ) -> Result<Enriched, ToolFailure> {
         let settlement = before.ok_or_else(|| ToolFailure::new("Baixa não encontrada."))?;
+        let reason = body["reason"].as_str().map(str::trim).unwrap_or_default();
+        if reason.is_empty() {
+            return Err(ToolFailure::new("Informe o motivo do estorno."));
+        }
         let title = self
             .record(
                 identity,
@@ -1580,6 +1618,7 @@ impl Assistant {
             brl(amount),
             text(&settlement["settled_on"])
         )];
+        lines.push(format!("Motivo: {reason}"));
         if title["origin"] == "employee_payment" {
             lines.push(corrections::SALARY_REOPENED.to_owned());
         }

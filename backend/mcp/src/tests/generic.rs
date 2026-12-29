@@ -942,6 +942,17 @@ async fn an_estorno_shows_the_settlement_and_the_open_amount_after() {
     assert_eq!(item["detail"]["settled"], 300);
     assert_eq!(item["detail"]["open_after"], 1300);
     assert!(
+        item["lines"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|line| line == "Motivo: Lançada em duplicidade."),
+        "{item}"
+    );
+    let write = &answer["apply"]["items"][0];
+    assert_eq!(write["method"], "DELETE");
+    assert_eq!(write["body"]["reason"], "Lançada em duplicidade.");
+    assert!(
         answer["summary"]
             .as_array()
             .unwrap()
@@ -950,6 +961,19 @@ async fn an_estorno_shows_the_settlement_and_the_open_amount_after() {
         "{answer}"
     );
     assert_eq!(ledger.lock().unwrap().previews.len(), 1);
+}
+
+#[tokio::test]
+async fn an_estorno_without_a_reason_is_not_previewed() {
+    let (server, ledger) = full_with_settlement().await;
+
+    for body in [json!({}), json!({ "reason": "  " })] {
+        let mut item = estorno();
+        item["body"] = body;
+        let (error, answer) = preview(&server, FULL, json!([item])).await;
+        assert!(error, "{answer}");
+    }
+    assert!(ledger.lock().unwrap().previews.is_empty());
 }
 
 #[tokio::test]

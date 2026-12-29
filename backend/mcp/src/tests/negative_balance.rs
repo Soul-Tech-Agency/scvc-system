@@ -31,6 +31,8 @@ const NAMELESS_HARVEST: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000b8";
 const UNNAMED_HARVEST: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000b9";
 const API_MESSAGE: &str =
     "O produtor não tem essa quantidade nesta safra. Se lançar assim, o saldo dele fica negativo.";
+const WITHOUT_NOTE: &str = "Sem nota do produtor: o Funrural não será retido desta compra.";
+const NOTE_UNANSWERED: &str = "Nota do produtor não informada: os impostos seguem como em uma compra com nota. O produtor tem nota, emitida ou a emitir?";
 const NEW_PREVIEW: &str = "A compra deixaria o saldo do produtor negativo, e a prévia não mostrou isso. Gere uma nova prévia; se o saldo não puder ser conferido, lance a compra pela tela.";
 
 const fn sc(sacks: i64) -> i64 {
@@ -183,7 +185,9 @@ async fn server() -> (super::Server, State) {
             .route(
                 "/purchases/{id}",
                 get(|Path(id): Path<String>| async move {
+                    let note = (id == CONTRACT).then_some("without_note");
                     Json(json!({ "data": {
+                        "producer_note": note,
                         "id": id, "producer_id": PRODUCER, "product_id": PRODUCT,
                         "quantity": sc(30), "contract_id": null, "status": "priced", "version": 1,
                     } }))
@@ -669,7 +673,12 @@ async fn a_purchases_preview_says_its_moment_or_that_it_has_none() {
     ] {
         let item = register_with(sc(10), Some(HARVEST), PRODUCT, extra.clone());
         let shown = preview(&server, json!([item])).await;
-        let expected = [vec!["Empresa: Fazenda Boa"], expected].concat();
+        let expected = [
+            vec!["Empresa: Fazenda Boa"],
+            expected,
+            vec![NOTE_UNANSWERED],
+        ]
+        .concat();
         assert_eq!(shown["items"][0]["lines"], json!(expected), "{extra}");
         assert_eq!(
             shown["apply"]["items"][0]["body"]["purchased_at"],
@@ -686,7 +695,12 @@ async fn a_purchases_preview_says_its_moment_or_that_it_has_none() {
     let shown = preview(&server, json!([item])).await;
     assert_eq!(
         shown["items"][0]["lines"],
-        json!(["Empresa: Fazenda Boa", line("30,00", "100,00"), agreed])
+        json!([
+            "Empresa: Fazenda Boa",
+            line("30,00", "100,00"),
+            agreed,
+            NOTE_UNANSWERED
+        ])
     );
     let answer = apply_as(&server, FULL, &shown).await;
     assert_eq!(answer["items"][0]["status"], "done", "{answer}");
@@ -694,4 +708,52 @@ async fn a_purchases_preview_says_its_moment_or_that_it_has_none() {
         state.lock().unwrap().posted[0]["purchased_at"],
         "2026-03-10T11:00:00-03:00"
     );
+}
+
+#[tokio::test]
+async fn a_purchases_preview_says_when_funrural_is_not_withheld_or_the_note_is_unanswered() {
+    let (server, _) = server().await;
+    let note_lines = |shown: &Value| -> Vec<String> {
+        shown["items"][0]["lines"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(Value::as_str)
+            .filter(|line| line.contains("ota do produtor"))
+            .map(str::to_owned)
+            .collect()
+    };
+    let update = |id: &str, body: Value| json!({ "operation_id": "finance_purchase_update", "path_params": { "id": id }, "body": body });
+    let register = |note: &str| {
+        register_with(
+            sc(10),
+            Some(HARVEST),
+            PRODUCT,
+            json!({ "producer_note": note }),
+        )
+    };
+
+    for (item, expected) in [
+        (register("without_note"), vec![WITHOUT_NOTE]),
+        (register("with_note"), vec![]),
+        (
+            update(STORED, json!({ "producer_note": "without_note" })),
+            vec![WITHOUT_NOTE],
+        ),
+        (
+            update(STORED, json!({ "withholding_tax_ids": [] })),
+            vec![NOTE_UNANSWERED],
+        ),
+        (
+            update(CONTRACT, json!({ "withholding_tax_ids": [] })),
+            vec![WITHOUT_NOTE],
+        ),
+        (
+            update(CONTRACT, json!({ "producer_note": "with_note" })),
+            vec![],
+        ),
+    ] {
+        let shown = preview(&server, json!([item])).await;
+        assert_eq!(note_lines(&shown), expected, "{item}");
+    }
 }
