@@ -1681,3 +1681,10 @@ The whole request, with rules and acceptance examples, is in [improvement-round-
 - **Bell with categories (user, 2026-12-27).** Of four looks the user chose the one with a color per category (Balança green, Tickets yellow, Notas fiscais blue) and a filter above. The two lines of the strip "Tickets que precisam de você" (waiting for a link, refused by the stock) leave the Tickets page and become two notices of the bell; the bell counts notices, not tickets. Red is only for what is urgent, in any category. Design: `app-shell.md` 3.3 and `scale-review-banner.md`.
 - **Certificate in the bell (user, 2026-12-27).** In its last 7 days the certificate comes right under the urgent notices, in bold and with the date, with no new color. Design: `certificate-expiry-notice.md`.
 - **The sound also plays in a hidden tab (user, 2026-12-27).** In the user's words: "não, quero que toque". With "Som dos avisos" on, the summary of the bell is read every 60 seconds in a hidden tab too, and one tab plays. No push notification and no new permission: that would be a separate decision. What the browser does not let us guarantee is in `app-shell.md` 3.3.
+
+## 2026-12-29: two confirmations when saving a colheita (user)
+
+- **Repeated ticket.** A ticket code already in another colheita of the company warns, shows that one, and can still be saved: a load may be split between two talhões. It replaces "the screen does not warn" (Q138).
+- **Heavy load.** From 60 to 100 tonnes of peso líquido, the person confirms; above 100 it stays refused. Confirms the answer of 2026-12-03.
+- **Existing colheitas don't change**, and nothing already saved is checked.
+- Canonical doc: `backend/crates/farming/docs/harvest-records.md` (Confirmations).

@@ -35,6 +35,15 @@ pub trait HarvestRecordRepository: Send + Sync {
         id: Uuid,
     ) -> Result<Option<HarvestRecord>, RepositoryError>;
 
+    /// The newest colheita not removed, other than `except`, with this ticket code, ignoring case
+    /// and outer spaces.
+    async fn find_by_ticket_code(
+        &self,
+        company_id: Uuid,
+        ticket_code: &str,
+        except: Uuid,
+    ) -> Result<Option<HarvestRecord>, RepositoryError>;
+
     async fn list(
         &self,
         company_id: Uuid,

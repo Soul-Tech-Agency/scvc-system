@@ -20,6 +20,7 @@ export const HARVEST_RECORD_MESSAGES = {
 
 export const TICKET_CODE_MAX_LENGTH = 200;
 export const MAX_NET_GRAMS = 100 * 1_000 * GRAMS_PER_KG;
+export const CONFIRM_FROM_NET_GRAMS = 60 * 1_000 * GRAMS_PER_KG;
 
 export const WEIGHT_UNITS = ["kg", "sc"] as const;
 export type WeightUnit = (typeof WEIGHT_UNITS)[number];
@@ -61,7 +62,8 @@ export function discountText(net: NumberFieldValue, final: NumberFieldValue): nu
   return net - final;
 }
 
-export function harvestRecordFormSchema(today: string, { editing = false }: { editing?: boolean } = {}) {
+export function harvestRecordFormSchema(today: string, { savedNetGrams }: { savedNetGrams?: number } = {}) {
+  const editing = savedNetGrams !== undefined;
   return z
     .object({
       harvest: z.string().nullable(),
@@ -90,7 +92,11 @@ export function harvestRecordFormSchema(today: string, { editing = false }: { ed
       else if (date.data > today) add("harvestedOn", HARVEST_RECORD_MESSAGES.future);
       const netIssue = weightIssue(values.netWeight);
       if (netIssue) add("netWeight", netIssue);
-      else if (typeof values.netWeight === "number" && values.netWeight > MAX_NET_GRAMS) {
+      else if (
+        typeof values.netWeight === "number" &&
+        values.netWeight > MAX_NET_GRAMS &&
+        values.netWeight !== savedNetGrams
+      ) {
         add("netWeight", HARVEST_RECORD_MESSAGES.weightMax);
       }
       const finalIssue = weightIssue(values.finalWeight);

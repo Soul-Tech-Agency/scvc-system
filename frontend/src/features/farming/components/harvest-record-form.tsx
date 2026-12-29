@@ -73,6 +73,7 @@ import {
   type HarvestRecordFormValues,
   type WeightUnit,
 } from "../schemas/harvest-record-schema";
+import { HARVEST_NOT_CONFIRMED, useHarvestConfirm } from "./harvest-record-confirm";
 import {
   HARVEST_RECORD_TEXTS,
   RemoveHarvestRecordDialog,
@@ -88,6 +89,8 @@ export const HARVEST_FORM_TEXTS = {
   pending: "Registrando…",
   save: "Salvar",
   saving: "Salvando…",
+  confirmSubmit: "Confirmar e registrar",
+  confirmSave: "Confirmar e salvar",
   another: "Registrar e adicionar outra carga",
   done: "Colheita registrada.",
   saved: "Alterações salvas.",
@@ -126,6 +129,7 @@ const API_ERRORS: ApiErrorOptions<HarvestRecordFormInput> = {
     not_found: "none",
     forbidden: "alert",
     conflict: "toast",
+    [HARVEST_NOT_CONFIRMED]: "none",
     ...REGISTER_KEY_ERRORS,
   },
 };
@@ -308,6 +312,7 @@ function CreateBody() {
   const register = useRegisterHarvestRecord();
   const { companyId, renew: renewKey } = useRegisterKey(REGISTER_HARVEST_RECORD_PATH);
   const outcome = useRegisterOutcome();
+  const confirmation = useHarvestConfirm(HARVEST_FORM_TEXTS.confirmSubmit);
   const answerLost = useRef(false);
   const cleared = useRef("");
   const [missing, setMissing] = useState<string | null>(null);
@@ -347,15 +352,22 @@ function CreateBody() {
     setMissing(null);
     let alreadySaved: boolean;
     try {
-      ({ alreadySaved } = await register.mutateAsync({
-        answerLost: answerLost.current,
-        planting_id: valid.planting_id,
-        harvested_on: valid.harvested_on,
-        net_grams: valid.net_grams,
-        final_grams: valid.final_grams,
-        ...(valid.destination_id ? { destination_id: valid.destination_id } : {}),
-        ...(valid.ticket_code ? { ticket_code: valid.ticket_code } : {}),
-        ...(valid.notes ? { notes: valid.notes } : {}),
+      ({ alreadySaved } = await confirmation.save({
+        typed: JSON.stringify(valid),
+        netGrams: valid.net_grams,
+        netChanged: true,
+        send: (confirmations) =>
+          register.mutateAsync({
+            answerLost: answerLost.current,
+            planting_id: valid.planting_id,
+            harvested_on: valid.harvested_on,
+            net_grams: valid.net_grams,
+            final_grams: valid.final_grams,
+            ...(valid.destination_id ? { destination_id: valid.destination_id } : {}),
+            ...(valid.ticket_code ? { ticket_code: valid.ticket_code } : {}),
+            ...(valid.notes ? { notes: valid.notes } : {}),
+            ...confirmations,
+          }),
       }));
     } catch (error) {
       if (isFirstAnswerLost(error)) answerLost.current = true;
@@ -535,6 +547,7 @@ function CreateBody() {
         hasPreset={!preset.absent}
         submitDisabled={blockers.length > 0 || (preset.loading && plantingId === null)}
       />
+      {confirmation.dialog}
       <PlantingDialog
         mode={addingTo ? { kind: "from-harvest", harvest: addingTo } : null}
         onClose={() => setAddingTo(null)}
@@ -586,13 +599,17 @@ function changedBody(record: HarvestRecord, valid: HarvestRecordFormValues): Upd
 function EditForm({ record, onRefresh }: { record: HarvestRecord; onRefresh: () => void }) {
   const router = useFormRouter();
   const [today] = useState(() => todayInBrasilia());
-  const schema = useMemo(() => harvestRecordFormSchema(today, { editing: true }), [today]);
+  const schema = useMemo(
+    () => harvestRecordFormSchema(today, { savedNetGrams: record.net_grams }),
+    [today, record.net_grams],
+  );
   const form = useForm<HarvestRecordFormInput, unknown, HarvestRecordFormValues>({
     resolver: zodResolver(schema),
     mode: "onTouched",
     defaultValues: recordDefaults(record),
   });
   const update = useUpdateHarvestRecord(record.id);
+  const confirmation = useHarvestConfirm(HARVEST_FORM_TEXTS.confirmSave);
   const [conflict, setConflict] = useState<string | null>(null);
   const [missing, setMissing] = useState<string | null>(null);
 
@@ -600,7 +617,12 @@ function EditForm({ record, onRefresh }: { record: HarvestRecord; onRefresh: () 
     setConflict(null);
     setMissing(null);
     try {
-      await update.mutateAsync(changedBody(record, valid));
+      await confirmation.save({
+        typed: JSON.stringify(valid),
+        netGrams: valid.net_grams,
+        netChanged: valid.net_grams !== record.net_grams,
+        send: (confirmations) => update.mutateAsync({ ...changedBody(record, valid), ...confirmations }),
+      });
     } catch (error) {
       if (isApiError(error) && error.status === 409) setConflict(error.message);
       if (isApiError(error) && error.status === 404 && error.code === "not_found" && !error.field) {
@@ -675,6 +697,7 @@ function EditForm({ record, onRefresh }: { record: HarvestRecord; onRefresh: () 
         onCancel={() => router.push(FARMING_PATHS.harvestRecords)}
         apiErrors={API_ERRORS}
       />
+      {confirmation.dialog}
     </>
   );
 }

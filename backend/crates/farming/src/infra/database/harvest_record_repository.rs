@@ -109,6 +109,28 @@ impl HarvestRecordRepository for PgHarvestRecordRepository {
         row.map(HarvestRecordRow::into_record).transpose()
     }
 
+    async fn find_by_ticket_code(
+        &self,
+        company_id: Uuid,
+        ticket_code: &str,
+        except: Uuid,
+    ) -> Result<Option<HarvestRecord>, RepositoryError> {
+        let row: Option<HarvestRecordRow> = sqlx::query_as(concat!(
+            "SELECT ",
+            columns!(),
+            " FROM farming.harvest_records h
+              WHERE h.company_id = $1 AND h.deleted_at IS NULL AND h.id <> $3
+                AND lower(btrim(h.ticket_code)) = lower(btrim($2))
+              ORDER BY h.harvested_on DESC, h.created_at DESC, h.id DESC LIMIT 1"
+        ))
+        .bind(company_id)
+        .bind(ticket_code)
+        .bind(except)
+        .fetch_optional(&self.pool)
+        .await?;
+        row.map(HarvestRecordRow::into_record).transpose()
+    }
+
     async fn list(
         &self,
         company_id: Uuid,

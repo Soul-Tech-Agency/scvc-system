@@ -92,6 +92,15 @@ Phone (360 px): one column; the two weights stacked, each with its unit, 44 px; 
 | Remover colheita (edit, `field_harvest:delete`) | the confirmation of `harvest-records.md`; toast "Colheita removida." and back to the list | `DELETE /harvest-records/{id}` (`farming_harvest_record_remove`) |
 | Cancelar | `ConfirmDialog` "Descartar as alterações?" when the form is dirty (6.20 / 6.3); a new one without `field_harvest:read` who didn't come from a plantio goes to `/`, and the list in the breadcrumb is not a link | none |
 
+**Confirmations** (`ConfirmDialog`, `default`; "Voltar" returns to the form with everything typed and saves nothing; once per load, also with "Registrar e adicionar outra carga"):
+
+| When | Title | Text | Confirm |
+|---|---|---|---|
+| the peso líquido, new or changed, is 60.000 kg or more (asked before sending, or on 422 `weight_confirmation_required`) | "Confirmar o peso líquido de {peso} kg?" | "São {sacas} sc. O peso é de 60.000 kg ou mais. Confira se você não digitou um número a mais. O limite é 100.000 kg." | "Confirmar e registrar" / "Confirmar e salvar" (edit); sends `weight_confirmed: true` |
+| 422 `ticket_code_confirmation_required` | "Este ticket já está em outra colheita" | the API's message, with the other one's date, talhão, and weight | the same buttons; sends `ticket_code_confirmed: true` |
+
+After a lost answer, the same form sent again keeps its confirmations and doesn't ask twice; a changed form asks again. In edit, a peso líquido above 100 t saved before the limit is accepted while it isn't changed.
+
 **Errors and where they go** (the `apiErrors` map of 6.20):
 
 | Answer | Where it shows |
@@ -154,4 +163,3 @@ As described under Layout. 360 px: one column, 44 px fields, the sticky bar; the
 
 - Whether the destination should be required once the farm sells only to a few cerealistas is left as the module has it: optional.
 - The unit kept between "adicionar outra carga" is the screen's choice, not a rule.
-- A ticket code typed twice for the same destination is not refused by the module (no unique rule); the screen does not warn. If the clerk types the same ticket twice, the loads count twice; a warning "Já há uma carga com este código" would need a read of the list on blur, which is not designed (decided for now, Q138, 14.1).

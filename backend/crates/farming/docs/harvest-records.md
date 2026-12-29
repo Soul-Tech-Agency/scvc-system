@@ -15,10 +15,10 @@ The grain harvested from a plantio, typed in the farm from the cerealista's tick
 | company_id | `Uuid` | |
 | planting_id | `Uuid` | a plantio of the company, not removed, whose talhão isn't removed (`field_removed`); cannot change |
 | harvested_on | `NaiveDate` | required; not in the future (Brasília's today) |
-| net_grams | `i64` | the peso líquido, greater than 0 and at most 100.000 kg (100 t, 100.000.000 g); above it, `invalid` on the weight. **To change (user, 2026-11-27, Phase 0 review, row P-085 answered NO; 2026-12-03; not built, backlog #117):** the 100 t ceiling stays, and a peso líquido from 60 t up to 100 t, both inclusive (60.000.000 g ≤ `net_grams` ≤ 100.000.000 g; "a partir de 60 t" includes the exact value, user 2026-12-03), needs an explicit confirmation of the person saving it (a per-load sanity check), on `register` and on an `update` that changes the weight. The rejected provisional rule (Maestro, 2026-10-27: no weight cap per load until the user decides one) no longer stands. How the confirmation travels (a request flag, as the negative balance's), its text, and what the assistant shows are for the spec of #117 |
+| net_grams | `i64` | the peso líquido, greater than 0 and at most 100.000 kg (100 t, 100.000.000 g); above it, `invalid` on the weight. From 60 t (60.000.000 g, inclusive) the person saving it confirms the weight, on `register` and on an `update` that changes it (see Confirmations). An `update` that leaves the peso líquido as it was is never refused or asked for it, even above 100 t: a colheita saved before the limit stays editable |
 | final_grams | `i64` | the peso final, after the discounts; greater than 0 and at most `net_grams` |
 | destination_id | `Option<Uuid>` | where the grain went (the cerealista): a partner of the company (`PartnerDirectory`) |
-| ticket_code | `Option<String>` | the ticket's code at the destination, as typed |
+| ticket_code | `Option<String>` | the ticket's code at the destination, as typed; the code of another colheita asks for a confirmation (see Confirmations) |
 | notes | `Option<String>` | |
 | version | `i64` | concurrency control |
 | created_at | `DateTime<Utc>` | set in `new` |
@@ -33,6 +33,21 @@ The grain harvested from a plantio, typed in the farm from the cerealista's tick
 | update | owner or `field_harvest:update` | every field but `planting_id`, with the same rules; a removed talhão doesn't block it (only `register` checks it) |
 | remove | owner or `field_harvest:delete` | it no longer counts |
 | purge | owner only | |
+
+## Confirmations
+
+Two refusals that the person can confirm (user, 2026-12-03 and 2026-12-29). Neither blocks: the same request with the flag saves. A flag that wasn't needed is ignored.
+
+| When | Without the flag: 422, nothing saved | Flag |
+|---|---|---|
+| the peso líquido, new or changed, is from 60 t to 100 t | `weight_confirmation_required` on `net_grams`: "Confirme o peso líquido: é de 60.000 kg ou mais." | `weight_confirmed: true` |
+| the ticket code, new or changed, is already in another colheita of the company, whatever its destination | `ticket_code_confirmation_required` on `ticket_code`: "O ticket 4521 já está em outra colheita: 10/03/2026, Talhão A, 30.000 kg de peso líquido. Confirme para salvar assim mesmo." | `ticket_code_confirmed: true` |
+
+- The code is compared ignoring case and outer spaces. A removed colheita, an empty code, and the colheita being edited don't count. With several, the message shows the newest.
+- Who has no `field_harvest:read` gets the ticket's message without the date, the talhão, and the weight.
+- A load split between two talhões keeps the same code in both: the person confirms.
+- It is a warning, not a unique rule: two registers of the same code at the same instant both save, and nothing already saved is checked.
+- The confirmation isn't stored. A refused request doesn't use up its `Idempotency-Key`.
 
 ## Routes
 

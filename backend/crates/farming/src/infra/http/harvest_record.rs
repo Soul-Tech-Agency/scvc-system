@@ -30,6 +30,8 @@ pub struct RegisterHarvestRecordBody {
     #[schema(example = "4521")]
     ticket_code: Option<String>,
     notes: Option<String>,
+    weight_confirmed: Option<bool>,
+    ticket_code_confirmed: Option<bool>,
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -50,6 +52,8 @@ pub struct UpdateHarvestRecordBody {
     #[serde(default, deserialize_with = "present")]
     #[schema(value_type = Option<String>)]
     notes: Option<Option<String>>,
+    weight_confirmed: Option<bool>,
+    ticket_code_confirmed: Option<bool>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -164,7 +168,7 @@ pub struct HarvestRecordListQuery {
         (status = 403, description = "Missing `field_harvest:create` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such plantio or partner in the company, the plantio was removed, or the company is not a farm (`not_found`)", body = ErrorBody),
         (status = 409, description = "The plantio changed at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "The talhão was removed (`field_removed`), or invalid data (`invalid`, with `field`: a weight of 0 or below, a peso final above the peso líquido, a date in the future); the `Idempotency-Key` already saved a colheita with another body, or one corrected since for a caller without `field_harvest:read` (`idempotency_key_reused`), or that colheita was removed since (`idempotency_record_removed`)", body = ErrorBody),
+        (status = 422, description = "The talhão was removed (`field_removed`), or invalid data (`invalid`, with `field`: a weight of 0 or below, a peso final above the peso líquido, a date in the future); a peso líquido from 60.000 kg without `weight_confirmed` (`weight_confirmation_required`, `field` `net_grams`); the ticket code of another colheita of the company not removed, ignoring case, without `ticket_code_confirmed` (`ticket_code_confirmation_required`, `field` `ticket_code`; the message says the other one's date, talhão and weight to who has `field_harvest:read`); the `Idempotency-Key` already saved a colheita with another body, or one corrected since for a caller without `field_harvest:read` (`idempotency_key_reused`), or that colheita was removed since (`idempotency_record_removed`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -186,6 +190,8 @@ pub async fn register(
                 destination_id: body.destination_id,
                 ticket_code: body.ticket_code,
                 notes: body.notes,
+                weight_confirmed: body.weight_confirmed.unwrap_or(false),
+                ticket_code_confirmed: body.ticket_code_confirmed.unwrap_or(false),
             },
         )
         .await?;
@@ -289,7 +295,7 @@ pub async fn get(
         (status = 403, description = "Missing `field_harvest:update` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such colheita or partner in the company, the colheita was removed, or the company is not a farm (`not_found`)", body = ErrorBody),
         (status = 409, description = "It was changed at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "Invalid data (`invalid`, with `field`: a weight of 0 or below, a peso final above the peso líquido, a date in the future)", body = ErrorBody),
+        (status = 422, description = "Invalid data (`invalid`, with `field`: a weight of 0 or below, a peso final above the peso líquido, a date in the future); a peso líquido changed to 60.000 kg or more without `weight_confirmed` (`weight_confirmation_required`, `field` `net_grams`); the ticket code changed to the one of another colheita of the company not removed, ignoring case, without `ticket_code_confirmed` (`ticket_code_confirmation_required`, `field` `ticket_code`; the message says the other one's date, talhão and weight to who has `field_harvest:read`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -311,6 +317,8 @@ pub async fn update(
                 destination_id: body.destination_id,
                 ticket_code: body.ticket_code,
                 notes: body.notes,
+                weight_confirmed: body.weight_confirmed.unwrap_or(false),
+                ticket_code_confirmed: body.ticket_code_confirmed.unwrap_or(false),
             },
         )
         .await?;

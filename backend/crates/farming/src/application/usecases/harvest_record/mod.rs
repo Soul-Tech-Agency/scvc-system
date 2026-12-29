@@ -124,12 +124,81 @@ impl HarvestRecordDeps {
         }
     }
 
+    async fn require_new_ticket_code(
+        &self,
+        actor: &Actor,
+        record: &HarvestRecord,
+    ) -> Result<(), UseCaseError> {
+        let Some(ticket_code) = record.ticket_code() else {
+            return Ok(());
+        };
+        let company_id = actor.company_id();
+        let Some(other) = self
+            .harvest_records
+            .find_by_ticket_code(company_id, ticket_code, record.id())
+            .await?
+        else {
+            return Ok(());
+        };
+        let place = if actor.has("field_harvest:read") {
+            let other = self.one(company_id, other).await?;
+            let field = other
+                .field_name
+                .map(|name| format!(", {name}"))
+                .unwrap_or_default();
+            format!(
+                ": {}{field}, {} kg de peso líquido",
+                other.record.harvested_on().format("%d/%m/%Y"),
+                kilos(other.record.net_grams())
+            )
+        } else {
+            String::new()
+        };
+        Err(UseCaseError::FieldRule {
+            code: "ticket_code_confirmation_required",
+            field: "ticket_code",
+            message: format!(
+                "O ticket {ticket_code} já está em outra colheita{place}. Confirme para salvar assim mesmo."
+            ),
+        })
+    }
+
     async fn active(&self, actor: &Actor, id: Uuid) -> Result<HarvestRecord, UseCaseError> {
         self.harvest_records
             .find(actor.company_id(), id)
             .await?
             .filter(|record| !record.is_removed())
             .ok_or(UseCaseError::NotFound("harvest_record"))
+    }
+}
+
+fn require_weight_confirmation(
+    record: &HarvestRecord,
+    weight_confirmed: bool,
+) -> Result<(), UseCaseError> {
+    if weight_confirmed || !record.needs_weight_confirmation() {
+        return Ok(());
+    }
+    Err(UseCaseError::FieldRule {
+        code: "weight_confirmation_required",
+        field: "net_grams",
+        message: "Confirme o peso líquido: é de 60.000 kg ou mais.".to_string(),
+    })
+}
+
+fn kilos(grams: i64) -> String {
+    let whole = (grams / 1_000).to_string();
+    let mut text = String::new();
+    for (index, digit) in whole.chars().enumerate() {
+        if index > 0 && (whole.len() - index).is_multiple_of(3) {
+            text.push('.');
+        }
+        text.push(digit);
+    }
+    let rest = format!("{:03}", grams % 1_000);
+    match rest.trim_end_matches('0') {
+        "" => text,
+        rest => format!("{text},{rest}"),
     }
 }
 
@@ -175,4 +244,17 @@ fn record_action(
         action = action.after(record_state(after));
     }
     action
+}
+
+#[cfg(test)]
+mod tests {
+    use super::kilos;
+
+    #[test]
+    fn grams_show_as_kilograms_with_the_decimals_they_have() {
+        assert_eq!(kilos(500), "0,5");
+        assert_eq!(kilos(999_000), "999");
+        assert_eq!(kilos(30_000_000), "30.000");
+        assert_eq!(kilos(100_000_010), "100.000,01");
+    }
 }

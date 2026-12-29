@@ -894,6 +894,24 @@ impl HarvestRecordRepository for FakeStore {
             .filter(|record| record.company_id() == company_id))
     }
 
+    async fn find_by_ticket_code(
+        &self,
+        company_id: Uuid,
+        ticket_code: &str,
+        except: Uuid,
+    ) -> Result<Option<HarvestRecord>, RepositoryError> {
+        let normalized = |code: &str| code.trim().to_lowercase();
+        Ok(self
+            .records_of(company_id)
+            .into_iter()
+            .filter(|record| {
+                !record.is_removed()
+                    && record.id() != except
+                    && record.ticket_code().map(normalized) == Some(normalized(ticket_code))
+            })
+            .max_by_key(|record| (record.harvested_on(), record.created_at(), record.id())))
+    }
+
     async fn list(
         &self,
         company_id: Uuid,

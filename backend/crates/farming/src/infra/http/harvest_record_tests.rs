@@ -57,6 +57,7 @@ impl Farm {
             "destination_id": self.cerealista,
             "ticket_code": ticket,
             "notes": "Carga úmida",
+            "weight_confirmed": true,
         })
     }
 
@@ -402,6 +403,72 @@ async fn a_load_over_100_tonnes_answers_422_on_register_and_update_and_exactly_1
     assert_eq!(patched_body["error"]["field"], "net_grams");
     assert_eq!(patched_body["error"]["message"], message);
     assert_eq!(kept["net_grams"], 100_000_000);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_heavy_load_and_a_repeated_ticket_answer_422_until_each_is_confirmed(pool: PgPool) {
+    let farm = Farm::new(&pool).await;
+    farm.api
+        .created("/harvest-records", farm.load("T-1", 30_000_000, 28_500_000))
+        .await;
+    let mut body = farm.load("t-1", 60_000_000, 58_000_000);
+    body["weight_confirmed"] = json!(false);
+    let post = async |body: &Value| {
+        farm.api
+            .owner(Method::POST, "/harvest-records", Some(body.clone()))
+            .await
+    };
+
+    let (heavy, heavy_body) = post(&body).await;
+    body["weight_confirmed"] = json!(true);
+    let (repeated, repeated_body) = post(&body).await;
+    body["ticket_code_confirmed"] = json!(true);
+    let (saved, saved_body) = post(&body).await;
+    let uri = format!(
+        "/harvest-records/{}",
+        saved_body["data"]["id"].as_str().unwrap()
+    );
+    let (patched, patched_body) = farm
+        .api
+        .owner(
+            Method::PATCH,
+            &uri,
+            Some(json!({ "net_grams": 61_000_000 })),
+        )
+        .await;
+    let (confirmed, _) = farm
+        .api
+        .owner(
+            Method::PATCH,
+            &uri,
+            Some(json!({ "net_grams": 61_000_000, "weight_confirmed": true })),
+        )
+        .await;
+
+    assert_eq!(heavy, StatusCode::UNPROCESSABLE_ENTITY, "{heavy_body}");
+    assert_eq!(heavy_body["error"]["code"], "weight_confirmation_required");
+    assert_eq!(heavy_body["error"]["field"], "net_grams");
+    assert_eq!(
+        repeated,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "{repeated_body}"
+    );
+    assert_eq!(
+        repeated_body["error"],
+        json!({
+            "code": "ticket_code_confirmation_required",
+            "field": "ticket_code",
+            "message": "O ticket t-1 já está em outra colheita: 10/03/2026, Talhão A, 30.000 kg \
+                        de peso líquido. Confirme para salvar assim mesmo.",
+        })
+    );
+    assert_eq!(saved, StatusCode::CREATED, "{saved_body}");
+    assert_eq!(patched, StatusCode::UNPROCESSABLE_ENTITY, "{patched_body}");
+    assert_eq!(
+        patched_body["error"]["code"],
+        "weight_confirmation_required"
+    );
+    assert_eq!(confirmed, StatusCode::OK);
 }
 
 #[sqlx::test(migrations = false)]

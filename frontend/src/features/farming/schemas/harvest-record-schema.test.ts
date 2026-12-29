@@ -46,6 +46,12 @@ describe("harvestRecordFormSchema", () => {
     });
   });
 
+  it("keeps a net weight saved above 100 t editable, but takes no other above it", () => {
+    const schema = harvestRecordFormSchema(TODAY, { savedNetGrams: 110_000_000 });
+    expect(schema.safeParse(input({ netWeight: 110_000_000, finalWeight: 104_000_000 })).success).toBe(true);
+    expect(schema.safeParse(input({ netWeight: 105_000_000, finalWeight: 104_000_000 })).success).toBe(false);
+  });
+
   it("refuses zero, a missing weight, a final above the net, and a future date", () => {
     expect(messages({ netWeight: 0, finalWeight: null })).toEqual({
       netWeight: "O peso deve ser maior que zero.",

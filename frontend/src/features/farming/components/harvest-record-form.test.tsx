@@ -148,6 +148,61 @@ describe("HarvestRecordCreatePage", () => {
     expect(bodies).toHaveLength(0);
   });
 
+  it("asks to confirm from 60 t: Voltar sends nothing, confirming saves once", async () => {
+    const bodies = serveRegister();
+    renderPage(<HarvestRecordCreatePage />, { searchParams: `?plantio=${PLANTING_ID}` });
+    await screen.findByRole("heading", { name: "A carga" });
+    await typeWeights("60000", "58000");
+
+    await userEvent.click(screen.getByRole("button", { name: "Registrar colheita" }));
+    const dialog = await screen.findByRole("alertdialog", { name: /Confirmar o peso líquido de 60\.000\skg\?/ });
+    expect(dialog).toHaveTextContent(/São 1\.000,00\ssc/);
+    await userEvent.click(screen.getByRole("button", { name: "Voltar" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    expect(bodies).toHaveLength(0);
+    expect(screen.getByRole("textbox", { name: "Peso líquido" })).toHaveValue("60.000");
+
+    await userEvent.click(await screen.findByRole("button", { name: "Registrar colheita" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Confirmar e registrar" }));
+    await waitFor(() => expect(router.push).toHaveBeenCalled());
+    expect(bodies).toHaveLength(1);
+    expect(bodies[0]).toMatchObject({ net_grams: 60_000_000, weight_confirmed: true });
+  });
+
+  it("does not ask below 60 t", async () => {
+    const bodies = serveRegister();
+    renderPage(<HarvestRecordCreatePage />, { searchParams: `?plantio=${PLANTING_ID}` });
+    await screen.findByRole("heading", { name: "A carga" });
+    await typeWeights("59999", "58000");
+    await userEvent.click(screen.getByRole("button", { name: "Registrar colheita" }));
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    expect(bodies[0]).not.toHaveProperty("weight_confirmed");
+  });
+
+  it("shows the colheita that already has the ticket and saves it only when confirmed", async () => {
+    const message =
+      "O ticket 48213 já está em outra colheita: 02/04/2026, Talhão B, 18.000 kg de peso líquido. Confirme para salvar assim mesmo.";
+    let asked = false;
+    const bodies = serveRegister(() => {
+      if (asked) return undefined;
+      asked = true;
+      return Response.json(errorBody("ticket_code_confirmation_required", message, "ticket_code"), { status: 422 });
+    });
+    renderPage(<HarvestRecordCreatePage />, { searchParams: `?plantio=${PLANTING_ID}` });
+    await screen.findByRole("heading", { name: "A carga" });
+    await userEvent.type(screen.getByRole("textbox", { name: "Código do ticket (opcional)" }), "48213");
+    await typeWeights("18000", "17460");
+    await userEvent.click(screen.getByRole("button", { name: "Registrar colheita" }));
+
+    const dialog = await screen.findByRole("alertdialog", { name: "Este ticket já está em outra colheita" });
+    expect(dialog).toHaveTextContent(message);
+    await userEvent.click(screen.getByRole("button", { name: "Confirmar e registrar" }));
+    await waitFor(() => expect(router.push).toHaveBeenCalled());
+    expect(bodies).toHaveLength(2);
+    expect(bodies[0]).not.toHaveProperty("ticket_code_confirmed");
+    expect(bodies[1]).toMatchObject({ ticket_code: "48213", ticket_code_confirmed: true });
+  });
+
   it("places the API's errors under the fields (422 invalid and field_removed)", async () => {
     serveRegister(() =>
       Response.json(errorBody("invalid", "O peso final não pode passar do peso líquido.", "final_grams"), { status: 422 }),
@@ -325,6 +380,27 @@ describe("HarvestRecordPage", () => {
     await waitFor(() => expect(patches).toEqual([{ ticket_code: "48214" }]));
     expect(success).toHaveBeenCalledWith("Alterações salvas.");
     expect(router.push).toHaveBeenCalledWith("/lavoura/colheitas");
+  });
+
+  it("edits the notes of an old heavy record without asking about its weight", async () => {
+    const patches = serveRecord(aHarvestRecord({ net_grams: 110_000_000, final_grams: 104_000_000 }));
+    renderPage(<HarvestRecordPage id={HARVEST_RECORD_ID} />);
+    await screen.findByText(/O talhão e a safra não podem ser trocados/);
+    await userEvent.type(screen.getByRole("textbox", { name: "Observações (opcional)" }), "Conferida");
+    await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
+    await waitFor(() => expect(patches).toEqual([{ notes: "Conferida" }]));
+  });
+
+  it("asks to confirm a net weight changed to 60 t or more", async () => {
+    const patches = serveRecord();
+    renderPage(<HarvestRecordPage id={HARVEST_RECORD_ID} />);
+    await screen.findByText(/O talhão e a safra não podem ser trocados/);
+    const net = screen.getByRole("textbox", { name: "Peso líquido" });
+    await userEvent.clear(net);
+    await userEvent.type(net, "65000");
+    await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Confirmar e salvar" }));
+    await waitFor(() => expect(patches).toEqual([{ net_grams: 65_000_000, weight_confirmed: true }]));
   });
 
   it("sends null to clear the destination and the ticket", async () => {

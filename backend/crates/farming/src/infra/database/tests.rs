@@ -693,6 +693,43 @@ async fn the_ticket_code_filter_matches_exactly_and_the_period_is_inclusive(pool
 }
 
 #[sqlx::test(migrations = false)]
+async fn a_repeated_ticket_code_is_found_ignoring_case_and_spaces_only_in_the_company(
+    pool: PgPool,
+) {
+    migrate(&pool).await;
+    let s = seed(&pool).await;
+    let records = PgHarvestRecordRepository::new(pool.clone());
+    let record = harvest_record(&s, 1_000, 900);
+    records
+        .register(&record, &action(s.company_id, record.id()), None)
+        .await
+        .unwrap();
+    let id_of = async |company_id: Uuid, code: &str, except: Uuid| {
+        records
+            .find_by_ticket_code(company_id, code, except)
+            .await
+            .unwrap()
+            .map(|found| found.id())
+    };
+    let other = Uuid::now_v7();
+
+    let found = id_of(s.company_id, " t-1 ", other).await;
+    let different = id_of(s.company_id, "T-10", other).await;
+    let itself = id_of(s.company_id, "T-1", record.id()).await;
+    let elsewhere = id_of(Uuid::now_v7(), "T-1", other).await;
+    let mut removed = record.clone();
+    removed.remove(chrono::Utc::now());
+    records
+        .save(&removed, &action(s.company_id, removed.id()))
+        .await
+        .unwrap();
+    let after_removal = id_of(s.company_id, "T-1", other).await;
+
+    assert_eq!(found, Some(record.id()));
+    assert_eq!([different, itself, elsewhere, after_removal], [None; 4]);
+}
+
+#[sqlx::test(migrations = false)]
 async fn huge_weights_do_not_break_the_totals(pool: PgPool) {
     migrate(&pool).await;
     let s = seed(&pool).await;

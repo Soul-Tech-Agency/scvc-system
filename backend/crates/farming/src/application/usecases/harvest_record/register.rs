@@ -3,7 +3,7 @@ use shared_kernel::idempotency::{Attempt, Outcome, RequestKey, key_reused, once,
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
-use super::{HarvestRecordDeps, HarvestRecordDetails, record_action};
+use super::{HarvestRecordDeps, HarvestRecordDetails, record_action, require_weight_confirmation};
 use crate::application::usecases::application::brasilia_today;
 use crate::enterprise::entities::harvest_record::{HarvestRecord, NewHarvestRecord};
 
@@ -15,6 +15,8 @@ pub struct RegisterHarvestRecordRequest {
     pub destination_id: Option<Uuid>,
     pub ticket_code: Option<String>,
     pub notes: Option<String>,
+    pub weight_confirmed: bool,
+    pub ticket_code_confirmed: bool,
     pub retry: Option<RequestKey>,
 }
 
@@ -107,6 +109,10 @@ impl RegisterHarvestRecordUseCase {
         self.deps
             .require_destination(company_id, record.destination_id())
             .await?;
+        require_weight_confirmation(&record, request.weight_confirmed)?;
+        if !request.ticket_code_confirmed {
+            self.deps.require_new_ticket_code(actor, &record).await?;
+        }
 
         let action = record_action(actor, "register", None, Some(&record));
         self.deps
@@ -128,6 +134,7 @@ mod tests {
 
     use super::*;
     use crate::application::repositories::traits::field_repository::FieldRepository;
+    use crate::application::repositories::traits::harvest_record_repository::HarvestRecordRepository;
     use crate::application::repositories::traits::planting_repository::PlantingRepository;
     use crate::application::usecases::fixtures::World;
 
@@ -145,6 +152,8 @@ mod tests {
             destination_id: None,
             ticket_code: None,
             notes: None,
+            weight_confirmed: false,
+            ticket_code_confirmed: false,
         }
     }
 
@@ -253,6 +262,7 @@ mod tests {
                 RegisterHarvestRecordRequest {
                     net_grams: 100_000_001,
                     final_grams: 100_000_000,
+                    weight_confirmed: true,
                     ..request(planting.id())
                 },
             )
@@ -263,6 +273,7 @@ mod tests {
                 RegisterHarvestRecordRequest {
                     net_grams: 100_000_000,
                     final_grams: 100_000_000,
+                    weight_confirmed: true,
                     ..request(planting.id())
                 },
             )
@@ -341,6 +352,145 @@ mod tests {
             Err(UseCaseError::NotFound("planting"))
         ));
         assert_eq!(world.store.actions().len(), actions);
+    }
+
+    fn unconfirmed(
+        result: Result<RegisterHarvestRecordResponse, UseCaseError>,
+    ) -> (&'static str, &'static str, String) {
+        match result {
+            Err(UseCaseError::FieldRule {
+                code,
+                field,
+                message,
+            }) => (code, field, message),
+            other => panic!("expected a confirmation, got {:?}", other.err()),
+        }
+    }
+
+    fn with_ticket(planting_id: Uuid, ticket_code: &str) -> RegisterHarvestRecordRequest {
+        RegisterHarvestRecordRequest {
+            ticket_code: Some(ticket_code.to_string()),
+            ..request(planting_id)
+        }
+    }
+
+    #[tokio::test]
+    async fn a_load_from_60_tonnes_is_saved_only_with_the_weight_confirmed() {
+        let world = World::new();
+        let field = world.field(None, "Talhão A", 10_000);
+        let planting = world.planting(&field, &world.soybean());
+        let load = |net_grams, weight_confirmed| RegisterHarvestRecordRequest {
+            net_grams,
+            weight_confirmed,
+            ..request(planting.id())
+        };
+        let usecase = usecase(&world);
+
+        let below = usecase
+            .handle(&world.owner(), load(59_999_000, false))
+            .await;
+        let asked = usecase
+            .handle(&world.owner(), load(60_000_000, false))
+            .await;
+        let saved = world.store.actions().len();
+        let confirmed = usecase.handle(&world.owner(), load(60_000_000, true)).await;
+
+        assert!(below.is_ok());
+        assert_eq!(
+            unconfirmed(asked),
+            (
+                "weight_confirmation_required",
+                "net_grams",
+                "Confirme o peso líquido: é de 60.000 kg ou mais.".to_string()
+            )
+        );
+        assert_eq!(saved, 1);
+        assert!(confirmed.is_ok());
+    }
+
+    #[tokio::test]
+    async fn a_ticket_code_of_another_colheita_is_saved_only_when_confirmed() {
+        let world = World::new();
+        let first = world.planting(&world.field(None, "Talhão A", 10_000), &world.soybean());
+        let second = world.planting(&world.field(None, "Talhão B", 10_000), &world.soybean());
+        let usecase = usecase(&world);
+        usecase
+            .handle(&world.owner(), with_ticket(first.id(), "T-4521"))
+            .await
+            .unwrap();
+
+        let asked = usecase
+            .handle(&world.owner(), with_ticket(second.id(), " t-4521 "))
+            .await;
+        let saved = world.store.actions().len();
+        let confirmed = usecase
+            .handle(
+                &world.owner(),
+                RegisterHarvestRecordRequest {
+                    ticket_code_confirmed: true,
+                    ..with_ticket(second.id(), " t-4521 ")
+                },
+            )
+            .await;
+
+        assert_eq!(
+            unconfirmed(asked),
+            (
+                "ticket_code_confirmation_required",
+                "ticket_code",
+                "O ticket t-4521 já está em outra colheita: 10/03/2026, Talhão A, 30.000 kg de \
+                 peso líquido. Confirme para salvar assim mesmo."
+                    .to_string()
+            )
+        );
+        assert_eq!(saved, 1);
+        assert!(confirmed.is_ok());
+    }
+
+    #[tokio::test]
+    async fn a_member_who_cannot_read_colheitas_is_asked_without_the_other_ones_data() {
+        let world = World::new();
+        let planting = world.planting(&world.field(None, "Talhão A", 10_000), &world.soybean());
+        let member = world.member(&["field_harvest:create"]);
+        let usecase = usecase(&world);
+        usecase
+            .handle(&member, with_ticket(planting.id(), "4521"))
+            .await
+            .unwrap();
+
+        let asked = usecase
+            .handle(&member, with_ticket(planting.id(), "4521"))
+            .await;
+
+        assert_eq!(
+            unconfirmed(asked).2,
+            "O ticket 4521 já está em outra colheita. Confirme para salvar assim mesmo."
+        );
+    }
+
+    #[tokio::test]
+    async fn no_ticket_code_and_the_code_of_a_removed_colheita_are_not_asked() {
+        let world = World::new();
+        let planting = world.planting(&world.field(None, "Talhão A", 10_000), &world.soybean());
+        let usecase = usecase(&world);
+        let mut removed = usecase
+            .handle(&world.owner(), with_ticket(planting.id(), "4521"))
+            .await
+            .unwrap()
+            .data
+            .record;
+        removed.remove(chrono::Utc::now());
+        let action = record_action(&world.owner(), "remove", None, Some(&removed));
+        HarvestRecordRepository::save(world.store.as_ref(), &removed, &action)
+            .await
+            .unwrap();
+
+        for ticket_code in ["4521", "", "  "] {
+            usecase
+                .handle(&world.owner(), with_ticket(planting.id(), ticket_code))
+                .await
+                .unwrap();
+        }
     }
 
     #[tokio::test]

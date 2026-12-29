@@ -25761,7 +25761,7 @@
             }
           },
           "422": {
-            "description": "The talhão was removed (`field_removed`), or invalid data (`invalid`, with `field`: a weight of 0 or below, a peso final above the peso líquido, a date in the future); the `Idempotency-Key` already saved a colheita with another body, or one corrected since for a caller without `field_harvest:read` (`idempotency_key_reused`), or that colheita was removed since (`idempotency_record_removed`)",
+            "description": "The talhão was removed (`field_removed`), or invalid data (`invalid`, with `field`: a weight of 0 or below, a peso final above the peso líquido, a date in the future); a peso líquido from 60.000 kg without `weight_confirmed` (`weight_confirmation_required`, `field` `net_grams`); the ticket code of another colheita of the company not removed, ignoring case, without `ticket_code_confirmed` (`ticket_code_confirmation_required`, `field` `ticket_code`; the message says the other one's date, talhão and weight to who has `field_harvest:read`); the `Idempotency-Key` already saved a colheita with another body, or one corrected since for a caller without `field_harvest:read` (`idempotency_key_reused`), or that colheita was removed since (`idempotency_record_removed`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -26086,7 +26086,7 @@
             }
           },
           "422": {
-            "description": "Invalid data (`invalid`, with `field`: a weight of 0 or below, a peso final above the peso líquido, a date in the future)",
+            "description": "Invalid data (`invalid`, with `field`: a weight of 0 or below, a peso final above the peso líquido, a date in the future); a peso líquido changed to 60.000 kg or more without `weight_confirmed` (`weight_confirmation_required`, `field` `net_grams`); the ticket code changed to the one of another colheita of the company not removed, ignoring case, without `ticket_code_confirmed` (`ticket_code_confirmation_required`, `field` `ticket_code`; the message says the other one's date, talhão and weight to who has `field_harvest:read`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -103059,6 +103059,18 @@
               "null"
             ],
             "example": "4521"
+          },
+          "ticket_code_confirmed": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "weight_confirmed": {
+            "type": [
+              "boolean",
+              "null"
+            ]
           }
         }
       },
@@ -116897,6 +116909,18 @@
               "null"
             ],
             "example": "4521"
+          },
+          "ticket_code_confirmed": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "weight_confirmed": {
+            "type": [
+              "boolean",
+              "null"
+            ]
           }
         },
         "additionalProperties": false
