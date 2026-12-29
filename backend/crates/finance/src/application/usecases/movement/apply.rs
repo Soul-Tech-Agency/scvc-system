@@ -855,10 +855,12 @@ fn reverses_an_exit_or_a_sale(own: &[&BalanceChange]) -> bool {
 #[cfg(test)]
 mod tests {
     use chrono::Utc;
+    use shared_kernel::DomainError;
 
     use super::*;
     use crate::application::usecases::fixtures::{Kit, date, inbox, moment, sacks};
     use crate::application::usecases::sale::update::{UpdateSaleRequest, UpdateSaleUseCase};
+    use crate::application::usecases::undo_check::{UndoTargets, check_undo};
     use crate::enterprise::entities::input_purchase::{
         InputPurchase, InputPurchaseDraft, InputPurchaseItem,
     };
@@ -946,6 +948,21 @@ mod tests {
             )
             .await
             .map(|response| response.data)
+    }
+
+    async fn may_undo(kit: &Kit, original: &MovementRegistered) -> bool {
+        let targets = UndoTargets {
+            movement_ids: vec![original.movement_id],
+            ..UndoTargets::default()
+        };
+        match check_undo(&kit.repositories, &kit.owner(), &targets).await {
+            Ok(()) => true,
+            Err(UseCaseError::Domain(DomainError::Rule {
+                code: "title_has_settlements",
+                ..
+            })) => false,
+            Err(other) => panic!("unexpected {other:?}"),
+        }
     }
 
     #[tokio::test]
@@ -3091,6 +3108,7 @@ mod tests {
         receivable.settle(1, 7_800_000).unwrap();
         kit.store_title(&receivable);
 
+        assert!(!may_undo(&kit, &exit).await);
         apply(&kit, reversal_of(&exit)).await.unwrap();
 
         let sale = kit.store.state().sales[0].clone();
@@ -3602,6 +3620,7 @@ mod tests {
                 .unwrap();
         });
 
+        assert!(!may_undo(&kit, &exit).await);
         let outcome = apply(&kit, reversal_of(&exit)).await.unwrap();
 
         assert_eq!(outcome, MovementOutcome::SaleUndone(sale_id));
@@ -3621,6 +3640,7 @@ mod tests {
         let kit = Kit::new();
         let (exit, sale_id, payable) = sale_paid_in_barter(&kit).await;
 
+        assert!(may_undo(&kit, &exit).await);
         let outcome = apply(&kit, reversal_of(&exit)).await.unwrap();
 
         assert_eq!(outcome, MovementOutcome::SaleUndone(sale_id));
@@ -3737,6 +3757,7 @@ mod tests {
         .await
         .unwrap();
 
+        assert!(!may_undo(&kit, &exit).await);
         apply(&kit, reversal_of(&exit)).await.unwrap();
 
         let state = kit.store.state();

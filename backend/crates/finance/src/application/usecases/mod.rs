@@ -55,6 +55,7 @@ pub mod title;
 #[cfg(test)]
 mod title_reversal_tests;
 pub mod transaction;
+pub mod undo_check;
 pub(crate) mod unsaved_files;
 pub mod withdrawal;
 pub mod withholding;
