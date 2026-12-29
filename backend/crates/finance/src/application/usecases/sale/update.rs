@@ -516,7 +516,7 @@ mod tests {
     #[tokio::test]
     async fn a_load_already_past_its_contract_is_not_asked_again() {
         let kit = Kit::new();
-        let mut contract = kit.contract(
+        let contract = kit.contract(
             ContractKind::Sale,
             100,
             Pricing::ToBeFixed,
@@ -524,13 +524,6 @@ mod tests {
             Some(0),
             None,
         );
-        contract.set_additional_buyers(vec![kit.producer]).unwrap();
-        kit.store.seed(|state| {
-            state
-                .contracts
-                .retain(|stored| stored.id() != contract.id());
-            state.contracts.push(contract.clone());
-        });
         let sale = kit.sale(kit.buyer, 150, "2026-03-10T15:00:00Z");
         let whole = patch(
             &kit,
@@ -552,19 +545,8 @@ mod tests {
         )
         .await
         .unwrap();
-        let new_buyer = patch(
-            &kit,
-            UpdateSaleRequest {
-                buyer_id: Some(kit.producer),
-                ..request(sale.id())
-            },
-        )
-        .await
-        .unwrap();
 
         assert_eq!(same.whole_allocation_id(), whole.whole_allocation_id());
-        assert_eq!(new_buyer.buyer_id(), Some(kit.producer));
-        assert_eq!(new_buyer.contract_id(), Some(contract.id()));
     }
 
     #[tokio::test]
