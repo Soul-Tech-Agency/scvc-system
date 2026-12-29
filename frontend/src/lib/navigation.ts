@@ -10,6 +10,7 @@ import {
   CalendarCheck,
   Cctv,
   CalendarClock,
+  ChartLine,
   ChartNoAxesCombined,
   Clock,
   Coins,
@@ -103,6 +104,7 @@ export type NavItem = {
   icon: LucideIcon;
   kinds: readonly CompanyKind[];
   requires?: string | readonly string[];
+  alsoRequires?: string;
   hiddenWith?: string;
   landsWith?: string;
   catalog?: string;
@@ -366,6 +368,15 @@ export const NAV_ITEMS: readonly NavItem[] = [
     icon: Landmark,
     kinds: EVERY_KIND,
     requires: "account:read",
+  },
+  {
+    group: "finance",
+    label: "Previsão do caixa",
+    href: "/financeiro/previsao",
+    icon: ChartLine,
+    kinds: EVERY_KIND,
+    requires: "title:read",
+    alsoRequires: "account:read",
   },
   {
     group: "finance",
@@ -677,6 +688,7 @@ export function isNavItemVisible(
   }
   if (item.catalog !== undefined && !catalog?.includes(item.catalog)) return false;
   if (item.hiddenWith && hasPermission(membership, item.hiddenWith)) return false;
+  if (item.alsoRequires && !hasPermission(membership, item.alsoRequires)) return false;
   if (!item.requires) return true;
   if (item.requires === OWNER_ONLY) return membership.role === "owner";
   if (item.requires === EMPLOYEE_ONLY) return isEmployee;

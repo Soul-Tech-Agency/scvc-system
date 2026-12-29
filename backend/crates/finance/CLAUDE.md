@@ -39,6 +39,7 @@ This file holds the rules every task in `finance` needs. Each file in `docs/` ho
 | `docs/board-price-and-settings.md` | `BoardPrice` (the lousa), `Settings` | the lousa or the finance settings |
 | `docs/harvest-position.md` | the harvest position, `HarvestClosing` | a harvest's figures or its closing |
 | `docs/company-kinds.md` | what a farm sees | any screen-facing feature |
+| `docs/cash-forecast.md` | the cash forecast (FIN-S4) | "Previsão do caixa", or a status that undoes an operation |
 | `docs/receiving-capacity.md` | the receiving capacity | the receiving-capacity panel |
 | `docs/categories-and-report.md` | `Category`, the report by category | categories or the report |
 | `docs/expense-report.md` | the sócios' expense report (ADR 0020) | that report, or `finance.installments` writes |

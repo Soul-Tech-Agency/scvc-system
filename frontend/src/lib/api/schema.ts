@@ -2240,6 +2240,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/finance/cash-forecast": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["finance_cash_forecast"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/finance/reports/categories": {
         parameters: {
             query?: never;
@@ -8788,6 +8804,31 @@ export interface components {
              */
             parts?: number;
         };
+        CashForecastBody: {
+            data: components["schemas"]["CashForecastData"];
+        };
+        CashForecastData: {
+            /**
+             * Format: int64
+             * @example 7000000
+             */
+            balance: number;
+            before: components["schemas"]["ForecastAmountsData"];
+            lines: components["schemas"]["ForecastLineData"][];
+            /**
+             * Format: int64
+             * @example 6100000
+             */
+            lowest_balance: number;
+            /** Format: date */
+            lowest_on: string;
+            overdue: components["schemas"]["ForecastAmountsData"];
+            payroll_hidden: boolean;
+            pending: components["schemas"]["ForecastPendingData"];
+            /** Format: date */
+            today: string;
+            undone: components["schemas"]["ForecastAmountsData"];
+        };
         CatalogBody: {
             data: components["schemas"]["CatalogData"];
         };
@@ -11921,6 +11962,62 @@ export interface components {
             statement_id: string;
             /** Format: uuid */
             ticket_id: string;
+        };
+        ForecastAmountsData: {
+            /**
+             * Format: int64
+             * @example 800000
+             */
+            payable: number;
+            /**
+             * Format: int64
+             * @example 1200000
+             */
+            receivable: number;
+        };
+        ForecastLineData: {
+            /**
+             * Format: int64
+             * @description Expected at the end of the line, without the overdue
+             * @example 7400000
+             */
+            balance: number;
+            /** Format: date */
+            from: string;
+            /**
+             * Format: int64
+             * @example 800000
+             */
+            payable: number;
+            /**
+             * Format: int64
+             * @example 1200000
+             */
+            receivable: number;
+            /** Format: date */
+            to: string;
+        };
+        ForecastPendingData: {
+            /**
+             * Format: int64
+             * @example 3
+             */
+            contracts_to_deliver: number | null;
+            /**
+             * Format: int64
+             * @example 0
+             */
+            contracts_to_receive: number | null;
+            /**
+             * Format: int64
+             * @example 2
+             */
+            purchases: number | null;
+            /**
+             * Format: int64
+             * @example 1
+             */
+            sales: number | null;
         };
         /** @description Cents of "Perdoado pelo credor" (#140 A14.4) */
         ForgivenAmountsData: {
@@ -38779,6 +38876,82 @@ export interface operations {
                 };
             };
             /** @description The talhão has plantios (`field_in_use`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    finance_cash_forecast: {
+        parameters: {
+            query: {
+                /** @example 2026-10-15 */
+                from: string;
+                /** @example 2026-11-14 */
+                to: string;
+                /** @example week */
+                group: string;
+            };
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What is expected to come into and go out of the company's cash, computed now (FIN-S4): a forecast, never stored, which changes no balance. `balance` is today's sum of the accounts not removed, without the credit cards. `lines` has each day, week (Monday to Sunday) or month with something due between `from` and `to`, cut to them: the open part of the installments of titles not removed (`receivable`, `payable`; the credit cards' bills by their due date are in `payable`), and `balance`, what is expected at the end of the line without the overdue. `before` is what falls due from today until the day before `from`, already in every `balance`. `lowest_balance` is the lowest end of day from today to `to` (today's balance included), on `lowest_on`, whatever the `group`. Apart, and in no balance: `overdue`, due before today in Brasília; and `undone`, the open part of titles whose operation was canceled or reversed, of any date. What was settled, reversed or not charged is never open. `payroll_hidden` is true when payroll amounts due until `to` were left out of every figure, for who has no `payroll:read`. `pending` counts, never values, what has no price or date yet: purchases and sales without a price, and open contracts still to deliver (sale) and to receive (purchase); each is `null` without `purchase:read`, `sale:read` or `contract:read`. Money in cents */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CashForecastBody"];
+                };
+            };
+            /** @description Malformed query or a missing parameter (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `title:read` or `account:read` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `from` before today in Brasília, `to` before `from` or more than a year ahead, or a `group` that isn't `day`, `week` or `month` (`invalid`) */
             422: {
                 headers: {
                     [name: string]: unknown;

@@ -22091,6 +22091,121 @@
         ]
       }
     },
+    "/finance/cash-forecast": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_cash_forecast",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "example": "2026-10-15"
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "example": "2026-11-14"
+          },
+          {
+            "name": "group",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "example": "week"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "What is expected to come into and go out of the company's cash, computed now (FIN-S4): a forecast, never stored, which changes no balance. `balance` is today's sum of the accounts not removed, without the credit cards. `lines` has each day, week (Monday to Sunday) or month with something due between `from` and `to`, cut to them: the open part of the installments of titles not removed (`receivable`, `payable`; the credit cards' bills by their due date are in `payable`), and `balance`, what is expected at the end of the line without the overdue. `before` is what falls due from today until the day before `from`, already in every `balance`. `lowest_balance` is the lowest end of day from today to `to` (today's balance included), on `lowest_on`, whatever the `group`. Apart, and in no balance: `overdue`, due before today in Brasília; and `undone`, the open part of titles whose operation was canceled or reversed, of any date. What was settled, reversed or not charged is never open. `payroll_hidden` is true when payroll amounts due until `to` were left out of every figure, for who has no `payroll:read`. `pending` counts, never values, what has no price or date yet: purchases and sales without a price, and open contracts still to deliver (sale) and to receive (purchase); each is `null` without `purchase:read`, `sale:read` or `contract:read`. Money in cents",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CashForecastBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed query or a missing parameter (`bad_request`), or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `title:read` or `account:read` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`from` before today in Brasília, `to` before `from` or more than a year ahead, or a `group` that isn't `day`, `week` or `month` (`invalid`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      }
+    },
     "/finance/reports/categories": {
       "get": {
         "tags": [
@@ -79141,6 +79256,73 @@
         },
         "additionalProperties": false
       },
+      "CashForecastBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/CashForecastData"
+          }
+        }
+      },
+      "CashForecastData": {
+        "type": "object",
+        "required": [
+          "today",
+          "balance",
+          "before",
+          "lines",
+          "lowest_on",
+          "lowest_balance",
+          "overdue",
+          "undone",
+          "payroll_hidden",
+          "pending"
+        ],
+        "properties": {
+          "balance": {
+            "type": "integer",
+            "format": "int64",
+            "example": 7000000
+          },
+          "before": {
+            "$ref": "#/components/schemas/ForecastAmountsData"
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ForecastLineData"
+            }
+          },
+          "lowest_balance": {
+            "type": "integer",
+            "format": "int64",
+            "example": 6100000
+          },
+          "lowest_on": {
+            "type": "string",
+            "format": "date"
+          },
+          "overdue": {
+            "$ref": "#/components/schemas/ForecastAmountsData"
+          },
+          "payroll_hidden": {
+            "type": "boolean"
+          },
+          "pending": {
+            "$ref": "#/components/schemas/ForecastPendingData"
+          },
+          "today": {
+            "type": "string",
+            "format": "date"
+          },
+          "undone": {
+            "$ref": "#/components/schemas/ForecastAmountsData"
+          }
+        }
+      },
       "CatalogBody": {
         "type": "object",
         "required": [
@@ -88793,6 +88975,104 @@
           "ticket_id": {
             "type": "string",
             "format": "uuid"
+          }
+        }
+      },
+      "ForecastAmountsData": {
+        "type": "object",
+        "required": [
+          "receivable",
+          "payable"
+        ],
+        "properties": {
+          "payable": {
+            "type": "integer",
+            "format": "int64",
+            "example": 800000
+          },
+          "receivable": {
+            "type": "integer",
+            "format": "int64",
+            "example": 1200000
+          }
+        }
+      },
+      "ForecastLineData": {
+        "type": "object",
+        "required": [
+          "from",
+          "to",
+          "receivable",
+          "payable",
+          "balance"
+        ],
+        "properties": {
+          "balance": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Expected at the end of the line, without the overdue",
+            "example": 7400000
+          },
+          "from": {
+            "type": "string",
+            "format": "date"
+          },
+          "payable": {
+            "type": "integer",
+            "format": "int64",
+            "example": 800000
+          },
+          "receivable": {
+            "type": "integer",
+            "format": "int64",
+            "example": 1200000
+          },
+          "to": {
+            "type": "string",
+            "format": "date"
+          }
+        }
+      },
+      "ForecastPendingData": {
+        "type": "object",
+        "required": [
+          "purchases",
+          "sales",
+          "contracts_to_deliver",
+          "contracts_to_receive"
+        ],
+        "properties": {
+          "contracts_to_deliver": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "example": 3
+          },
+          "contracts_to_receive": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "example": 0
+          },
+          "purchases": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "example": 2
+          },
+          "sales": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "example": 1
           }
         }
       },

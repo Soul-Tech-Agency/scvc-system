@@ -47,6 +47,7 @@ describe("visibleNavigation", () => {
       "Contas a pagar",
       "Contas a receber",
       "Contas e caixa",
+      "Previsão do caixa",
       "Lançamentos",
       "Fechamento",
       "Compras de insumos",
@@ -62,6 +63,7 @@ describe("visibleNavigation", () => {
       "Contas a pagar",
       "Contas a receber",
       "Contas e caixa",
+      "Previsão do caixa",
       "Lançamentos",
       "Fechamento",
       "Compras de insumos",
@@ -143,6 +145,7 @@ describe("visibleNavigation", () => {
       ["/financeiro/contas-a-pagar", "title:read"],
       ["/financeiro/contas-a-receber", "title:read"],
       ["/financeiro/contas", "account:read"],
+      ["/financeiro/previsao", "title:read"],
       ["/financeiro/lancamentos", "transaction:read"],
       ["/financeiro/fechamento", "account:read"],
       ["/financeiro/compras-de-insumos", "input_purchase:read"],
@@ -197,6 +200,15 @@ describe("visibleNavigation", () => {
       ).not.toContain("Fechamento");
     }
     expect(NAV_ITEMS.find((item) => item.href === "/financeiro/fechamento")?.icon).toBe(CalendarCheck);
+  });
+
+  it("shows Previsão do caixa only to who reads both the bills and the accounts", () => {
+    const hrefs = (...permissions: string[]) =>
+      visibleNavigation("farm", restricted(...permissions)).flatMap((section) => section.items.map((item) => item.href));
+
+    expect(hrefs("title:read")).not.toContain("/financeiro/previsao");
+    expect(hrefs("account:read")).not.toContain("/financeiro/previsao");
+    expect(hrefs("title:read", "account:read")).toContain("/financeiro/previsao");
   });
 
   it("keeps Posição da safra on the farm, for whoever reads the production or the contracts, and not on the grain merchant", () => {

@@ -6,6 +6,7 @@ mod card_bill;
 mod card_entry;
 mod card_label;
 mod card_preview;
+mod cash_forecast;
 mod category;
 mod commission;
 mod common;
@@ -394,7 +395,9 @@ pub fn router(
         "/offered/titles/{id}/paid-by-other",
         post(paid_by_other::register_offered),
     );
-    routes.with_state(Arc::new(finance))
+    routes
+        .with_state(Arc::new(finance))
+        .merge(cash_forecast::cash_forecast_router(pool))
 }
 
 /// The service contracts' routes (ADR 0034 D2, D8). `app` mounts this router behind its
@@ -874,6 +877,7 @@ pub struct StatementsApiDoc;
         card_entry::carry,
         card_label::list,
         card_preview::preview,
+        cash_forecast::forecast,
         card_label::register,
         card_label::update,
         card_label::remove,
@@ -1159,6 +1163,11 @@ pub struct StatementsApiDoc;
         category::CategoryListBody,
         category::CategoryReportLineData,
         category::CategoryReportBody,
+        cash_forecast::ForecastAmountsData,
+        cash_forecast::ForecastLineData,
+        cash_forecast::ForecastPendingData,
+        cash_forecast::CashForecastData,
+        cash_forecast::CashForecastBody,
         expense_report::ExpenseRangeData,
         expense_report::ExpenseAmountsData,
         expense_report::ExpenseCategoryData,

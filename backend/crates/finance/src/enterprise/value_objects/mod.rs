@@ -88,6 +88,7 @@ pub mod employee_payment_origin_kind;
 pub mod employee_payment_status;
 pub mod expense_periods;
 pub mod fee_exemption;
+pub mod forecast_group;
 pub mod freight_method;
 pub mod freight_terms;
 pub mod harvest_position;

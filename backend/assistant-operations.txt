@@ -148,6 +148,7 @@ finance_card_refund_register               closed     -        Lançar reembolso
 finance_card_register                      write      -        Cadastrar cartão
 finance_card_remove                        write      soft     Remover cartão
 finance_card_update                        write      -        Atualizar cartão
+finance_cash_forecast                      closed     -        -
 finance_category_get                       read       -        Consultar categoria
 finance_category_list                      read       -        Listar categorias
 finance_category_register                  write      -        Cadastrar categoria

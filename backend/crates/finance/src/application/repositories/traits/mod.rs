@@ -4,6 +4,7 @@ pub mod board_price_repository;
 pub mod brokerage_repository;
 pub mod card_account_reader;
 pub mod card_repository;
+pub mod cash_forecast_reader;
 pub mod category_repository;
 pub mod commission_repository;
 pub mod company_data_repository;

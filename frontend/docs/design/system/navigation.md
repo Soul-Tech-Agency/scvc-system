@@ -71,6 +71,7 @@ Entries defined by the finance and contract specs (backlog #9 and #10). `finance
 | Financeiro | Contas a pagar | `/financeiro/contas-a-pagar` | `HandCoins` | `title:read` | both |
 | Financeiro | Contas a receber | `/financeiro/contas-a-receber` | `Coins` | `title:read` | both |
 | Financeiro | Contas e caixa | `/financeiro/contas` | `Landmark` | `account:read` | both |
+| Financeiro | Previsão do caixa | `/financeiro/previsao` | `ChartLine` | `title:read` and `account:read`, both (`alsoRequires`) | both |
 | Financeiro | Lançamentos | `/financeiro/lancamentos` | `BookText` | `transaction:read` | both |
 | Financeiro | Fechamento | `/financeiro/fechamento` | `CalendarCheck` | any of `account:read`, `bank_statement:create`, `bank_statement:reconcile` (#129) | both |
 | Financeiro | Compras de insumos | `/financeiro/compras-de-insumos` | `PackagePlus` | `input_purchase:read` | both |

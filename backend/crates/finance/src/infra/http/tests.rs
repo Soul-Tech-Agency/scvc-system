@@ -2477,7 +2477,7 @@ fn every_operation_documents_the_responses_it_can_give() {
     operation_ids.sort();
     operation_ids.dedup();
     assert_eq!(operation_ids.len(), total);
-    assert_eq!(total, 197);
+    assert_eq!(total, 198);
 }
 
 impl Api {
@@ -9363,6 +9363,9 @@ async fn changing_the_kind_answers_the_statement_mode_of_the_new_kind(pool: PgPo
 
 #[path = "card_bill_tests.rs"]
 mod card_bill_tests;
+
+#[path = "cash_forecast_tests.rs"]
+mod cash_forecast_tests;
 
 #[sqlx::test(migrations = false)]
 async fn an_expense_answers_its_purchase_request_with_the_number_and_an_update_never_takes_it(

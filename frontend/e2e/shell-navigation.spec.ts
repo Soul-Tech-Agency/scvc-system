@@ -93,6 +93,7 @@ test.describe("Menu and home by kind of company and permission", () => {
       "Contas a pagar",
       "Contas a receber",
       "Contas e caixa",
+      "Previsão do caixa",
       "Lançamentos",
       "Fechamento",
       "Compras de insumos",

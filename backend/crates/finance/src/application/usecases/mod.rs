@@ -6,6 +6,7 @@ pub mod board_price;
 pub mod brokerage;
 pub mod card;
 pub mod card_label;
+pub mod cash_forecast;
 pub mod category;
 pub mod commercial;
 pub mod commission;
