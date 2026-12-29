@@ -100,7 +100,8 @@ impl ChoosePurchaseRequestUseCase {
             amount: request.amount,
             reason: request.reason,
         };
-        let approval_required = settings.needs_approval(purchase_request.amount_to_approve(&selection));
+        let approval_required =
+            settings.needs_approval(purchase_request.amount_to_approve(&selection));
         purchase_request.check_choose(approval_required)?;
         quote_known(&purchase_request, request.quote_id)?;
         let before = purchase_request.clone();
