@@ -413,6 +413,7 @@ async fn sale_priced_by_a_not_charged_fixation(
                 contract_id: Some(contract.id()),
                 version: None,
                 confirm_end_allocations: None,
+                confirm_over_contract: None,
             },
         )
         .await
@@ -458,6 +459,7 @@ async fn repricing_a_whole_load_whose_fixation_receivable_has_a_live_not_charged
                 contract_id: None,
                 version: None,
                 confirm_end_allocations: None,
+                confirm_over_contract: None,
             },
         )
         .await
@@ -593,6 +595,7 @@ async fn allocate_to(kit: &Kit, sale: Uuid, contract: Uuid) {
                 contract_id: Some(contract),
                 version: None,
                 confirm_end_allocations: None,
+                confirm_over_contract: None,
             },
         )
         .await
@@ -707,6 +710,7 @@ mod b_int {
             contract_id: None,
             version: Some(sale.version()),
             confirm_end_allocations: Some(true),
+            confirm_over_contract: None,
         }
     }
 

@@ -32,6 +32,7 @@ mod qa_shortfall_charges;
 mod running_balance;
 mod salary_settlements;
 mod salary_settlements_qa;
+mod sale_over_contract;
 mod service_contracts;
 mod writes;
 

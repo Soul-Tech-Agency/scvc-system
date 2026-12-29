@@ -691,6 +691,7 @@ async fn find_sales_answers_the_version_and_the_buyers_every_allocated_contract_
                         .version(),
                 ),
                 confirm_end_allocations: Some(true),
+                confirm_over_contract: None,
             },
         )
         .await
@@ -1470,6 +1471,7 @@ async fn a_sale_priced_by_a_fixed_contract_stores_the_receivable_and_commission_
                 contract_id: Some(contract.id()),
                 version: None,
                 confirm_end_allocations: None,
+                confirm_over_contract: None,
             },
         )
         .await
@@ -1652,6 +1654,7 @@ async fn find_sales_gives_a_share_priced_by_fixations_only_its_fixation_installm
                 contract_id: Some(contract.id()),
                 version: None,
                 confirm_end_allocations: None,
+                confirm_over_contract: None,
             },
         )
         .await
@@ -1850,6 +1853,7 @@ async fn a_brokered_allocation_earns_its_commission_and_cancel_keeps_the_cancele
                 contract_id: Some(contract.id()),
                 version: None,
                 confirm_end_allocations: None,
+                confirm_over_contract: None,
             },
         )
         .await

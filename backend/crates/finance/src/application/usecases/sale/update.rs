@@ -5,7 +5,7 @@ use shared_kernel::{Actor, Detailed, DetailedStatus, RepositoryError, UseCaseErr
 use uuid::Uuid;
 
 use super::lousa::price_if_left_behind;
-use super::reallocation::{LineRequest, Target, reallocate};
+use super::reallocation::{LineRequest, Target, over_contract_json, reallocate};
 use super::{label_ids, sale_json};
 use crate::application::repositories::traits::unit_of_work::UnsettledTitles;
 use crate::application::usecases::brokerage::{books_json, brokers, write_books};
@@ -28,6 +28,7 @@ pub struct UpdateSaleRequest {
     pub contract_id: Option<Uuid>,
     pub version: Option<i64>,
     pub confirm_end_allocations: Option<bool>,
+    pub confirm_over_contract: Option<bool>,
 }
 
 fn is_split(sale: &Sale) -> bool {
@@ -95,6 +96,7 @@ impl UpdateSaleUseCase {
                 "finance.sales".to_string(),
             )));
         }
+        let confirm_over_contract = request.confirm_over_contract == Some(true);
         let ends_split = ends_split(&stored, &request);
         let mut unsettled = None;
         if ends_split {
@@ -152,7 +154,7 @@ impl UpdateSaleUseCase {
             Target {
                 lines: &lines,
                 remainder,
-                confirm_over_contract: ends_split.then_some(false),
+                confirm_over_contract,
                 paths: false,
                 change: AllocationChange::replaced(actor.user_id()),
             },
@@ -178,6 +180,8 @@ impl UpdateSaleUseCase {
                     "sale": sale_json(&sale),
                     "title_id": done.created_title_ids.first(),
                     "confirm_end_allocations": redoes_split,
+                    "confirm_over_contract": confirm_over_contract,
+                    "over_contract": over_contract_json(&done.over_contract),
                     "commissions": books_json(&books),
                     "reversals": reversals_json(&changes),
                 }))
@@ -304,6 +308,7 @@ mod tests {
             contract_id: None,
             version: None,
             confirm_end_allocations: None,
+            confirm_over_contract: None,
         }
     }
 
@@ -447,7 +452,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_whole_load_still_takes_its_contract_past_its_quantity() {
+    async fn a_whole_load_past_its_contract_asks_and_is_saved_once_confirmed() {
         let kit = Kit::new();
         let sale = kit.sale(kit.buyer, 150, "2026-03-10T15:00:00Z");
         let contract = kit.contract(
@@ -459,7 +464,86 @@ mod tests {
             None,
         );
 
-        let saved = patch(
+        let whole = |confirm| UpdateSaleRequest {
+            contract_id: Some(contract.id()),
+            confirm_over_contract: confirm,
+            ..request(sale.id())
+        };
+
+        for unconfirmed in [None, Some(false)] {
+            let over = over_contract(patch(&kit, whole(unconfirmed)).await);
+            assert_eq!(over[0].contract_id, contract.id());
+            assert_eq!(over[0].excess, sacks(50));
+        }
+        assert!(kit.store.live_titles().is_empty());
+        assert!(kit.store.actions().is_empty());
+
+        let saved = patch(&kit, whole(Some(true))).await.unwrap();
+
+        assert_eq!(saved.contract_id(), Some(contract.id()));
+        assert_eq!(kit.store.live_titles().len(), 1);
+        let after = kit.store.actions().pop().unwrap().after.unwrap();
+        assert_eq!(after["confirm_over_contract"], true);
+        assert_eq!(after["over_contract"][0]["excess"], sacks(50));
+    }
+
+    #[tokio::test]
+    async fn only_the_load_that_passes_what_the_contract_still_lacks_is_asked() {
+        let kit = Kit::new();
+        let contract = kit.contract(
+            ContractKind::Sale,
+            250,
+            Pricing::ToBeFixed,
+            PaymentModality::OnFixation,
+            Some(0),
+            None,
+        );
+        let load = |sale: &Sale| UpdateSaleRequest {
+            contract_id: Some(contract.id()),
+            ..request(sale.id())
+        };
+        let first = kit.sale(kit.buyer, 100, "2026-03-10T15:00:00Z");
+        let filling = kit.sale(kit.buyer, 150, "2026-03-11T15:00:00Z");
+        let past = kit.sale(kit.buyer, 10, "2026-03-12T15:00:00Z");
+
+        patch(&kit, load(&first)).await.unwrap();
+        patch(&kit, load(&filling)).await.unwrap();
+        let over = over_contract(patch(&kit, load(&past)).await);
+
+        assert_eq!(over[0].excess, sacks(10));
+    }
+
+    #[tokio::test]
+    async fn a_load_already_past_its_contract_is_not_asked_again() {
+        let kit = Kit::new();
+        let mut contract = kit.contract(
+            ContractKind::Sale,
+            100,
+            Pricing::ToBeFixed,
+            PaymentModality::OnFixation,
+            Some(0),
+            None,
+        );
+        contract.set_additional_buyers(vec![kit.producer]).unwrap();
+        kit.store.seed(|state| {
+            state
+                .contracts
+                .retain(|stored| stored.id() != contract.id());
+            state.contracts.push(contract.clone());
+        });
+        let sale = kit.sale(kit.buyer, 150, "2026-03-10T15:00:00Z");
+        let whole = patch(
+            &kit,
+            UpdateSaleRequest {
+                contract_id: Some(contract.id()),
+                confirm_over_contract: Some(true),
+                ..request(sale.id())
+            },
+        )
+        .await
+        .unwrap();
+
+        let same = patch(
             &kit,
             UpdateSaleRequest {
                 contract_id: Some(contract.id()),
@@ -468,9 +552,51 @@ mod tests {
         )
         .await
         .unwrap();
+        let new_buyer = patch(
+            &kit,
+            UpdateSaleRequest {
+                buyer_id: Some(kit.producer),
+                ..request(sale.id())
+            },
+        )
+        .await
+        .unwrap();
 
-        assert_eq!(saved.contract_id(), Some(contract.id()));
-        assert_eq!(kit.store.live_titles().len(), 1);
+        assert_eq!(same.whole_allocation_id(), whole.whole_allocation_id());
+        assert_eq!(new_buyer.buyer_id(), Some(kit.producer));
+        assert_eq!(new_buyer.contract_id(), Some(contract.id()));
+    }
+
+    #[tokio::test]
+    async fn without_contract_read_the_refusal_names_the_contract_and_not_the_excess() {
+        let kit = Kit::new();
+        let sale = kit.sale(kit.buyer, 150, "2026-03-10T15:00:00Z");
+        let contract = kit.contract(
+            ContractKind::Sale,
+            100,
+            Pricing::Fixed(6_500),
+            PaymentModality::OnDelivery,
+            None,
+            None,
+        );
+
+        let result = UpdateSaleUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(
+                &kit.member(&["sale:update"]),
+                UpdateSaleRequest {
+                    contract_id: Some(contract.id()),
+                    ..request(sale.id())
+                },
+            )
+            .await;
+
+        let Err(UseCaseError::Detailed(detailed)) = result.map(|_| ()) else {
+            panic!("expected allocation_over_contract");
+        };
+        assert_eq!(detailed.code, "allocation_over_contract");
+        assert_eq!(detailed.contract_id, Some(contract.id()));
+        assert!(detailed.over_contract.is_empty());
+        assert!(!detailed.message.contains("kg"));
     }
 
     #[tokio::test]
@@ -765,6 +891,14 @@ mod tests {
             None,
             None,
         )
+    }
+
+    fn over_contract(result: Result<Sale, UseCaseError>) -> Vec<shared_kernel::ErrorOverContract> {
+        let Err(UseCaseError::Detailed(detailed)) = result else {
+            panic!("expected allocation_over_contract, got {result:?}");
+        };
+        assert_eq!(detailed.code, "allocation_over_contract");
+        detailed.over_contract
     }
 
     async fn patch(kit: &Kit, request: UpdateSaleRequest) -> Result<Sale, UseCaseError> {
@@ -1410,7 +1544,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_split_moved_whole_to_a_contract_past_its_quantity_is_refused() {
+    async fn a_split_moved_whole_past_its_contract_asks_and_is_saved_once_confirmed() {
         let kit = Kit::new();
         let small = kit.contract(
             ContractKind::Sale,
@@ -1423,23 +1557,20 @@ mod tests {
         let sale = kit.sale(kit.buyer, 100, "2026-03-10T15:00:00Z");
         let split = split(&kit, &sale, &[(&small, sacks(40))]).await;
 
-        let result = patch(
-            &kit,
-            UpdateSaleRequest {
-                contract_id: Some(small.id()),
-                version: Some(split.version()),
-                confirm_end_allocations: Some(true),
-                ..request(split.id())
-            },
-        )
-        .await;
-
-        let Err(UseCaseError::Detailed(detailed)) = result else {
-            panic!("expected allocation_over_contract, got {result:?}");
+        let whole = |confirm| UpdateSaleRequest {
+            contract_id: Some(small.id()),
+            version: Some(split.version()),
+            confirm_end_allocations: Some(true),
+            confirm_over_contract: confirm,
+            ..request(split.id())
         };
-        assert_eq!(detailed.code, "allocation_over_contract");
-        assert_eq!(detailed.over_contract[0].excess, sacks(40));
+
+        let over = over_contract(patch(&kit, whole(None)).await);
+        assert_eq!(over[0].excess, sacks(40));
         assert!(kit.store.state().offsets.is_empty());
+
+        let saved = patch(&kit, whole(Some(true))).await.unwrap();
+        assert_eq!(saved.contract_id(), Some(small.id()));
     }
 
     #[tokio::test]
