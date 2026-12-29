@@ -18,6 +18,7 @@ import { FieldErrorMessage, FormField } from "@/components/shared/form-field";
 import { Money } from "@/components/shared/formatted-values";
 import { LoadingState } from "@/components/shared/loading-state";
 import { MoneyInput } from "@/components/shared/money-input";
+import { WarningNote } from "@/components/shared/warning-note";
 import { PageBreadcrumb } from "@/components/shared/page-breadcrumb";
 import { PageHeader } from "@/components/shared/page-header";
 import { PARTNERS_NO_PERMISSION, PartnerCombobox } from "@/components/shared/partner-combobox";
@@ -42,6 +43,7 @@ import {
   rereadIfChanged,
   SEE_REQUEST,
   launchedHref,
+  overApprovalText,
   supplierHint,
   type ExpensePreset,
 } from "@/lib/expense-preset";
@@ -564,6 +566,7 @@ function InputPurchaseForm({ preset, productGone }: { preset: Preset | null; pro
   const date = values.date ?? today;
   const items = useWatch({ control: form.control, name: "items" });
   const total = itemsTotal(items);
+  const overApproval = overApprovalText(total, preset?.approvalFrom);
   const preview = titleDescriptionPreview(date, values.invoice ?? "");
   const paidOnTouched = useRef(false);
   const { isSubmitting } = form.formState;
@@ -850,6 +853,7 @@ function InputPurchaseForm({ preset, productGone }: { preset: Preset | null; pro
           />
         </div>
         <ItemsField key={`items-${resetKey}`} form={form} preset={preset} />
+        {preset?.approvalFrom ? <div role="status">{overApproval ? <WarningNote>{overApproval}</WarningNote> : null}</div> : null}
         <RadioField
           control={form.control}
           name="payment"

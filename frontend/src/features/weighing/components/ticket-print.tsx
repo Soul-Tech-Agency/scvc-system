@@ -1,0 +1,93 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { flushSync } from "react-dom";
+
+import { useActiveCompany } from "@/lib/account/active-company-context";
+import { formatDateTime } from "@/lib/formatters";
+import { formatQuantity, kgDecimalToGrams } from "@/lib/units";
+
+import type { Ticket } from "../api/tickets";
+import { DIRECTION_LABELS, OWN_STOCK_LABEL, TICKET_ROLE_ORDER, PARTNER_TYPE_LABELS } from "../lib/labels";
+import { isManualTicket } from "../lib/manual-ticket";
+import { REMOVED_AT_SCALE } from "../lib/scale-removal";
+import { isGrainTicket, participantOf } from "../lib/ticket-view";
+
+const PRINTED_ROLES = TICKET_ROLE_ORDER.filter((role) => role === "producer" || role === "customer" || role === "driver");
+
+function usePrinting(): boolean {
+  const [printing, setPrinting] = useState(false);
+  useEffect(() => {
+    const start = () => flushSync(() => setPrinting(true));
+    const stop = () => setPrinting(false);
+    window.addEventListener("beforeprint", start);
+    window.addEventListener("afterprint", stop);
+    return () => {
+      window.removeEventListener("beforeprint", start);
+      window.removeEventListener("afterprint", stop);
+    };
+  }, []);
+  return printing;
+}
+
+function weight(value: number | string | null, unit: "kg" | "sc" = "kg"): string {
+  const grams = value === null ? null : kgDecimalToGrams(value);
+  return grams === null ? "—" : formatQuantity(grams, unit);
+}
+
+function Line({ label, value }: { label: string; value: string | null | undefined }) {
+  return (
+    <div className="flex justify-between gap-4 border-b border-black/30 py-1">
+      <dt>{label}</dt>
+      <dd className="text-right font-medium tabular-nums wrap-anywhere">{value || "—"}</dd>
+    </div>
+  );
+}
+
+export function TicketPrint({ ticket }: { ticket: Ticket }) {
+  const printing = usePrinting();
+  const companyName = useActiveCompany()?.company.name;
+  if (!printing) return null;
+  const marks = [
+    isManualTicket(ticket) ? "Ticket lançado manualmente" : null,
+    ticket.corrected ? "Ticket corrigido" : null,
+    ticket.scale_removal && ticket.scale_removal.status !== "kept" ? `Ticket ${REMOVED_AT_SCALE.toLocaleLowerCase("pt-BR")}` : null,
+  ].filter((mark) => mark !== null);
+  const person = (role: (typeof PRINTED_ROLES)[number]) => {
+    const participant = participantOf(ticket, role);
+    if (!participant) return null;
+    return participant.own_stock ? OWN_STOCK_LABEL : (participant.partner_name ?? participant.name);
+  };
+  return (
+    <section data-ticket-print="" className="hidden bg-white text-sm text-black print:block">
+      <style>{"@page { size: A4 portrait; margin: 12mm; }"}</style>
+      <p>{companyName}</p>
+      <h1 className="text-xl font-semibold">{`Ticket ${ticket.scale_code}`}</h1>
+      {marks.map((mark) => (
+        <p key={mark} className="mt-1 border border-black px-2 py-1 font-semibold">
+          {mark}
+        </p>
+      ))}
+      <dl className="mt-3">
+        <Line label="Sentido" value={DIRECTION_LABELS[ticket.direction]} />
+        <Line label="1ª pesagem" value={ticket.first_weighing_at ? formatDateTime(ticket.first_weighing_at) : null} />
+        <Line label="2ª pesagem" value={ticket.second_weighing_at ? formatDateTime(ticket.second_weighing_at) : null} />
+        <Line label="Placa" value={[ticket.tractor_plate, ...ticket.trailer_plates].filter(Boolean).join(", ")} />
+        {PRINTED_ROLES.map((role) => (
+          <Line key={role} label={PARTNER_TYPE_LABELS[role]} value={person(role)} />
+        ))}
+        <Line label="Produto" value={ticket.product ? (ticket.product.product_name ?? ticket.product.name) : null} />
+      </dl>
+      <dl className="mt-4">
+        <Line label="Peso bruto" value={weight(ticket.gross_weight_kg)} />
+        <Line label="Tara" value={weight(ticket.tare_weight_kg)} />
+        <Line label="Peso líquido" value={weight(ticket.net_weight_kg)} />
+        {ticket.discounts.map((discount) => (
+          <Line key={discount.alias_id} label={`Desconto: ${discount.name ?? discount.external_id}`} value={weight(discount.weight_kg)} />
+        ))}
+        <Line label="Peso final" value={weight(ticket.final_weight_kg)} />
+        {isGrainTicket(ticket) ? <Line label="Peso final em sacas" value={weight(ticket.final_weight_kg, "sc")} /> : null}
+      </dl>
+    </section>
+  );
+}

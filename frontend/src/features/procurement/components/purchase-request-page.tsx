@@ -16,6 +16,7 @@ import { LabeledValue, LabeledValueList } from "@/components/shared/labeled-valu
 import { NotFoundState } from "@/components/shared/not-found-state";
 import { PageBreadcrumb } from "@/components/shared/page-breadcrumb";
 import { PageHeader } from "@/components/shared/page-header";
+import { WarningNote } from "@/components/shared/warning-note";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -36,7 +37,9 @@ import {
   type Quote,
 } from "../api/purchase-requests";
 import { purchaseRequestKeys } from "../api/keys";
-import { approvalFromOf, freePurchase, needsApproval, requestNeedsApproval } from "../lib/approval";
+import { overApprovalText } from "@/lib/expense-preset";
+
+import { approvalFromOf, freePurchase, needsApproval, requestNeedsApproval, rulesFor, skippedApprovalFrom } from "../lib/approval";
 import { expenseState } from "../lib/expense";
 import { chosenText, hasQuotes, lowestAnnouncement, perUnit, quantityText } from "../lib/labels";
 import { REQUESTS_PATH, editRequestHref, historyHref, productHref, taskHref, taskText } from "../lib/paths";
@@ -571,7 +574,11 @@ function RequestView({
     (element ?? blockHeading.current)?.focus();
   };
 
-  const buttons = blockButtons(request, can, settings.data, open, isDesktop ? "block" : "header");
+  const rules = rulesFor(settings.data, request);
+  const overApproval = request.expense?.recorded
+    ? overApprovalText(request.expense.amount, skippedApprovalFrom(settings.data, request))
+    : null;
+  const buttons = blockButtons(request, can, rules, open, isDesktop ? "block" : "header");
   const canceled = request.status === "canceled";
   const title = `Pedido ${request.number}`;
   const menu = moreEntries(request, can, open);
@@ -603,7 +610,7 @@ function RequestView({
       />
       <StatusBlockView
         request={request}
-        settings={settings.data}
+        settings={rules}
         can={can}
         buttons={isDesktop ? buttons : []}
         headingRef={blockHeading}
@@ -620,9 +627,10 @@ function RequestView({
         </Alert>
       ) : null}
       <RequestExpense request={request} waiting={launched} timedOut={timedOut} onRefresh={onRefresh} />
+      {overApproval ? <WarningNote>{overApproval}</WarningNote> : null}
       <RequestDetails request={request} canSeeProduct={can.product} canSeeTask={can.task} />
       {can.seePrices && request.quotes !== null ? (
-        <QuotesSection request={request} can={can} settings={settings.data} open={open} unmark={() => void takeOff()} />
+        <QuotesSection request={request} can={can} settings={rules} open={open} unmark={() => void takeOff()} />
       ) : null}
       {can.history ? (
         <p>

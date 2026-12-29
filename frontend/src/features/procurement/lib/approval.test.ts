@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { freePurchase, needsApproval, requestNeedsApproval } from "./approval";
+import { freePurchase, needsApproval, requestNeedsApproval, rulesFor, skippedApprovalFrom } from "./approval";
 
 const from = (approval_from: number | null) => ({ approval_required: true, approval_from });
 
@@ -33,5 +33,22 @@ describe("which purchases need approval", () => {
     });
     expect(freePurchase(from(null)).face).toBe("choose-free");
     expect(freePurchase(from(43000))).toEqual({ face: "buy-free", label: "Compra sem cotação", approvalFrom: 43000 });
+  });
+});
+
+describe("after a refusal, and after a purchase without approval", () => {
+  const rules = { approval_required: true, approval_from: 50_000 };
+
+  it("asks approval whatever the value once refused, only while approval is on", () => {
+    expect(needsApproval(rulesFor(rules, { approval_refused: true }), 100)).toBe(true);
+    expect(needsApproval(rulesFor({ ...rules, approval_required: false }, { approval_refused: true }), 100)).toBe(false);
+    expect(needsApproval(rulesFor(rules, { approval_refused: false }), 100)).toBe(false);
+  });
+
+  it("gives the limit only for a bought request without approval", () => {
+    const choice = { amount: 100 } as never;
+    expect(skippedApprovalFrom(rules, { status: "bought", choice, approval: null })).toBe(50_000);
+    expect(skippedApprovalFrom(rules, { status: "bought", choice, approval: {} as never })).toBeNull();
+    expect(skippedApprovalFrom(rules, { status: "bought", choice: null, approval: null })).toBeNull();
   });
 });

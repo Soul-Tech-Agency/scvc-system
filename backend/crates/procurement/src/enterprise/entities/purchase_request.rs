@@ -177,6 +177,7 @@ pub struct RestoredPurchaseRequest {
     pub mark: Option<Mark>,
     pub choice: Option<Choice>,
     pub approval: Option<Approval>,
+    pub approval_refused: bool,
     pub bought: Option<Bought>,
     pub cancellation: Option<Cancellation>,
     pub expense: Option<ExpenseLink>,
@@ -203,6 +204,7 @@ pub struct PurchaseRequest {
     mark: Option<Mark>,
     choice: Option<Choice>,
     approval: Option<Approval>,
+    approval_refused: bool,
     bought: Option<Bought>,
     cancellation: Option<Cancellation>,
     expense: Option<ExpenseLink>,
@@ -269,6 +271,7 @@ impl PurchaseRequest {
             mark: None,
             choice: None,
             approval: None,
+            approval_refused: false,
             bought: None,
             cancellation: None,
             expense: None,
@@ -306,6 +309,7 @@ impl PurchaseRequest {
             mark: data.mark,
             choice: data.choice,
             approval: data.approval,
+            approval_refused: data.approval_refused || data.status == Rejected,
             bought: data.bought,
             cancellation: data.cancellation,
             expense: data.expense,
@@ -411,6 +415,10 @@ impl PurchaseRequest {
 
     pub fn approval(&self) -> Option<&Approval> {
         self.approval.as_ref()
+    }
+
+    pub fn approval_refused(&self) -> bool {
+        self.approval_refused
     }
 
     pub fn bought(&self) -> Option<&Bought> {
@@ -756,6 +764,13 @@ impl PurchaseRequest {
             .and_then(|quote| self.total_of(quote))
     }
 
+    pub fn amount_to_approve(&self, selection: &Selection) -> Option<i64> {
+        if self.approval_refused {
+            return None;
+        }
+        self.amount_of(selection)
+    }
+
     pub fn check_choose(&self, approval_required: bool) -> Result<(), DomainError> {
         self.check_open()?;
         if !approval_required {
@@ -848,6 +863,7 @@ impl PurchaseRequest {
             now,
         ));
         self.choice = None;
+        self.approval_refused = true;
         self.status = Rejected;
         Ok(choice)
     }

@@ -15,7 +15,8 @@ import { useCan } from "@/lib/account/active-company-context";
 import { errorMessage, isApiError } from "@/lib/api/api-error";
 import { SEE_REQUEST, type ExpensePreset } from "@/lib/expense-preset";
 
-import { usePurchaseRequest, type PurchaseRequest } from "../api/purchase-requests";
+import { useProcurementSettings, usePurchaseRequest, type PurchaseRequest } from "../api/purchase-requests";
+import { skippedApprovalFrom } from "../lib/approval";
 import { chosenModel, expenseDescription, launchHref, noticeText, otherKind, purchaseText, suggestedKind, type ExpenseKind } from "../lib/expense";
 import { quantityText } from "../lib/labels";
 import { REQUESTS_PATH, requestHref } from "../lib/paths";
@@ -76,6 +77,7 @@ function presetOf(
   kind: ExpenseKind,
   reread: () => Promise<unknown>,
   readable: boolean,
+  approvalFrom: number | null,
 ): ExpensePreset {
   return {
     requestId: request.id,
@@ -91,6 +93,7 @@ function presetOf(
     quantity: request.quantity,
     unit: request.unit,
     quantityText: quantityText(request),
+    approvalFrom,
   };
 }
 
@@ -120,17 +123,19 @@ function WithRequest({ id, kind, title, children }: { id: string; kind: ExpenseK
   const refreshing = request.isFetching && !request.isFetchedAfterMount;
   const [opened, setOpened] = useState<PurchaseRequest | "without" | null>(null);
   const [kept, setKept] = useState<string | null>(null);
+  const settings = useProcurementSettings({ enabled: request.data?.status === "bought" && !request.data.approval });
   if (opened === null && forbidden) setOpened("without");
   else if (opened === null && !refreshing && request.data && awaitsExpense(request.data)) setOpened(request.data);
   if (opened !== null && opened !== "without") {
     const live = request.data ?? opened;
     const changed = awaitsExpense(live) && purchaseKey(live) !== purchaseKey(opened);
+    const approvalFrom = skippedApprovalFrom(settings.data, live);
     return children({
-      ...presetOf(opened, live, kind, request.refetch, !forbidden),
+      ...presetOf(opened, live, kind, request.refetch, !forbidden, approvalFrom),
       change: changed
         ? {
             text: purchaseText(live),
-            preset: presetOf(live, live, kind, request.refetch, !forbidden),
+            preset: presetOf(live, live, kind, request.refetch, !forbidden, approvalFrom),
             kept: kept === purchaseKey(live),
             take: () => setOpened(live),
             keep: () => setKept(purchaseKey(live)),

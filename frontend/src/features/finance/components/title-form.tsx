@@ -19,6 +19,7 @@ import { FormField } from "@/components/shared/form-field";
 import { Money } from "@/components/shared/formatted-values";
 import { LabeledValue, LabeledValueList } from "@/components/shared/labeled-value";
 import { MoneyInput } from "@/components/shared/money-input";
+import { WarningNote } from "@/components/shared/warning-note";
 import { NotFoundState } from "@/components/shared/not-found-state";
 import { PageBreadcrumb } from "@/components/shared/page-breadcrumb";
 import { PageHeader } from "@/components/shared/page-header";
@@ -34,6 +35,7 @@ import {
   rereadIfChanged,
   SEE_REQUEST,
   launchedHref,
+  overApprovalText,
   supplierHint,
   type ExpensePreset,
 } from "@/lib/expense-preset";
@@ -259,6 +261,7 @@ function TitleFormBody({ mode, kind }: { mode: Mode; kind: TitleKind }) {
   const rows = useWatch({ control: form.control, name: "installments" });
   const manyFields = !locked && rows.length >= 3;
   const typedTotal = typeof total === "number" ? total : null;
+  const overApproval = overApprovalText(typedTotal, preset?.approvalFrom);
   const { isSubmitting } = form.formState;
 
   const blockers = [
@@ -622,6 +625,7 @@ function TitleFormBody({ mode, kind }: { mode: Mode; kind: TitleKind }) {
             />
           </>
         )}
+        {preset?.approvalFrom ? <div role="status">{overApproval ? <WarningNote>{overApproval}</WarningNote> : null}</div> : null}
         <FormActions
           submitLabel={editing ? "Salvar" : formTexts.submit}
           pendingLabel={editing ? "Salvando…" : "Registrando…"}

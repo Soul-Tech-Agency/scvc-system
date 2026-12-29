@@ -8,7 +8,7 @@ import { EXPENSE_ID, PARTNER_ID, aCategory, aTitle } from "@/features/finance/te
 import { serveCategories, servePartners } from "@/features/finance/test/helpers";
 import type { PurchaseRequest } from "@/features/procurement/api/purchase-requests";
 import { aChoice, cameras, quoting } from "@/features/procurement/test/factories";
-import { errorJson, member, renderPage, serveRequest } from "@/features/procurement/test/helpers";
+import { errorJson, member, renderPage, serveRequest, serveSettings } from "@/features/procurement/test/helpers";
 import { ActiveCompanyProvider } from "@/lib/account/active-company-context";
 import { seriousAxeViolations } from "@/test/axe";
 import { aCompany, aPartner } from "@/test/factories";
@@ -36,6 +36,7 @@ function bought(overrides: Partial<PurchaseRequest> = {}): PurchaseRequest {
 }
 
 function setup(answer: () => Response = () => HttpResponse.json({ data: aTitle() }, { status: 201 })) {
+  serveSettings();
   servePartners([aPartner({ id: PARTNER_ID, name: "Loja A Eletrônicos", types: ["supplier"] })]);
   serveCategories([aCategory()]);
   const bodies: unknown[] = [];
@@ -92,6 +93,16 @@ describe("PayableCreateView", () => {
         purchase_request_version: bought().version,
       },
     ]);
+  });
+
+  it("warns, without blocking, when an expense bought without approval reaches the limit", async () => {
+    serveRequest(bought());
+    setup();
+    serveSettings(true, 100_000);
+    open();
+
+    expect(await screen.findByText(/^Comprado sem aprovação: a despesa de/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Registrar conta a pagar" })).toBeEnabled();
   });
 
   it("shows the API's refusal with the way back to the request, keeping what was typed", async () => {

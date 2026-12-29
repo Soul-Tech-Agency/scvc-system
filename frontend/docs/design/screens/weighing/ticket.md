@@ -495,3 +495,7 @@ No feature spec for the rest (#6). Derived from `weighing`: a ticket's links are
 - The menu items "Registrar frete" and "Ver fretes do ticket" were added with the finance screens (`screens/finance/freights.md`, `freight-form.md`); a farm has no tickets and no such items.
 - A ticket posted with a wrong producer or product is fixed by linking the right code, undoing the launch, and relaunching: the page offers each step where it applies, but there is no single button for the chain (the feature puts that out of scope).
 - **The scale's 409 `ticket_in_stock` on a resend** ("Desfaça o lançamento do ticket no estoque antes de reenviá-lo.", AC-17) is the answer of the import API to the scale, not of a screen: no screen of the system shows import errors, so nothing is designed for it. The ticket page already offers "Desfazer lançamento" for a ticket in stock; no new button.
+
+## Printing (B10b)
+
+"Imprimir" in the header (and the browser's print) prints one A4 sheet instead of the screen: company, "Ticket {code}", direction, both weighing times, plates, Produtor, Cliente, Motorista, Produto, gross, tare, net, each discount, final weight in kg and, for grain, in sacas. A manual, corrected or removed-at-the-scale ticket says so in a boxed line at the top.

@@ -1,5 +1,6 @@
 "use client";
 
+import { Printer } from "lucide-react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { useRef, useState, type ReactNode } from "react";
@@ -33,6 +34,7 @@ import { isForbidden, isNotFound } from "../lib/page-errors";
 import { settledText, useWaitedTicket } from "../lib/use-waited-ticket";
 import { ActionsMenu, type MenuEntry } from "@/components/shared/actions-menu";
 import { LinkAliasDialog, type LinkCode } from "./link-alias-dialog";
+import { TicketPrint } from "./ticket-print";
 import { DirectionBadge, SituationBadge, TicketMarks } from "./ticket-badges";
 import { TicketDialogs, thirdPartyLabel, type TicketDialog } from "./ticket-dialogs";
 import { HISTORY_ID, HistorySection } from "./change-history";
@@ -220,7 +222,9 @@ function TicketView({ ticket, timedOut, refreshing, onRefresh, onGone, extra }: 
   const entries = useMoreActions(ticket, open);
 
   return (
-    <div className="mx-auto flex w-full max-w-3xl flex-col gap-8">
+    <>
+    <TicketPrint ticket={ticket} />
+    <div className="mx-auto flex w-full max-w-3xl flex-col gap-8 print:hidden">
       <DocumentTitle title={title} />
       <PageHeader
         title={title}
@@ -252,6 +256,10 @@ function TicketView({ ticket, timedOut, refreshing, onRefresh, onGone, extra }: 
                 <Link href={correctionHref(ticket.id)}>Corrigir</Link>
               </Button>
             ) : null}
+            <Button type="button" variant="outline" onClick={() => window.print()}>
+              <Printer aria-hidden="true" data-icon="inline-start" />
+              Imprimir
+            </Button>
             <ActionsMenu label="Mais ações" entries={entries} className="max-sm:size-11" />
           </div>
         }
@@ -329,6 +337,7 @@ function TicketView({ ticket, timedOut, refreshing, onRefresh, onGone, extra }: 
         />
       ) : null}
     </div>
+    </>
   );
 }
 

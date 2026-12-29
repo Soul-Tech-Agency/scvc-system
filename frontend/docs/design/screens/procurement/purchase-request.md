@@ -373,3 +373,8 @@ As documented (flat names): `id`, `number` (`012/2026`), `requested_on`, `item`,
 - **Where the "other kind" of expense sits.** The `link` button beside "Lançar despesa" is the lightest way to let the clerk switch without a second screen; the finance forms also say, when they are opened on the non-suggested kind, which kind fits when (`expense-from-request.md`).
 - The audit entity value `purchase_request` for "Ver histórico" is confirmed when the module exists (`screens/audit/change-records.md`).
 - The text "Aprovador não encontrado" covers the person who was erased; the module keeps the id as history (`integration.md`, Events).
+
+## Refused requests and purchases above the limit (2026-12-29)
+
+- `approval_refused`: while the company requires approval, the screens treat the request as above any limit ("Escolher loja", never "Marcar compra").
+- Bought without approval, approval on with `approval_from`, and the expense reaching it: warning note under "A despesa" and in the expense form (which checks the total being typed): "Comprado sem aprovação: a despesa de R$ X chega ao valor que pede aprovação (a partir de R$ Y)." It does not block.

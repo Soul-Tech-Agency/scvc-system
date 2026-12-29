@@ -100218,6 +100218,7 @@
           "notes",
           "status",
           "pending_expense",
+          "approval_refused",
           "quotes",
           "lowest_total",
           "mark",
@@ -100239,6 +100240,9 @@
                 "type": "null"
               }
             ]
+          },
+          "approval_refused": {
+            "type": "boolean"
           },
           "bought": {
             "oneOf": [
@@ -100416,6 +100420,7 @@
           "notes",
           "status",
           "pending_expense",
+          "approval_refused",
           "quotes_count",
           "lowest_total",
           "mark",
@@ -100437,6 +100442,9 @@
                 "type": "null"
               }
             ]
+          },
+          "approval_refused": {
+            "type": "boolean"
           },
           "bought": {
             "oneOf": [

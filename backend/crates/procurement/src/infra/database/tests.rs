@@ -1061,6 +1061,7 @@ async fn a_request_saved_under_another_company_changes_nothing(pool: PgPool) {
     registered(&repository, &kit, &request).await;
     let hijacked = PurchaseRequest::restore(
         crate::enterprise::entities::purchase_request::RestoredPurchaseRequest {
+            approval_refused: false,
             id: request.id(),
             company_id: other.company_id,
             task_id: None,

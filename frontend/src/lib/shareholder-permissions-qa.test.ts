@@ -34,6 +34,13 @@ describe("menu entry Posição dos sócios (SOC-12)", () => {
     expect(financeLabels("farm", restricted("shareholder_account:read"))).not.toContain("Posição dos sócios");
   });
 
+  it("marks its entry on the position page for who has no partner:read", () => {
+    const menu = visibleNavigation("grain_merchant", restricted("shareholder_account:read")).flatMap((section) => section.items);
+    expect(activeNavHref("/parceiros/0c000000-0000-4000-8000-000000000001/posicao", menu)).toBe(
+      "/financeiro/posicao-de-socios",
+    );
+  });
+
   it("lights Parceiros on the position of a sócio", () => {
     expect(activeNavHref("/parceiros/0c000000-0000-4000-8000-000000000001/posicao", NAV_ITEMS)).toBe("/parceiros");
   });

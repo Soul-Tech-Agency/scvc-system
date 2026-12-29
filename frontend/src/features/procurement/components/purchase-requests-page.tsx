@@ -55,7 +55,7 @@ import {
 } from "../lib/labels";
 import { NEW_REQUEST_PATH, SETTINGS_PATH, editRequestHref, historyHref, requestHref, taskText } from "../lib/paths";
 import { ActionsMenu, type MenuEntry } from "@/components/shared/actions-menu";
-import { freePurchase } from "../lib/approval";
+import { freePurchase, rulesFor } from "../lib/approval";
 import { boughtText, expenseState, launchHref, launchKind } from "../lib/expense";
 import { ExpenseBadge, RequestStatusBadge, useSeesExpense } from "./request-badges";
 import { useExpenseRights } from "./request-expense";
@@ -195,7 +195,7 @@ function useRowEntries(settings: ProcurementSettings | undefined) {
       entries.push({ kind: "action", label: "Adicionar cotação", onSelect: () => act({ id: row.id, kind: "quote" }) });
     }
     if (can.quoteUpdate && settings && ["waiting", "rejected"].includes(status) && noQuote) {
-      const purchase = freePurchase(settings);
+      const purchase = freePurchase(rulesFor(settings, row));
       entries.push({
         kind: "action",
         label: purchase.label,

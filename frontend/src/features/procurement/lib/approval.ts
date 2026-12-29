@@ -12,11 +12,22 @@ export function needsApproval(settings: ProcurementSettings | undefined, amount:
   return settings.approval_required && (from === null || amount === null || amount >= from);
 }
 
+export function rulesFor<T extends ProcurementSettings | undefined>(settings: T, request: { approval_refused?: boolean }): T {
+  return settings && request.approval_refused ? { ...settings, approval_from: null } : settings;
+}
+
+export function skippedApprovalFrom(
+  settings: ProcurementSettings | undefined,
+  request: Pick<PurchaseRequest, "status" | "choice" | "approval">,
+): number | null {
+  return request.status === "bought" && request.choice && !request.approval ? approvalFromOf(settings) : null;
+}
+
 export function requestNeedsApproval(
   settings: ProcurementSettings | undefined,
-  request: Pick<PurchaseRequest, "choice" | "lowest_total">,
+  request: Pick<PurchaseRequest, "choice" | "lowest_total"> & { approval_refused?: boolean },
 ): boolean | undefined {
-  return needsApproval(settings, request.choice?.amount ?? request.lowest_total ?? null);
+  return needsApproval(rulesFor(settings, request), request.choice?.amount ?? request.lowest_total ?? null);
 }
 
 export function freePurchase(settings: ProcurementSettings): FreePurchase {

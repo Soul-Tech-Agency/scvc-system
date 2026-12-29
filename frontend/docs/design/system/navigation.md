@@ -97,7 +97,7 @@ Entries defined by the employee-pay specs (backlog #37); the group Financeiro se
 |---|---|---|---|---|
 | Financeiro | Pagamentos a funcionários | `/financeiro/pagamentos-a-funcionarios` (the page has a `SectionNav` named "Pagamentos a funcionários": "Pagamentos" and "Resumo", `/financeiro/pagamentos-a-funcionarios/resumo`) | `WalletCards` | `employee_payment:read` |
 
-Since 2026-12-29 the entry is shown only to who has `shareholder_account:read` and no `partner:read`; everyone else reaches the list from the header of Parceiros. Entry defined by the sócio position spec (#128 S0, `screens/finance/shareholder-position.md`); **`grain_merchant` only**, after "Categorias" and before "Configurações". The detail `/financeiro/posicao-de-socios/{partner_id}` keeps it active (`alsoActiveFor`):
+Since 2026-12-29 the entry is shown only to who has `shareholder_account:read` and no `partner:read`; everyone else reaches the list from the header of Parceiros. For those members the entry is also the active one on `/parceiros/{id}/posicao`. Entry defined by the sócio position spec (#128 S0, `screens/finance/shareholder-position.md`); **`grain_merchant` only**, after "Categorias" and before "Configurações". The detail `/financeiro/posicao-de-socios/{partner_id}` keeps it active (`alsoActiveFor`):
 
 | Group | Label | Route | Icon | Visible when | Kinds |
 |---|---|---|---|---|---|

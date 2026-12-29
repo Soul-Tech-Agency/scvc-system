@@ -59,7 +59,7 @@ impl BuyPurchaseRequestUseCase {
             amount: request.amount,
             reason: request.reason,
         };
-        let approval_required = settings.needs_approval(purchase_request.amount_of(&selection));
+        let approval_required = settings.needs_approval(purchase_request.amount_to_approve(&selection));
         purchase_request.check_buy(approval_required)?;
         if !purchase_request.buys_approved_choice() {
             quote_known(&purchase_request, request.quote_id)?;

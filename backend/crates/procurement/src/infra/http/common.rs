@@ -182,6 +182,7 @@ pub struct PurchaseRequestData {
     #[schema(example = "quoting")]
     status: String,
     pending_expense: bool,
+    approval_refused: bool,
     #[schema(required = true)]
     quotes: Option<Vec<QuoteData>>,
     #[schema(required = true, example = 41_000)]
@@ -227,6 +228,7 @@ pub struct PurchaseRequestListItemData {
     #[schema(example = "quoting")]
     status: String,
     pending_expense: bool,
+    approval_refused: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(value_type = Option<Vec<QuoteData>>, required = false)]
     quotes: Option<Option<Vec<QuoteData>>>,
@@ -366,6 +368,7 @@ impl PurchaseRequestData {
             notes: request.notes().map(str::to_string),
             status: request.status().as_str().to_string(),
             pending_expense: request.pending_expense(),
+            approval_refused: request.approval_refused(),
             quotes: prices.then(|| quotes_data(request)),
             lowest_total: request.lowest_total().filter(|_| prices),
             mark: mark_data(request, labels).filter(|_| prices),
@@ -400,6 +403,7 @@ impl PurchaseRequestListItemData {
             notes: request.notes().map(str::to_string),
             status: request.status().as_str().to_string(),
             pending_expense: request.pending_expense(),
+            approval_refused: request.approval_refused(),
             quotes: with_quotes.then(|| prices.then(|| quotes_data(request))),
             quotes_count: prices.then(|| request.quotes().len()),
             lowest_total: request.lowest_total().filter(|_| prices),

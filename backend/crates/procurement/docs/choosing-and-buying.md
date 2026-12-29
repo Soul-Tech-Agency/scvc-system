@@ -30,6 +30,10 @@ One per company. Until the owner first changes it, `get` answers the defaults wi
 
 **The amount compared** is the total of the quote chosen (`quote_id`), with labor and freight, or the `amount` typed on a request without quotes; an `amount` sent on a request with quotes never counts. When the amount can't be told (no `quote_id` on a request with quotes, a quote that isn't its own, no `amount` typed), the purchase needs the approval. "Approval required" and "not required" below mean this answer for the purchase at hand (`Settings.needs_approval`). Decided by the user on 2026-12-29.
 
+**After a refusal** (`approval_refused`, set by `reject` and never cleared), while the approval is on, every `choose` and `buy` of the request needs the approval, whatever the amount; an approved choice is bought as usual. With the approval off, nothing changes.
+
+**A warning, never a block:** when a request was bought without approval and its recorded expense reaches `approval_from`, the request's page and the expense form say so.
+
 The settings are read when a store is chosen or bought. A request already in `AwaitingApproval` or `Approved` keeps its status when they change: once the approval is turned off, or the amount rises above the purchase's, the approver may still decide, or the buyer undoes the choice and buys directly.
 
 ## The mark

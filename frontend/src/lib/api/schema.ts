@@ -15725,6 +15725,7 @@ export interface components {
         };
         PurchaseRequestData: {
             approval: components["schemas"]["ApprovalData"] | null;
+            approval_refused: boolean;
             bought: components["schemas"]["BoughtData"] | null;
             cancellation: components["schemas"]["CancellationData"] | null;
             choice: components["schemas"]["ChoiceData"] | null;
@@ -15770,6 +15771,7 @@ export interface components {
         };
         PurchaseRequestListItemData: {
             approval: components["schemas"]["ApprovalData"] | null;
+            approval_refused: boolean;
             bought: components["schemas"]["BoughtData"] | null;
             cancellation: components["schemas"]["CancellationData"] | null;
             choice: components["schemas"]["ChoiceData"] | null;

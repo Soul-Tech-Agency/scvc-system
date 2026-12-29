@@ -26,7 +26,7 @@ import {
   type PurchaseRequest,
   type Quote,
 } from "../api/purchase-requests";
-import { needsApproval, requestNeedsApproval } from "../lib/approval";
+import { needsApproval, requestNeedsApproval, rulesFor } from "../lib/approval";
 import { compareQuotes, hasSeveralModels, modelKey, modelsOf, type ComparedQuote } from "../lib/compare-quotes";
 import { launchHref, launchKind, type ExpenseRights } from "../lib/expense";
 import { chosenText, quantityText } from "../lib/labels";
@@ -67,7 +67,7 @@ function nextStepOf(request: PurchaseRequest, rights: Rights, settings: Procurem
   if (request.status === "approved") return { label: "Marcar compra", face: "approved", quote: null };
   const quote = markedQuote(request);
   if (!quote || !settings) return null;
-  return needsApproval(settings, quote.total)
+  return needsApproval(rulesFor(settings, request), quote.total)
     ? { label: "Enviar para aprovação", face: "choose", quote }
     : { label: "Transformar em compra", face: "buy", quote };
 }

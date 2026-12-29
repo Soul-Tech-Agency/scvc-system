@@ -439,6 +439,7 @@ export const NAV_ITEMS: readonly NavItem[] = [
     kinds: ["grain_merchant"],
     requires: "shareholder_account:read",
     hiddenWith: "partner:read",
+    alsoActiveFor: ["/parceiros"],
   },
   {
     group: "finance",
@@ -746,7 +747,9 @@ export function isActiveHref(pathname: string, href: string): boolean {
 function matchLength(pathname: string, item: NavItem): number {
   return [item.href, ...(item.alsoActiveFor ?? [])].reduce(
     (longest, prefix) =>
-      isActiveHref(pathname, prefix) && prefix.length > longest ? prefix.length : longest,
+      isActiveHref(pathname, prefix)
+        ? Math.max(longest, prefix.length * 2 + (prefix === item.href ? 1 : 0))
+        : longest,
     0,
   );
 }
