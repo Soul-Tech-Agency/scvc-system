@@ -30,15 +30,13 @@ use crate::application::usecases::ticket::summarize_auto_reversals::{
 };
 use crate::enterprise::entities::ticket::Ticket;
 use crate::enterprise::value_objects::scale_review::{
-    RemovalEventKind, RemovalOutcome, ReviewReason, ScaleRemovalStatus,
+    RemovalOutcome, ReviewReason, ScaleRemovalStatus,
 };
 use crate::enterprise::value_objects::stock_status::StockStatus;
 use crate::enterprise::value_objects::ticket_link::{TicketLink, TicketLinkDetail, TicketLinkKind};
 use crate::infra::database::scale_repository::PgScaleRepository;
 use crate::infra::database::testing::{PgWorld, actions, published};
-use shared_kernel::events::{
-    ScaleAutoReversalCapReached, ScaleAutoReversalsSummarized, TicketScaleRemovalToReview,
-};
+use shared_kernel::events::{ScaleAutoReversalsSummarized, TicketScaleRemovalToReview};
 
 struct Bench {
     pg: PgWorld,
@@ -59,26 +57,46 @@ impl Bench {
     }
 
     async fn turn_on(&self) {
-        SetScaleAutoReversalUseCase::new(self.scales(), Arc::new(self.pg.world.memberships()))
-            .handle(
-                &owner(self.pg.company_id()),
-                SetScaleAutoReversalRequest {
-                    id: self.pg.world.scale.id(),
-                    enabled: true,
-                },
-            )
-            .await
-            .unwrap();
         sqlx::query(
             "UPDATE weighing.scales
              SET presence_first_accepted_at = now() - interval '2 days',
-                 auto_resolve_since = now() - interval '400 days'
+                 auto_resolve_since = now() - interval '400 days',
+                 auto_resolve_enabled_by_user_id = $2
              WHERE id = $1",
         )
         .bind(self.pg.world.scale.id())
+        .bind(Uuid::now_v7())
         .execute(&self.pg.pool)
         .await
         .unwrap();
+    }
+
+    /// An episode a version with the automatic reversal left waiting for the resolver.
+    async fn left_open(&self, ticket: Uuid) {
+        sqlx::query(
+            "UPDATE weighing.ticket_scale_removals
+             SET status = 'open', reasons = '{}', notified_at = NULL
+             WHERE ticket_id = $1",
+        )
+        .bind(ticket)
+        .execute(&self.pg.pool)
+        .await
+        .unwrap();
+    }
+
+    /// An episode a version with the automatic reversal left waiting for the stock.
+    async fn left_reverting(&self, ticket: Uuid) {
+        self.left_open(ticket).await;
+        let mut stored = self.pg.stored(ticket).await;
+        stored
+            .resolve_scale_removal(Vec::new(), None, Utc::now())
+            .unwrap();
+        let removal = stored.pending_scale_removal().unwrap().clone();
+        self.pg
+            .tickets()
+            .save_scale_resolution(&stored, &removal, &[], None, None)
+            .await
+            .unwrap();
     }
 
     async fn answer(&self, ticket: Uuid, result: StockResult) {
@@ -155,70 +173,66 @@ impl Bench {
 }
 
 #[sqlx::test(migrations = false)]
-async fn a_deleted_ticket_is_reverted_by_the_system_and_reposted_when_it_comes_back(pool: PgPool) {
+async fn a_deleted_ticket_waits_in_review_in_the_stock_even_with_the_old_setting_on(pool: PgPool) {
     let bench = Bench::new(pool.clone()).await;
     let ticket = bench.posted("9001").await;
+    let left = bench.posted("9002").await;
     bench.turn_on().await;
     bench.report("9001", false, 30).await;
-    assert_eq!(
-        bench
-            .pg
-            .stored(ticket.id())
-            .await
-            .pending_scale_removal()
-            .unwrap()
-            .status(),
-        ScaleRemovalStatus::Open
-    );
+    bench.report("9002", false, 30).await;
+    bench.left_open(left.id()).await;
 
-    assert_eq!(bench.resolve().await, 1);
-
-    let reverting = bench.pg.stored(ticket.id()).await;
-    assert_eq!(reverting.stock().status(), StockStatus::ReversalRequested);
-    let removal = reverting.pending_scale_removal().unwrap();
-    assert_eq!(removal.status(), ScaleRemovalStatus::Reverting);
-    assert!(removal.automatic());
-    assert_eq!(
-        published::<TicketStockReversalRequested>(&pool).await.len(),
-        1
-    );
-    assert_eq!(
-        actions(&pool, "weighing.ticket.scale_removal_reversal_requested")
-            .await
-            .len(),
-        1
-    );
-    let used = bench
-        .scales()
-        .auto_reversal_volumes(
-            bench.pg.company_id(),
-            &[bench.pg.world.scale.id()],
-            Utc::now(),
-        )
-        .await
-        .unwrap()[&bench.pg.world.scale.id()];
-    assert_eq!(used.used_last_24h, 1);
-
-    bench.answer(ticket.id(), StockResult::Reversed).await;
-    assert_eq!(bench.resolve().await, 1);
+    assert_eq!(bench.resolve().await, 2);
     assert_eq!(bench.resolve().await, 0);
-    let excluded = bench.pg.stored(ticket.id()).await;
-    let removal = excluded.pending_scale_removal().unwrap();
-    assert_eq!(removal.outcome(), RemovalOutcome::ReversedBySystem);
-    assert!(!removal.owes_links_recheck());
 
-    bench.report("9001", true, 5).await;
-
-    let back = bench.pg.stored(ticket.id()).await;
-    assert_eq!(back.stock().status(), StockStatus::Requested);
-    let removal = back.latest_scale_removal().unwrap();
-    assert_eq!(removal.outcome(), RemovalOutcome::ReturnedReposted);
-    assert!(removal.reposted_at().is_some());
-    assert_eq!(
-        removal.events().last().unwrap().kind(),
-        RemovalEventKind::Reposted
+    for id in [ticket.id(), left.id()] {
+        let stored = bench.pg.stored(id).await;
+        assert_eq!(stored.stock().status(), StockStatus::Posted);
+        let removal = stored.pending_scale_removal().unwrap();
+        assert_eq!(removal.status(), ScaleRemovalStatus::InReview);
+        assert_eq!(removal.reasons(), [ReviewReason::AutoOff]);
+    }
+    assert!(
+        published::<TicketStockReversalRequested>(&pool)
+            .await
+            .is_empty()
     );
-    assert_eq!(published::<TicketStockRequested>(&pool).await.len(), 2);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_reversal_under_way_when_the_version_changed_ends_in_review_even_if_it_comes_back(
+    pool: PgPool,
+) {
+    let bench = Bench::new(pool.clone()).await;
+    let after = bench.posted("9001").await;
+    let during = bench.posted("9002").await;
+    for (ticket, external_id) in [(&after, "9001"), (&during, "9002")] {
+        bench.report(external_id, false, 30).await;
+        bench.left_reverting(ticket.id()).await;
+    }
+    let requested = published::<TicketStockRequested>(&pool).await.len();
+    bench.report("9002", true, 20).await;
+
+    bench.answer(after.id(), StockResult::Reversed).await;
+    bench.answer(during.id(), StockResult::Reversed).await;
+    bench.resolve().await;
+    bench.report("9001", true, 5).await;
+    bench.resolve().await;
+
+    assert_eq!(bench.resolve().await, 0);
+    for id in [after.id(), during.id()] {
+        let stored = bench.pg.stored(id).await;
+        assert_eq!(stored.stock().status(), StockStatus::Reverted);
+        let removal = stored.pending_scale_removal().unwrap();
+        assert_eq!(removal.status(), ScaleRemovalStatus::InReview);
+        assert_eq!(removal.outcome(), RemovalOutcome::Pending);
+        assert!(removal.reversed_at().is_some());
+        assert!(removal.is_back_in_review());
+    }
+    assert_eq!(
+        published::<TicketStockRequested>(&pool).await.len(),
+        requested
+    );
 }
 
 #[sqlx::test(migrations = false)]
@@ -248,7 +262,10 @@ async fn a_linked_ticket_goes_to_review_with_its_links_stored_and_one_message(po
     assert_eq!(stored.stock().status(), StockStatus::Posted);
     let removal = stored.pending_scale_removal().unwrap();
     assert_eq!(removal.status(), ScaleRemovalStatus::InReview);
-    assert_eq!(removal.reasons(), [ReviewReason::Linked]);
+    assert_eq!(
+        removal.reasons(),
+        [ReviewReason::AutoOff, ReviewReason::Linked]
+    );
     assert_eq!(removal.links()[0].kind, TicketLinkKind::ServiceContract);
     assert_eq!(
         removal.links()[0]
@@ -272,78 +289,36 @@ async fn a_linked_ticket_goes_to_review_with_its_links_stored_and_one_message(po
 }
 
 #[sqlx::test(migrations = false)]
-async fn the_owners_are_told_of_the_cap_once_and_a_second_notice_is_a_conflict(pool: PgPool) {
+async fn open_episodes_out_of_flight_and_reviews_without_their_links_are_due(pool: PgPool) {
     let bench = Bench::new(pool.clone()).await;
-    bench.turn_on().await;
-    for index in 0..4 {
-        let external_id = format!("90{index}");
-        bench.posted(&external_id).await;
-        bench.report(&external_id, false, 30).await;
-    }
-
-    bench.resolve().await;
-
-    assert_eq!(
-        published::<TicketStockReversalRequested>(&pool).await.len(),
-        3
-    );
-    assert_eq!(
-        published::<ScaleAutoReversalCapReached>(&pool).await.len(),
-        1
-    );
-    let (notified,): (Option<chrono::DateTime<Utc>>,) =
-        sqlx::query_as("SELECT auto_cap_notified_at FROM weighing.scales WHERE id = $1")
-            .bind(bench.pg.world.scale.id())
-            .fetch_one(&pool)
-            .await
-            .unwrap();
-    assert!(notified.is_some());
-}
-
-#[sqlx::test(migrations = false)]
-async fn only_open_episodes_out_of_flight_and_unchecked_automatic_reversals_are_due(pool: PgPool) {
-    let bench = Bench::new(pool.clone()).await;
-    bench.turn_on().await;
     let open = bench.posted("9001").await;
     bench.report("9001", false, 30).await;
+    bench.left_open(open.id()).await;
     let mut request = bench.pg.request();
     request.external_id = "9002".to_string();
     let in_flight = bench.pg.import(request).await;
     assert_eq!(in_flight.stock().status(), StockStatus::Requested);
     bench.report("9002", false, 30).await;
+    bench.left_open(in_flight.id()).await;
     let reviewed = bench.posted("9003").await;
-    sqlx::query("UPDATE weighing.scales SET auto_resolve_since = NULL, auto_resolve_enabled_by_user_id = NULL WHERE id = $1")
-        .bind(bench.pg.world.scale.id())
-        .execute(&pool)
-        .await
-        .unwrap();
     bench.report("9003", false, 30).await;
-
-    let due: Vec<Uuid> = bench
-        .pg
-        .tickets()
-        .scale_removals_due(None, 10)
-        .await
-        .unwrap()
-        .into_iter()
-        .map(|due| due.key.id)
-        .collect();
-
-    assert_eq!(due, [open.id()]);
-    assert_eq!(
-        bench.pg.stored(in_flight.id()).await.stock().status(),
-        StockStatus::Requested
-    );
-    assert_eq!(
+    let due = || async {
         bench
             .pg
-            .stored(reviewed.id())
+            .tickets()
+            .scale_removals_due(None, 10)
             .await
-            .pending_scale_removal()
             .unwrap()
-            .status(),
-        ScaleRemovalStatus::InReview
-    );
+            .into_iter()
+            .map(|due| due.key.id)
+            .collect::<Vec<Uuid>>()
+    };
+
+    assert_eq!(due().await, [open.id(), reviewed.id()]);
+
+    bench.resolve().await;
+
+    assert!(due().await.is_empty());
 }
 
 #[sqlx::test(migrations = false)]
@@ -387,9 +362,8 @@ async fn a_cap_notice_within_24_hours_is_refused_and_writes_nothing(pool: PgPool
 async fn the_daily_summary_lists_the_automatic_reversals_of_the_day_once(pool: PgPool) {
     let bench = Bench::new(pool.clone()).await;
     let ticket = bench.posted("9001").await;
-    bench.turn_on().await;
     bench.report("9001", false, 30).await;
-    bench.resolve().await;
+    bench.left_reverting(ticket.id()).await;
     bench.answer(ticket.id(), StockResult::Reversed).await;
     let day = Utc::now()
         .with_timezone(&chrono_tz::America::Sao_Paulo)
@@ -413,29 +387,33 @@ async fn the_daily_summary_lists_the_automatic_reversals_of_the_day_once(pool: P
 }
 
 #[sqlx::test(migrations = false)]
-async fn the_switch_is_stored_with_who_turned_it_on_and_read_back(pool: PgPool) {
+async fn an_old_setting_is_read_back_and_turned_off(pool: PgPool) {
     let bench = Bench::new(pool.clone()).await;
+    bench.turn_on().await;
     let scales = bench.scales();
-    let owner = owner(bench.pg.company_id());
+    let stored = || async {
+        scales
+            .find_by_id(bench.pg.company_id(), bench.pg.world.scale.id())
+            .await
+            .unwrap()
+            .unwrap()
+    };
+    assert!(stored().await.auto_resolve_since().is_some());
 
     SetScaleAutoReversalUseCase::new(scales.clone(), Arc::new(bench.pg.world.memberships()))
         .handle(
-            &owner,
+            &owner(bench.pg.company_id()),
             SetScaleAutoReversalRequest {
                 id: bench.pg.world.scale.id(),
-                enabled: true,
+                enabled: false,
             },
         )
         .await
         .unwrap();
 
-    let stored = scales
-        .find_by_id(bench.pg.company_id(), bench.pg.world.scale.id())
-        .await
-        .unwrap()
-        .unwrap();
-    assert!(stored.auto_resolve_since().is_some());
-    assert_eq!(stored.auto_resolve_enabled_by_user_id(), owner.user_id());
+    let off = stored().await;
+    assert!(off.auto_resolve_since().is_none());
+    assert!(off.auto_resolve_enabled_by_user_id().is_none());
     assert_eq!(
         actions(&pool, "weighing.scale.auto_reversal_set")
             .await
@@ -447,15 +425,15 @@ async fn the_switch_is_stored_with_who_turned_it_on_and_read_back(pool: PgPool) 
 #[sqlx::test(migrations = false)]
 async fn a_reversal_saved_over_the_cap_is_refused_inside_the_locked_transaction(pool: PgPool) {
     let bench = Bench::new(pool.clone()).await;
-    bench.turn_on().await;
     for index in 0..3 {
         let external_id = format!("90{index}");
-        bench.posted(&external_id).await;
+        let ticket = bench.posted(&external_id).await;
         bench.report(&external_id, false, 30).await;
+        bench.left_reverting(ticket.id()).await;
     }
-    bench.resolve().await;
     let late = bench.posted("999").await;
     bench.report("999", false, 30).await;
+    bench.left_open(late.id()).await;
     let mut resolved = bench.pg.stored(late.id()).await;
     resolved
         .resolve_scale_removal(Vec::new(), None, Utc::now())

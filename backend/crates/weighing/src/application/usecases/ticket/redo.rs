@@ -6,15 +6,14 @@ use shared_kernel::events::ActionPerformed;
 use shared_kernel::{Actor, Caller, DomainError, RepositoryError, UseCaseError};
 use uuid::Uuid;
 
-use super::{AliasReaders, TicketAliasMap, TicketLabels, TicketSources, scale_removal_action};
+use super::{TicketLabels, TicketSources};
 use crate::application::repositories::traits::ticket_repository::{
     Recorded, RedoWrite, TicketRepository,
 };
 use crate::application::usecases::{conflict, require_system_caller};
-use crate::enterprise::entities::scale_redo::{Pairing, ScaleRedo, pair_automatically};
+use crate::enterprise::entities::scale_redo::{ScaleRedo, suggest_redo};
 use crate::enterprise::entities::ticket::Ticket;
-use crate::enterprise::value_objects::deletion_reason::{DeletionReason, DeletionReasonCode};
-use crate::enterprise::value_objects::scale_review::EventActor;
+use crate::enterprise::value_objects::deletion_reason::DeletionReasonCode;
 use crate::enterprise::value_objects::weights::moment;
 
 const PAIRING_WINDOW: Duration = Duration::hours(48);
@@ -190,22 +189,17 @@ pub struct PairScaleRedosResponse {
     pub data: Vec<ScaleRedo>,
 }
 
-/// The automatic pairing of a ticket deleted at the scale with its redo
-/// (ADR 0008 §R4, §R10): for 48 hours after the deletion was detected, one
-/// candidate with the same code or plate is linked by the system (and the
-/// deletion reason, when empty, becomes `redone`); one other candidate is
-/// suggested; several or none link nothing.
+/// Suggests the redo of a ticket deleted at the scale (ADR 0008 §R4, §R10):
+/// for 48 hours after the deletion was detected, one candidate is suggested;
+/// several or none suggest nothing. Only a person links the two (user,
+/// 2026-12-29).
 pub struct PairScaleRedosUseCase {
     ticket_repository: Arc<dyn TicketRepository>,
-    aliases: AliasReaders,
 }
 
 impl PairScaleRedosUseCase {
-    pub fn new(ticket_repository: Arc<dyn TicketRepository>, aliases: AliasReaders) -> Self {
-        Self {
-            ticket_repository,
-            aliases,
-        }
+    pub fn new(ticket_repository: Arc<dyn TicketRepository>) -> Self {
+        Self { ticket_repository }
     }
 
     pub async fn handle(
@@ -250,7 +244,7 @@ impl PairScaleRedosUseCase {
         id: Uuid,
         now: DateTime<Utc>,
     ) -> Result<Option<ScaleRedo>, UseCaseError> {
-        let Some(mut ticket) = self
+        let Some(ticket) = self
             .ticket_repository
             .find_by_id(actor.company_id(), id)
             .await?
@@ -267,40 +261,22 @@ impl PairScaleRedosUseCase {
             .ticket_repository
             .redo_candidates(&ticket, around)
             .await?;
-        let Some(pairing) = pair_automatically(ticket.id(), &candidates, now) else {
+        let Some(redo) = suggest_redo(ticket.id(), &candidates, now) else {
             return Ok(None);
         };
-        let (redo, name) = match pairing {
-            Pairing::Linked(redo) => (redo, "weighing.ticket.scale_redo_linked"),
-            Pairing::Suggested(redo) => (redo, "weighing.ticket.scale_redo_suggested"),
-        };
-        let mut records = vec![Recorded::action(redo_action(actor, name, None, &redo))];
-        let linked = name == "weighing.ticket.scale_redo_linked";
-        let reason_set = if linked {
-            let reason = DeletionReason::restore(DeletionReasonCode::Redone.as_str(), None)?;
-            ticket.fill_scale_removal_reason(reason, EventActor::system(), now)?
-        } else {
-            None
-        };
-        if let Some(change) = &reason_set {
-            let aliases =
-                TicketAliasMap::load(&self.aliases, actor.company_id(), &[&ticket]).await?;
-            records.push(Recorded::action(scale_removal_action(
-                actor,
-                "weighing.ticket.scale_removal_reason_set",
-                &ticket,
-                change,
-                &aliases,
-            )));
-        }
+        let records = [Recorded::action(redo_action(
+            actor,
+            "weighing.ticket.scale_redo_suggested",
+            None,
+            &redo,
+        ))];
         let writes = [RedoWrite {
             redo: redo.clone(),
             read_as: None,
         }];
-        let with_ticket = reason_set.as_ref().map(|change| (&ticket, &change.after));
         match self
             .ticket_repository
-            .save_redos(actor.company_id(), with_ticket, &writes, &records)
+            .save_redos(actor.company_id(), None, &writes, &records)
             .await
         {
             Ok(_) => Ok(Some(redo)),

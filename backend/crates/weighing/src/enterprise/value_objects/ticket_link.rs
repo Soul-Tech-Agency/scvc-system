@@ -1,7 +1,5 @@
 use uuid::Uuid;
 
-use crate::enterprise::value_objects::direction::Direction;
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum TicketLinkKind {
     Nfe,
@@ -65,33 +63,6 @@ pub struct TicketLink {
 }
 
 impl TicketLink {
-    fn title_role(&self) -> Option<TitleRole> {
-        self.detail.as_ref().and_then(|detail| detail.title_role)
-    }
-
-    pub fn blocks(&self, direction: Direction) -> bool {
-        let detail = self.detail.as_ref();
-        let titled = detail.is_some_and(|detail| detail.title_id.is_some());
-        let inbound = direction == Direction::Inbound;
-        match self.kind {
-            TicketLinkKind::Purchase => false,
-            TicketLinkKind::Sale | TicketLinkKind::Withdrawal if inbound => false,
-            TicketLinkKind::Sale => {
-                titled
-                    || detail.is_some_and(|detail| {
-                        detail.contract_id.is_some() || !detail.fixation_ids.is_empty()
-                    })
-            }
-            TicketLinkKind::Withdrawal => titled,
-            TicketLinkKind::Title => self.title_role() != Some(TitleRole::PurchasePayable),
-            TicketLinkKind::Nfe
-            | TicketLinkKind::Freight
-            | TicketLinkKind::ServiceContract
-            | TicketLinkKind::HarvestClosing
-            | TicketLinkKind::ClosedHarvest => true,
-        }
-    }
-
     pub fn without_amounts(&self) -> Self {
         let mut link = self.clone();
         if let Some(detail) = link.detail.as_mut() {
@@ -102,19 +73,9 @@ impl TicketLink {
     }
 }
 
-pub fn blocking(links: Vec<TicketLink>, direction: Direction) -> Vec<TicketLink> {
-    links
-        .into_iter()
-        .filter(|link| link.blocks(direction))
-        .collect()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    const IN: Direction = Direction::Inbound;
-    const OUT: Direction = Direction::Outbound;
 
     fn link(kind: TicketLinkKind, detail: Option<TicketLinkDetail>) -> TicketLink {
         TicketLink {
@@ -143,101 +104,6 @@ mod tests {
         for role in TitleRole::ALL {
             assert_eq!(role.as_str().parse::<TitleRole>().unwrap(), *role);
         }
-    }
-
-    #[test]
-    fn a_sale_without_contract_fixation_or_title_is_not_a_link() {
-        assert!(!link(TicketLinkKind::Sale, None).blocks(OUT));
-        assert!(!link(TicketLinkKind::Sale, Some(TicketLinkDetail::default())).blocks(OUT));
-    }
-
-    #[test]
-    fn a_sale_of_an_outgoing_ticket_with_a_contract_a_fixation_or_a_title_is_a_link() {
-        for detail in [
-            TicketLinkDetail {
-                contract_id: Some(Uuid::now_v7()),
-                ..TicketLinkDetail::default()
-            },
-            TicketLinkDetail {
-                fixation_ids: vec![Uuid::now_v7()],
-                ..TicketLinkDetail::default()
-            },
-            titled(Some(TitleRole::SaleReceivable)),
-        ] {
-            assert!(link(TicketLinkKind::Sale, Some(detail)).blocks(OUT));
-        }
-    }
-
-    #[test]
-    fn a_withdrawal_of_an_outgoing_ticket_is_a_link_only_with_its_fee_title() {
-        assert!(!link(TicketLinkKind::Withdrawal, None).blocks(OUT));
-        assert!(
-            link(
-                TicketLinkKind::Withdrawal,
-                Some(titled(Some(TitleRole::WithdrawalFee)))
-            )
-            .blocks(OUT)
-        );
-    }
-
-    #[test]
-    fn purchases_their_fixations_funrural_and_payable_titles_never_block_an_incoming_ticket() {
-        let fixed = TicketLinkDetail {
-            contract_id: Some(Uuid::now_v7()),
-            fixation_ids: vec![Uuid::now_v7()],
-            ..titled(Some(TitleRole::PurchasePayable))
-        };
-        assert!(!link(TicketLinkKind::Purchase, Some(fixed.clone())).blocks(IN));
-        assert!(!link(TicketLinkKind::Sale, Some(fixed.clone())).blocks(IN));
-        assert!(!link(TicketLinkKind::Withdrawal, Some(fixed)).blocks(IN));
-        assert!(
-            !link(
-                TicketLinkKind::Title,
-                Some(titled(Some(TitleRole::PurchasePayable)))
-            )
-            .blocks(IN)
-        );
-    }
-
-    #[test]
-    fn another_title_still_blocks_an_incoming_ticket() {
-        for role in [
-            None,
-            Some(TitleRole::Other),
-            Some(TitleRole::SaleReceivable),
-        ] {
-            assert!(link(TicketLinkKind::Title, Some(titled(role))).blocks(IN));
-        }
-        assert!(link(TicketLinkKind::Title, None).blocks(IN));
-    }
-
-    #[test]
-    fn an_nfe_a_freight_a_service_contract_a_closing_and_a_closed_harvest_always_block() {
-        for kind in [
-            TicketLinkKind::Nfe,
-            TicketLinkKind::Freight,
-            TicketLinkKind::ServiceContract,
-            TicketLinkKind::HarvestClosing,
-            TicketLinkKind::ClosedHarvest,
-        ] {
-            assert!(link(kind, None).blocks(IN), "{kind}");
-            assert!(link(kind, None).blocks(OUT), "{kind}");
-        }
-    }
-
-    #[test]
-    fn only_the_blocking_links_of_the_direction_are_kept() {
-        let kept = blocking(
-            vec![
-                link(TicketLinkKind::Sale, None),
-                link(TicketLinkKind::Freight, None),
-                link(TicketLinkKind::Purchase, None),
-            ],
-            IN,
-        );
-
-        assert_eq!(kept.len(), 1);
-        assert_eq!(kept[0].kind, TicketLinkKind::Freight);
     }
 
     #[test]

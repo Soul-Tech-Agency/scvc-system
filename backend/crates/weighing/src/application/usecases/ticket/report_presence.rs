@@ -1,19 +1,17 @@
 use std::sync::Arc;
 
-use chrono::{DateTime, Utc};
+use chrono::Utc;
 use shared_kernel::events::{ActionPerformed, ScaleReviewKind};
 use shared_kernel::{Actor, DomainError, UseCaseError};
 use uuid::Uuid;
 
 use super::{
-    SCALE_REMOVAL_PERSONAL_FIELDS, TicketAliasMap, TicketSources, review_notice,
-    scale_removal_action, scale_removal_json, stock_json, stock_requested,
+    SCALE_REMOVAL_PERSONAL_FIELDS, TicketAliasMap, TicketSources, review_notice, scale_removal_json,
 };
 use crate::application::repositories::traits::ticket_repository::{
-    PresenceRepost, PresenceVerdict, Recorded, TicketRepository,
+    PresenceVerdict, TicketRepository,
 };
 use crate::enterprise::entities::scale::Scale;
-use crate::enterprise::entities::scale_removal::ScaleRemoval;
 use crate::enterprise::entities::ticket::{PresenceStep, Ticket};
 use crate::enterprise::value_objects::presence::PresenceReport;
 use crate::enterprise::value_objects::scale_review::ReviewGates;
@@ -90,60 +88,18 @@ impl Failed {
     }
 }
 
-fn repost_on_return(
-    actor: &Actor,
-    ticket: &Ticket,
-    returned: &ScaleRemoval,
-    aliases: &TicketAliasMap,
-    now: DateTime<Utc>,
-) -> Result<Option<PresenceRepost>, UseCaseError> {
-    let system = Actor::system(actor.caller().request_id(), actor.company_id());
-    let mut reposted = ticket.clone();
-    let stock_before = stock_json(&reposted);
-    let Some(repost) = reposted.repost_returned(returned, &aliases.links(ticket), now)? else {
-        return Ok(None);
-    };
-    let events = repost
-        .request
-        .map(|request| stock_requested(&system, &reposted, request))
-        .into_iter()
-        .collect();
-    let records = vec![
-        Recorded {
-            action: ActionPerformed::new(&system, "weighing.ticket.repost", "ticket", ticket.id())
-                .before(stock_before)
-                .after(stock_json(&reposted)),
-            events,
-        },
-        Recorded::action(scale_removal_action(
-            &system,
-            "weighing.ticket.scale_removal_reposted",
-            &reposted,
-            &repost.change,
-            aliases,
-        )),
-    ];
-    Ok(Some(PresenceRepost {
-        ticket: reposted,
-        removal: repost.change.after,
-        records,
-    }))
-}
-
 fn verdict(
     actor: &Actor,
     scale: &Scale,
     ticket: &Ticket,
     step: PresenceStep,
     aliases: &TicketAliasMap,
-    now: DateTime<Utc>,
-) -> Result<PresenceVerdict, UseCaseError> {
+) -> PresenceVerdict {
     let record = |name: &str| {
         ActionPerformed::new(actor, name, "ticket", ticket.id())
             .subject_ids(aliases.partner_ids(ticket))
     };
     let mut events = Vec::new();
-    let mut repost = None;
     let action = match &step {
         PresenceStep::Opened { removal, .. } => {
             if removal.notified_at().is_some() {
@@ -161,8 +117,13 @@ fn verdict(
             )
         }
         PresenceStep::Returned { before, after, .. } => {
-            if before.owes_repost_on_return() {
-                repost = repost_on_return(actor, ticket, after, aliases, now)?;
+            if after.notified_at() != before.notified_at() {
+                events.push(review_notice(
+                    actor,
+                    scale,
+                    ticket,
+                    ScaleReviewKind::Removal,
+                ));
             }
             Some(
                 record("weighing.ticket.scale_return_detected")
@@ -173,12 +134,11 @@ fn verdict(
         }
         PresenceStep::Ignored | PresenceStep::Limited | PresenceStep::Moved { .. } => None,
     };
-    Ok(PresenceVerdict {
+    PresenceVerdict {
         step,
         action,
         events,
-        repost,
-    })
+    }
 }
 
 impl ReportScalePresenceUseCase {
@@ -290,7 +250,7 @@ impl ReportScalePresenceUseCase {
                     message: EPISODE_LIMIT.to_string(),
                 });
             }
-            verdict(actor, scale, ticket, step, &aliases, now)
+            Ok(verdict(actor, scale, ticket, step, &aliases))
         };
         let verdict = self
             .ticket_repository
@@ -328,12 +288,10 @@ mod tests {
     use shared_kernel::CallerKind;
 
     use super::*;
-    use shared_kernel::events::TicketStockRequested;
-
     use crate::application::usecases::fixtures::{World, integration, member, owner};
     use crate::enterprise::value_objects::deletion_reason::DeletionReason;
     use crate::enterprise::value_objects::scale_review::{
-        RemovalEventKind, RemovalOutcome, ReviewReason, ScaleRemovalStatus,
+        RemovalOutcome, ReviewReason, ScaleRemovalStatus,
     };
     use crate::enterprise::value_objects::stock_status::StockStatus;
     use shared_kernel::events::TicketScaleRemovalToReview;
@@ -444,7 +402,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_notice_past_every_gate_opens_for_the_resolver_without_a_message() {
+    async fn a_notice_goes_to_review_even_with_the_old_setting_on() {
         let (world, id) = imported().await;
         automatic_mode_on(&world, id);
 
@@ -457,10 +415,12 @@ mod tests {
             .pending_scale_removal()
             .cloned()
             .unwrap();
-        assert_eq!(removal.status(), ScaleRemovalStatus::Open);
-        assert!(removal.reasons().is_empty());
-        assert!(removal.notified_at().is_none());
-        assert!(world.store.events().is_empty());
+        assert_eq!(removal.status(), ScaleRemovalStatus::InReview);
+        assert_eq!(removal.reasons(), [ReviewReason::AutoOff]);
+        assert_eq!(
+            world.store.published::<TicketScaleRemovalToReview>().len(),
+            1
+        );
     }
 
     #[tokio::test]
@@ -513,35 +473,34 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_ticket_reversed_by_the_system_that_comes_back_is_reposted_by_the_system() {
+    async fn a_ticket_reversed_by_the_system_that_comes_back_waits_for_a_person_in_review() {
         let (world, id) = reversed_then_deleted(true).await;
+        let version = world.store.ticket(id).unwrap().version();
 
         send(&world, true, 5).await.unwrap();
 
         let ticket = world.store.ticket(id).unwrap();
-        assert_eq!(ticket.stock().status(), StockStatus::Requested);
-        let removal = ticket.latest_scale_removal().unwrap();
-        assert_eq!(removal.status(), ScaleRemovalStatus::Returned);
-        assert_eq!(removal.outcome(), RemovalOutcome::ReturnedReposted);
-        assert!(removal.reposted_at().is_some());
+        assert_eq!(ticket.stock().status(), StockStatus::Reverted);
+        assert_eq!(ticket.version(), version + 1);
+        let removal = ticket.pending_scale_removal().unwrap();
+        assert_eq!(removal.status(), ScaleRemovalStatus::InReview);
+        assert_eq!(removal.reasons(), [ReviewReason::AutoOff]);
+        assert!(removal.is_back_in_review());
         assert_eq!(
-            removal.events().last().unwrap().kind(),
-            RemovalEventKind::Reposted
+            world.store.published::<TicketScaleRemovalToReview>().len(),
+            1
         );
-        assert_eq!(world.store.published::<TicketStockRequested>().len(), 1);
-        assert_eq!(
-            actions(&world),
-            [
-                "weighing.ticket.scale_return_detected",
-                "weighing.ticket.repost",
-                "weighing.ticket.scale_removal_reposted"
-            ]
-        );
-        assert!(matches!(world.store.actions()[1].actor, CallerKind::System));
+        assert_eq!(world.store.events().len(), 1);
+        assert_eq!(actions(&world), ["weighing.ticket.scale_return_detected"]);
+
+        send(&world, true, 2).await.unwrap();
+
+        assert_eq!(actions(&world), ["weighing.ticket.scale_return_detected"]);
+        assert_eq!(pending(&world, id), Some(ScaleRemovalStatus::InReview));
     }
 
     #[tokio::test]
-    async fn a_review_for_a_link_after_the_automatic_reversal_closes_and_reposts_on_return() {
+    async fn a_review_after_the_automatic_reversal_stays_open_when_the_ticket_comes_back() {
         let (world, id) = reversed_then_deleted(true).await;
         world.store.update_ticket(id, |ticket| {
             ticket.recheck_scale_removal_links(
@@ -559,13 +518,9 @@ mod tests {
         send(&world, true, 5).await.unwrap();
 
         let ticket = world.store.ticket(id).unwrap();
-        assert_eq!(ticket.stock().status(), StockStatus::Requested);
-        assert!(ticket.pending_scale_removal().is_none());
-        assert_eq!(
-            ticket.latest_scale_removal().unwrap().outcome(),
-            RemovalOutcome::ReturnedReposted
-        );
-        assert_eq!(world.store.published::<TicketStockRequested>().len(), 1);
+        assert_eq!(ticket.stock().status(), StockStatus::Reverted);
+        assert_eq!(pending(&world, id), Some(ScaleRemovalStatus::InReview));
+        assert!(world.store.events().is_empty());
     }
 
     #[tokio::test]
@@ -653,27 +608,6 @@ mod tests {
                 .reasons(),
             [ReviewReason::AutoOff]
         );
-    }
-
-    #[tokio::test]
-    async fn every_first_load_notice_goes_to_review_as_backlog_even_with_automatic_mode_on() {
-        let (world, id) = imported().await;
-        world.store.update_scale(world.scale.id(), |scale| {
-            scale.accept_first_presence_for_test(Utc::now() - Duration::hours(25));
-            scale.turn_auto_resolve_on_for_test(Utc::now() - Duration::seconds(60));
-        });
-
-        send(&world, false, 90).await.unwrap();
-
-        let removal = world
-            .store
-            .ticket(id)
-            .unwrap()
-            .pending_scale_removal()
-            .cloned()
-            .unwrap();
-        assert_eq!(removal.status(), ScaleRemovalStatus::InReview);
-        assert_eq!(removal.reasons(), [ReviewReason::Backlog]);
     }
 
     #[tokio::test]

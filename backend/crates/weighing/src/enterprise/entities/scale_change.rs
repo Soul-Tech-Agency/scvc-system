@@ -342,12 +342,20 @@ impl ScaleChange {
         Ok(())
     }
 
+    /// A reversal the system asked before the automatic mode ended (user, 2026-12-29) goes to
+    /// review, reversed and not applied; one a person asked is applied.
     pub fn finish_reversal(&mut self, at: DateTime<Utc>) -> bool {
         if self.status != ScaleChangeStatus::Reverting {
             return false;
         }
         let at = moment(at).max(self.detected_at);
         self.reversed_at = Some(at);
+        if self.automatic {
+            self.status = ScaleChangeStatus::InReview;
+            self.automatic = false;
+            self.reasons = vec![ReviewReason::AutoOff];
+            return true;
+        }
         self.status = ScaleChangeStatus::Applied;
         self.applied_at = Some(at);
         true
@@ -552,7 +560,7 @@ mod tests {
     }
 
     #[test]
-    fn an_automatic_reversal_ends_applied_or_back_in_review_once_refused() {
+    fn an_automatic_reversal_ends_in_review_reversed_or_refused() {
         let mut change = detected(vec![weight(30_000, 30_100)]);
         assert!(change.revert_automatically(Utc::now()));
         assert!(change.automatic());
@@ -565,8 +573,11 @@ mod tests {
         assert!(!refused.automatic());
 
         assert!(change.finish_reversal(Utc::now()));
-        assert_eq!(change.status(), ScaleChangeStatus::Applied);
-        assert!(change.applied_at().is_some());
+        assert_eq!(change.status(), ScaleChangeStatus::InReview);
+        assert_eq!(change.reasons(), [ReviewReason::AutoOff]);
+        assert!(change.reversed_at().is_some());
+        assert!(change.applied_at().is_none());
+        assert!(!change.automatic());
         assert!(!change.finish_reversal(Utc::now()));
     }
 

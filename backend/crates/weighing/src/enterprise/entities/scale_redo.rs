@@ -22,43 +22,22 @@ pub struct RedoCandidate {
     pub matched_on: Vec<RedoMatch>,
 }
 
-impl RedoCandidate {
-    pub fn is_strong(&self) -> bool {
-        self.matched_on
-            .iter()
-            .any(|matched| matches!(matched, RedoMatch::ScaleCode | RedoMatch::TractorPlate))
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Pairing {
-    Linked(ScaleRedo),
-    Suggested(ScaleRedo),
-}
-
-pub fn pair_automatically(
+/// One candidate is only suggested, even with the same code or plate: a person links the two
+/// (user, 2026-12-29).
+pub fn suggest_redo(
     old_ticket_id: Uuid,
     candidates: &[RedoCandidate],
     at: DateTime<Utc>,
-) -> Option<Pairing> {
+) -> Option<ScaleRedo> {
     let [candidate] = candidates else {
         return None;
     };
-    let redo = ScaleRedo::new(
+    Some(ScaleRedo::new(
         old_ticket_id,
         candidate.ticket_id,
         candidate.matched_on.clone(),
         at,
-    );
-    Some(if candidate.is_strong() {
-        Pairing::Linked(ScaleRedo {
-            status: RedoStatus::Confirmed,
-            resolved_at: Some(redo.suggested_at),
-            ..redo
-        })
-    } else {
-        Pairing::Suggested(redo)
-    })
+    ))
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -209,54 +188,35 @@ mod tests {
     }
 
     #[test]
-    fn one_candidate_with_the_same_code_or_plate_is_linked_by_the_system() {
+    fn one_candidate_is_only_suggested_even_with_the_same_code_or_plate() {
         let old = Uuid::now_v7();
-        for matched in [RedoMatch::ScaleCode, RedoMatch::TractorPlate] {
-            let candidate = candidate(vec![matched, RedoMatch::FirstWeighingAt]);
+        for matched in [
+            RedoMatch::ScaleCode,
+            RedoMatch::TractorPlate,
+            RedoMatch::FirstWeighingAt,
+        ] {
+            let candidate = candidate(vec![matched]);
 
-            let Some(Pairing::Linked(redo)) =
-                pair_automatically(old, std::slice::from_ref(&candidate), Utc::now())
-            else {
-                panic!("expected a link");
-            };
+            let redo = suggest_redo(old, std::slice::from_ref(&candidate), Utc::now()).unwrap();
 
-            assert_eq!(redo.status(), RedoStatus::Confirmed);
+            assert_eq!(redo.status(), RedoStatus::Suggested);
             assert_eq!(redo.old_ticket_id(), old);
             assert_eq!(redo.new_ticket_id(), candidate.ticket_id);
-            assert!(redo.resolved_by_user_id().is_none());
+            assert!(redo.resolved_at().is_none());
         }
     }
 
     #[test]
-    fn one_candidate_without_code_or_plate_is_only_suggested() {
-        let candidate = candidate(vec![RedoMatch::FirstWeighingAt]);
-
-        let pairing = pair_automatically(Uuid::now_v7(), &[candidate], Utc::now());
-
-        let Some(Pairing::Suggested(redo)) = pairing else {
-            panic!("expected a suggestion");
-        };
-        assert_eq!(redo.status(), RedoStatus::Suggested);
-        assert!(redo.resolved_at().is_none());
-    }
-
-    #[test]
-    fn several_candidates_or_none_link_nothing() {
+    fn several_candidates_or_none_suggest_nothing() {
         let strong = candidate(vec![RedoMatch::ScaleCode]);
-        assert!(
-            pair_automatically(Uuid::now_v7(), &[strong.clone(), strong], Utc::now()).is_none()
-        );
-        assert!(pair_automatically(Uuid::now_v7(), &[], Utc::now()).is_none());
+        assert!(suggest_redo(Uuid::now_v7(), &[strong.clone(), strong], Utc::now()).is_none());
+        assert!(suggest_redo(Uuid::now_v7(), &[], Utc::now()).is_none());
     }
 
     #[test]
     fn a_person_confirms_or_rejects_a_pair_and_a_rejected_pair_stays_rejected() {
         let user = Uuid::now_v7();
-        let Some(Pairing::Suggested(mut redo)) =
-            pair_automatically(Uuid::now_v7(), &[candidate(Vec::new())], Utc::now())
-        else {
-            panic!("expected a suggestion");
-        };
+        let mut redo = suggest_redo(Uuid::now_v7(), &[candidate(Vec::new())], Utc::now()).unwrap();
 
         assert!(redo.confirm(user, Utc::now()));
         assert_eq!(redo.status(), RedoStatus::Confirmed);

@@ -53,7 +53,7 @@ pub async fn resolve_scale_removals(
         ResolveScaleChangesUseCase::new(tickets.clone(), scales, alias_readers(&pool), links)
             .handle(&caller, ResolveScaleChangesRequest)
             .await?;
-    let paired = PairScaleRedosUseCase::new(tickets, alias_readers(&pool))
+    let paired = PairScaleRedosUseCase::new(tickets)
         .handle(&caller, PairScaleRedosRequest)
         .await?;
     Ok(removals.data.len() + changes.data.len() + paired.data.len())

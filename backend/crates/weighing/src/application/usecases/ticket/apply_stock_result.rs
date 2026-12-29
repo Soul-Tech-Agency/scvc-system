@@ -7,7 +7,7 @@ use uuid::Uuid;
 
 use super::{
     AliasReaders, SCALE_REMOVAL_PERSONAL_FIELDS, TicketAliasMap, apply_scale_change, review_notice,
-    scale_change_action, scale_removal_json, stock_json, stock_requested,
+    scale_change_action, scale_removal_json, stock_json,
 };
 use crate::application::repositories::traits::scale_repository::ScaleRepository;
 use crate::application::repositories::traits::ticket_repository::{
@@ -177,25 +177,9 @@ impl ApplyStockResultUseCase {
             }
         }
         if removal.is_none() && extra.is_empty() && request.result == StockResult::Reversed {
-            let stock_before = stock_json(&ticket);
-            if let Some(repost) = ticket.repost_after_reversal(&aliases.links(&ticket), now)? {
-                extra.push(Recorded {
-                    action: ActionPerformed::new(
-                        actor,
-                        "weighing.ticket.repost",
-                        "ticket",
-                        ticket.id(),
-                    )
-                    .before(stock_before)
-                    .after(stock_json(&ticket)),
-                    events: repost
-                        .request
-                        .map(|request| stock_requested(actor, &ticket, request))
-                        .into_iter()
-                        .collect(),
-                });
-                removal = Some((repost.change, "weighing.ticket.scale_removal_reposted"));
-            }
+            removal = ticket
+                .review_after_return(now)
+                .map(|change| (change, "weighing.ticket.scale_removal_to_review"));
         }
         let mut removal_events: Vec<EventEnvelope> = Vec::new();
         if let Some((change, _)) = removal.as_mut()
@@ -231,6 +215,7 @@ impl ApplyStockResultUseCase {
                     scale_removal: removal.as_ref().zip(removal_action.as_ref()).map(
                         |((change, _), action)| RemovalAnswer {
                             removal: &change.after,
+                            was_returned: change.before.is_returned(),
                             action,
                             events: &removal_events,
                         },
@@ -813,7 +798,8 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_ticket_back_at_the_scale_while_reverted_by_the_system_is_reposted_once_reversed() {
+    async fn a_ticket_back_at_the_scale_while_reverted_by_the_system_goes_to_review_once_reversed()
+    {
         let world = World::new().linked();
         let ticket = world.ticket_in(StockStatus::Posted).await;
         world.detect_open_removal(ticket.id());
@@ -842,19 +828,23 @@ mod tests {
         world.store.forget_writes();
         let ticket = world.store.ticket(ticket.id()).unwrap();
 
-        let reposted = apply(&world, &ticket, StockResult::Reversed).await.unwrap();
+        let reverted = apply(&world, &ticket, StockResult::Reversed).await.unwrap();
 
-        assert_eq!(reposted.stock().status(), StockStatus::Requested);
-        let removal = reposted.latest_scale_removal().unwrap();
-        assert_eq!(
-            removal.outcome(),
-            crate::enterprise::value_objects::scale_review::RemovalOutcome::ReturnedReposted
-        );
+        assert_eq!(reverted.stock().status(), StockStatus::Reverted);
+        let removal = reverted.pending_scale_removal().unwrap();
+        assert_eq!(removal.status(), ScaleRemovalStatus::InReview);
         assert!(removal.reversed_at().is_some());
-        assert_eq!(
+        assert!(removal.returned_at().is_none());
+        assert!(
             world
                 .store
                 .published::<shared_kernel::events::TicketStockRequested>()
+                .is_empty()
+        );
+        assert_eq!(
+            world
+                .store
+                .published::<shared_kernel::events::TicketScaleRemovalToReview>()
                 .len(),
             1
         );
@@ -867,8 +857,7 @@ mod tests {
                 .collect::<Vec<_>>(),
             [
                 "weighing.ticket.apply_stock_result",
-                "weighing.ticket.repost",
-                "weighing.ticket.scale_removal_reposted"
+                "weighing.ticket.scale_removal_to_review"
             ]
         );
     }

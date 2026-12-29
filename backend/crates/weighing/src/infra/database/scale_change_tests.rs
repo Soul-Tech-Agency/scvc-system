@@ -8,10 +8,15 @@ use uuid::Uuid;
 
 use crate::application::ports::fakes::ticket_link_directory::FakeTicketLinkDirectory;
 use crate::application::repositories::traits::scale_repository::ScaleRepository;
-use crate::application::repositories::traits::ticket_repository::{TicketFilter, TicketRepository};
+use crate::application::repositories::traits::ticket_repository::{
+    ReversalCap, TicketFilter, TicketRepository,
+};
 use crate::application::usecases::fixtures::{integration, owner};
 use crate::application::usecases::ticket::apply_stock_result::{
     ApplyStockResultRequest, ApplyStockResultUseCase, StockResult,
+};
+use crate::application::usecases::ticket::decide_scale_change::{
+    DecideScaleChangeRequest, DecideScaleChangeUseCase, ScaleChangeDecision,
 };
 use crate::application::usecases::ticket::get::{GetTicketRequest, GetTicketUseCase};
 use crate::application::usecases::ticket::register::{
@@ -22,7 +27,6 @@ use crate::application::usecases::ticket::report_presence::{
 };
 use crate::enterprise::entities::ticket::Ticket;
 use crate::enterprise::entities::ticket_change::{CorrectionSource, FieldValue};
-use crate::enterprise::value_objects::deletion_reason::DeletionReasonCode;
 use crate::enterprise::value_objects::scale_review::{
     RedoStatus, ReviewReason, ScaleChangeStatus, ScaleReview,
 };
@@ -135,7 +139,9 @@ fn in_stock(result: Result<RegisterTicketResponse, UseCaseError>) {
 }
 
 #[sqlx::test(migrations = false)]
-async fn a_weight_changed_at_the_scale_is_redone_through_the_database(pool: PgPool) {
+async fn a_weight_changed_at_the_scale_is_applied_only_by_a_person_through_the_database(
+    pool: PgPool,
+) {
     let bench = Bench::new(pool).await;
     let ticket = bench.posted("9001").await;
     assert_eq!(ticket.stock().posted_harvest(), Some(Some(bench.harvest)));
@@ -147,11 +153,12 @@ async fn a_weight_changed_at_the_scale_is_redone_through_the_database(pool: PgPo
     assert_eq!(change.changes()[0].after, FieldValue::Kilograms(33_100));
 
     bench.run_jobs().await;
-    let reverting = bench.pg.stored(ticket.id()).await;
-    assert_eq!(
-        reverting.pending_scale_change().unwrap().status(),
-        ScaleChangeStatus::Reverting
-    );
+    let reviewed = bench.pg.stored(ticket.id()).await;
+    assert_eq!(reviewed.stock().status(), StockStatus::Posted);
+    assert_eq!(reviewed.gross_weight_kg(), 33_000);
+    let change = reviewed.pending_scale_change().unwrap();
+    assert_eq!(change.status(), ScaleChangeStatus::InReview);
+    assert_eq!(change.reasons(), [ReviewReason::AutoOff]);
     let scale_id = bench.pg.world.scale.id();
     let used = PgScaleRepository::new(bench.pg.pool.clone())
         .auto_reversal_volumes(bench.pg.company_id(), &[scale_id], Utc::now())
@@ -160,7 +167,19 @@ async fn a_weight_changed_at_the_scale_is_redone_through_the_database(pool: PgPo
         .remove(&scale_id)
         .unwrap()
         .used_last_24h;
-    assert_eq!(used, 1);
+    assert_eq!(used, 0);
+
+    DecideScaleChangeUseCase::new(
+        bench.pg.tickets(),
+        bench.pg.sources(),
+        ScaleChangeDecision::Apply,
+    )
+    .handle(
+        &owner(bench.pg.company_id()),
+        DecideScaleChangeRequest { id: ticket.id() },
+    )
+    .await
+    .unwrap();
 
     bench.answer(ticket.id(), StockResult::Reversed).await;
     let applied = bench.pg.stored(ticket.id()).await;
@@ -171,7 +190,7 @@ async fn a_weight_changed_at_the_scale_is_redone_through_the_database(pool: PgPo
         ScaleChangeStatus::Applied
     );
     let correction = applied.corrections().last().unwrap();
-    assert_eq!(correction.source(), CorrectionSource::ScaleRedo);
+    assert_eq!(correction.source(), CorrectionSource::Scale);
     assert_eq!(
         correction.changes().unwrap()[0].before,
         FieldValue::Kilograms(33_000)
@@ -185,7 +204,7 @@ async fn a_weight_changed_at_the_scale_is_redone_through_the_database(pool: PgPo
 }
 
 #[sqlx::test(migrations = false)]
-async fn the_last_automatic_redo_under_the_cap_is_not_counted_against_itself(pool: PgPool) {
+async fn a_change_reversed_under_the_cap_is_not_counted_against_itself(pool: PgPool) {
     let bench = Bench::new(pool).await;
     let other = bench.posted("9002").await;
     sqlx::query(
@@ -204,7 +223,26 @@ async fn the_last_automatic_redo_under_the_cap_is_not_counted_against_itself(poo
     let ticket = bench.posted("9001").await;
     in_stock(bench.send(weight("9001", 33_100, "e-2", &bench.pg)).await);
 
-    bench.run_jobs().await;
+    let mut reversed = bench.pg.stored(ticket.id()).await;
+    reversed
+        .revert_for_scale_change(Utc::now())
+        .unwrap()
+        .unwrap();
+    bench
+        .pg
+        .tickets()
+        .save_scale_change_resolution(
+            &reversed,
+            &[],
+            None,
+            Some(ReversalCap {
+                scale_id: bench.pg.world.scale.id(),
+                limit: 3,
+                at: Utc::now(),
+            }),
+        )
+        .await
+        .unwrap();
 
     let stored = bench.pg.stored(ticket.id()).await;
     let change = stored.pending_scale_change().unwrap();
@@ -266,7 +304,7 @@ async fn a_change_in_review_is_listed_and_counted(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = false)]
-async fn a_ticket_deleted_and_redone_with_the_same_code_is_paired_through_the_database(
+async fn a_ticket_deleted_and_redone_with_the_same_code_is_only_suggested_through_the_database(
     pool: PgPool,
 ) {
     let bench = Bench::new(pool).await;
@@ -301,19 +339,11 @@ async fn a_ticket_deleted_and_redone_with_the_same_code_is_paired_through_the_da
         .await
         .unwrap();
     assert_eq!(got.redos.len(), 1);
-    assert_eq!(got.redos[0].redo.status(), RedoStatus::Confirmed);
+    assert_eq!(got.redos[0].redo.status(), RedoStatus::Suggested);
     assert_eq!(got.redos[0].redo.new_ticket_id(), new.id());
     assert_eq!(got.redos[0].other_scale_code, new.scale_code());
     assert_eq!(got.redos[0].difference_grams, 120_000);
-    assert_eq!(
-        got.data
-            .pending_scale_removal()
-            .unwrap()
-            .reason()
-            .unwrap()
-            .code(),
-        DeletionReasonCode::Redone
-    );
+    assert!(got.data.pending_scale_removal().unwrap().reason().is_none());
     let from_new = bench
         .pg
         .tickets()
@@ -502,36 +532,6 @@ async fn a_pair_of_another_company_is_not_found_and_a_rejected_one_is_not_paired
         .await
         .unwrap();
     assert_eq!(statuses, [("rejected".to_string(),)]);
-}
-
-#[sqlx::test(migrations = false)]
-async fn the_daily_cap_is_enforced_in_the_database_for_changes(pool: PgPool) {
-    let bench = Bench::new(pool).await;
-    for index in 0..4 {
-        let id = format!("90{index}");
-        bench.posted(&id).await;
-        in_stock(bench.send(weight(&id, 33_100, "e-2", &bench.pg)).await);
-    }
-
-    bench.run_jobs().await;
-    bench.run_jobs().await;
-
-    let changes: Vec<(String, Vec<String>)> = sqlx::query_as(
-        "SELECT status, reasons FROM weighing.ticket_scale_changes ORDER BY detected_at, id",
-    )
-    .fetch_all(&bench.pg.pool)
-    .await
-    .unwrap();
-    let reverting = changes
-        .iter()
-        .filter(|(status, _)| status == "reverting")
-        .count();
-    let capped = changes
-        .iter()
-        .filter(|(status, reasons)| status == "in_review" && reasons == &["daily_cap"])
-        .count();
-    assert_eq!(reverting, 3, "{changes:?}");
-    assert_eq!(capped, 1, "{changes:?}");
 }
 
 #[sqlx::test(migrations = false)]

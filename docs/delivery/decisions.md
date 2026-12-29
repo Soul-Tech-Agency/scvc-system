@@ -1670,3 +1670,6 @@ The whole request, with rules and acceptance examples, is in [improvement-round-
 - **Only new exits.** Nothing already posted is recalculated; the list of what would change in the old ones is a separate step.
 - **Loads sem safra will be rare** (user); the recorded order stays.
 - Canonical docs: `backend/crates/inventory/docs/tickets-and-purchases.md` (Tickets) and `docs/adr/0055-outbound-oldest-harvest-first.md`.
+## 2026-12-29: the automatic reversal of tickets ends (user)
+
+"Não quero mais que exista." Nothing deleted or changed at the scale is reversed, applied, reposted or paired without a person, whatever a scale's stored setting says; everything goes to "Para revisar", with what the ticket is linked to (BAL-32, BAL-36). A remade ticket is only suggested (BAL-41). The daily summary and the cap notice are no longer sent. Kept: plate, driver and carrier on a posted ticket are filled in without review (2026-12-03). Replaces the automatic parts of the decisions of 2026-12-03 (AC-62, AC-67, AC-72, AC-75 to AC-78, AC-21 to AC-27). No stored data changes. Rules: `backend/crates/weighing/docs/scale-removals.md`.

@@ -20,8 +20,6 @@ use crate::enterprise::entities::ticket::Ticket;
 use crate::enterprise::value_objects::scale_review::{
     ReviewReason, ScaleChangeStatus, ScaleRemovalStatus, daily_cap,
 };
-use crate::enterprise::value_objects::stock_status::StockStatus;
-use crate::enterprise::value_objects::ticket_link::blocking;
 use crate::enterprise::value_objects::weights::moment;
 use shared_kernel::events::ScaleAutoReversalCapReached;
 
@@ -164,9 +162,6 @@ impl ResolveScaleChangesUseCase {
             ));
             return self.save(ticket, vec![record], None, None).await;
         }
-        if ticket.stock().status() != StockStatus::Posted {
-            return Ok(None);
-        }
         let Some(scale) = self
             .scales
             .find_any(key.company_id, ticket.scale_id())
@@ -176,21 +171,17 @@ impl ResolveScaleChangesUseCase {
         };
 
         let gates = gate_reasons(&ticket, &change, &scale);
-        let links = if gates.is_empty() {
-            match self.links.links(key.company_id, key.id).await {
-                Ok(links) => blocking(links, ticket.direction()),
-                Err(error) => {
-                    tracing::warn!(
-                        ticket_id = %key.id,
-                        company_id = %key.company_id,
-                        %error,
-                        "the ticket's links could not be read; the change waits for the next run"
-                    );
-                    return Ok(None);
-                }
+        let links = match self.links.links(key.company_id, key.id).await {
+            Ok(links) => links,
+            Err(error) => {
+                tracing::warn!(
+                    ticket_id = %key.id,
+                    company_id = %key.company_id,
+                    %error,
+                    "the ticket's links could not be read; the change waits for the next run"
+                );
+                return Ok(None);
             }
-        } else {
-            Vec::new()
         };
         let (cap, cap_reached) = if gates.is_empty() && links.is_empty() {
             self.cap(&scale, now).await?
@@ -203,13 +194,13 @@ impl ResolveScaleChangesUseCase {
         let mut review_noticed = false;
         let mut reversal_cap = None;
         let after = if !gates.is_empty() || !links.is_empty() || cap_reached {
-            let reasons = if !gates.is_empty() {
-                gates
-            } else if !links.is_empty() {
-                vec![ReviewReason::Linked]
-            } else {
-                vec![ReviewReason::DailyCap]
-            };
+            let mut reasons = gates;
+            if !links.is_empty() {
+                reasons.push(ReviewReason::Linked);
+            }
+            if cap_reached {
+                reasons.push(ReviewReason::DailyCap);
+            }
             let Some(after) = ticket.send_scale_change_to_review(&reasons, links, now) else {
                 return Ok(None);
             };

@@ -1500,7 +1500,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_refused_resend_updates_the_ticket_once_a_user_reverts_it() {
+    async fn the_refused_resend_keeps_waiting_for_a_person_after_a_user_reverts_the_ticket() {
         let world = World::new().linked();
         let ticket = world.ticket_in(StockStatus::Posted).await;
         let mut other = world.request();
@@ -1524,14 +1524,18 @@ mod tests {
         let mut other = world.request();
         other.gross_weight_kg = 33_100;
 
-        let updated = usecase(&world)
-            .handle(&scale_key(&world), other)
-            .await
-            .unwrap()
-            .data;
+        let refused = usecase(&world).handle(&scale_key(&world), other).await;
 
-        assert_eq!(updated.gross_weight_kg(), 33_100);
-        assert_eq!(updated.stock().status(), StockStatus::Reverted);
+        assert!(matches!(
+            refused,
+            Err(UseCaseError::Conflict {
+                code: "ticket_in_stock",
+                ..
+            })
+        ));
+        let stored = world.store.ticket(ticket.id()).unwrap();
+        assert_eq!(stored.gross_weight_kg(), 33_000);
+        assert!(stored.pending_scale_change().is_some());
         assert!(world.store.events().is_empty());
     }
 

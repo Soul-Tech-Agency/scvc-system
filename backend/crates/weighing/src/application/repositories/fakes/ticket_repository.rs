@@ -986,27 +986,22 @@ impl TicketRepository for FakeStore {
         if matches!(verdict.step, PresenceStep::Ignored | PresenceStep::Limited) {
             return Ok(Some(verdict));
         }
-        let opened = matches!(verdict.step, PresenceStep::Opened { .. });
+        let opened = match &verdict.step {
+            PresenceStep::Opened { .. } => true,
+            PresenceStep::Returned { after, .. } => !after.is_returned(),
+            _ => false,
+        };
         self.update_ticket(ticket.id(), |stored| {
             stored.apply_presence(&verdict.step);
             if opened {
                 *stored = stored.with_next_version();
             }
         });
-        if let Some(repost) = &verdict.repost {
-            let mut reposted = repost.ticket.clone();
-            reposted.apply_presence(&verdict.step);
-            reposted.replace_scale_removal_for_test(repost.removal.clone());
-            self.store_ticket(&reposted)?;
-        }
         self.update_scale(scale_id, |scale| {
             scale.accept_first_presence_for_test(Utc::now())
         });
         if let Some(action) = &verdict.action {
             self.record(action, &verdict.events);
-        }
-        for recorded in verdict.repost.iter().flat_map(|repost| &repost.records) {
-            self.record(&recorded.action, &recorded.events);
         }
         Ok(Some(verdict))
     }

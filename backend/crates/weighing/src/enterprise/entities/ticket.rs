@@ -118,12 +118,6 @@ pub struct RemovalReversal {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ReturnRepost {
-    pub change: RemovalChange,
-    pub request: Option<StockRequest>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TicketProduct {
     name: Option<String>,
     alias_id: Uuid,
@@ -1280,9 +1274,19 @@ impl Ticket {
                 mark: t,
                 kept_noop: removal.status() == ScaleRemovalStatus::Kept,
             }),
+            (Some(removal), true) if removal.is_back_in_review() => Ok(PresenceStep::Moved {
+                mark: t,
+                kept_noop: false,
+            }),
             (Some(removal), true) => {
                 let mut after = removal.clone();
                 after.give_back(t)?;
+                if after.status() == ScaleRemovalStatus::InReview
+                    && removal.status() != ScaleRemovalStatus::InReview
+                    && self.review_notice_due(now)
+                {
+                    after.mark_notified(now);
+                }
                 Ok(PresenceStep::Returned {
                     mark: t,
                     before: Box::new(removal.clone()),
@@ -1357,24 +1361,6 @@ impl Ticket {
             Ok(())
         })?;
         Ok(changed.then_some(change))
-    }
-
-    pub fn fill_scale_removal_reason(
-        &mut self,
-        reason: DeletionReason,
-        actor: EventActor,
-        at: DateTime<Utc>,
-    ) -> Result<Option<RemovalChange>, DomainError> {
-        if self
-            .pending_scale_removal()
-            .is_none_or(|removal| removal.reason().is_some())
-        {
-            return Ok(None);
-        }
-        let change = self.change_removal(not_open, |removal| {
-            removal.set_reason(reason, actor, at).map(|_| ())
-        })?;
-        Ok(Some(change))
     }
 
     pub fn revert_scale_removal(
@@ -1549,64 +1535,13 @@ impl Ticket {
         .ok()
     }
 
-    pub fn repost_returned(
-        &mut self,
-        returned: &ScaleRemoval,
-        links: &TicketLinks,
-        at: DateTime<Utc>,
-    ) -> Result<Option<ReturnRepost>, DomainError> {
-        let Some(stored) = self
-            .scale_removals
-            .iter_mut()
-            .find(|removal| removal.id() == returned.id())
-        else {
-            return Ok(None);
-        };
-        *stored = returned.clone();
-        self.repost_after_return(returned.clone(), links, at)
-    }
-
-    pub fn repost_after_reversal(
-        &mut self,
-        links: &TicketLinks,
-        at: DateTime<Utc>,
-    ) -> Result<Option<ReturnRepost>, DomainError> {
-        let Some(latest) = self.scale_removals.last_mut() else {
-            return Ok(None);
-        };
+    pub fn review_after_return(&mut self, at: DateTime<Utc>) -> Option<RemovalChange> {
+        let latest = self.scale_removals.last_mut()?;
         let before = latest.clone();
-        if !latest.reversed_after_return(at) {
-            return Ok(None);
-        }
-        self.repost_after_return(before, links, at)
-    }
-
-    fn repost_after_return(
-        &mut self,
-        before: ScaleRemoval,
-        links: &TicketLinks,
-        at: DateTime<Utc>,
-    ) -> Result<Option<ReturnRepost>, DomainError> {
-        if self.stock.status != StockStatus::Reverted || self.held_by_scale_removal() {
-            return Ok(None);
-        }
-        let harvest_id = self.stock.harvest_id;
-        let request = self.repost(harvest_id, links)?;
-        let Some(removal) = self
-            .scale_removals
-            .iter_mut()
-            .find(|removal| removal.id() == before.id())
-        else {
-            return Ok(None);
-        };
-        removal.record_repost(at);
-        Ok(Some(ReturnRepost {
-            change: RemovalChange {
-                before,
-                after: removal.clone(),
-            },
-            request,
-        }))
+        latest.review_after_return(at).then(|| RemovalChange {
+            before,
+            after: latest.clone(),
+        })
     }
 
     pub fn created_at(&self) -> DateTime<Utc> {
@@ -2022,13 +1957,19 @@ impl Ticket {
         self.resend_at(fingerprint, changes, Utc::now())
     }
 
+    /// A change still waiting for a person holds the scale's next versions too, in the stock or
+    /// out of it.
     pub fn resend_at(
         &mut self,
         fingerprint: &str,
         changes: TicketChanges,
         at: DateTime<Utc>,
     ) -> Result<Option<bool>, DomainError> {
-        let moves = self.amend(Amendment::Scale, changes, IN_STOCK_RESEND)?;
+        let edited = self.edit(changes)?;
+        if edited.moves && self.pending_scale_change().is_some() {
+            return Err(rule("ticket_in_stock", IN_STOCK_RESEND));
+        }
+        let moves = self.apply_edit(Amendment::Scale, edited, IN_STOCK_RESEND)?;
         if moves.is_some() {
             self.last_sent_fingerprint = Some(fingerprint.to_string());
             self.close_scale_change_by_import(fingerprint, at);

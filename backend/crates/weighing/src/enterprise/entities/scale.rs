@@ -142,7 +142,7 @@ impl Scale {
 
     pub fn review_gates(&self) -> ReviewGates {
         ReviewGates {
-            auto_resolve_since: self.auto_resolve_since,
+            auto_resolve_since: None,
             first_accepted_at: self.presence_first_accepted_at,
         }
     }
@@ -171,11 +171,10 @@ impl Scale {
         }
     }
 
-    pub fn auto_reversal_covers(&self, detected_at: DateTime<Utc>) -> bool {
-        self.deleted_at.is_none()
-            && self
-                .auto_resolve_since
-                .is_some_and(|since| since <= detected_at)
+    /// The automatic reversal ended (user, 2026-12-29): whatever the stored setting says, nothing
+    /// is covered and everything found at the scale waits for a person.
+    pub fn auto_reversal_covers(&self, _detected_at: DateTime<Utc>) -> bool {
+        false
     }
 
     pub fn cap_notice_due(&self, now: DateTime<Utc>) -> bool {
@@ -272,22 +271,14 @@ mod tests {
     }
 
     #[test]
-    fn automatic_reversal_covers_only_what_was_detected_since_it_was_last_turned_on() {
+    fn nothing_is_reversed_automatically_whatever_is_stored() {
         let mut scale = Scale::new(Uuid::now_v7(), "Balança", Uuid::now_v7()).unwrap();
-        let detected = Utc::now() - chrono::Duration::hours(1);
-        assert!(!scale.auto_reversal_covers(detected));
-
+        let detected = Utc::now();
         scale.turn_auto_reversal(true, Uuid::now_v7(), detected - chrono::Duration::hours(1));
-        assert!(scale.auto_reversal_covers(detected));
 
-        scale.turn_auto_reversal(false, Uuid::now_v7(), Utc::now());
-        scale.turn_auto_reversal(true, Uuid::now_v7(), Utc::now());
+        assert!(scale.auto_resolve_since().is_some());
         assert!(!scale.auto_reversal_covers(detected));
-
-        let mut removed = Scale::new(Uuid::now_v7(), "Balança", Uuid::now_v7()).unwrap();
-        removed.turn_auto_reversal(true, Uuid::now_v7(), detected - chrono::Duration::hours(1));
-        removed.remove();
-        assert!(!removed.auto_reversal_covers(detected));
+        assert_eq!(scale.review_gates().auto_resolve_since, None);
     }
 
     #[test]

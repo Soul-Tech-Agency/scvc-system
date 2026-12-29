@@ -1849,7 +1849,6 @@ impl PgTicketRepository {
             return Ok(None);
         };
         let verdict = decide(&ticket)?;
-        let mut held = None;
         match &verdict.step {
             PresenceStep::Ignored | PresenceStep::Limited => return Ok(Some(verdict)),
             PresenceStep::Moved { mark, .. } => {
@@ -1860,21 +1859,12 @@ impl PgTicketRepository {
                 insert_removal(&mut tx, ticket.id(), removal).await?;
             }
             PresenceStep::Returned { mark, after, .. } => {
-                mark_presence(&mut tx, &ticket, *mark, false).await?;
-                match &verdict.repost {
-                    Some(repost) => {
-                        held = update_ticket(&mut tx, &repost.ticket).await?;
-                        write_removal(&mut tx, ticket.id(), &repost.removal, false).await?;
-                    }
-                    None => write_removal(&mut tx, ticket.id(), after, false).await?,
-                }
+                mark_presence(&mut tx, &ticket, *mark, !after.is_returned()).await?;
+                write_removal(&mut tx, ticket.id(), after, false).await?;
             }
         }
         if let Some(action) = &verdict.action {
             outbox::enqueue(&mut tx, action, &verdict.events).await?;
-        }
-        if let Some(repost) = &verdict.repost {
-            enqueue(&mut tx, held, recorded(&repost.records)).await?;
         }
         tx.commit().await.map_err(RepositoryError::from)?;
         Ok(Some(verdict))
@@ -2574,6 +2564,7 @@ impl TicketRepository for PgTicketRepository {
              WHERE t.deleted_at IS NULL
                AND ((r.status = 'open'
                      AND k.stock_status NOT IN ('requested', 'reversal_requested'))
+                    OR (r.status = 'in_review' AND r.links_checked_at IS NULL)
                     OR (r.status = 'excluded' AND r.outcome = 'reversed_by_system'
                         AND r.reversed_at IS NOT NULL
                         AND (r.links_checked_at IS NULL OR r.links_checked_at < r.reversed_at)))
@@ -2715,7 +2706,7 @@ impl TicketRepository for PgTicketRepository {
                     &mut tx,
                     change.ticket.id(),
                     removal.removal,
-                    removal.removal.is_returned(),
+                    removal.was_returned,
                 )
                 .await?;
                 outbox::enqueue(&mut tx, removal.action, removal.events).await?;

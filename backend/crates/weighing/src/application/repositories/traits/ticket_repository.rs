@@ -138,17 +138,10 @@ impl Recorded {
     }
 }
 
-pub struct PresenceRepost {
-    pub ticket: Ticket,
-    pub removal: ScaleRemoval,
-    pub records: Vec<Recorded>,
-}
-
 pub struct PresenceVerdict {
     pub step: PresenceStep,
     pub action: Option<ActionPerformed>,
     pub events: Vec<EventEnvelope>,
-    pub repost: Option<PresenceRepost>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -408,6 +401,7 @@ pub struct AwaitingScale {
 
 pub struct RemovalAnswer<'a> {
     pub removal: &'a ScaleRemoval,
+    pub was_returned: bool,
     pub action: &'a ActionPerformed,
     pub events: &'a [EventEnvelope],
 }
@@ -657,8 +651,9 @@ pub trait TicketRepository: Send + Sync {
     ) -> Result<Option<Ticket>, RepositoryError>;
 
     /// Tickets of every company, not removed, whose deletion episode waits
-    /// for the resolver: `open` with the stock not in flight, or reversed by
-    /// the system and not yet checked for links after the reversal; by
+    /// for the resolver: `open` with the stock not in flight, `in_review`
+    /// without its links read, or reversed by the system and not yet checked
+    /// for links after the reversal; by
     /// `(detected_at, episode id)` after `after`, at most `limit`.
     async fn scale_removals_due(
         &self,

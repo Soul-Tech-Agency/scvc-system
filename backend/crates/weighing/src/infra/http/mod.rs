@@ -2038,9 +2038,7 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
-    async fn only_an_owner_switches_the_automatic_reversal_and_every_scale_answers_it(
-        pool: PgPool,
-    ) {
+    async fn the_automatic_reversal_is_only_turned_off_and_by_an_owner(pool: PgPool) {
         let api = api(&pool).await;
         let scale = api.scale().await;
         let id = scale["id"].as_str().unwrap();
@@ -2082,10 +2080,9 @@ mod tests {
         assert_eq!(member, StatusCode::FORBIDDEN);
         assert_eq!(key, StatusCode::FORBIDDEN);
         assert_eq!(unknown, StatusCode::BAD_REQUEST);
-        assert_eq!(on, StatusCode::OK);
-        assert_eq!(body["data"]["auto_reversal"]["enabled"], true);
-        assert!(body["data"]["auto_reversal"]["since"].is_string());
-        assert_eq!(read["data"]["auto_reversal"], body["data"]["auto_reversal"]);
+        assert_eq!(on, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(body["error"]["code"], "auto_reversal_ended");
+        assert_eq!(read["data"]["auto_reversal"]["enabled"], false);
         assert_eq!(read["data"]["auto_reversal"]["used_last_24h"], 0);
         assert_eq!(off, StatusCode::OK);
         assert_eq!(off_body["data"]["auto_reversal"]["enabled"], false);
