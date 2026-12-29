@@ -631,7 +631,9 @@ async fn a_planting_never_shows_another_companys_field_or_property_name(pool: Pg
 }
 
 #[sqlx::test(migrations = false)]
-async fn the_ticket_code_filter_matches_exactly_and_the_period_is_inclusive(pool: PgPool) {
+async fn the_ticket_code_filter_takes_the_whole_code_in_any_case_and_the_period_is_inclusive(
+    pool: PgPool,
+) {
     migrate(&pool).await;
     let s = seed(&pool).await;
     let records = PgHarvestRecordRepository::new(pool.clone());
@@ -654,7 +656,7 @@ async fn the_ticket_code_filter_matches_exactly_and_the_period_is_inclusive(pool
     for record in [
         &exact,
         &on("2026-03-11", "T-10"),
-        &on("2026-03-12", "t-1"),
+        &on("2026-03-09", "t-1"),
         &on("2026-03-13", "XT-1"),
     ] {
         records
@@ -670,13 +672,13 @@ async fn the_ticket_code_filter_matches_exactly_and_the_period_is_inclusive(pool
     };
 
     let by_ticket = list(HarvestRecordFilter {
-        ticket_code: Some("T-1".to_string()),
+        ticket_code: Some(" t-1 ".to_string()),
         ..HarvestRecordFilter::default()
     })
     .await;
     let by_period = list(HarvestRecordFilter {
-        harvested_from: Some("2026-03-11".parse().unwrap()),
-        harvested_to: Some("2026-03-12".parse().unwrap()),
+        harvested_from: Some("2026-03-10".parse().unwrap()),
+        harvested_to: Some("2026-03-11".parse().unwrap()),
         ..HarvestRecordFilter::default()
     })
     .await;
@@ -686,7 +688,7 @@ async fn the_ticket_code_filter_matches_exactly_and_the_period_is_inclusive(pool
     })
     .await;
 
-    assert_eq!(by_ticket.total, 1);
+    assert_eq!(by_ticket.total, 2);
     assert_eq!(by_ticket.items[0].id(), exact.id());
     assert_eq!(by_period.total, 2);
     assert_eq!(wildcard.total, 0);

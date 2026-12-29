@@ -210,3 +210,21 @@ async fn a_code_that_cannot_be_checked_is_said_and_not_confirmed() {
     );
     assert_eq!(flags(&bodies[0]), (false, false));
 }
+
+#[test]
+fn the_weight_limits_are_the_apis() {
+    let api = include_str!("../../../crates/farming/src/enterprise/entities/harvest_record.rs");
+    let preview = include_str!("../harvest_record.rs");
+    let limit = |source: &str, name: &str| -> String {
+        let declaration = format!("const {name}: i64 = ");
+        source
+            .lines()
+            .find_map(|line| line.strip_prefix(&declaration))
+            .unwrap_or_else(|| panic!("{name} is not declared"))
+            .to_owned()
+    };
+
+    for name in ["CONFIRM_FROM_NET_GRAMS", "MAX_NET_GRAMS"] {
+        assert_eq!(limit(preview, name), limit(api, name), "{name}");
+    }
+}

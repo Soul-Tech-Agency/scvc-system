@@ -69,7 +69,7 @@ macro_rules! filter {
            AND ($4::uuid IS NULL OR pl.harvest_id = $4)
            AND ($5::uuid IS NULL OR f.property_id = $5)
            AND ($6::uuid IS NULL OR h.destination_id = $6)
-           AND ($7::text IS NULL OR h.ticket_code = $7)
+           AND ($7::text IS NULL OR lower(btrim(h.ticket_code)) = lower(btrim($7)))
            AND ($8::date IS NULL OR h.harvested_on >= $8)
            AND ($9::date IS NULL OR h.harvested_on <= $9)"
     };

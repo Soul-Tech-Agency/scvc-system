@@ -859,10 +859,10 @@ impl FakeStore {
             && filter
                 .destination_id
                 .is_none_or(|id| record.destination_id() == Some(id))
-            && filter
-                .ticket_code
-                .as_deref()
-                .is_none_or(|code| record.ticket_code() == Some(code))
+            && filter.ticket_code.as_deref().is_none_or(|code| {
+                let normalized = |code: &str| code.trim().to_lowercase();
+                record.ticket_code().map(normalized) == Some(normalized(code))
+            })
             && filter
                 .harvested_from
                 .is_none_or(|from| record.harvested_on() >= from)

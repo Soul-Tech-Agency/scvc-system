@@ -29,7 +29,7 @@ The grain harvested from a plantio, typed in the farm from the cerealista's tick
 | Usecase | Who can | Rules |
 |---|---|---|
 | register | owner or `field_harvest:create` | see HarvestRecord |
-| get / list | owner or `field_harvest:read` | `list` ordered by `harvested_on DESC, created_at DESC, id DESC`; filters: `planting_id`, `field_id`, `harvest_id`, `property_id`, `destination_id`, `ticket_code` (exact match), and a period by `harvested_on` |
+| get / list | owner or `field_harvest:read` | `list` ordered by `harvested_on DESC, created_at DESC, id DESC`; filters: `planting_id`, `field_id`, `harvest_id`, `property_id`, `destination_id`, `ticket_code` (the whole code, ignoring case and outer spaces, as the confirmation compares it), and a period by `harvested_on` |
 | update | owner or `field_harvest:update` | every field but `planting_id`, with the same rules; a removed talhão doesn't block it (only `register` checks it) |
 | remove | owner or `field_harvest:delete` | it no longer counts |
 | purge | owner only | |
