@@ -279,7 +279,7 @@ describe("the taxes of a rule", () => {
         id: "v1",
         rule_id: ruralIn.id,
         valid_from: null,
-        nature: ruralIn.nature,
+        nature: ruralIn.nature ?? "Venda de produção rural",
         cfop: ruralIn.cfop,
         additional_info: null,
         taxes: {},
