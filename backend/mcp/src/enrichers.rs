@@ -1170,7 +1170,7 @@ impl Assistant {
                     .extend(self.purchase_moment_line(identity, employees, body).await);
                 enriched
                     .lines
-                    .extend(producer_note_line(body, &Value::Null));
+                    .extend(producer_note_line(body, &Value::Null).map(str::to_string));
                 Ok(enriched)
             }
             PURCHASE_UPDATE => Ok(Enriched {
@@ -1186,6 +1186,7 @@ impl Assistant {
                         line
                     }
                 })
+                .map(str::to_string)
                 .into_iter()
                 .collect(),
                 ..Enriched::default()

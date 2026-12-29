@@ -1718,8 +1718,9 @@ mod tests {
     #[tokio::test]
     async fn a_farm_ticket_takes_its_own_fertilizer_out_only_to_a_buyer() {
         let scale = scale(&[]);
-        let movements =
-            Arc::new(FakeMovementRepository::default().with_products(std::slice::from_ref(&scale.urea)));
+        let movements = Arc::new(
+            FakeMovementRepository::default().with_products(std::slice::from_ref(&scale.urea)),
+        );
         let usecase = PostTicketStockUseCase::new(
             movements.clone(),
             Arc::new(FakeProductRepository::with(vec![scale.urea.clone()])),
@@ -1743,9 +1744,17 @@ mod tests {
         let rejected: TicketStockRejected = decode(&movements.events()[0]);
         assert_eq!(rejected.code, "application_required");
 
-        let third_party = usecase.handle(&actor, exit(Some(scale.joao), None)).await.unwrap().data;
+        let third_party = usecase
+            .handle(&actor, exit(Some(scale.joao), None))
+            .await
+            .unwrap()
+            .data;
         assert!(matches!(third_party, Outcome::Registered(_)));
-        let to_a_buyer = usecase.handle(&actor, exit(None, Some(scale.joao))).await.unwrap().data;
+        let to_a_buyer = usecase
+            .handle(&actor, exit(None, Some(scale.joao)))
+            .await
+            .unwrap()
+            .data;
         assert_ne!(to_a_buyer, Outcome::Rejected("application_required"));
     }
 }

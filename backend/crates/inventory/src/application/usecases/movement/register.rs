@@ -1062,7 +1062,9 @@ mod tests {
         let usecase = RegisterMovementUseCase::new(
             movements.clone(),
             Arc::new(FakeProductRepository::with(vec![urea.clone()])),
-            Arc::new(FakeHarvestRepository::with(vec![soybean_harvest(company_id)])),
+            Arc::new(FakeHarvestRepository::with(vec![soybean_harvest(
+                company_id,
+            )])),
             Arc::new(FakePartnerDirectory::default().with(company_id, buyer, "João")),
             Arc::new(FakeMembershipDirectory::default()),
             Arc::new(FakeCompanyDirectory::default().farm(company_id)),
@@ -1077,7 +1079,12 @@ mod tests {
             usecase.handle(&actor, exit()).await,
             Err(UseCaseError::Domain(DomainError::Rule { code, .. })) if code == "application_required"
         ));
-        assert!(usecase.handle_batch(&actor, vec![exit()], None).await.is_err());
+        assert!(
+            usecase
+                .handle_batch(&actor, vec![exit()], None)
+                .await
+                .is_err()
+        );
         assert!(usecase.check_batch(&actor, vec![exit()]).await.is_err());
         assert_eq!(movements.actions().len(), 1);
 

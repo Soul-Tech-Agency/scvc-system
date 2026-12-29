@@ -70,9 +70,8 @@ fn check_days(
 
     let confirmation = |punch_id: Uuid| long_nights.iter().find(|night| night.punch_id == punch_id);
     let nights = || pairs().filter(|pair| pair.long() && pair.crosses_midnight());
-    let unconfirmed = days_text(
-        nights().filter(|pair| confirmation(pair.entrada().punch_id).is_none()),
-    );
+    let unconfirmed =
+        days_text(nights().filter(|pair| confirmation(pair.entrada().punch_id).is_none()));
     if !unconfirmed.is_empty() {
         return Err(rule(
             "long_nights_unconfirmed",
@@ -166,10 +165,7 @@ impl CloseTimeSheetUseCase {
         .after(after)
         .personal_fields(["/long_nights"])
         .subject_ids(subjects(&view.employee));
-        self.sources
-            .closings
-            .register(&closing, &action)
-            .await?;
+        self.sources.closings.register(&closing, &action).await?;
 
         let names = closing_names(self.sources.memberships.as_ref(), Some(&closing)).await?;
         Ok(CloseTimeSheetResponse {
