@@ -166,16 +166,16 @@ test.describe("Perfil fiscal with the keyboard only", () => {
     await expect(page.getByRole("button", { name: "Trocar certificado" })).toBeFocused();
   });
 
-  test("moves the notes to production from the keyboard and lands on the section's heading", async ({ page }) => {
+  test("takes the notes back to homologation from the keyboard and lands on the section's heading", async ({ page }) => {
     test.slow();
-    let profile = aFiscalProfile({ next_production_number: 1 });
+    let profile = aFiscalProfile({ environment: "production" });
     await open(
       page,
       "/fiscal/perfil",
       api({
         "GET /fiscal-profile": () => ({ status: 200, body: { data: profile } }),
         "POST /fiscal-profile/environment": () => {
-          profile = aFiscalProfile({ environment: "production" });
+          profile = aFiscalProfile();
           return { status: 200, body: { data: profile } };
         },
       }),
@@ -183,21 +183,17 @@ test.describe("Perfil fiscal with the keyboard only", () => {
     await waitForHydration(page);
 
     await skipToContent(page);
-    await tabTo(page, page.getByRole("button", { name: "Passar para produção" }));
+    await tabTo(page, page.getByRole("button", { name: "Voltar para homologação" }));
     await page.keyboard.press("Enter");
-    const dialog = page.getByRole("alertdialog", { name: "Passar a emitir notas com valor fiscal?" });
+    const dialog = page.getByRole("alertdialog", { name: "Voltar para homologação?" });
     await expect(dialog).toBeVisible();
-    const confirm = dialog.getByRole("button", { name: "Passar para produção" });
-    await expect(confirm).toBeDisabled();
-    await tabTo(page, dialog.getByRole("textbox", { name: "Para confirmar, digite PRODUÇÃO" }));
-    await page.keyboard.type("produção");
-    await expect(confirm).toBeEnabled();
+    await tabTo(page, dialog.getByRole("button", { name: "Voltar para homologação" }));
     await page.keyboard.press("Enter");
 
-    await expect(page.getByText("Ambiente alterado para produção.")).toBeVisible();
-    await expect(page.getByRole("heading", { name: "Situação: Emissão em produção ainda não liberada", exact: true })).toBeVisible();
+    await expect(page.getByText("Ambiente alterado para homologação.")).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Situação: Pronto para emitir notas de teste", exact: true })).toBeVisible();
     await expect(page.getByRole("heading", { name: "Ambiente das notas" })).toBeFocused();
-    await expect(page.getByRole("status").filter({ hasText: "Ambiente: Produção." })).toHaveCount(1);
+    await expect(page.getByRole("status").filter({ hasText: "Ambiente: Homologação." })).toHaveCount(1);
   });
 
   test("shows a visible focus ring on every stop of the profile page", { tag: "@visual" }, async ({ page }) => {

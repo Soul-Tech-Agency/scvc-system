@@ -23,6 +23,7 @@ The company as the issuer of notes. One per company.
 ## Homologation first
 
 - A new profile starts in `Homologation`: its notes go to SEFAZ's test environment and have no fiscal value. Only the owner switches to `Production`, and only with a complete profile and a valid certificate.
+- **Closed (2026-12-29).** While production issuing is closed, the switch from `Homologation` to `Production` is refused first of all with `production_issuing_closed`, whatever the profile has or lacks. A profile already in `Production` stays there (asking for it again changes nothing), and its owner goes back to `Homologation` at any time, on the screen too; the counters and the notes don't change. The checks of this section apply again when production opens.
 - The switch to `Production` is also refused while the production counter is empty (`production_number_missing`, see Errors), after the checks above; the environment stays `Homologation` (user, 2026-12-17, Q-27 (nfe) (b); `docs/product/features/nfe-number-voiding.md` AC-21, AC-31 at the repository root). With it filled, the dialog (not built yet) shows "A próxima nota em produção será a nº {n}." before confirming. Whether an empty series refuses the switch too is open (Q-29 (nfe)).
 - In `Homologation`, the recipient's name goes as `NF-E EMITIDA EM AMBIENTE DE HOMOLOGACAO - SEM VALOR FISCAL`, as SEFAZ requires.
 
@@ -101,14 +102,14 @@ The company as the issuer of notes. One per company.
 
 | Usecase | Who can | Rules |
 |---|---|---|
-| profile get / update | owner only (`get` also `fiscal_profile:read`: decided, not built, #142) | `update` changes everything but `environment`, each counter after the first issued note of its own environment on the current series (`next_number_locked`), and the certificate; a series change empties both counters (Changing the series). The series and counters start empty and each counter is set from the last number issued (Series and last number start empty). No permission lets anyone else change the profile, the accountant included: he sees it and asks the owner (user, 2026-12-17, Q-21 (nfe) (a)). The installments' payment means starts empty too (Q-23 (nfe) (a)) |
+| profile get / update | owner only (`get` also `fiscal_profile:read`, which only an owner grants) | `update` changes everything but `environment`, each counter after the first issued note of its own environment on the current series (`next_number_locked`), and the certificate; a series change empties both counters (Changing the series). The series and counters start empty and each counter is set from the last number issued (Series and last number start empty). No permission lets anyone else change the profile, the accountant included: he sees it and asks the owner (user, 2026-12-17, Q-21 (nfe) (a)). The installments' payment means starts empty too (Q-23 (nfe) (a)) |
 | profile set certificate | owner only | see Certificate |
 | profile set environment | owner only | see Homologation first |
 | alert_expiring_certificates | `System` only | `AlertExpiringCertificatesUseCase`, run daily by `app`; see Certificate expiry warning |
 
 ## Routes
 
-- Profile (owner only): `GET /fiscal-profile` (404 until the first save), `PATCH /fiscal-profile` (the first save creates it with every required field), `POST /fiscal-profile/certificate` (`multipart/form-data`: `file`, the `.pfx` up to 64 KB, and `password`), `POST /fiscal-profile/environment` `{ environment }`. The profile carries the company's `document` and `document_kind` (`cnpj` or `cpf`), and of the certificate only `owner` and `expires_at`.
+- Profile (owner only, but the `GET` also with `fiscal_profile:read`): `GET /fiscal-profile` (404 until the first save), `PATCH /fiscal-profile` (the first save creates it with every required field), `POST /fiscal-profile/certificate` (`multipart/form-data`: `file`, the `.pfx` up to 64 KB, and `password`), `POST /fiscal-profile/environment` `{ environment }`. The profile carries the company's `document` and `document_kind` (`cnpj` or `cpf`), and of the certificate only `owner` and `expires_at`.
 - `app` limits `POST /fiscal-profile/certificate` to 5 per user in 10 minutes, since opening each file costs CPU: above that, 429 `too_many_requests` ("Muitas tentativas. Tente novamente mais tarde.").
 
 ## Errors
@@ -118,6 +119,7 @@ The company as the issuer of notes. One per company.
 | `fiscal_profile_incomplete` | 422 | Para emitir notas, complete o perfil fiscal e envie um certificado digital válido. | issue, retry, or cancel without a profile or a valid certificate; production without a valid certificate |
 | `next_number_locked` | 422 | O próximo número é controlado pelo sistema depois da primeira nota emitida. | profile `update` changing an environment's counter after that environment's first issued note on the current series, without changing the series |
 | `voiding_pending` | 422 | Há uma inutilização de números esperando a resposta da SEFAZ. O estado do endereço só pode mudar depois dela. | profile `update` changing the address's state while a voiding of the company, in any environment, is `Sending`; checked again in the save's own transaction (proposed text) |
+| `production_issuing_closed` | 422 | A emissão de notas em produção ainda não está liberada neste sistema. Use o ambiente de homologação. | set environment to `Production` from `Homologation` while production issuing is closed, before every other check of the switch; also the gateway (`docs/issuing.md`) |
 | `production_number_missing` | 422 | Falta preencher o número da última nota emitida em produção. Preencha no Perfil fiscal antes de passar para produção. (approved by the user, 2026-12-18, C1) | set environment to `Production` while the production counter is empty, after `fiscal_profile_incomplete`; the text lives in one constant, `PRODUCTION_NUMBER_MISSING` (Q-27 (nfe) (b)) |
 | `series_reserved` (name for the Architect) | 422 | A série {série} é reservada pela SEFAZ e não pode ser usada por este sistema. Mude a série no Perfil fiscal. (proposed, not approved) | proposal, pending Q-28 (nfe): issue, its preview, or the switch to production with a stored series of 890 to 999 |
 

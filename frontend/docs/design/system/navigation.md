@@ -162,7 +162,7 @@ Entries defined by the farming specs (backlog #39); the group serves farms only,
 
 "Talhões" and "Propriedades" (`/lavoura/propriedades`) are joined by a `SectionNav` named "Páginas de talhões e propriedades". The plantio's page (`/lavoura/plantios/{id}`) is not a menu entry: it is reached from the comparison, the talhão's page, and the lists.
 
-Entries defined by the fiscal specs (backlog #11 to #13); the group serves both company kinds. The order is the one below: the daily work first, the set-up after it. "Perfil fiscal" is owner only (`requires: owner`, 3.2). The icons may be aliases in the installed `lucide-react`.
+Entries defined by the fiscal specs (backlog #11 to #13); the group serves both company kinds. The order is the one below: the daily work first, the set-up after it. "Perfil fiscal" shows to the owner and to who has `fiscal_profile:read`. The icons may be aliases in the installed `lucide-react`.
 
 | Group | Label | Route | Icon | Visible when |
 |---|---|---|---|---|
@@ -170,7 +170,7 @@ Entries defined by the fiscal specs (backlog #11 to #13); the group serves both 
 | Fiscal | Regras fiscais | `/fiscal/regras` | `Grid3x3` | `tax_rule:read` |
 | Fiscal | Perfis de cliente | `/fiscal/perfis` (opens the first of Perfis and Parceiros the member may read, as Códigos da balança does) | `UserRoundCog` | any of `tax_profile:read`, `partner_tax_profile:read` |
 | Fiscal | NCM dos produtos | `/fiscal/produtos` | `ScanBarcode` | `product_tax:read` |
-| Fiscal | Perfil fiscal | `/fiscal/perfil` | `Stamp` | owner only |
+| Fiscal | Perfil fiscal | `/fiscal/perfil` | `Stamp` | `fiscal_profile:read` |
 
 Entries defined by the cameras specs (backlog #85, slice 1; placement decided 2026-11-30, Q161; texts provisional until the user approves); the group serves both company kinds and sits after Equipe and before Cadastros. The icon of the group is `Cctv`:
 

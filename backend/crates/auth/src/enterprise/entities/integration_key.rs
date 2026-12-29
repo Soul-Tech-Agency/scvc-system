@@ -188,6 +188,7 @@ fn check_permissions(permissions: &BTreeSet<Permission>) -> Result<(), DomainErr
 }
 
 const SHAREHOLDER_ACCOUNT_PREFIX: &str = "shareholder_account:";
+const FISCAL_PREFIXES: [&str; 2] = ["tax_rule:", "fiscal_profile:"];
 
 fn check_grantable(permissions: &BTreeSet<Permission>) -> Result<(), DomainError> {
     check_permissions(permissions)?;
@@ -216,6 +217,11 @@ fn check_grantable(permissions: &BTreeSet<Permission>) -> Result<(), DomainError
     {
         let message = if permission.starts_with(SHAREHOLDER_ACCOUNT_PREFIX) {
             "Chaves de integração não acessam a conta corrente de sócios."
+        } else if FISCAL_PREFIXES
+            .iter()
+            .any(|prefix| permission.starts_with(prefix))
+        {
+            "Chaves de integração não alteram dados fiscais nem leem o perfil fiscal."
         } else {
             "Chaves de integração não usam conta de outra companhia."
         };
@@ -245,6 +251,11 @@ mod tests {
         "shared_account:use",
         "shareholder_account:read",
         "shareholder_account:post",
+        "tax_rule:read",
+        "tax_rule:create",
+        "tax_rule:update",
+        "tax_rule:delete",
+        "fiscal_profile:read",
         "camera:read",
         "camera:create",
         "camera:update",
@@ -386,6 +397,52 @@ mod tests {
                 "{code}"
             );
         }
+    }
+
+    #[test]
+    fn can_never_change_tax_rules_or_read_the_fiscal_profile_but_may_read_the_rules() {
+        for code in [
+            "tax_rule:create",
+            "tax_rule:update",
+            "tax_rule:delete",
+            "fiscal_profile:read",
+        ] {
+            assert_eq!(
+                invalid_field(new_key("ERP", &["partner:read", code])),
+                (
+                    "permissions",
+                    "Chaves de integração não alteram dados fiscais nem leem o perfil fiscal."
+                        .to_string()
+                ),
+                "{code}"
+            );
+        }
+        assert!(new_key("ERP", &["tax_rule:read"]).is_ok());
+    }
+
+    #[test]
+    fn a_stored_key_with_a_tax_rule_permission_keeps_it_until_its_permissions_change() {
+        let key = new_key("ERP", &["partner:read"]).unwrap();
+        let held = permissions(&["partner:read", "tax_rule:update"]);
+        let mut restored = IntegrationKey::restore(IntegrationKeyRecord {
+            id: key.id(),
+            company_id: key.company_id(),
+            name: key.name().to_string(),
+            secret_hash: key.secret_hash().clone(),
+            last_four: key.last_four().to_string(),
+            permissions: held.clone(),
+            created_by: key.created_by(),
+            created_at: key.created_at(),
+            revoked_at: None,
+        })
+        .unwrap();
+
+        restored.rename("ERP novo").unwrap();
+        assert!(restored.change_permissions(held.clone()).is_err());
+        assert_eq!(restored.permissions(), &held);
+        restored
+            .change_permissions(permissions(&["partner:read"]))
+            .unwrap();
     }
 
     #[test]

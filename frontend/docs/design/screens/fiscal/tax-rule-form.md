@@ -81,7 +81,7 @@ The form is short on purpose: the scope first, then what the accountant dictates
 
 ### The taxes
 
-A field shows only when its CST takes it, and what is hidden is not sent. Percentages are typed with a comma, from 0 to 100, with up to 4 decimals ("Informe um percentual de 0 a 100, com até 4 casas decimais. Exemplo: 7,6.") and sent as text with a point. The lists show "{código} · {nome}".
+A field shows only when its CST takes it, and what is hidden is not sent. Percentages are typed with a comma, from 0 to 100, with up to 4 decimals ("Informe um percentual de 0 a 100, com até 4 casas decimais. Exemplo: 1,2345."; the example is no real rate) and sent as text with a point. The lists show "{código} · {nome}".
 
 | Group | Fields |
 |---|---|

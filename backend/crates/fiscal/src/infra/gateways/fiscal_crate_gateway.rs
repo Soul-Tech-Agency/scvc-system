@@ -82,18 +82,6 @@ fn engine_failed(error: FiscalError) -> UseCaseError {
     gateway_error(engine_detail(&error))
 }
 
-const PRODUCTION_CLOSED: &str = "A emissão de notas em produção ainda não está liberada neste sistema. Use o ambiente de homologação.";
-
-fn only_homologation(environment: NfeEnvironment) -> Result<(), DomainError> {
-    match environment {
-        NfeEnvironment::Homologation => Ok(()),
-        NfeEnvironment::Production => Err(DomainError::Rule {
-            code: "production_issuing_closed",
-            message: PRODUCTION_CLOSED.to_string(),
-        }),
-    }
-}
-
 const NOT_BUILDABLE: &str = "Não foi possível montar a nota com estes dados.";
 
 fn not_buildable(error: BuildError) -> UseCaseError {
@@ -228,7 +216,7 @@ impl FiscalCrateGateway {
 #[async_trait]
 impl NfeGateway for FiscalCrateGateway {
     async fn validate(&self, document: &NfeDocument) -> Result<(), UseCaseError> {
-        only_homologation(document.environment)?;
+        document.environment.require_open()?;
         let supplier = self.supplier_of(document)?;
         let document = document.clone();
         blocking(move || {
@@ -245,7 +233,7 @@ impl NfeGateway for FiscalCrateGateway {
         environment: NfeEnvironment,
         document: &NfeDocument,
     ) -> Result<SignedNfe, UseCaseError> {
-        only_homologation(environment)?;
+        environment.require_open()?;
         if document.environment != environment {
             return Err(gateway_error("the note was built for another environment"));
         }
@@ -279,7 +267,7 @@ impl NfeGateway for FiscalCrateGateway {
         environment: NfeEnvironment,
         signed_xml: &str,
     ) -> Result<SefazReply, UseCaseError> {
-        only_homologation(environment)?;
+        environment.require_open()?;
         let access_key =
             key_in(signed_xml).ok_or_else(|| gateway_error("the signed XML has no access key"))?;
         let state = state_of(access_key)?;
@@ -409,6 +397,7 @@ impl NfeGateway for FiscalCrateGateway {
         certificate: &CertificateSecret,
         request: VoidingRequest<'_>,
     ) -> Result<VoidingReply, UseCaseError> {
+        request.range.environment.require_open()?;
         let url = url(
             request.state,
             request.range.environment,
@@ -679,7 +668,12 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_note_in_production_is_never_validated_signed_or_transmitted() {
+    async fn production_is_never_validated_signed_transmitted_or_voided() {
+        use crate::enterprise::entities::number_voiding::NumberRange;
+        use crate::enterprise::value_objects::nfe_environment::PRODUCTION_CLOSED;
+        use shared_kernel::value_objects::Document;
+
+        let issuer = Document::new("11222333000181").unwrap();
         let mut production = document();
         production.environment = NfeEnvironment::Production;
         let certificate = CertificateSecret::new(
@@ -695,6 +689,24 @@ mod tests {
                 .map(|_| ()),
             gateway()
                 .transmit(&certificate, NfeEnvironment::Production, "<NFe/>")
+                .await
+                .map(|_| ()),
+            gateway()
+                .void_numbers(
+                    &certificate,
+                    VoidingRequest {
+                        issuer_document: &issuer,
+                        state: "PR",
+                        year: 2026,
+                        range: NumberRange {
+                            environment: NfeEnvironment::Production,
+                            series: 1,
+                            first: 42,
+                            last: 45,
+                        },
+                        reason: "Numeração pulada pelo sistema",
+                    },
+                )
                 .await
                 .map(|_| ()),
         ];

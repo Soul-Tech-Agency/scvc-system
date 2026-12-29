@@ -30,7 +30,7 @@ import { focusPageHeading } from "@/lib/focus-page-heading";
 import type { ApiErrorOptions } from "@/lib/form-errors";
 import { notify } from "@/lib/notify";
 import { usePermissionCatalog } from "@/lib/permission-catalog";
-import { permissionLines } from "@/lib/permissions";
+import { FISCAL_OWNER_GRANTED, permissionLines } from "@/lib/permissions";
 
 import {
   integrationKeyQueryOptions,
@@ -154,7 +154,9 @@ function KeyFields({
           render={({ field, fieldState }) => (
             <PermissionsField
               ref={field.ref}
-              catalog={catalog.data.data}
+              catalog={catalog.data.data.filter(
+                (code) => !FISCAL_OWNER_GRANTED.includes(code) || held?.includes(code),
+              )}
               value={field.value}
               onChange={field.onChange}
               grantable={grantable}

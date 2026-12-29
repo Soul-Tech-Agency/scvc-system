@@ -1,12 +1,27 @@
 # The accountant's list (2026-12-16)
 
-## Primeiras perguntas: as bases de cálculo (2026-12-29)
+## Primeiras perguntas ao contador (2026-12-29)
 
-These are open and are asked first. The values are settings, but the bases are a calculation in the system, and no decision about them is recorded ([fiscal, Pending 9](../../../backend/crates/fiscal/docs/pending.md)).
+These are open and are asked first; the first two change the tax amounts ([fiscal, Pending 9](../../../backend/crates/fiscal/docs/pending.md)). The values themselves stay settings. The text below is the one sent.
+
+**Palavras usadas aqui**
+- **Base (de cálculo):** o valor sobre o qual a alíquota (a porcentagem do imposto) é aplicada.
+- **CST:** o código de dois ou três números que diz como o imposto incide naquela venda (tributada, isenta, com redução etc.).
+- **Desoneração:** o imposto que deixou de ser cobrado por um benefício da lei; a nota informa o motivo e, em alguns casos, o valor.
+- **Diferimento:** o imposto não é pago nesta venda; fica para uma etapa seguinte.
+- **CSOSN:** o código que as empresas do Simples Nacional usam no lugar do CST do ICMS.
 
 **1. O ICMS entra na base do PIS e da COFINS?** Exemplo inventado: item de R$ 10.000,00, com ICMS de 12% (R$ 1.200,00) e PIS de 1,65%. Com o ICMS dentro, a base é R$ 10.000,00 e o PIS é R$ 165,00; com o ICMS fora, a base é R$ 8.800,00 e o PIS é R$ 145,20.
 
-**2. A base do IBS e da CBS é o valor do item menos o ICMS, o PIS e a COFINS?** No mesmo exemplo, com COFINS de 7,6% (R$ 760,00) e CBS de 0,9%: descontando os três, a base é R$ 7.875,00 e a CBS é R$ 70,88; sem descontar nada, a base é R$ 10.000,00 e a CBS é R$ 90,00.
+**2. A base do IBS e da CBS é o valor do item menos o ICMS, o PIS e a COFINS?** No mesmo exemplo, com o ICMS dentro da base do PIS e da COFINS, COFINS de 7,6% (R$ 760,00) e CBS de 0,9%: descontando os três, a base é R$ 7.875,00 e a CBS é R$ 70,88; sem descontar nada, a base é R$ 10.000,00 e a CBS é R$ 90,00.
+
+**3. Quando a regra tem motivo de desoneração, como se calcula o valor do ICMS desonerado?** Exemplo: em uma venda isenta de R$ 10.000,00 que pagaria 12%, o valor informado é R$ 1.200,00 ou é outro cálculo? Até a resposta, o sistema não emite nota com esse motivo.
+
+**4. Pode ir um só meio de pagamento em todas as notas da empresa?** Hoje o dono escolhe um meio no Perfil fiscal, e ele vai em todas as notas, seja qual for o pagamento de verdade. Exemplo: com "Boleto" escolhido, uma venda de R$ 10.000,00 paga por PIX também sai como "Boleto". Isso é aceitável, ou cada nota precisa mostrar como aquela venda foi paga? E a lista está completa: dinheiro, cheque, boleto, depósito, PIX dinâmico, PIX estático, transferência e sem pagamento?
+
+**5. Alguma das empresas é do Simples Nacional ou MEI?** Exemplo: se a fazenda fosse do Simples, a nota usaria o CSOSN no lugar do CST, e hoje o sistema não emite nota nesse regime.
+
+**6. No ICMS com CST 51 (diferimento) ou 90 (outros casos), a nota pode sair só com o código?** Exemplo: uma venda de R$ 10.000,00 com CST 51 pode ir sem base, alíquota e diferimento, ou precisa mostrar os R$ 1.200,00 de ICMS diferido?
 
 ## The list of 2026-12-16
 

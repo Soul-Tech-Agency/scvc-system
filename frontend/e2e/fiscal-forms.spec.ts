@@ -18,18 +18,13 @@ import {
 const PFX = { name: "certificado-boasafra.pfx", mimeType: "application/x-pkcs12", buffer: Buffer.from("pfx") };
 
 function profileApi(profile: ReturnType<typeof aFiscalProfile> | null, extra: Handlers = {}): Handlers {
-  let current = profile;
   return {
     ...signedIn(),
     "GET /fiscal-profile": () =>
-      current
-        ? { status: 200, body: { data: current } }
+      profile
+        ? { status: 200, body: { data: profile } }
         : { status: 404, body: errorBody("not_found", "Registro não encontrado.") },
     "GET /invoices": () => ({ status: 200, body: { data: [], meta: { page: 1, per_page: 1, total: 0 } } }),
-    "POST /fiscal-profile/environment": () => {
-      current = aFiscalProfile({ environment: "production" });
-      return { status: 200, body: { data: current } };
-    },
     ...extra,
   };
 }
@@ -104,22 +99,14 @@ test.describe("Perfil fiscal", () => {
     expect(await wcagViolations(page)).toEqual([]);
   });
 
-  test("moves the notes to production after the typed confirmation", { tag: "@visual" }, async ({ page }) => {
+  test("keeps Passar para produção closed with its reason", { tag: "@visual" }, async ({ page }) => {
     await open(page, "/fiscal/perfil", profileApi(aFiscalProfile({ next_production_number: 1235 })));
 
     await expect(page.getByRole("heading", { name: "Situação: Pronto para emitir notas de teste" })).toBeVisible();
-    await waitForHydration(page);
-    await page.getByRole("button", { name: "Passar para produção" }).click();
-    const dialog = page.getByRole("alertdialog", { name: "Passar a emitir notas com valor fiscal?" });
-    await expect(dialog.getByRole("button", { name: "Passar para produção" })).toBeDisabled();
-    await expect(dialog.getByText("A próxima nota em produção será a nº 1.235.")).toBeVisible();
-    expect(await wcagViolations(page)).toEqual([]);
-
-    await dialog.getByRole("textbox", { name: "Para confirmar, digite PRODUÇÃO" }).fill("producao");
-    await dialog.getByRole("button", { name: "Passar para produção" }).click();
-
-    await expect(page.getByText("Ambiente alterado para produção.")).toBeVisible();
-    await expect(page.getByRole("heading", { name: "Situação: Emissão em produção ainda não liberada" })).toBeVisible();
+    const button = page.getByRole("button", { name: "Passar para produção" });
+    await expect(button).toBeDisabled();
+    await expect(button).toHaveAccessibleDescription("A emissão em produção ainda não está liberada neste sistema.");
+    await expectAccessible(page);
   });
 });
 
@@ -168,26 +155,6 @@ test.describe("Perfil fiscal numbering", () => {
     await expect(page.getByRole("group", { name: "Homologação" })).toContainText("Próximo número: 13");
     await expect(page.getByRole("group", { name: "Homologação" }).getByRole("textbox")).toHaveCount(0);
     await expectAccessible(page);
-  });
-
-  test("refuses the switch to production while the production number is empty", { tag: "@visual" }, async ({ page }) => {
-    await open(page, "/fiscal/perfil", profileApi(aFiscalProfile({ next_production_number: null })));
-
-    await waitForHydration(page);
-    await page.getByRole("button", { name: "Passar para produção" }).click();
-    const dialog = page.getByRole("alertdialog", { name: "Passar a emitir notas com valor fiscal?" });
-    await expect(
-      dialog.getByText(
-        "Falta preencher o número da última nota emitida em produção. Preencha no Perfil fiscal antes de passar para produção.",
-      ),
-    ).toBeVisible();
-    await expect(dialog.getByRole("textbox")).toHaveCount(0);
-    expect(await wcagViolations(page)).toEqual([]);
-
-    await dialog.getByRole("button", { name: "Fechar" }).click();
-    await expect(
-      page.getByRole("group", { name: "Produção" }).getByRole("textbox", { name: LAST_NUMBER }),
-    ).toBeFocused();
   });
 });
 

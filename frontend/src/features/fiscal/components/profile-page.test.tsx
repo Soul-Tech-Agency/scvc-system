@@ -17,6 +17,8 @@ vi.hoisted(async () => {
   await installNodeMultipart();
 });
 
+vi.mock("../lib/production-issuing", () => ({ PRODUCTION_ISSUING_OPEN: true }));
+
 vi.setConfig({ testTimeout: 30_000 });
 configure({ asyncUtilTimeout: 5_000 });
 

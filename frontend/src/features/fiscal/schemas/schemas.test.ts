@@ -288,7 +288,7 @@ describe("taxRuleSchema", () => {
   it("asks for the rates, the whole IBS and CBS group, and valid percentages", () => {
     expect(taxErrors({ pis: { cst: "01" }, cofins: { cst: "01", rate: "100.1" } })).toEqual({
       "taxes.pis.rate": "Informe a alíquota do PIS.",
-      "taxes.cofins.rate": "Informe um percentual de 0 a 100, com até 4 casas decimais. Exemplo: 7,6.",
+      "taxes.cofins.rate": "Informe um percentual de 0 a 100, com até 4 casas decimais. Exemplo: 1,2345.",
     });
     expect(taxErrors({ ibs_cbs: { cbs_rate: "0.9" }, benefit_code: "PR1" })).toEqual({
       "taxes.ibs_cbs.cst": "Informe o CST do IBS e da CBS com 3 números.",

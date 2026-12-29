@@ -1108,7 +1108,7 @@ mod tests {
             )
             .await;
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
-        assert_eq!(refused["error"]["code"], "production_number_missing");
+        assert_eq!(refused["error"]["code"], "production_issuing_closed");
 
         let (status, filled) = api
             .owner(
@@ -1377,14 +1377,12 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
-    async fn the_profile_and_certificate_are_owner_only_and_the_rest_asks_its_permission(
-        pool: PgPool,
-    ) {
+    async fn only_an_owner_changes_the_profile_and_the_rest_asks_its_permission(pool: PgPool) {
         let api = api(&pool).await;
+        api.ready().await;
         let everything: &[&str] = crate::PERMISSIONS;
 
         for (method, uri, body) in [
-            (Method::GET, "/fiscal-profile", None),
             (Method::PATCH, "/fiscal-profile", Some(json!({}))),
             (
                 Method::POST,
@@ -1396,6 +1394,7 @@ mod tests {
             assert_eq!(status, StatusCode::FORBIDDEN, "{method} {uri}");
         }
         for (method, uri, permission) in [
+            (Method::GET, "/fiscal-profile", "fiscal_profile:read"),
             (Method::GET, "/tax-profiles", "tax_profile:read"),
             (Method::GET, "/tax-rules", "tax_rule:read"),
             (Method::GET, "/product-taxes", "product_tax:read"),
@@ -2041,14 +2040,11 @@ mod tests {
             let api = api(&pool).await;
             ready_to_issue(&api).await;
             if environment == "production" {
-                let (status, body) = api
-                    .owner(
-                        Method::POST,
-                        "/fiscal-profile/environment",
-                        Some(json!({ "environment": environment })),
-                    )
-                    .await;
-                assert_eq!(status, StatusCode::OK, "{body}");
+                sqlx::query("UPDATE fiscal.profiles SET environment = $1")
+                    .bind(environment)
+                    .execute(&pool)
+                    .await
+                    .unwrap();
             }
             issued_and_canceled(&api, &pool).await;
             issued_and_canceled(&api, &pool).await;

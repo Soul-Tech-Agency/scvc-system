@@ -195,7 +195,7 @@ fn body(profile: &FiscalProfile, document: &Document, locks: CounterLocks) -> Pr
         (status = 200, description = "The company as issuer of notes, with its document (CNPJ or CPF) from party and only the owner and expiry of its A1 certificate; `next_number_locked` / `next_production_number_locked` say whether that environment's counter is controlled by the system (a note of that environment was issued)", body = ProfileBody),
         (status = 400, description = "No active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
-        (status = 403, description = "Only an owner reads it (`forbidden`)", body = ErrorBody),
+        (status = 403, description = "Without `fiscal_profile:read` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "The profile was not set up yet (`not_found`)", body = ErrorBody),
         (status = 502, description = "party could not be read (`gateway_error`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
@@ -365,7 +365,7 @@ pub async fn set_certificate(
         (status = 403, description = "Only an owner changes it (`forbidden`)", body = ErrorBody),
         (status = 404, description = "The profile was not set up yet (`not_found`)", body = ErrorBody),
         (status = 409, description = "Changed at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "An unknown environment (`invalid`), production without a valid certificate (`fiscal_profile_incomplete`), checked first, or production without its counter (`production_number_missing`)", body = ErrorBody),
+        (status = 422, description = "An unknown environment (`invalid`); a move to production while issuing there is closed (`production_issuing_closed`); or, for a profile already in production that asks for it again, no valid certificate (`fiscal_profile_incomplete`), checked first, or no production counter (`production_number_missing`)", body = ErrorBody),
         (status = 502, description = "party could not be read (`gateway_error`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )

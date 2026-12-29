@@ -52,7 +52,7 @@ export const TAX_RULE_MESSAGES = {
     ibs_municipal_rate: "Informe a alíquota do IBS do município.",
     cbs_rate: "Informe a alíquota da CBS.",
   },
-  percent: "Informe um percentual de 0 a 100, com até 4 casas decimais. Exemplo: 7,6.",
+  percent: "Informe um percentual de 0 a 100, com até 4 casas decimais. Exemplo: 1,2345.",
   benefit_code: "Informe 8 ou 10 letras maiúsculas e números, ou SEM CBENEF.",
 } as const;
 

@@ -1,6 +1,6 @@
 # Perfil fiscal
 
-**Route:** `/fiscal/perfil` · **Layout:** App · **Users:** the owner, who sets up the company as an issuer of notes, sends the A1 certificate, and moves the notes to production. Nobody else: the module makes the profile and the certificate owner only · **Permission to open:** owner only (the menu item is hidden from everyone else, and a direct link shows `ForbiddenState`) · **Company kinds:** farm and grain merchant
+**Route:** `/fiscal/perfil` · **Layout:** App · **Users:** the owner, who sets up the company as an issuer of notes, sends the A1 certificate, and chooses the environment. A member with `fiscal_profile:read` (the accountant) sees it read-only · **Permission to open:** owner or `fiscal_profile:read` (the menu item is hidden from everyone else, and a direct link shows `ForbiddenState`) · **Company kinds:** farm and grain merchant
 
 Rules: `backend/crates/fiscal/docs/profile-and-certificate.md` (FiscalProfile, Certificate, Homologation first, Usecases: profile get / update, set certificate, set environment, Routes, Errors), `backend/crates/fiscal/CLAUDE.md` (This module's permissions). Contract: `src/infra/http/profile.rs` (`fiscal_profile_get`, `fiscal_profile_update`, `fiscal_profile_set_certificate`, `fiscal_profile_set_environment`). Features: `docs/product/features/tax-rules.md` (AC-10, a CPF issuer), `docs/product/features/certificate-expiry-warning.md`. Patterns: `design-system.md` 3.5 (Settings), 6.3, 6.5, 6.9 (fiscal), 6.15 (the status block), 6.17, 7.6, 7.11, 8, 9.
 
@@ -76,7 +76,11 @@ A company that has no profile yet opens the same page with the first section emp
 
 ## Components
 
-`PageHeader`, `Alert` (the status block), `FieldGroup`, `Field`, `Input`, `Select` (regime), `AddressFields` (5.2; every field but the complemento is required here), `LabeledValue`, `Document`, `Badge` (6.9, fiscal), `Button`, `ConfirmDialog` (`strong`), `CertificateDialog` (`certificate-dialog.md`), `Skeleton`, `Spinner`, `RequirePermission` (owner).
+`PageHeader`, `Alert` (the status block), `FieldGroup`, `Field`, `Input`, `Select` (regime), `AddressFields` (5.2; every field but the complemento is required here), `LabeledValue`, `Document`, `Badge` (6.9, fiscal), `Button`, `ConfirmDialog` (`strong`), `CertificateDialog` (`certificate-dialog.md`), `Skeleton`, `Spinner`, `RequirePermission` (owner or `fiscal_profile:read`).
+
+## Read-only (`fiscal_profile:read`)
+
+A member who is not an owner gets the same three sections as `LabeledValue` rows: the issuer's data, the address, the series, "Próximo número em homologação", "Próximo número em produção", the certificate's holder and expiry, and the environment. In place of the status block, an `Alert` (`info`) says "Você pode ver estes dados, mas só um dono pode alterá-los." No field, no button, no dialog, not even by `?certificado=enviar`. Without a profile (404): "O perfil fiscal ainda não foi preenchido. Só um dono pode preencher."
 
 ## The status block
 
@@ -115,7 +119,7 @@ A certificate that expires within 30 days does not change the block; the certifi
 - **The last number of each environment** is typed by the owner, who gives the number of the last note the company issued elsewhere, so the sequence goes on without repeating or skipping one (`nfe-number-voiding.md` AC-25). The screen shows the next number as he types (the live line); the API stores L + 1. The two environments are independent: the owner fills homologation and production on their own, and homologation notes issue with production empty (only the note's own environment counts).
 - **Locked after the first note of that environment** (AC-20, AC-27): the field becomes `LabeledValue` "Próximo número: {n}", with no input. The profile's answer says it per environment: `next_number_locked` (homologation) and `next_production_number_locked` (production), true once a note of that environment was issued, so the page shows the field locked without trying a save. The API stays the authority: a change after the first note (for example, a note issued while the page was open) is refused with `next_number_locked` ("O próximo número é controlado pelo sistema depois da primeira nota emitida.", 422): the form shows it under that environment's field, reads the profile again, and shows the field locked. The old call `GET /invoices?direction=issued&per_page=1` is removed from this page: it counted both environments.
 - **Série** has no helper "Quase sempre é 1." (it suggested 1) and starts empty. It can be changed at any time, as the module says; changing a stored series shows the warning of "Changing the series" below. The limit 0 to 889 is checked on the value typed at save; a stored series of 890 to 999 is not designed yet (Q-28 (nfe)): until the user decides, the field shows what the API returns and the 422 message on save.
-- **Only the owner** sees and edits these fields (the page is owner only).
+- **Only the owner** edits these fields; a member with `fiscal_profile:read` sees them as text.
 - **Empty on screen is empty:** a profile saved before the rule that holds a series (even a 1 filled by the old default) shows it as stored; a missing value is an empty input, never 1.
 - **No fiscal data is invented:** no field offers a default for the regime, the IE, or any code.
 - A company with a **CPF** (a farm of a rural producer) sees the same form; only the labels of the document and of the name change (AC-10 of `tax-rules.md`).
@@ -164,10 +168,14 @@ The routes are the module's (Q47 answered as A).
 
 | Action | What it does | Call |
 |---|---|---|
-| Open the page | loads the profile; a 404 `not_found` means "not set up yet" and shows the empty form | `GET /fiscal-profile` (`fiscal_profile_get`; owner only). The answer carries the company's `document` and `document_kind` (`cnpj` or `cpf`) from `party`, and of the certificate only `owner` and `expires_at` |
+| Open the page | loads the profile; a 404 `not_found` means "not set up yet" and shows the empty form | `GET /fiscal-profile` (`fiscal_profile_get`; owner or `fiscal_profile:read`). The answer carries the company's `document` and `document_kind` (`cnpj` or `cpf`) from `party`, and of the certificate only `owner` and `expires_at` |
 | Salvar | sends only the changed fields (the whole profile on the first save: every field but `trade_name`, `payment_means`, `series`, and the two last numbers, which may stay empty and are then sent as absent, never as 1 or 0; a field the owner leaves empty is not sent); toast "Alterações salvas." on an update and "Perfil fiscal salvo." on the first save; the status block and the two sections below update | `PATCH /fiscal-profile` with `legal_name`, `trade_name` (`null` clears), `state_registration`, `tax_regime`, `address`, `series`, `last_homologation_number`, `last_production_number`; the environment and the certificate are not accepted here and any other field is a 400 (`fiscal_profile_update`) |
 | Enviar certificado, Trocar certificado | opens `CertificateDialog` | see `certificate-dialog.md` |
 | Passar para produção | opens the `strong` `ConfirmDialog` below; enabled only when the profile is saved, the certificate exists and has not expired | `POST /fiscal-profile/environment` `{ environment: "production" }` (`fiscal_profile_set_environment`) |
+
+**While production issuing is closed (2026-12-29; `PRODUCTION_ISSUING_OPEN` in `features/fiscal/lib/production-issuing.ts`):**
+- "Passar para produção" is always disabled, with the reason under it: "A emissão em produção ainda não está liberada neste sistema." The API refuses the switch too (`production_issuing_closed`). The dialog and the reasons below apply once production opens.
+- A company already in production sees "Nenhuma nota sai em produção, porque a emissão ainda não está liberada neste sistema." (never that its notes have fiscal value) and the button "Voltar para homologação" (`outline`). It opens a `ConfirmDialog`: "Voltar para homologação?" · "As próximas notas vão para o ambiente de testes da SEFAZ e não têm valor fiscal. As notas já emitidas em produção não mudam." · "Cancelar" and "Voltar para homologação". `POST /fiscal-profile/environment` `{ environment: "homologation" }`; toast "Ambiente alterado para homologação."; focus goes to the section's heading.
 
 When the button is disabled, the reason is visible text under it, never only a tooltip: "Envie o certificado digital para passar para produção." · "O certificado venceu. Envie um novo para passar para produção." · "Salve os dados do emitente primeiro."
 
@@ -175,7 +183,7 @@ When the button is disabled, the reason is visible text under it, never only a t
 
 **Production number empty** (`next_production_number` is `null`; AC-31): the dialog does not show the confirmation field or the sentence "A próxima nota em produção será a nº {n}.". Its title stays, and it shows in an `Alert` (`warning`) "Falta preencher o número da última nota emitida em produção. Preencha no Perfil fiscal antes de passar para produção." (**proposed**), with only the button "Fechar"; on close, focus goes to the production last-number field. The same sentence is shown if the API refuses with 422 `production_number_missing` (the page was stale): the dialog stays open without the confirmation, and the page reads the profile again. This refusal comes after `fiscal_profile_incomplete`. "Passar para produção" itself stays enabled, with the reasons above unchanged. Whether an empty series also refuses the switch is open (Q-29 (nfe)) and not designed.
 
-Once in production the section shows the badge, the sentence "As notas vão para a SEFAZ de produção e têm valor fiscal." and no button: the docs say how to go to production, not how to come back (Q48).
+Once in production, with production issuing open, the section shows the badge, the sentence "As notas vão para a SEFAZ de produção e têm valor fiscal." and no button (Q48); while it is closed, see above.
 
 ## States and texts
 

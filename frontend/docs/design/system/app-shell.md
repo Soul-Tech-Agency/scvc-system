@@ -83,7 +83,7 @@ When the header is narrower than 18rem (large text on a phone) it takes two line
 | `catalog` (optional) | a permission code that must be listed by `GET /permissions` for the row to exist at all, for an owner too: the gate of a module behind a feature flag, whose permissions the API leaves out of the catalog while the flag is off (`Câmeras`, `catalog: 'camera:read'`, `FEATURE_CAMERAS`). The shell reads the catalog once per session (`staleTime` 1 hour; the matrix of 6.10 shares the same query); while it loads, and on an error, the row is not drawn |
 | `alsoActiveFor` (optional) | extra route prefixes for which the item is the active one, for pages that belong to it and have another prefix ("Safras" is also active on `/comercial/fechamentos-de-safra`) |
 
-An item shows only when the active company's `kind` is in the row's `kinds` **and** the member is an owner or holds `requires` (any of them, when it is a list); with `requires: owner`, only an owner; with `requires: employee`, only a linked employee; a row with `catalog` also needs its code in `GET /permissions`. A group with no visible item is not rendered. A page of a row that the company's kind does not serve shows the "not available" state (6.7) when someone opens it by its address.
+An item shows only when the active company's `kind` is in the row's `kinds` **and** the member is an owner or holds `requires` (any of them, when it is a list); with `requires: employee`, only a linked employee; a row with `catalog` also needs its code in `GET /permissions`. A group with no visible item is not rendered. A page of a row that the company's kind does not serve shows the "not available" state (6.7) when someone opens it by its address.
 
 ### 3.3 Header
 

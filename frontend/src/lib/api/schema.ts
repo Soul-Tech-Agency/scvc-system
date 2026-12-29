@@ -39548,7 +39548,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Only an owner reads it (`forbidden`) */
+            /** @description Without `fiscal_profile:read` (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -39868,7 +39868,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description An unknown environment (`invalid`), production without a valid certificate (`fiscal_profile_incomplete`), checked first, or production without its counter (`production_number_missing`) */
+            /** @description An unknown environment (`invalid`); a move to production while issuing there is closed (`production_issuing_closed`); or, for a profile already in production that asks for it again, no valid certificate (`fiscal_profile_incomplete`), checked first, or no production counter (`production_number_missing`) */
             422: {
                 headers: {
                     [name: string]: unknown;
