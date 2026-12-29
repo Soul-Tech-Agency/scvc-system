@@ -420,6 +420,7 @@ async fn preview_months(
             admitted_on: Some(date("2024-03-01")),
             employee_id: Some(employee.id()),
             partner_id: None,
+            previous_month_paid: None,
         },
     )
     .await

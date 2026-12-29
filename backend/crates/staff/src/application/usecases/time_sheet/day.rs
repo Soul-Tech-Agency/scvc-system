@@ -12,7 +12,6 @@ use crate::enterprise::entities::employee::Employee;
 use crate::enterprise::entities::time_punch::TimePunch;
 use crate::enterprise::value_objects::calendar::{date_of, end_of, start_of};
 use crate::enterprise::value_objects::collation::collation_key;
-use crate::enterprise::value_objects::employment_kind::EmploymentKind;
 use crate::enterprise::value_objects::month::Month;
 use crate::enterprise::value_objects::time_sheet::{SheetDay, sheet_days};
 
@@ -143,8 +142,8 @@ impl GetTimeSheetDayUseCase {
                 }
             }
             let day = book.remove(&date).unwrap_or_else(|| SheetDay::empty(date));
-            let shown = employee.works_on(date)
-                && (employee.kind() == EmploymentKind::Registered || day.has_punches());
+            let shown =
+                employee.works_on(date) && (employee.shows_without_punches() || day.has_punches());
             if shown {
                 listed.push(DayEmployee {
                     employee,
@@ -240,6 +239,36 @@ mod tests {
         assert_eq!(
             names(&view),
             ["Antônio Lima", "José da Silva", "Maria Souza"]
+        );
+    }
+
+    #[tokio::test]
+    async fn the_choice_of_each_person_says_who_shows_without_a_punch() {
+        let world = World::new();
+        let day = days_ago(3);
+        world.store.update_employee(world.antonio.id(), |antonio| {
+            antonio.change_expected_to_punch(Some(true));
+        });
+        for name in [world.jose.id(), world.maria.id()] {
+            world.store.update_employee(name, |employee| {
+                employee.change_expected_to_punch(Some(false));
+            });
+        }
+        world.punches(&world.jose, day, &["07:00", "16:00"]);
+
+        let view = usecase(&world)
+            .handle(
+                &owner(world.company_id),
+                GetTimeSheetDayRequest { date: Some(day) },
+            )
+            .await
+            .unwrap()
+            .data;
+
+        assert_eq!(
+            names(&view),
+            ["Antônio Lima", "José da Silva"],
+            "the diarista shows as absent, and who punched always appears"
         );
     }
 

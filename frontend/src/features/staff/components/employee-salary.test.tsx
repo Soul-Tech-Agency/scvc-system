@@ -123,6 +123,40 @@ describe("EmployeeCreatePage, salary", () => {
     expect(queries.at(-1)?.get("partner_id")).toBe("p-found");
   });
 
+  it("says the month past its due date is treated as paid, and sends the other answer", async () => {
+    const bodies: Record<string, unknown>[] = [];
+    serveRegister(bodies);
+    const queries = serveSalaryPreview(
+      [{ reference_month: "2026-10", due_month: "2026-11", due_on: "2026-11-07", overdue: false }],
+      [],
+      null,
+      { reference_month: "2026-09", due_on: "2026-10-07" },
+    );
+    renderPage(<EmployeeCreatePage />);
+    const user = userEvent.setup();
+    await user.type(await screen.findByLabelText("CPF ou CNPJ"), "529.982.247-25");
+    await user.type(screen.getByLabelText("Nome"), "José");
+    await user.click(screen.getByRole("button", { name: "Continuar" }));
+    await user.type(await screen.findByLabelText("Função"), "Operador");
+    await user.click(screen.getByRole("button", { name: "Continuar" }));
+    await user.type(await screen.findByLabelText("Salário mensal"), "250000");
+    await user.click(screen.getByRole("combobox", { name: /Categoria do salário/ }));
+    await user.click(await screen.findByRole("option", { name: "Salários" }));
+
+    expect(await screen.findByRole("group", { name: "O salário de 09/2026 já foi pago?" })).toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: "Já foi pago" })).toBeChecked();
+    expect(screen.getByText(/O salário de 09\/2026 venceu em 07\/10\/2026 e será tratado como já pago/)).toBeInTheDocument();
+    expect(queries.at(-1)?.has("previous_month_paid")).toBe(false);
+    expect(await seriousAxeViolations(document.body)).toEqual([]);
+
+    await user.click(screen.getByRole("radio", { name: "Ainda não foi pago" }));
+    expect(screen.queryByText(/será tratado como já pago/)).not.toBeInTheDocument();
+    await waitFor(() => expect(queries.at(-1)?.get("previous_month_paid")).toBe("false"));
+    await user.click(screen.getByRole("button", { name: "Cadastrar funcionário" }));
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    expect(bodies[0]).toMatchObject({ salary: 250000, previous_month_paid: false });
+  });
+
   it("asks for the salary fields in step 3", async () => {
     serveRegister([]);
     serveSalaryPreview([]);
@@ -246,6 +280,34 @@ describe("EmployeeEditPage, salary", () => {
     expect(notify.success).toHaveBeenCalledWith("Alterações salvas. Salário de 09/2026 e 10/2026 lançado.");
   });
 
+  it("asks about the previous month when the salary is first set on edit, and says what was informed", async () => {
+    serveEmployee(anEmployee({ salary: null }));
+    serveSalaryPreview(
+      [{ reference_month: "2026-10", due_month: "2026-11", due_on: "2026-11-07", overdue: false }],
+      [],
+      null,
+      { reference_month: "2026-09", due_on: "2026-10-07" },
+    );
+    const patches: Record<string, unknown>[] = [];
+    server.use(
+      http.patch("/employees/{id}", async ({ request, response }) => {
+        patches.push(await jsonOf(request));
+        return response(200).json({ data: anEmployee({ salary: 250000, salary_informed_paid_month: "2026-09" }) });
+      }),
+    );
+    vi.spyOn(notify, "success");
+    renderPage(<EmployeeEditPage id={anEmployee().id} />);
+    const user = userEvent.setup();
+    await user.type(await screen.findByLabelText("Salário mensal"), "250000");
+    expect(await screen.findByRole("radio", { name: "Já foi pago" })).toBeChecked();
+    await user.click(screen.getByRole("combobox", { name: /Categoria do salário/ }));
+    await user.click(await screen.findByRole("option", { name: "Salários" }));
+    await user.click(screen.getByRole("button", { name: "Salvar" }));
+    await waitFor(() => expect(patches).toHaveLength(1));
+    expect(patches[0]).not.toHaveProperty("previous_month_paid");
+    expect(notify.success).toHaveBeenCalledWith("Alterações salvas. Salário de 09/2026 informado como pago.");
+  });
+
   it("notes a month already paid by hand when the salary is first set on edit", async () => {
     serveEmployee(anEmployee({ salary: null }));
     const queries = serveSalaryPreview(
@@ -293,7 +355,7 @@ describe("the salary reads of the form when another tab changed the company", ()
       }),
       http.get("/employees/salary-preview", ({ request, response }) => {
         seen(request);
-        return response(200).json({ data: { today: "2026-10-16", months: [], paid_reference_month: null } });
+        return response(200).json({ data: { today: "2026-10-16", months: [], paid_reference_month: null, previous_month: null } });
       }),
     );
     setActiveCompanyId("c2");
@@ -342,6 +404,13 @@ describe("EmployeePage, Salário lançado", () => {
     expect(within(table).getByRole("link", { name: "Ver a conta do salário 09/2026" })).toHaveAttribute("href", "/financeiro/contas-a-pagar/t2");
     expect(screen.getByRole("link", { name: "Ver pagamentos" })).toBeInTheDocument();
     expect(await seriousAxeViolations(document.body)).toEqual([]);
+  });
+
+  it("shows the month informed as paid", async () => {
+    serveEmployee(anEmployee({ salary: 250000, salary_informed_paid_month: "2026-09" }));
+    serveSalaryLaunches([aLaunch()]);
+    renderPage(<EmployeePage id={anEmployee().id} />);
+    expect(await screen.findByText("09/2026: informado como pago")).toBeInTheDocument();
   });
 
   it("keeps the overdue alert for a terminated employee and offers no action to a read-only member", async () => {

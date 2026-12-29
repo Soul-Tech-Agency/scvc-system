@@ -101,6 +101,8 @@ struct EmployeeRow {
     salary: Option<i64>,
     pay_day: Option<i16>,
     salary_category_id: Option<Uuid>,
+    informed_paid_month: Option<NaiveDate>,
+    expected_to_punch: Option<bool>,
     created_at: DateTime<Utc>,
     deleted_at: Option<DateTime<Utc>>,
 }
@@ -112,7 +114,7 @@ async fn employees(
     let rows: Vec<EmployeeRow> = sqlx::query_as(
         "SELECT e.id, e.partner_id, e.kind, e.job_title, e.admitted_on, e.terminated_on,
                 e.user_id, e.notes, e.created_at, e.deleted_at, s.amount AS salary, s.pay_day,
-                s.category_id AS salary_category_id
+                s.category_id AS salary_category_id, s.informed_paid_month, e.expected_to_punch
          FROM staff.employees e
          LEFT JOIN staff.employee_salaries s
            ON s.employee_id = e.id AND s.company_id = e.company_id
@@ -137,6 +139,8 @@ async fn employees(
         "Salário",
         "Dia do pagamento",
         "Id da categoria do salário",
+        "Mês informado como pago",
+        "Aparece no ponto sem marcação",
     ]);
     for row in rows {
         csv.row([
@@ -155,6 +159,12 @@ async fn employees(
                 .map(|day| CsvField::integer(i64::from(day)))
                 .unwrap_or_default(),
             optional_uuid(row.salary_category_id),
+            row.informed_paid_month
+                .map(|month| CsvField::text(month_label(month)))
+                .unwrap_or_default(),
+            row.expected_to_punch
+                .map(CsvField::boolean)
+                .unwrap_or_default(),
         ]);
     }
     csv.finish(EMPLOYEES).map_err(corrupt)
@@ -492,8 +502,13 @@ mod tests {
             date("2026-11-03"),
         )
         .unwrap();
-        PgTimeSheetClosingRepository::new(pool.clone())
-            .register(&closing, &action(closing.id()))
+        let closings = PgTimeSheetClosingRepository::new(pool.clone());
+        let read = closings
+            .punches_read(world.company_id, world.jose.id())
+            .await
+            .unwrap();
+        closings
+            .register(&closing, read, &action(closing.id()))
             .await
             .unwrap();
 
@@ -613,8 +628,12 @@ mod tests {
             date("2026-10-03"),
         )
         .unwrap();
+        let read = closings
+            .punches_read(world.company_id, jose.id())
+            .await
+            .unwrap();
         closings
-            .register(&closing, &action(closing.id()))
+            .register(&closing, read, &action(closing.id()))
             .await
             .unwrap();
         closing

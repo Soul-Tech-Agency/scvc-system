@@ -36,6 +36,8 @@ export function anEmployee(
     salary_category_name: null,
     salary_due_rule: null,
     salary_starts_month: null,
+    salary_informed_paid_month: null,
+    expected_to_punch: null,
     ...overrides,
   };
 }

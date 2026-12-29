@@ -64,7 +64,7 @@ import {
   type UpdateEmployeeBody,
 } from "../api/employees";
 import { staffKeys } from "../api/keys";
-import { useSalaryPreview } from "../api/salary";
+import { useSalaryPreview, type SalaryPreview } from "../api/salary";
 import { useSalaryAccess } from "../lib/salary-access";
 import {
   DIARISTA_ONLY_TEXT,
@@ -83,7 +83,9 @@ import {
   changedMonthsToast,
   startsDate,
 } from "../lib/salary-change";
+import { ExpectedToPunchField } from "./expected-to-punch-field";
 import { PaidMonthsDialog, type PaidMonthsResult } from "./paid-months-dialog";
+import { PreviousMonthField } from "./previous-month-field";
 import { InfoAlert, SalaryFields } from "./salary-fields";
 import { SalaryStartField } from "./salary-start-field";
 import {
@@ -143,6 +145,8 @@ const EMPTY: EmployeeInput = {
   salary: null,
   pay_day: "",
   salary_category_id: "",
+  previous_month_paid: "paid",
+  expected_to_punch: null,
 };
 
 function previousMonthOf(month: string): string {
@@ -153,6 +157,21 @@ function previousMonthOf(month: string): string {
 function nextMonthOf(month: string): string {
   const [year, number] = month.split("-").map(Number);
   return number === 12 ? `${year + 1}-01` : `${year}-${String(number + 1).padStart(2, "0")}`;
+}
+
+function informedPaidText(employee: Employee): string {
+  return employee.salary_informed_paid_month
+    ? ` Salário de ${monthText(employee.salary_informed_paid_month)} informado como pago.`
+    : "";
+}
+
+function OverdueMonthAlert({ month }: { month: SalaryPreview["months"][number] | undefined }) {
+  if (!month?.overdue) return null;
+  return (
+    <InfoAlert>
+      {`O vencimento de ${monthText(month.due_on.slice(0, 7))} já passou. O salário de ${monthText(month.reference_month)} entra como vencido, no valor cheio.`}
+    </InfoAlert>
+  );
 }
 
 function kindOf(value: string): SalaryKind {
@@ -241,6 +260,7 @@ function EmployeeCreate() {
   });
   const admittedOn = useWatch({ control: form.control, name: "admitted_on" });
   const payDay = useWatch({ control: form.control, name: "pay_day" });
+  const previousMonthPaid = useWatch({ control: form.control, name: "previous_month_paid" });
   const salaryKind: SalaryKind = kindOf(useWatch({ control: form.control, name: "kind" }));
   const withSalary = canSetSalary && salaryKind !== "day_laborer";
   const lastUsed = useLastSalaryCategory(canSetSalary, companyId);
@@ -268,7 +288,7 @@ function EmployeeCreate() {
   });
   const partner = searchable ? (search.data ?? null) : null;
   const previewParams = withSalary && /^\d{4}-\d{2}-\d{2}$/.test(admittedOn) && (salaryKind === "registered" || payDay !== "")
-    ? { kind: salaryKind, admitted_on: admittedOn, ...(salaryKind === "contractor" ? { pay_day: Number(payDay) } : {}), ...(partner ? { partner_id: partner.id } : {}) }
+    ? { kind: salaryKind, admitted_on: admittedOn, ...(salaryKind === "contractor" ? { pay_day: Number(payDay) } : {}), ...(partner ? { partner_id: partner.id } : {}), ...(previousMonthPaid === "unpaid" ? { previous_month_paid: false } : {}) }
     : null;
   const preview = useSalaryPreview(previewParams, companyId);
   const dayLaborer = kind === "day_laborer";
@@ -399,7 +419,7 @@ function EmployeeCreate() {
     {
       id: "trabalho",
       title: "O trabalho",
-      fields: ["kind", "job_title", "admitted_on", "notes"],
+      fields: ["kind", "job_title", "admitted_on", "expected_to_punch", "notes"],
       render: () => (
         <div className="flex flex-col gap-4">
           {withSalary ? null : earlierRecord}
@@ -475,6 +495,7 @@ function EmployeeCreate() {
               )}
             />
           </div>
+          <ExpectedToPunchField control={form.control} kind={kind} />
           <FormField control={form.control} name="notes" label="Observações" optional render={NotesControl} />
           <Alert variant="info" role="status">
             <Info aria-hidden="true" />
@@ -488,7 +509,7 @@ function EmployeeCreate() {
     {
       id: "salario",
       title: "O salário",
-      fields: ["salary", "pay_day", "salary_category_id"],
+      fields: ["salary", "pay_day", "salary_category_id", "previous_month_paid"],
       sensitive: [{ name: "salary", label: "Salário" }],
       appliesWhen: (values) => canSetSalary && kindOf(values.kind) !== "day_laborer",
       render: () => (
@@ -497,17 +518,16 @@ function EmployeeCreate() {
           {forbiddenAlert}
           {existingEmployee}
           <SalaryFields control={form.control} kind={salaryKind} autoFocusSalary />
+          {preview.data?.previous_month ? (
+            <PreviousMonthField control={form.control} month={preview.data.previous_month} />
+          ) : null}
           {preview.data && preview.data.months.length > 0 ? (
             <InfoAlert>
               {`Vencimentos: ${previewDatesText(preview.data.months)}.`}
               {preview.data.paid_reference_month ? ` ${paidNoteText(preview.data.paid_reference_month)}` : ""}
             </InfoAlert>
           ) : null}
-          {preview.data?.months[0]?.overdue ? (
-            <InfoAlert>
-              {`O vencimento de ${monthText(preview.data.months[0].due_on.slice(0, 7))} já passou. O salário de ${monthText(preview.data.months[0].reference_month)} entra como vencido, no valor cheio.`}
-            </InfoAlert>
-          ) : null}
+          <OverdueMonthAlert month={preview.data?.months[0]} />
           <InfoAlert>
             {`Ao cadastrar, o salário de ${monthText(firstMonth)} e o de ${monthText(secondMonth)} entram em Contas a pagar. A cada virada de mês, entra mais um.`}
           </InfoAlert>
@@ -558,15 +578,17 @@ function EmployeeCreate() {
         job_title: values.job_title,
         admitted_on: values.admitted_on,
         notes: values.notes,
+        ...(values.expected_to_punch !== null ? { expected_to_punch: values.expected_to_punch } : {}),
         ...(withSalary && values.salary !== null
           ? {
               salary: values.salary,
               ...(values.pay_day !== null ? { pay_day: values.pay_day } : {}),
               ...(values.salary_category_id ? { salary_category_id: values.salary_category_id } : {}),
+              ...(values.previous_month_paid === "unpaid" ? { previous_month_paid: false } : {}),
             }
           : {}),
       });
-      notify.success("Funcionário cadastrado.");
+      notify.success(`Funcionário cadastrado.${informedPaidText(employee)}`);
       const activeCompanyId = getActiveCompanyId();
       const companyChanged = Boolean(activeCompanyId) && activeCompanyId !== companyId;
       router.push(canReadEmployees && !companyChanged ? employeeHref(employee.id) : leavePath);
@@ -623,6 +645,8 @@ function editDefaults(employee: Employee): EmployeeEditInput {
     pay_day: employee.pay_day ? String(employee.pay_day) : "",
     salary_category_id: employee.salary_category_id ?? "",
     starts_month: todayIn().slice(0, 7),
+    previous_month_paid: "paid",
+    expected_to_punch: employee.expected_to_punch ?? null,
   };
 }
 
@@ -648,6 +672,7 @@ function SalarySection({
   const set = salaryIsSet(employee);
   const payDay = useWatch({ control: form.control, name: "pay_day" });
   const typedSalary = useWatch({ control: form.control, name: "salary" });
+  const previousMonthPaid = useWatch({ control: form.control, name: "previous_month_paid" });
   const changing = set && typeof typedSalary === "number" && typedSalary !== employee.salary;
   const previewParams =
     editable && !set && (kind === "registered" || payDay !== "")
@@ -656,6 +681,7 @@ function SalarySection({
           admitted_on: employee.admitted_on,
           employee_id: employee.id,
           ...(kind === "contractor" ? { pay_day: Number(payDay) } : {}),
+          ...(previousMonthPaid === "unpaid" ? { previous_month_paid: false } : {}),
         }
       : null;
   const preview = useSalaryPreview(previewParams, useActiveCompany()?.company.id);
@@ -680,12 +706,16 @@ function SalarySection({
             afterSalary={changing ? <SalaryStartField control={form.control} today={today} /> : null}
             dayNote={set && kind === "contractor" ? "Mudar o dia vale só para os meses ainda não lançados." : undefined}
           />
+          {!set && preview.data?.previous_month ? (
+            <PreviousMonthField control={form.control} month={preview.data.previous_month} />
+          ) : null}
           {preview.data && preview.data.months.length > 0 ? (
             <InfoAlert>
               {`Vencimentos: ${previewDatesText(preview.data.months)}.`}
               {preview.data.paid_reference_month ? ` ${paidNoteText(preview.data.paid_reference_month)}` : ""}
             </InfoAlert>
           ) : null}
+          <OverdueMonthAlert month={set ? undefined : preview.data?.months[0]} />
           {!set ? <p className="text-sm text-muted-foreground">Deixe os três campos em branco para salvar sem salário.</p> : null}
         </>
       ) : (
@@ -746,11 +776,15 @@ function EmployeeEditForm({ employee }: { employee: Employee }) {
       ...(values.job_title !== employee.job_title ? { job_title: values.job_title } : {}),
       ...(values.admitted_on !== employee.admitted_on ? { admitted_on: values.admitted_on } : {}),
       ...(values.notes !== employee.notes ? { notes: values.notes } : {}),
+      ...(values.expected_to_punch !== (employee.expected_to_punch ?? null) ? { expected_to_punch: values.expected_to_punch } : {}),
       ...(salaryEditable && values.salary !== null && values.salary !== employee.salary ? { salary: values.salary } : {}),
       ...(salaryChanged ? { salary_starts_reference_month: startsDate(values.starts_month) } : {}),
       ...(salaryEditable && values.pay_day !== null && values.pay_day !== employee.pay_day ? { pay_day: values.pay_day } : {}),
       ...(salaryEditable && values.salary_category_id && values.salary_category_id !== employee.salary_category_id
         ? { salary_category_id: values.salary_category_id }
+        : {}),
+      ...(salaryEditable && !salaryIsSet(employee) && values.salary !== null && values.previous_month_paid === "unpaid"
+        ? { previous_month_paid: false }
         : {}),
       version: employee.version,
     };
@@ -765,12 +799,13 @@ function EmployeeEditForm({ employee }: { employee: Employee }) {
       throw error;
     }
     const launched = (saved.employee.launched_months ?? []).map((month) => month.reference_month);
+    const informed = salaryIsSet(employee) ? "" : informedPaidText(saved.employee);
     const toast =
       salaryChanged && values.salary !== null && saved.change.changedMonths.length > 0
         ? changedMonthsToast(saved.change.changedMonths, values.salary)
         : launched.length > 0
-          ? `Alterações salvas. Salário de ${monthsListText(launched)} lançado.`
-          : "Alterações salvas.";
+          ? `Alterações salvas. Salário de ${monthsListText(launched)} lançado.${informed}`
+          : `Alterações salvas.${informed}`;
     const long = salaryChanged && saved.change.changedMonths.length > 0;
     if (salaryChanged && values.salary !== null && saved.change.paidAtOldAmount) {
       setPaid({
@@ -855,6 +890,7 @@ function EmployeeEditForm({ employee }: { employee: Employee }) {
             )}
           />
         </div>
+        <ExpectedToPunchField control={form.control} kind={employee.kind} />
         <FormField control={form.control} name="notes" label="Observações" optional render={NotesControl} />
       </section>
       {showSalary ? <SalarySection

@@ -7,6 +7,8 @@ import { salaryKeys } from "./keys";
 
 export type SalaryPreviewParams = NonNullable<operations["staff_employee_salary_preview"]["parameters"]["query"]>;
 
+export type SalaryPreview = components["schemas"]["SalaryPreviewData"];
+
 export type SalaryLaunch = components["schemas"]["SalaryLaunchData"];
 
 export const SALARY_LAUNCHES_PAGE_SIZE = 12;

@@ -134,6 +134,38 @@ describe("EmployeeTimeSheetPage", () => {
     expect(notify.success).not.toHaveBeenCalled();
   });
 
+  it("keeps the warning, the date, and the typed reasons when the sheet changed meanwhile", async () => {
+    const LATER_NIGHT = aPair("2026-10-22T16:00:00Z", "2026-10-23T10:00:00Z", { long: true });
+    let fresh = false;
+    serveSheet(
+      () =>
+        aSheet({
+          days: [aDay("2026-10-20", [NIGHT]), ...(fresh ? [aDay("2026-10-22", [LATER_NIGHT])] : [])],
+        }),
+      NOVEMBER,
+    );
+    const message = "Informe o motivo da jornada de mais de 12 horas em: 22/10/2026.";
+    server.use(
+      http.post("/employees/{id}/time-sheets/{month}/close", ({ response }) => {
+        fresh = true;
+        return response(422).json(errorBody("long_nights_unconfirmed", message));
+      }),
+    );
+    renderPage(<EmployeeTimeSheetPage id={EMPLOYEE_ID} />, { searchParams: "?mes=2026-10" });
+    const user = userEvent.setup({ delay: null });
+    const dialog = await openClosing(user);
+    const date = within(dialog).getByLabelText("Data da assinatura");
+    await user.clear(date);
+    await user.type(date, "03112026");
+    await user.type(within(dialog).getByLabelText("Motivo da jornada de 20/10/2026"), "Colheita até de manhã");
+    await user.click(within(dialog).getByRole("button", { name: "Fechar mês" }));
+
+    expect(await within(dialog).findByLabelText("Motivo da jornada de 22/10/2026")).toHaveValue("");
+    expect(within(dialog).getByText(message)).toBeInTheDocument();
+    expect(within(dialog).getByLabelText("Motivo da jornada de 20/10/2026")).toHaveValue("Colheita até de manhã");
+    expect(within(dialog).getByLabelText("Data da assinatura")).toHaveValue("03/11/2026");
+  });
+
   it("does not offer the reopening to who is not an owner", async () => {
     serveSheet(aSheet({ ...october, closing: aClosing({ month: "2026-10" }) }), NOVEMBER);
     renderPage(<EmployeeTimeSheetPage id={EMPLOYEE_ID} />, {

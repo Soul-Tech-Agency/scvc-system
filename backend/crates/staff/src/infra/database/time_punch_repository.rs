@@ -961,8 +961,13 @@ mod tests {
             date("2026-10-03"),
         )
         .unwrap();
-        PgTimeSheetClosingRepository::new(pool.clone())
-            .register(&closing, &action(closing.id()))
+        let closings = PgTimeSheetClosingRepository::new(pool.clone());
+        let read = closings
+            .punches_read(pg.world.company_id, pg.world.jose.id())
+            .await
+            .unwrap();
+        closings
+            .register(&closing, read, &action(closing.id()))
             .await
             .unwrap();
         let punch = TimePunch::new(
@@ -1025,8 +1030,12 @@ mod tests {
             reopen_reason: None,
         })
         .unwrap();
+        let read = closings
+            .punches_read(pg.world.company_id, pg.world.jose.id())
+            .await
+            .unwrap();
         closings
-            .register(&closing, &action(closing.id()))
+            .register(&closing, read, &action(closing.id()))
             .await
             .unwrap();
         let own = RegisterOwnPunchUseCase::new(

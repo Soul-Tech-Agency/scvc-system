@@ -19286,6 +19286,15 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "name": "previous_month_paid",
+            "in": "query",
+            "description": "The answer about `previous_month`, as it will be saved; absent is already paid.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -19603,7 +19612,7 @@
           }
         ],
         "requestBody": {
-          "description": "Only the fields that change: `job_title`, `admitted_on`, `notes`, `user_id` (`null` unlinks), `terminated_on` (`null` undoes a termination), `salary`, `salary_starts_reference_month` (with a new amount), `pay_day`, `salary_category_id` (a first salary needs the whole group), and the `version` read; any other field, `kind` included, answers 400",
+          "description": "Only the fields that change: `job_title`, `admitted_on`, `notes`, `user_id` (`null` unlinks), `terminated_on` (`null` undoes a termination), `salary`, `salary_starts_reference_month` (with a new amount), `pay_day`, `salary_category_id` (a first salary needs the whole group), `previous_month_paid` (with a first salary), `expected_to_punch` (`null` follows the kind), and the `version` read; any other field, `kind` included, answers 400",
           "content": {
             "application/json": {
               "schema": {
@@ -87111,12 +87120,14 @@
           "user_member_since",
           "user_rehired",
           "notes",
+          "expected_to_punch",
           "salary",
           "pay_day",
           "salary_due_rule",
           "salary_category_id",
           "salary_category_name",
           "salary_starts_month",
+          "salary_informed_paid_month",
           "version",
           "created_at",
           "deleted_at"
@@ -87156,6 +87167,13 @@
               "null"
             ],
             "format": "date-time"
+          },
+          "expected_to_punch": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "The choice of showing him on the day view even without a punch; `null` follows his\nkind (only `registered` appears)."
           },
           "id": {
             "type": "string",
@@ -87253,6 +87271,14 @@
                 "type": "null"
               }
             ]
+          },
+          "salary_informed_paid_month": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`yyyy-mm`: the reference month informed as already paid when the salary was first set;\nnothing was launched for it.",
+            "example": "2026-10"
           },
           "salary_starts_month": {
             "type": [
@@ -98756,6 +98782,25 @@
           }
         }
       },
+      "PreviousMonthData": {
+        "type": "object",
+        "description": "The previous month's salary, already past its due date, that finance has no payment for:\nask whether it was paid before saving.",
+        "required": [
+          "reference_month",
+          "due_on"
+        ],
+        "properties": {
+          "due_on": {
+            "type": "string",
+            "format": "date"
+          },
+          "reference_month": {
+            "type": "string",
+            "description": "`yyyy-mm`.",
+            "example": "2026-10"
+          }
+        }
+      },
       "PriorVersionData": {
         "type": "object",
         "required": [
@@ -102764,6 +102809,13 @@
             "format": "date",
             "example": "2024-03-01"
           },
+          "expected_to_punch": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Whether he appears on the day view even without a punch; absent or `null` follows his\nkind (only `registered` appears)."
+          },
           "job_title": {
             "type": [
               "string",
@@ -102801,6 +102853,13 @@
             "example": 10,
             "maximum": 28,
             "minimum": 1
+          },
+          "previous_month_paid": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Whether the previous month's salary, already past its due date, was paid: `true`, also\nwhen absent, launches nothing for it. Only read when `salary-preview` answers a\n`previous_month`."
           },
           "salary": {
             "type": [
@@ -107560,7 +107619,8 @@
         "required": [
           "today",
           "months",
-          "paid_reference_month"
+          "paid_reference_month",
+          "previous_month"
         ],
         "properties": {
           "months": {
@@ -107576,6 +107636,17 @@
             ],
             "description": "`yyyy-mm`: the salary already paid in finance, so the launches start next month\n(\"11/2026 já pago manualmente\"); `null` otherwise.",
             "example": "2026-10"
+          },
+          "previous_month": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PreviousMonthData",
+                "description": "`null` when there is nothing to ask."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "today": {
             "type": "string",
@@ -116697,6 +116768,13 @@
             ],
             "format": "date"
           },
+          "expected_to_punch": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "As in the register; `null` follows his kind again."
+          },
           "job_title": {
             "type": [
               "string",
@@ -116717,6 +116795,13 @@
             "format": "int64",
             "maximum": 28,
             "minimum": 1
+          },
+          "previous_month_paid": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "As in the register, when the salary is set for the first time."
           },
           "salary": {
             "type": [

@@ -9581,7 +9581,8 @@ mod tests {
                 "job_title": "Operador de secador",
                 "admitted_on": "2020-01-06",
                 "salary": 300_000,
-                "salary_category_id": category_id
+                "salary_category_id": category_id,
+                "previous_month_paid": false
             });
             body.as_object_mut()
                 .unwrap()
@@ -9712,7 +9713,7 @@ mod tests {
                     &format!("/employees/{}", hired.employee_id),
                     Some(&hired.token),
                     Some(&hired.company),
-                    Some(json!({ "salary": 300_000, "salary_category_id": hired.category_id })),
+                    Some(json!({ "salary": 300_000, "salary_category_id": hired.category_id, "previous_month_paid": false })),
                 )
                 .await;
             assert_eq!(status, StatusCode::OK, "{body}");
@@ -9952,6 +9953,7 @@ mod tests {
             assert_eq!(status, StatusCode::CREATED, "{category}");
             body["salary"] = json!(salary);
             body["salary_category_id"] = category["data"]["id"].clone();
+            body["previous_month_paid"] = json!(false);
         }
         let (status, _, employee) = api
             .call(

@@ -51,6 +51,7 @@ import {
   isStillWorking,
   nameOf,
   paymentsHref,
+  showsWithoutPunches,
   startLabel,
   startedText,
 } from "../lib/labels";
@@ -346,6 +347,10 @@ function EmployeeDetails({ employee, onRefetch }: { employee: Employee; onRefetc
           <LabeledValue
             label={endLabel(employee.kind)}
             value={employee.terminated_on ? <DateTime value={employee.terminated_on} format="date" /> : <EmptyValue />}
+          />
+          <LabeledValue
+            label="Ponto do dia"
+            value={showsWithoutPunches(employee) ? "Aparece mesmo sem marcação" : "Aparece só quando bate o ponto"}
           />
           <LabeledValue label="Observações" value={employee.notes || <EmptyValue />} />
         </LabeledValueList>

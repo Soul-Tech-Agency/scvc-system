@@ -104,6 +104,8 @@ impl Pg {
                 salary: Some(250_000),
                 pay_day: None,
                 salary_category_id: Some(self.world.salary_category),
+                previous_month_paid: None,
+                expected_to_punch: None,
             },
         )
         .await
@@ -776,6 +778,7 @@ mod qa {
                 UpdateEmployeeRequest {
                     salary: Some(Some(180_000)),
                     salary_category_id: Some(Some(pg.world.salary_category)),
+                    previous_month_paid: Some(false),
                     ..UpdateEmployeeRequest::new(jose.id())
                 },
             )
@@ -801,6 +804,47 @@ mod qa {
             .unwrap();
         assert_eq!(stored.salary().unwrap().starts_month().label(), "2026-11");
         assert_eq!(run_job(&pg, moment("2026-11-21")).await.launched, 0);
+    }
+
+    /// FOL F2b: the month informed as paid is stored, survives a later change, and the job
+    /// never launches it.
+    #[sqlx::test(migrations = false)]
+    async fn a_previous_month_informed_as_paid_is_stored_and_never_launched(pool: PgPool) {
+        let pg = Pg::new(&pool).await;
+        let jose = pg.world.jose.clone();
+        let set = |day: &'static str, salary: i64| {
+            let usecase = update_usecase(&pg, day);
+            let actor = owner(pg.world.company_id);
+            let request = UpdateEmployeeRequest {
+                salary: Some(Some(salary)),
+                salary_category_id: Some(Some(pg.world.salary_category)),
+                ..UpdateEmployeeRequest::new(jose.id())
+            };
+            async move { usecase.handle(&actor, request).await.unwrap() }
+        };
+
+        set("2026-11-20", 180_000).await;
+        for due_month in ["2026-12", "2027-01"] {
+            let launch = pg.launch(&jose, due_month).await;
+            pg.deliver(&pg.registered(&launch)).await;
+        }
+        set("2026-11-22", 190_000).await;
+        run_job(&pg, moment("2026-11-23")).await;
+
+        let stored = pg
+            .employees()
+            .find_by_id(pg.world.company_id, jose.id())
+            .await
+            .unwrap()
+            .unwrap();
+        let terms = stored.salary().unwrap();
+        assert_eq!(terms.amount(), 190_000);
+        assert_eq!(terms.starts_month().label(), "2026-12");
+        assert_eq!(
+            terms.informed_paid_month().map(|month| month.label()),
+            Some("2026-10".to_string())
+        );
+        assert_eq!(pg.count("salary_launches").await, 2);
     }
 
     /// AC-25 / Q-E3: a raise applies only to months not launched yet; a rejected month is
@@ -1321,6 +1365,8 @@ mod qa {
                 salary: Some(400_000),
                 pay_day: Some(10),
                 salary_category_id: Some(pg.world.salary_category),
+                previous_month_paid: None,
+                expected_to_punch: None,
             },
         )
         .await

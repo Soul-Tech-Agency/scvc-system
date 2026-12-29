@@ -11374,6 +11374,11 @@ export interface components {
             created_at: string;
             /** Format: date-time */
             deleted_at: string | null;
+            /**
+             * @description The choice of showing him on the day view even without a punch; `null` follows his
+             *     kind (only `registered` appears).
+             */
+            expected_to_punch: boolean | null;
             /** Format: uuid */
             id: string;
             /** @example Operador de secador */
@@ -11407,6 +11412,12 @@ export interface components {
             /** @example Salários */
             salary_category_name: string | null;
             salary_due_rule: components["schemas"]["SalaryDueRuleData"] | null;
+            /**
+             * @description `yyyy-mm`: the reference month informed as already paid when the salary was first set;
+             *     nothing was launched for it.
+             * @example 2026-10
+             */
+            salary_informed_paid_month: string | null;
             /**
              * @description `yyyy-mm`: the first month the schedule may launch.
              * @example 2026-11
@@ -15246,6 +15257,19 @@ export interface components {
             /** @example kilogram */
             unit: string;
         };
+        /**
+         * @description The previous month's salary, already past its due date, that finance has no payment for:
+         *     ask whether it was paid before saving.
+         */
+        PreviousMonthData: {
+            /** Format: date */
+            due_on: string;
+            /**
+             * @description `yyyy-mm`.
+             * @example 2026-10
+             */
+            reference_month: string;
+        };
         PriorVersionData: {
             content_type: string;
             file_name: string;
@@ -16593,6 +16617,11 @@ export interface components {
              * @example 2024-03-01
              */
             admitted_on?: string | null;
+            /**
+             * @description Whether he appears on the day view even without a punch; absent or `null` follows his
+             *     kind (only `registered` appears).
+             */
+            expected_to_punch?: boolean | null;
             /** @example Operador de secador */
             job_title?: string | null;
             kind?: components["schemas"]["EmploymentKindData"] | null;
@@ -16605,6 +16634,12 @@ export interface components {
              * @example 10
              */
             pay_day?: number | null;
+            /**
+             * @description Whether the previous month's salary, already past its due date, was paid: `true`, also
+             *     when absent, launches nothing for it. Only read when `salary-preview` answers a
+             *     `previous_month`.
+             */
+            previous_month_paid?: boolean | null;
             /**
              * Format: int64
              * @description Monthly salary in cents: required for `registered` and `contractor`, refused for
@@ -18348,6 +18383,8 @@ export interface components {
              * @example 2026-10
              */
             paid_reference_month: string | null;
+            /** @description `null` when there is nothing to ask. */
+            previous_month: components["schemas"]["PreviousMonthData"] | null;
             /** Format: date */
             today: string;
         };
@@ -21252,10 +21289,14 @@ export interface components {
         UpdateEmployeeBody: {
             /** Format: date */
             admitted_on?: string | null;
+            /** @description As in the register; `null` follows his kind again. */
+            expected_to_punch?: boolean | null;
             job_title?: string | null;
             notes?: string | null;
             /** Format: int64 */
             pay_day?: number | null;
+            /** @description As in the register, when the salary is set for the first time. */
+            previous_month_paid?: boolean | null;
             /**
              * Format: int64
              * @description Cents; `null` answers 422 (only a termination stops the launches).
@@ -36686,6 +36727,8 @@ export interface operations {
                  *     to next month (Erratum 4).
                  */
                 partner_id?: string;
+                /** @description The answer about `previous_month`, as it will be saved; absent is already paid. */
+                previous_month_paid?: boolean;
             };
             header?: {
                 /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
@@ -36937,7 +36980,7 @@ export interface operations {
             };
             cookie?: never;
         };
-        /** @description Only the fields that change: `job_title`, `admitted_on`, `notes`, `user_id` (`null` unlinks), `terminated_on` (`null` undoes a termination), `salary`, `salary_starts_reference_month` (with a new amount), `pay_day`, `salary_category_id` (a first salary needs the whole group), and the `version` read; any other field, `kind` included, answers 400 */
+        /** @description Only the fields that change: `job_title`, `admitted_on`, `notes`, `user_id` (`null` unlinks), `terminated_on` (`null` undoes a termination), `salary`, `salary_starts_reference_month` (with a new amount), `pay_day`, `salary_category_id` (a first salary needs the whole group), `previous_month_paid` (with a first salary), `expected_to_punch` (`null` follows the kind), and the `version` read; any other field, `kind` included, answers 400 */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["UpdateEmployeeBody"];

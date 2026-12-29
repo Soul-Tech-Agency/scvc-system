@@ -23,28 +23,68 @@ use crate::enterprise::value_objects::salary::{
     self, CATEGORY_REQUIRED, SalaryTerms, last_due_month, reference_month_for, salary_window,
 };
 
-/// The month the schedule starts at when the salary is first set now (Erratum 4, E4-1):
-/// asks finance only for an employee admitted before the current month. `Some(month)` is
-/// the reference month finance already paid (the preview shows it).
-pub(crate) async fn first_starts_month(
+/// The month before the one a salary is first set in, already past its due date and with no
+/// payment in finance: the member says whether it was paid (FOL F2b).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PreviousMonth {
+    pub reference_month: Month,
+    pub due_on: chrono::NaiveDate,
+    pub paid: bool,
+}
+
+/// What setting a salary for the first time decides.
+pub(crate) struct FirstSet {
+    pub terms: SalaryTerms,
+    /// The reference month finance already paid (the preview shows it).
+    pub paid_reference_month: Option<Month>,
+    pub previous_month: Option<PreviousMonth>,
+}
+
+/// The terms as the schedule starts them when the salary is first set now (Erratum 4, E4-1):
+/// asks finance only for an employee admitted before the current month. A month finance
+/// already paid is left out; one past its due date is too, unless `previous_month_paid` is
+/// `Some(false)` (FOL F2b).
+pub(crate) async fn first_set(
     finance: &dyn FinanceDirectory,
     company_id: Uuid,
-    partner_id: Uuid,
+    partner_id: Option<Uuid>,
     admitted_on: chrono::NaiveDate,
-    current: Month,
-) -> Result<(Month, Option<Month>), UseCaseError> {
+    terms: SalaryTerms,
+    today: chrono::NaiveDate,
+    previous_month_paid: Option<bool>,
+) -> Result<FirstSet, UseCaseError> {
+    let current = Month::of(today);
     if !salary::first_set_needs_check(current, admitted_on) {
-        return Ok((current, None));
+        return Ok(FirstSet {
+            terms: terms.starting(current),
+            paid_reference_month: None,
+            previous_month: None,
+        });
     }
     let reference = salary::reference_month_for(current);
-    let paid = finance
-        .salary_payment_months(company_id, &[partner_id], &[reference.first_day()])
-        .await?
-        .contains(&(partner_id, reference.first_day()));
-    Ok((
-        salary::first_starts_month(current, admitted_on, paid),
-        paid.then_some(reference),
-    ))
+    let in_finance = match partner_id {
+        Some(partner_id) => finance
+            .salary_payment_months(company_id, &[partner_id], &[reference.first_day()])
+            .await?
+            .contains(&(partner_id, reference.first_day())),
+        None => false,
+    };
+    let due_on = terms.due_rule().due_on(current)?;
+    let previous_month = (!in_finance && due_on < today).then_some(PreviousMonth {
+        reference_month: reference,
+        due_on,
+        paid: previous_month_paid.unwrap_or(true),
+    });
+    let informed = previous_month
+        .filter(|month| month.paid)
+        .map(|month| month.reference_month);
+    let starts_month =
+        salary::first_starts_month(current, admitted_on, in_finance || informed.is_some());
+    Ok(FirstSet {
+        terms: terms.starting(starts_month).informing_paid(informed),
+        paid_reference_month: in_finance.then_some(reference),
+        previous_month,
+    })
 }
 
 /// The reference months of the employee's window, widened to C + 2, that finance already holds a registered
@@ -133,12 +173,19 @@ fn terms_json(terms: Option<&SalaryTerms>) -> Value {
 }
 
 /// `staff.employee.salary_set` (Decision 11): the terms kept out of the register and
-/// update records, readable only with `employee_payment:read`.
+/// update records, readable only with `employee_payment:read`. At a first set that asked
+/// about the previous month, the answer goes with it (FOL F2b).
 pub(crate) fn salary_set_action(
     actor: &Actor,
     before: Option<&SalaryTerms>,
     employee: &Employee,
+    previous_month: Option<PreviousMonth>,
 ) -> ActionPerformed {
+    let mut after = terms_json(employee.salary());
+    if let Some(previous) = previous_month {
+        after["previous_month"] = json!(previous.reference_month.label());
+        after["previous_month_paid"] = json!(previous.paid);
+    }
     ActionPerformed::new(
         actor,
         "staff.employee.salary_set",
@@ -146,7 +193,7 @@ pub(crate) fn salary_set_action(
         employee.id(),
     )
     .before(terms_json(before))
-    .after(terms_json(employee.salary()))
+    .after(after)
     .personal_fields(["/amount", "/pay_day"])
     .read_permission(access::PAYMENT_READ)
     .subject_ids(subjects(employee))

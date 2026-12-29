@@ -4,7 +4,9 @@ use shared_kernel::events::ActionPerformed;
 use uuid::Uuid;
 
 use super::store::{FakeStore, conflict};
-use crate::application::repositories::traits::time_sheet_closing_repository::TimeSheetClosingRepository;
+use crate::application::repositories::traits::time_sheet_closing_repository::{
+    PunchesRead, TimeSheetClosingRepository,
+};
 use crate::enterprise::entities::time_sheet_closing::TimeSheetClosing;
 use crate::enterprise::value_objects::month::Month;
 
@@ -39,23 +41,36 @@ impl TimeSheetClosingRepository for FakeStore {
             .find(|closing| closing.month() == month))
     }
 
+    async fn punches_read(
+        &self,
+        company_id: Uuid,
+        employee_id: Uuid,
+    ) -> Result<PunchesRead, RepositoryError> {
+        let versions: Vec<i64> = self
+            .punches()
+            .iter()
+            .filter(|punch| punch.company_id() == company_id && punch.employee_id() == employee_id)
+            .map(|punch| punch.version())
+            .collect();
+        Ok(PunchesRead {
+            count: versions.len() as i64,
+            versions: versions.iter().sum(),
+        })
+    }
+
     async fn register(
         &self,
         closing: &TimeSheetClosing,
+        read: PunchesRead,
         action: &ActionPerformed,
     ) -> Result<(), RepositoryError> {
         if !self.employee_is_live(closing.company_id(), closing.employee_id()) {
             return Err(conflict("staff.employees"));
         }
-        let adjustments = self.adjustments();
-        if self.punches().iter().any(|punch| {
-            punch.employee_id() == closing.employee_id()
-                && (punch.created_at() >= closing.created_at()
-                    || adjustments.iter().any(|adjustment| {
-                        adjustment.punch_id() == punch.id()
-                            && adjustment.created_at() >= closing.created_at()
-                    }))
-        }) {
+        let now = self
+            .punches_read(closing.company_id(), closing.employee_id())
+            .await?;
+        if now != read {
             return Err(conflict("staff.time_punches"));
         }
         if self

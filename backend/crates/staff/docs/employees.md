@@ -18,6 +18,7 @@ An employee is a person who works for the company: registered (CLT), PJ (a contr
 | admitted_on | `NaiveDate` | required (for a diarista, the first day he worked, shown as "Início"); not after the date of his first valid punch |
 | terminated_on | `Option<NaiveDate>` | his last day of work (for a diarista, shown as "Fim"); not before `admitted_on` nor before the date of his last valid punch (`DomainError::Invalid` on `terminated_on`) |
 | notes | `Option<String>` | see Text fields in `CLAUDE.md` |
+| expected_to_punch | `Option<bool>` | whether he appears on the day view on a day without a punch, so his absence shows (FOL F16, user 2026-12-29: chosen per person); `None`, the default of everyone, follows the kind: only `Registered` appears; it never hides who punched |
 | version | `i64` | concurrency control |
 | created_at | `DateTime<Utc>` | set in `new` |
 | deleted_at | `Option<DateTime<Utc>>` | set by `remove` |
@@ -70,7 +71,7 @@ Decided by the user: there are diaristas (day laborers), and they may punch the 
 | register | owner or `employee:create` | see Employee; `kind` required (the screen proposes `Registrado`); `user_id` optional, and needs `time_punch:update` too; a `Registrado` or `PJ` also needs `employee_payment:read` + `employee_payment:create` and the salary (`docs/salary.md`) |
 | get / list | owner or `employee:read` | `list` filters: `status` (`active`, the default, `terminated`, or `all`), `kind`, and `partner_id`; ordered by `admitted_on DESC, id DESC` |
 | get_own | the employee himself | `GetOwnEmployeeUseCase`: the current employee linked to the caller in the active company; `not_admitted_yet` when there is none and the caller's next record has a later `admitted_on`; 404 `not_found` otherwise |
-| update | owner or `employee:update` | not `kind` (an unknown field, 400 `bad_request`); `job_title`, `admitted_on`, `notes`, `user_id` (link another account, or `null` to unlink; a change needs `time_punch:update` too), and `terminated_on: null` (undo a termination); see Employee |
+| update | owner or `employee:update` | not `kind` (an unknown field, 400 `bad_request`); `job_title`, `admitted_on`, `notes`, `expected_to_punch` (`null` follows the kind again), `user_id` (link another account, or `null` to unlink; a change needs `time_punch:update` too), and `terminated_on: null` (undo a termination); see Employee |
 | terminate | owner or `employee:update` | `TerminateEmployeeUseCase`: sets `terminated_on`; see Terminating; withdraws the salary months after the one that pays the termination month |
 | remove | owner or `employee:delete` | only while he has no punch (`DomainError::Rule` with code `employee_has_records`); for an employee registered by mistake; one who left is terminated, not removed; withdraws every unpaid salary month |
 | purge | owner only | same rule as `remove`; also works on a removed employee; refused while a salary month is pending, launched or being canceled (`employee_has_salary_launches`: remove him first) |
@@ -114,4 +115,4 @@ A partner of another company or removed, or a user id that is no account, answer
 |---|---|
 | `staff.employee_salaries` | the salary terms, one row per salaried employee (`employee_id` primary key); the terms are part of the employee's aggregate (his `version`) |
 | `staff.salary_launches` | the salary ledger, see `docs/salary.md` |
-| `staff.employees` | employees; with `version`; partial unique indexes on `(company_id, partner_id)` and on `(company_id, user_id)` among the rows with `deleted_at` and `terminated_on` `NULL` (`user_id` not `NULL` for the second); `user_id`, `terminated_on`, `termination_published_at` (when `EmployeeTerminated` was published for the date in force), `notes`, and `deleted_at` are the nullable columns |
+| `staff.employees` | employees; with `version`; partial unique indexes on `(company_id, partner_id)` and on `(company_id, user_id)` among the rows with `deleted_at` and `terminated_on` `NULL` (`user_id` not `NULL` for the second); `user_id`, `terminated_on`, `termination_published_at` (when `EmployeeTerminated` was published for the date in force), `notes`, `expected_to_punch`, and `deleted_at` are the nullable columns |

@@ -181,6 +181,8 @@ export function serveEmploymentKind(kindOf: (partnerId: string) => "registered" 
               salary_category_name: null,
               salary_due_rule: null,
               salary_starts_month: null,
+              salary_informed_paid_month: null,
+              expected_to_punch: null,
               version: 1,
               created_at: "2026-01-05T12:00:00Z",
               deleted_at: null,

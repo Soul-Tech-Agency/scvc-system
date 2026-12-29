@@ -112,6 +112,23 @@ describe("EmployeeCreatePage", () => {
     });
   });
 
+  it("follows the kind in the day's list until someone chooses for the person", async () => {
+    const calls = servePartnerFlow();
+    renderPage(<EmployeeCreatePage />);
+    const user = userEvent.setup();
+    await fillPerson(user);
+    const choice = await screen.findByRole("checkbox", { name: "Aparece no ponto do dia mesmo sem marcação" });
+    expect(choice).toBeChecked();
+    await user.click(screen.getByRole("radio", { name: "Diarista" }));
+    expect(choice).not.toBeChecked();
+    await user.click(choice);
+    expect(choice).toBeChecked();
+    await user.type(screen.getByLabelText("Função"), "Colheita");
+    await user.click(screen.getByRole("button", { name: "Cadastrar funcionário" }));
+    await waitFor(() => expect(calls.employees).toHaveLength(1));
+    expect(calls.employees[0]).toMatchObject({ kind: "day_laborer", expected_to_punch: true });
+  });
+
   it("creates the person without a celular and sends no phone", async () => {
     const calls = servePartnerFlow();
     renderPage(<EmployeeCreatePage />);

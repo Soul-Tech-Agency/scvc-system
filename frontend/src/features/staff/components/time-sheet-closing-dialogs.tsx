@@ -84,31 +84,40 @@ function MissingPunches({ month, dates, onOpenChange }: { month: string; dates: 
   );
 }
 
+type ClosingDraft = { problem: Problem | null; alreadyClosed: boolean; typed: CloseInput | null };
+
 function CloseForm({
   employeeId,
   employeeName,
   month,
   checks: { longDays, longNights },
+  draft: { problem, alreadyClosed, typed },
+  onDraft,
   onOpenChange,
   onReload,
-}: Omit<DialogProps, "open"> & { checks: ClosingChecks }) {
+}: Omit<DialogProps, "open"> & {
+  checks: ClosingChecks;
+  draft: ClosingDraft;
+  onDraft: (change: Partial<ClosingDraft>) => void;
+}) {
   const close = useCloseTimeSheet(employeeId, month);
   const consequenceId = useId();
   const longDaysErrorId = useId();
-  const [problem, setProblem] = useState<Problem | null>(null);
-  const [alreadyClosed, setAlreadyClosed] = useState(false);
   const form = useForm<CloseInput, unknown, CloseValues>({
     resolver: zodResolver(closeSchema(todayIn, { hasLongDays: longDays.length > 0 })),
     mode: "onTouched",
     defaultValues: {
-      signed_on: todayIn(),
+      signed_on: typed?.signed_on ?? todayIn(),
       confirm_long_days: false,
-      long_nights: longNights.map(({ pair }) => ({ punch_id: pair.entrada.punch_id, reason: "" })),
+      long_nights: longNights.map(({ pair: { entrada } }) => ({
+        punch_id: entrada.punch_id,
+        reason: typed?.long_nights.find((night) => night.punch_id === entrada.punch_id)?.reason ?? "",
+      })),
     },
   });
 
   const submit = form.handleSubmit(async (values) => {
-    setProblem(null);
+    onDraft({ problem: null });
     try {
       await close.mutateAsync(values);
     } catch (error) {
@@ -117,9 +126,12 @@ function CloseForm({
         form.setError("signed_on", { type: "api", message: error.message }, { shouldFocus: true });
         return;
       }
-      if (isApiError(error) && error.code === "month_already_closed") setAlreadyClosed(true);
+      onDraft({
+        problem: problemOf(error),
+        typed: form.getValues(),
+        ...(isApiError(error) && error.code === "month_already_closed" ? { alreadyClosed: true } : {}),
+      });
       if (isApiError(error) && RELOAD_CODES.includes(error.code)) onReload();
-      setProblem(problemOf(error));
       return;
     }
     notify.success("Mês fechado.");
@@ -127,7 +139,13 @@ function CloseForm({
   });
 
   return (
-    <form noValidate aria-describedby={consequenceId} onSubmit={(event) => void submit(event)} className="flex flex-col gap-6">
+    <form
+      noValidate
+      aria-describedby={consequenceId}
+      onSubmit={(event) => void submit(event)}
+      onChange={() => onDraft({ typed: form.getValues() })}
+      className="flex flex-col gap-6"
+    >
       <DialogHeader>
         <DialogTitle>{`Fechar o mês de ${spokenMonth(month)}`}</DialogTitle>
         <DialogDescription>{`Feche depois que ${employeeName} assinar a folha impressa.`}</DialogDescription>
@@ -282,16 +300,28 @@ function ReopenForm({ employeeId, month, closing, onOpenChange, onReload }: Omit
   );
 }
 
-export function CloseTimeSheetDialog({ days, ...props }: DialogProps & { days: readonly SheetDay[] }) {
+/** Lives while the dialog is open: a sheet read again changes the form, not what was typed. */
+function ClosingContent({ days, ...props }: Omit<DialogProps, "open"> & { days: readonly SheetDay[] }) {
+  const [draft, setDraft] = useState<ClosingDraft>({ problem: null, alreadyClosed: false, typed: null });
   const checks = closingChecks(days);
   const checked = [...checks.longDays, ...checks.longNights.map(({ pair }) => pair.entrada.punch_id)].join();
+  return checks.missing.length > 0 ? (
+    <MissingPunches month={props.month} dates={checks.missing} onOpenChange={props.onOpenChange} />
+  ) : (
+    <CloseForm
+      key={checked}
+      {...props}
+      checks={checks}
+      draft={draft}
+      onDraft={(change) => setDraft((current) => ({ ...current, ...change }))}
+    />
+  );
+}
+
+export function CloseTimeSheetDialog({ open, ...props }: DialogProps & { days: readonly SheetDay[] }) {
   return (
-    <Frame open={props.open} onOpenChange={props.onOpenChange}>
-      {checks.missing.length > 0 ? (
-        <MissingPunches month={props.month} dates={checks.missing} onOpenChange={props.onOpenChange} />
-      ) : (
-        <CloseForm key={checked} {...props} checks={checks} />
-      )}
+    <Frame open={open} onOpenChange={props.onOpenChange}>
+      <ClosingContent {...props} />
     </Frame>
   );
 }

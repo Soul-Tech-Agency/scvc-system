@@ -281,6 +281,18 @@ pub struct SalaryPreviewQuery {
     /// On register: the person, so a reference month finance already paid moves the start
     /// to next month (Erratum 4).
     partner_id: Option<Uuid>,
+    /// The answer about `previous_month`, as it will be saved; absent is already paid.
+    previous_month_paid: Option<bool>,
+}
+
+/// The previous month's salary, already past its due date, that finance has no payment for:
+/// ask whether it was paid before saving.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct PreviousMonthData {
+    /// `yyyy-mm`.
+    #[schema(example = "2026-10")]
+    reference_month: String,
+    due_on: NaiveDate,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -301,6 +313,9 @@ pub struct SalaryPreviewData {
     /// ("11/2026 já pago manualmente"); `null` otherwise.
     #[schema(required = true, example = "2026-10")]
     paid_reference_month: Option<String>,
+    /// `null` when there is nothing to ask.
+    #[schema(required = true)]
+    previous_month: Option<PreviousMonthData>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -340,6 +355,7 @@ pub async fn preview(
                 admitted_on: query.admitted_on,
                 employee_id: query.employee_id,
                 partner_id: query.partner_id,
+                previous_month_paid: query.previous_month_paid,
             },
         )
         .await?;
@@ -359,6 +375,10 @@ pub async fn preview(
                 })
                 .collect(),
             paid_reference_month,
+            previous_month: response.previous_month.map(|month| PreviousMonthData {
+                reference_month: month.reference_month.label(),
+                due_on: month.due_on,
+            }),
         },
     }))
 }

@@ -93,7 +93,7 @@ The screen prints it on A4, never cutting a line between pages, with a legend fo
 - **A pair over 12 hours that crosses midnight** (13:00 to 07:00: how a day with 3 punches looks once the next day's punch closes its last Entrada) must be corrected, or confirmed on its own with a reason, in `long_nights` (`long_nights_unconfirmed`). The reasons are kept in the closing's audit record, in `long_nights`.
 - **Any other pair over 12 hours** only asks for one confirmation, `confirm_long_days` (`long_days_unconfirmed`).
 
-Months closed before this rule stay closed and unchanged. A punch recorded or adjusted while the month is being closed answers 409 `conflict`.
+Months closed before this rule stay closed and unchanged. A punch recorded or adjusted while the month is being closed answers 409 `conflict` to whichever of the two comes second: the closing compares the punches it read with the ones stored, under the employee's lock.
 
 **Reopening:** only an owner reopens (user, 2026-12-29); `time_punch:update` is not enough. A punch recorded after a closing is held only while that closing stands. After a reopening and a new closing, it counts as usual: it was recorded before the new closing, so it closes the Entrada again, and the sheet changes at the new closing.
 
@@ -149,7 +149,7 @@ Adding, changing, disregarding, closing, and reopening are never the employee's 
 
 `GET /time-sheets/day?date=` answers, for the manager's screen:
 
-- **The day:** each employee current on that date (admitted on or before it, not terminated before it, not removed), with his name, kind, the day's pairs, its disregarded punches, and its minutes. Registered employees always appear, even with no punch, so a missing one shows. Diaristas appear only when they punched that day, because a diarista who didn't come isn't missing. Ordered by name in pt-BR collation (case and accents ignored: "Álvaro" before "Bruno"), then by id.
+- **The day:** each employee current on that date (admitted on or before it, not terminated before it, not removed), with his name, kind, the day's pairs, its disregarded punches, and its minutes. Who punched that day always appears. Who didn't appears according to the choice made for the person (`expected_to_punch`, see `docs/employees.md`), so a missing one shows; without a choice, registered employees appear, and a PJ or a diarista doesn't, because a diarista who didn't come isn't missing. Ordered by name in pt-BR collation (case and accents ignored: "Álvaro" before "Bruno"), then by id.
 - **The days to check:** across the employees, every day of the last 30 days up to the server's today (Brasília) with a pair marked `long` or `incomplete`, as `{ employee_id, employee_name, date, reasons: ["long_pair" | "incomplete"] }`, newest first. Days in a closed month are left out: they can't be adjusted anymore.
 - Not paginated: a company's employees fit one answer. `meta.server_time` as above.
 
@@ -172,7 +172,7 @@ Adding, changing, disregarding, closing, and reopening are never the employee's 
 
 ## Audit
 
-`staff.time_punch.register` (the own punch and an added one), `.change`, and `.disregard`; `staff.time_sheet_closing.register` and `.reopen`. The reasons are personal fields; the employee's partner and linked user are in `subject_ids`.
+`staff.time_punch.register` (the own punch and an added one), `.change`, and `.disregard`; `staff.time_sheet_closing.register` and `.reopen`. The reasons are personal fields, and those of closing and reopening a month need `time_punch:read` too (`read_permission`), because they can mention health; the employee's partner and linked user are in `subject_ids`.
 
 ## Tables
 

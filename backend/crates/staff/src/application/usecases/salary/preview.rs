@@ -5,7 +5,7 @@ use chrono::NaiveDate;
 use shared_kernel::{Actor, DomainError, UseCaseError};
 use uuid::Uuid;
 
-use super::{access, first_starts_month};
+use super::{PreviousMonth, access, first_set};
 use crate::application::ports::clock::Clock;
 use crate::application::ports::finance_directory::FinanceDirectory;
 use crate::application::repositories::traits::employee_repository::EmployeeRepository;
@@ -26,6 +26,8 @@ pub struct SalaryPreviewRequest {
     /// On register: the person's partner, so the preview applies Erratum 4's first-set
     /// check (with `employee_id`, the employee's partner is used).
     pub partner_id: Option<Uuid>,
+    /// As in the register and the update: `None` is already paid.
+    pub previous_month_paid: Option<bool>,
 }
 
 pub struct SalaryPreviewResponse {
@@ -33,6 +35,8 @@ pub struct SalaryPreviewResponse {
     pub months: Vec<PlannedMonth>,
     /// The reference month finance already paid, which moved the start to next month.
     pub paid_reference_month: Option<Month>,
+    /// The month to ask about before saving (FOL F2b).
+    pub previous_month: Option<PreviousMonth>,
 }
 
 /// What the launcher would launch now, without saving (Decision 8, Q-D2): the months,
@@ -119,7 +123,7 @@ impl SalaryPreviewUseCase {
                 .into_iter()
                 .collect();
         }
-        let Some(terms) = SalaryTerms::apply(
+        let Some(mut terms) = SalaryTerms::apply(
             kind,
             None,
             &SalaryChange {
@@ -144,23 +148,29 @@ impl SalaryPreviewUseCase {
                 today,
                 months: Vec::new(),
                 paid_reference_month: None,
+                previous_month: None,
             });
         };
         let mut paid_reference_month = None;
-        if let Some(partner_id) = partner_id.filter(|_| !has_terms) {
-            (starts_month, paid_reference_month) = first_starts_month(
+        let mut previous_month = None;
+        if !has_terms {
+            let first = first_set(
                 self.finance.as_ref(),
                 actor.company_id(),
                 partner_id,
                 admitted_on,
-                Month::of(today),
+                terms,
+                today,
+                request.previous_month_paid,
             )
             .await?;
+            terms = first.terms;
+            paid_reference_month = first.paid_reference_month;
+            previous_month = first.previous_month;
         }
-        let terms = terms.starting(starts_month);
         let planned = planned_months(
             terms.due_rule(),
-            salary_window(starts_month, admitted_on, terminated_on, today),
+            salary_window(terms.starts_month(), admitted_on, terminated_on, today),
         )?;
         let paid = match partner_id {
             Some(partner_id) if !planned.is_empty() => {
@@ -188,6 +198,7 @@ impl SalaryPreviewUseCase {
             today,
             months,
             paid_reference_month,
+            previous_month,
         })
     }
 }
@@ -222,6 +233,7 @@ mod tests {
             admitted_on: Some(date(admitted_on)),
             employee_id: None,
             partner_id: None,
+            previous_month_paid: None,
         }
     }
 
@@ -299,7 +311,13 @@ mod tests {
         let actor = owner(world.company_id);
 
         let pj = usecase
-            .handle(&actor, request("contractor", Some(10), "2024-03-01"))
+            .handle(
+                &actor,
+                SalaryPreviewRequest {
+                    previous_month_paid: Some(false),
+                    ..request("contractor", Some(10), "2024-03-01")
+                },
+            )
             .await
             .unwrap();
         let diarista = usecase
@@ -355,6 +373,79 @@ mod tests {
         );
         assert_eq!(months(&other), ["2026-11", "2026-12"]);
         assert_eq!(other.paid_reference_month, None);
+    }
+
+    #[tokio::test]
+    async fn a_month_past_its_due_date_is_asked_about_and_starts_as_already_paid() {
+        let world = World::new();
+        let usecase = usecase(&world, "2026-11-20");
+        let answered = |previous_month_paid| SalaryPreviewRequest {
+            previous_month_paid,
+            ..request("registered", None, "2026-03-02")
+        };
+        let due = |preview: &SalaryPreviewResponse| {
+            preview
+                .months
+                .iter()
+                .map(|month| month.due_on)
+                .collect::<Vec<_>>()
+        };
+
+        let silent = usecase
+            .handle(&owner(world.company_id), answered(None))
+            .await
+            .unwrap();
+        let unpaid = usecase
+            .handle(&owner(world.company_id), answered(Some(false)))
+            .await
+            .unwrap();
+
+        let october = |paid| PreviousMonth {
+            reference_month: Month::parse("2026-10").unwrap(),
+            due_on: date("2026-11-07"),
+            paid,
+        };
+        assert_eq!(silent.previous_month, Some(october(true)));
+        assert_eq!(due(&silent), [date("2026-12-05"), date("2027-01-07")]);
+        assert_eq!(unpaid.previous_month, Some(october(false)));
+        assert_eq!(due(&unpaid), [date("2026-11-07"), date("2026-12-05")]);
+    }
+
+    #[tokio::test]
+    async fn nothing_is_asked_before_the_due_date_for_a_new_hire_or_a_month_paid_in_finance() {
+        let world = World::new();
+        let paid =
+            world
+                .finance()
+                .salary_paid(world.company_id, world.carlos_partner, date("2026-10-01"));
+        let actor = owner(world.company_id);
+
+        let not_due = usecase(&world, "2026-11-07")
+            .handle(&actor, request("registered", None, "2026-03-02"))
+            .await
+            .unwrap();
+        let new_hire = usecase(&world, "2026-11-20")
+            .handle(&actor, request("registered", None, "2026-11-03"))
+            .await
+            .unwrap();
+        let in_finance = usecase_with(&world, "2026-11-20", paid)
+            .handle(
+                &actor,
+                SalaryPreviewRequest {
+                    partner_id: Some(world.carlos_partner),
+                    ..request("registered", None, "2026-03-02")
+                },
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(not_due.previous_month, None);
+        assert_eq!(new_hire.previous_month, None);
+        assert_eq!(in_finance.previous_month, None);
+        assert_eq!(
+            in_finance.paid_reference_month,
+            Some(Month::parse("2026-10").unwrap())
+        );
     }
 
     #[tokio::test]

@@ -4,6 +4,7 @@ import type { components } from "@/lib/api/schema";
 
 import type { SalaryLaunch } from "../api/salary";
 
+type PreviousMonth = components["schemas"]["PreviousMonthData"];
 type SalaryPreviewMonth = components["schemas"]["PreviewMonthData"];
 
 export const SALARY_CATEGORY = "01960000-0000-7000-8000-00000000ca01";
@@ -46,11 +47,14 @@ export function serveSalaryPreview(
   months: SalaryPreviewMonth[],
   queries: URLSearchParams[] = [],
   paidReferenceMonth: string | null = null,
+  previousMonth: PreviousMonth | null = null,
 ) {
   server.use(
     http.get("/employees/salary-preview", ({ request, response }) => {
       queries.push(new URL(request.url).searchParams);
-      return response(200).json({ data: { today: "2026-10-16", months, paid_reference_month: paidReferenceMonth } });
+      return response(200).json({
+        data: { today: "2026-10-16", months, paid_reference_month: paidReferenceMonth, previous_month: previousMonth },
+      });
     }),
   );
   return queries;

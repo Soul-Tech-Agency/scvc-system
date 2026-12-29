@@ -1513,6 +1513,7 @@ fn always_present_nullable_fields_are_required_and_nullable() {
                 "user_member_since",
                 "user_rehired",
                 "notes",
+                "expected_to_punch",
                 "deleted_at",
             ],
         ),
@@ -1598,7 +1599,8 @@ fn salaried_body(api: &Api) -> Value {
         "job_title": "Operador",
         "admitted_on": "2024-03-01",
         "salary": 250_000,
-        "salary_category_id": api.world.salary_category
+        "salary_category_id": api.world.salary_category,
+        "previous_month_paid": false
     })
 }
 
@@ -1720,6 +1722,95 @@ async fn a_salaried_kind_or_field_needs_employee_payment_read_and_create(pool: P
     assert_eq!(allowed, StatusCode::CREATED, "{answer}");
     assert_eq!(missing, StatusCode::UNPROCESSABLE_ENTITY);
     assert_eq!(invalid["error"]["field"], "pay_day");
+}
+
+/// The clock is the real one, so a pay day is asked about only once it has passed this month.
+#[sqlx::test(migrations = false)]
+async fn a_previous_month_past_its_due_date_is_informed_as_paid_by_default(pool: PgPool) {
+    let api = salary_api(&pool).await;
+    let today = days_ago(0);
+    let body = json!({
+        "partner_id": api.world.carlos_partner,
+        "kind": "contractor",
+        "job_title": "Manutenção",
+        "admitted_on": "2024-03-01",
+        "salary": 250_000,
+        "pay_day": 1,
+        "salary_category_id": api.world.salary_category
+    });
+
+    let (_, preview) = api
+        .owner(
+            Method::GET,
+            "/employees/salary-preview?kind=contractor&pay_day=1&admitted_on=2024-03-01",
+            None,
+        )
+        .await;
+    let (status, created) = api.owner(Method::POST, "/employees", Some(body)).await;
+
+    assert_eq!(status, StatusCode::CREATED, "{created}");
+    let reference = Month::of(today).previous().label();
+    let informed = &created["data"]["salary_informed_paid_month"];
+    if today == Month::of(today).first_day() {
+        assert_eq!(preview["data"]["previous_month"], Value::Null);
+        assert_eq!(*informed, Value::Null);
+    } else {
+        assert_eq!(
+            preview["data"]["previous_month"]["reference_month"],
+            reference.as_str()
+        );
+        assert_eq!(*informed, reference.as_str());
+    }
+    let overdue = created["data"]["launched_months"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|month| month["due_on"].as_str().unwrap() < today.to_string().as_str());
+    assert!(!overdue, "{created}");
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_choice_of_showing_without_punches_is_set_and_cleared(pool: PgPool) {
+    let api = salary_api(&pool).await;
+    let path = format!("/employees/{}", api.world.antonio.id());
+
+    let (_, before) = api.owner(Method::GET, &path, None).await;
+    let (status, chosen) = api
+        .owner(
+            Method::PATCH,
+            &path,
+            Some(json!({ "expected_to_punch": true })),
+        )
+        .await;
+    let (_, day) = api.owner(Method::GET, "/time-sheets/day", None).await;
+    let (_, kept) = api
+        .owner(
+            Method::PATCH,
+            &path,
+            Some(json!({ "job_title": "Colheita" })),
+        )
+        .await;
+    let (_, cleared) = api
+        .owner(
+            Method::PATCH,
+            &path,
+            Some(json!({ "expected_to_punch": null })),
+        )
+        .await;
+
+    assert_eq!(before["data"]["expected_to_punch"], Value::Null);
+    assert_eq!(status, StatusCode::OK, "{chosen}");
+    assert_eq!(chosen["data"]["expected_to_punch"], true);
+    assert!(
+        day["data"]["employees"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|row| row["employee_id"] == json!(api.world.antonio.id())),
+        "{day}"
+    );
+    assert_eq!(kept["data"]["expected_to_punch"], true);
+    assert_eq!(cleared["data"]["expected_to_punch"], Value::Null);
 }
 
 #[sqlx::test(migrations = false)]
@@ -1888,6 +1979,7 @@ mod qa {
             "salary_category_id",
             "salary_category_name",
             "salary_starts_month",
+            "salary_informed_paid_month",
         ] {
             assert_eq!(row[field], Value::Null, "list {field}");
             assert_eq!(one["data"][field], Value::Null, "get {field}");

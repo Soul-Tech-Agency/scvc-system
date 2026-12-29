@@ -81,6 +81,13 @@ pub struct RegisterEmployeeBody {
     pay_day: Option<i64>,
     /// An expense category of finance; required with `salary`.
     salary_category_id: Option<Uuid>,
+    /// Whether the previous month's salary, already past its due date, was paid: `true`, also
+    /// when absent, launches nothing for it. Only read when `salary-preview` answers a
+    /// `previous_month`.
+    previous_month_paid: Option<bool>,
+    /// Whether he appears on the day view even without a punch; absent or `null` follows his
+    /// kind (only `registered` appears).
+    expected_to_punch: Option<bool>,
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -114,6 +121,12 @@ pub struct UpdateEmployeeBody {
     #[serde(default, deserialize_with = "present")]
     #[schema(value_type = Option<NaiveDate>, example = "2026-11-01")]
     salary_starts_reference_month: Option<Option<NaiveDate>>,
+    /// As in the register, when the salary is set for the first time.
+    previous_month_paid: Option<bool>,
+    /// As in the register; `null` follows his kind again.
+    #[serde(default, deserialize_with = "present")]
+    #[schema(value_type = Option<bool>)]
+    expected_to_punch: Option<Option<bool>>,
     version: Option<i64>,
 }
 
@@ -158,6 +171,10 @@ pub struct EmployeeData {
     user_rehired: Option<bool>,
     #[schema(required = true)]
     notes: Option<String>,
+    /// The choice of showing him on the day view even without a punch; `null` follows his
+    /// kind (only `registered` appears).
+    #[schema(required = true)]
+    expected_to_punch: Option<bool>,
     /// Cents; `null` when not set or the caller lacks `employee_payment:read`.
     #[schema(required = true, example = 250_000)]
     salary: Option<i64>,
@@ -172,6 +189,10 @@ pub struct EmployeeData {
     /// `yyyy-mm`: the first month the schedule may launch.
     #[schema(required = true, example = "2026-11")]
     salary_starts_month: Option<String>,
+    /// `yyyy-mm`: the reference month informed as already paid when the salary was first set;
+    /// nothing was launched for it.
+    #[schema(required = true, example = "2026-10")]
+    salary_informed_paid_month: Option<String>,
     version: i64,
     created_at: DateTime<Utc>,
     #[schema(required = true)]
@@ -229,12 +250,14 @@ impl EmployeeData {
                 .user_id()
                 .map(|_| labels.user_rehired(employee.id())),
             notes: employee.notes().map(str::to_string),
+            expected_to_punch: employee.expected_to_punch(),
             salary: None,
             pay_day: None,
             salary_due_rule: None,
             salary_category_id: None,
             salary_category_name: None,
             salary_starts_month: None,
+            salary_informed_paid_month: None,
             version: employee.version(),
             created_at: employee.created_at(),
             deleted_at: employee.deleted_at(),
@@ -258,6 +281,7 @@ impl EmployeeData {
             .category_name(terms.category_id())
             .map(str::to_string);
         self.salary_starts_month = Some(terms.starts_month().label());
+        self.salary_informed_paid_month = terms.informed_paid_month().map(|month| month.label());
         self
     }
 
@@ -361,6 +385,8 @@ pub async fn register(
                 salary: body.salary,
                 pay_day: body.pay_day,
                 salary_category_id: body.salary_category_id,
+                previous_month_paid: body.previous_month_paid,
+                expected_to_punch: body.expected_to_punch,
             },
         )
         .await?;
@@ -480,7 +506,7 @@ pub async fn get(
     params(("id" = Uuid, Path, description = "The employee's id")),
     request_body(
         content = UpdateEmployeeBody,
-        description = "Only the fields that change: `job_title`, `admitted_on`, `notes`, `user_id` (`null` unlinks), `terminated_on` (`null` undoes a termination), `salary`, `salary_starts_reference_month` (with a new amount), `pay_day`, `salary_category_id` (a first salary needs the whole group), and the `version` read; any other field, `kind` included, answers 400"
+        description = "Only the fields that change: `job_title`, `admitted_on`, `notes`, `user_id` (`null` unlinks), `terminated_on` (`null` undoes a termination), `salary`, `salary_starts_reference_month` (with a new amount), `pay_day`, `salary_category_id` (a first salary needs the whole group), `previous_month_paid` (with a first salary), `expected_to_punch` (`null` follows the kind), and the `version` read; any other field, `kind` included, answers 400"
     ),
     responses(
         (status = 200, description = "The employee with the changes and `launched_months` (the months this change requested), `amount_changed_months` and `paid_at_old_amount` when the amount changed; `partner_document` and `user_phone` are `null` unless the caller has `employee:read`, the salary fields unless `employee_payment:read`", body = EmployeeBody),
@@ -514,6 +540,8 @@ pub async fn update(
                 pay_day: body.pay_day,
                 salary_category_id: body.salary_category_id,
                 salary_starts_reference_month: body.salary_starts_reference_month.flatten(),
+                previous_month_paid: body.previous_month_paid,
+                expected_to_punch: body.expected_to_punch,
                 version: body.version,
             },
         )

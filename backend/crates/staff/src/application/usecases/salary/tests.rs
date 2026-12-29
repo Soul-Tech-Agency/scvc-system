@@ -79,6 +79,8 @@ impl Kit {
             salary: Some(salary),
             pay_day: None,
             salary_category_id: Some(self.world.salary_category),
+            previous_month_paid: None,
+            expected_to_punch: None,
         }
     }
 
@@ -1119,7 +1121,15 @@ mod qa {
     #[tokio::test]
     async fn qa_registering_on_20_11_launches_november_overdue_and_december() {
         let kit = Kit::new();
-        let carlos = kit.carlos("2026-11-20").await;
+        let carlos = kit
+            .register(
+                "2026-11-20",
+                RegisterEmployeeRequest {
+                    previous_month_paid: Some(false),
+                    ..kit.registered(250_000, "2024-03-01")
+                },
+            )
+            .await;
 
         let mut rows: Vec<SalaryLaunch> = kit
             .world
@@ -1645,6 +1655,46 @@ mod first_salary {
         );
         let stored = kit.world.store.employees().into_iter().last().unwrap();
         assert_eq!(stored.salary().unwrap().starts_month().label(), "2026-11");
+    }
+
+    /// FOL F2b on update: the overdue month informed as paid is never launched, not even by
+    /// the job, and a later change of the salary keeps the information.
+    #[tokio::test]
+    async fn a_previous_month_informed_as_paid_on_update_stays_out_of_the_schedule() {
+        let kit = Kit::new();
+        let maria = kit.world.maria.clone();
+        let set = |salary| UpdateEmployeeRequest {
+            salary: Some(Some(salary)),
+            salary_category_id: Some(Some(kit.world.salary_category)),
+            ..UpdateEmployeeRequest::new(maria.id())
+        };
+
+        kit.update("2026-11-20", set(180_000)).await.unwrap();
+        kit.register_all().await;
+        kit.job("2026-11-21").await;
+        kit.update("2026-11-22", set(190_000)).await.unwrap();
+
+        assert_eq!(due_months(&kit), ["2026-12", "2027-01"]);
+        let stored = kit.world.store.employee(maria.id()).unwrap();
+        assert_eq!(
+            stored
+                .salary()
+                .unwrap()
+                .informed_paid_month()
+                .map(|month| month.label())
+                .as_deref(),
+            Some("2026-10")
+        );
+        let sets: Vec<_> = kit
+            .world
+            .store
+            .actions()
+            .into_iter()
+            .filter(|action| action.action == "staff.employee.salary_set")
+            .map(|action| action.after.unwrap())
+            .collect();
+        assert_eq!(sets[0]["previous_month_paid"], true);
+        assert!(sets[1].get("previous_month_paid").is_none());
     }
 
     /// E4-1, one manual Salário for October → launches start next month.

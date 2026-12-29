@@ -139,6 +139,11 @@ impl CloseTimeSheetUseCase {
             },
             today(),
         )?;
+        let read = self
+            .sources
+            .closings
+            .punches_read(actor.company_id(), employee.id())
+            .await?;
         let view = time_sheet(
             &self.sources,
             employee,
@@ -164,8 +169,12 @@ impl CloseTimeSheetUseCase {
         )
         .after(after)
         .personal_fields(["/long_nights"])
+        .read_permission("time_punch:read")
         .subject_ids(subjects(&view.employee));
-        self.sources.closings.register(&closing, &action).await?;
+        self.sources
+            .closings
+            .register(&closing, read, &action)
+            .await?;
 
         let names = closing_names(self.sources.memberships.as_ref(), Some(&closing)).await?;
         Ok(CloseTimeSheetResponse {
@@ -177,12 +186,20 @@ impl CloseTimeSheetUseCase {
 
 #[cfg(test)]
 mod tests {
+    use async_trait::async_trait;
     use chrono::Duration;
+    use shared_kernel::RepositoryError;
 
     use super::*;
+    use crate::application::repositories::fakes::store::FakeStore;
+    use crate::application::repositories::traits::time_sheet_closing_repository::{
+        PunchesRead, TimeSheetClosingRepository,
+    };
     use crate::application::usecases::fixtures::{
         World, at, conflict_code, days_ago, integration, invalid_field, member, owner, rule_code,
     };
+    use crate::enterprise::entities::time_punch::TimePunch;
+    use crate::enterprise::value_objects::punch_origin::PunchOrigin;
 
     fn usecase(world: &World) -> CloseTimeSheetUseCase {
         CloseTimeSheetUseCase::new(world.store.clone(), world.sources())
@@ -296,6 +313,7 @@ mod tests {
         assert!(closed.is_ok());
         let action = &world.store.actions()[0];
         assert_eq!(action.personal_fields, ["/long_nights"]);
+        assert_eq!(action.read_permission.as_deref(), Some("time_punch:read"));
         assert_eq!(
             action.after.as_ref().unwrap()["long_nights"],
             json!([{
@@ -373,12 +391,78 @@ mod tests {
         );
     }
 
-    #[tokio::test]
-    async fn a_punch_recorded_after_the_closing_took_its_time_makes_the_closing_retry() {
-        let world = World::new();
-        world.punch(&world.jose, chrono::Utc::now() + Duration::minutes(1));
+    /// A punch committed right after the closing started reading.
+    struct PunchedMeanwhile {
+        store: Arc<FakeStore>,
+        punch: TimePunch,
+    }
 
-        let result = usecase(&world)
+    #[async_trait]
+    impl TimeSheetClosingRepository for PunchedMeanwhile {
+        async fn open_of(
+            &self,
+            company_id: Uuid,
+            employee_ids: &[Uuid],
+        ) -> Result<Vec<TimeSheetClosing>, RepositoryError> {
+            self.store.open_of(company_id, employee_ids).await
+        }
+
+        async fn find_open(
+            &self,
+            company_id: Uuid,
+            employee_id: Uuid,
+            month: Month,
+        ) -> Result<Option<TimeSheetClosing>, RepositoryError> {
+            self.store.find_open(company_id, employee_id, month).await
+        }
+
+        async fn punches_read(
+            &self,
+            company_id: Uuid,
+            employee_id: Uuid,
+        ) -> Result<PunchesRead, RepositoryError> {
+            let read = self.store.punches_read(company_id, employee_id).await;
+            self.store.add_punch(self.punch.clone());
+            read
+        }
+
+        async fn register(
+            &self,
+            closing: &TimeSheetClosing,
+            read: PunchesRead,
+            action: &ActionPerformed,
+        ) -> Result<(), RepositoryError> {
+            TimeSheetClosingRepository::register(&*self.store, closing, read, action).await
+        }
+
+        async fn save(
+            &self,
+            closing: &TimeSheetClosing,
+            action: &ActionPerformed,
+        ) -> Result<(), RepositoryError> {
+            TimeSheetClosingRepository::save(&*self.store, closing, action).await
+        }
+    }
+
+    #[tokio::test]
+    async fn a_punch_recorded_while_the_month_is_closing_makes_the_closing_retry() {
+        let world = World::new();
+        let punch = TimePunch::new(
+            &world.jose,
+            PunchOrigin::Employee,
+            None,
+            at(days_ago(1), "12:00"),
+        )
+        .unwrap();
+        let sources = SheetSources {
+            closings: Arc::new(PunchedMeanwhile {
+                store: world.store.clone(),
+                punch,
+            }),
+            ..world.sources()
+        };
+
+        let result = CloseTimeSheetUseCase::new(world.store.clone(), sources)
             .handle(
                 &owner(world.company_id),
                 request(&world, last_month(), days_ago(0)),

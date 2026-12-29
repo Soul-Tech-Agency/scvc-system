@@ -143,6 +143,7 @@ pub struct SalaryTerms {
     due_rule: SalaryDueRule,
     category_id: Uuid,
     starts_month: Month,
+    informed_paid_month: Option<Month>,
 }
 
 pub struct SalaryTermsRecord {
@@ -151,6 +152,7 @@ pub struct SalaryTermsRecord {
     pub pay_day: Option<i16>,
     pub category_id: Uuid,
     pub starts_month: NaiveDate,
+    pub informed_paid_month: Option<NaiveDate>,
 }
 
 impl SalaryTerms {
@@ -160,6 +162,7 @@ impl SalaryTerms {
             due_rule: SalaryDueRule::restore(&record.due_rule, record.pay_day)?,
             category_id: record.category_id,
             starts_month: Month::restore(record.starts_month)?,
+            informed_paid_month: record.informed_paid_month.map(Month::restore).transpose()?,
         })
     }
 
@@ -226,6 +229,7 @@ impl SalaryTerms {
             due_rule,
             category_id,
             starts_month: current.map_or(starts_month, |terms| terms.starts_month),
+            informed_paid_month: current.and_then(|terms| terms.informed_paid_month),
         }))
     }
 
@@ -238,6 +242,14 @@ impl SalaryTerms {
     pub fn starting(self, starts_month: Month) -> Self {
         Self {
             starts_month,
+            ..self
+        }
+    }
+
+    /// The terms with the reference month informed as already paid at the first set.
+    pub fn informing_paid(self, informed_paid_month: Option<Month>) -> Self {
+        Self {
+            informed_paid_month,
             ..self
         }
     }
@@ -260,6 +272,10 @@ impl SalaryTerms {
 
     pub fn starts_month(&self) -> Month {
         self.starts_month
+    }
+
+    pub fn informed_paid_month(&self) -> Option<Month> {
+        self.informed_paid_month
     }
 }
 
@@ -290,7 +306,8 @@ pub fn admission_past_launch_message(due_month: Month) -> String {
 
 /// The month the schedule starts at when the salary is first set (Erratum 4, E4-1, user
 /// answer 1a): the current month `C`, unless the employee was admitted before `C` and
-/// finance already has a `Salário` payment for `reference_month_for(C)`; then `C + 1`.
+/// finance already has a `Salário` payment for `reference_month_for(C)`, or that month was
+/// informed as already paid (FOL F2b); then `C + 1`.
 pub fn first_starts_month(current: Month, admitted_on: NaiveDate, already_paid: bool) -> Month {
     if Month::of(admitted_on) < current && already_paid {
         current.next()
@@ -775,6 +792,7 @@ mod tests {
             pay_day,
             category_id: Uuid::now_v7(),
             starts_month: date("2026-11-01"),
+            informed_paid_month: None,
         };
 
         assert!(SalaryTerms::restore(record("fifth_business_day", None, 1)).is_ok());
@@ -783,5 +801,16 @@ mod tests {
         assert!(SalaryTerms::restore(record("fifth_business_day", Some(5), 1)).is_err());
         assert!(SalaryTerms::restore(record("fixed_day", Some(29), 1)).is_err());
         assert!(SalaryTerms::restore(record("fifth_business_day", None, 0)).is_err());
+        let informed = |day: &str| {
+            SalaryTerms::restore(SalaryTermsRecord {
+                informed_paid_month: Some(date(day)),
+                ..record("fifth_business_day", None, 1)
+            })
+        };
+        assert_eq!(
+            informed("2026-10-01").unwrap().informed_paid_month(),
+            Some(month("2026-10"))
+        );
+        assert!(informed("2026-10-02").is_err());
     }
 }

@@ -226,6 +226,15 @@ mod tests {
         for (statement, expected) in cases {
             assert_eq!(refused_by(statement, &pool).await, expected);
         }
+        let informed = |month: &'static str| {
+            sqlx::query("UPDATE staff.employee_salaries SET informed_paid_month = $1::date")
+                .bind(month)
+        };
+        assert_eq!(
+            refused_by(informed("2026-10-02"), &pool).await,
+            "employee_salaries_informed_paid_month_check"
+        );
+        assert_eq!(refused_by(informed("2026-10-01"), &pool).await, "accepted");
 
         let launch = |due_month: &'static str,
                       due_on: &'static str,

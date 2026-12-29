@@ -215,6 +215,8 @@ mod tests {
                 salary: None,
                 pay_day: None,
                 salary_category_id: None,
+                previous_month_paid: None,
+                expected_to_punch: None,
             },
         )
         .await

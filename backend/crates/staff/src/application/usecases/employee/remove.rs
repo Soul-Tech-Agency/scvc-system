@@ -266,6 +266,8 @@ mod tests {
                 salary: Some(250_000),
                 pay_day: None,
                 salary_category_id: Some(world.salary_category),
+                previous_month_paid: None,
+                expected_to_punch: None,
             },
         )
         .await;

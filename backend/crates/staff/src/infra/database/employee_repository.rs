@@ -19,13 +19,15 @@ use crate::enterprise::value_objects::salary::{SalaryTerms, SalaryTermsRecord};
 macro_rules! select_employees {
     () => {
         "SELECT id, company_id, partner_id, kind, user_id, job_title, admitted_on, terminated_on,
-                notes, version, created_at, deleted_at, salary_amount, salary_due_rule,
-                salary_pay_day, salary_category_id, salary_starts_month
+                notes, expected_to_punch, version, created_at, deleted_at, salary_amount,
+                salary_due_rule, salary_pay_day, salary_category_id, salary_starts_month,
+                salary_informed_paid_month
          FROM (SELECT e.id, e.company_id, e.partner_id, e.kind, e.user_id, e.job_title,
-                      e.admitted_on, e.terminated_on, e.notes, e.version, e.created_at,
-                      e.deleted_at, s.amount AS salary_amount, s.due_rule AS salary_due_rule,
-                      s.pay_day AS salary_pay_day, s.category_id AS salary_category_id,
-                      s.starts_month AS salary_starts_month
+                      e.admitted_on, e.terminated_on, e.notes, e.expected_to_punch, e.version,
+                      e.created_at, e.deleted_at, s.amount AS salary_amount,
+                      s.due_rule AS salary_due_rule, s.pay_day AS salary_pay_day,
+                      s.category_id AS salary_category_id, s.starts_month AS salary_starts_month,
+                      s.informed_paid_month AS salary_informed_paid_month
                FROM staff.employees e
                LEFT JOIN staff.employee_salaries s
                  ON s.employee_id = e.id AND s.company_id = e.company_id) employees"
@@ -38,9 +40,10 @@ macro_rules! select_employees {
 /// receives finance's answers (N1).
 pub(super) const LOCK_EMPLOYEE: &str =
     "SELECT e.id, e.company_id, e.partner_id, e.kind, e.user_id, e.job_title, e.admitted_on,
-        e.terminated_on, e.notes, e.version, e.created_at, e.deleted_at,
+        e.terminated_on, e.notes, e.expected_to_punch, e.version, e.created_at, e.deleted_at,
         s.amount AS salary_amount, s.due_rule AS salary_due_rule, s.pay_day AS salary_pay_day,
-        s.category_id AS salary_category_id, s.starts_month AS salary_starts_month
+        s.category_id AS salary_category_id, s.starts_month AS salary_starts_month,
+        s.informed_paid_month AS salary_informed_paid_month
  FROM staff.employees e
  LEFT JOIN staff.employee_salaries s ON s.employee_id = e.id AND s.company_id = e.company_id
  WHERE e.id = $1 AND e.company_id = $2
@@ -68,6 +71,7 @@ pub(super) struct EmployeeRow {
     admitted_on: NaiveDate,
     terminated_on: Option<NaiveDate>,
     notes: Option<String>,
+    expected_to_punch: Option<bool>,
     version: i64,
     created_at: DateTime<Utc>,
     deleted_at: Option<DateTime<Utc>>,
@@ -76,6 +80,7 @@ pub(super) struct EmployeeRow {
     salary_pay_day: Option<i16>,
     salary_category_id: Option<Uuid>,
     salary_starts_month: Option<NaiveDate>,
+    salary_informed_paid_month: Option<NaiveDate>,
 }
 
 impl EmployeeRow {
@@ -94,6 +99,7 @@ impl EmployeeRow {
             pay_day: self.salary_pay_day,
             category_id,
             starts_month,
+            informed_paid_month: self.salary_informed_paid_month,
         })
         .map(Some)
         .map_err(corrupt)
@@ -111,6 +117,7 @@ impl EmployeeRow {
             admitted_on: self.admitted_on,
             terminated_on: self.terminated_on,
             notes: self.notes,
+            expected_to_punch: self.expected_to_punch,
             salary,
             version: self.version,
             created_at: self.created_at,
@@ -425,8 +432,8 @@ pub(super) async fn insert_employee(
     sqlx::query(
         "INSERT INTO staff.employees
            (id, company_id, partner_id, kind, user_id, job_title, admitted_on, terminated_on,
-            notes, version, created_at, deleted_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)",
+            notes, version, created_at, deleted_at, expected_to_punch)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)",
     )
     .bind(employee.id())
     .bind(employee.company_id())
@@ -440,6 +447,7 @@ pub(super) async fn insert_employee(
     .bind(employee.version())
     .bind(employee.created_at())
     .bind(employee.deleted_at())
+    .bind(employee.expected_to_punch())
     .execute(&mut *conn)
     .await?;
     Ok(())
@@ -454,7 +462,7 @@ pub(super) async fn update_employee(
     let updated = sqlx::query(
         "UPDATE staff.employees
          SET user_id = $3, job_title = $4, admitted_on = $5, terminated_on = $6, notes = $7,
-             deleted_at = $8, version = version + 1,
+             deleted_at = $8, expected_to_punch = $10, version = version + 1,
              termination_published_at = CASE WHEN terminated_on IS NOT DISTINCT FROM $6
                                              THEN termination_published_at END
          WHERE id = $1 AND company_id = $2 AND version = $9",
@@ -468,6 +476,7 @@ pub(super) async fn update_employee(
     .bind(employee.notes())
     .bind(employee.deleted_at())
     .bind(employee.version())
+    .bind(employee.expected_to_punch())
     .execute(&mut *conn)
     .await?;
     if updated.rows_affected() != 1 {
@@ -476,7 +485,8 @@ pub(super) async fn update_employee(
     Ok(())
 }
 
-/// Writes the terms (the salary is never deleted by an update, Q-D4).
+/// Writes the terms (the salary is never deleted by an update, Q-D4). The start and the month
+/// informed as paid are of the first set only.
 pub(super) async fn write_salary(
     conn: &mut PgConnection,
     employee: &Employee,
@@ -488,8 +498,8 @@ pub(super) async fn write_salary(
     sqlx::query(
         "INSERT INTO staff.employee_salaries
            (employee_id, company_id, amount, due_rule, pay_day, category_id, starts_month,
-            updated_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+            informed_paid_month, updated_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
          ON CONFLICT (employee_id) DO UPDATE
          SET amount = EXCLUDED.amount, due_rule = EXCLUDED.due_rule,
              pay_day = EXCLUDED.pay_day, category_id = EXCLUDED.category_id,
@@ -507,6 +517,7 @@ pub(super) async fn write_salary(
     .bind(terms.pay_day().map(i16::from))
     .bind(terms.category_id())
     .bind(terms.starts_month().first_day())
+    .bind(terms.informed_paid_month().map(|month| month.first_day()))
     .bind(now)
     .execute(&mut *conn)
     .await?;
@@ -568,6 +579,27 @@ mod tests {
         assert_eq!(own.map(|employee| employee.id()), Some(world.jose.id()));
         assert!(before_admission.is_none());
         assert!(elsewhere.is_none());
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_choice_of_showing_without_punches_is_empty_until_someone_makes_it(pool: PgPool) {
+        let (repository, world) = stored(&pool).await;
+        let read = || async {
+            repository
+                .find_by_id(world.company_id, world.maria.id())
+                .await
+                .unwrap()
+                .unwrap()
+        };
+
+        let mut maria = read().await;
+        assert_eq!(maria.expected_to_punch(), None);
+        for choice in [Some(false), Some(true), None] {
+            maria.change_expected_to_punch(choice);
+            repository.save(&maria, &action(maria.id())).await.unwrap();
+            maria = read().await;
+            assert_eq!(maria.expected_to_punch(), choice);
+        }
     }
 
     #[sqlx::test(migrations = false)]

@@ -287,6 +287,7 @@ pub fn router_with_finance(
         salary::SalaryLaunchData,
         salary::SalaryLaunchListBody,
         salary::PreviewMonthData,
+        salary::PreviousMonthData,
         salary::SalaryPreviewData,
         salary::SalaryPreviewBody,
         time_punch::PunchRoleData,

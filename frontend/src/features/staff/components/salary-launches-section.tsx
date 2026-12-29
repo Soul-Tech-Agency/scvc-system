@@ -125,6 +125,11 @@ export function SalaryLaunchesSection({ employee, canEdit }: { employee: Employe
           <Link href={paymentsHref(employee.partner_id)}>Ver pagamentos</Link>
         </Button>
       </div>
+      {employee.salary_informed_paid_month ? (
+        <p className="text-sm text-muted-foreground">
+          {`${monthText(employee.salary_informed_paid_month)}: informado como pago`}
+        </p>
+      ) : null}
       {summary ? (
         <Alert variant="destructive" role="status">
           <AlertCircle aria-hidden="true" />

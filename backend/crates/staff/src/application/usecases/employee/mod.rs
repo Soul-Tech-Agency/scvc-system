@@ -197,6 +197,7 @@ pub fn employee_json(employee: &Employee) -> Value {
         "admitted_on": employee.admitted_on(),
         "terminated_on": employee.terminated_on(),
         "notes": employee.notes(),
+        "expected_to_punch": employee.expected_to_punch(),
         "deleted_at": employee.deleted_at(),
     })
 }

@@ -103,7 +103,8 @@ async fn hire_in(api: &Running, token: String, company: String, kind: &str, extr
         "job_title": "Operador de secador",
         "admitted_on": "2020-01-06",
         "salary": 300_000,
-        "salary_category_id": category_id
+        "salary_category_id": category_id,
+        "previous_month_paid": false
     });
     for (key, value) in extra.as_object().unwrap() {
         body[key] = value.clone();
@@ -577,7 +578,7 @@ async fn qa_s2_c_plus_1_paid_by_hand_and_c_plus_2_still_launched(pool: PgPool) {
                 &format!("/employees/{}", hired.employee_id),
                 Some(&hired.token),
                 Some(&hired.company),
-                Some(json!({ "salary": 300_000, "salary_category_id": hired.category_id })),
+                Some(json!({ "salary": 300_000, "salary_category_id": hired.category_id, "previous_month_paid": false })),
             )
             .await;
         assert_eq!(status, StatusCode::OK, "{body}");

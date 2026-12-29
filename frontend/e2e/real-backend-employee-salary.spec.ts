@@ -156,6 +156,7 @@ async function hireViaApi(
     admitted_on: "2026-09-01",
     salary: 300_000,
     salary_category_id: w.categoryId,
+    previous_month_paid: false,
     ...extra,
   });
   expect(hired.status, JSON.stringify(hired.body)).toBe(201);

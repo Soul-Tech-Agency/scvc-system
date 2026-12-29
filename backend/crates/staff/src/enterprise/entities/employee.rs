@@ -25,6 +25,7 @@ pub struct Employee {
     admitted_on: NaiveDate,
     terminated_on: Option<NaiveDate>,
     notes: Option<String>,
+    expected_to_punch: Option<bool>,
     salary: Option<SalaryTerms>,
     version: i64,
     created_at: DateTime<Utc>,
@@ -51,6 +52,7 @@ pub struct EmployeeRecord {
     pub admitted_on: NaiveDate,
     pub terminated_on: Option<NaiveDate>,
     pub notes: Option<String>,
+    pub expected_to_punch: Option<bool>,
     pub salary: Option<SalaryTerms>,
     pub version: i64,
     pub created_at: DateTime<Utc>,
@@ -87,6 +89,7 @@ impl Employee {
             admitted_on,
             terminated_on: None,
             notes: NOTES.optional(input.notes)?,
+            expected_to_punch: None,
             salary: None,
             version: 1,
             created_at: Utc::now(),
@@ -111,6 +114,7 @@ impl Employee {
             admitted_on: record.admitted_on,
             terminated_on: record.terminated_on,
             notes: record.notes,
+            expected_to_punch: record.expected_to_punch,
             salary: record.salary.filter(|_| record.kind.has_fixed_salary()),
             version: record.version,
             created_at: record.created_at,
@@ -152,6 +156,21 @@ impl Employee {
 
     pub fn notes(&self) -> Option<&str> {
         self.notes.as_deref()
+    }
+
+    /// The choice made for this person; `None` follows the kind (FOL F16).
+    pub fn expected_to_punch(&self) -> Option<bool> {
+        self.expected_to_punch
+    }
+
+    pub fn change_expected_to_punch(&mut self, expected: Option<bool>) {
+        self.expected_to_punch = expected;
+    }
+
+    /// Whether the day view lists him on a day without a punch, so his absence shows.
+    pub fn shows_without_punches(&self) -> bool {
+        self.expected_to_punch
+            .unwrap_or(self.kind == EmploymentKind::Registered)
     }
 
     /// The fixed salary (Registrado and PJ only); `None` for a Diarista and for
@@ -582,6 +601,31 @@ mod tests {
     }
 
     #[test]
+    fn the_choice_of_showing_without_punches_wins_over_the_kind() {
+        let of_kind = |kind: &'static str| {
+            Employee::new(NewEmployee {
+                kind: Some(kind),
+                ..input()
+            })
+            .unwrap()
+        };
+
+        for (kind, by_kind) in [
+            ("registered", true),
+            ("contractor", false),
+            ("day_laborer", false),
+        ] {
+            let mut employee = of_kind(kind);
+            assert_eq!(employee.expected_to_punch(), None);
+            assert_eq!(employee.shows_without_punches(), by_kind, "{kind}");
+            for choice in [true, false] {
+                employee.change_expected_to_punch(Some(choice));
+                assert_eq!(employee.shows_without_punches(), choice, "{kind}");
+            }
+        }
+    }
+
+    #[test]
     fn restore_refuses_a_termination_before_admission() {
         let employee = Employee::new(input()).unwrap();
         let record = EmployeeRecord {
@@ -594,6 +638,7 @@ mod tests {
             admitted_on: date("2024-03-01"),
             terminated_on: Some(date("2024-02-01")),
             notes: None,
+            expected_to_punch: None,
             salary: None,
             version: 1,
             created_at: employee.created_at(),

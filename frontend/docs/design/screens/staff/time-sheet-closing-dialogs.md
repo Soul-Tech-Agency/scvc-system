@@ -49,7 +49,7 @@ Call: `POST /employees/{id}/time-sheets/{yyyy-mm}/close` `{ signed_on, confirm_l
 |---|---|
 | 422 `invalid` on `signed_on` | `FieldError` under the date with the API's message; focus on it |
 | 422 `month_not_ended` | `Alert` destructive in the dialog with the API's message, "O mês ainda não terminou." (the button is not offered for the current month, so this is the net for a month that changed under the person) |
-| 422 `month_incomplete`, `long_nights_unconfirmed`, `long_days_unconfirmed` (the punches changed since the page was read) | `Alert` destructive with the API's message; the page reads the sheet again and the dialog shows the days above |
+| 422 `month_incomplete`, `long_nights_unconfirmed`, `long_days_unconfirmed` (the punches changed since the page was read) | `Alert` destructive with the API's message; the page reads the sheet again and the dialog shows the days above, keeping the warning, the date, and the reasons already typed |
 | 409 `month_already_closed` | `Alert` destructive with the API's message, "Este mês já foi fechado."; the page reads the sheet again and the dialog's button becomes "Fechar" |
 | 403 / 404 | `Alert` destructive with the API's message |
 | Network failure | `Alert` destructive: "Sem conexão com o servidor. Confira a internet e tente de novo."; the date stays |

@@ -74,6 +74,7 @@ impl ReopenTimeSheetUseCase {
         .before(closing_json(&before))
         .after(closing_json(&closing))
         .personal_fields(["/reopen_reason"])
+        .read_permission("time_punch:read")
         .subject_ids(subjects(&employee));
         self.time_sheet_closing_repository
             .save(&closing, &action)
@@ -158,6 +159,7 @@ mod tests {
         let action = &world.store.actions()[1];
         assert_eq!(action.action, "staff.time_sheet_closing.reopen");
         assert_eq!(action.personal_fields, ["/reopen_reason"]);
+        assert_eq!(action.read_permission.as_deref(), Some("time_punch:read"));
         assert!(world.store.closings()[0].is_reopened());
     }
 

@@ -606,7 +606,7 @@ async fn employee(
             Some(token),
             Some(company),
             Some(json!({ "partner_id": partner, "kind": "registered", "job_title": title, "admitted_on": "2020-01-06",
-                "salary": 300_000, "salary_category_id": category })),
+                "salary": 300_000, "salary_category_id": category, "previous_month_paid": false })),
         )
         .await;
     assert_eq!(status, StatusCode::CREATED, "{record}");
