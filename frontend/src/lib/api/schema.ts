@@ -64178,7 +64178,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The company's on-screen warning: `removals` counts the tickets not removed whose deletion episode is `in_review` (`GET /tickets?scale_review=removal`); `changes` the changes at the scale to review (always 0 until changed tickets are built); `reasons_pending` the tickets not removed with an episode not returned and no deletion reason (`scale_review=reason_pending`); `awaiting_links` the tickets not removed that wait for a link (`stock_status=awaiting_links`) and `rejected` the ones the stock refused, without the possible duplicates (`stock_status=rejected&possible_duplicate=false`), whatever `can_decide` says; `can_decide` is `true` when the caller is a user who can decide them (owner or `ticket:update`): the warning of the reviews is shown only to them */
+            /** @description The company's on-screen warning: `removals` counts the tickets not removed whose deletion episode is `in_review` (`GET /tickets?scale_review=removal`); `changes` the changes at the scale to review (`scale_review=change`); `reasons_pending` the tickets not removed with an episode not returned and no deletion reason (`scale_review=reason_pending`); `awaiting_links` the tickets not removed that wait for a link (`stock_status=awaiting_links`) and `rejected` the ones the stock refused, without the possible duplicates (`stock_status=rejected&possible_duplicate=false`), whatever `can_decide` says; `can_decide` is `true` when the caller is a user who can decide them (owner or `ticket:update`): the warning of the reviews is shown only to them */
             200: {
                 headers: {
                     [name: string]: unknown;

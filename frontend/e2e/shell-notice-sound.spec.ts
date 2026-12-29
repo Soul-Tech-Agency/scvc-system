@@ -11,7 +11,7 @@ import { expectAccessible, isPhone, openAs, weighing } from "./weighing-mock";
 
 const ONE_REFRESH = 61_000;
 
-type Counts = { removals: number; changes: number; reasons_pending: number };
+type Counts = { removals: number; changes: number; reasons_pending: number; awaiting_links?: number };
 
 function counting(counts: Counts): Handlers {
   return weighing({
@@ -176,6 +176,38 @@ test.describe("the sound of the notices", () => {
     await Promise.all(tabs.map(settle));
     await expect.poll(all).toHaveLength(2);
     expect((await all()).sort()).toEqual(["notice", "urgent"]);
+  });
+
+  test("shows one grouped toast, in one tab, that opens the bell on the first new card", async ({ page, context }) => {
+    const counts: Counts = { removals: 0, changes: 0, reasons_pending: 0 };
+    const tabs = [page, await context.newPage()];
+    for (const tab of tabs) {
+      await listen(tab);
+      await openAs(tab, "/balanca/tickets", counting(counts));
+      await expect(bellOf(tab)).toHaveAccessibleName("Avisos");
+      await touch(tab);
+      await bellOf(tab).focus();
+    }
+    const toastOf = (tab: Page) => tab.getByRole("region", { name: "Notificações" }).getByRole("listitem");
+
+    counts.removals = 1;
+    counts.awaiting_links = 3;
+    await Promise.all(tabs.map(refresh));
+    for (const tab of tabs) await expect(bellOf(tab)).toHaveAccessibleName("Avisos: 2");
+    const shown = async () => Promise.all(tabs.map((tab) => toastOf(tab).count()));
+    await expect.poll(async () => (await shown()).sort()).toEqual([0, 1]);
+    await settle(page);
+    const totals = await shown();
+    expect([...totals].sort()).toEqual([0, 1]);
+
+    const tab = tabs[totals.indexOf(1)];
+    await expect(toastOf(tab)).toContainText("2 avisos novos.");
+    await expect(bellOf(tab)).toBeFocused();
+    await tab.getByRole("button", { name: "Ver avisos" }).click();
+
+    const notices = tab.getByRole("dialog", { name: "Avisos" });
+    await expect(notices.getByRole("link", { name: /Exclusão para revisar/ })).toBeFocused();
+    await expect(toastOf(tab)).toHaveCount(0);
   });
 
   test("sounds with every tab hidden, once and in one tab only", async ({ page, context }) => {

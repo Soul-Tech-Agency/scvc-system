@@ -1,11 +1,12 @@
 "use client";
 
 import { Bell } from "lucide-react";
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 
 import { useCertificateNotices } from "@/components/shared/certificate-expiry-notice";
-import { NoticeList } from "@/components/shared/notice-list";
+import { NoticeList, noticeLinkId } from "@/components/shared/notice-list";
 import { PURGE_SIGNAL, useNoticeSound } from "@/components/shared/use-notice-sound";
+import { useNoticeToast } from "@/components/shared/use-notice-toast";
 import { useWeighingNotices } from "@/components/shared/weighing-notices";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -78,12 +79,32 @@ export function NoticeBell({
   const isDesktop = useMediaQuery("(min-width: 768px)", true);
   const titleId = useId();
   const [open, setOpen] = useState(false);
-  const { isMoving, stopMoving } = useNoticeSound(companyId, [
-    ...sources.flatMap((source) => source.signals),
-    { id: PURGE_SIGNAL, count: purge.isScheduled ? 1 : 0, tone: "urgent", readAt: purge.readAt },
-  ]);
-
+  const target = useRef<string | null>(null);
   const notices = sources.flatMap((source) => source.notices);
+
+  const focusTarget = (event?: Event) => {
+    const link = target.current === null ? null : document.getElementById(noticeLinkId(target.current));
+    if (event || link) target.current = null;
+    if (!link) return;
+    event?.preventDefault();
+    link.focus();
+  };
+  const openAt = (noticeId: string) => {
+    target.current = noticeId;
+    setOpen(true);
+    focusTarget();
+  };
+
+  const toastArrivals = useNoticeToast(notices, openAt);
+  const { isMoving, stopMoving } = useNoticeSound(
+    companyId,
+    [
+      ...sources.flatMap((source) => source.signals),
+      { id: PURGE_SIGNAL, count: purge.isScheduled ? 1 : 0, tone: "urgent", readAt: purge.readAt },
+    ],
+    toastArrivals,
+  );
+
   const failed = sources.filter((source) => source.hasFailed);
   const isLoading = sources.some((source) => source.isLoading);
   const label = noticesLabel(notices.length);
@@ -131,7 +152,7 @@ export function NoticeBell({
     return (
       <Sheet open={open} onOpenChange={setOpen}>
         <SheetTrigger asChild>{trigger}</SheetTrigger>
-        <SheetContent side="bottom" aria-describedby={undefined}>
+        <SheetContent side="bottom" aria-describedby={undefined} onOpenAutoFocus={focusTarget}>
           <SheetHeader>
             <SheetTitle>{NOTICES_TEXTS.title}</SheetTitle>
           </SheetHeader>
@@ -147,6 +168,7 @@ export function NoticeBell({
       <PopoverContent
         align="end"
         aria-labelledby={titleId}
+        onOpenAutoFocus={focusTarget}
         className="max-h-(--radix-popover-content-available-height) w-96 max-w-[calc(100vw-2rem)] gap-3 overflow-y-auto"
       >
         <h2 id={titleId} className="font-heading text-base font-semibold">

@@ -10,7 +10,7 @@ const TURN_LIMIT_MS = 3_000;
 const CHANNEL = "som-dos-avisos";
 
 export type Rise = { key: string; count: number; tone: NoticeTone; lowerAt: number; at: number };
-type Heard = { key: string; count: number; at: number };
+export type Heard = { key: string; count: number; at: number };
 type Sound = { tone: NoticeTone | null; at: number; heard: Heard[] };
 
 let pending: Rise[] = [];
@@ -35,12 +35,15 @@ export function joinNoticeSounds(): () => void {
   };
 }
 
+export function isUnknown(rise: Rise, known: Heard | undefined): boolean {
+  return !known || known.at < rise.lowerAt || known.count < rise.count;
+}
+
 function isNew(rise: Rise, now: number): boolean {
   if (now - rise.at > LATE_MS) return false;
   const known = heard.get(rise.key);
-  if (!known) return true;
-  if (rise.key === OFFLINE_SIGNAL && now - known.at < OFFLINE_SOUND_EVERY_MS) return false;
-  return known.at < rise.lowerAt || known.count < rise.count;
+  if (known && rise.key === OFFLINE_SIGNAL && now - known.at < OFFLINE_SOUND_EVERY_MS) return false;
+  return isUnknown(rise, known);
 }
 
 function isTogether(tone: NoticeTone, now: number): boolean {
@@ -48,7 +51,7 @@ function isTogether(tone: NoticeTone, now: number): boolean {
   return tone === "notice" || last.tone === "urgent";
 }
 
-function hold(): Promise<void> {
+export function holdTurn(): Promise<void> {
   return new Promise((resolve) => window.setTimeout(resolve, TONE_MS));
 }
 
@@ -74,20 +77,19 @@ async function soundOnce(rises: Rise[]): Promise<void> {
   };
   remember(sound);
   channel?.postMessage(sound);
-  if (navigator.locks) await hold();
+  if (navigator.locks) await holdTurn();
 }
 
 function isTimeout(error: unknown): boolean {
   return typeof error === "object" && error !== null && "name" in error && error.name === "TimeoutError";
 }
 
-async function soundInTurn(rises: Rise[]): Promise<void> {
+export async function inTurn(name: string, work: () => Promise<void>): Promise<void> {
+  if (!navigator.locks) return work();
   try {
-    await navigator.locks.request(CHANNEL, { signal: AbortSignal.timeout(TURN_LIMIT_MS) }, () =>
-      untilFrozen(soundOnce(rises)),
-    );
+    await navigator.locks.request(name, { signal: AbortSignal.timeout(TURN_LIMIT_MS) }, () => untilFrozen(work()));
   } catch (error) {
-    if (isTimeout(error)) await soundOnce(rises);
+    if (isTimeout(error)) await work();
   }
 }
 
@@ -97,8 +99,7 @@ function flush(): void {
   const rises = pending;
   pending = [];
   if (!isNoticeSoundOn() || !canPlayNoticeTones()) return;
-  const sounding = navigator.locks ? soundInTurn(rises) : soundOnce(rises);
-  sounding.catch(() => undefined);
+  inTurn(CHANNEL, () => soundOnce(rises)).catch(() => undefined);
 }
 
 export function soundFor(rises: Rise[]): void {

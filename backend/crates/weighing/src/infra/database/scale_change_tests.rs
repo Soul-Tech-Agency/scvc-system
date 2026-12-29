@@ -1,12 +1,19 @@
 use std::sync::Arc;
 
+use axum::body::{Body, to_bytes};
+use axum::http::{Request, StatusCode};
 use chrono::{Duration, Utc};
+use serde_json::{Value, json};
 use shared_kernel::events::InboxEntry;
 use shared_kernel::{Actor, PageRequest, UseCaseError};
 use sqlx::PgPool;
+use tower::ServiceExt;
 use uuid::Uuid;
 
+use crate::application::ports::fakes::closed_harvests::FakeClosedHarvests;
+use crate::application::ports::fakes::scale_program_source::FakeScaleProgramSource;
 use crate::application::ports::fakes::ticket_link_directory::FakeTicketLinkDirectory;
+use crate::application::ports::scale_program_source::ScaleProgramManifest;
 use crate::application::repositories::traits::scale_repository::ScaleRepository;
 use crate::application::repositories::traits::ticket_repository::{
     ReversalCap, TicketFilter, TicketRepository,
@@ -27,10 +34,12 @@ use crate::application::usecases::ticket::report_presence::{
 };
 use crate::enterprise::entities::ticket::Ticket;
 use crate::enterprise::entities::ticket_change::{CorrectionSource, FieldValue};
+use crate::enterprise::value_objects::awaiting_alert::AwaitingAlertMode;
 use crate::enterprise::value_objects::scale_review::{
     RedoStatus, ReviewReason, ScaleChangeStatus, ScaleReview,
 };
 use crate::enterprise::value_objects::stock_status::StockStatus;
+use crate::infra::database::manual_exits::fakes::FakeManualExits;
 use crate::infra::database::scale_repository::PgScaleRepository;
 use crate::infra::database::testing::PgWorld;
 
@@ -301,6 +310,52 @@ async fn a_change_in_review_is_listed_and_counted(pool: PgPool) {
         .await
         .unwrap();
     assert_eq!(summary.changes, 1);
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_routes_list_and_count_a_change_in_review_alike(pool: PgPool) {
+    let bench = Bench::new(pool).await;
+    let ticket = bench.posted("9001").await;
+    let mut producer = weight("9001", 33_000, "e-2", &bench.pg);
+    producer.participants[0].external_id = "16".to_string();
+    let world = &bench.pg.world;
+    let router = crate::infra::http::router(
+        bench.pg.pool.clone(),
+        Arc::new(world.partners()),
+        Arc::new(world.products()),
+        Arc::new(world.harvests()),
+        Arc::new(world.memberships()),
+        AwaitingAlertMode::Hourly,
+        Arc::new(FakeScaleProgramSource::answering(
+            ScaleProgramManifest::NotConfigured,
+        )),
+        Arc::new(FakeClosedHarvests::default()),
+        Arc::new(FakeManualExits::default()),
+    );
+    let get = async |uri: &str| -> Value {
+        let mut request = Request::get(uri).body(Body::empty()).unwrap();
+        request
+            .extensions_mut()
+            .insert(owner(bench.pg.company_id()));
+        let response = router.clone().oneshot(request).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK, "{uri}");
+        let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        serde_json::from_slice(&body).unwrap()
+    };
+    let summary = get("/scale-reviews/summary").await;
+    assert_eq!(summary["data"]["changes"], 0);
+
+    in_stock(bench.send(producer).await);
+
+    let listed = get("/tickets?scale_review=change").await;
+    assert_eq!(listed["meta"]["total"], 1);
+    assert_eq!(listed["data"][0]["id"], ticket.id().to_string());
+    let summary = get("/scale-reviews/summary").await;
+    assert_eq!(
+        summary["data"],
+        json!({ "removals": 0, "changes": 1, "reasons_pending": 0,
+                "awaiting_links": 0, "rejected": 0, "can_decide": true })
+    );
 }
 
 #[sqlx::test(migrations = false)]

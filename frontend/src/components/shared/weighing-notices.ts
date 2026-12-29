@@ -12,6 +12,9 @@ import {
 import { PARTICIPANT_CODES_PATH, PRODUCT_CODES_PATH, TICKETS_PATH } from "@/lib/routes";
 
 export const LINK_CODES_LABEL = "Vincular códigos";
+const REVIEW_NOTICE = "scale-review";
+const LINKS_NOTICE = "tickets-awaiting-links";
+const REJECTED_NOTICE = "tickets-rejected";
 
 function counted(count: number, one: string, many: string): string {
   return `${formatCount(count)} ${count === 1 ? one : many}`;
@@ -35,7 +38,7 @@ function scaleNotices(summary: ScaleReviewSummary): AppNotice[] {
   const notices: AppNotice[] = [];
   if (removals > 0 || changes > 0) {
     notices.push({
-      id: "scale-review",
+      id: REVIEW_NOTICE,
       category: "scale",
       ...reviewWords(removals, changes),
       count: removals + changes,
@@ -67,7 +70,7 @@ function ticketNotices(summary: ScaleReviewSummary, membership: Membership): App
   const notices: AppNotice[] = [];
   if (awaiting > 0) {
     notices.push({
-      id: "tickets-awaiting-links",
+      id: LINKS_NOTICE,
       category: "tickets",
       title: "Aguardando vínculo",
       detail: awaiting === 1 ? "Ainda não entrou no estoque" : "Ainda não entraram no estoque",
@@ -78,7 +81,7 @@ function ticketNotices(summary: ScaleReviewSummary, membership: Membership): App
   }
   if (rejected > 0) {
     notices.push({
-      id: "tickets-rejected",
+      id: REJECTED_NOTICE,
       category: "tickets",
       title: rejected === 1 ? "Recusado pelo estoque" : "Recusados pelo estoque",
       detail: rejected === 1 ? "Precisa de correção" : "Precisam de correção",
@@ -92,15 +95,27 @@ function ticketNotices(summary: ScaleReviewSummary, membership: Membership): App
 function weighingSignals(summary: ScaleReviewSummary, readAt: number): NoticeSignal[] {
   const reviews: NoticeSignal[] = summary.can_decide
     ? [
-        { id: "scale-removals", count: summary.removals, tone: "notice", readAt },
-        { id: "scale-changes", count: summary.changes, tone: "notice", readAt },
+        { id: "scale-removals", count: summary.removals, tone: "notice", readAt, toastFor: REVIEW_NOTICE },
+        { id: "scale-changes", count: summary.changes, tone: "notice", readAt, toastFor: REVIEW_NOTICE },
         { id: "scale-reasons", count: summary.reasons_pending, tone: "notice", readAt },
       ]
     : [];
   return [
     ...reviews,
-    { id: "tickets-awaiting-links", count: summary.awaiting_links > 0 ? 1 : 0, tone: "notice", readAt },
-    { id: "tickets-rejected", count: summary.rejected > 0 ? 1 : 0, tone: "notice", readAt },
+    {
+      id: LINKS_NOTICE,
+      count: summary.awaiting_links > 0 ? 1 : 0,
+      tone: "notice",
+      readAt,
+      toastFor: LINKS_NOTICE,
+    },
+    {
+      id: REJECTED_NOTICE,
+      count: summary.rejected > 0 ? 1 : 0,
+      tone: "notice",
+      readAt,
+      toastFor: REJECTED_NOTICE,
+    },
   ];
 }
 

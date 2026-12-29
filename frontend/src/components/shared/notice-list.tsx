@@ -24,6 +24,10 @@ function spoken({ category, isUrgent }: AppNotice): string {
   return [isUrgent ? URGENT.word : null, CATEGORIES[category].name].filter(Boolean).join(", ");
 }
 
+export function noticeLinkId(noticeId: string): string {
+  return `aviso-${noticeId}`;
+}
+
 function NoticeCard({ notice, onFollow }: { notice: AppNotice; onFollow: () => void }) {
   const category = CATEGORIES[notice.category];
   const { card, accent } = notice.isUrgent ? URGENT : category;
@@ -39,6 +43,7 @@ function NoticeCard({ notice, onFollow }: { notice: AppNotice; onFollow: () => v
       <Icon aria-hidden="true" className={cn("size-5 shrink-0", accent)} />
       <div className="min-w-0 flex-1 @max-[16rem]:order-last @max-[16rem]:basis-full">
         <Link
+          id={noticeLinkId(notice.id)}
           href={notice.href}
           onClick={onFollow}
           className="block outline-none after:absolute after:inset-0 after:rounded-xl focus-visible:after:ring-2 focus-visible:after:ring-ring focus-visible:after:ring-inset"
