@@ -20,7 +20,7 @@ use crate::application::usecases::sharing::register_offer::{
     RegisterAccountOfferRequest, RegisterAccountOfferUseCase,
 };
 use crate::enterprise::entities::account::Account;
-use crate::enterprise::entities::category::Category;
+use crate::enterprise::entities::category::{Category, CategoryRecord};
 use crate::enterprise::entities::intercompany_payment::PaymentSide;
 use crate::enterprise::entities::title::{InstallmentDraft, Title, TitleDraft};
 use crate::enterprise::value_objects::account_kind::AccountKind;
@@ -224,6 +224,50 @@ async fn the_payment_writes_both_companies_and_audits_each_with_its_own_ids() {
         .map(|action| action.company_id)
         .collect();
     assert_eq!(copies, [Some(kit.grain), Some(kit.farm)]);
+}
+
+#[tokio::test]
+async fn the_description_of_a_payment_is_read_in_both_audits_only_by_who_reads_the_title() {
+    let kit = Kit::new().await;
+    let parts = kit.title(kit.grain, TitleKind::Payable);
+    let salary = kit.title(kit.grain, TitleKind::Payable);
+    kit.store.seed(|state| {
+        let category = state
+            .categories
+            .iter_mut()
+            .find(|category| category.id() == salary.category_id())
+            .unwrap();
+        *category = Category::restore(CategoryRecord {
+            id: salary.category_id(),
+            company_id: kit.grain,
+            name: "Folha".to_string(),
+            kind: CategoryKind::Expense,
+            system_key: None,
+            is_payroll: true,
+            created_at: salary.created_at(),
+            deleted_at: None,
+        })
+        .unwrap();
+    });
+
+    for (title, readers) in [(parts, "title:read"), (salary, "payroll:read")] {
+        kit.store.seed(|state| state.actions.clear());
+        kit.register(&kit.owner_in(kit.grain), kit.request(title.id(), kit.card))
+            .await
+            .unwrap();
+
+        let state = kit.store.state();
+        let copies: Vec<_> = state
+            .actions
+            .iter()
+            .filter(|action| action.action == "finance.intercompany_payment.create")
+            .collect();
+        assert_eq!(copies.len(), 2);
+        for copy in copies {
+            assert_eq!(copy.read_permission.as_deref(), Some(readers));
+            assert!(copy.personal_fields.contains(&"/description".to_string()));
+        }
+    }
 }
 
 #[tokio::test]

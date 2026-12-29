@@ -5,6 +5,8 @@
 **Builds on:** ADR 0034 D15 (the service-contract waiver, #84 release A, built on `agent/wv1`, not on `main` yet); ADR 0019 (partner contracts; sócios are Settings `shareholder_ids`, table `finance.settings_shareholders`).
 **Amends:** ADR 0034 D15.1 (the sócio exemption comes first, Delta 15 there) and ADR 0019's context (a sócio's load is fee-free while the switch is on).
 
+> **Amended (user, 2026-12-29): there is no switch any more.** A shareholder's withdrawal has no fee by default, whatever `shareholder_withdrawals_fee_free` says. One withdrawal may still have a fee set or taken out by who has `withdrawal:update`, with the history in the audit (D3). The switch left the screen; its column, its API field and its export column stay with the stored values and decide nothing. Withdrawals registered before are unchanged, and who isn't a shareholder pays as before. Everywhere below, "the switch is on" reads as "always"; D4 and the switch's cases in D8 are history.
+
 ## Context
 
 Every exit from a producer's balance becomes a `Withdrawal` in `finance` (`application/usecases/movement/apply.rs`, `exit`, the `Some(producer_id)` branch): today on `main` it asks `service_contracts.waiving(...)`, else charges the Settings `drying_cleaning_fee_per_sack` and creates the receivable; with no Settings fee it stays `Pending` and is priced later by `settings/update.rs` (`withdrawals.pending`). On `agent/wv1` (D15) the same branch reads `waiver_balances`, calls `withdrawal.waive(&balances)` (allocations, `waived_quantity`) and charges only `charged_quantity`. The company's policy (user, 2026-12-01) is that its sócios pay no fee to take their own grain out.
@@ -15,7 +17,7 @@ Every exit from a producer's balance becomes a `Withdrawal` in `finance` (`appli
 
 - In `exit`, the producer branch, **once, when the withdrawal is created**, in the same transaction as today. The Settings read moves up, before the waiver:
   1. `settings = repositories.settings.get(company)`;
-  2. if `settings.exempts_shareholder(producer_id)` (switch on **and** `producer_id ∈ shareholder_ids`): `withdrawal.exempt_as_shareholder()?`; **skip** `waiver_balances` (and with it D15.6's lock step 1: the withdrawal moves no remaining) and skip the fee; no title;
+  2. if `settings.exempts_shareholder(producer_id)` (`producer_id ∈ shareholder_ids`; the switch is no longer read, 2026-12-29): `withdrawal.exempt_as_shareholder()?`; **skip** `waiver_balances` (and with it D15.6's lock step 1: the withdrawal moves no remaining) and skip the fee; no title;
   3. else exactly as D15 (waiver, then the fee on `charged_quantity`, or `Pending` without a Settings fee).
 - `exempt_as_shareholder()` (domain, `Withdrawal`): refuses an undone withdrawal (`check_chargeable`) and one already charged or waived (`withdrawal_waiver_written`, as `waive`); sets `fee_exemption = Some(FeeExemption::Shareholder)` and `charge_fee(0)`, so it is `Priced`, `fee_per_sack` 0, value 0, **also with no Settings fee** (Q-3: never `Pending`).
 - **Frozen at creation.** `fee_exemption` is written only by `exempt_as_shareholder` at creation and never changes afterwards; no use case reads Settings to revalue an existing withdrawal for this rule. A Settings change (the switch, `shareholder_ids`) recalculates nothing (AC-5). The Settings fee repricing (`settings/update.rs`) touches only `Pending` withdrawals, which an exempt one never is; a sócio's `Pending` withdrawal created before the switch was on is not exempt and is priced as today.
@@ -36,7 +38,7 @@ Every exit from a producer's balance becomes a `Withdrawal` in `finance` (`appli
 - Audit as today: `finance.withdrawal.update`, before and after (both carry `fee_exemption`, D7), `subject_ids` the producer.
 - Cancel and reversal: unchanged; an exempt withdrawal without a manual fee has no title, so it ends `Canceled`/`Reverted` with nothing to remove (AC-7). Partner contract link (ADR 0019): unchanged, creates no title (AC-8).
 
-### D4 The switch `shareholder_withdrawals_fee_free` (Q-6, AC-0, AC-11)
+### D4 The switch `shareholder_withdrawals_fee_free` (Q-6, AC-0, AC-11): decides nothing since 2026-12-29
 
 - `finance.settings.shareholder_withdrawals_fee_free BOOLEAN NOT NULL DEFAULT false` (D6). The repository answers `false` for a company with no Settings row (as it defaults the other fields), so a new company starts off.
 - Entity `Settings`: the field, `set_shareholder_withdrawals_fee_free(bool)`, and `exempts_shareholder(partner_id) -> bool`.

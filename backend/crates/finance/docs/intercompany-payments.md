@@ -69,7 +69,7 @@ While credit cards aren't offered (`CREDIT_CARDS_OFFERED`), paying with one and 
 
 ## Audit (Decision 7)
 
-`finance.intercompany_payment.create` / `.remove`: one `ActionPerformed` per company (the active one first), each with only its company's record ids and the other company's **name**; `/description` and `/account_name` are personal fields. B's copy names the settlement (and its title's partner as subject), the title and the payable; A's copy names the account, the transaction and the receivable.
+`finance.intercompany_payment.create` / `.remove`: one `ActionPerformed` per company (the active one first), each with only its company's record ids and the other company's **name**; `/description` and `/account_name` are personal fields, and both copies of `.create` show them only to who has `title:read`, or `payroll:read` when the title paid was a payroll one or its mark isn't known (2026-12-29). B's copy names the settlement (and its title's partner as subject), the title and the payable; A's copy names the account, the transaction and the receivable.
 
 ## Locks (Delta 3b, DBA 3.1)
 

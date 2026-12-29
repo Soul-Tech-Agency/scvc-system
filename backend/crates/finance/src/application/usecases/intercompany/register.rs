@@ -2,7 +2,7 @@ use chrono::{NaiveDate, Utc};
 use serde_json::json;
 use shared_kernel::events::ActionPerformed;
 use shared_kernel::idempotency::{Attempt, Outcome, RequestKey, once};
-use shared_kernel::value_objects::capped_money;
+use shared_kernel::value_objects::{PAYROLL_READ, capped_money};
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
@@ -311,6 +311,10 @@ impl RegisterIntercompanyPaymentUseCase {
             reversal: None,
         });
 
+        let readers = match payroll {
+            Some(false) => "title:read",
+            _ => PAYROLL_READ,
+        };
         let expense_copy = ActionPerformed::new(
             actor,
             "finance.intercompany_payment.create",
@@ -329,6 +333,7 @@ impl RegisterIntercompanyPaymentUseCase {
             "installments": entry.as_ref().map(|entry| entry.installments.len()),
         }))
         .personal_fields(["/description", "/account_name"])
+        .read_permission(readers)
         .subject_ids(title.partner_id());
         let account_copy = ActionPerformed::new(
             actor,
@@ -355,7 +360,8 @@ impl RegisterIntercompanyPaymentUseCase {
                     .collect::<Vec<_>>()
             }),
         }))
-        .personal_fields(["/description", "/account_name"]);
+        .personal_fields(["/description", "/account_name"])
+        .read_permission(readers);
 
         let mut periods = vec![PeriodTouch::month(expense_company, request.settled_on)];
         if card.is_none() {
