@@ -144,9 +144,15 @@ impl Kit {
     }
 
     pub fn require_approval(&self) {
-        let company_id = self.company_id;
-        self.store
-            .seed(|state| state.settings.push(Settings::restore(company_id, true)));
+        self.seed_settings(Settings::restore(self.company_id, true, None));
+    }
+
+    pub fn require_approval_from(&self, amount: i64) {
+        self.seed_settings(Settings::restore(self.company_id, true, Some(amount)));
+    }
+
+    fn seed_settings(&self, settings: Settings) {
+        self.store.seed(|state| state.settings.push(settings));
     }
 
     pub fn seed(&self, request: &PurchaseRequest) {

@@ -45,7 +45,7 @@ const APPROVAL_REQUIRED: (&str, &str) = (
 );
 const APPROVAL_NOT_REQUIRED: (&str, &str) = (
     "approval_not_required",
-    "A companhia não exige aprovação. Marque a compra direto.",
+    "A companhia não exige aprovação para esta compra. Marque a compra direto.",
 );
 const AWAITING_APPROVAL: (&str, &str) = (
     "purchase_request_awaiting_approval",
@@ -744,6 +744,16 @@ impl PurchaseRequest {
             CHOICE_REASON.optional(selection.reason.as_deref())?
         };
         Choice::new(quote_id, store_name, amount, reason, chosen_by, now)
+    }
+
+    pub fn amount_of(&self, selection: &Selection) -> Option<i64> {
+        if self.quotes.is_empty() {
+            return selection.amount;
+        }
+        selection
+            .quote_id
+            .and_then(|id| self.quote(id))
+            .and_then(|quote| self.total_of(quote))
     }
 
     pub fn check_choose(&self, approval_required: bool) -> Result<(), DomainError> {

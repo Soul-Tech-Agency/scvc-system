@@ -15285,8 +15285,18 @@ export interface components {
             data: components["schemas"]["ProcurementSettingsData"];
         };
         ProcurementSettingsData: {
+            /**
+             * Format: int64
+             * @example 50000
+             */
+            approval_from?: number | null;
             approval_required: boolean;
         };
+        /**
+         * @description Whether the purchase has the producer's note, issued or to be issued; without it nothing is withheld
+         * @enum {string}
+         */
+        ProducerNoteData: "with_note" | "without_note";
         ProducerWithholdingSettingBody: {
             /** Format: uuid */
             tax_id: string;
@@ -15623,7 +15633,7 @@ export interface components {
             producer_id: string;
             /** @example João da Silva */
             producer_name: string | null;
-            producer_note: "with_note" | "without_note" | null;
+            producer_note: components["schemas"]["ProducerNoteData"] | null;
             /** Format: uuid */
             product_id: string;
             /** @example Soja */
@@ -17096,7 +17106,7 @@ export interface components {
             installments?: components["schemas"]["InstallmentBody"][] | null;
             /** Format: uuid */
             producer_id: string;
-            producer_note?: "with_note" | "without_note" | null;
+            producer_note?: components["schemas"]["ProducerNoteData"] | null;
             /** Format: uuid */
             product_id: string;
             /**
@@ -21460,6 +21470,11 @@ export interface components {
             planted_on?: string | null;
         };
         UpdateProcurementSettingsBody: {
+            /**
+             * Format: int64
+             * @example 50000
+             */
+            approval_from?: number | null;
             approval_required?: boolean | null;
         };
         UpdateProducerWithholdingsBody: {
@@ -21512,7 +21527,7 @@ export interface components {
         UpdatePurchaseBody: {
             contract?: components["schemas"]["ContractPriceBody"] | null;
             installments?: components["schemas"]["InstallmentBody"][] | null;
-            producer_note?: "with_note" | "without_note" | null;
+            producer_note?: components["schemas"]["ProducerNoteData"] | null;
             spot_price?: components["schemas"]["SpotPriceBody"] | null;
             withholding_tax_ids?: string[] | null;
         };
@@ -58591,7 +58606,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The company's purchase settings, or the default (`approval_required` false) while the owner never changed them */
+            /** @description The company's purchase settings, or the default (`approval_required` false, `approval_from` null) while the owner never changed them */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -58649,7 +58664,7 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        /** @description `approval_required`: while true, every request is approved before it is bought. Requests already awaiting approval or approved keep their status when it changes */
+        /** @description `approval_required`: while true, a request is approved before it is bought. `approval_from`: with it, only purchases from that total in cents on, inclusive, need the approval; null clears it, and then every purchase needs it. A field left out keeps its value. Requests already awaiting approval or approved keep their status when either changes */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["UpdateProcurementSettingsBody"];
@@ -58685,6 +58700,15 @@ export interface operations {
             };
             /** @description Only the owner (`forbidden`) */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Invalid data (`invalid`, with `field`: `approval_from` not above zero, or above the largest value accepted) */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -61001,7 +61025,7 @@ export interface operations {
             };
             cookie?: never;
         };
-        /** @description From `waiting`, `quoting`, or `rejected` while the company doesn't require approval: the store as in `procurement_purchase_request_choose` (`quote_id`, or `store_name` and `amount` without quotes) and `reason`. From `approved`: no store, it buys the approved choice. Always `bought_by` (who bought, typed) and `bought_on` (defaults to today in Brasília time, never in the future). `version` (the request's version the client read) is required when the request has a task */
+        /** @description From `waiting`, `quoting`, or `rejected` while the company doesn't require approval for a purchase of this value: the store as in `procurement_purchase_request_choose` (`quote_id`, or `store_name` and `amount` without quotes) and `reason`. From `approved`: no store, it buys the approved choice. Always `bought_by` (who bought, typed) and `bought_on` (defaults to today in Brasília time, never in the future). `version` (the request's version the client read) is required when the request has a task */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["BuyBody"];
@@ -61062,7 +61086,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The company requires approval (`approval_required`), the request awaits approval (`purchase_request_awaiting_approval`), another store or value than the approved one (`choice_not_approved`), it was bought (`purchase_request_bought`), it is canceled (`purchase_request_canceled`), or invalid data (`invalid`, with `field`: `quote_id`, `store_name`, `amount`, `reason`, `bought_on`, `bought_by`, or `version` missing on a request with a task) */
+            /** @description The company requires approval for a purchase of this value (`approval_required`), the request awaits approval (`purchase_request_awaiting_approval`), another store or value than the approved one (`choice_not_approved`), it was bought (`purchase_request_bought`), it is canceled (`purchase_request_canceled`), or invalid data (`invalid`, with `field`: `quote_id`, `store_name`, `amount`, `reason`, `bought_on`, `bought_by`, or `version` missing on a request with a task) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -61252,7 +61276,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The company doesn't require approval (`approval_not_required`), the store is already chosen (`purchase_request_choice_made`), it was bought (`purchase_request_bought`), it is canceled (`purchase_request_canceled`), or invalid data (`invalid`, with `field`: `quote_id` for a store typed on a request with quotes, `store_name`, `amount`, `reason`, or `version` missing on a request with a task) */
+            /** @description The company doesn't require approval, or not for a purchase of this value (`approval_not_required`), the store is already chosen (`purchase_request_choice_made`), it was bought (`purchase_request_bought`), it is canceled (`purchase_request_canceled`), or invalid data (`invalid`, with `field`: `quote_id` for a store typed on a request with quotes, `store_name`, `amount`, `reason`, or `version` missing on a request with a task) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -62819,7 +62843,7 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        /** @description A purchase of a producer's grain he has in the warehouse, priced by `spot_price` (the lousa entry in effect at `purchased_at`, its exact start included, or, without `purchased_at`, the one in effect at the end of `purchased_on` or another entry in effect at some moment of that date, plus the typed premium), by `contract` (an open purchase contract of the producer for the product and the purchase's harvest: its price, or the lousa plus the contract's premium for one a fixar), or neither, to be priced later. `withholding_tax_ids` names the taxes withheld (possibly none); without it, the producer's: each active tax his setting withholds or, without a setting, withheld by default. `installments` only with a price, adding up to its net value (the value minus the taxes withheld) */
+        /** @description A purchase of a producer's grain he has in the warehouse, priced by `spot_price` (the lousa entry in effect at `purchased_at`, its exact start included, or, without `purchased_at`, the one in effect at the end of `purchased_on` or another entry in effect at some moment of that date, plus the typed premium), by `contract` (an open purchase contract of the producer for the product and the purchase's harvest: its price, or the lousa plus the contract's premium for one a fixar), or neither, to be priced later. `withholding_tax_ids` names the taxes withheld (possibly none); without it, the producer's: each active tax his setting withholds or, without a setting, withheld by default. `producer_note` answers whether the purchase has the producer's note, issued or to be issued: `without_note` withholds nothing, even without `withholding_tax_ids`, and refuses a tax named with it; `with_note`, `null` or absent, the taxes are chosen as above. `installments` only with a price, adding up to its net value (the value minus the taxes withheld) */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["RegisterPurchaseBody"];
@@ -62889,7 +62913,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The purchase would leave the producer's balance of that harvest below zero and the body lacks `confirm_negative_balance: true` (`negative_balance_unconfirmed`), a product outside `Grain` (`product_not_grain`), a harvest of another crop (`harvest_crop_mismatch`), no lousa in effect (`board_price_missing`), an entry not in effect at `purchased_at` or, without it, that day (`board_price_not_in_effect`), a contract of another partner, product, or kind (`contract_mismatch`), of another harvest (`contract_harvest_mismatch`), or closed (`contract_closed`), an inactive or removed tax (`withholding_tax_inactive`), installments that don't add up to the net value (`installments_total_mismatch`), or invalid data (`invalid`, with `field`: a tax named twice or rates adding up to 100% or more on `withholding_tax_ids`); the `Idempotency-Key` already saved a purchase with another body, or one whose price or taxes withheld changed since for a caller without `purchase:read` (`idempotency_key_reused`), or that purchase was canceled or reversed since (`idempotency_record_removed`) */
+            /** @description The purchase would leave the producer's balance of that harvest below zero and the body lacks `confirm_negative_balance: true` (`negative_balance_unconfirmed`), a product outside `Grain` (`product_not_grain`), a harvest of another crop (`harvest_crop_mismatch`), no lousa in effect (`board_price_missing`), an entry not in effect at `purchased_at` or, without it, that day (`board_price_not_in_effect`), a contract of another partner, product, or kind (`contract_mismatch`), of another harvest (`contract_harvest_mismatch`), or closed (`contract_closed`), an inactive or removed tax (`withholding_tax_inactive`), installments that don't add up to the net value (`installments_total_mismatch`), or invalid data (`invalid`, with `field`: a tax named twice or rates adding up to 100% or more, or any tax with `without_note`, on `withholding_tax_ids`); the `Idempotency-Key` already saved a purchase with another body, or one whose price, taxes withheld or `producer_note` changed since for a caller without `purchase:read` (`idempotency_key_reused`), or that purchase was canceled or reversed since (`idempotency_record_removed`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -62995,7 +63019,7 @@ export interface operations {
             };
             cookie?: never;
         };
-        /** @description Prices a pending purchase: `spot_price` or `contract`, chosen as in `finance_purchase_register`, by the purchase's own `purchased_at`, which never changes. `withholding_tax_ids` sets the purchase's whole new set of taxes withheld (a tax already on it keeps its copied name and rate, even if deactivated since; a tax newly added must be active and copies its current name and rate), while the purchase is pending or, once priced, while its payable has no settlement: the payable takes the new net value, keeping its due date when it has one installment; with several, `installments` must come in the same request, adding up to the new net value. `installments` only with `withholding_tax_ids`. Any other field answers 400 */
+        /** @description Prices a pending purchase: `spot_price` or `contract`, chosen as in `finance_purchase_register`, by the purchase's own `purchased_at`, which never changes. `withholding_tax_ids` sets the purchase's whole new set of taxes withheld (a tax already on it keeps its copied name and rate, even if deactivated since; a tax newly added must be active and copies its current name and rate), while the purchase is pending or, once priced, while its payable has no settlement: the payable takes the new net value, keeping its due date when it has one installment; with several, `installments` must come in the same request, adding up to the new net value. `producer_note` changes the answer about the producer's note under the same conditions: `without_note` takes every tax off, `with_note` over `without_note` takes the producer's taxes unless `withholding_tax_ids` names them, and otherwise keeps the ones the purchase has; `null` or absent keeps the answer. `installments` only with `withholding_tax_ids`. Any other field answers 400 */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["UpdatePurchaseBody"];

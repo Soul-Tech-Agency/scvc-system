@@ -120,6 +120,7 @@ export const RESOURCE_LABELS: Readonly<Record<string, string>> = {
   routine: "Rotinas",
   employee: "Funcionários",
   time_punch: "Ponto",
+  payroll: "Folha",
   purchase_request: "Pedidos de compra",
   quote: "Cotações e compra",
   purchase_approval: "Aprovação de compras",

@@ -92,6 +92,7 @@ Used to choose the permissions of a restricted member and of an integration key.
 | `routine` | Rotinas |
 | `employee` | Funcionários |
 | `time_punch` | Ponto |
+| `payroll` | Folha |
 | `face_check` | Conferência facial |
 | `field` | Talhões, propriedades e plantios |
 | `field_application` | Aplicações nos talhões |

@@ -31,10 +31,12 @@ import {
   useProcurementSettings,
   useRequestAwaitingExpense,
   useUnmark,
+  type ProcurementSettings,
   type PurchaseRequest,
   type Quote,
 } from "../api/purchase-requests";
 import { purchaseRequestKeys } from "../api/keys";
+import { approvalFromOf, freePurchase, needsApproval, requestNeedsApproval } from "../lib/approval";
 import { expenseState } from "../lib/expense";
 import { chosenText, hasQuotes, lowestAnnouncement, perUnit, quantityText } from "../lib/labels";
 import { REQUESTS_PATH, editRequestHref, historyHref, productHref, taskHref, taskText } from "../lib/paths";
@@ -56,7 +58,7 @@ type Opened =
   | { kind: "remove"; quote: Quote }
   | { kind: "files"; quote: Quote }
   | { kind: "mark"; quote: Quote }
-  | { kind: "buy"; face: BuyFace; quote: Quote | null }
+  | { kind: "buy"; face: BuyFace; quote: Quote | null; approvalFrom?: number | null }
   | { kind: "approval"; approve: boolean }
   | { kind: "cancel" }
   | { kind: "undo"; step: "choice" | "buy" };
@@ -69,14 +71,6 @@ const BLOCK_ICON: Record<BlockVariant, typeof Info> = {
 };
 
 const EDITABLE_QUOTES = ["quoting", "rejected"];
-
-function freeFace(approvalRequired: boolean): BuyFace {
-  return approvalRequired ? "choose-free" : "buy-free";
-}
-
-function freeLabel(approvalRequired: boolean): string {
-  return approvalRequired ? "Escolher loja sem cotação" : "Marcar compra sem cotação";
-}
 
 function usePermissions() {
   return {
@@ -98,11 +92,11 @@ type Permissions = ReturnType<typeof usePermissions>;
 function blockButtons(
   request: PurchaseRequest,
   can: Permissions,
-  approvalRequired: boolean | undefined,
+  settings: ProcurementSettings | undefined,
   open: (opened: Opened) => void,
   placement: "block" | "header",
 ) {
-  const known = approvalRequired !== undefined;
+  const purchase = settings ? freePurchase(settings) : null;
   const full = placement === "header" ? "h-11 w-full" : "";
   const addQuote = can.quoteCreate ? (
     <Button key="add" type="button" className={full} onClick={() => open({ kind: "quote", quote: null })}>
@@ -110,15 +104,15 @@ function blockButtons(
     </Button>
   ) : null;
   const free =
-    can.quoteUpdate && known && !hasQuotes(request) ? (
+    can.quoteUpdate && purchase && !hasQuotes(request) ? (
       <Button
         key="free"
         type="button"
         variant={addQuote ? "outline" : "default"}
         className={full}
-        onClick={() => open({ kind: "buy", face: freeFace(Boolean(approvalRequired)), quote: null })}
+        onClick={() => open({ kind: "buy", face: purchase.face, quote: null, approvalFrom: purchase.approvalFrom })}
       >
-        {freeLabel(Boolean(approvalRequired))}
+        {purchase.label}
       </Button>
     ) : null;
   switch (request.status) {
@@ -159,19 +153,20 @@ function blockButtons(
 
 function StatusBlockView({
   request,
-  approvalRequired,
+  settings,
   can,
   buttons,
   headingRef,
 }: {
   request: PurchaseRequest;
-  approvalRequired: boolean | undefined;
+  settings: ProcurementSettings | undefined;
   can: Permissions;
   buttons: React.ReactNode[];
   headingRef: React.RefObject<HTMLHeadingElement | null>;
 }) {
   const block = statusBlock(request, {
-    approvalRequired,
+    approvalRequired: requestNeedsApproval(settings, request),
+    approvalFrom: approvalFromOf(settings),
     canSeePrices: can.seePrices,
     canUndoChoice: can.quoteUpdate,
   });
@@ -243,13 +238,13 @@ function rowButton(
   request: PurchaseRequest,
   quote: Quote,
   can: Permissions,
-  approvalRequired: boolean | undefined,
+  settings: ProcurementSettings | undefined,
   open: (opened: Opened) => void,
   className?: string,
 ) {
   if (!can.quoteUpdate) return null;
-  if (EDITABLE_QUOTES.includes(request.status) && approvalRequired !== undefined) {
-    const choose = approvalRequired;
+  const choose = needsApproval(settings, quote.total);
+  if (EDITABLE_QUOTES.includes(request.status) && choose !== undefined) {
     return (
       <Button
         type="button"
@@ -323,13 +318,13 @@ function moreText(request: PurchaseRequest, quote: Quote): string | null {
 function QuotesSection({
   request,
   can,
-  approvalRequired,
+  settings,
   open,
   unmark,
 }: {
   request: PurchaseRequest;
   can: Permissions;
-  approvalRequired: boolean | undefined;
+  settings: ProcurementSettings | undefined;
   open: (opened: Opened) => void;
   unmark: () => void;
 }) {
@@ -434,7 +429,7 @@ function QuotesSection({
                   </TableCell>
                   <TableCell className="text-right">
                     <span className="flex items-center justify-end gap-2">
-                      {rowButton(request, quote, can, approvalRequired, open)}
+                      {rowButton(request, quote, can, settings, open)}
                       <ActionsMenu label={menuLabel(quote)} entries={quoteEntries(request, quote, can, open, unmark)} />
                     </span>
                   </TableCell>
@@ -464,7 +459,7 @@ function QuotesSection({
                   {`Produto ${formatMoney(quote.product_unit_price)} + mão de obra ${formatMoney(quote.service_unit_price)}, ${per}`}
                 </span>
                 <QuoteFacts request={request} quote={quote} />
-                {rowButton(request, quote, can, approvalRequired, open, "mt-1 h-11 w-full")}
+                {rowButton(request, quote, can, settings, open, "mt-1 h-11 w-full")}
               </li>
             );
           })}
@@ -527,7 +522,6 @@ function RequestView({
   const settings = useProcurementSettings();
   const unmark = useUnmark(request.id);
   const isDesktop = useMediaQuery("(min-width: 768px)", true);
-  const approvalRequired = settings.data?.approval_required;
   const [opened, setOpened] = useState<Opened | null>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [announcement, setAnnouncement] = useState("");
@@ -577,7 +571,7 @@ function RequestView({
     (element ?? blockHeading.current)?.focus();
   };
 
-  const buttons = blockButtons(request, can, approvalRequired, open, isDesktop ? "block" : "header");
+  const buttons = blockButtons(request, can, settings.data, open, isDesktop ? "block" : "header");
   const canceled = request.status === "canceled";
   const title = `Pedido ${request.number}`;
   const menu = moreEntries(request, can, open);
@@ -609,7 +603,7 @@ function RequestView({
       />
       <StatusBlockView
         request={request}
-        approvalRequired={approvalRequired}
+        settings={settings.data}
         can={can}
         buttons={isDesktop ? buttons : []}
         headingRef={blockHeading}
@@ -628,7 +622,7 @@ function RequestView({
       <RequestExpense request={request} waiting={launched} timedOut={timedOut} onRefresh={onRefresh} />
       <RequestDetails request={request} canSeeProduct={can.product} canSeeTask={can.task} />
       {can.seePrices && request.quotes !== null ? (
-        <QuotesSection request={request} can={can} approvalRequired={approvalRequired} open={open} unmark={() => void takeOff()} />
+        <QuotesSection request={request} can={can} settings={settings.data} open={open} unmark={() => void takeOff()} />
       ) : null}
       {can.history ? (
         <p>
@@ -679,6 +673,7 @@ function RequestView({
         request={request}
         quote={opened?.kind === "buy" ? opened.quote : null}
         face={opened?.kind === "buy" ? opened.face : "buy"}
+        approvalFrom={opened?.kind === "buy" ? opened.approvalFrom : null}
         open={dialogOpen && opened?.kind === "buy"}
         onOpenChange={changeOpen}
         onDone={() => afterAction()}

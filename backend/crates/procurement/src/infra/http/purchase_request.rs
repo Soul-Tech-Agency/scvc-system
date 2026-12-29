@@ -561,7 +561,7 @@ pub async fn unmark(
         (status = 403, description = "Missing `quote:update` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such request in the company, or a `quote_id` that isn't one of its quotes (`not_found`)", body = ErrorBody),
         (status = 409, description = "The request changed since `version` was read, or at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "The company doesn't require approval (`approval_not_required`), the store is already chosen (`purchase_request_choice_made`), it was bought (`purchase_request_bought`), it is canceled (`purchase_request_canceled`), or invalid data (`invalid`, with `field`: `quote_id` for a store typed on a request with quotes, `store_name`, `amount`, `reason`, or `version` missing on a request with a task)", body = ErrorBody),
+        (status = 422, description = "The company doesn't require approval, or not for a purchase of this value (`approval_not_required`), the store is already chosen (`purchase_request_choice_made`), it was bought (`purchase_request_bought`), it is canceled (`purchase_request_canceled`), or invalid data (`invalid`, with `field`: `quote_id` for a store typed on a request with quotes, `store_name`, `amount`, `reason`, or `version` missing on a request with a task)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -734,7 +734,7 @@ pub async fn reject(
     params(("id" = Uuid, Path, description = "The request's id")),
     request_body(
         content = BuyBody,
-        description = "From `waiting`, `quoting`, or `rejected` while the company doesn't require approval: the store as in `procurement_purchase_request_choose` (`quote_id`, or `store_name` and `amount` without quotes) and `reason`. From `approved`: no store, it buys the approved choice. Always `bought_by` (who bought, typed) and `bought_on` (defaults to today in Brasília time, never in the future). `version` (the request's version the client read) is required when the request has a task"
+        description = "From `waiting`, `quoting`, or `rejected` while the company doesn't require approval for a purchase of this value: the store as in `procurement_purchase_request_choose` (`quote_id`, or `store_name` and `amount` without quotes) and `reason`. From `approved`: no store, it buys the approved choice. Always `bought_by` (who bought, typed) and `bought_on` (defaults to today in Brasília time, never in the future). `version` (the request's version the client read) is required when the request has a task"
     ),
     responses(
         (status = 200, description = "The request, `Comprado` (`bought`), with `pending_expense` true until its expense is recorded in finance", body = PurchaseRequestBody),
@@ -743,7 +743,7 @@ pub async fn reject(
         (status = 403, description = "Missing `quote:update` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such request in the company, or a `quote_id` that isn't one of its quotes (`not_found`)", body = ErrorBody),
         (status = 409, description = "The request changed since `version` was read, or at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "The company requires approval (`approval_required`), the request awaits approval (`purchase_request_awaiting_approval`), another store or value than the approved one (`choice_not_approved`), it was bought (`purchase_request_bought`), it is canceled (`purchase_request_canceled`), or invalid data (`invalid`, with `field`: `quote_id`, `store_name`, `amount`, `reason`, `bought_on`, `bought_by`, or `version` missing on a request with a task)", body = ErrorBody),
+        (status = 422, description = "The company requires approval for a purchase of this value (`approval_required`), the request awaits approval (`purchase_request_awaiting_approval`), another store or value than the approved one (`choice_not_approved`), it was bought (`purchase_request_bought`), it is canceled (`purchase_request_canceled`), or invalid data (`invalid`, with `field`: `quote_id`, `store_name`, `amount`, `reason`, `bought_on`, `bought_by`, or `version` missing on a request with a task)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]

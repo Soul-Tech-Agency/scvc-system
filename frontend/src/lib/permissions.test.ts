@@ -160,7 +160,8 @@ describe("resource labels of the design system (6.10)", () => {
     ["tax_profile", "Perfis fiscais de cliente"],
     ["partner_tax_profile", "Perfis fiscais dos parceiros"],
     ["product_tax", "Dados fiscais dos produtos"],
-  ])("names the fiscal resource %s as %s", (resource, label) => {
+    ["payroll", "Folha"],
+  ])("names the resource %s as %s", (resource, label) => {
     expect(resourceLabel(resource)).toBe(label);
   });
 

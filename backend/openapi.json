@@ -49121,7 +49121,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The company's purchase settings, or the default (`approval_required` false) while the owner never changed them",
+            "description": "The company's purchase settings, or the default (`approval_required` false, `approval_from` null) while the owner never changed them",
             "content": {
               "application/json": {
                 "schema": {
@@ -49194,7 +49194,7 @@
           }
         ],
         "requestBody": {
-          "description": "`approval_required`: while true, every request is approved before it is bought. Requests already awaiting approval or approved keep their status when it changes",
+          "description": "`approval_required`: while true, a request is approved before it is bought. `approval_from`: with it, only purchases from that total in cents on, inclusive, need the approval; null clears it, and then every purchase needs it. A field left out keeps its value. Requests already awaiting approval or approved keep their status when either changes",
           "content": {
             "application/json": {
               "schema": {
@@ -49237,6 +49237,16 @@
           },
           "403": {
             "description": "Only the owner (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid data (`invalid`, with `field`: `approval_from` not above zero, or above the largest value accepted)",
             "content": {
               "application/json": {
                 "schema": {
@@ -52455,7 +52465,7 @@
           }
         ],
         "requestBody": {
-          "description": "From `waiting`, `quoting`, or `rejected` while the company doesn't require approval: the store as in `procurement_purchase_request_choose` (`quote_id`, or `store_name` and `amount` without quotes) and `reason`. From `approved`: no store, it buys the approved choice. Always `bought_by` (who bought, typed) and `bought_on` (defaults to today in Brasília time, never in the future). `version` (the request's version the client read) is required when the request has a task",
+          "description": "From `waiting`, `quoting`, or `rejected` while the company doesn't require approval for a purchase of this value: the store as in `procurement_purchase_request_choose` (`quote_id`, or `store_name` and `amount` without quotes) and `reason`. From `approved`: no store, it buys the approved choice. Always `bought_by` (who bought, typed) and `bought_on` (defaults to today in Brasília time, never in the future). `version` (the request's version the client read) is required when the request has a task",
           "content": {
             "application/json": {
               "schema": {
@@ -52527,7 +52537,7 @@
             }
           },
           "422": {
-            "description": "The company requires approval (`approval_required`), the request awaits approval (`purchase_request_awaiting_approval`), another store or value than the approved one (`choice_not_approved`), it was bought (`purchase_request_bought`), it is canceled (`purchase_request_canceled`), or invalid data (`invalid`, with `field`: `quote_id`, `store_name`, `amount`, `reason`, `bought_on`, `bought_by`, or `version` missing on a request with a task)",
+            "description": "The company requires approval for a purchase of this value (`approval_required`), the request awaits approval (`purchase_request_awaiting_approval`), another store or value than the approved one (`choice_not_approved`), it was bought (`purchase_request_bought`), it is canceled (`purchase_request_canceled`), or invalid data (`invalid`, with `field`: `quote_id`, `store_name`, `amount`, `reason`, `bought_on`, `bought_by`, or `version` missing on a request with a task)",
             "content": {
               "application/json": {
                 "schema": {
@@ -52781,7 +52791,7 @@
             }
           },
           "422": {
-            "description": "The company doesn't require approval (`approval_not_required`), the store is already chosen (`purchase_request_choice_made`), it was bought (`purchase_request_bought`), it is canceled (`purchase_request_canceled`), or invalid data (`invalid`, with `field`: `quote_id` for a store typed on a request with quotes, `store_name`, `amount`, `reason`, or `version` missing on a request with a task)",
+            "description": "The company doesn't require approval, or not for a purchase of this value (`approval_not_required`), the store is already chosen (`purchase_request_choice_made`), it was bought (`purchase_request_bought`), it is canceled (`purchase_request_canceled`), or invalid data (`invalid`, with `field`: `quote_id` for a store typed on a request with quotes, `store_name`, `amount`, `reason`, or `version` missing on a request with a task)",
             "content": {
               "application/json": {
                 "schema": {
@@ -98886,6 +98896,14 @@
           "approval_required"
         ],
         "properties": {
+          "approval_from": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "example": 50000
+          },
           "approval_required": {
             "type": "boolean"
           }
@@ -117468,6 +117486,14 @@
       "UpdateProcurementSettingsBody": {
         "type": "object",
         "properties": {
+          "approval_from": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "example": 50000
+          },
           "approval_required": {
             "type": [
               "boolean",

@@ -29,7 +29,9 @@ async function open(page: Page, path: string, request: () => PurchaseRequest, ha
   await mockApi(page, {
     ...handlers,
     ...signedIn({ companies: [company], user: aUser({ name: "Ana Souza" }) }),
-    "GET /procurement/settings": () => ({ status: 200, body: { data: { approval_required: false, version: 1 } } }),
+    "GET /procurement/settings":
+      handlers["GET /procurement/settings"] ??
+      (() => ({ status: 200, body: { data: { approval_required: false, approval_from: null } } })),
     "GET /purchase-requests/store-names": () => ({ status: 200, body: { data: ["Loja A"] } }),
     "GET /purchase-requests/person-names": () => ({ status: 200, body: { data: ["Ana"] } }),
     "GET /purchase-requests/*/quotes/*/files": () => ({ status: 200, body: { data: [], meta: { can_send: true } } }),
@@ -85,6 +87,48 @@ test("chooses a quote from the task by keyboard", { tag: "@visual" }, async ({ p
   await expect(page.getByText("Cotação escolhida.")).toBeVisible();
   expect(body).toEqual({ quote_id: "cam-a", version: 3 });
   await expect(page.getByRole("button", { name: "Transformar em compra" })).toBeVisible();
+});
+
+test("requires approval only from the amount the owner set", { tag: "@visual" }, async ({ page }) => {
+  let settings = { approval_required: false, approval_from: null as number | null };
+  let body: unknown = null;
+  let request = cameras();
+  await open(page, "/comercial/compras/pedidos/configuracoes", () => request, {
+    "GET /procurement/settings": () => ({ status: 200, body: { data: settings } }),
+    "PATCH /procurement/settings": (sent) => {
+      settings = sent.postDataJSON();
+      return { status: 200, body: { data: settings } };
+    },
+    "POST /purchase-requests/*/buy": (sent) => {
+      body = sent.postDataJSON();
+      request = cameras({
+        status: "bought",
+        choice: aChoice({ quote_id: "cam-b", store_name: "Loja B", amount: 180000, lowest: true, reason: null }),
+        bought: { bought_on: "2026-10-14", bought_by: "Ana Souza" },
+        version: 4,
+      });
+      return { status: 200, body: { data: request } };
+    },
+  });
+  await page.getByRole("radio", { name: /^Exigir aprovação/ }).click();
+  await page.getByRole("textbox", { name: "Exigir a partir de" }).fill("200000");
+  await expect(page.getByRole("textbox", { name: "Exigir a partir de" })).toHaveValue("2.000,00");
+  await expectAccessible(page);
+  await page.getByRole("button", { name: "Salvar" }).click();
+  await expect(page.getByText("Alterações salvas.")).toBeVisible();
+  expect(settings).toEqual({ approval_required: true, approval_from: 200000 });
+
+  await page.goto(REQUEST);
+  await waitForHydration(page);
+  await expect(page.getByRole("button", { name: "Escolher Loja A" })).toBeVisible();
+  await expect(page.getByText(/^A compra de R\$\s2\.000,00 ou mais espera a aprovação\.$/)).toBeVisible();
+  await expectAccessible(page);
+  await page.getByRole("button", { name: "Marcar compra (Loja B)" }).click();
+  const dialog = page.getByRole("dialog", { name: "Marcar compra (Loja B)?" });
+  await expect(dialog.getByRole("combobox", { name: "Quem comprou" })).toHaveValue("Ana Souza");
+  await dialog.getByRole("button", { name: "Marcar compra" }).click();
+  await expect(page.getByText("Compra marcada.")).toBeVisible();
+  expect(body).toEqual({ quote_id: "cam-b", bought_by: "Ana Souza", version: 3 });
 });
 
 test("shows the quotes of a request and opens its links safely", { tag: "@visual" }, async ({ page }) => {

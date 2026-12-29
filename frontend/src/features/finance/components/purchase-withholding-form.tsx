@@ -60,9 +60,9 @@ import { WithoutNoteConfirm } from "./without-note-confirm";
 export const PURCHASE_WITHHOLDING_TEXTS = {
   list: "Compras de grão",
   listLower: "compras",
-  current: "Impostos retidos",
+  current: "Nota do produtor e impostos",
   title: (product: string | null) =>
-    product ? `Impostos retidos da compra de ${product}` : "Impostos retidos da compra",
+    product ? `Nota do produtor e impostos da compra de ${product}` : "Nota do produtor e impostos da compra",
   gross: "Valor da compra",
   withheldNow: "Retido hoje",
   net: "A pagar ao produtor",
@@ -70,20 +70,20 @@ export const PURCHASE_WITHHOLDING_TEXTS = {
   unpriced: "Sem preço ainda",
   installments: "Parcelas",
   monthMoves: "O imposto do mês, que a companhia paga ao governo, sobe ou desce junto com esta mudança.",
-  save: "Salvar impostos",
+  save: "Salvar",
   saving: "Salvando…",
-  saved: "Impostos da compra atualizados.",
+  saved: "Nota e impostos da compra atualizados.",
   back: "Voltar",
   seeTitle: "Ver a conta a pagar",
   settled:
-    "A conta a pagar desta compra já tem baixa, então os impostos não podem mudar. Estorne as baixas da conta para mudá-los.",
-  closed: "Esta compra não aceita mais a mudança de impostos.",
+    "A conta a pagar desta compra já tem baixa, então a nota e os impostos não podem mudar. Estorne as baixas da conta para mudá-los.",
+  closed: "Esta compra não aceita mais a mudança da nota e dos impostos.",
   noActive: "Nenhum imposto ativo para escolher.",
   conflictTail: "Ao atualizar, o que você digitou se perde.",
 };
 
 export function hiddenInstallmentsText(count: number): string {
-  return `Esta conta tem ${count} parcelas e você não pode vê-las, então não dá para mudar os impostos por aqui. Peça a quem pode ver as contas.`;
+  return `Esta conta tem ${count} parcelas e você não pode vê-las, então não dá para mudar a nota e os impostos por aqui. Peça a quem pode ver as contas.`;
 }
 
 export function singleInstallmentText(amount: number | null, dueOn: string, net: number | null): string {

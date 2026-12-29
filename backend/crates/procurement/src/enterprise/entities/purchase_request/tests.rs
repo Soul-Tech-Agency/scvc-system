@@ -1022,7 +1022,7 @@ fn every_rule_answers_with_the_code_and_the_message_the_doc_fixes() {
                 quoting.clone(),
             ),
             "approval_not_required",
-            "A companhia não exige aprovação. Marque a compra direto.",
+            "A companhia não exige aprovação para esta compra. Marque a compra direto.",
         ),
         (
             failing(

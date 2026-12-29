@@ -101,6 +101,8 @@ There is no summary of prices, no `Alert` about the cheapest store, and no reaso
 
 "Escolher loja sem cotação": the title is "Escolher loja sem cotação", the fields are "Loja" and "Valor da compra", the last sentence is the same as above, and the confirm is "Escolher loja".
 
+**With an amount in the settings** ("Exigir a partir de"), what is needed depends on the purchase. A quote opens "Marcar compra" or "Escolher loja" by its own total. Without a quote the value is not known yet, so the button and the title are "Compra sem cotação": the dialog opens as "Marcar compra sem cotação", with the line "A compra de R$ 500,00 ou mais espera a aprovação."; once the value typed reaches the amount, the date and who bought leave, and the last sentence and the confirm become those of "Escolher loja sem cotação". What was typed stays, and so does the focus.
+
 **The notice sentence.** The system tells the approvers by WhatsApp, and by e-mail to whoever has one, when a store is chosen: the owners and the members with `purchase_approval:create`, **except whoever chose** (and nothing when nobody is left). The dialog says it will be sent and never that it arrived, and it does not promise what the screen cannot know: for a member who cannot approve (`useCan('purchase_approval:create')` is false) the sentence is "Quem aprova vai receber um aviso."; for a member who can, "Os outros que aprovam vão receber um aviso." The toast follows the same two forms ("Loja escolhida. Quem aprova vai receber um aviso." / "Loja escolhida. Os outros que aprovam vão receber um aviso.").
 
 "Marcar compra, loja aprovada": the title is "Marcar compra (Loja C)?", the summary line adds "Aprovada por {nome} em {data}.", there is no alert and no reason, and the fields are the date and who bought. For an approved store that came without a quote the summary shows the store and the value only.
@@ -142,7 +144,7 @@ Phone: full width at the bottom, with rounded top corners, fields at 44 px, "Dat
 | 422 `invalid` | the API's message under the field in `field` (`reason`, `bought_on`, `bought_by`, `store_name`, `amount`) |
 | 422 `invalid` on `quote_id` ("Escolha uma das cotações do pedido.": a store was typed while the request has quotes, because a quote was registered in another tab while the dialog was open) | `Alert` destructive inside the dialog with the API's message and "Atualizar", which reads the request again and closes the dialog, so the buyer meets the table of quotes |
 | 422 `approval_required` (the rule changed while the page was open: approval is now required) | `Alert` destructive inside the dialog with the API's message ("A companhia exige aprovação antes da compra. Escolha a loja e envie para aprovação.") and "Atualizar": the page reads the request and the rule again and closes the dialog, so the buyer meets "Escolher loja" |
-| 422 `approval_not_required` | `Alert` destructive with the API's message ("A companhia não exige aprovação. Marque a compra direto.") and "Atualizar" (the same) |
+| 422 `approval_not_required` | `Alert` destructive with the API's message ("A companhia não exige aprovação para esta compra. Marque a compra direto.") and "Atualizar" (the same) |
 | 422 `purchase_request_awaiting_approval`, `choice_not_approved` ("Compre na loja aprovada, ou desfaça a escolha antes."), `purchase_request_bought`, `purchase_request_choice_made`, `purchase_request_canceled` | `Alert` destructive with the API's message and "Atualizar", which reads the request again and closes the dialog (the request moved while the dialog was open) |
 | 404 `not_found` (the quote was removed meanwhile) | `Alert` destructive with the API's message and "Atualizar" |
 | 409 `conflict` | the same `Alert` with "Atualizar" |
@@ -160,6 +162,7 @@ As under Layout. The footer stacks below 640 px (6.4). The date field opens the 
 - The warning is a `role="status"` `Alert` with the icon `TriangleAlert` and the words; the reason field is tied to it by `aria-describedby`.
 - The reason's required state is in its label ("Por que não escolheu o menor preço?") and its error; nothing depends on color.
 - "Valor da compra" has its helper tied by `aria-describedby`, so a screen reader hears that it is the whole purchase and not a unit price.
+- With an amount in the settings, the last sentence of "Compra sem cotação" is `role="status"`, so the change to the approval is heard while the value is typed.
 - Focus returns to the button that opened the dialog, unless it is gone (it then goes to the status block's heading).
 
 ## Acceptance criteria covered

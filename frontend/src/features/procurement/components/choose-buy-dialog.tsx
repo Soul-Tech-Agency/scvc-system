@@ -3,7 +3,7 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { TriangleAlert } from "lucide-react";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
-import { useForm } from "react-hook-form";
+import { useForm, useWatch } from "react-hook-form";
 import { z } from "zod";
 
 import { DateInput } from "@/components/shared/date-input";
@@ -34,6 +34,7 @@ import {
   type PurchaseRequest,
   type Quote,
 } from "../api/purchase-requests";
+import { approvalFromLine } from "../lib/status-block";
 import { cheaperText, cheapestQuotes, joinNames, perUnit, requestSummary, TEXT_MAX } from "../lib/labels";
 import { useFrozenRequest } from "../lib/use-frozen-request";
 import { MESSAGES, pastDate } from "../schemas/procurement-schemas";
@@ -56,7 +57,12 @@ export function asksReason(request: Pick<PurchaseRequest, "quotes">, quote: Quot
   return (face === "buy" || face === "choose") && quote !== null && (request.quotes?.length ?? 0) >= 2 && !quote.lowest;
 }
 
-function schemaFor(face: BuyFace, reason: boolean, today: string) {
+function faceFor(face: BuyFace, approvalFrom: number | null, amount: NumberFieldValue): BuyFace {
+  if (face !== "buy-free" || approvalFrom === null || typeof amount !== "number") return face;
+  return amount >= approvalFrom ? "choose-free" : face;
+}
+
+function schemaFor(faceOf: (amount: NumberFieldValue) => BuyFace, reason: boolean, today: string) {
   const boughtOn = pastDate(today, MESSAGES.futureBought, MESSAGES.boughtOnRequired);
   return z
     .object({
@@ -67,6 +73,7 @@ function schemaFor(face: BuyFace, reason: boolean, today: string) {
       bought_by: z.string(),
     })
     .superRefine((values, context) => {
+      const face = faceOf(values.amount);
       const check = (path: keyof Values, ok: boolean, message: string) => {
         if (!ok) context.addIssue({ code: "custom", message, path: [path] });
       };
@@ -97,6 +104,7 @@ function storeOf(request: PurchaseRequest, quote: Quote | null, face: BuyFace): 
 }
 
 const SEND_LABEL = "Enviar para aprovação";
+const FREE_TITLE = "Compra sem cotação";
 
 export function buyTitle(request: PurchaseRequest, quote: Quote | null, face: BuyFace): string {
   if (face === "buy-free") return "Marcar compra sem cotação";
@@ -152,7 +160,8 @@ export function notCheapestText(quotes: readonly Quote[], quote: Quote): string 
 function BuyForm({
   request,
   quote,
-  face,
+  face: openedFace,
+  approvalFrom,
   defaultBuyer,
   onDone,
   onClose,
@@ -161,6 +170,7 @@ function BuyForm({
   request: PurchaseRequest;
   quote: Quote | null;
   face: BuyFace;
+  approvalFrom: number | null;
   defaultBuyer: string;
   onDone: (saved: PurchaseRequest) => void;
   onClose: () => void;
@@ -174,9 +184,9 @@ function BuyForm({
   const stale = useStaleError();
   const warningId = useId();
   const submitRef = useRef<HTMLButtonElement>(null);
-  const reason = asksReason(request, quote, face);
+  const reason = asksReason(request, quote, openedFace);
   const form = useForm<Values>({
-    resolver: zodResolver(schemaFor(face, reason, today)),
+    resolver: zodResolver(schemaFor((amount) => faceFor(openedFace, approvalFrom, amount), reason, today)),
     mode: "onTouched",
     defaultValues: {
       reason: quote && request.mark?.quote_id === quote.id ? (request.mark.reason ?? "") : "",
@@ -187,12 +197,14 @@ function BuyForm({
     },
   });
 
+  const face = faceFor(openedFace, approvalFrom, useWatch({ control: form.control, name: "amount" }));
+
   useEffect(() => {
     if (reason) form.setFocus("reason");
-    else if (isFree(face)) form.setFocus("store_name");
-    else if (isBuy(face)) form.setFocus("bought_on");
+    else if (isFree(openedFace)) form.setFocus("store_name");
+    else if (isBuy(openedFace)) form.setFocus("bought_on");
     else submitRef.current?.focus();
-  }, [form, reason, face]);
+  }, [form, reason, openedFace]);
 
   const onSubmit = async (values: Values) => {
     const target = isFree(face)
@@ -325,7 +337,8 @@ function BuyForm({
       ) : null}
       <div className="flex flex-col gap-1 text-sm text-muted-foreground">
         {isFree(face) && isBuy(face) ? <p>Sem cotação: não há preço de outras lojas para comparar.</p> : null}
-        <p>{consequence}</p>
+        {approvalFrom !== null ? <p>{approvalFromLine(approvalFrom)}</p> : null}
+        <p role={approvalFrom !== null ? "status" : undefined}>{consequence}</p>
       </div>
       <StaleAlert message={stale.message} onRefresh={onRefresh} />
       <DialogFooter>
@@ -344,6 +357,7 @@ export function ChooseBuyDialog({
   request: live,
   quote: liveQuote = null,
   face,
+  approvalFrom = null,
   open,
   onOpenChange,
   onDone,
@@ -353,6 +367,7 @@ export function ChooseBuyDialog({
   request: PurchaseRequest | null;
   quote?: Quote | null;
   face: BuyFace;
+  approvalFrom?: number | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onDone?: (saved: PurchaseRequest) => void;
@@ -372,7 +387,7 @@ export function ChooseBuyDialog({
         onSubmit={(event: FormEvent) => event.stopPropagation()}
       >
         <DialogHeader>
-          <DialogTitle>{request ? buyTitle(request, quote, face) : ""}</DialogTitle>
+          <DialogTitle>{request ? (approvalFrom !== null ? FREE_TITLE : buyTitle(request, quote, face)) : ""}</DialogTitle>
           <DialogDescription>{request ? requestSummary(request) : ""}</DialogDescription>
         </DialogHeader>
         {open && request ? (
@@ -380,6 +395,7 @@ export function ChooseBuyDialog({
             request={request}
             quote={quote}
             face={face}
+            approvalFrom={approvalFrom}
             defaultBuyer={me.data?.name ?? ""}
             onClose={close}
             onRefresh={() => {

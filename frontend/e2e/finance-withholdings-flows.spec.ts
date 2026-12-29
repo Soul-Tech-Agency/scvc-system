@@ -349,10 +349,10 @@ test.describe("The purchase and its taxes", () => {
     await tabTo(page, funrural);
     await page.keyboard.press("Space");
     await expect(funrural).not.toBeChecked();
-    await tabTo(page, page.getByRole("button", { name: "Salvar impostos" }));
+    await tabTo(page, page.getByRole("button", { name: "Salvar" }));
     await page.keyboard.press("Enter");
 
-    await expect(page.getByText("Impostos da compra atualizados.")).toBeVisible();
+    await expect(page.getByText("Nota e impostos da compra atualizados.")).toBeVisible();
     expect(body).toEqual({ withholding_tax_ids: [] });
     await page.waitForURL(`**/comercial/compras/${PURCHASE_ID}`);
   });
@@ -364,7 +364,7 @@ test.describe("The purchase and its taxes", () => {
     });
 
     await page.getByRole("checkbox", { name: "Funrural · 1,63%" }).uncheck();
-    await page.getByRole("button", { name: "Salvar impostos" }).click();
+    await page.getByRole("button", { name: "Salvar" }).click();
 
     await page.waitForURL(`**/comercial/compras/${PURCHASE_ID}`);
     await expect(page.getByRole("heading", { level: 1 })).toBeFocused();
@@ -379,7 +379,7 @@ test.describe("The purchase and its taxes", () => {
     });
 
     await page.getByRole("checkbox", { name: "Funrural · 1,63%" }).uncheck();
-    await page.getByRole("button", { name: "Salvar impostos" }).click();
+    await page.getByRole("button", { name: "Salvar" }).click();
 
     await expect(page.getByRole("alert").filter({ hasText: message })).toBeVisible();
     await expect(page.getByRole("checkbox", { name: "Funrural · 1,63%" })).not.toBeChecked();
@@ -395,11 +395,11 @@ test.describe("The purchase and its taxes", () => {
     );
 
     await page.getByRole("checkbox", { name: "Funrural · 1,63%" }).uncheck();
-    await page.getByRole("button", { name: "Salvar impostos" }).click();
+    await page.getByRole("button", { name: "Salvar" }).click();
 
     await expect(page.getByText(NETWORK_TEXT)).toBeVisible();
     await expect(page.getByRole("checkbox", { name: "Funrural · 1,63%" })).not.toBeChecked();
-    await expect(page.getByRole("button", { name: "Salvar impostos" })).toBeEnabled();
+    await expect(page.getByRole("button", { name: "Salvar" })).toBeEnabled();
   });
 });
 

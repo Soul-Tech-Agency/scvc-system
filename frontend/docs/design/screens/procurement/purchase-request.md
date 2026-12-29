@@ -236,7 +236,9 @@ Without `quote:read` the same statuses read: Aguardando "O pedido espera o compr
 
 **Which button, by who is looking.** Aguardando aprovação shows "Aprovar" and "Não aprovar" only to who may decide; the buyer who may not sees the text and, if he can undo the choice, the menu item. Nothing requires the approver to differ from whoever chose the store (the owner can do both). If the member has no permission for the button of the status, the block is only text. "Marcar compra" in Aprovado opens the face "loja aprovada" of `choose-buy-dialog.md`, for a quoted store and for one typed without a quote alike.
 
-**Approval turned off meanwhile.** A request in Aguardando aprovação or Aprovado stays as it is (AC-11). While the company does not require approval the block of Aguardando aprovação adds the line "A companhia não exige mais aprovação. Quem aprova ainda pode decidir; ou desfaça a escolha e marque a compra direto."
+**With an amount in the settings** (`approval_from`), each quote's button follows its own total: "Marcar compra" below the amount, "Escolher loja" from it on. A request with no quote has "Compra sem cotação". The text of Em cotação follows the lowest total (the only quote's, when there is one), and Aguardando and Em cotação add the line "A compra de R$ 500,00 ou mais espera a aprovação."
+
+**Approval turned off meanwhile,** or the amount raised above the purchase's. A request in Aguardando aprovação or Aprovado stays as it is (AC-11). While the company does not require approval for that value the block of Aguardando aprovação adds the line "A companhia não exige mais aprovação para esta compra. Quem aprova ainda pode decidir; ou desfaça a escolha e marque a compra direto."
 
 ## Content below the block
 

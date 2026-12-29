@@ -8,9 +8,9 @@ export type StatusBlock = { variant: BlockVariant; title: string; lines: string[
 
 export const NO_APPROVER = "Aprovador não encontrado";
 export const APPROVAL_OFF_LINE =
-  "A companhia não exige mais aprovação. Quem aprova ainda pode decidir; ou desfaça a escolha e marque a compra direto.";
+  "A companhia não exige mais aprovação para esta compra. Quem aprova ainda pode decidir; ou desfaça a escolha e marque a compra direto.";
 
-type Context = { approvalRequired: boolean | undefined; canSeePrices: boolean; canUndoChoice: boolean };
+type Context = { approvalRequired: boolean | undefined; approvalFrom?: number | null; canSeePrices: boolean; canUndoChoice: boolean };
 
 const BLIND_TEXT: Record<string, string> = {
   waiting: "O pedido espera o comprador consultar as lojas.",
@@ -48,7 +48,15 @@ function approvedByLine(request: PurchaseRequest): string | null {
   return `Aprovado por ${approval.decided_by_name ?? NO_APPROVER} em ${formatDateTimeText(approval.decided_at)}.`;
 }
 
-export function statusBlock(request: PurchaseRequest, { approvalRequired, canSeePrices, canUndoChoice }: Context): StatusBlock {
+export function approvalFromLine(approvalFrom: number): string {
+  return `A compra de ${formatMoney(approvalFrom)} ou mais espera a aprovação.`;
+}
+
+export function statusBlock(
+  request: PurchaseRequest,
+  { approvalRequired, approvalFrom = null, canSeePrices, canUndoChoice }: Context,
+): StatusBlock {
+  const fromLines = approvalFrom === null ? [] : [approvalFromLine(approvalFrom)];
   const quotes = request.quotes ?? [];
   const choice = request.choice;
   const approval = request.approval;
@@ -87,6 +95,7 @@ export function statusBlock(request: PurchaseRequest, { approvalRequired, canSee
           approvalRequired
             ? "Ainda não há cotações. Registre o preço de cada loja consultada, ou escolha a loja direto se ela não precisa de cotação."
             : "Ainda não há cotações. Registre o preço de cada loja consultada, ou marque a compra direto se ela não precisa de cotação.",
+          ...fromLines,
         ],
       };
     case "quoting": {
@@ -99,6 +108,7 @@ export function statusBlock(request: PurchaseRequest, { approvalRequired, canSee
             approvalRequired
               ? "Escolha essa loja, ou registre outras cotações."
               : "Marque a compra nessa loja, ou registre outras cotações.",
+            ...fromLines,
           ],
         };
       }
@@ -110,6 +120,7 @@ export function statusBlock(request: PurchaseRequest, { approvalRequired, canSee
           approvalRequired
             ? "Compare e escolha a loja que vai para a aprovação."
             : "Compare e marque a compra na loja escolhida.",
+          ...fromLines,
         ],
       };
     }

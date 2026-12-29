@@ -1,4 +1,4 @@
-# Mudar os impostos retidos de uma compra
+# Nota do produtor e impostos de uma compra
 
 **Route:** `/comercial/compras/{id}/impostos` · **Layout:** App · **Users:** the grain buyer and the financial clerk (a producer who contributes on payroll was registered with the Funrural, or the other way around), the owner · **Permission to open:** owner or `purchase:update`; reading the purchase needs `purchase:read`; the list of taxes needs `withholding_tax:read`; the parcelas of a conta with several need `title:read` · **Company kinds:** farm and grain merchant
 
@@ -17,6 +17,8 @@ What the page makes clear, because it moves money:
 
 It is an edit page (6.20): one page, no steps, no draft.
 
+The title, the button and the messages name both things, the note and the taxes, because "Informar se há nota" and "Mudar os impostos retidos" open this same page.
+
 The page also says **whether the purchase has a producer's note** (user, 2026-12-29, FIS-P1), under the same rules as the taxes: while the producer was not paid. A purchase registered before the question existed opens with nothing chosen, and stays without an answer when only its taxes change.
 
 ## Layout
@@ -25,9 +27,9 @@ A priced purchase whose conta has two parcelas (gross R$ 30.000,00, the Funrural
 
 ```
 +------------------------------------------------------------------+
-| Compras de grão / Compra de Soja / Impostos retidos              |
+| Compras de grão / Compra de Soja / Nota do produtor e impostos   |
 |                                                                  |
-| Impostos retidos da compra de Soja                               |
+| Nota do produtor e impostos da compra de Soja                    |
 | Pedro · 10/03/2026                                               |
 |                                                                  |
 |   Valor da compra         R$ 30.000,00                           |
@@ -56,7 +58,7 @@ A priced purchase whose conta has two parcelas (gross R$ 30.000,00, the Funrural
 | O imposto do mês, que a companhia paga ao governo, sobe ou desce |
 | junto com esta mudança.                                          |
 |                                                                  |
-|                     [ Cancelar ] [ Salvar impostos ]             |
+|                              [ Cancelar ] [ Salvar ]             |
 +------------------------------------------------------------------+
 ```
 
@@ -94,7 +96,7 @@ The request always names the whole list of taxes and, only when the conta has se
 | Action | What it does | Call |
 |---|---|---|
 | Open the page | loads the purchase, the taxes, and, for a conta with several parcelas, the conta | `GET /purchases/{id}` (`finance_purchase_get`); `GET /withholding-taxes?per_page=100` (the page keeps the active ones and the inactive ones the purchase already has); `GET /titles/{title_id}` (only when `title_installments_count` is above 1) |
-| Salvar impostos (submit; Enter) | on 200: toast "Impostos da compra atualizados.", back to the purchase's page, where the values, the conta, and the new status are read again; focus goes to the page heading | `PATCH /purchases/{id}` `{ producer_note?, withholding_tax_ids, installments? }` (`finance_purchase_update`); the purchase is `Pending`, or `Priced` with a conta that has no baixa |
+| Salvar (submit; Enter) | on 200: toast "Nota e impostos da compra atualizados.", back to the purchase's page, where the values, the conta, and the new status are read again; focus goes to the page heading | `PATCH /purchases/{id}` `{ producer_note?, withholding_tax_ids, installments? }` (`finance_purchase_update`); the purchase is `Pending`, or `Priced` with a conta that has no baixa |
 | Cancelar | back to the purchase; with unsaved changes, asks "Descartar as alterações?" (6.3) | none |
 
 A save that changes nothing sends nothing and still shows the toast and goes back, as the other edit pages do.
@@ -105,8 +107,8 @@ A save that changes nothing sends nothing and still shows the toast and goes bac
 |---|---|
 | Loading | the breadcrumb and the title area at once; skeletons for the `dl`s and the checkboxes |
 | Submitting | "Salvando…" on the button; the form disabled |
-| The conta has a baixa | `Alert` warning at the top: "A conta a pagar desta compra já tem baixa, então os impostos não podem mudar. Estorne as baixas da conta para mudá-los." and the link "Ver a conta a pagar"; the fields are `LabeledValue`s and the only button is "Voltar" (the API refuses with `title_has_settlements`) |
-| The purchase is Cancelada or Desfeita | `Alert` info: "Esta compra não aceita mais a mudança de impostos.", and the only button is "Voltar" |
+| The conta has a baixa | `Alert` warning at the top: "A conta a pagar desta compra já tem baixa, então a nota e os impostos não podem mudar. Estorne as baixas da conta para mudá-los." and the link "Ver a conta a pagar"; the fields are `LabeledValue`s and the only button is "Voltar" (the API refuses with `title_has_settlements`) |
+| The purchase is Cancelada or Desfeita | `Alert` info: "Esta compra não aceita mais a mudança da nota e dos impostos.", and the only button is "Voltar" |
 | 422 `title_has_settlements` (a baixa appeared meanwhile) | the same `Alert` warning, and the page reads the purchase again |
 | 422 `withholding_month_settled` | `Alert` destructive at the top with the API's message ("O {imposto} de {mm/aaaa} já foi pago ao governo com esta retenção. Acerte com o contador antes de mudar os impostos desta compra."); nothing is saved and what was typed stays |
 | 422 `withholding_tax_inactive` | under the group: the API's message; the taxes are read again |
@@ -114,7 +116,7 @@ A save that changes nothing sends nothing and still shows the toast and goes bac
 | 422 `invalid` on `withholding_tax_ids` | under the group: the API's message ("Os impostos retidos somam 100% ou mais do valor da compra.") |
 | 404 `not_found` (the purchase, or a tax) | the not-found state (6.7), "Voltar para compras"; a removed tax: `Alert` with the API's message and the taxes are read again |
 | 409 `conflict` (the purchase or its conta changed at the same time) | `Alert` destructive with the API's message and "Atualizar", which reads the page again; what was typed is lost, and the `Alert` adds "Ao atualizar, o que você digitou se perde." |
-| A conta with several parcelas and no `title:read` | `Alert` info: "Esta conta tem {n} parcelas e você não pode vê-las, então não dá para mudar os impostos por aqui. Peça a quem pode ver as contas." and the only button is "Voltar" |
+| A conta with several parcelas and no `title:read` | `Alert` info: "Esta conta tem {n} parcelas e você não pode vê-las, então não dá para mudar a nota e os impostos por aqui. Peça a quem pode ver as contas." and the only button is "Voltar" |
 | No permission | `ForbiddenState` |
 | Network failure | toast "Sem conexão com o servidor. Confira a internet e tente de novo."; what was typed stays |
 | Success | the toast above |

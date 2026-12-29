@@ -185,7 +185,7 @@ Batch 1 (backlog #26 to #29): taxes withheld from grain purchases, a broker on c
 | Impostos retidos (the withheld amounts of a period, with the totals per tax) | `/financeiro/impostos-retidos` | `screens/finance/withholdings.md` |
 | Impostos cadastrados (the registry of withheld taxes) | `/financeiro/impostos-retidos/impostos` | `screens/finance/withholding-taxes.md` |
 | Cadastrar ou editar imposto retido | `/financeiro/impostos-retidos/impostos/novo`, `/financeiro/impostos-retidos/impostos/{id}` | `screens/finance/withholding-tax-form.md` |
-| Mudar os impostos retidos de uma compra | `/comercial/compras/{id}/impostos` | `screens/finance/purchase-withholding-form.md` |
+| Nota do produtor e impostos de uma compra | `/comercial/compras/{id}/impostos` | `screens/finance/purchase-withholding-form.md` |
 | Impostos retidos de um parceiro (how each tax is withheld from a producer) | `/parceiros/{id}/impostos-retidos` | `screens/party/producer-withholdings.md` |
 | Comissões (the brokers' commissions, with the totals) | `/financeiro/comissoes` | `screens/finance/commissions.md` |
 | Definir a data de pagamento ao corretor (a dialog opened from a contract and from the commissions) | none | `screens/finance/broker-due-date-dialog.md` |

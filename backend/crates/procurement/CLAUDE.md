@@ -41,7 +41,7 @@ Business terms (as users say them, in Portuguese) and their names in code.
 | Escolhida (antes da compra) | `Mark`: a quote marked, which commits nothing |
 | Loja escolhida / motivo da escolha | `Choice` / `Choice.reason` |
 | Compra sem cotação (loja e valor digitados) | a `Choice` without `quote_id` |
-| Exigir aprovação | `Settings.approval_required` |
+| Exigir aprovação | `Settings.approval_required`; "Exigir a partir de" is `approval_from` |
 | Aprovado / Não aprovado | `ApprovalDecision::Approved` / `Rejected` |
 | Comprado em / comprado por | `Bought.bought_on` / `bought_by` |
 | Cancelar o pedido / motivo | `cancel` / `Cancellation.reason` |

@@ -190,7 +190,7 @@ test.describe("A compra e os impostos retidos", () => {
       "GET /purchases/*": () => ({ status: 200, body: { data: pricedWithTax() } }),
     });
 
-    await expect(page.getByRole("heading", { level: 1, name: "Impostos retidos da compra de Soja" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "Nota do produtor e impostos da compra de Soja" })).toBeVisible();
     await expect(page.getByRole("checkbox", { name: "Funrural · 1,63%" })).toBeChecked();
     await page.getByRole("checkbox", { name: "Funrural · 1,63%" }).uncheck();
     await expect(
@@ -215,7 +215,7 @@ test.describe("A compra e os impostos retidos", () => {
       "GET /purchases/*": () => ({ status: 200, body: { data: pricedWithTax({ title_has_settlements: true }) } }),
     });
 
-    await expect(page.getByText(/^A conta a pagar desta compra já tem baixa, então os impostos não podem mudar/)).toBeVisible();
+    await expect(page.getByText(/^A conta a pagar desta compra já tem baixa, então a nota e os impostos não podem mudar/)).toBeVisible();
     await expect(page.getByRole("checkbox")).toHaveCount(0);
     await expectAccessible(page);
   });

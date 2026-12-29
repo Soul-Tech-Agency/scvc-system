@@ -358,13 +358,17 @@ async fn settings_file(
     conn: &mut PgConnection,
     company_id: Uuid,
 ) -> Result<ExportEntry, RepositoryError> {
-    let approval_required: Option<bool> = sqlx::query_scalar(
-        "SELECT approval_required FROM procurement.settings WHERE company_id = $1",
+    let stored: Option<(bool, Option<i64>)> = sqlx::query_as(
+        "SELECT approval_required, approval_from FROM procurement.settings WHERE company_id = $1",
     )
     .bind(company_id)
     .fetch_optional(&mut *conn)
     .await?;
-    let mut csv = CsvWriter::new(["Exige aprovação"]);
-    csv.row([CsvField::boolean(approval_required.unwrap_or(false))]);
+    let (approval_required, approval_from) = stored.unwrap_or_default();
+    let mut csv = CsvWriter::new(["Exige aprovação", "Aprovação a partir de"]);
+    csv.row([
+        CsvField::boolean(approval_required),
+        approval_from.map(CsvField::money).unwrap_or_default(),
+    ]);
     csv.finish(SETTINGS).map_err(corrupt)
 }

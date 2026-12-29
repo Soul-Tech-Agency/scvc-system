@@ -22,9 +22,11 @@ import {
   useProcurementSettings,
   useTaskRequests,
   useUnmark,
+  type ProcurementSettings,
   type PurchaseRequest,
   type Quote,
 } from "../api/purchase-requests";
+import { needsApproval, requestNeedsApproval } from "../lib/approval";
 import { compareQuotes, hasSeveralModels, modelKey, modelsOf, type ComparedQuote } from "../lib/compare-quotes";
 import { launchHref, launchKind, type ExpenseRights } from "../lib/expense";
 import { chosenText, quantityText } from "../lib/labels";
@@ -58,14 +60,14 @@ function markedQuote(request: PurchaseRequest): Quote | null {
   return request.quotes?.find((quote) => quote.id === request.mark?.quote_id) ?? null;
 }
 
-function nextStepOf(request: PurchaseRequest, rights: Rights, approvalRequired: boolean | undefined): NextStep | null {
+function nextStepOf(request: PurchaseRequest, rights: Rights, settings: ProcurementSettings | undefined): NextStep | null {
   const kind = launchKind(request, rights.expense);
   if (kind) return { label: "Lançar despesa", href: launchHref(kind, request.id) };
   if (!rights.buy) return null;
   if (request.status === "approved") return { label: "Marcar compra", face: "approved", quote: null };
   const quote = markedQuote(request);
-  if (!quote || approvalRequired === undefined) return null;
-  return approvalRequired
+  if (!quote || !settings) return null;
+  return needsApproval(settings, quote.total)
     ? { label: "Enviar para aprovação", face: "choose", quote }
     : { label: "Transformar em compra", face: "buy", quote };
 }
@@ -223,14 +225,14 @@ function ItemCard({
   request,
   task,
   rights,
-  approvalRequired,
+  settings,
   isPrimary,
   onRefresh,
 }: {
   request: PurchaseRequest;
   task: QuoteTask;
   rights: Rights;
-  approvalRequired: boolean | undefined;
+  settings: ProcurementSettings | undefined;
   isPrimary: boolean;
   onRefresh: () => void;
 }) {
@@ -246,9 +248,9 @@ function ItemCard({
   const editable = EDITABLE.includes(request.status);
   const marked = markedQuote(request);
   const chosen = marked ? chosenText(request) : null;
-  const step = nextStepOf(request, rights, approvalRequired);
+  const step = nextStepOf(request, rights, settings);
   const decided = DECIDED.includes(request.status)
-    ? statusBlock(request, { approvalRequired, canSeePrices: true, canUndoChoice: false }).title
+    ? statusBlock(request, { approvalRequired: requestNeedsApproval(settings, request), canSeePrices: true, canUndoChoice: false }).title
     : null;
 
   const open = (next: Opened) => {
@@ -404,9 +406,8 @@ export function TaskQuotes({
     openRequest: canReadRequests,
     expense: { title: expense.title && canReadRequests, input_purchase: expense.input_purchase && canReadRequests },
   };
-  const approvalRequired = settings.data?.approval_required;
   const requests = list.requests ?? [];
-  const firstStep = requests.find((request) => nextStepOf(request, rights, approvalRequired) !== null)?.id;
+  const firstStep = requests.find((request) => nextStepOf(request, rights, settings.data) !== null)?.id;
   const nextStep = firstStep !== undefined;
 
   useEffect(() => {
@@ -451,7 +452,7 @@ export function TaskQuotes({
                 request={request}
                 task={task}
                 rights={rights}
-                approvalRequired={approvalRequired}
+                settings={settings.data}
                 isPrimary={request.id === firstStep}
                 onRefresh={refresh}
               />
