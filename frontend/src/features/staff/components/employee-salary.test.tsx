@@ -28,7 +28,7 @@ const PREVIEW_FAILED = "Não foi possível conferir se há salário já vencido.
 
 function serveBrokenPreview() {
   server.use(
-    http.get("/employees/salary-preview", ({ response }) => response(500 as never).json(errorBody("internal", "Erro.") as never)),
+    http.get("/employees/salary-preview", ({ response }) => response.untyped(Response.json(errorBody("internal", "Erro."), { status: 500 }))),
   );
 }
 
