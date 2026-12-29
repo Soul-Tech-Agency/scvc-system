@@ -11,6 +11,10 @@ A transfer inside one company says why the stock changes owner or harvest, so `f
 | `Correction` | Correção | any owner and harvest → another owner, another harvest, or both | neither: it fixes stock recorded under the wrong owner or harvest |
 | `DebtWaived` | Dívida de grão não cobrada | the company's own stock → a partner, in the same harvest; only with origin `GrainDebtAction` (the waive of a grain debt, ADR 0046 D3.4); `POST /movements` refuses it ("Use a tela Dívidas de grão para esta operação.") | nothing: no sale and no title |
 
+**Grain given from one partner to another without money** (EST-13, user, 2026-12-29), such as a producer's bags to the driver, is a `Correction` with both partners registered: the screen's "Transferência sem cobrança" asks for a reason. There is no new purpose, and `finance` creates nothing. A hand-typed `Purchase` stays refused.
+
+**The price of a `Sale`** (EST-15, user, 2026-12-29): the request may carry `price_per_sack` (cents, at least 1), only for grain and only from whoever has `sale:update`, the permission that already prices a sale. It isn't a column of the movement: it goes in the event and in the audit, and `finance` keeps it on the sale. Without it, `finance` uses the lousa plus the markup, as before.
+
 A purpose whose lines don't match its row is `DomainError::Invalid` with field `transfer_purpose`. Inside one company, a transfer's two lines always differ in owner, harvest, or both.
 
 ## Reversing a movement

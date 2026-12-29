@@ -47,6 +47,8 @@ pub struct RegisterMovementRequest {
     pub occurred_at: Option<DateTime<Utc>>,
     pub lines: Vec<MovementLineInput>,
     pub confirm_negative_balance: bool,
+    /// The price typed for a sale of grain by transfer, in cents per saca.
+    pub price_per_sack: Option<i64>,
     pub retry: Option<RequestKey>,
 }
 
@@ -587,6 +589,9 @@ impl RegisterMovementUseCase {
         request: RegisterMovementRequest,
         confirm: bool,
     ) -> Result<(Movement, Product), UseCaseError> {
+        if request.price_per_sack.is_some() {
+            actor.require("sale:update")?;
+        }
         let company_id = actor.company_id();
         let kind = request.kind;
 
@@ -778,7 +783,7 @@ impl RegisterMovementUseCase {
             ));
         }
 
-        let movement = Movement::new(MovementDraft {
+        let mut movement = Movement::new(MovementDraft {
             company_id,
             kind,
             origin: MovementOrigin::Manual,
@@ -790,6 +795,15 @@ impl RegisterMovementUseCase {
             lines,
         })?
         .confirming_negative_balance(confirm);
+        if let Some(price) = request.price_per_sack {
+            if !product.is_grain() {
+                return Err(invalid(
+                    "price_per_sack",
+                    "Só a venda de grão tem preço por saca.",
+                ));
+            }
+            movement = movement.selling_at(price)?;
+        }
         Ok((movement, product))
     }
 
@@ -1013,6 +1027,7 @@ mod tests {
             occurred_at: None,
             lines,
             confirm_negative_balance: false,
+            price_per_sack: None,
         }
     }
 
@@ -1804,6 +1819,85 @@ mod tests {
         let event: MovementRegistered = decode(&world.movements.events()[1]);
         assert_eq!(event.transfer_purpose, Some(TransferPurpose::Sale));
         assert_eq!(field_of_after(&world, wrong).await, "transfer_purpose");
+    }
+
+    fn priced_sale(world: &World, price_per_sack: i64) -> RegisterMovementRequest {
+        RegisterMovementRequest {
+            price_per_sack: Some(price_per_sack),
+            ..transfer(
+                world,
+                Some(TransferPurpose::Sale),
+                (None, None),
+                (Some(world.joao), None),
+                3_000_000,
+            )
+        }
+    }
+
+    fn seller(world: &mut World) {
+        world.actor = member(world.company_id, &["movement:create", "sale:update"]);
+    }
+
+    #[tokio::test]
+    async fn a_sale_by_transfer_carries_the_typed_price_to_finance_and_to_the_audit() {
+        let mut world = world();
+        seller(&mut world);
+        register(
+            &world,
+            request(MovementKind::Entry, vec![line(&world.soybean, 3_000_000)]),
+        )
+        .await
+        .unwrap();
+
+        register(&world, priced_sale(&world, 6_500)).await.unwrap();
+
+        let events = world.movements.events();
+        let entry: MovementRegistered = decode(&events[0]);
+        let sale: MovementRegistered = decode(&events[1]);
+        assert_eq!(entry.price_per_sack, None);
+        assert_eq!(sale.price_per_sack, Some(6_500));
+        assert_eq!(sale.origin, None);
+        let after = world.movements.actions()[1].after.clone().unwrap();
+        assert_eq!(after["price_per_sack"], 6_500);
+    }
+
+    #[tokio::test]
+    async fn a_typed_price_needs_the_permission_to_price_a_sale() {
+        let world = world();
+
+        assert!(matches!(
+            register(&world, priced_sale(&world, 6_500)).await,
+            Err(UseCaseError::Forbidden("sale:update"))
+        ));
+        assert!(world.movements.actions().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_typed_price_is_only_for_a_sale_of_grain_and_worth_at_least_a_cent() {
+        let mut world = world();
+        seller(&mut world);
+        let correction = RegisterMovementRequest {
+            transfer_purpose: Some(TransferPurpose::Correction),
+            ..priced_sale(&world, 6_500)
+        };
+        let mut fuel = priced_sale(&world, 6_500);
+        for line in &mut fuel.lines {
+            line.product_id = world.diesel.id();
+        }
+        let mut dust = priced_sale(&world, 1);
+        for line in &mut dust.lines {
+            line.quantity = 1;
+        }
+
+        for wrong in [
+            correction,
+            fuel,
+            dust,
+            priced_sale(&world, 0),
+            priced_sale(&world, i64::MAX),
+        ] {
+            assert_eq!(field_of(&world, wrong).await, "price_per_sack");
+        }
     }
 
     async fn field_of_after(world: &World, request: RegisterMovementRequest) -> &'static str {

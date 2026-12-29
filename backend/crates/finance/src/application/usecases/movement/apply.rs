@@ -42,8 +42,17 @@ const ACTION_WITHDRAWAL: &str = "finance.withdrawal.apply_movement";
 const ACTION_PURCHASE: &str = "finance.purchase.apply_movement";
 const ACTION_INPUT_PURCHASE: &str = "finance.input_purchase.apply_movement";
 
-/// ADR 0046 R2.7: a typed price is taken only from a grain-debt action (its action id and its
-/// origin `grain_debt`); otherwise it is ignored and logged as a broken contract. A grain-debt
+/// The price a person typed for a sale by transfer: the movement comes from no grain-debt action
+/// and from no other origin.
+fn typed_price(movement: &MovementRegistered) -> Option<i64> {
+    movement.price_per_sack.filter(|price| {
+        *price > 0 && movement.grain_debt_action_id.is_none() && movement.origin.is_none()
+    })
+}
+
+/// ADR 0046 R2.7: a charge takes its price only from a grain-debt action (its action id and its
+/// origin `grain_debt`); any other price outside `typed_price` is ignored and logged as a broken
+/// contract. A grain-debt
 /// action without a price above 0 is a broken contract too, refused so nothing is written.
 fn grain_debt_charge(movement: &MovementRegistered) -> Result<Option<(Uuid, i64)>, UseCaseError> {
     match (
@@ -62,10 +71,10 @@ fn grain_debt_charge(movement: &MovementRegistered) -> Result<Option<(Uuid, i64)
                 "A cobrança da dívida de grão chegou sem um preço por saca maior que zero.",
             ))
         }
-        (_, _, Some(_)) => {
+        (_, _, Some(_)) if typed_price(movement).is_none() => {
             tracing::warn!(
                 movement_id = %movement.movement_id,
-                "price_per_sack ignored: the movement is not a grain-debt action"
+                "price_per_sack ignored: the movement is neither a grain-debt action nor a typed sale"
             );
             Ok(None)
         }
@@ -377,6 +386,7 @@ impl ApplyMovementUseCase {
             harvest_id: received.harvest_id,
         })?;
         let mut title = None;
+        let mut reference = None;
         if let Some((action_id, price)) = grain_debt_charge(movement)? {
             sale.price_typed(price, None)?;
             charge_value_at_least_one_cent(movement, &sale)?;
@@ -390,34 +400,45 @@ impl ApplyMovementUseCase {
                 name.as_deref(),
                 category.id(),
             )?;
-        } else if let Some(entry) = self
-            .repositories
-            .board_prices
-            .in_effect_at(
-                actor.company_id(),
-                movement.product_id,
-                movement.occurred_at,
-            )
-            .await?
-        {
+        } else {
+            let entry = self
+                .repositories
+                .board_prices
+                .in_effect_at(
+                    actor.company_id(),
+                    movement.product_id,
+                    movement.occurred_at,
+                )
+                .await?;
             let settings = self.repositories.settings.get(actor.company_id()).await?;
-            sale.price_at_board(
-                entry.id(),
-                entry.price_per_sack(),
-                settings.withdrawal_markup_per_sack(),
-            )?;
-            let category =
-                system_category(&self.repositories, actor, SystemCategory::GrainSale).await?;
-            let name = product_name(&self.ports, actor.company_id(), movement.product_id).await?;
-            title = sale_title(&sale, None, name.as_deref(), category.id())?;
+            let markup = settings.withdrawal_markup_per_sack();
+            if let Some(price) = typed_price(movement) {
+                sale.price_typed(price, None)?;
+                reference = entry
+                    .as_ref()
+                    .map(|entry| entry.price_per_sack().saturating_add(markup));
+            } else if let Some(entry) = &entry {
+                sale.price_at_board(entry.id(), entry.price_per_sack(), markup)?;
+            }
+            if sale.value().is_some() {
+                let category =
+                    system_category(&self.repositories, actor, SystemCategory::GrainSale).await?;
+                let name =
+                    product_name(&self.ports, actor.company_id(), movement.product_id).await?;
+                title = sale_title(&sale, None, name.as_deref(), category.id())?;
+            }
+        }
+        let mut after = json!({
+            "sale": sale_json(&sale),
+            "title_id": title.as_ref().map(|title| title.id()),
+            "grain_debt_action_id": sale.grain_debt_action_id(),
+        });
+        if typed_price(movement).is_some() {
+            after["reference_price_per_sack"] = json!(reference);
         }
         changes.actions.push(
             ActionPerformed::new(actor, ACTION_SALE, "sale", sale.id())
-                .after(json!({
-                    "sale": sale_json(&sale),
-                    "title_id": title.as_ref().map(|title| title.id()),
-                    "grain_debt_action_id": sale.grain_debt_action_id(),
-                }))
+                .after(after)
                 .subject_ids(sale.buyer_id()),
         );
         if let Some(title) = title {
@@ -1988,6 +2009,62 @@ mod tests {
         assert_eq!(sale.items()[0].price_per_sack(), Some(13_000));
         assert_eq!(sale.status(), CommercialStatus::Priced);
         assert_eq!(kit.store.live_titles()[0].amount(), 130_000);
+    }
+
+    fn typed_sale(kit: &Kit, price: i64) -> MovementRegistered {
+        MovementRegistered {
+            price_per_sack: Some(price),
+            ..movement(
+                kit,
+                MovementKind::Transfer,
+                Some(TransferPurpose::Sale),
+                vec![
+                    change(kit, None, -sacks(50)),
+                    change(kit, Some(kit.producer), sacks(50)),
+                ],
+            )
+        }
+    }
+
+    #[tokio::test]
+    async fn a_sale_transfer_with_a_typed_price_charges_it_and_keeps_the_reference() {
+        let kit = Kit::new();
+        kit.board_price(kit.soybean.id, "2026-03-10T11:00:00Z", 6_000);
+
+        apply(&kit, typed_sale(&kit, 6_500)).await.unwrap();
+
+        let sale = kit.store.state().sales[0].clone();
+        assert_eq!(sale.items()[0].price_per_sack(), Some(6_500));
+        assert_eq!(sale.status(), CommercialStatus::Priced);
+        assert_eq!(sale.grain_debt_action_id(), None);
+        assert_eq!(kit.store.live_titles()[0].amount(), 325_000);
+        let after = kit.store.actions().pop().unwrap().after.unwrap();
+        assert_eq!(after["reference_price_per_sack"], 7_000);
+    }
+
+    #[tokio::test]
+    async fn a_typed_sale_transfer_needs_no_lousa() {
+        let kit = Kit::new();
+
+        apply(&kit, typed_sale(&kit, 6_500)).await.unwrap();
+
+        assert_eq!(
+            kit.store.state().sales[0].status(),
+            CommercialStatus::Priced
+        );
+        assert_eq!(kit.store.live_titles()[0].amount(), 325_000);
+    }
+
+    #[tokio::test]
+    async fn the_reversal_of_a_typed_sale_undoes_it() {
+        let kit = Kit::new();
+        let sold = typed_sale(&kit, 6_500);
+        apply(&kit, sold.clone()).await.unwrap();
+
+        apply(&kit, reversal_of(&sold)).await.unwrap();
+
+        assert!(kit.store.state().sales[0].is_undone());
+        assert!(kit.store.live_titles().is_empty());
     }
 
     fn charge(kit: &Kit, price: Option<i64>, due_on: Option<&str>) -> MovementRegistered {

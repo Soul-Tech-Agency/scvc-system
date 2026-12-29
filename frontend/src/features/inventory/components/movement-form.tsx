@@ -78,6 +78,7 @@ import { cn } from "@/lib/utils";
 import { isCalendarDate } from "@/lib/validators";
 
 import { useWithdrawalMarkup } from "../api/finance";
+import { useBoardPriceAt } from "../api/grain-debts";
 import { REGISTER_MOVEMENT_PATH, useRegisterMovement } from "../api/movements";
 import { balanceIn, useOwnerBalances } from "../api/stock-balances";
 import { leavesByApplication } from "../lib/application-only";
@@ -90,11 +91,15 @@ import { useFocusAfterSubmit } from "../lib/use-focus-after-submit";
 import {
   DIRECTIONS,
   MANUAL_KINDS,
+  asksSalePrice,
+  brasiliaInstant,
+  isTime,
   movementBody,
   movementFormSchema,
   needsReason,
   takesCost,
   takesOut,
+  TRANSFER_TYPES,
   type ManualKind,
   type MovementFormInput,
   type MovementFormValues,
@@ -146,6 +151,7 @@ const DESTINATION_FIELDS = [
   "destinationHarvest",
   "destinationCompany",
   "destinationProduct",
+  "salePrice",
   "reason",
   "whenChanged",
   "date",
@@ -195,6 +201,7 @@ const KIND_TEXT: Record<
 
 const TRANSFER_TEXT: Record<TransferType, string> = {
   correction: "Correção de dono ou safra",
+  free: "Transferência sem cobrança",
   sale: "Venda",
   company: "Para outra companhia",
 };
@@ -202,6 +209,7 @@ const TRANSFER_TEXT: Record<TransferType, string> = {
 const TRANSFER_EXPLAIN: Partial<Record<TransferType, string>> = {
   correction:
     "Muda o estoque de dono ou de safra dentro da companhia, por exemplo para consertar um lançamento errado.",
+  free: "Passa o estoque de um parceiro para outro. Não cria venda nem conta no financeiro.",
 };
 
 const DIRECTION_TEXT = { increase: "Aumentar o saldo", decrease: "Diminuir o saldo" } as const;
@@ -216,6 +224,16 @@ const APPLICATION_ONLY_TEXT =
 
 function salePriceSentence(markup: number): string {
   return `O financeiro cobra a lousa em vigor mais ${formatMoney(markup)} por saca. Se não houver lousa em vigor, a venda espera até a lousa ser lançada.`;
+}
+
+const NO_BOARD_PRICE = "Não há lousa lançada para este produto. Informe o preço.";
+
+function referencePriceSentence(reference: number, markup: number): string {
+  return `Lousa em vigor mais ${formatMoney(markup)}: ${formatMoney(reference)} por saca.`;
+}
+
+function otherPriceSentence(price: number, reference: number): string {
+  return `Preço ${price > reference ? "acima" : "abaixo"} da lousa mais o acréscimo. Fica registrado com os dois preços.`;
 }
 
 type FormApi = UseFormReturn<MovementFormInput, unknown, MovementFormValues>;
@@ -241,10 +259,11 @@ function apiErrors(transferType: TransferType | null): ApiErrorOptions<MovementF
       ...(sale ? {} : { "lines.0.owner_id": "owner" }),
       "lines.1.owner_id": "destinationOwner",
       "lines.0.harvest_id": "harvest",
-      "lines.1.harvest_id": sale ? "harvest" : "destinationHarvest",
+      "lines.1.harvest_id": sale || transferType === "free" ? "harvest" : "destinationHarvest",
       "lines.1.company_id": "destinationCompany",
       transfer_purpose: "transferType",
       occurred_at: "date",
+      price_per_sack: "salePrice",
       counterparty_id: "counterparty",
       used_in_harvest_id: "usedInHarvest",
     },
@@ -263,6 +282,7 @@ function apiErrors(transferType: TransferType | null): ApiErrorOptions<MovementF
 function defaultsFrom(
   url: { tipo: ManualKind | null; produto: string | null; dono: string | null; safra: string | null; usada_na_safra: string | null },
   now: Date,
+  pricesSale: boolean,
 ): MovementFormInput {
   return {
     kind: url.tipo,
@@ -274,6 +294,8 @@ function defaultsFrom(
     harvest: url.safra,
     quantity: null,
     cost: null,
+    pricesSale,
+    salePrice: null,
     usedInHarvest: url.usada_na_safra,
     destinationCompany: null,
     destinationProduct: null,
@@ -332,6 +354,7 @@ function OwnerPicker({
   name,
   label,
   optional = false,
+  partnersOnly = false,
   companyId,
   onPicked,
 }: {
@@ -339,6 +362,7 @@ function OwnerPicker({
   name: "owner" | "destinationOwner";
   label: string;
   optional?: boolean;
+  partnersOnly?: boolean;
   companyId?: string;
   onPicked?: () => void;
 }) {
@@ -352,13 +376,15 @@ function OwnerPicker({
         <PartnerCombobox
           {...controlProps}
           ref={field.ref}
-          value={field.value || null}
+          value={partnersOnly && field.value === COMPANY_OWNER ? null : field.value || null}
           onChange={(next) => {
             field.onChange(next ?? (optional ? COMPANY_OWNER : ""));
             onPicked?.();
           }}
           onBlur={field.onBlur}
-          leadingOptions={[{ value: COMPANY_OWNER, label: COMPANY_STOCK_LABEL }]}
+          leadingOptions={
+            partnersOnly ? undefined : [{ value: COMPANY_OWNER, label: COMPANY_STOCK_LABEL }]
+          }
           companyId={companyId}
           clearLabel={optional ? `Limpar ${label.toLocaleLowerCase("pt-BR")}` : undefined}
         />
@@ -383,9 +409,9 @@ function BuyerPicker({
   markup,
 }: {
   form: FormApi;
-  markup: ReturnType<typeof useWithdrawalMarkup>;
+  markup: ReturnType<typeof useWithdrawalMarkup> | null;
 }) {
-  const priceLine = markup.isPending ? (
+  const priceLine = markup === null ? undefined : markup.isPending ? (
     <span data-slot="skeleton" className="block h-4 w-48 max-w-full animate-pulse rounded-md bg-muted" />
   ) : markup.isSuccess ? (
     <SalePriceLine markup={markup.data} />
@@ -403,6 +429,58 @@ function BuyerPicker({
           value={field.value === COMPANY_OWNER ? null : field.value}
           onChange={(next) => field.onChange(next)}
           onBlur={field.onBlur}
+        />
+      )}
+    />
+  );
+}
+
+function SalePriceField({
+  form,
+  loading,
+  reference,
+  markup,
+  noBoardPrice,
+}: {
+  form: FormApi;
+  loading: boolean;
+  reference: number | null;
+  markup: number | undefined;
+  noBoardPrice: boolean;
+}) {
+  const price = quantityValue(useWatch({ control: form.control, name: "salePrice" }));
+  const hint = loading ? (
+    <span data-slot="skeleton" className="block h-4 w-48 max-w-full animate-pulse rounded-md bg-muted" />
+  ) : reference !== null && markup !== undefined ? (
+    referencePriceSentence(reference, markup)
+  ) : noBoardPrice ? (
+    NO_BOARD_PRICE
+  ) : undefined;
+  return (
+    <FormField
+      control={form.control}
+      name="salePrice"
+      label="Preço por saca"
+      description={hint}
+      note={
+        <span aria-live="polite" className="empty:hidden">
+          {reference !== null && price !== null && price > 0 && price !== reference ? (
+            <span className="flex items-center gap-1.5">
+              <TriangleAlert aria-hidden="true" className="size-4 shrink-0 text-warning" />
+              {otherPriceSentence(price, reference)}
+            </span>
+          ) : null}
+        </span>
+      }
+      render={({ field, controlProps }) => (
+        <MoneyInput
+          {...controlProps}
+          ref={field.ref}
+          name={field.name}
+          value={field.value}
+          onChange={field.onChange}
+          onBlur={field.onBlur}
+          suffix="por saca"
         />
       )}
     />
@@ -464,7 +542,8 @@ function MovementForm() {
   const router = useFormRouter();
   const queryClient = useQueryClient();
   const [url] = useQueryStates(urlParsers);
-  const [initial] = useState(() => defaultsFrom(url, new Date()));
+  const canPriceSale = useCan("sale:update");
+  const [initial] = useState(() => defaultsFrom(url, new Date(), canPriceSale));
   const [hasPreset] = useState(() => Object.values(url).some((value) => value !== null));
   const register = useRegisterMovement();
   const { renew: renewKey } = useRegisterKey(REGISTER_MOVEMENT_PATH);
@@ -503,6 +582,8 @@ function MovementForm() {
   const suggestedHarvest = useRef<string | null>(null);
   const suggestedDestinationHarvest = useRef<string | null>(null);
   const matchedDestinationProduct = useRef<string | null>(null);
+  const suggestedPrice = useRef<number | null>(null);
+  const [openedAt, setOpenedAt] = useState(() => new Date().toISOString());
   const [missing, setMissing] = useState<string | null>(null);
   const [announcement, setAnnouncement] = useState("");
   const [harvestManual, setHarvestManual] = useState(initial.harvest !== null);
@@ -528,13 +609,15 @@ function MovementForm() {
   const sale = kind === "transfer" && transferType === "sale";
   const toCompany = kind === "transfer" && transferType === "company";
   const correction = kind === "transfer" && transferType === "correction";
+  const free = kind === "transfer" && transferType === "free";
+  const changesOwner = correction || free;
 
   const stock = useStockContext({
     kind,
     direction,
     transferType,
     productId,
-    owner,
+    owner: free && owner === COMPANY_OWNER ? "" : owner,
     harvest,
     quantity,
     day,
@@ -556,11 +639,29 @@ function MovementForm() {
     unit: product?.unit ?? null,
   });
   const markup = useWithdrawalMarkup({ enabled: sale });
-  const confirmable = correction || (kind === "adjustment" && direction === "decrease");
+  const canReadBoard = useCan("board_price:read");
+  const pricing = asksSalePrice({
+    kind,
+    transferType,
+    productCategory: product?.category ?? null,
+    pricesSale: canPriceSale,
+  });
+  const time = values.time ?? "";
+  const soldAt =
+    values.whenChanged && values.date && isCalendarDate(values.date) && (time === "" || isTime(time))
+      ? brasiliaInstant(values.date, time)
+      : openedAt;
+  const board = useBoardPriceAt(productId ?? "", soldAt, {
+    enabled: pricing && canReadBoard && productId !== null,
+  });
+  const loadingReference = pricing && (markup.isPending || (canReadBoard && board.isPending));
+  const referencePrice =
+    pricing && markup.data !== undefined && board.data ? board.data.price_per_sack + markup.data : null;
+  const confirmable = changesOwner || (kind === "adjustment" && direction === "decrease");
   const ownerId = ownerIdOf(owner);
-  const destinationOwnerId = correction ? ownerIdOf(values.destinationOwner ?? COMPANY_OWNER) : null;
+  const destinationOwnerId = changesOwner ? ownerIdOf(values.destinationOwner ?? COMPANY_OWNER) : null;
   const destinationBalances = useOwnerBalances(productId, values.destinationOwner ?? null, {
-    enabled: correction && stock.canSeeBalances && product !== undefined,
+    enabled: changesOwner && stock.canSeeBalances && product !== undefined,
   });
   const ownerNameInBalances = namedOwner(stock.balances);
   const destinationNameInBalances = namedOwner(destinationBalances.data?.data);
@@ -571,7 +672,7 @@ function MovementForm() {
   const destinationPartner = useQuery({
     ...partnerQueryOptions(destinationOwnerId ?? ""),
     enabled:
-      correction &&
+      changesOwner &&
       canReadPartners &&
       destinationOwnerId !== null &&
       destinationNameInBalances === null,
@@ -630,15 +731,23 @@ function MovementForm() {
     if (current !== destinationMatch) form.setValue("destinationProduct", destinationMatch);
   }, [toCompany, destinationProductTouched, destinationMatch, form]);
 
+  useEffect(() => {
+    if (!pricing || loadingReference) return;
+    const current = form.getValues("salePrice");
+    if (current !== null && current !== suggestedPrice.current) return;
+    suggestedPrice.current = referencePrice;
+    if (current !== referencePrice) form.setValue("salePrice", referencePrice);
+  }, [pricing, loadingReference, referencePrice, form]);
+
   const detailsHaveErrors = Boolean(
-    errors.date || errors.time || errors.counterparty || (!needsReason(kind) && errors.reason),
+    errors.date || errors.time || errors.counterparty || (!needsReason(kind, transferType) && errors.reason),
   );
   const showDetails = detailsOpen || detailsHaveErrors;
 
   const blockers = [
     ...(canReadProducts ? [] : [PRODUCTS_NO_PERMISSION]),
     ...(grain && !canReadHarvests ? [HARVESTS_NO_PERMISSION] : []),
-    ...(sale && !canReadPartners ? [PARTNERS_NO_PERMISSION] : []),
+    ...((sale || free) && !canReadPartners ? [PARTNERS_NO_PERMISSION] : []),
   ];
 
   const chooseKind = (next: string) => {
@@ -657,7 +766,7 @@ function MovementForm() {
   const chooseTransferType = (next: string) => {
     form.setValue("destinationCompany", null);
     form.setValue("destinationProduct", null);
-    form.setValue("destinationOwner", next === "sale" ? null : COMPANY_OWNER);
+    form.setValue("destinationOwner", next === "sale" || next === "free" ? null : COMPANY_OWNER);
     form.setValue("destinationHarvest", next === "company" ? WITHOUT_HARVEST : null);
     setDestinationHarvestManual(false);
     setDestinationProductTouched(false);
@@ -670,6 +779,8 @@ function MovementForm() {
     setDestinationHarvestManual(false);
     setQuantityUnit("kg");
     form.setValue("harvest", null);
+    suggestedPrice.current = null;
+    form.setValue("salePrice", null);
   };
 
   const refreshLists = async () => {
@@ -709,7 +820,7 @@ function MovementForm() {
         "destinationOwner",
         current.destinationOwner === COMPANY_OWNER ? null : current.destinationOwner,
         () => fetchPartner(current.destinationOwner ?? "", { companyId: destination }),
-        current.transferType === "sale" ? null : COMPANY_OWNER,
+        current.transferType === "sale" || current.transferType === "free" ? null : COMPANY_OWNER,
       ],
       [
         "destinationHarvest",
@@ -756,7 +867,7 @@ function MovementForm() {
             balanceIn(destinationKnown, destinationHarvestId)?.harvest_name ??
             "de destino"
           }`;
-    const destination = correction
+    const destination = changesOwner
       ? {
           name:
             destinationOwnerId === null
@@ -810,6 +921,7 @@ function MovementForm() {
       if (mayHaveBeenSaved(error)) {
         setHarvestManual(true);
         setDestinationHarvestManual(true);
+        suggestedPrice.current = null;
       }
       if (isApiError(error) && error.status === 404 && error.code === "not_found" && !error.field) {
         setMissing(error.message);
@@ -833,6 +945,7 @@ function MovementForm() {
       ...defaultsFrom(
         { tipo: valid.kind, produto: null, dono: null, safra: null, usada_na_safra: null },
         new Date(),
+        canPriceSale,
       ),
       owner: valid.owner,
       usedInHarvest: valid.kind === "exit" || valid.kind === "loss" ? valid.usedInHarvest : null,
@@ -842,6 +955,8 @@ function MovementForm() {
     setDestinationProductTouched(false);
     setDetailsOpen(false);
     setQuantityUnit("kg");
+    suggestedPrice.current = null;
+    setOpenedAt(new Date().toISOString());
   };
 
   const availableText =
@@ -1031,7 +1146,7 @@ function MovementForm() {
           control={form.control}
           name="transferType"
           legend="Tipo de transferência"
-          options={(["correction", "sale", "company"] as const).map((each) => ({
+          options={TRANSFER_TYPES.map((each) => ({
             value: each,
             label: TRANSFER_TEXT[each],
             disabled: each === "company" && otherCompanies.length === 0,
@@ -1039,7 +1154,7 @@ function MovementForm() {
           description={transferType ? TRANSFER_EXPLAIN[transferType] : undefined}
           note={otherCompanies.length === 0 ? NO_OTHER_COMPANY : undefined}
           onValueChange={chooseTransferType}
-          className="md:grid-cols-3"
+          className="md:grid-cols-2"
         />
       ) : null}
     </>
@@ -1057,7 +1172,7 @@ function MovementForm() {
           <p className="text-sm">{COMPANY_STOCK_LABEL}</p>
         ) : (
           <>
-            <OwnerPicker form={form} name="owner" label="Dono" />
+            <OwnerPicker form={form} name="owner" label="Dono" partnersOnly={free} />
             {originHarvest}
           </>
         )}
@@ -1072,7 +1187,17 @@ function MovementForm() {
       <FieldLegend variant="label" className="mb-0 text-base font-semibold">
         Para
       </FieldLegend>
-      {sale ? <BuyerPicker form={form} markup={markup} /> : null}
+      {sale ? <BuyerPicker form={form} markup={pricing ? null : markup} /> : null}
+      {free ? <OwnerPicker form={form} name="destinationOwner" label="Dono" partnersOnly /> : null}
+      {pricing ? (
+        <SalePriceField
+          form={form}
+          loading={loadingReference}
+          reference={referencePrice}
+          markup={markup.data}
+          noBoardPrice={board.data === null}
+        />
+      ) : null}
       {correction ? (
         <>
           <OwnerPicker form={form} name="destinationOwner" label="Dono" />
@@ -1223,7 +1348,7 @@ function MovementForm() {
       />
     ) : null;
 
-  const reasonField = needsReason(kind) ? (
+  const reasonField = needsReason(kind, transferType) ? (
     <FormField
       control={form.control}
       name="reason"
@@ -1251,7 +1376,7 @@ function MovementForm() {
             Mais detalhes <span className="font-normal text-muted-foreground">(opcional)</span>
           </span>
           <span className="pl-6 text-sm font-normal text-muted-foreground">
-            {["Data e hora", kind === "exit" ? "Comprador" : null, needsReason(kind) ? null : "Motivo"]
+            {["Data e hora", kind === "exit" ? "Comprador" : null, needsReason(kind, transferType) ? null : "Motivo"]
               .filter(Boolean)
               .join(" · ")}
           </span>
@@ -1320,7 +1445,7 @@ function MovementForm() {
             )}
           />
         ) : null}
-        {needsReason(kind) ? null : (
+        {needsReason(kind, transferType) ? null : (
           <FormField
             control={form.control}
             name="reason"
@@ -1389,6 +1514,7 @@ function MovementForm() {
           {missingAlert}
           {blockingNotice}
           {destinationFields}
+          {reasonField}
           {details}
         </>
       ),
@@ -1429,7 +1555,7 @@ function MovementForm() {
               }
         }
         hasPreset={hasPreset}
-        filledByForm={["productCategory", "harvest", "destinationHarvest", "destinationProduct", "usedInHarvest"]}
+        filledByForm={["productCategory", "harvest", "destinationHarvest", "destinationProduct", "usedInHarvest", "salePrice"]}
         submitDisabled={blockers.length > 0}
         submitDescribedBy={blockers.length > 0 ? blockingId : undefined}
       />

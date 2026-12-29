@@ -114,6 +114,9 @@ fn movement_batch_action(
     if movement.negative_balance_confirmed() && !own.is_empty() {
         after["negative_balance_confirmed"] = json!(true);
     }
+    if let Some(price) = movement.price_per_sack() {
+        after["price_per_sack"] = json!(price);
+    }
     after["negative_balances"] = negative_balances_json(&own);
     ActionPerformed::new(
         actor,
@@ -169,7 +172,7 @@ pub(super) fn movement_registered_payload(
         reverses_transfer_purpose: None,
         origin: matches!(movement.origin(), MovementOrigin::GrainDebtAction(_))
             .then(|| ORIGIN_GRAIN_DEBT.to_string()),
-        price_per_sack: None,
+        price_per_sack: movement.price_per_sack(),
         residue_of_ticket_id,
         actor_user_id: None,
         due_on: None,

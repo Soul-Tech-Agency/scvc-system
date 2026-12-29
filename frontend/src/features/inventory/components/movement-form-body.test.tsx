@@ -2,7 +2,7 @@ import { configure, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { aCompany, aProduct, pageOf } from "@/test/factories";
+import { aCompany, aPartner, aProduct, pageOf } from "@/test/factories";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { resetNavigation } from "@/test/navigation";
@@ -13,6 +13,7 @@ import {
   chooseProduct,
   continueStep,
   freezeClock,
+  joao,
   quantityBox,
   serveMovementForm,
   sister,
@@ -232,15 +233,52 @@ describe("MovementFormPage request bodies", () => {
     expect(screen.queryByRole("combobox", { name: "Safra" })).toBeNull();
     await userEvent.click(within(screen.getByRole("group", { name: "Para" })).getByRole("combobox", { name: "Dono" }));
     await userEvent.click(await screen.findByRole("option", { name: /João da Silva/ }));
+    await userEvent.type(screen.getByRole("textbox", { name: "Preço por saca" }), "6500");
     await userEvent.click(screen.getByRole("button", { name: "Registrar transferência" }));
 
     await waitFor(() => expect(harness.sent).toHaveLength(1));
     expect(harness.sent[0]).toEqual({
       kind: "transfer",
       transfer_purpose: "sale",
+      price_per_sack: 6_500,
       lines: [
         { product_id: "p1", owner_id: null, harvest_id: "h1", quantity: 20_000 },
         { product_id: "p1", owner_id: "pj", harvest_id: "h1", quantity: 20_000 },
+      ],
+    });
+  });
+
+  it("passes grain from a partner to another without a charge, with a reason", async () => {
+    harness = serveMovementForm({ partners: [joao, aPartner({ id: "pm", name: "Motorista Teste" })] });
+    renderPage(<MovementFormPage />, { searchParams: "?tipo=transfer&produto=p1&safra=h1" });
+
+    await userEvent.click(await screen.findByRole("radio", { name: "Transferência sem cobrança" }));
+    await continueStep(PRODUCT_STEP);
+    const from = within(screen.getByRole("group", { name: "De" })).getByRole("combobox", { name: "Dono" });
+    await userEvent.click(from);
+    await screen.findByRole("option", { name: /João da Silva/ });
+    expect(screen.queryByRole("option", { name: "Estoque da companhia" })).toBeNull();
+    await userEvent.click(screen.getByRole("option", { name: /João da Silva/ }));
+    await userEvent.type(quantityBox(), "1800");
+    await continueStep(DESTINATION_STEP);
+    await userEvent.click(within(screen.getByRole("group", { name: "Para" })).getByRole("combobox", { name: "Dono" }));
+    await userEvent.click(await screen.findByRole("option", { name: /Motorista Teste/ }));
+    expect(screen.queryByRole("textbox", { name: "Preço por saca" })).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Registrar transferência" }));
+    expect(await screen.findByText("Informe o motivo.")).toBeInTheDocument();
+    expect(harness.sent).toHaveLength(0);
+
+    await userEvent.type(screen.getByRole("textbox", { name: "Motivo" }), "Sacas para o motorista");
+    await userEvent.click(screen.getByRole("button", { name: "Registrar transferência" }));
+
+    await waitFor(() => expect(harness.sent).toHaveLength(1));
+    expect(harness.sent[0]).toEqual({
+      kind: "transfer",
+      transfer_purpose: "correction",
+      reason: "Sacas para o motorista",
+      lines: [
+        { product_id: "p1", owner_id: "pj", harvest_id: "h1", quantity: 1_800_000 },
+        { product_id: "p1", owner_id: "pm", harvest_id: "h1", quantity: 1_800_000 },
       ],
     });
   });
@@ -559,12 +597,13 @@ describe("MovementFormPage kinds and fields", () => {
     expect(screen.queryByRole("radio", { name: "Estorno" })).toBeNull();
   });
 
-  it("offers Correção, Venda, and Para outra companhia, and never Compra", async () => {
+  it("offers Correção, Transferência sem cobrança, Venda, and Para outra companhia, and never Compra", async () => {
     renderPage(<MovementFormPage />, { searchParams: "?tipo=transfer" });
 
     const group = await screen.findByRole("group", { name: "Tipo de transferência" });
     expect(within(group).getAllByRole("radio").map((radio) => radio.getAttribute("value"))).toEqual([
       "correction",
+      "free",
       "sale",
       "company",
     ]);

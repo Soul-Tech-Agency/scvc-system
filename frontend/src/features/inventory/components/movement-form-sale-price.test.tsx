@@ -6,8 +6,10 @@ import { errorBody } from "@/test/factories";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { resetNavigation } from "@/test/navigation";
+import { restrictedTo } from "@/test/render";
 
 import { financeSettings } from "../test/finance-factories";
+import { serveBoardPrice } from "../test/grain-debts";
 import { renderPage } from "../test/helpers";
 import {
   chooseProduct,
@@ -118,5 +120,91 @@ describe("MovementFormPage, the price line of a Venda", () => {
 
     await userEvent.click(screen.getByRole("button", { name: "Registrar transferência" }));
     await waitFor(() => expect(harness.sent).toHaveLength(1));
+  });
+});
+
+describe("MovementFormPage, the price of a Venda of grain", () => {
+  beforeEach(() => {
+    resetNavigation();
+    harness = serveMovementForm();
+    serveSettings();
+  });
+
+  const priceBox = () => screen.findByRole("textbox", { name: "Preço por saca" });
+
+  async function reachGrainDestination(options: Parameters<typeof renderPage>[1] = {}) {
+    renderPage(<MovementFormPage />, { searchParams: "?tipo=transfer&produto=p1&safra=h1", ...options });
+    await userEvent.click(await screen.findByRole("radio", { name: "Venda" }));
+    await continueStep("Produto e quantidade");
+    await userEvent.type(quantityBox(), "3000");
+    await continueStep("Para onde");
+    await userEvent.click(buyerBox());
+    await userEvent.click(await screen.findByRole("option", { name: /João da Silva/ }));
+  }
+
+  const submit = () => userEvent.click(screen.getByRole("button", { name: "Registrar transferência" }));
+
+  it("opens with the lousa plus the markup and sends it", async () => {
+    serveBoardPrice(6_000, "p1");
+    await reachGrainDestination();
+
+    const price = await priceBox();
+    await waitFor(() => expect(price).toHaveDisplayValue(/75,00/));
+    expect(price).toHaveAccessibleDescription(/Lousa em vigor mais R\$\s15,00: R\$\s75,00 por saca\./);
+    expect(screen.queryByText(/O financeiro cobra/)).toBeNull();
+    await submit();
+
+    await waitFor(() => expect(harness.sent).toHaveLength(1));
+    expect(harness.sent[0]).toMatchObject({ transfer_purpose: "sale", price_per_sack: 7_500 });
+  });
+
+  it("warns about another price and still registers it", async () => {
+    serveBoardPrice(6_000, "p1");
+    await reachGrainDestination();
+    const price = await priceBox();
+    await waitFor(() => expect(price).toHaveDisplayValue(/75,00/));
+
+    await userEvent.clear(price);
+    await userEvent.type(price, "6500");
+
+    expect(
+      screen.getByText("Preço abaixo da lousa mais o acréscimo. Fica registrado com os dois preços."),
+    ).toBeInTheDocument();
+    await submit();
+    await waitFor(() => expect(harness.sent).toHaveLength(1));
+    expect(harness.sent[0]).toMatchObject({ price_per_sack: 6_500 });
+  });
+
+  it("opens empty without a lousa and asks for the price", async () => {
+    await reachGrainDestination();
+
+    expect(await priceBox()).toHaveDisplayValue("");
+    expect(
+      await screen.findByText("Não há lousa lançada para este produto. Informe o preço."),
+    ).toBeInTheDocument();
+    await submit();
+
+    expect(await screen.findByText("Informe o preço por saca.")).toBeInTheDocument();
+    expect(harness.sent).toHaveLength(0);
+  });
+
+  it("keeps the lousa for who may not price a sale", async () => {
+    serveBoardPrice(6_000, "p1");
+    await reachGrainDestination({
+      membership: restrictedTo(
+        "movement:create",
+        "product:read",
+        "harvest:read",
+        "partner:read",
+        "stock_balance:read",
+        "board_price:read",
+      ),
+    });
+
+    expect(await screen.findByText(/O financeiro cobra/)).toHaveTextContent(PRICE_LINE);
+    expect(screen.queryByRole("textbox", { name: "Preço por saca" })).toBeNull();
+    await submit();
+    await waitFor(() => expect(harness.sent).toHaveLength(1));
+    expect(harness.sent[0]).not.toHaveProperty("price_per_sack");
   });
 });

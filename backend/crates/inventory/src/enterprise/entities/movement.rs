@@ -1,8 +1,9 @@
 use chrono::{DateTime, SubsecRound, Utc};
 use shared_kernel::DomainError;
-use shared_kernel::value_objects::{MovementKind, TransferPurpose};
+use shared_kernel::value_objects::{MovementKind, TransferPurpose, capped_money};
 use uuid::Uuid;
 
+use crate::enterprise::entities::grain_debt_action::sacks_value;
 use crate::enterprise::value_objects::movement::line_cost::LineCost;
 use crate::enterprise::value_objects::movement::origin::{MovementOrigin, OriginKind};
 use crate::enterprise::value_objects::text::REASON;
@@ -161,6 +162,10 @@ pub struct Movement {
     /// ADR 0055 D3: a covered portion of a ticket's exit, which may not leave
     /// its balance below zero. Never stored, so `false` on a restored movement.
     within_balance: bool,
+    /// The price a person typed for a sale by transfer, in cents per saca. It
+    /// travels in `MovementRegistered` and in the audit, and `finance` keeps it
+    /// on the sale. Never stored here, so `None` on a restored movement.
+    price_per_sack: Option<i64>,
 }
 
 fn invalid(field: &'static str, message: &str) -> DomainError {
@@ -189,6 +194,7 @@ impl Movement {
             reverses_manual: false,
             reversed_origin: None,
             within_balance: false,
+            price_per_sack: None,
         };
         movement.check()?;
         if movement.occurred_at > movement.created_at {
@@ -215,6 +221,7 @@ impl Movement {
             reverses_manual: false,
             reversed_origin: None,
             within_balance: false,
+            price_per_sack: None,
         };
         movement.check()?;
         if !movement.costs_are_known() {
@@ -323,6 +330,41 @@ impl Movement {
 
     pub fn transfer_purpose(&self) -> Option<TransferPurpose> {
         self.transfer_purpose
+    }
+
+    pub fn selling_at(self, price_per_sack: i64) -> Result<Self, DomainError> {
+        if self.transfer_purpose != Some(TransferPurpose::Sale) {
+            return Err(invalid(
+                "price_per_sack",
+                "Só uma venda por transferência tem preço.",
+            ));
+        }
+        if price_per_sack <= 0 {
+            return Err(invalid("price_per_sack", "Informe o preço por saca."));
+        }
+        capped_money("price_per_sack", price_per_sack)?;
+        let quantity = self.first_line().quantity().saturating_abs();
+        let value = sacks_value(quantity, price_per_sack).ok_or_else(|| {
+            invalid(
+                "price_per_sack",
+                "O valor da venda passa do limite que o sistema comporta.",
+            )
+        })?;
+        capped_money("price_per_sack", value)?;
+        if value < 1 {
+            return Err(invalid(
+                "price_per_sack",
+                "O valor da venda fica abaixo de R$ 0,01.",
+            ));
+        }
+        Ok(Self {
+            price_per_sack: Some(price_per_sack),
+            ..self
+        })
+    }
+
+    pub fn price_per_sack(&self) -> Option<i64> {
+        self.price_per_sack
     }
 
     pub fn confirming_negative_balance(mut self, confirmed: bool) -> Self {
