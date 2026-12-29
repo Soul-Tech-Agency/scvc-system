@@ -12,6 +12,7 @@ use std::sync::Arc;
 use shared_kernel::events::EventSubscriber;
 use sqlx::PgPool;
 
+use crate::application::ports::company_directory::CompanyDirectory;
 use crate::application::ports::partner_directory::PartnerDirectory;
 use crate::application::usecases::company_stock::purge::PurgeCompanyStockUseCase;
 use crate::application::usecases::movement::Outcome;
@@ -49,14 +50,16 @@ fn outcome_name(outcome: &Outcome) -> &'static str {
 pub fn subscribers(
     pool: PgPool,
     partners: Arc<dyn PartnerDirectory>,
+    companies: Arc<dyn CompanyDirectory>,
 ) -> Vec<Arc<dyn EventSubscriber>> {
-    subscribers_with(pool, partners, OutboundHarvest::OldestFirst)
+    subscribers_with(pool, partners, companies, OutboundHarvest::OldestFirst)
 }
 
 /// ADR 0055 D5: `MostRecent` is the order from before 2026-12-29, kept to turn back.
 pub fn subscribers_with(
     pool: PgPool,
     partners: Arc<dyn PartnerDirectory>,
+    companies: Arc<dyn CompanyDirectory>,
     outbound_harvest: OutboundHarvest,
 ) -> Vec<Arc<dyn EventSubscriber>> {
     let movements = Arc::new(PgMovementRepository::new(pool.clone()));
@@ -74,6 +77,7 @@ pub fn subscribers_with(
                 balances.clone(),
                 partners.clone(),
                 outbound_harvest,
+                companies,
             ),
         )),
         Arc::new(TicketStockReversalRequestedSubscriber::new(
@@ -113,11 +117,16 @@ pub fn subscribers_with(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::application::ports::fakes::company_directory::FakeCompanyDirectory;
     use crate::application::ports::fakes::partner_directory::FakePartnerDirectory;
 
     fn registered() -> Vec<Arc<dyn EventSubscriber>> {
         let pool = PgPool::connect_lazy("postgres://nobody@localhost:1/none").unwrap();
-        subscribers(pool, Arc::new(FakePartnerDirectory::default()))
+        subscribers(
+            pool,
+            Arc::new(FakePartnerDirectory::default()),
+            Arc::new(FakeCompanyDirectory::default()),
+        )
     }
 
     #[tokio::test]
@@ -235,7 +244,11 @@ mod tests {
             }
             let partners = FakePartnerDirectory::default().with(company_id, joao, "João da Silva");
             World {
-                subscribers: subscribers(pool.clone(), Arc::new(partners)),
+                subscribers: subscribers(
+                    pool.clone(),
+                    Arc::new(partners),
+                    Arc::new(FakeCompanyDirectory::default()),
+                ),
                 pool,
                 company_id,
                 joao,

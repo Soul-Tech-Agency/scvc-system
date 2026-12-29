@@ -104,6 +104,7 @@ The same table as `ticket.md`, with these changes:
 | Aguardando vínculo | never |
 | Recusado pelo estoque, `product_not_found` | "O produto do ticket não existe mais no estoque. Corrija o ticket, escolha outro produto e relance." Button "Corrigir ticket" (`default`) beside "Relançar no estoque" |
 | `product_unit_not_kilogram` | "O produto do ticket não é medido em quilos. Corrija o ticket, escolha um produto em quilos e relance." "Corrigir ticket" |
+| `application_required` | "Defensivo e fertilizante da companhia só saem por aplicação no talhão. Se for venda ou devolução ao fornecedor, corrija o ticket e informe o comprador; se foi usado na lavoura, registre a aplicação." "Corrigir ticket" |
 | `owner_not_found` | "O produtor do ticket não existe mais no sistema. Corrija o ticket, escolha outro produtor e relance." "Corrigir ticket" |
 | the others (`insufficient_stock`, `harvest_not_found`, `invalid`, any other) | as today; where today's text says "Vincule o código…", the manual wording is the one above |
 | No estoque, Aguardando o estoque, Desfazendo, Lançamento desfeito | as today |

@@ -123,6 +123,7 @@ pub fn stock_rejection(code: &str) -> &str {
         "product_unit_not_kilogram" => "Produto não está em quilos",
         "movement_not_found" => "Movimento não encontrado",
         "possible_duplicate" => "Possível duplicado",
+        "application_required" => "Só sai por aplicação",
         other => other,
     }
 }
@@ -261,6 +262,7 @@ mod tests {
                 "product_unit_not_kilogram",
                 "movement_not_found",
                 "possible_duplicate",
+                "application_required",
             ]
             .map(stock_rejection),
             [
@@ -272,6 +274,7 @@ mod tests {
                 "Produto não está em quilos",
                 "Movimento não encontrado",
                 "Possível duplicado",
+                "Só sai por aplicação",
             ]
         );
     }

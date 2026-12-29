@@ -195,6 +195,7 @@ When there are two missing links, the first button is `default` and the second `
 | `owner_not_found` | "O produtor vinculado não existe mais no sistema. Vincule o código do produtor a outro parceiro e relance o ticket." | "Trocar o produtor vinculado" |
 | `harvest_not_found` | "A safra escolhida para o ticket não existe mais. Relance o ticket e escolha outra safra." | none |
 | `invalid` | "O estoque não aceitou a quantidade deste ticket. Confira os pesos e os descontos, corrija o ticket e relance." | "Corrigir ticket" (goes to the correction) |
+| `application_required` (a Fazenda's own defensivo or fertilizante leaving with no buyer) | "Defensivo e fertilizante da companhia só saem por aplicação no talhão. Registre a aplicação na lavoura. Se for venda ou devolução ao fornecedor, o ticket precisa ter o comprador." | none |
 | any other (the API keeps the code as it comes) | "O estoque recusou este ticket. Tente relançar; se recusar de novo, avise quem cuida do sistema." and, in `text-muted-foreground`, "Código: {código}" | none |
 
 **Causes when the stock refuses to undo** (`stock_rejection` while No estoque):

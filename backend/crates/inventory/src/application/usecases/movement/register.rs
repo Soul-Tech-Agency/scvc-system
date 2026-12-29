@@ -691,13 +691,14 @@ impl RegisterMovementUseCase {
         };
 
         if kind == MovementKind::Exit
-            && request.counterparty_id.is_none()
+            && origin.owner_id.is_none()
+            && (request.counterparty_id.is_none() || request.used_in_harvest_id.is_some())
             && matches!(product.category().category(), "agrochemical" | "fertilizer")
             && self.company_directory.kind(company_id).await? == Some(CompanyKind::Farm)
         {
             return Err(rule(
                 "application_required",
-                "Defensivo e fertilizante só saem do estoque por uma aplicação no talhão. Registre a aplicação; se for uma venda, informe o comprador.",
+                "Defensivo e fertilizante só saem do estoque por uma aplicação no talhão. Registre a aplicação; em venda ou devolução ao fornecedor, informe o comprador, sem a safra em que foi usado.",
             ));
         }
 
@@ -1061,7 +1062,7 @@ mod tests {
         let usecase = RegisterMovementUseCase::new(
             movements.clone(),
             Arc::new(FakeProductRepository::with(vec![urea.clone()])),
-            Arc::new(FakeHarvestRepository::with(Vec::new())),
+            Arc::new(FakeHarvestRepository::with(vec![soybean_harvest(company_id)])),
             Arc::new(FakePartnerDirectory::default().with(company_id, buyer, "João")),
             Arc::new(FakeMembershipDirectory::default()),
             Arc::new(FakeCompanyDirectory::default().farm(company_id)),
@@ -1080,11 +1081,36 @@ mod tests {
         assert!(usecase.check_batch(&actor, vec![exit()]).await.is_err());
         assert_eq!(movements.actions().len(), 1);
 
-        let sale = RegisterMovementRequest {
+        let sold_but_used = RegisterMovementRequest {
+            counterparty_id: Some(buyer),
+            used_in_harvest_id: Some(Uuid::now_v7()),
+            ..exit()
+        };
+        assert!(matches!(
+            usecase.handle(&actor, sold_but_used).await,
+            Err(UseCaseError::Domain(DomainError::Rule { code, .. })) if code == "application_required"
+        ));
+
+        let sale_or_return_to_the_supplier = RegisterMovementRequest {
             counterparty_id: Some(buyer),
             ..exit()
         };
-        usecase.handle(&actor, sale).await.unwrap();
+        usecase
+            .handle(&actor, sale_or_return_to_the_supplier)
+            .await
+            .unwrap();
+
+        let third_party = RegisterMovementRequest {
+            confirm_negative_balance: true,
+            ..request(
+                MovementKind::Exit,
+                vec![MovementLineInput {
+                    owner_id: Some(buyer),
+                    ..line(&urea, 10)
+                }],
+            )
+        };
+        usecase.handle(&actor, third_party).await.unwrap();
         let loss = RegisterMovementRequest {
             reason: Some("Vazou".to_string()),
             ..request(MovementKind::Loss, vec![line(&urea, 10)])

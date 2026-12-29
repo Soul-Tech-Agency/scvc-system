@@ -80,7 +80,7 @@ import { isCalendarDate } from "@/lib/validators";
 import { useWithdrawalMarkup } from "../api/finance";
 import { REGISTER_MOVEMENT_PATH, useRegisterMovement } from "../api/movements";
 import { balanceIn, useOwnerBalances } from "../api/stock-balances";
-import { needsApplication } from "../lib/application-only";
+import { leavesByApplication } from "../lib/application-only";
 import { COMPANY_STOCK_LABEL, WITHOUT_HARVEST_LABEL } from "../lib/labels";
 import { errorBalanceOf } from "../lib/error-balance";
 import { isNotFound } from "../lib/page-errors";
@@ -212,7 +212,7 @@ const COST_HELP =
 const FINANCE_SETTINGS_PATH = "/financeiro/configuracoes";
 const NEW_APPLICATION_PATH = "/lavoura/aplicacoes/nova";
 const APPLICATION_ONLY_TEXT =
-  "Defensivo e fertilizante só saem do estoque pela aplicação no talhão. Se for uma venda, informe o comprador em “Mais detalhes”.";
+  "Defensivo e fertilizante só saem do estoque pela aplicação no talhão. Em venda ou devolução ao fornecedor, informe o comprador em “Mais detalhes”.";
 
 function salePriceSentence(markup: number): string {
   return `O financeiro cobra a lousa em vigor mais ${formatMoney(markup)} por saca. Se não houver lousa em vigor, a venda espera até a lousa ser lançada.`;
@@ -786,7 +786,7 @@ function MovementForm() {
   const onSubmit = async (valid: MovementFormValues, context: StepSubmitContext) => {
     if (blockers.length > 0) return;
     setMissing(null);
-    const body = movementBody(valid);
+    const body = movementBody(byApplication ? { ...valid, usedInHarvest: null } : valid);
     const typed = JSON.stringify(body);
     let alreadySaved = false;
     const save = async (sent: typeof body) => {
@@ -956,7 +956,8 @@ function MovementForm() {
     />
   );
 
-  const applicationNotice = needsApplication(companyKind, kind, product?.category, values.counterparty) ? (
+  const byApplication = leavesByApplication(companyKind, kind, product?.category, ownerIdOf(owner) === null);
+  const applicationNotice = byApplication && !values.counterparty ? (
     <Alert variant="info" role="status">
       <Info aria-hidden="true" />
       <AlertDescription>
@@ -1199,7 +1200,7 @@ function MovementForm() {
     ) : null;
 
   const usedInField =
-    (kind === "exit" || kind === "loss") && product && !grain ? (
+    (kind === "exit" || kind === "loss") && product && !grain && !byApplication ? (
       <FormField
         control={form.control}
         name="usedInHarvest"

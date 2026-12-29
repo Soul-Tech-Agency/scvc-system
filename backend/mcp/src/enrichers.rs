@@ -43,6 +43,12 @@ const PURCHASE_REGISTER: &str = "finance_purchase_register";
 const PURCHASE_UPDATE: &str = "finance_purchase_update";
 const WITHOUT_NOTE: &str = "Sem nota do produtor: o Funrural não será retido desta compra.";
 const NOTE_UNANSWERED: &str = "Nota do produtor não informada: os impostos seguem como em uma compra com nota. O produtor tem nota, emitida ou a emitir?";
+const NOTE_MISSING: &str = "Nota do produtor não informada.";
+const NOTE_BACK: &str = "Nota do produtor passa a \"com nota\": os impostos dele voltam a valer; se houver imposto retido, o valor a pagar diminui.";
+/// Above this a reversal reason would not fit whole in the summary the member confirms.
+const MAX_REASON_BYTES: usize = 6 * 1024;
+/// Under the summary's cut of a line, the prefix included.
+const REASON_LINE_CHARS: usize = 900;
 const REQUEST_REGISTER: &str = "procurement_purchase_request_register";
 const TRANSACTION_REGISTER: &str = "finance_transaction_register";
 const TITLE_REGISTER: &str = "finance_title_register";
@@ -962,16 +968,79 @@ pub fn total_line(operation_id: &str, items: &[Enriched]) -> Option<String> {
 /// What the producer's note means for the Funrural once the purchase is saved: the answer the
 /// body gives, else the `stored` one.
 fn producer_note_line(body: &Value, stored: &Value) -> Option<&'static str> {
-    let note = if body["producer_note"].is_null() {
-        stored
-    } else {
-        &body["producer_note"]
-    };
-    match note.as_str() {
+    let answer = body["producer_note"].as_str();
+    let taxes_sent = !body["withholding_tax_ids"].is_null();
+    match answer.or(stored.as_str()) {
         Some("without_note") => Some(WITHOUT_NOTE),
-        Some(_) => None,
+        Some(_) => (answer == Some("with_note") && stored == "without_note" && !taxes_sent)
+            .then_some(NOTE_BACK),
+        None if taxes_sent => Some(NOTE_MISSING),
         None => Some(NOTE_UNANSWERED),
     }
+}
+
+/// The reversal's reason as the member confirms it: quoted, on one line per `REASON_LINE_CHARS`,
+/// its breaks as " / " and without invisible or direction characters, so none of it can pass for a
+/// line of the system.
+fn reason_lines(reason: &str) -> Result<Vec<String>, ToolFailure> {
+    let visible = |part: &str| -> String {
+        part.chars()
+            .filter_map(|character| match character {
+                '\t' => Some(' '),
+                '"' | '\u{201c}' | '\u{201d}' => Some('\''),
+                '\u{00ad}'
+                | '\u{034f}'
+                | '\u{061c}'
+                | '\u{115f}'
+                | '\u{1160}'
+                | '\u{17b4}'
+                | '\u{17b5}'
+                | '\u{180b}'..='\u{180f}'
+                | '\u{200b}'..='\u{200f}'
+                | '\u{202a}'..='\u{202e}'
+                | '\u{2060}'..='\u{206f}'
+                | '\u{3164}'
+                | '\u{fe00}'..='\u{fe0f}'
+                | '\u{feff}'
+                | '\u{ffa0}'
+                | '\u{fff9}'..='\u{fffb}'
+                | '\u{e0000}'..='\u{e0fff}' => None,
+                other => (!other.is_control()).then_some(other),
+            })
+            .collect()
+    };
+    let breaks = [
+        '\n', '\r', '\u{b}', '\u{c}', '\u{85}', '\u{2028}', '\u{2029}',
+    ];
+    let text = reason
+        .split(breaks)
+        .map(|part| visible(part).trim().to_owned())
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join(" / ");
+    if text.is_empty() {
+        return Err(ToolFailure::new("Informe o motivo do estorno."));
+    }
+    if text.len() > MAX_REASON_BYTES {
+        return Err(ToolFailure::new(
+            "O motivo é longo demais para a aprovação na tela. Faça este estorno pela tela.",
+        ));
+    }
+    let characters: Vec<char> = text.chars().collect();
+    let parts = characters.chunks(REASON_LINE_CHARS);
+    let last = parts.len() - 1;
+    Ok(parts
+        .enumerate()
+        .map(|(index, part)| {
+            let opening = if index == 0 {
+                "Motivo: \u{201c}"
+            } else {
+                "Motivo (continuação): "
+            };
+            let closing = if index == last { "\u{201d}" } else { "" };
+            format!("{opening}{}{closing}", part.iter().collect::<String>())
+        })
+        .collect())
 }
 
 pub(crate) fn record_path(collection: &str, id: &Value) -> Result<String, ToolFailure> {
@@ -1592,10 +1661,7 @@ impl Assistant {
         before: Option<&Value>,
     ) -> Result<Enriched, ToolFailure> {
         let settlement = before.ok_or_else(|| ToolFailure::new("Baixa não encontrada."))?;
-        let reason = body["reason"].as_str().map(str::trim).unwrap_or_default();
-        if reason.is_empty() {
-            return Err(ToolFailure::new("Informe o motivo do estorno."));
-        }
+        let reason = reason_lines(body["reason"].as_str().unwrap_or_default())?;
         let title = self
             .record(
                 identity,
@@ -1618,7 +1684,7 @@ impl Assistant {
             brl(amount),
             text(&settlement["settled_on"])
         )];
-        lines.push(format!("Motivo: {reason}"));
+        lines.extend(reason);
         if title["origin"] == "employee_payment" {
             lines.push(corrections::SALARY_REOPENED.to_owned());
         }

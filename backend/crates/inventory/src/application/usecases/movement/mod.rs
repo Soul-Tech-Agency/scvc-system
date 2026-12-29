@@ -37,6 +37,7 @@ pub const MOVEMENT_NOT_FOUND: &str = "movement_not_found";
 pub const INSUFFICIENT_STOCK: &str = "insufficient_stock";
 pub const NEGATIVE_BALANCE_UNCONFIRMED: &str = "negative_balance_unconfirmed";
 pub const INVALID: &str = "invalid";
+pub const APPLICATION_REQUIRED: &str = "application_required";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Outcome {

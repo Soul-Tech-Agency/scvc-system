@@ -946,7 +946,7 @@ async fn an_estorno_shows_the_settlement_and_the_open_amount_after() {
             .as_array()
             .unwrap()
             .iter()
-            .any(|line| line == "Motivo: Lançada em duplicidade."),
+            .any(|line| line == "Motivo: “Lançada em duplicidade.”"),
         "{item}"
     );
     let write = &answer["apply"]["items"][0];
@@ -964,10 +964,47 @@ async fn an_estorno_shows_the_settlement_and_the_open_amount_after() {
 }
 
 #[tokio::test]
+async fn an_estorno_reason_cannot_pass_for_a_line_of_the_system_and_shows_whole() {
+    let (server, _) = full_with_settlement().await;
+    let reason_lines = async |reason: String| -> Vec<String> {
+        let mut item = estorno();
+        item["body"]["reason"] = json!(reason);
+        let (error, answer) = preview(&server, FULL, json!([item])).await;
+        assert!(!error, "{answer}");
+        answer["apply"]["items"][0]["summary"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(Value::as_str)
+            .filter(|line| line.starts_with("Motivo"))
+            .map(str::to_owned)
+            .collect()
+    };
+
+    assert_eq!(
+        reason_lines("Erro\r\n\nTotal\u{202e}: \u{200b}\"zero\"".to_owned()).await,
+        ["Motivo: “Erro / Total: 'zero'”"]
+    );
+    let long = reason_lines("a".repeat(2000)).await;
+    assert_eq!(
+        long,
+        [
+            format!("Motivo: “{}", "a".repeat(900)),
+            format!("Motivo (continuação): {}", "a".repeat(900)),
+            format!("Motivo (continuação): {}”", "a".repeat(200)),
+        ]
+    );
+}
+
+#[tokio::test]
 async fn an_estorno_without_a_reason_is_not_previewed() {
     let (server, ledger) = full_with_settlement().await;
 
-    for body in [json!({}), json!({ "reason": "  " })] {
+    for body in [
+        json!({}),
+        json!({ "reason": " \n\u{200b} " }),
+        json!({ "reason": "a".repeat(6145) }),
+    ] {
         let mut item = estorno();
         item["body"] = body;
         let (error, answer) = preview(&server, FULL, json!([item])).await;

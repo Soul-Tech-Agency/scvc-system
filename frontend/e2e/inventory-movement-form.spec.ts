@@ -75,6 +75,7 @@ test.describe("Registrar movimento", () => {
     await page.getByRole("option", { name: /^Ureia/ }).click();
 
     await expect(page.getByRole("status").filter({ hasText: "pela aplicação no talhão" })).toBeVisible();
+    await expect(page.getByRole("combobox", { name: "Usado na safra" })).toHaveCount(0);
     expect(await wcagViolations(page)).toEqual([]);
     await page.getByRole("link", { name: "Registrar aplicação" }).click();
     await expect(page).toHaveURL(/\/lavoura\/aplicacoes\/nova$/);

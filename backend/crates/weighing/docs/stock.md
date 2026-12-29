@@ -24,7 +24,7 @@ The owner is always the producer: the scale always sends a `Producer` participan
 | `AwaitingLinks` | links are missing (see Alerts) |
 | `Requested` | `TicketStockRequested` was published; waiting for `inventory` |
 | `Posted` | `inventory` recorded the movement, kept in `stock_movement_id` |
-| `Rejected` | `inventory` refused it; `stock_rejection` has the code (`insufficient_stock`, `product_not_found`, `product_unit_not_kilogram`, `owner_not_found`, `harvest_not_found`, or `invalid` for a quantity that isn't positive); any other code is kept as it comes. `possible_duplicate` is `weighing`'s own: the ticket waits for a person (see Não lançar) |
+| `Rejected` | `inventory` refused it; `stock_rejection` has the code (`insufficient_stock`, `product_not_found`, `product_unit_not_kilogram`, `owner_not_found`, `harvest_not_found`, `application_required` (a Farm's own defensivo or fertilizante leaving with no buyer), or `invalid` for a quantity that isn't positive); any other code is kept as it comes. `possible_duplicate` is `weighing`'s own: the ticket waits for a person (see Não lançar) |
 | `ReversalRequested` | `revert` published `TicketStockReversalRequested`; waiting for `inventory` |
 | `Reverted` | `inventory` reversed the movement; the ticket no longer counts in the stock |
 

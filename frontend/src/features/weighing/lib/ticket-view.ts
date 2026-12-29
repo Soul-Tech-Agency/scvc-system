@@ -45,6 +45,11 @@ const REJECTIONS: Readonly<Record<string, Omit<RejectionCause, "code">>> = {
     short: "o estoque não aceitou a quantidade deste ticket.",
     fix: "correct",
   },
+  application_required: {
+    text: "Defensivo e fertilizante da companhia só saem por aplicação no talhão. Registre a aplicação na lavoura. Se for venda ou devolução ao fornecedor, o ticket precisa ter o comprador.",
+    short: "defensivo e fertilizante da companhia só saem por aplicação.",
+    fix: null,
+  },
   possible_duplicate: {
     text: "Possível duplicado de outro ticket, marcado «Não lançar». Confira antes de lançar.",
     short: "possível duplicado de outro ticket, marcado «Não lançar».",
@@ -59,6 +64,11 @@ const OWN_STOCK_REFUSAL: Omit<RejectionCause, "code"> = {
 };
 
 const MANUAL_REJECTIONS: Readonly<Record<string, Omit<RejectionCause, "code">>> = {
+  application_required: {
+    text: "Defensivo e fertilizante da companhia só saem por aplicação no talhão. Se for venda ou devolução ao fornecedor, corrija o ticket e informe o comprador; se foi usado na lavoura, registre a aplicação.",
+    short: "defensivo e fertilizante da companhia só saem por aplicação.",
+    fix: "manual",
+  },
   product_not_found: {
     text: "O produto do ticket não existe mais no estoque. Corrija o ticket, escolha outro produto e relance.",
     short: "o produto do ticket não existe mais no estoque.",

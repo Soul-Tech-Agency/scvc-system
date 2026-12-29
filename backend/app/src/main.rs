@@ -278,6 +278,7 @@ fn subscribers(
     subscribers.extend(inventory::subscribers(
         pool.clone(),
         Arc::new(PartyPartnerDirectory::new(pool.clone())),
+        Arc::new(PartyCompanyDirectory::new(pool.clone())),
     ));
     subscribers.extend(weighing::subscribers(pool.clone()));
     subscribers.extend(finance::subscribers(

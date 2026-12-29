@@ -4,7 +4,7 @@ use chrono::{DateTime, Utc};
 use shared_kernel::events::{
     EventEnvelope, InboxEntry, TicketNegativeBalance, TicketStockPosted, TicketStockRejected,
 };
-use shared_kernel::value_objects::{MovementKind, TicketStockKind};
+use shared_kernel::value_objects::{CompanyKind, MovementKind, TicketStockKind};
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
@@ -13,6 +13,7 @@ use super::{
     PRODUCT_UNIT_NOT_KILOGRAM, brasilia_date, movement_action, movement_registered, not_after_now,
     unavailable_code, unexpected,
 };
+use crate::application::ports::company_directory::CompanyDirectory;
 use crate::application::ports::partner_directory::PartnerDirectory;
 use crate::application::repositories::traits::harvest_repository::HarvestRepository;
 use crate::application::repositories::traits::movement_repository::{
@@ -52,6 +53,7 @@ pub struct PostTicketStockUseCase {
     stock_balance_repository: Arc<dyn StockBalanceRepository>,
     partner_directory: Arc<dyn PartnerDirectory>,
     outbound_harvest: OutboundHarvest,
+    company_directory: Arc<dyn CompanyDirectory>,
 }
 
 /// Tries of a split whose balances changed between the read and the write; past
@@ -72,6 +74,7 @@ impl PostTicketStockUseCase {
         stock_balance_repository: Arc<dyn StockBalanceRepository>,
         partner_directory: Arc<dyn PartnerDirectory>,
         outbound_harvest: OutboundHarvest,
+        company_directory: Arc<dyn CompanyDirectory>,
     ) -> Self {
         Self {
             movement_repository,
@@ -80,6 +83,7 @@ impl PostTicketStockUseCase {
             stock_balance_repository,
             partner_directory,
             outbound_harvest,
+            company_directory,
         }
     }
 
@@ -110,6 +114,16 @@ impl PostTicketStockUseCase {
             && !self.partner_directory.exists(company_id, owner_id).await?
         {
             return self.reject(actor, &request, OWNER_NOT_FOUND).await;
+        }
+        if request.kind == TicketStockKind::Exit
+            && request.owner_id.is_none()
+            && request.counterparty_id.is_none()
+            && matches!(product.category().category(), "agrochemical" | "fertilizer")
+            && self.company_directory.kind(company_id).await? == Some(CompanyKind::Farm)
+        {
+            return self
+                .reject(actor, &request, super::APPLICATION_REQUIRED)
+                .await;
         }
         let occurred_at = not_after_now(request.occurred_at);
         for _ in 0..SPLIT_TRIES {
@@ -420,6 +434,7 @@ mod tests {
     use shared_kernel::{Page, PageRequest, RepositoryError};
 
     use super::*;
+    use crate::application::ports::fakes::company_directory::FakeCompanyDirectory;
     use crate::application::ports::fakes::partner_directory::FakePartnerDirectory;
     use crate::application::repositories::fakes::harvest_repository::FakeHarvestRepository;
     use crate::application::repositories::fakes::movement_repository::FakeMovementRepository;
@@ -506,6 +521,7 @@ mod tests {
             movements.clone(),
             Arc::new(FakePartnerDirectory::default().with(company_id, joao, "João")),
             outbound_harvest,
+            Arc::new(FakeCompanyDirectory::default()),
         );
         Scale {
             company_id,
@@ -1543,6 +1559,7 @@ mod tests {
             movements.clone(),
             Arc::new(FakePartnerDirectory::default().with(scale.company_id, scale.joao, "João")),
             OutboundHarvest::MostRecent,
+            Arc::new(FakeCompanyDirectory::default()),
         );
 
         let outcome = usecase
@@ -1583,6 +1600,7 @@ mod tests {
             movements.clone(),
             Arc::new(FakePartnerDirectory::default().with(scale.company_id, scale.joao, "João")),
             OutboundHarvest::MostRecent,
+            Arc::new(FakeCompanyDirectory::default()),
         );
         (movements, usecase)
     }
@@ -1671,6 +1689,7 @@ mod tests {
                     "João",
                 )),
                 OutboundHarvest::MostRecent,
+                Arc::new(FakeCompanyDirectory::default()),
             );
             let request = PostTicketStockRequest {
                 harvest_id: Some(scale.current.id()),
@@ -1694,5 +1713,39 @@ mod tests {
             assert!(movements.stored().is_empty());
             assert!(movements.actions().is_empty());
         }
+    }
+
+    #[tokio::test]
+    async fn a_farm_ticket_takes_its_own_fertilizer_out_only_to_a_buyer() {
+        let scale = scale(&[]);
+        let movements =
+            Arc::new(FakeMovementRepository::default().with_products(std::slice::from_ref(&scale.urea)));
+        let usecase = PostTicketStockUseCase::new(
+            movements.clone(),
+            Arc::new(FakeProductRepository::with(vec![scale.urea.clone()])),
+            Arc::new(FakeHarvestRepository::default()),
+            movements.clone(),
+            Arc::new(FakePartnerDirectory::default().with(scale.company_id, scale.joao, "João")),
+            OutboundHarvest::MostRecent,
+            Arc::new(FakeCompanyDirectory::default().farm(scale.company_id)),
+        );
+        let exit = |owner_id, counterparty_id| PostTicketStockRequest {
+            product_id: scale.urea.id(),
+            owner_id,
+            counterparty_id,
+            ..request(&scale, TicketStockKind::Exit, 1_000, Utc::now())
+        };
+        let actor = system(scale.company_id);
+
+        let refused = usecase.handle(&actor, exit(None, None)).await.unwrap().data;
+        assert_eq!(refused, Outcome::Rejected("application_required"));
+        assert!(movements.stored().is_empty());
+        let rejected: TicketStockRejected = decode(&movements.events()[0]);
+        assert_eq!(rejected.code, "application_required");
+
+        let third_party = usecase.handle(&actor, exit(Some(scale.joao), None)).await.unwrap().data;
+        assert!(matches!(third_party, Outcome::Registered(_)));
+        let to_a_buyer = usecase.handle(&actor, exit(None, Some(scale.joao))).await.unwrap().data;
+        assert_ne!(to_a_buyer, Outcome::Rejected("application_required"));
     }
 }
