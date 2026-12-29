@@ -1,16 +1,19 @@
 use shared_kernel::Caller;
-use shared_kernel::events::ActionPerformed;
+use shared_kernel::events::{ActionPerformed, BalanceChange, MovementRegistered};
+use shared_kernel::value_objects::MovementKind;
 use sqlx::PgPool;
 
 use super::*;
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored, UnitOfWork};
-use crate::application::usecases::fixtures::date;
+use crate::application::usecases::fixtures::{Kit, date, inbox, moment, sacks};
+use crate::application::usecases::movement::apply::{ApplyMovementRequest, ApplyMovementUseCase};
 use crate::enterprise::entities::account::Account;
 use crate::enterprise::entities::category::Category;
 use crate::enterprise::entities::transaction::{Transaction, TransactionDraft};
 use crate::enterprise::value_objects::cash_direction::CashDirection;
 use crate::enterprise::value_objects::category_kind::CategoryKind;
 use crate::enterprise::value_objects::transaction_origin::TransactionOrigin;
+use crate::infra::database::repositories;
 use crate::infra::database::testing::migrate;
 use crate::infra::database::unit_of_work::PgUnitOfWork;
 
@@ -183,4 +186,65 @@ async fn the_record_reads_the_live_accounts_their_settings_and_the_closes_of_the
     let reopen = record.month_closes[0].reopen.as_ref().unwrap();
     assert_eq!(reopen.reason, "Nota de julho chegou atrasada.");
     assert_eq!(record.month_closes[0].cause, MonthCloseCause::LastAccount);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_ticket_that_left_before_the_close_still_brings_its_whole_sale_or_withdrawal(
+    pool: PgPool,
+) {
+    migrate(&pool).await;
+    let kit = Kit::new();
+    kit.settings(Some(350));
+    month_close(&pool, kit.company_id, "2026-07-01").await;
+    let usecase = ApplyMovementUseCase::new(repositories(&pool), kit.ports.clone());
+
+    for owner_id in [None, Some(kit.producer)] {
+        let exit = MovementRegistered {
+            origin: None,
+            grain_debt_action_id: None,
+            price_per_sack: None,
+            due_on: None,
+            residue_of_ticket_id: None,
+            reverses_transfer_purpose: None,
+            actor_user_id: None,
+            movement_id: Uuid::now_v7(),
+            company_id: kit.company_id,
+            product_id: kit.soybean.id,
+            category: "grain".to_string(),
+            kind: MovementKind::Exit,
+            transfer_purpose: None,
+            counterparty_id: owner_id.is_none().then_some(kit.buyer),
+            source_ticket_id: Some(Uuid::now_v7()),
+            input_purchase_id: None,
+            purchase_id: None,
+            reverses_id: None,
+            occurred_at: moment("2026-07-31T23:00:00-03:00"),
+            changes: vec![BalanceChange {
+                company_id: kit.company_id,
+                product_id: kit.soybean.id,
+                owner_id,
+                harvest_id: Some(kit.harvest.id),
+                delta: -sacks(300),
+            }],
+        };
+        usecase
+            .handle(
+                &kit.system(),
+                ApplyMovementRequest {
+                    movement: exit,
+                    inbox: inbox("finance.MovementRegistered"),
+                },
+            )
+            .await
+            .unwrap();
+    }
+
+    let written: Vec<(NaiveDate, i64)> = sqlx::query_as(
+        "SELECT sold_on, quantity FROM finance.sales
+         UNION ALL SELECT withdrawn_on, quantity FROM finance.withdrawals",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(written, [(date("2026-07-31"), sacks(300)); 2]);
 }

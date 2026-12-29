@@ -161,7 +161,7 @@ Texts users read are pt-BR; texts marked *proposed* are drafted by the designer 
 
 ### Slice 2b: the stock lock
 
-- **AC-23 Inventory movements locked.** Given M closed in a company, then a manual movement (single, batch, batch preview) whose `occurred_at` (Brasília) is in M, or a transfer between companies whose origin or destination company has M closed, is refused with `period_closed`, nothing written (a batch names the item). A grain purchase, an input purchase, or a harvest closing dated in M is refused by `finance` before it asks the stock; `inventory` refuses such a request as a backstop. A reversal is dated now and is allowed, except the reversal of a purchase's transfer whose purchase competence is a closed month (AC-21 (d)). Rule: [inventory period close](../../../backend/crates/inventory/docs/period-close.md).
+- **AC-23 Inventory movements locked.** Given M closed in a company, then a manual movement (single, batch, batch preview) whose `occurred_at` (Brasília) is in M, or a transfer between companies whose origin or destination company has M closed, is refused with `period_closed`, nothing written (a batch names the item). A grain purchase, an input purchase, or a harvest closing dated in M is refused by `finance` before it asks the stock; one accepted while M was open enters the stock once, with its own date, even when M closes before the stock handles it. A reversal takes the date of the movement it undoes (user, 2026-12-29), so in M it is refused too; the reversal of a purchase's transfer also follows AC-21 (d). Rule: [inventory period close](../../../backend/crates/inventory/docs/period-close.md).
 - **AC-24 Scale tickets.** Given M closed, then a ticket whose weighing date is in M (a late ticket, or a date corrected into M) is not posted: it shows "Recusado: mês fechado no financeiro" (*proposed*), in a filter of its own in the ticket list with a notice, and when the owner reopens M it is posted by itself; if M closed again before that, it waits for the next reopen; nothing is lost. Temporary (Q-35): once the scale's review queue (ADR 0008 Delta 1) exists, these tickets are listed there. Rule: [weighing stock](../../../backend/crates/weighing/docs/stock.md), A closed month.
 - **AC-41 Field applications.** Given M closed, then an application whose exits fall in M ends `Rejected` with `period_closed` and is sent again ("Lançar de novo") after the reopen. Rule: [farming applications](../../../backend/crates/farming/docs/applications.md).
 
@@ -176,6 +176,10 @@ Texts users read are pt-BR; texts marked *proposed* are drafted by the designer 
 - Before the first close of a month, these must be applied in production, or later only through an authorized reopen: the ADR 0038 reclassification of contracts 045 and 036 and its settlement title; the Dr. Magno history in the sócio current account (#128, P-2: his old bills, the corn sale of 2026-09-23 included); the inventory fixes of [manual-movement-reversal](manual-movement-reversal.md) (the correction transfer of 71.226,04 kg **dated 29/09/2026** would be refused once 09/2026 is closed, from slice 2b on).
 - The scale tickets 2148 to 2156 (2026-12-04 to 12-10) enter before 12/2026 is closed.
 - Each account's first month to close is the owner's choice (Q-8).
+
+## For later
+
+- The month's page warns before the close while the review tab "Mês fechado" is not empty, so a reopened month is not closed again before its tickets enter.
 
 ## Out of scope
 

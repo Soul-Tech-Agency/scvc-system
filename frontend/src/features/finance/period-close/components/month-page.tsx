@@ -280,16 +280,8 @@ function MonthAction({ detail, onOpen }: { detail: MonthDetail; onOpen: (state: 
 }
 
 function Notices({ detail, withFunrural }: { detail: MonthDetail; withFunrural: boolean }) {
-  const aboutToClose = detail.state !== "closed" && openRequired(detail).length === 1;
-  const showStock = !detail.locks.stock && (detail.state === "closed" || aboutToClose);
   return (
     <div className="flex flex-col gap-3">
-      {showStock ? (
-        <Alert variant="info" role="status">
-          <Info aria-hidden="true" />
-          <AlertDescription>{MONTH_TEXTS.stockNotice}</AlertDescription>
-        </Alert>
-      ) : null}
       {detail.changed_after_close ? (
         <Alert variant="warning" role="status">
           <TriangleAlert aria-hidden="true" />
@@ -313,7 +305,7 @@ function Notices({ detail, withFunrural }: { detail: MonthDetail; withFunrural: 
       {detail.state === "reopened" ? (
         <Alert variant="warning" role="status">
           <LockOpen aria-hidden="true" />
-          <AlertDescription>{MONTH_TEXTS.reopened(withFunrural)}</AlertDescription>
+          <AlertDescription>{MONTH_TEXTS.reopened(withFunrural, detail.locks.stock)}</AlertDescription>
         </Alert>
       ) : null}
     </div>

@@ -202,7 +202,7 @@ mod tests {
                 LineCost::Known(0),
             )
         };
-        let movements = PgMovementRepository::new(pool.clone());
+        let movements = PgMovementRepository::with_open_months(pool.clone());
         let entry = Movement::new(draft(MovementKind::Entry, vec![line(&purged, 5_000)])).unwrap();
         let outgoing = Movement::new(draft(
             MovementKind::Transfer,
@@ -315,7 +315,7 @@ mod tests {
             ],
         ))
         .unwrap();
-        let movements = PgMovementRepository::new(pool.clone());
+        let movements = PgMovementRepository::with_open_months(pool.clone());
         for movement in [&entry, &transfer] {
             movements
                 .register(std::slice::from_ref(movement), None, &records)
@@ -478,7 +478,7 @@ mod tests {
             vec![soy_line(&product, None, None, quantity)],
         ))
         .unwrap();
-        PgMovementRepository::new(pool.clone())
+        PgMovementRepository::with_open_months(pool.clone())
             .register(std::slice::from_ref(&entry), None, &records)
             .await
             .unwrap();
@@ -494,7 +494,7 @@ mod tests {
             ],
         ))
         .unwrap();
-        PgMovementRepository::new(pool.clone())
+        PgMovementRepository::with_open_months(pool.clone())
             .register(std::slice::from_ref(&transfer), None, &records)
             .await
             .unwrap();
@@ -592,7 +592,7 @@ mod tests {
     async fn the_company_left_still_reads_the_transfer_with_both_lines(pool: PgPool) {
         let s = cross_company(&pool).await;
         purge(&pool, s.origin).await;
-        let movements = PgMovementRepository::new(pool.clone());
+        let movements = PgMovementRepository::with_open_months(pool.clone());
         let page = PageRequest::new(None, None).unwrap();
 
         let found = movements

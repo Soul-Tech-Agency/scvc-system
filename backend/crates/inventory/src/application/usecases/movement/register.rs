@@ -10,7 +10,7 @@ use uuid::Uuid;
 
 use super::{
     INSUFFICIENT_STOCK, NEGATIVE_BALANCE_UNCONFIRMED, balance_overflow, movement_action,
-    movement_batch_action, movement_labels, movement_registered, registered, single,
+    movement_batch_action, movement_labels, movement_registered, period_closed, registered, single,
 };
 use crate::application::ports::company_directory::CompanyDirectory;
 use crate::application::ports::membership_directory::MembershipDirectory;
@@ -241,6 +241,10 @@ pub(super) fn refusal(
             shortfall.index,
         ),
         Registration::Overflow(index, line) => at(balance_overflow(line), index),
+        Registration::PeriodClosed(closed) => at(
+            period_closed(closed, closed.company_id != actor.company_id()),
+            closed.index,
+        ),
         other => match registered(other) {
             Err(error) => error,
             Ok(_) => UseCaseError::Repository(RepositoryError::Unexpected(
@@ -381,7 +385,9 @@ impl RegisterMovementUseCase {
             }
         };
         let (saved, negative_balances) = match registration {
-            Registration::NegativeUnconfirmed(_) | Registration::InsufficientStock(_) => {
+            Registration::NegativeUnconfirmed(_)
+            | Registration::InsufficientStock(_)
+            | Registration::PeriodClosed(_) => {
                 return Err(refusal(
                     actor,
                     std::slice::from_ref(&product),
@@ -2841,6 +2847,20 @@ mod tests {
         > {
             self.0
                 .register_exit_reversal(company_id, exit_id, reversals, records)
+                .await
+        }
+
+        async fn register_accepted(
+            &self,
+            accepted: crate::application::repositories::traits::movement_repository::AcceptedByFinance,
+            movements: &[Movement],
+            inbox: &shared_kernel::events::InboxEntry,
+            records: crate::application::repositories::traits::movement_repository::RecordMovements<
+                '_,
+            >,
+        ) -> Result<Registration, shared_kernel::RepositoryError> {
+            self.0
+                .register_accepted(accepted, movements, inbox, records)
                 .await
         }
 

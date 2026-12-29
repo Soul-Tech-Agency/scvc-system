@@ -65,7 +65,7 @@ describe("scale changes api", () => {
       }),
     );
     const { Wrapper, queryClient } = wrapper();
-    queryClient.setQueryData(scaleReviewKeys.summary(), { removals: 0, changes: 1, reasons_pending: 0, can_decide: true });
+    queryClient.setQueryData(scaleReviewKeys.summary(), { removals: 0, changes: 1, reasons_pending: 0, months_closed: 0, can_decide: true });
     queryClient.setQueryData(ticketKeys.list({ page: 1 }), { data: [], meta: { page: 1, per_page: 20, total: 0 } });
     const apply = renderHook(() => useApplyScaleChange(), { wrapper: Wrapper });
     const decline = renderHook(() => useDeclineScaleChange(), { wrapper: Wrapper });

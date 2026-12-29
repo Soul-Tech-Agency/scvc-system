@@ -9,9 +9,9 @@ use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
 use super::{
-    HARVEST_NOT_FOUND, INSUFFICIENT_STOCK, INVALID, OWNER_NOT_FOUND, Outcome, PRODUCT_NOT_FOUND,
-    PRODUCT_UNIT_NOT_KILOGRAM, brasilia_date, movement_action, movement_registered, not_after_now,
-    unavailable_code, unexpected,
+    HARVEST_NOT_FOUND, INSUFFICIENT_STOCK, INVALID, OWNER_NOT_FOUND, Outcome, PERIOD_CLOSED,
+    PRODUCT_NOT_FOUND, PRODUCT_UNIT_NOT_KILOGRAM, brasilia_date, movement_action,
+    movement_registered, not_after_now, unavailable_code, unexpected,
 };
 use crate::application::ports::partner_directory::PartnerDirectory;
 use crate::application::repositories::traits::harvest_repository::HarvestRepository;
@@ -61,7 +61,6 @@ const SPLIT_TRIES: usize = 3;
 enum Harvest {
     Chosen(Vec<Portion>),
     NotFound,
-    InsufficientStock,
 }
 
 impl PostTicketStockUseCase {
@@ -116,9 +115,6 @@ impl PostTicketStockUseCase {
             let portions = match self.harvest(actor, &product, &request, occurred_at).await? {
                 Harvest::Chosen(portions) => portions,
                 Harvest::NotFound => return self.reject(actor, &request, HARVEST_NOT_FOUND).await,
-                Harvest::InsufficientStock => {
-                    return self.reject(actor, &request, INSUFFICIENT_STOCK).await;
-                }
             };
             let Some(movements) = movements(company_id, &product, &request, occurred_at, &portions)
             else {
@@ -139,6 +135,9 @@ impl PostTicketStockUseCase {
                     return self.reject(actor, &request, INSUFFICIENT_STOCK).await;
                 }
                 Registration::Overflow(..) => return self.reject(actor, &request, INVALID).await,
+                Registration::PeriodClosed(_) => {
+                    return self.reject(actor, &request, PERIOD_CLOSED).await;
+                }
                 Registration::AlreadyProcessed => {
                     return Ok(PostTicketStockResponse {
                         data: Outcome::Duplicate,
@@ -284,9 +283,7 @@ impl PostTicketStockUseCase {
                 .chain(started.iter().rev().map(|harvest| Some(harvest.id())))
                 .collect();
             let current = started.first().map(|harvest| harvest.id());
-            return Ok(
-                split(&in_order, current).map_or(Harvest::InsufficientStock, Harvest::Chosen)
-            );
+            return Ok(split(&in_order, current).map_or_else(|| whole(current), Harvest::Chosen));
         }
         if let Some(harvest) = started
             .iter()
@@ -296,9 +293,6 @@ impl PostTicketStockUseCase {
         }
         if has_enough(None) {
             return Ok(whole(None));
-        }
-        if !may_go_negative {
-            return Ok(Harvest::InsufficientStock);
         }
         let has_some =
             |harvest_id: Option<Uuid>| balances.get(&harvest_id).copied().unwrap_or_default() > 0;

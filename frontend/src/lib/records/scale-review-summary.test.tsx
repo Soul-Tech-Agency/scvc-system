@@ -28,7 +28,7 @@ function serveCounting() {
   server.use(
     http.get("/scale-reviews/summary", ({ response }) => {
       calls += 1;
-      return response(200).json({ data: { removals: calls, changes: 0, reasons_pending: 0, can_decide: true } });
+      return response(200).json({ data: { removals: calls, changes: 0, reasons_pending: 0, months_closed: 0, can_decide: true } });
     }),
   );
   return () => calls;
@@ -55,6 +55,7 @@ describe("scale review summary rules", () => {
 
   it("sums removals and changes and caps the label at 99+", () => {
     expect(scaleReviewCount(undefined)).toBe(0);
+    expect(scaleReviewCount({ removals: 2, changes: 3, months_closed: 4 })).toBe(9);
     expect(scaleReviewCount({ removals: 2, changes: 3 })).toBe(5);
     expect(scaleReviewCountLabel(99)).toBe("99");
     expect(scaleReviewCountLabel(100)).toBe("99+");

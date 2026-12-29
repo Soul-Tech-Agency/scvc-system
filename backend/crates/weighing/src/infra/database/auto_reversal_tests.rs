@@ -19,6 +19,7 @@ use crate::application::usecases::scale::set_auto_reversal::{
 use crate::application::usecases::ticket::apply_stock_result::{
     ApplyStockResultRequest, ApplyStockResultUseCase, StockResult,
 };
+use crate::application::usecases::ticket::month_of;
 use crate::application::usecases::ticket::report_presence::{
     ReportScalePresenceRequest, ReportScalePresenceUseCase,
 };
@@ -39,6 +40,9 @@ use crate::infra::database::testing::{PgWorld, actions, published};
 use shared_kernel::events::{
     ScaleAutoReversalCapReached, ScaleAutoReversalsSummarized, TicketScaleRemovalToReview,
 };
+
+const MONTH_CLOSED_DOWN: &str =
+    include_str!("../../../migrations/20270110120100_document_month_closed_review.down.sql");
 
 struct Bench {
     pg: PgWorld,
@@ -103,9 +107,13 @@ impl Bench {
         request.external_id = external_id.to_string();
         let ticket = self.pg.import(request).await;
         self.pg.link().await;
-        crate::infra::jobs::request_ticket_stock(self.pg.pool.clone(), None)
-            .await
-            .unwrap();
+        crate::infra::jobs::request_ticket_stock(
+            self.pg.pool.clone(),
+            crate::infra::database::testing::open_months(),
+            None,
+        )
+        .await
+        .unwrap();
         assert_eq!(
             self.pg.stored(ticket.id()).await.stock().status(),
             StockStatus::Requested
@@ -458,7 +466,7 @@ async fn a_reversal_saved_over_the_cap_is_refused_inside_the_locked_transaction(
     bench.report("999", false, 30).await;
     let mut resolved = bench.pg.stored(late.id()).await;
     resolved
-        .resolve_scale_removal(Vec::new(), None, Utc::now())
+        .resolve_scale_removal(Vec::new(), &[], Utc::now())
         .unwrap();
     let removal = resolved.pending_scale_removal().unwrap().clone();
     let cap = |limit| {
@@ -502,4 +510,42 @@ async fn a_reversal_saved_over_the_cap_is_refused_inside_the_locked_transaction(
             .status(),
         ScaleRemovalStatus::Reverting
     );
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_deletion_in_a_closed_month_stays_in_review_even_after_the_version_goes_back(
+    pool: PgPool,
+) {
+    let bench = Bench::new(pool.clone()).await;
+    bench.turn_on().await;
+    let ticket = bench.posted("900").await;
+    bench.report("900", false, 30).await;
+    let month = month_of(ticket.second_weighing_at());
+    bench.pg.closed_months.close(bench.pg.company_id(), month);
+    let in_review = || async {
+        bench
+            .pg
+            .tickets()
+            .scale_review_summary(bench.pg.company_id())
+            .await
+            .unwrap()
+            .removals
+    };
+
+    bench.resolve().await;
+
+    let reasons = |ticket: Ticket| ticket.pending_scale_removal().unwrap().reasons().to_vec();
+    let stored = bench.pg.stored(ticket.id()).await;
+    assert_eq!(stored.stock().status(), StockStatus::Posted);
+    assert_eq!(reasons(stored), [ReviewReason::MonthClosed]);
+    assert_eq!(in_review().await, 1);
+
+    sqlx::raw_sql(MONTH_CLOSED_DOWN)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let stored = bench.pg.stored(ticket.id()).await;
+    assert_eq!(reasons(stored), [ReviewReason::StockRejected]);
+    assert_eq!(in_review().await, 1);
 }

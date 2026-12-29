@@ -12,6 +12,8 @@ use std::sync::Arc;
 use shared_kernel::events::EventSubscriber;
 use sqlx::PgPool;
 
+use crate::application::ports::closed_months::ClosedMonths;
+
 use crate::application::usecases::company_data::purge::PurgeCompanyDataUseCase;
 use crate::application::usecases::participant_alias::unlink_partner::UnlinkPurgedPartnerUseCase;
 use crate::application::usecases::product_alias::unlink_product::UnlinkPurgedProductUseCase;
@@ -31,11 +33,14 @@ use ticket_stock_rejected::TicketStockRejectedSubscriber;
 use ticket_stock_reversal_rejected::TicketStockReversalRejectedSubscriber;
 use ticket_stock_reversed::TicketStockReversedSubscriber;
 
-pub fn subscribers(pool: PgPool) -> Vec<Arc<dyn EventSubscriber>> {
+pub fn subscribers(
+    pool: PgPool,
+    closed_months: Arc<dyn ClosedMonths>,
+) -> Vec<Arc<dyn EventSubscriber>> {
     let tickets = Arc::new(PgTicketRepository::new(pool.clone()));
     let participant_aliases = Arc::new(PgParticipantAliasRepository::new(pool.clone()));
     let product_aliases = Arc::new(PgProductAliasRepository::new(pool.clone()));
-    let aliases = super::alias_readers(&pool);
+    let aliases = super::alias_readers(&pool, closed_months);
     let scales = Arc::new(PgScaleRepository::new(pool.clone()));
     let company_data = Arc::new(PgCompanyDataRepository::new(pool));
 
@@ -72,7 +77,10 @@ mod tests {
     use super::*;
 
     fn registered() -> Vec<Arc<dyn EventSubscriber>> {
-        subscribers(PgPool::connect_lazy("postgres://nobody@localhost:1/none").unwrap())
+        subscribers(
+            PgPool::connect_lazy("postgres://nobody@localhost:1/none").unwrap(),
+            crate::infra::database::testing::open_months(),
+        )
     }
 
     #[tokio::test]
@@ -158,7 +166,7 @@ mod tests {
             async fn new(pool: PgPool) -> Self {
                 let pg = PgWorld::new(pool.clone()).await;
                 Self {
-                    subscribers: subscribers(pool),
+                    subscribers: subscribers(pool, crate::infra::database::testing::open_months()),
                     pg,
                 }
             }
@@ -179,9 +187,13 @@ mod tests {
             async fn requested(&self) -> Ticket {
                 let ticket = self.pg.import(self.pg.request()).await;
                 self.pg.link().await;
-                crate::infra::jobs::request_ticket_stock(self.pg.pool.clone(), None)
-                    .await
-                    .unwrap();
+                crate::infra::jobs::request_ticket_stock(
+                    self.pg.pool.clone(),
+                    crate::infra::database::testing::open_months(),
+                    None,
+                )
+                .await
+                .unwrap();
                 let ticket = self.pg.stored(ticket.id()).await;
                 assert_eq!(ticket.stock().status(), StockStatus::Requested);
                 ticket

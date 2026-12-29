@@ -187,6 +187,7 @@ pub struct ScaleReviewSummary {
     pub removals: i64,
     pub changes: i64,
     pub reasons_pending: i64,
+    pub months_closed: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -719,6 +720,19 @@ pub trait TicketRepository: Send + Sync {
 
     /// Clears the rollout flag of a ticket the rollout no longer reposts.
     async fn clear_repost_due(&self, company_id: Uuid, id: Uuid) -> Result<(), RepositoryError>;
+
+    /// The (company, month) of the tickets refused with `period_closed`, the month as its first
+    /// day in Brasília; tickets removed or held by a deletion at the scale are left out.
+    async fn months_awaited(&self) -> Result<Vec<(Uuid, NaiveDate)>, RepositoryError>;
+
+    /// The tickets of `months_awaited` in these months that come after `after`, oldest
+    /// `second_weighing_at` first, at most `limit`.
+    async fn awaiting_months(
+        &self,
+        months: &[(Uuid, NaiveDate)],
+        after: Option<&TicketKey>,
+        limit: i64,
+    ) -> Result<Vec<TicketKey>, RepositoryError>;
 
     async fn awaiting_alerts(
         &self,

@@ -1621,7 +1621,7 @@ mod tests {
             let start = at(&format!("{month}T03:00:00Z"));
             let end = start.checked_add_months(chrono::Months::new(1)).unwrap();
             let listed = ListMovementsUseCase::new(
-                Arc::new(PgMovementRepository::new(pool.clone())),
+                Arc::new(PgMovementRepository::with_open_months(pool.clone())),
                 Arc::new(PgProductRepository::new(pool.clone())),
                 Arc::new(PgHarvestRepository::new(pool.clone())),
                 Arc::new(FakePartnerDirectory::default()),

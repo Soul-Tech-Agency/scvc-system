@@ -6,7 +6,7 @@ Decided by the user on 2026-12-10 (flow and decisions 1 to 6), 2026-12-14 (Q-1 t
 |---|---|
 | 1 | statement (Sicredi OFX), reconciliation, close and reopen per account, the finance lock |
 | 2 | month close and reopen, the locks of fiscal documents and Funrural competence, payroll, offsets (#126 and barter), intercompany. Ships before slice 2b, with the stock notice (Q-21) |
-| 2b | the stock lock: `inventory` movements, `weighing` tickets, `farming` applications. Applies to every month already closed when it ships |
+| 2b | the stock lock: `inventory` movements, `weighing` tickets, `farming` applications, purchases and harvest closings. Applies to every month already closed when it ships |
 | ~~3~~ | ~~Sicredi CSV~~: withdrawn by the user 2026-12-15 (statements are OFX only) |
 | 4 | "Lançar" a line missing in the system |
 
@@ -210,7 +210,9 @@ Race tests (D13.2, R3.2): `a_close_waits_for_a_writer_holding_the_key_and_then_s
 | Intercompany, the paying company's side | Intercompany, below | 2 |
 | Stock movements dated in M | `crates/inventory/docs/period-close.md`, `crates/weighing/docs/stock.md`, `crates/farming/docs/applications.md` | 2b |
 
-- **Before slice 2b (Q-21):** the month close ships without the stock lock; a closed month's screens show "Neste mês o estoque ainda não fica travado." (*proposed*) until slice 2b ships.
+- **The stock (slice 2b)** is locked by `inventory` in every closed month, those closed before it shipped included; `locks.stock` is `true`. What `finance` itself dates in M is refused here first, so the stock is never asked:
+  - a grain purchase or an input purchase registered with `purchased_on` in M: `period_closed`, nothing written;
+  - a harvest closing whose sobra takes a ticket weighed in M: `period_closed`, and nothing of the closing is written. The owner reopens the month, or leaves those tickets out (`excluded_ticket_ids`) and closes.
 - `period_closed` on a month: "O mês {mm/aaaa} está fechado no financeiro. Para lançar ou corrigir nesse mês, o dono precisa reabrir o mês." (*proposed*).
 
 ### Funrural (decision 3, Q-11, Q-30 (fech.))

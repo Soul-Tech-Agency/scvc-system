@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
@@ -20,6 +20,7 @@ use crate::application::repositories::traits::ticket_repository::{
     ReversalCap, ScaleEvent, ScaleReviewSummary, StockAnswer, TicketAliases, TicketFilter,
     TicketKey, TicketRepository,
 };
+use crate::application::usecases::ticket::month_of;
 use crate::enterprise::entities::participant_alias::{ParticipantAlias, ParticipantAliasRecord};
 use crate::enterprise::entities::product_alias::{ProductAlias, ProductAliasRecord};
 use crate::enterprise::entities::scale::Scale;
@@ -208,6 +209,18 @@ impl FakeStore {
             .and_then(|participant| self.participant_alias(participant.alias_id()))
     }
 
+    fn awaiting_open_month(&self) -> Vec<TicketKey> {
+        self.tickets()
+            .iter()
+            .filter(|ticket| ticket.awaits_open_month() && !ticket.held_by_scale_removal())
+            .map(|ticket| TicketKey {
+                company_id: ticket.company_id(),
+                id: ticket.id(),
+                second_weighing_at: ticket.second_weighing_at(),
+            })
+            .collect()
+    }
+
     fn matches(&self, ticket: &Ticket, filter: &TicketFilter) -> bool {
         let participant_aliases: Vec<(PartnerType, ParticipantAlias)> = ticket
             .participants()
@@ -266,6 +279,9 @@ impl FakeStore {
                 .is_none_or(|wanted| !ticket.held_by_scale_removal() == wanted)
             && (filter.scale_redo_target != Some(true) || !manual_scale)
             && filter.scale_review.is_none_or(|review| match review {
+                ScaleReview::MonthClosed => {
+                    ticket.awaits_open_month() && !ticket.held_by_scale_removal()
+                }
                 ScaleReview::Change => ticket
                     .pending_scale_change()
                     .is_some_and(|change| change.status() == ScaleChangeStatus::InReview),
@@ -273,7 +289,7 @@ impl FakeStore {
                     .pending_scale_removal()
                     .is_some_and(|removal| match review {
                         ScaleReview::Removal => removal.status() == ScaleRemovalStatus::InReview,
-                        ScaleReview::Change => false,
+                        ScaleReview::Change | ScaleReview::MonthClosed => false,
                         ScaleReview::ReasonPending => removal.reason().is_none(),
                     }),
             })
@@ -596,6 +612,7 @@ impl TicketRepository for FakeStore {
                     ScaleReview::Change => ticket
                         .pending_scale_change()
                         .map(|change| change.detected_at()),
+                    ScaleReview::MonthClosed => None,
                     ScaleReview::Removal | ScaleReview::ReasonPending => ticket
                         .pending_scale_removal()
                         .map(|removal| removal.detected_at()),
@@ -1202,6 +1219,11 @@ impl TicketRepository for FakeStore {
                 .iter()
                 .filter(|removal| removal.reason().is_none())
                 .count() as i64,
+            months_closed: self
+                .awaiting_open_month()
+                .iter()
+                .filter(|key| key.company_id == company_id)
+                .count() as i64,
         })
     }
 
@@ -1650,6 +1672,33 @@ impl TicketRepository for FakeStore {
             self.update_ticket(id, Ticket::drop_repost_due);
         }
         Ok(())
+    }
+
+    async fn months_awaited(&self) -> Result<Vec<(Uuid, NaiveDate)>, RepositoryError> {
+        let months: BTreeSet<_> = self
+            .awaiting_open_month()
+            .iter()
+            .map(|key| (key.company_id, month_of(key.second_weighing_at)))
+            .collect();
+        Ok(months.into_iter().collect())
+    }
+
+    async fn awaiting_months(
+        &self,
+        months: &[(Uuid, NaiveDate)],
+        after: Option<&TicketKey>,
+        limit: i64,
+    ) -> Result<Vec<TicketKey>, RepositoryError> {
+        let mut keys = self.awaiting_open_month();
+        keys.retain(|key| months.contains(&(key.company_id, month_of(key.second_weighing_at))));
+        if let Some(after) = after {
+            keys.retain(|key| {
+                (key.second_weighing_at, key.id) > (after.second_weighing_at, after.id)
+            });
+        }
+        keys.sort_by_key(|key| (key.second_weighing_at, key.id));
+        keys.truncate(usize::try_from(limit).unwrap());
+        Ok(keys)
     }
 
     async fn awaiting_alerts(

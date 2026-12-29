@@ -18,6 +18,7 @@ use utoipa::openapi::{Ref, RefOr};
 use utoipa::{Modify, OpenApi};
 
 use crate::application::ports::closed_harvests::ClosedHarvests;
+use crate::application::ports::closed_months::ClosedMonths;
 use crate::application::ports::harvest_catalog::HarvestCatalog;
 use crate::application::ports::membership_directory::MembershipDirectory;
 use crate::application::ports::partner_directory::PartnerDirectory;
@@ -136,6 +137,7 @@ pub fn router(
     scale_program: Arc<dyn ScaleProgramSource>,
     closed_harvests: Arc<dyn ClosedHarvests>,
     manual_exits: Arc<dyn ManualExits>,
+    closed_months: Arc<dyn ClosedMonths>,
 ) -> Router {
     let sources = ticket_sources(
         &pool,
@@ -144,6 +146,7 @@ pub fn router(
         harvests,
         memberships.clone(),
         closed_harvests,
+        closed_months,
     );
     let scales: Arc<dyn ScaleRepository> = Arc::new(PgScaleRepository::new(pool.clone()));
     let tickets: Arc<dyn TicketRepository> =
@@ -309,6 +312,7 @@ pub fn manual_ticket_router(
     harvests: Arc<dyn HarvestCatalog>,
     memberships: Arc<dyn MembershipDirectory>,
     closed_harvests: Arc<dyn ClosedHarvests>,
+    closed_months: Arc<dyn ClosedMonths>,
 ) -> Router {
     let sources = ticket_sources(
         &pool,
@@ -317,6 +321,7 @@ pub fn manual_ticket_router(
         harvests,
         memberships,
         closed_harvests,
+        closed_months,
     );
     let tickets: Arc<dyn TicketRepository> = Arc::new(PgTicketRepository::new(pool));
     let usecases = manual_ticket::ManualTicketUseCases {
@@ -545,6 +550,7 @@ mod tests {
                     ),
                 ),
                 Arc::new(FakeManualExits::default()),
+                world.closed_months.clone(),
             )
             .merge(manual_ticket_router(
                 pool.clone(),
@@ -556,6 +562,7 @@ mod tests {
                     crate::application::ports::fakes::closed_harvests::FakeClosedHarvests::default(
                     ),
                 ),
+                world.closed_months.clone(),
             )),
             user_id: Uuid::now_v7(),
             world,
@@ -584,6 +591,7 @@ mod tests {
                     ),
                 ),
                 Arc::new(FakeManualExits::default()),
+                world.closed_months.clone(),
             ),
             user_id: Uuid::now_v7(),
             world,
@@ -796,6 +804,7 @@ mod tests {
                 crate::application::ports::fakes::closed_harvests::FakeClosedHarvests::default(),
             ),
             Arc::new(FakeManualExits::default()),
+            world.closed_months.clone(),
         );
         let mut request = Request::builder()
             .method(Method::GET)
@@ -1012,9 +1021,13 @@ mod tests {
         assert_eq!(created["data"]["scale_name"], "Balança da matriz");
         assert_eq!(created["data"]["scale_responsible_name"], "Ana Souza");
         api.link(&created).await;
-        crate::infra::jobs::request_ticket_stock(pool.clone(), None)
-            .await
-            .unwrap();
+        crate::infra::jobs::request_ticket_stock(
+            pool.clone(),
+            crate::infra::database::testing::open_months(),
+            None,
+        )
+        .await
+        .unwrap();
         let id = created["data"]["id"].as_str().unwrap();
 
         let (status, ticket) = api
@@ -1382,6 +1395,7 @@ mod tests {
                     ),
                 ),
                 exits.clone(),
+                api.world.closed_months.clone(),
             ),
             ..api
         };
@@ -1464,11 +1478,18 @@ mod tests {
         let scale = api.scale().await;
         let (_, first) = api.send(&scale["id"], api.ticket()).await;
         api.link(&first).await;
-        crate::infra::jobs::request_ticket_stock(pool.clone(), None)
-            .await
-            .unwrap();
+        crate::infra::jobs::request_ticket_stock(
+            pool.clone(),
+            crate::infra::database::testing::open_months(),
+            None,
+        )
+        .await
+        .unwrap();
         let id: Uuid = first["data"]["id"].as_str().unwrap().parse().unwrap();
-        let subscribers = crate::infra::events::subscribers(pool.clone());
+        let subscribers = crate::infra::events::subscribers(
+            pool.clone(),
+            crate::infra::database::testing::open_months(),
+        );
         let deliver = |event: EventEnvelope| {
             let subscriber = subscribers
                 .iter()
@@ -1533,17 +1554,24 @@ mod tests {
         ticket["direction"] = json!("outbound");
         let (_, first) = api.send(&scale["id"], ticket).await;
         api.link(&first).await;
-        crate::infra::jobs::request_ticket_stock(pool.clone(), None)
-            .await
-            .unwrap();
+        crate::infra::jobs::request_ticket_stock(
+            pool.clone(),
+            crate::infra::database::testing::open_months(),
+            None,
+        )
+        .await
+        .unwrap();
         let id: Uuid = first["data"]["id"].as_str().unwrap().parse().unwrap();
         let mut other = api.ticket();
         other["external_id"] = json!("9002");
         api.send(&scale["id"], other).await;
-        let subscriber = crate::infra::events::subscribers(pool.clone())
-            .into_iter()
-            .find(|subscriber| subscriber.event_type() == "TicketStockPosted")
-            .unwrap();
+        let subscriber = crate::infra::events::subscribers(
+            pool.clone(),
+            crate::infra::database::testing::open_months(),
+        )
+        .into_iter()
+        .find(|subscriber| subscriber.event_type() == "TicketStockPosted")
+        .unwrap();
         subscriber
             .handle(&EventEnvelope::new(
                 &Caller::system(None),
@@ -2977,9 +3005,13 @@ mod tests {
 
         let (status, created) = api.send(&scale["id"], ticket).await;
         api.link(&created).await;
-        crate::infra::jobs::request_ticket_stock(pool.clone(), None)
-            .await
-            .unwrap();
+        crate::infra::jobs::request_ticket_stock(
+            pool.clone(),
+            crate::infra::database::testing::open_months(),
+            None,
+        )
+        .await
+        .unwrap();
         let id = created["data"]["id"].as_str().unwrap();
         let (_, fetched) = api
             .owner(Method::GET, &format!("/tickets/{id}"), None)
@@ -3597,7 +3629,7 @@ mod tests {
         assert_eq!(status, StatusCode::OK, "{summary}");
         assert_eq!(
             summary["data"],
-            json!({ "removals": 1, "changes": 0, "reasons_pending": 1, "can_decide": false })
+            json!({ "removals": 1, "changes": 0, "reasons_pending": 1, "months_closed": 0, "can_decide": false })
         );
 
         let (status, refused) = api
@@ -3681,7 +3713,7 @@ mod tests {
         let (_, summary) = api.owner(Method::GET, "/scale-reviews/summary", None).await;
         assert_eq!(
             summary["data"],
-            json!({ "removals": 0, "changes": 0, "reasons_pending": 0, "can_decide": true })
+            json!({ "removals": 0, "changes": 0, "reasons_pending": 0, "months_closed": 0, "can_decide": true })
         );
         let (status, again) = api
             .owner(

@@ -1,6 +1,7 @@
 import { GRAIN_CATEGORY } from "@/lib/product-categories";
 import { kgDecimalToGrams } from "@/lib/units";
 
+import { MONTH_REOPENED } from "./closed-month";
 import { isManualTicket } from "./manual-ticket";
 import type { Ticket, TicketParticipant } from "../api/tickets";
 import { IN_STOCK_STATUSES, type PartnerType } from "./labels";
@@ -38,6 +39,11 @@ const REJECTIONS: Readonly<Record<string, Omit<RejectionCause, "code">>> = {
   harvest_not_found: {
     text: "A safra escolhida para o ticket não existe mais. Relance o ticket e escolha outra safra.",
     short: "a safra escolhida para o ticket não existe mais.",
+    fix: null,
+  },
+  period_closed: {
+    text: MONTH_REOPENED,
+    short: "o mês estava fechado no financeiro.",
     fix: null,
   },
   invalid: {
@@ -82,6 +88,8 @@ const UNKNOWN_REJECTION =
 const REVERSAL_REJECTIONS: Readonly<Record<string, string>> = {
   insufficient_stock:
     "O estoque já não tem a quantidade deste ticket. Por exemplo, o grão já foi vendido. Registre o que falta no estoque e tente de novo.",
+  period_closed:
+    "O mês deste lançamento está fechado no financeiro. Peça a um dono para reabrir o mês e tente de novo.",
   product_not_found: "O produto deste ticket não existe mais no estoque.",
   movement_not_found: "O estoque não achou o movimento deste ticket. Avise quem cuida do sistema.",
   invalid: "O estoque não conseguiu desfazer este lançamento. Avise quem cuida do sistema.",

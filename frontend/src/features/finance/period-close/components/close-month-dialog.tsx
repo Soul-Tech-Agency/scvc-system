@@ -75,7 +75,6 @@ export function CloseMonthDialog({
       description={
         <span className="flex flex-col gap-2">
           <span>{DIALOG_TEXTS.closeMonthBody(withFunrural, stockLocked)}</span>
-          {stockLocked ? null : <span className="text-muted-foreground">{DIALOG_TEXTS.stockNotice}</span>}
         </span>
       }
       confirmLabel={DIALOG_TEXTS.closeMonth}

@@ -85,7 +85,8 @@ mod tests {
             ScaleReviewSummary {
                 removals: 2,
                 changes: 0,
-                reasons_pending: 1
+                reasons_pending: 1,
+                months_closed: 0,
             }
         );
         let other = usecase(&world)

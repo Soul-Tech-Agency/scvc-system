@@ -80,9 +80,13 @@ impl Bench {
         request.external_id = external_id.to_string();
         let ticket = self.pg.import(request).await;
         self.pg.link().await;
-        crate::infra::jobs::request_ticket_stock(self.pg.pool.clone(), None)
-            .await
-            .unwrap();
+        crate::infra::jobs::request_ticket_stock(
+            self.pg.pool.clone(),
+            crate::infra::database::testing::open_months(),
+            None,
+        )
+        .await
+        .unwrap();
         self.answer(
             ticket.id(),
             StockResult::PostedIn {
@@ -111,6 +115,7 @@ impl Bench {
         crate::infra::jobs::resolve_scale_removals(
             self.pg.pool.clone(),
             Arc::new(FakeTicketLinkDirectory::default()),
+            crate::infra::database::testing::open_months(),
             None,
         )
         .await

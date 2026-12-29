@@ -44,9 +44,11 @@ export function canSeeScaleReviewCounter(kind: CompanyKind, membership: Membersh
   return isWeighingCompany(kind) && hasPermission(membership, "ticket:read");
 }
 
-export function scaleReviewCount(summary: Pick<ScaleReviewSummary, "removals" | "changes"> | undefined): number {
+type ReviewCounts = Pick<ScaleReviewSummary, "removals" | "changes"> & Partial<Pick<ScaleReviewSummary, "months_closed">>;
+
+export function scaleReviewCount(summary: ReviewCounts | undefined): number {
   if (!summary) return 0;
-  return summary.removals + summary.changes;
+  return summary.removals + summary.changes + (summary.months_closed ?? 0);
 }
 
 export function scaleReviewCountLabel(count: number): string {

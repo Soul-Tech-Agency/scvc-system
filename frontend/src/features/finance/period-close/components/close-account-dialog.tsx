@@ -110,9 +110,6 @@ export function CloseAccountDialog({
               : DIALOG_TEXTS.closeSummaryStatement(balanceCents)}
           </span>
           {isLastAccount ? <span>{DIALOG_TEXTS.lastAccount(month, withFunrural, stockLocked)}</span> : null}
-          {isLastAccount && !stockLocked ? (
-            <span className="text-muted-foreground">{DIALOG_TEXTS.stockNotice}</span>
-          ) : null}
         </span>
       }
       confirmLabel={DIALOG_TEXTS.closeAccount}

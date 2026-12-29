@@ -16,13 +16,13 @@ use serde_json::json;
 use shared_kernel::events::{
     ActionPerformed, BalanceChange, EventEnvelope, MovementRegistered, ORIGIN_GRAIN_DEBT,
 };
-use shared_kernel::{Actor, DomainError, RepositoryError, UseCaseError};
+use shared_kernel::{Actor, DomainError, PeriodScope, RepositoryError, UseCaseError};
 use uuid::Uuid;
 
 use crate::application::ports::partner_directory::PartnerDirectory;
 use crate::application::repositories::traits::harvest_repository::HarvestRepository;
 use crate::application::repositories::traits::movement_repository::{
-    NegativeBalance, Registration,
+    ClosedMonth, NegativeBalance, Registration,
 };
 use crate::application::repositories::traits::product_repository::ProductRepository;
 use crate::application::usecases::{LabelIds, Labels, load_labels, rule};
@@ -37,6 +37,7 @@ pub const MOVEMENT_NOT_FOUND: &str = "movement_not_found";
 pub const INSUFFICIENT_STOCK: &str = "insufficient_stock";
 pub const NEGATIVE_BALANCE_UNCONFIRMED: &str = "negative_balance_unconfirmed";
 pub const INVALID: &str = "invalid";
+pub const PERIOD_CLOSED: &str = "period_closed";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Outcome {
@@ -236,9 +237,35 @@ fn registered(
         }
         Registration::Overflow(_, line) => Err(balance_overflow(line)),
         Registration::Unavailable(entity) => Err(UseCaseError::NotFound(entity)),
+        Registration::PeriodClosed(closed) => Err(period_closed(closed, false)),
         Registration::AlreadyProcessed => Err(unexpected(
             "a movement without an inbox entry was reported as already processed",
         )),
+    }
+}
+
+pub(super) fn period_closed(closed: ClosedMonth, other_company: bool) -> UseCaseError {
+    let month = closed.month.format("%m/%Y");
+    let (message, scope) = if other_company {
+        (
+            format!(
+                "O mês {month} está fechado na outra empresa. Uma transferência entre empresas precisa do mês aberto nas duas."
+            ),
+            PeriodScope::Intercompany,
+        )
+    } else {
+        (
+            format!(
+                "O mês {month} está fechado no financeiro. Para lançar ou corrigir nesse mês, o dono precisa reabrir o mês."
+            ),
+            PeriodScope::Month,
+        )
+    };
+    UseCaseError::PeriodClosed {
+        message,
+        scope,
+        month: closed.month,
+        account_id: None,
     }
 }
 

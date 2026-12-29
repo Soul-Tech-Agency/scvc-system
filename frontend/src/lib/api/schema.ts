@@ -18434,6 +18434,12 @@ export interface components {
             /** Format: date-time */
             changed_at_scale_at: string | null;
             changes: components["schemas"]["FieldChangeData"][];
+            /**
+             * @description The month (`yyyy-MM`) closed in the financeiro that keeps the change from being applied
+             *     until it is reopened.
+             * @example 2026-11
+             */
+            closed_month: string | null;
             /** Format: date-time */
             detected_at: string;
             /** Format: uuid */
@@ -18567,7 +18573,7 @@ export interface components {
         /** @enum {string} */
         ScaleRemovalStatusData: "open" | "reverting" | "in_review" | "excluded" | "kept" | "returned";
         /** @enum {string} */
-        ScaleReviewReasonData: "auto_off" | "backlog" | "insufficient_stock" | "stock_rejected" | "linked" | "daily_cap" | "linked_after_reversal" | "producer_change" | "product_change" | "customer_change" | "direction_change" | "third_party_change" | "date_other_harvest" | "harvest_unknown";
+        ScaleReviewReasonData: "auto_off" | "backlog" | "insufficient_stock" | "stock_rejected" | "linked" | "daily_cap" | "linked_after_reversal" | "producer_change" | "product_change" | "customer_change" | "direction_change" | "third_party_change" | "date_other_harvest" | "harvest_unknown" | "month_closed";
         ScaleReviewSummaryBody: {
             data: components["schemas"]["ScaleReviewSummaryData"];
         };
@@ -18578,6 +18584,11 @@ export interface components {
              * @example 0
              */
             changes: number;
+            /**
+             * Format: int64
+             * @example 1
+             */
+            months_closed: number;
             /**
              * Format: int64
              * @example 5
@@ -20065,6 +20076,12 @@ export interface components {
         TicketData: {
             /** Format: date-time */
             alerted_at: string | null;
+            /**
+             * @description The ticket's month (`yyyy-MM`, second weighing in Brasília) while it is closed in the
+             *     financeiro. A ticket refused with `period_closed` is posted by itself once it reopens.
+             * @example 2026-11
+             */
+            closed_month: string | null;
             corrected: boolean;
             corrections: components["schemas"]["TicketCorrectionData"][];
             /** Format: date-time */
@@ -47527,7 +47544,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The movement, now with `reversed_by_id`. The reversal mirrors it (origin `reversal`; the same product, owner, line `harvest_id`, quantity and line cost, opposite sign); the original never changes. Reversible: a `purchase` or `sale` transfer, an entry of an input purchase (every entry of the purchase together), and (ADR 0032) a manual exit, loss or adjustment. A manual entry, a manual transfer, a reversal and the origins `ticket`, `field_application` and `harvest_closing` are not. `negative_balances` lists every partner balance the reversal left below zero, which only a confirmed manual reversal can do (empty otherwise), with `quantity` null without `stock_balance:read`, as on `POST /movements` */
+            /** @description The movement, now with `reversed_by_id`. The reversal mirrors it (origin `reversal`; the same product, owner, line `harvest_id`, quantity, line cost and `occurred_at`, opposite sign); the original never changes. Reversible: a `purchase` or `sale` transfer, an entry of an input purchase (every entry of the purchase together), and (ADR 0032) a manual exit, loss or adjustment. A manual entry, a manual transfer, a reversal and the origins `ticket`, `field_application` and `harvest_closing` are not. `negative_balances` lists every partner balance the reversal left below zero, which only a confirmed manual reversal can do (empty otherwise), with `quantity` null without `stock_balance:read`, as on `POST /movements` */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -47581,7 +47598,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `grain_debt_charge_reversal_unavailable` for a grain-debt charge (not reversible yet, nothing written); `movement_not_reversible` with `error.reason` (`already_reversed`, `is_reversal` or `not_reversible`); `harvest_closing_in_force` with `error.harvest_id` (manual reversals only: a closing in force, partial included, on the original's `used_in_harvest_id` or a line's `harvest_id`); `exit_covers_ticket`, with `ticket_id` and `scale_code` in `error.details` (a manual exit that covers a ticket marked "Não lançar"; undo the mark first); `negative_balance_unconfirmed` with `error.balance` (a manual reversal taking a partner's balance below zero without `confirm_negative_balance`); `insufficient_stock` (with `error.balance` on a manual reversal of the company's own stock, flag or not; as today on the other reversals); `invalid` on `reason`, or with `field` `lines.<index>.quantity` when a balance would pass the largest quantity or value it holds */
+            /** @description `grain_debt_charge_reversal_unavailable` for a grain-debt charge (not reversible yet, nothing written); `period_closed`, with the month, when the original's month is closed in the financeiro (nothing written; an owner reopens it first); `movement_not_reversible` with `error.reason` (`already_reversed`, `is_reversal` or `not_reversible`); `harvest_closing_in_force` with `error.harvest_id` (manual reversals only: a closing in force, partial included, on the original's `used_in_harvest_id` or a line's `harvest_id`); `exit_covers_ticket`, with `ticket_id` and `scale_code` in `error.details` (a manual exit that covers a ticket marked "Não lançar"; undo the mark first); `negative_balance_unconfirmed` with `error.balance` (a manual reversal taking a partner's balance below zero without `confirm_negative_balance`); `insufficient_stock` (with `error.balance` on a manual reversal of the company's own stock, flag or not; as today on the other reversals); `invalid` on `reason`, or with `field` `lines.<index>.quantity` when a balance would pass the largest quantity or value it holds */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -64106,7 +64123,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The company's on-screen warning: `removals` counts the tickets not removed whose deletion episode is `in_review` (`GET /tickets?scale_review=removal`); `changes` the changes at the scale to review (always 0 until changed tickets are built); `reasons_pending` the tickets not removed with an episode not returned and no deletion reason (`scale_review=reason_pending`); `can_decide` is `true` when the caller is a user who can decide them (owner or `ticket:update`): the warning is shown only to them */
+            /** @description The company's on-screen warning: `removals` counts the tickets not removed whose deletion episode is `in_review` (`GET /tickets?scale_review=removal`); `changes` the tickets not removed whose change at the scale is `in_review` (`scale_review=change`); `reasons_pending` the tickets not removed with an episode not returned and no deletion reason (`scale_review=reason_pending`); `months_closed` the tickets that wait for their month to be reopened in the financeiro (`scale_review=month_closed`); `can_decide` is `true` when the caller is a user who can decide them (owner or `ticket:update`): the warning is shown only to them */
             200: {
                 headers: {
                     [name: string]: unknown;

@@ -55,7 +55,7 @@ A non-owner sees no button. For a month that is Aberto and whose accounts are al
 
 | Notice | When | Component and text |
 |---|---|---|
-| Stock (Q-21, optional) | month Fechado or about to close, and `locks.stock` false | `Alert` info: "Neste mês o estoque ainda não fica travado." (Q-21). Disappears when `locks.stock` is true (6.28) |
+| Stock (Q-21, no longer shown since slice 2b) | month Fechado or about to close, and `locks.stock` false | `Alert` info: "Neste mês o estoque ainda não fica travado." (Q-21). Disappears when `locks.stock` is true (6.28) |
 | After the close | `changed_after_close` true | `Alert` warning, `TriangleAlert`, title "Alterado após o fechamento", text "Depois do fechamento de {mm/aaaa}, uma nota deste mês foi cancelada na SEFAZ. O mês continua fechado. Avise o contador se a apuração dele precisa mudar.", and under it the list of what changed, each with a link: "{dd/mm/aaaa} · Nota {número} cancelada na SEFAZ" → the note |
 | Reopened | state Reaberto | `Alert` warning, `LockOpen`: "Este mês está reaberto: notas, Funrural, folha, encontros de contas e pagamentos entre companhias voltam a aceitar alterações." ("Funrural" only for a grain merchant; wording decided 2026-12-16) |
 | Why it is not closed | none: each account's state says it |

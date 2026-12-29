@@ -2,6 +2,7 @@
 
 import { CircleHelp, Hourglass, Info, Pin, Trash2, TriangleAlert, type LucideIcon } from "lucide-react";
 import Link from "next/link";
+import type { ReactNode } from "react";
 
 import { StatusBadge } from "@/components/shared/status-badge";
 import { TextLink } from "@/components/shared/text-link";
@@ -10,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { useActiveCompany, useCan, useIsOwner } from "@/lib/account/active-company-context";
 
 import type { ScaleRemoval, TicketLink } from "../api/scale-removals";
+import { MONTH_CLOSED } from "../lib/closed-month";
 import { scaleHref } from "../lib/labels";
 import {
   REASON_PENDING,
@@ -99,7 +101,9 @@ export function ReviewReasons({
   removal,
   stockRejection,
   scaleId,
+  monthClosed,
 }: {
+  monthClosed?: ReactNode;
   removal: { reasons: readonly string[]; links?: readonly TicketLink[] };
   stockRejection: string | null;
   scaleId: string | null;
@@ -117,7 +121,7 @@ export function ReviewReasons({
             <span className={known ? "flex items-start gap-2" : "flex items-start gap-2 text-muted-foreground"}>
               <Info aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
               <span>
-                {text}
+                {code === MONTH_CLOSED && monthClosed ? monthClosed : text}
                 {code === "auto_off" && owner && merchant && scaleId !== null ? (
                   <>
                     {" "}

@@ -49,7 +49,10 @@ impl RepostSurplusTicketsUseCase {
                 .await?
                 .filter(|ticket| {
                     ticket.stock().status() == StockStatus::Rejected
-                        && ticket.stock().rejection() == Some("insufficient_stock")
+                        && matches!(
+                            ticket.stock().rejection(),
+                            Some("insufficient_stock" | "period_closed")
+                        )
                 })
             {
                 tickets.push(ticket);

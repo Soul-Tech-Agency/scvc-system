@@ -191,10 +191,10 @@ describe("texts", () => {
     expect(DIALOG_TEXTS.reopenMonthBody(false, false)).toBe(
       "Só o mês reabre: notas fiscais, folha, encontros de contas e pagamentos entre companhias deste mês voltam a aceitar alterações. As contas continuam fechadas.",
     );
-    expect(MONTH_TEXTS.reopened(true)).toBe(
-      "Este mês está reaberto: notas, Funrural, folha, encontros de contas e pagamentos entre companhias voltam a aceitar alterações.",
+    expect(MONTH_TEXTS.reopened(true, true)).toBe(
+      "Este mês está reaberto: notas, Funrural, folha, encontros de contas, pagamentos entre companhias e estoque voltam a aceitar alterações.",
     );
-    expect(MONTH_TEXTS.reopened(false)).toBe(
+    expect(MONTH_TEXTS.reopened(false, false)).toBe(
       "Este mês está reaberto: notas, folha, encontros de contas e pagamentos entre companhias voltam a aceitar alterações.",
     );
   });

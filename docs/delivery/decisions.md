@@ -1670,3 +1670,11 @@ The whole request, with rules and acceptance examples, is in [improvement-round-
 - **Only new exits.** Nothing already posted is recalculated; the list of what would change in the old ones is a separate step.
 - **Loads sem safra will be rare** (user); the recorded order stays.
 - Canonical docs: `backend/crates/inventory/docs/tickets-and-purchases.md` (Tickets) and `docs/adr/0055-outbound-oldest-harvest-first.md`.
+
+## 2026-12-29: a closed month locks the stock (user)
+
+- **Rule.** Nothing dated in a closed month enters the stock; the server refuses it, and only the owner reopens the month.
+- **An undo takes the original day,** not today, so it is refused while that month is closed. Example: a ticket of 05/03 undone on 10/04 goes back on 05/03; with March closed it is refused until the owner reopens March. Replaces "dated now" of 2026-12-26. Undos already made keep their date.
+- **A load is never lost.** A ticket of a closed month waits in "Mês fechado", in sight, and enters by itself when the month is reopened.
+- **Not built yet:** the mandatory reason to undo a ticket, and the late nota fiscal recorded in the current month with a remark.
+- Canonical docs: `backend/crates/inventory/docs/period-close.md` and `backend/crates/weighing/docs/stock.md`.

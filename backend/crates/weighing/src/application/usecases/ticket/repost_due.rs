@@ -1,7 +1,12 @@
+use std::collections::BTreeMap;
+use std::error::Error;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
+use chrono::NaiveDate;
 use serde_json::json;
 use shared_kernel::{Actor, Caller, RepositoryError, UseCaseError};
+use uuid::Uuid;
 
 use super::repost::reposted;
 use super::{AliasReaders, TicketAliasMap};
@@ -12,17 +17,80 @@ use crate::application::usecases::require_system_caller;
 use crate::enterprise::entities::ticket::Ticket;
 
 const BATCH: i64 = 100;
-const CAUSE: &str = "negative_balance_rollout";
+const ROLLOUT: &str = "negative_balance_rollout";
+const PERIOD_REOPENED: &str = "period_reopened";
+/// A run whose tickets fail one after the other for this long gives up: the other quick jobs wait
+/// behind it.
+const GIVE_UP_AFTER: Duration = Duration::from_secs(20);
 
 pub struct RepostDueTicketsRequest;
 
 pub struct RepostDueTicketsResponse {
     pub data: Vec<Ticket>,
+    /// The failures the run went on after.
+    pub failures: Vec<UseCaseError>,
+}
+
+struct Run {
+    reposted: Vec<Ticket>,
+    failures: Vec<UseCaseError>,
+    first_failed: Option<TicketKey>,
+    /// When the first of the failures in a row began.
+    failing_since: Option<Instant>,
+    give_up_after: Duration,
+    gave_up: bool,
+}
+
+impl Run {
+    fn new(give_up_after: Duration) -> Self {
+        Self {
+            reposted: Vec::new(),
+            failures: Vec::new(),
+            first_failed: None,
+            failing_since: None,
+            give_up_after,
+            gave_up: false,
+        }
+    }
+
+    fn failed(&mut self, key: &TicketKey, error: UseCaseError, started: Instant, now: Instant) {
+        self.failures.push(error);
+        self.first_failed.get_or_insert(*key);
+        let since = *self.failing_since.get_or_insert(started);
+        self.gave_up = now.duration_since(since) >= self.give_up_after;
+    }
+
+    /// One line for all the failures of the run, whatever their number.
+    fn finish(self) -> RepostDueTicketsResponse {
+        if let (Some(key), Some(error)) = (self.first_failed, self.failures.first()) {
+            tracing::error!(
+                failed = self.failures.len(),
+                gave_up = self.gave_up,
+                first_ticket_id = %key.id,
+                first_company_id = %key.company_id,
+                error = %root_cause(error),
+                "tickets could not be reposted; they are tried again next run"
+            );
+        }
+        RepostDueTicketsResponse {
+            data: self.reposted,
+            failures: self.failures,
+        }
+    }
+}
+
+fn root_cause(error: &UseCaseError) -> &(dyn Error + 'static) {
+    let mut cause: &(dyn Error + 'static) = error;
+    while let Some(source) = cause.source() {
+        cause = source;
+    }
+    cause
 }
 
 pub struct RepostDueTicketsUseCase {
     ticket_repository: Arc<dyn TicketRepository>,
     aliases: AliasReaders,
+    give_up_after: Duration,
 }
 
 impl RepostDueTicketsUseCase {
@@ -30,6 +98,7 @@ impl RepostDueTicketsUseCase {
         Self {
             ticket_repository,
             aliases,
+            give_up_after: GIVE_UP_AFTER,
         }
     }
 
@@ -40,36 +109,99 @@ impl RepostDueTicketsUseCase {
     ) -> Result<RepostDueTicketsResponse, UseCaseError> {
         require_system_caller(caller)?;
 
-        let mut reposted = Vec::new();
+        let mut run = Run::new(self.give_up_after);
         for key in self.ticket_repository.repost_due(BATCH).await? {
-            // One ticket that keeps failing must not block the others: it
-            // keeps its flag and is tried again on the next run.
-            match self.repost(caller, &key).await {
-                Ok(Some(ticket)) => reposted.push(ticket),
-                Ok(None) => {}
-                Err(error) => tracing::error!(
-                    ticket_id = %key.id,
-                    company_id = %key.company_id,
-                    %error,
-                    "the rollout could not repost the ticket; it is tried again next run"
-                ),
+            if run.gave_up {
+                break;
+            }
+            self.attempt(caller, &key, ROLLOUT, &mut run).await;
+        }
+        if run.gave_up {
+            return Ok(run.finish());
+        }
+
+        let open = self.reopened().await?;
+        let mut left = if open.is_empty() { 0 } else { BATCH };
+        let mut after: Option<TicketKey> = None;
+        while left > 0 && !run.gave_up {
+            let page = self
+                .ticket_repository
+                .awaiting_months(&open, after.as_ref(), left)
+                .await?;
+            for key in &page {
+                if run.gave_up {
+                    break;
+                }
+                if self.attempt(caller, key, PERIOD_REOPENED, &mut run).await {
+                    left -= 1;
+                }
+            }
+            after = page.last().copied();
+            if after.is_none() {
+                break;
             }
         }
 
-        Ok(RepostDueTicketsResponse { data: reposted })
+        Ok(run.finish())
+    }
+
+    /// Whether the ticket was reposted. One that keeps failing must not block the others: it is
+    /// tried again on the next run.
+    async fn attempt(&self, caller: &Caller, key: &TicketKey, cause: &str, run: &mut Run) -> bool {
+        let started = Instant::now();
+        match self.repost(caller, key, cause).await {
+            Ok(ticket) => {
+                run.failing_since = None;
+                let reposted = ticket.is_some();
+                run.reposted.extend(ticket);
+                reposted
+            }
+            Err(error) => {
+                run.failed(key, error, started, Instant::now());
+                false
+            }
+        }
+    }
+
+    /// The (company, month) awaited by a ticket that are open again.
+    async fn reopened(&self) -> Result<Vec<(Uuid, NaiveDate)>, UseCaseError> {
+        let mut awaited: BTreeMap<Uuid, Vec<NaiveDate>> = BTreeMap::new();
+        for (company_id, month) in self.ticket_repository.months_awaited().await? {
+            awaited.entry(company_id).or_default().push(month);
+        }
+        let mut open = Vec::new();
+        for (company_id, months) in awaited {
+            let closed = self
+                .aliases
+                .closed_months
+                .closed(company_id, &months)
+                .await?;
+            open.extend(
+                months
+                    .into_iter()
+                    .filter(|month| !closed.contains(month))
+                    .map(|month| (company_id, month)),
+            );
+        }
+        Ok(open)
     }
 
     async fn repost(
         &self,
         caller: &Caller,
         key: &TicketKey,
+        cause: &str,
     ) -> Result<Option<Ticket>, UseCaseError> {
         let actor = Actor::system(caller.request_id(), key.company_id);
-        let Some(ticket) = self
+        let ticket = self
             .ticket_repository
             .find_by_id(key.company_id, key.id)
-            .await?
-            .filter(Ticket::awaits_rollout_repost)
+            .await?;
+        if cause == PERIOD_REOPENED && !ticket.as_ref().is_some_and(Ticket::awaits_open_month) {
+            return Ok(None);
+        }
+        let Some(ticket) =
+            ticket.filter(|ticket| cause == PERIOD_REOPENED || ticket.awaits_rollout_repost())
         else {
             self.ticket_repository
                 .clear_repost_due(key.company_id, key.id)
@@ -85,12 +217,12 @@ impl RepostDueTicketsUseCase {
             ..
         } = reposted(&actor, ticket, harvest_id, &aliases)?;
         if let Some(after) = action.after.as_mut() {
-            after["cause"] = json!(CAUSE);
+            after["cause"] = json!(cause);
         }
         match self.ticket_repository.save(&ticket, &action, &events).await {
             Ok(held) => Ok(Some(held.unwrap_or(ticket))),
             Err(RepositoryError::Conflict(_)) => {
-                tracing::warn!(ticket_id = %ticket.id(), "ticket changed while being reposted by the rollout");
+                tracing::warn!(ticket_id = %ticket.id(), "ticket changed while being reposted by the system");
                 Ok(None)
             }
             Err(error) => Err(error.into()),
@@ -122,14 +254,26 @@ mod tests {
     }
 
     async fn flagged(world: &World, external_id: &str, second_weighing_at: &str) -> Ticket {
+        let ticket = rejected(world, external_id, second_weighing_at, "insufficient_stock").await;
+        world
+            .store
+            .update_ticket(ticket.id(), Ticket::mark_repost_due);
+        world.store.ticket(ticket.id()).unwrap()
+    }
+
+    async fn rejected(
+        world: &World,
+        external_id: &str,
+        second_weighing_at: &str,
+        code: &str,
+    ) -> Ticket {
         let mut request = world.request();
         request.external_id = external_id.to_string();
         request.second_weighing_at = moment(second_weighing_at);
         request.first_weighing_at = request.second_weighing_at - chrono::Duration::minutes(35);
         let ticket = world.import_request(request).await;
         world.store.update_ticket(ticket.id(), |ticket| {
-            ticket.record_rejected("insufficient_stock");
-            ticket.mark_repost_due();
+            ticket.record_rejected(code);
         });
         world.store.forget_writes();
         world.store.ticket(ticket.id()).unwrap()
@@ -169,9 +313,147 @@ mod tests {
             action.action == "weighing.ticket.repost"
                 && action.actor == CallerKind::System
                 && action.company_id == Some(world.company_id)
-                && action.after.as_ref().unwrap()["cause"] == CAUSE
+                && action.after.as_ref().unwrap()["cause"] == ROLLOUT
                 && action.before.as_ref().unwrap()["stock_status"] == "rejected"
         }));
+    }
+
+    async fn waiting(world: &World, external_id: &str, second_weighing_at: &str) -> Ticket {
+        rejected(world, external_id, second_weighing_at, "period_closed").await
+    }
+
+    #[tokio::test]
+    async fn the_tickets_of_a_closed_month_enter_by_themselves_once_it_is_reopened() {
+        let world = World::new().linked();
+        let october = "2026-10-01".parse().unwrap();
+        let september = "2026-09-01".parse().unwrap();
+        world.closed_months.close(world.company_id, october);
+        world.closed_months.close(world.company_id, september);
+        let later = waiting(&world, "9001", "2026-10-13T14:55:00-03:00").await;
+        let older = waiting(&world, "9002", "2026-10-01T00:00:00-03:00").await;
+        let last_of_september = waiting(&world, "9003", "2026-09-30T23:59:00-03:00").await;
+
+        assert!(run(&world).await.is_empty());
+        world.closed_months.reopen(world.company_id, october);
+        let reposted = run(&world).await;
+        let again = run(&world).await;
+
+        assert_eq!(
+            reposted.iter().map(Ticket::id).collect::<Vec<_>>(),
+            [older.id(), later.id()]
+        );
+        assert!(again.is_empty());
+        assert_eq!(
+            world.store.ticket(last_of_september.id()).unwrap(),
+            last_of_september
+        );
+        let actions = world.store.actions();
+        assert_eq!(actions.len(), 2);
+        assert!(
+            actions
+                .iter()
+                .all(|action| action.after.as_ref().unwrap()["cause"] == PERIOD_REOPENED)
+        );
+    }
+
+    #[tokio::test]
+    async fn a_whole_page_of_tickets_that_fail_does_not_hold_the_ones_after_it() {
+        let world = World::new().linked();
+        let october = "2026-10-01".parse().unwrap();
+        world.closed_months.close(world.company_id, october);
+        for number in 0..BATCH {
+            let failing = waiting(
+                &world,
+                &format!("{}", 9000 + number),
+                "2026-10-13T08:00:00-03:00",
+            )
+            .await;
+            world.store.fail_saves_of(failing.id());
+        }
+        let first = waiting(&world, "9900", "2026-10-13T09:00:00-03:00").await;
+        let second = waiting(&world, "9901", "2026-10-13T09:01:00-03:00").await;
+        world.closed_months.reopen(world.company_id, october);
+
+        let reposted = run(&world).await;
+
+        assert_eq!(
+            reposted.iter().map(Ticket::id).collect::<Vec<_>>(),
+            [first.id(), second.id()]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_run_with_failures_counts_them_and_gives_up_when_they_go_on_for_too_long() {
+        let world = World::new().linked();
+        for number in 0..3 {
+            let failing = waiting(
+                &world,
+                &format!("{}", 9000 + number),
+                "2026-10-13T08:00:00-03:00",
+            )
+            .await;
+            world.store.fail_saves_of(failing.id());
+        }
+        let last = waiting(&world, "9900", "2026-10-13T09:00:00-03:00").await;
+        let run = async |give_up_after: Duration| {
+            let mut usecase = usecase(&world);
+            usecase.give_up_after = give_up_after;
+            usecase
+                .handle(&system_caller(), RepostDueTicketsRequest)
+                .await
+                .unwrap()
+        };
+
+        let slow = run(Duration::ZERO).await;
+        let quick = run(GIVE_UP_AFTER).await;
+
+        assert_eq!((slow.data.len(), slow.failures.len()), (0, 1));
+        assert_eq!(quick.failures.len(), 3);
+        assert_eq!(
+            quick.data.iter().map(Ticket::id).collect::<Vec<_>>(),
+            [last.id()]
+        );
+        assert_eq!(
+            root_cause(&quick.failures[0]).to_string(),
+            "the database failed"
+        );
+    }
+
+    #[test]
+    fn only_failures_in_a_row_make_a_run_give_up() {
+        let key = TicketKey {
+            company_id: Uuid::now_v7(),
+            id: Uuid::now_v7(),
+            second_weighing_at: moment("2026-10-13T08:00:00-03:00"),
+        };
+        let start = Instant::now();
+        let at = |seconds: u64| start + Duration::from_secs(seconds);
+        let mut run = Run::new(GIVE_UP_AFTER);
+        let fail = |run: &mut Run, from: u64, to: u64| {
+            run.failed(&key, UseCaseError::NotFound("ticket"), at(from), at(to));
+            run.gave_up
+        };
+
+        assert!(!fail(&mut run, 0, 10));
+        assert!(!fail(&mut run, 10, 19));
+        run.failing_since = None;
+        assert!(!fail(&mut run, 30, 40));
+        assert!(!fail(&mut run, 40, 49));
+        assert!(fail(&mut run, 49, 50));
+        assert_eq!(run.failures.len(), 5);
+    }
+
+    #[tokio::test]
+    async fn a_ticket_refused_for_another_reason_or_deleted_at_the_scale_does_not_enter() {
+        let world = World::new().linked();
+        let refused = flagged(&world, "9001", "2026-10-13T14:55:00-03:00").await;
+        world
+            .store
+            .update_ticket(refused.id(), Ticket::drop_repost_due);
+        let deleted = waiting(&world, "9002", "2026-10-14T14:55:00-03:00").await;
+        world.detect_open_removal(deleted.id());
+
+        assert!(run(&world).await.is_empty());
     }
 
     #[tokio::test]

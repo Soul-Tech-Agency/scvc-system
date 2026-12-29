@@ -58,15 +58,12 @@ export const MONTH_TEXTS = {
   reopenMonth: "Reabrir mês",
   closeMonth: "Fechar mês",
   missing: "Falta fechar: ",
-  stockNotice: "Neste mês o estoque ainda não fica travado.",
   changedTitle: "Alterado após o fechamento",
   changedText: (month: string) =>
     `Depois do fechamento de ${formatYearMonth(month)}, uma nota deste mês foi cancelada na SEFAZ. O mês continua fechado. Avise o contador se a apuração dele precisa mudar.`,
   markLine: (date: string, number: number | null) => `${date} · Nota ${number ?? ""} cancelada na SEFAZ`.replace("  ", " "),
-  reopened: (withFunrural: boolean) =>
-    withFunrural
-      ? "Este mês está reaberto: notas, Funrural, folha, encontros de contas e pagamentos entre companhias voltam a aceitar alterações."
-      : "Este mês está reaberto: notas, folha, encontros de contas e pagamentos entre companhias voltam a aceitar alterações.",
+  reopened: (withFunrural: boolean, withStock: boolean) =>
+    `Este mês está reaberto: ${lockedList(withFunrural, withStock).replace("notas fiscais", "notas")} voltam a aceitar alterações.`,
   accounts: "Contas",
   caption: (month: string) => `Contas exigidas em ${spokenMonth(month)}`,
   account: "Conta",
@@ -342,7 +339,6 @@ export const DIALOG_TEXTS = {
   closeSummaryCounted: (cents: number) => `Saldo contado e do sistema: ${formatMoney(cents)}.`,
   lastAccount: (month: string, withFunrural: boolean, withStock: boolean) =>
     `Esta é a última conta aberta: o mês ${formatYearMonth(month)} também fecha e trava ${lockedList(withFunrural, withStock)}.`,
-  stockNotice: "Neste mês o estoque ainda não fica travado.",
   closeAccount: "Fechar conta",
   closing: "Fechando…",
   accountClosed: "Conta fechada.",

@@ -186,7 +186,7 @@ export function aMonthDetail(overrides: Partial<MonthDetail> = {}): MonthDetail 
     changed_after_close: false,
     closed_at: null,
     closed_by_name: null,
-    locks: { stock: false },
+    locks: { stock: true },
     marks: [],
     accounts: [aMonthAccount(), aCashAccount({ state: "closed", last_closed_month: MONTH })],
     history: [],

@@ -620,7 +620,8 @@ async fn the_list_filters_find_each_scale_state_once_and_the_review_oldest_first
         ScaleReviewSummary {
             removals: 2,
             changes: 0,
-            reasons_pending: 1
+            reasons_pending: 1,
+            months_closed: 0,
         }
     );
     assert!(

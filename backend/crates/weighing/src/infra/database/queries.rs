@@ -189,7 +189,8 @@ pub async fn find_refused_own_stock_exits(
          LEFT JOIN weighing.participant_aliases ca ON ca.id = cp.alias_id
          WHERE t.company_id = $1 AND t.direction = 'outbound' AND t.deleted_at IS NULL
            AND NOT t.third_party AND pra.own_stock AND pa.product_id = ANY($2)
-           AND k.stock_status = 'rejected' AND k.stock_rejection = 'insufficient_stock'
+           AND k.stock_status = 'rejected'
+           AND k.stock_rejection IN ('insufficient_stock', 'period_closed')
            AND (k.harvest_id = $3 OR k.harvest_id IS NULL)
            AND t.second_weighing_at BETWEEN $4 AND $5
          ORDER BY t.second_weighing_at, t.id",

@@ -18,7 +18,7 @@ use utoipa_scalar::{Scalar, Servable};
 
 use crate::adapters::{
     AuditTaxRuleHistory, DashboardCatalogOptions, DashboardEvaluationSources, DashboardSavedCards,
-    FarmingFieldDirectory, FarmingPlantingDirectory, FinanceCostDirectory,
+    FarmingFieldDirectory, FarmingPlantingDirectory, FinanceClosedMonths, FinanceCostDirectory,
     FinanceExpensePaymentDirectory, FinanceGrainDebtDirectory, FinanceHarvestClosingDirectory,
     FinancePayrollDirectory, FinancePlantingExpenses, FinanceSalaryDirectory, FiscalNoteDirectory,
     InventoryFinanceClosedHarvests, InventoryHarvestCatalog, InventoryManualExits,
@@ -303,6 +303,7 @@ fn api_routes(
     let memberships = Arc::new(PartyMembershipDirectory::new(pool.clone()));
     let products = Arc::new(InventoryProductCatalog::new(pool.clone()));
     let harvests = Arc::new(InventoryHarvestCatalog::new(pool.clone()));
+    let closed_months = Arc::new(FinanceClosedMonths::new(pool.clone()));
     let closed_harvests = Arc::new(InventoryFinanceClosedHarvests::new(pool.clone()));
     let grain_debt_finance = Arc::new(FinanceGrainDebtDirectory::new(pool.clone()));
 
@@ -372,6 +373,7 @@ fn api_routes(
                 Arc::new(PartyCompanyDirectory::new(pool.clone())),
                 Arc::new(FinanceHarvestClosingDirectory::new(pool.clone())),
                 Arc::new(WeighingCoveredTickets),
+                Arc::new(FinanceClosedMonths::apart(&pool)),
                 config.inventory_batch,
                 inventory::GrainDebtDirectories {
                     shareholders: grain_debt_finance.clone(),
@@ -397,6 +399,7 @@ fn api_routes(
                 gateways.scale_program.clone(),
                 closed_harvests.clone(),
                 Arc::new(InventoryManualExits::new(pool.clone())),
+                closed_months.clone(),
             ),
             weighing::COMPANY_KINDS,
         ))
@@ -408,6 +411,7 @@ fn api_routes(
                 harvests.clone(),
                 memberships.clone(),
                 closed_harvests,
+                closed_months,
             ),
             weighing::COMPANY_KINDS,
         ))
@@ -741,6 +745,7 @@ pub fn build_internal(pool: PgPool, media: &MediaConfig) -> Result<Router, crate
 
 #[cfg(test)]
 mod tests {
+    mod accepted_before_the_close;
     mod cameras_wiring;
     mod dashboard_wiring;
     mod documents_app_integration;
@@ -777,6 +782,10 @@ mod tests {
 
     mod qa_payroll_pa1;
     mod qa_s5;
+
+    fn closed_months(pool: &sqlx::PgPool) -> Arc<dyn weighing::ClosedMonths> {
+        Arc::new(FinanceClosedMonths::new(pool.clone()))
+    }
 
     fn config(environment: Environment) -> Config {
         Config {
@@ -4301,7 +4310,7 @@ mod tests {
             assert_eq!(status, StatusCode::OK, "{answer}");
         }
         assert_eq!(
-            weighing::request_ticket_stock(api.pool.clone(), None)
+            weighing::request_ticket_stock(api.pool.clone(), closed_months(&api.pool), None)
                 .await
                 .unwrap(),
             1
@@ -4387,7 +4396,7 @@ mod tests {
             assert_eq!(status, StatusCode::OK, "{answer}");
         }
         assert_eq!(
-            weighing::request_ticket_stock(api.pool.clone(), None)
+            weighing::request_ticket_stock(api.pool.clone(), closed_months(&api.pool), None)
                 .await
                 .unwrap(),
             1
@@ -4620,9 +4629,13 @@ mod tests {
         }
 
         async fn to_stock(&self) {
-            weighing::request_ticket_stock(self.api.pool.clone(), None)
-                .await
-                .unwrap();
+            weighing::request_ticket_stock(
+                self.api.pool.clone(),
+                closed_months(&self.api.pool),
+                None,
+            )
+            .await
+            .unwrap();
             self.api.dispatcher.deliver_pending().await;
         }
 
@@ -4888,17 +4901,18 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(
-            weighing::request_ticket_stock(api.pool.clone(), None)
+            weighing::request_ticket_stock(api.pool.clone(), closed_months(&api.pool), None)
                 .await
                 .unwrap(),
             0
         );
 
-        let reposted = weighing::repost_due_tickets(api.pool.clone(), None)
-            .await
-            .unwrap();
+        let reposted =
+            weighing::repost_due_tickets(api.pool.clone(), closed_months(&api.pool), None)
+                .await
+                .unwrap();
         api.dispatcher.deliver_pending().await;
-        let again = weighing::repost_due_tickets(api.pool.clone(), None)
+        let again = weighing::repost_due_tickets(api.pool.clone(), closed_months(&api.pool), None)
             .await
             .unwrap();
         api.dispatcher.deliver_pending().await;

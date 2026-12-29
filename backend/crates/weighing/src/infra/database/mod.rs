@@ -82,6 +82,7 @@ pub(crate) mod testing {
     use sqlx::PgPool;
     use uuid::Uuid;
 
+    use crate::application::ports::fakes::closed_months::FakeClosedMonths;
     use crate::application::repositories::traits::scale_repository::ScaleRepository;
     use crate::application::repositories::traits::ticket_repository::{
         Admission, Admit, AlertBatch, AutoReversalDigest, AwaitingScale, CapNotice, Decide,
@@ -111,6 +112,10 @@ pub(crate) mod testing {
         outbox.create_schema("outbox");
         outbox.run(pool).await.unwrap();
         crate::migrate(pool).await.unwrap();
+    }
+
+    pub fn open_months() -> Arc<FakeClosedMonths> {
+        Arc::default()
     }
 
     pub async fn outbox_types(pool: &PgPool) -> Vec<String> {
@@ -157,6 +162,7 @@ pub(crate) mod testing {
     pub struct PgWorld {
         pub pool: PgPool,
         pub world: World,
+        pub closed_months: Arc<FakeClosedMonths>,
     }
 
     impl PgWorld {
@@ -167,7 +173,11 @@ pub(crate) mod testing {
                 .register(&world.scale, &action(world.scale.id()))
                 .await
                 .unwrap();
-            Self { pool, world }
+            Self {
+                pool,
+                world,
+                closed_months: Arc::default(),
+            }
         }
 
         pub fn sources(&self) -> TicketSources {
@@ -181,6 +191,7 @@ pub(crate) mod testing {
                     crate::application::ports::fakes::closed_harvests::FakeClosedHarvests::default(
                     ),
                 ),
+                self.closed_months.clone(),
             )
         }
 
@@ -622,6 +633,19 @@ pub(crate) mod testing {
             id: Uuid,
         ) -> Result<(), RepositoryError> {
             self.inner.clear_repost_due(company_id, id).await
+        }
+
+        async fn months_awaited(&self) -> Result<Vec<(Uuid, NaiveDate)>, RepositoryError> {
+            self.inner.months_awaited().await
+        }
+
+        async fn awaiting_months(
+            &self,
+            months: &[(Uuid, NaiveDate)],
+            after: Option<&TicketKey>,
+            limit: i64,
+        ) -> Result<Vec<TicketKey>, RepositoryError> {
+            self.inner.awaiting_months(months, after, limit).await
         }
 
         async fn awaiting_alerts(

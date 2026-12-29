@@ -133,6 +133,7 @@ export function aTicket({ corrections = [], ...overrides }: TicketFixture = {}):
     stock_weight_kg: "17460",
     stock_movement_id: "01960000-0000-7000-8000-000000000f01",
     stock_rejection: null,
+    closed_month: null,
     harvest_id: null,
     harvest_name: null,
     alerted_at: null,

@@ -92,6 +92,7 @@ describe("ticket view", () => {
     );
     expect(refusedBeforeText("anything")).toBe("O estoque recusou este ticket antes.");
     expect(reversalRejection("movement_not_found").code).toBeNull();
+    expect(reversalRejection("period_closed").text).toContain("reabrir o mês");
     expect(reversalRejection("x")).toEqual({ text: "O estoque recusou desfazer o lançamento.", code: "x" });
   });
 

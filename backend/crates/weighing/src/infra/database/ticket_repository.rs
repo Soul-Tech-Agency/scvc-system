@@ -69,6 +69,24 @@ macro_rules! not_held_at_scale {
     };
 }
 
+macro_rules! awaiting_month {
+    () => {
+        concat!(
+            " FROM weighing.ticket_stock k
+             JOIN weighing.tickets t ON t.id = k.ticket_id
+             WHERE k.stock_status = 'rejected' AND k.stock_rejection = 'period_closed'
+               AND t.deleted_at IS NULL AND ",
+            not_held_at_scale!()
+        )
+    };
+}
+
+macro_rules! weighing_month {
+    () => {
+        "date_trunc('month', t.second_weighing_at AT TIME ZONE 'America/Sao_Paulo')::date"
+    };
+}
+
 macro_rules! select_tickets {
     () => {
         "SELECT t.id, t.company_id, t.scale_id, t.external_id, t.scale_code, t.direction,
@@ -159,7 +177,12 @@ macro_rules! filter_tickets {
                          OR ($20 = 'reason_pending' AND r.reason IS NULL)))
                  OR ($20 = 'change' AND EXISTS (
                   SELECT 1 FROM weighing.ticket_scale_changes g
-                  WHERE g.ticket_id = t.id AND g.status = 'in_review')))
+                  WHERE g.ticket_id = t.id AND g.status = 'in_review'))
+                 OR ($20 = 'month_closed' AND k.stock_status = 'rejected'
+                     AND k.stock_rejection = 'period_closed' AND NOT EXISTS (
+                  SELECT 1 FROM weighing.ticket_scale_removals r
+                  WHERE r.ticket_id = t.id
+                    AND r.status IN ('open', 'reverting', 'in_review', 'excluded'))))
             AND ($21::boolean IS NULL OR EXISTS (
                   SELECT 1 FROM weighing.ticket_scale_removals r
                   WHERE r.ticket_id = t.id AND r.status = 'kept') = $21)
@@ -2690,10 +2713,19 @@ impl TicketRepository for PgTicketRepository {
         .bind(company_id)
         .fetch_one(&self.pool)
         .await?;
+        let months_closed: i64 = sqlx::query_scalar(concat!(
+            "SELECT count(*)",
+            awaiting_month!(),
+            " AND t.company_id = $1"
+        ))
+        .bind(company_id)
+        .fetch_one(&self.pool)
+        .await?;
         Ok(ScaleReviewSummary {
             removals,
             changes,
             reasons_pending,
+            months_closed,
         })
     }
 
@@ -2849,6 +2881,52 @@ impl TicketRepository for PgTicketRepository {
         .execute(&self.pool)
         .await?;
         Ok(())
+    }
+
+    async fn months_awaited(&self) -> Result<Vec<(Uuid, NaiveDate)>, RepositoryError> {
+        Ok(sqlx::query_as(concat!(
+            "SELECT DISTINCT t.company_id, ",
+            weighing_month!(),
+            " AS month",
+            awaiting_month!(),
+            " ORDER BY 1, 2"
+        ))
+        .fetch_all(&self.pool)
+        .await?)
+    }
+
+    async fn awaiting_months(
+        &self,
+        months: &[(Uuid, NaiveDate)],
+        after: Option<&TicketKey>,
+        limit: i64,
+    ) -> Result<Vec<TicketKey>, RepositoryError> {
+        let (companies, months): (Vec<Uuid>, Vec<NaiveDate>) = months.iter().copied().unzip();
+        let rows: Vec<(Uuid, Uuid, DateTime<Utc>)> = sqlx::query_as(concat!(
+            "SELECT t.company_id, t.id, t.second_weighing_at",
+            awaiting_month!(),
+            " AND (t.company_id, ",
+            weighing_month!(),
+            ") IN (SELECT * FROM unnest($1::uuid[], $2::date[]))
+               AND ($4::timestamptz IS NULL OR (t.second_weighing_at, t.id) > ($4, $5))
+             ORDER BY t.second_weighing_at, t.id
+             LIMIT $3"
+        ))
+        .bind(companies)
+        .bind(months)
+        .bind(limit)
+        .bind(after.map(|key| key.second_weighing_at))
+        .bind(after.map(|key| key.id))
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows
+            .into_iter()
+            .map(|(company_id, id, second_weighing_at)| TicketKey {
+                company_id,
+                id,
+                second_weighing_at,
+            })
+            .collect())
     }
 
     async fn awaiting_alerts(
@@ -3329,9 +3407,13 @@ mod tests {
         request.external_id = "9002".to_string();
         let other = pg.import(request).await;
         pg.link().await;
-        crate::infra::jobs::request_ticket_stock(pool, None)
-            .await
-            .unwrap();
+        crate::infra::jobs::request_ticket_stock(
+            pool,
+            crate::infra::database::testing::open_months(),
+            None,
+        )
+        .await
+        .unwrap();
         let balance = NegativeBalance::new(Some(pg.world.harvest), -2_540_500).unwrap();
         for (id, fact) in [(negative.id(), Some(balance)), (other.id(), None)] {
             let mut ticket = pg.stored(id).await;
@@ -3593,7 +3675,13 @@ mod race_tests {
     async fn requested(pg: &PgWorld) -> Ticket {
         let ticket = pg.import(pg.request()).await;
         pg.link().await;
-        request_ticket_stock(pg.pool.clone(), None).await.unwrap();
+        request_ticket_stock(
+            pg.pool.clone(),
+            crate::infra::database::testing::open_months(),
+            None,
+        )
+        .await
+        .unwrap();
         let ticket = pg.stored(ticket.id()).await;
         assert_eq!(ticket.stock().status(), StockStatus::Requested);
         ticket
@@ -3794,7 +3882,9 @@ mod race_tests {
         let rival = {
             let pool = pg.pool.clone();
             async move {
-                request_ticket_stock(pool, None).await.unwrap();
+                request_ticket_stock(pool, crate::infra::database::testing::open_months(), None)
+                    .await
+                    .unwrap();
             }
         };
 
@@ -3831,7 +3921,7 @@ mod race_tests {
 
         let first = RequestTicketStockUseCase::new(
             RacingTickets::new(pg.tickets(), rival),
-            alias_readers(&pool),
+            alias_readers(&pool, crate::infra::database::testing::open_months()),
         )
         .handle(&system_caller(), RequestTicketStockRequest)
         .await
@@ -3842,7 +3932,16 @@ mod race_tests {
         assert_eq!(waiting.stock().status(), StockStatus::AwaitingLinks);
         assert!(waiting.is_corrected());
         assert!(published::<TicketStockRequested>(&pool).await.is_empty());
-        assert_eq!(request_ticket_stock(pool.clone(), None).await.unwrap(), 1);
+        assert_eq!(
+            request_ticket_stock(
+                pool.clone(),
+                crate::infra::database::testing::open_months(),
+                None
+            )
+            .await
+            .unwrap(),
+            1
+        );
         let stored = pg.stored(ticket.id()).await;
         assert_eq!(stored.stock().status(), StockStatus::Requested);
         assert_eq!(stored.tractor_plate().unwrap().as_str(), "XYZ9A87");
@@ -3966,7 +4065,13 @@ mod race_tests {
             tickets.push(pg.import(request).await.id());
         }
         pg.link().await;
-        request_ticket_stock(pool.clone(), None).await.unwrap();
+        request_ticket_stock(
+            pool.clone(),
+            crate::infra::database::testing::open_months(),
+            None,
+        )
+        .await
+        .unwrap();
         let movements: Vec<Uuid> = tickets.iter().map(|_| Uuid::now_v7()).collect();
 
         let mut tasks = Vec::new();
@@ -4023,7 +4128,7 @@ mod race_tests {
             }));
             let job = pool.clone();
             tasks.push(tokio::spawn(async move {
-                request_ticket_stock(job, None)
+                request_ticket_stock(job, crate::infra::database::testing::open_months(), None)
                     .await
                     .map(|_| ())
                     .map_err(|error| format!("job: {error:?}"))
@@ -4137,7 +4242,9 @@ mod race_tests {
         let rival = {
             let pool = pg.pool.clone();
             async move {
-                request_ticket_stock(pool, None).await.unwrap();
+                request_ticket_stock(pool, crate::infra::database::testing::open_months(), None)
+                    .await
+                    .unwrap();
             }
         };
         let heavier = || {
@@ -4649,9 +4756,13 @@ mod resend_tests {
         let pg = PgWorld::new(pool.clone()).await;
         let first = pg.import(pg.request()).await;
         pg.link().await;
-        crate::infra::jobs::request_ticket_stock(pool.clone(), None)
-            .await
-            .unwrap();
+        crate::infra::jobs::request_ticket_stock(
+            pool.clone(),
+            crate::infra::database::testing::open_months(),
+            None,
+        )
+        .await
+        .unwrap();
 
         let again = send(&pg, pg.request()).await.unwrap();
         let requested = published::<TicketStockRequested>(&pool).await;

@@ -2,7 +2,7 @@ use axum::Json;
 use axum::extract::State;
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, NaiveDate, Utc};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use shared_kernel::http::{ApiJson, ApiPath, ApiQuery, ErrorBody, error_response};
@@ -621,11 +621,34 @@ pub struct ScaleChangeData {
     resolved_at: Option<DateTime<Utc>>,
     #[schema(required = true)]
     resolved_by: Option<RemovalPersonData>,
+    /// The month (`yyyy-MM`) closed in the financeiro that keeps the change from being applied
+    /// until it is reopened.
+    #[schema(required = true, example = "2026-11")]
+    closed_month: Option<String>,
+}
+
+fn month_text(month: NaiveDate) -> String {
+    month.format("%Y-%m").to_string()
 }
 
 impl ScaleChangeData {
-    fn new(change: &ScaleChange, labels: &TicketLabels, amounts_visible: bool) -> Self {
+    fn new(
+        ticket: &Ticket,
+        change: &ScaleChange,
+        labels: &TicketLabels,
+        amounts_visible: bool,
+    ) -> Self {
         Self {
+            closed_month: labels
+                .aliases()
+                .closed_for_change(ticket, change)
+                .filter(|_| {
+                    matches!(
+                        change.status(),
+                        ScaleChangeStatus::Open | ScaleChangeStatus::InReview
+                    )
+                })
+                .map(month_text),
             id: change.id(),
             status: change.status().into(),
             detected_at: change.detected_at(),
@@ -836,6 +859,7 @@ data_enum!(ScaleReviewReasonData, ReviewReason, {
     ThirdPartyChange,
     DateOtherHarvest,
     HarvestUnknown,
+    MonthClosed,
 });
 
 data_enum!(RemovalOriginData, RemovalOrigin, { AppReport, Reconciliation });
@@ -1249,6 +1273,10 @@ pub struct TicketData {
     stock_movement_id: Option<Uuid>,
     #[schema(required = true, example = "insufficient_stock")]
     stock_rejection: Option<String>,
+    /// The ticket's month (`yyyy-MM`, second weighing in Brasília) while it is closed in the
+    /// financeiro. A ticket refused with `period_closed` is posted by itself once it reopens.
+    #[schema(required = true, example = "2026-11")]
+    closed_month: Option<String>,
     #[schema(required = true)]
     harvest_id: Option<Uuid>,
     #[schema(required = true, example = "Soja 2025/26")]
@@ -1403,6 +1431,7 @@ impl TicketData {
             stock_status: stock.status().into(),
             stock_movement_id: stock.movement_id(),
             stock_rejection: stock.rejection().map(str::to_string),
+            closed_month: aliases.closed_month(ticket).map(month_text),
             harvest_id: stock.harvest_id(),
             harvest_name: stock
                 .harvest_id()
@@ -1434,12 +1463,12 @@ impl TicketData {
             }),
             scale_change: ticket
                 .latest_scale_change()
-                .map(|change| ScaleChangeData::new(change, labels, amounts_visible)),
+                .map(|change| ScaleChangeData::new(ticket, change, labels, amounts_visible)),
             scale_changes: with_history.then(|| {
                 ticket
                     .scale_changes()
                     .iter()
-                    .map(|change| ScaleChangeData::new(change, labels, amounts_visible))
+                    .map(|change| ScaleChangeData::new(ticket, change, labels, amounts_visible))
                     .collect()
             }),
             scale_redos: None,
@@ -2534,6 +2563,8 @@ pub struct ScaleReviewSummaryData {
     changes: i64,
     #[schema(example = 5)]
     reasons_pending: i64,
+    #[schema(example = 1)]
+    months_closed: i64,
     can_decide: bool,
 }
 
@@ -2549,6 +2580,7 @@ impl ScaleReviewSummaryBody {
                 removals: summary.removals,
                 changes: 0,
                 reasons_pending: summary.reasons_pending,
+                months_closed: summary.months_closed,
                 can_decide,
             },
         }
@@ -2562,7 +2594,7 @@ impl ScaleReviewSummaryBody {
     tag = "weighing",
     security(("session" = []), ("integration_key" = [])),
     responses(
-        (status = 200, description = "The company's on-screen warning: `removals` counts the tickets not removed whose deletion episode is `in_review` (`GET /tickets?scale_review=removal`); `changes` the changes at the scale to review (always 0 until changed tickets are built); `reasons_pending` the tickets not removed with an episode not returned and no deletion reason (`scale_review=reason_pending`); `can_decide` is `true` when the caller is a user who can decide them (owner or `ticket:update`): the warning is shown only to them", body = ScaleReviewSummaryBody),
+        (status = 200, description = "The company's on-screen warning: `removals` counts the tickets not removed whose deletion episode is `in_review` (`GET /tickets?scale_review=removal`); `changes` the tickets not removed whose change at the scale is `in_review` (`scale_review=change`); `reasons_pending` the tickets not removed with an episode not returned and no deletion reason (`scale_review=reason_pending`); `months_closed` the tickets that wait for their month to be reopened in the financeiro (`scale_review=month_closed`); `can_decide` is `true` when the caller is a user who can decide them (owner or `ticket:update`): the warning is shown only to them", body = ScaleReviewSummaryBody),
         (status = 400, description = "No active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `ticket:read` (`forbidden`)", body = ErrorBody),

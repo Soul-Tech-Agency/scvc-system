@@ -22,12 +22,12 @@ const OWNER: Membership = { role: "owner", permissions: [] };
 const CLERK: Membership = { role: "restricted", permissions: ["ticket:read", "ticket:update"] };
 const READER: Membership = { role: "restricted", permissions: ["ticket:read"] };
 
-function serveSummary(summary: { removals: number; changes: number; reasons_pending: number; can_decide?: boolean }) {
+function serveSummary(summary: { removals: number; changes: number; reasons_pending: number; months_closed?: number; can_decide?: boolean }) {
   let calls = 0;
   server.use(
     http.get("/scale-reviews/summary", ({ response }) => {
       calls += 1;
-      return response(200).json({ data: { can_decide: true, ...summary } });
+      return response(200).json({ data: { can_decide: true, months_closed: 0, ...summary } });
     }),
   );
   return () => calls;
@@ -54,7 +54,7 @@ describe("ScaleReviewBanners", () => {
   beforeEach(() => resetNavigation());
 
   it("shows both banners, without live regions, with one action each", async () => {
-    serveSummary({ removals: 3, changes: 1, reasons_pending: 2 });
+    serveSummary({ removals: 3, changes: 1, reasons_pending: 2, months_closed: 0 });
     renderBanners(CLERK);
 
     const group = await screen.findByRole("group", { name: "Avisos da balança" });
@@ -71,7 +71,7 @@ describe("ScaleReviewBanners", () => {
   });
 
   it("leads to the Alterações tab when only changes wait", async () => {
-    serveSummary({ removals: 0, changes: 2, reasons_pending: 0 });
+    serveSummary({ removals: 0, changes: 2, reasons_pending: 0, months_closed: 0 });
     renderBanners();
 
     expect(await screen.findByRole("link", { name: "Revisar" })).toHaveAttribute(
@@ -83,7 +83,7 @@ describe("ScaleReviewBanners", () => {
   });
 
   it("draws nothing when every count is zero", async () => {
-    const calls = serveSummary({ removals: 0, changes: 0, reasons_pending: 0 });
+    const calls = serveSummary({ removals: 0, changes: 0, reasons_pending: 0, months_closed: 0 });
     renderBanners();
 
     await vi.waitFor(() => expect(calls()).toBe(1));
@@ -92,7 +92,7 @@ describe("ScaleReviewBanners", () => {
 
   it("is hidden on the review page", async () => {
     setLocation("/balanca/revisao");
-    const calls = serveSummary({ removals: 1, changes: 0, reasons_pending: 1 });
+    const calls = serveSummary({ removals: 1, changes: 0, reasons_pending: 1, months_closed: 0 });
     renderBanners();
 
     await vi.waitFor(() => expect(calls()).toBe(1));
@@ -100,7 +100,7 @@ describe("ScaleReviewBanners", () => {
   });
 
   it("makes no call for a read-only member or a farm", async () => {
-    const calls = serveSummary({ removals: 1, changes: 1, reasons_pending: 1 });
+    const calls = serveSummary({ removals: 1, changes: 1, reasons_pending: 1, months_closed: 0 });
     const reader = renderBanners(READER);
     expect(reader.queryClient.getQueryState(SCALE_REVIEW_SUMMARY_KEY)?.fetchStatus ?? "idle").toBe("idle");
     reader.unmount();
@@ -112,7 +112,7 @@ describe("ScaleReviewBanners", () => {
   });
 
   it("draws nothing when the summary says the caller cannot decide", async () => {
-    const calls = serveSummary({ removals: 1, changes: 0, reasons_pending: 0, can_decide: false });
+    const calls = serveSummary({ removals: 1, changes: 0, reasons_pending: 0, months_closed: 0, can_decide: false });
     renderBanners(CLERK);
 
     await vi.waitFor(() => expect(calls()).toBe(1));

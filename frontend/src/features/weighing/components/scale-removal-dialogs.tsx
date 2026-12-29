@@ -34,6 +34,7 @@ import {
 } from "../api/scale-removals";
 import { oldRedoOf, useRejectScaleRedo } from "../api/scale-changes";
 import type { Ticket } from "../api/tickets";
+import { revertWarning } from "../lib/closed-month";
 import { NETWORK_TEXT, REFRESH_LABEL, correctionHref } from "../lib/labels";
 import {
   BY_EX_MEMBER,
@@ -158,6 +159,7 @@ function RevertBody({ ticket }: { ticket: Ticket }) {
       <p>
         {`O estoque estorna ${movementWord(ticket)} de ${kilos(stockWeightOf(ticket))} de ${productText(ticket)}${owner ? ` de ${owner}` : ""} e o movimento continua no histórico.`}
       </p>
+      {ticket.closed_month ? <p>{revertWarning(ticket.closed_month)}</p> : null}
       <p>{ticket.direction === "outbound" ? OUTBOUND_REVIEW_FINANCE : INBOUND_REVIEW_FINANCE}</p>
       {staying ? <p>{staying}</p> : null}
       <NfeWarning links={links} />

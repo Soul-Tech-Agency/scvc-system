@@ -11,6 +11,7 @@ use uuid::Uuid;
 
 use super::*;
 use crate::application::ports::fakes::board_price_directory::FakeBoardPriceDirectory;
+use crate::application::ports::fakes::closed_months::FakeClosedMonths;
 use crate::application::ports::fakes::company_directory::FakeCompanyDirectory;
 use crate::application::ports::fakes::harvest_closing_directory::FakeHarvestClosingDirectory;
 use crate::application::ports::fakes::membership_directory::FakeMembershipDirectory;
@@ -54,6 +55,7 @@ pub(super) fn router_of(
         Arc::new(companies),
         Arc::new(FakeHarvestClosingDirectory::default()),
         Arc::new(FakeCoveredTickets::default()),
+        Arc::new(FakeClosedMonths::default()),
         BatchLimits::default(),
         GrainDebtDirectories {
             shareholders: Arc::new(FakeShareholderDirectory::default()),

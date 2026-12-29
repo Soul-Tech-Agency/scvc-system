@@ -8,6 +8,7 @@ use shared_kernel::{Actor, DomainError, PageRequest, UseCaseError};
 use sqlx::PgPool;
 use uuid::Uuid;
 
+use crate::application::ports::partner_directory::Employees;
 use crate::application::repositories::traits::company_data_repository::CompanyDataRepository;
 use crate::application::repositories::traits::participant_alias_repository::{
     ParticipantAliasFilter, ParticipantAliasRepository,
@@ -17,7 +18,7 @@ use crate::application::repositories::traits::product_alias_repository::{
 };
 use crate::application::repositories::traits::scale_repository::ScaleRepository;
 use crate::application::repositories::traits::ticket_repository::{
-    ManualChoices, TicketFilter, TicketRepository,
+    ManualChoices, OriginFilter, PartnerFilter, TicketFilter, TicketRepository, TicketSearch,
 };
 use crate::application::usecases::fixtures::{World, integration, member, owner, system};
 use crate::application::usecases::ticket::check_duplicates::{
@@ -39,6 +40,9 @@ use crate::application::usecases::ticket::repost_surplus::{
 };
 use crate::enterprise::entities::scale::{Scale, ScaleKind};
 use crate::enterprise::entities::ticket::Ticket;
+use crate::enterprise::value_objects::normalized_name::NormalizedName;
+use crate::enterprise::value_objects::period::Period;
+use crate::enterprise::value_objects::scale_review::ScaleReview;
 use crate::enterprise::value_objects::stock_status::StockStatus;
 use crate::infra::database::company_data_repository::PgCompanyDataRepository;
 use crate::infra::database::export::export_company;
@@ -61,6 +65,7 @@ fn another(pool: &PgPool) -> PgWorld {
     PgWorld {
         pool: pool.clone(),
         world: World::new(),
+        closed_months: crate::infra::database::testing::open_months(),
     }
 }
 
@@ -852,6 +857,309 @@ async fn the_list_filters_by_origin_and_finds_a_manual_ticket_by_every_search(po
             ..
         }))
     ));
+}
+
+async fn listed_and_counted(pg: &PgWorld, filter: &TicketFilter) -> (Vec<String>, i64) {
+    let page = pg
+        .tickets()
+        .list(
+            pg.company_id(),
+            filter,
+            &PageRequest::new(None, Some(50)).unwrap(),
+        )
+        .await
+        .unwrap();
+    let mut codes: Vec<String> = page
+        .items
+        .iter()
+        .map(|ticket| ticket.scale_code().to_string())
+        .collect();
+    codes.sort();
+    (codes, page.total)
+}
+
+#[sqlx::test(migrations = false)]
+async fn each_filter_reaches_its_own_condition_in_the_list_and_in_the_count(pool: PgPool) {
+    let pg = PgWorld::new(pool.clone()).await;
+    let mut scale_tickets = Vec::new();
+    for number in 1..=5 {
+        let mut request = pg.request();
+        request.external_id = format!("900{number}");
+        request.scale_code = format!("S-{number}");
+        request.third_party = number == 1;
+        if number == 2 {
+            request.participants[0].external_id = "16".to_string();
+            request.participants[0].name = "Quirino Xavante".to_string();
+        }
+        if number == 3 {
+            request.participants[0].external_id = "17".to_string();
+            request.participants[0].name = "João Antônio".to_string();
+        }
+        if number == 4 {
+            request.tractor_plate = Some("QWE4R56".to_string());
+        }
+        scale_tickets.push(pg.import(request).await);
+    }
+    create(&pg, manual(&pg)).await;
+    create(
+        &pg,
+        RegisterManualTicketRequest {
+            partners: vec![(PartnerType::Producer, pg.world.joao)],
+            source_document: Some("NF 777".to_string()),
+            ..manual(&pg)
+        },
+    )
+    .await;
+    sqlx::query(
+        "INSERT INTO weighing.ticket_corrections (ticket_id, corrected_at, user_id, reason, fields)
+         VALUES ($1, now(), $2, 'Placa digitada errada', ARRAY['tractor_plate'])",
+    )
+    .bind(scale_tickets[1].id())
+    .bind(Uuid::now_v7())
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "UPDATE weighing.ticket_stock
+         SET stock_status = 'posted', stock_movement_id = $2, negative_balance_grams = -1
+         WHERE ticket_id = $1",
+    )
+    .bind(scale_tickets[2].id())
+    .bind(Uuid::now_v7())
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO weighing.ticket_scale_removals
+           (id, ticket_id, status, outcome, detected_at, kept_at, kept_by_user_id, created_at)
+         VALUES (gen_random_uuid(), $1, 'in_review', 'pending', now(), NULL, NULL, now()),
+                (gen_random_uuid(), $2, 'kept', 'kept', now(), now(), gen_random_uuid(), now())",
+    )
+    .bind(scale_tickets[3].id())
+    .bind(scale_tickets[4].id())
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let any = TicketFilter::default;
+    let nothing = || TicketSearch::new("zzz");
+    let searching = |search: TicketSearch| TicketFilter {
+        search: Some(search),
+        ..TicketFilter::default()
+    };
+    let quirino = searching(TicketSearch {
+        text: "quirino".to_string(),
+        ..nothing()
+    });
+    let employees = Employees {
+        names: vec!["Quirino Xavante".to_string()],
+        ..Employees::default()
+    };
+    let by_the_assistant = |filter: &TicketFilter| {
+        let mut filter = filter.clone();
+        if let Some(search) = filter.search.as_mut() {
+            search.unsearched = Some(employees.clone());
+        }
+        filter
+    };
+
+    let cases: Vec<(TicketFilter, Vec<&str>)> = vec![
+        (
+            TicketFilter {
+                scale_id: Some(pg.world.scale.id()),
+                ..any()
+            },
+            vec!["S-1", "S-2", "S-3", "S-4", "S-5"],
+        ),
+        (
+            TicketFilter {
+                period: Period::new(
+                    Some(at("2026-10-13T09:00:00-03:00")),
+                    Some(at("2026-10-13T10:00:00-03:00")),
+                )
+                .unwrap(),
+                ..any()
+            },
+            vec!["M-1", "M-2"],
+        ),
+        (
+            TicketFilter {
+                scale_code: Some("S-1".to_string()),
+                ..any()
+            },
+            vec!["S-1"],
+        ),
+        (
+            TicketFilter {
+                direction: Some(scale_tickets[0].direction()),
+                ..any()
+            },
+            vec!["M-1", "M-2", "S-1", "S-2", "S-3", "S-4", "S-5"],
+        ),
+        (
+            TicketFilter {
+                third_party: Some(true),
+                ..any()
+            },
+            vec!["S-1"],
+        ),
+        (
+            TicketFilter {
+                corrected: Some(true),
+                ..any()
+            },
+            vec!["S-2"],
+        ),
+        (
+            TicketFilter {
+                stock_status: Some(StockStatus::Posted),
+                ..any()
+            },
+            vec!["S-3"],
+        ),
+        (
+            TicketFilter {
+                product_alias_id: Some(scale_tickets[0].product().unwrap().alias_id()),
+                ..any()
+            },
+            vec!["S-1", "S-2", "S-3", "S-4", "S-5"],
+        ),
+        (
+            TicketFilter {
+                participant_alias_id: Some(
+                    scale_tickets[1]
+                        .participant(PartnerType::Producer)
+                        .unwrap()
+                        .alias_id(),
+                ),
+                ..any()
+            },
+            vec!["S-2"],
+        ),
+        (
+            TicketFilter {
+                product_id: Some(pg.world.soybean),
+                ..any()
+            },
+            vec!["M-1", "M-2"],
+        ),
+        (
+            TicketFilter {
+                partner: Some(PartnerFilter {
+                    partner_id: pg.world.joao,
+                    partner_type: Some(PartnerType::Producer),
+                }),
+                ..any()
+            },
+            vec!["M-2"],
+        ),
+        (
+            TicketFilter {
+                negative_balance: Some(true),
+                ..any()
+            },
+            vec!["S-3"],
+        ),
+        (
+            TicketFilter {
+                removed_at_scale: Some(true),
+                ..any()
+            },
+            vec!["S-4", "S-5"],
+        ),
+        (
+            TicketFilter {
+                scale_review: Some(ScaleReview::Removal),
+                ..any()
+            },
+            vec!["S-4"],
+        ),
+        (
+            TicketFilter {
+                scale_kept: Some(true),
+                ..any()
+            },
+            vec!["S-5"],
+        ),
+        (
+            TicketFilter {
+                scale_redo_target: Some(true),
+                ..any()
+            },
+            vec!["S-1", "S-2", "S-3", "S-5"],
+        ),
+        (
+            TicketFilter {
+                origin: Some(OriginFilter::Manual),
+                ..any()
+            },
+            vec!["M-1", "M-2"],
+        ),
+        (
+            searching(TicketSearch {
+                text: "S-5".to_string(),
+                ..nothing()
+            }),
+            vec!["S-5"],
+        ),
+        (
+            searching(TicketSearch {
+                plate: Some("QWE4R56".to_string()),
+                ..nothing()
+            }),
+            vec!["S-4"],
+        ),
+        (
+            searching(TicketSearch {
+                name: Some(NormalizedName::new("joao antonio")),
+                ..nothing()
+            }),
+            vec!["S-3"],
+        ),
+        (
+            searching(TicketSearch {
+                document_key: Some("000123".to_string()),
+                ..nothing()
+            }),
+            vec!["M-1"],
+        ),
+        (
+            searching(TicketSearch {
+                manual_number: Some(2),
+                ..nothing()
+            }),
+            vec!["M-2"],
+        ),
+        (
+            searching(TicketSearch {
+                product_ids: vec![pg.world.soybean],
+                ..nothing()
+            }),
+            vec!["M-1", "M-2"],
+        ),
+        (
+            searching(TicketSearch {
+                partner_ids: vec![pg.world.marco],
+                ..nothing()
+            }),
+            vec!["M-1"],
+        ),
+    ];
+    for (filter, expected) in cases {
+        for filter in [by_the_assistant(&filter), filter] {
+            let (codes, total) = listed_and_counted(&pg, &filter).await;
+            assert_eq!(codes, expected, "{filter:?}");
+            assert_eq!(total, expected.len() as i64, "{filter:?}");
+        }
+    }
+    assert_eq!(
+        listed_and_counted(&pg, &quirino).await,
+        (vec!["S-2".to_string()], 1)
+    );
+    assert_eq!(
+        listed_and_counted(&pg, &by_the_assistant(&quirino)).await,
+        (Vec::new(), 0)
+    );
 }
 
 #[sqlx::test(migrations = false)]

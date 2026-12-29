@@ -31,7 +31,7 @@ describe("scale removals api", () => {
   it("reads the summary", async () => {
     server.use(
       http.get("/scale-reviews/summary", ({ response }) =>
-        response(200).json({ data: { removals: 3, changes: 0, reasons_pending: 2, can_decide: true } }),
+        response(200).json({ data: { removals: 3, changes: 0, reasons_pending: 2, months_closed: 0, can_decide: true } }),
       ),
     );
     const { Wrapper } = wrapper();
@@ -48,7 +48,7 @@ describe("scale removals api", () => {
       }),
     );
     const { Wrapper, queryClient } = wrapper();
-    queryClient.setQueryData(scaleReviewKeys.summary(), { removals: 1, changes: 0, reasons_pending: 1, can_decide: true });
+    queryClient.setQueryData(scaleReviewKeys.summary(), { removals: 1, changes: 0, reasons_pending: 1, months_closed: 0, can_decide: true });
     queryClient.setQueryData(ticketKeys.list({ page: 1 }), { data: [], meta: { page: 1, per_page: 20, total: 0 } });
     const { result } = renderHook(() => useSetScaleRemovalReason(), { wrapper: Wrapper });
 

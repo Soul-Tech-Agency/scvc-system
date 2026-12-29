@@ -11,6 +11,7 @@ import { formatDateTime } from "@/lib/formatters";
 
 import { removalOf, type ScaleRemoval } from "../api/scale-removals";
 import type { Ticket } from "../api/tickets";
+import { REMOVED_IN_CLOSED_MONTH } from "../lib/closed-month";
 import { EX_MEMBER } from "../lib/labels";
 import { ASK_TO_DECIDE, REMOVED_AT_SCALE, REVIEW_PATH, canDecide, removedAt } from "../lib/scale-removal";
 import { revertLabel, type DecisionMode } from "./scale-removal-dialogs";
@@ -110,7 +111,12 @@ export function ScaleRemovalBlock({
         {reviewing ? (
           <div className="flex flex-col gap-1.5">
             <span>Por que está aqui:</span>
-            <ReviewReasons removal={removal} stockRejection={ticket.stock_rejection} scaleId={ticket.scale_id} />
+            <ReviewReasons
+              removal={removal}
+              stockRejection={ticket.stock_rejection}
+              scaleId={ticket.scale_id}
+              monthClosed={REMOVED_IN_CLOSED_MONTH}
+            />
           </div>
         ) : null}
         <RemovalReasonLine removal={removal} ticketCode={code} onOpen={onReason} />

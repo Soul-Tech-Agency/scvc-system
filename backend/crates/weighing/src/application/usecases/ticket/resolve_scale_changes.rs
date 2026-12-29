@@ -192,7 +192,9 @@ impl ResolveScaleChangesUseCase {
         } else {
             Vec::new()
         };
-        let (cap, cap_reached) = if gates.is_empty() && links.is_empty() {
+        let month_closed = aliases.closed_for_change(&ticket, &change).is_some();
+        let free = gates.is_empty() && links.is_empty() && !month_closed;
+        let (cap, cap_reached) = if free {
             self.cap(&scale, now).await?
         } else {
             (0, false)
@@ -202,14 +204,17 @@ impl ResolveScaleChangesUseCase {
         let mut cap_notice = None;
         let mut review_noticed = false;
         let mut reversal_cap = None;
-        let after = if !gates.is_empty() || !links.is_empty() || cap_reached {
-            let reasons = if !gates.is_empty() {
-                gates
-            } else if !links.is_empty() {
-                vec![ReviewReason::Linked]
-            } else {
-                vec![ReviewReason::DailyCap]
-            };
+        let after = if !free || cap_reached {
+            let mut reasons = gates;
+            if month_closed {
+                reasons.push(ReviewReason::MonthClosed);
+            }
+            if !links.is_empty() {
+                reasons.push(ReviewReason::Linked);
+            }
+            if cap_reached {
+                reasons.push(ReviewReason::DailyCap);
+            }
             let Some(after) = ticket.send_scale_change_to_review(&reasons, links, now) else {
                 return Ok(None);
             };

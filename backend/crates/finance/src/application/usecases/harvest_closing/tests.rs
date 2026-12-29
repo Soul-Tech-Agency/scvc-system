@@ -1359,3 +1359,43 @@ async fn the_audit_of_the_stock_answer_marks_the_reopen_reason_as_personal() {
         .unwrap();
     assert_eq!(action.personal_fields, ["/reopen_reason"]);
 }
+
+#[tokio::test]
+async fn a_harvest_with_a_ticket_of_a_closed_month_is_not_closed_at_all() {
+    let example = example();
+    let kit = &example.kit;
+    kit.store.close_month(kit.company_id, date("2026-04-01"));
+    let commits = kit.store.commits();
+
+    let refused = close(kit, &example.owner, priced(kit, 12_000)).await;
+
+    assert!(matches!(
+        refused,
+        Err(UseCaseError::PeriodClosed { month, .. }) if month == date("2026-04-01")
+    ));
+    assert_eq!(kit.store.commits(), commits);
+    assert!(closed_events(kit).is_empty());
+    let without_tickets = vec![ClosingInput {
+        product_id: kit.soybean.id,
+        surplus_price_per_sack: None,
+        excluded_ticket_ids: vec![example.ticket_1201, example.ticket_1202],
+    }];
+    let closed = close(kit, &example.owner, without_tickets).await.unwrap();
+    assert!(closed.closing.tickets().is_empty());
+}
+
+#[tokio::test]
+async fn one_ticket_of_a_closed_month_among_the_others_keeps_the_harvest_open() {
+    let example = example();
+    let kit = &example.kit;
+    refuse(kit, "1100", 1_000_000, "2026-03-31T23:00:00Z", None);
+    kit.store.close_month(kit.company_id, date("2026-03-01"));
+
+    let refused = close(kit, &example.owner, priced(kit, 12_000)).await;
+
+    assert!(matches!(
+        refused,
+        Err(UseCaseError::PeriodClosed { month, .. }) if month == date("2026-03-01")
+    ));
+    assert!(closed_events(kit).is_empty());
+}

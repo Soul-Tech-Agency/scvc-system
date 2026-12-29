@@ -10,8 +10,9 @@ use uuid::Uuid;
 
 use super::paginate;
 use crate::application::repositories::traits::movement_repository::{
-    BatchLimits, Checked, Confirmation, ExitReversal, LineBalance, MovementFilter,
-    MovementRepository, NegativeBalance, RecordMovements, Registration, Shortfall, UsedItem,
+    AcceptedByFinance, BatchLimits, Checked, Confirmation, ExitReversal, LineBalance,
+    MovementFilter, MovementRepository, NegativeBalance, RecordMovements, Registration, Shortfall,
+    UsedItem,
 };
 
 type Staged = (
@@ -525,6 +526,16 @@ impl MovementRepository for FakeMovementRepository {
                 self.register(reversals, None, records).await?,
             )),
         }
+    }
+
+    async fn register_accepted(
+        &self,
+        _accepted: AcceptedByFinance,
+        movements: &[Movement],
+        inbox: &InboxEntry,
+        records: RecordMovements<'_>,
+    ) -> Result<Registration, RepositoryError> {
+        self.register(movements, Some(inbox), records).await
     }
 
     async fn register_attempt(
