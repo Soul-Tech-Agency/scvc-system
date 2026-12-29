@@ -47,7 +47,7 @@ function removedMark(status: NonNullable<Ticket["scale_removal"]>["status"] | un
 
 function Line({ label, value }: { label: string; value: string | null | undefined }) {
   return (
-    <div className="flex justify-between gap-4 border-b border-black/30 py-1">
+    <div className="flex justify-between gap-4 border-b border-foreground/30 py-1">
       <dt>{label}</dt>
       <dd className="text-right font-medium tabular-nums wrap-anywhere">{value || "—"}</dd>
     </div>
@@ -70,12 +70,12 @@ export function TicketPrint({ ticket }: { ticket: Ticket }) {
     return participant.own_stock ? OWN_STOCK_LABEL : (participant.partner_name ?? participant.name);
   };
   return (
-    <section data-ticket-print="" className="hidden bg-white text-sm text-black print:block">
+    <section data-ticket-print="" className="hidden bg-background text-sm text-foreground print:block">
       <style>{"@page { size: A4 portrait; margin: 12mm; }"}</style>
       <p>{companyName}</p>
       <h1 className="text-xl font-semibold">{`Ticket ${ticket.scale_code}`}</h1>
       {marks.map((mark) => (
-        <p key={mark} className="mt-1 border border-black px-2 py-1 font-semibold">
+        <p key={mark} className="mt-1 border border-foreground px-2 py-1 font-semibold">
           {mark}
         </p>
       ))}

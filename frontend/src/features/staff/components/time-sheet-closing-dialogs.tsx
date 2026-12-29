@@ -300,7 +300,6 @@ function ReopenForm({ employeeId, month, closing, onOpenChange, onReload }: Omit
   );
 }
 
-/** Lives while the dialog is open: a sheet read again changes the form, not what was typed. */
 function ClosingContent({ days, ...props }: Omit<DialogProps, "open"> & { days: readonly SheetDay[] }) {
   const [draft, setDraft] = useState<ClosingDraft>({ problem: null, alreadyClosed: false, typed: null });
   const checks = closingChecks(days);

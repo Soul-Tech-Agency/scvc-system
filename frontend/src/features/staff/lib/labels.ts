@@ -53,7 +53,6 @@ export function isDayLaborer(employee: { kind: EmploymentKind }): boolean {
   return employee.kind === "day_laborer";
 }
 
-/** Without a choice for the person, only a Registrado is expected to punch, as in the API. */
 export function showsWithoutPunches(employee: Pick<Employee, "kind" | "expected_to_punch">): boolean {
   return employee.expected_to_punch ?? employee.kind === "registered";
 }

@@ -17,7 +17,7 @@ configure({ asyncUtilTimeout: 8_000 });
 const MARKS = [
   { paper: "Ticket lançado manualmente", page: /^Manual$/ },
   { paper: "Ticket corrigido", page: /^Corrigido$/ },
-  { paper: "Ticket excluído na balança", page: /^Excluído na balança/ },
+  { paper: "Ticket excluído na balança", page: /^Excluído na balança(?! em )/ },
   { paper: "Ticket excluído na balança, mantido no sistema", page: /^Mantido no sistema/ },
 ];
 
