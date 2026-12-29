@@ -199,6 +199,17 @@ describe("EmployeeCreatePage, salary", () => {
     expect(bodies[0]).toMatchObject({ salary: 250000, previous_month_paid: true });
   });
 
+  it("shows the calculation of the proportional admission month", async () => {
+    serveRegister([]);
+    serveSalaryPreview([
+      { reference_month: "2026-10", due_month: "2026-11", due_on: "2026-11-07", overdue: false, worked_days: 16 },
+      { reference_month: "2026-11", due_month: "2026-12", due_on: "2026-12-05", overdue: false, worked_days: null },
+    ]);
+    renderPage(<EmployeeCreatePage />);
+    await fillFirstSalary(userEvent.setup());
+    expect(await screen.findByText(/é proporcional a 16 de 31 dias: R\$\s2\.500,00 × 16 ÷ 31 = R\$\s1\.290,32\./)).toBeInTheDocument();
+  });
+
   it("asks before saving when the month came due after the form was filled", async () => {
     const bodies: Record<string, unknown>[] = [];
     serveRegister(bodies);
@@ -511,6 +522,56 @@ describe("EmployeePage, Salário lançado", () => {
     expect(within(table).getByRole("link", { name: "Ver a conta do salário 09/2026" })).toHaveAttribute("href", "/financeiro/contas-a-pagar/t2");
     expect(screen.getByRole("link", { name: "Ver pagamentos" })).toBeInTheDocument();
     expect(await seriousAxeViolations(document.body)).toEqual([]);
+  });
+
+  it("edits the amount of an open month with a reason", async () => {
+    serveEmployee(anEmployee({ salary: 250000 }));
+    serveSalaryLaunches([
+      aLaunch({ id: "open" }),
+      aLaunch({ id: "paid", due_month: "2026-09", reference_month: "2026-08", title_status: "settled", open_amount: 0 }),
+    ]);
+    const bodies: Record<string, unknown>[] = [];
+    server.use(
+      http.put("/employees/{id}/salary-launches/{launch_id}/amount", async ({ request, params, response }) => {
+        bodies.push({ ...(await jsonOf(request)), launch: params.launch_id });
+        return response(200).json({ data: aLaunch({ id: "open", pending_amount: 200000, scheduled_amount: 250000 }) });
+      }),
+    );
+    renderPage(<EmployeePage id={anEmployee().id} />);
+    const user = userEvent.setup();
+    const table = await screen.findByRole("table", { name: "Salário lançado de José da Silva" });
+    expect(within(table).queryByRole("button", { name: "Alterar o valor de 08/2026" })).not.toBeInTheDocument();
+    await user.click(within(table).getByRole("button", { name: "Alterar o valor de 09/2026" }));
+
+    const dialog = await screen.findByRole("dialog", { name: "Alterar o valor de 09/2026" });
+    const amount = within(dialog).getByLabelText("Novo valor");
+    await user.clear(amount);
+    await user.type(amount, "200000");
+    await user.click(within(dialog).getByRole("button", { name: "Salvar" }));
+    expect(await within(dialog).findByText("Informe o motivo da alteração.")).toBeInTheDocument();
+    expect(await seriousAxeViolations(document.body, { modalOpen: true })).toEqual([]);
+    await user.type(within(dialog).getByLabelText("Motivo"), "Faltas");
+    await user.click(within(dialog).getByRole("button", { name: "Salvar" }));
+
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(bodies).toEqual([{ amount: 200000, reason: "Faltas", launch: "open" }]);
+  });
+
+  it("marks an edited month and offers no edit to who can't set salaries", async () => {
+    serveEmployee(anEmployee({ salary: 270000 }));
+    serveSalaryLaunches([aLaunch({ amount: 200000, scheduled_amount: 270000 })]);
+    renderPage(<EmployeePage id={anEmployee().id} />, {
+      membership: restrictedTo("employee:read", "employee_payment:read"),
+    });
+    expect((await screen.findAllByText(/Valor editado\. Pelo salário: R\$\s2\.700,00 \(R\$\s700,00 a menos\)\./)).length).toBeGreaterThan(0);
+    expect(screen.queryByRole("button", { name: /Alterar o valor/ })).not.toBeInTheDocument();
+  });
+
+  it("shows the days of a proportional month", async () => {
+    serveEmployee(anEmployee({ salary: 300000 }));
+    serveSalaryLaunches([aLaunch({ due_month: "2026-12", reference_month: "2026-11", amount: 110000, worked_days: 11 })]);
+    renderPage(<EmployeePage id={anEmployee().id} />);
+    expect((await screen.findAllByText("Proporcional: 11 de 30 dias")).length).toBeGreaterThan(0);
   });
 
   it("shows the month informed as paid", async () => {

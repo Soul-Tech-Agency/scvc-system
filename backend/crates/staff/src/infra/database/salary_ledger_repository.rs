@@ -23,8 +23,8 @@ macro_rules! select_launches {
     () => {
         "SELECT id, company_id, employee_id, due_month, reference_month, amount, due_on,
                 category_id, status, rejection_code, employee_payment_id, title_id, attempts,
-                last_requested_at, withdrawal_requested_at, pending_amount, amount_change_id, version,
-                created_at
+                last_requested_at, withdrawal_requested_at, pending_amount, amount_change_id,
+                worked_days, scheduled_amount, version, created_at
          FROM staff.salary_launches"
     };
 }
@@ -48,6 +48,8 @@ struct LaunchRow {
     withdrawal_requested_at: Option<DateTime<Utc>>,
     pending_amount: Option<i64>,
     amount_change_id: Option<Uuid>,
+    worked_days: Option<i16>,
+    scheduled_amount: Option<i64>,
     version: i64,
     created_at: DateTime<Utc>,
 }
@@ -72,6 +74,8 @@ impl LaunchRow {
             withdrawal_requested_at: self.withdrawal_requested_at,
             pending_amount: self.pending_amount,
             amount_change_id: self.amount_change_id,
+            worked_days: self.worked_days,
+            scheduled_amount: self.scheduled_amount,
             version: self.version,
             created_at: self.created_at,
         })
@@ -146,8 +150,8 @@ async fn insert_launch(
         "INSERT INTO staff.salary_launches
            (id, company_id, employee_id, due_month, reference_month, amount, due_on, category_id,
             status, rejection_code, employee_payment_id, title_id, attempts, last_requested_at,
-            withdrawal_requested_at, version, created_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
+            withdrawal_requested_at, version, created_at, worked_days)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
          ON CONFLICT (company_id, employee_id, due_month) WHERE status <> 'withdrawn' DO NOTHING
          RETURNING id",
     )
@@ -168,6 +172,7 @@ async fn insert_launch(
     .bind(launch.withdrawal_requested_at())
     .bind(launch.version())
     .bind(launch.created_at())
+    .bind(launch.worked_days())
     .fetch_optional(&mut *conn)
     .await?;
     // Under the employee row's lock nobody else inserts this month: a conflict here is a
@@ -187,7 +192,7 @@ async fn update_launch(
          SET amount = $3, due_on = $4, category_id = $5, status = $6, rejection_code = $7,
              employee_payment_id = $8, title_id = $9, attempts = $10, last_requested_at = $11,
              withdrawal_requested_at = $12, pending_amount = $14, amount_change_id = $15,
-             version = version + 1
+             worked_days = $16, scheduled_amount = $17, version = version + 1
          WHERE id = $1 AND company_id = $2 AND version = $13",
     )
     .bind(launch.id())
@@ -205,6 +210,8 @@ async fn update_launch(
     .bind(launch.version())
     .bind(launch.pending_amount())
     .bind(launch.amount_change_id())
+    .bind(launch.worked_days())
+    .bind(launch.scheduled_amount())
     .execute(&mut *conn)
     .await?;
     if updated.rows_affected() != 1 {

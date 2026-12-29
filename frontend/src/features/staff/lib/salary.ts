@@ -1,4 +1,4 @@
-import { formatCalendarDate } from "@/lib/formatters";
+import { formatCalendarDate, formatMoney } from "@/lib/formatters";
 import { formatYearMonth } from "@/lib/month";
 
 import type { Employee, EmploymentKind } from "../api/employees";
@@ -34,6 +34,47 @@ export function monthsListText(months: readonly string[]): string {
 export function previewDatesText(months: readonly { due_on: string }[]): string {
   const dates = months.map((month) => formatCalendarDate(month.due_on));
   return dates.length <= 1 ? (dates[0] ?? "") : `${dates.slice(0, -1).join(", ")} e ${dates[dates.length - 1]}`;
+}
+
+type ProportionalMonth = { reference_month: string; worked_days?: number | null };
+
+function daysOfMonth(yearMonth: string): number {
+  const [year, month] = yearMonth.split("-").map(Number);
+  return new Date(Date.UTC(year, month, 0)).getUTCDate();
+}
+
+export function workedDaysText(month: ProportionalMonth): string | null {
+  return month.worked_days ? `${month.worked_days} de ${daysOfMonth(month.reference_month)} dias` : null;
+}
+
+export function proportionalSalary(salary: number, referenceMonth: string, workedDays: number): number {
+  const days = daysOfMonth(referenceMonth);
+  return Math.max(1, Math.floor((2 * salary * workedDays + days) / (2 * days)));
+}
+
+export function proportionalNoteText(months: readonly ProportionalMonth[], salary: number | null): string | null {
+  const month = months.find((item) => item.worked_days);
+  if (!month?.worked_days) return null;
+  const text = `O salário de ${monthText(month.reference_month)}, mês da admissão, é proporcional a ${workedDaysText(month)}`;
+  if (!salary || salary <= 0) return `${text}.`;
+  const amount = proportionalSalary(salary, month.reference_month, month.worked_days);
+  return `${text}: ${formatMoney(salary)} × ${month.worked_days} ÷ ${daysOfMonth(month.reference_month)} = ${formatMoney(amount)}.`;
+}
+
+export function editedText(launch: SalaryLaunch): string | null {
+  const amount = launch.pending_amount ?? launch.amount;
+  if (!launch.scheduled_amount || launch.scheduled_amount === amount) return null;
+  const difference = amount - launch.scheduled_amount;
+  return `Valor editado. Pelo salário: ${formatMoney(launch.scheduled_amount)} (${formatMoney(Math.abs(difference))} a ${difference > 0 ? "mais" : "menos"}).`;
+}
+
+export function amountCanChange(launch: SalaryLaunch): boolean {
+  return (
+    launch.status === "launched" &&
+    launch.payment_status === "registered" &&
+    launch.title_status === "open" &&
+    launch.pending_amount === null
+  );
 }
 
 export type LaunchSituation =

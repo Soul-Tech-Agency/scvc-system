@@ -116,6 +116,12 @@ pub struct SalaryLaunch {
     /// have, and the id of the request that its answer must carry.
     pending_amount: Option<i64>,
     amount_change_id: Option<Uuid>,
+    /// The days of the reference month it pays; `None` on a month launched before the
+    /// proportional admission month, which keeps the full amount (FOL F2).
+    worked_days: Option<i16>,
+    /// What the salary gives for a month whose amount was edited by hand; a raise updates it
+    /// and leaves the amount. `None`: not edited (FOL F2).
+    scheduled_amount: Option<i64>,
     version: i64,
     created_at: DateTime<Utc>,
 }
@@ -138,6 +144,8 @@ pub struct SalaryLaunchRecord {
     pub withdrawal_requested_at: Option<DateTime<Utc>>,
     pub pending_amount: Option<i64>,
     pub amount_change_id: Option<Uuid>,
+    pub worked_days: Option<i16>,
+    pub scheduled_amount: Option<i64>,
     pub version: i64,
     pub created_at: DateTime<Utc>,
 }
@@ -146,6 +154,20 @@ fn corrupt(message: &str) -> DomainError {
     DomainError::Invalid {
         field: "salary_launch",
         message: message.to_string(),
+    }
+}
+
+pub fn launch_pending() -> DomainError {
+    DomainError::Rule {
+        code: "salary_launch_pending",
+        message: "Os meses ainda estão sendo lançados. Tente de novo em instantes.".to_string(),
+    }
+}
+
+pub fn launch_not_editable() -> DomainError {
+    DomainError::Rule {
+        code: "salary_launch_not_editable",
+        message: "O valor deste mês não pode mais ser alterado: ele foi cancelado ou não está em Contas a pagar.".to_string(),
     }
 }
 
@@ -175,6 +197,8 @@ impl SalaryLaunch {
             withdrawal_requested_at: None,
             pending_amount: None,
             amount_change_id: None,
+            worked_days: None,
+            scheduled_amount: None,
             version: 1,
             created_at: now,
         }
@@ -221,6 +245,8 @@ impl SalaryLaunch {
             withdrawal_requested_at: record.withdrawal_requested_at,
             pending_amount: record.pending_amount,
             amount_change_id: record.amount_change_id,
+            worked_days: record.worked_days,
+            scheduled_amount: record.scheduled_amount,
             version: record.version,
             created_at: record.created_at,
         })
@@ -288,6 +314,75 @@ impl SalaryLaunch {
 
     pub fn amount_change_id(&self) -> Option<Uuid> {
         self.amount_change_id
+    }
+
+    pub fn worked_days(&self) -> Option<i16> {
+        self.worked_days
+    }
+
+    /// The launch paying `days` of its reference month.
+    pub fn paying_days(self, days: i16) -> Self {
+        Self {
+            worked_days: Some(days),
+            ..self
+        }
+    }
+
+    /// The admission was corrected: `false` when the days are the same, or on a month
+    /// launched before they were kept.
+    pub fn recount_days(&mut self, days: i16) -> bool {
+        if self.worked_days.is_none_or(|current| current == days) {
+            return false;
+        }
+        self.worked_days = Some(days);
+        true
+    }
+
+    pub fn scheduled_amount(&self) -> Option<i64> {
+        self.scheduled_amount
+    }
+
+    /// Edits the amount by hand: finance is asked to change it, and `scheduled` keeps what the
+    /// salary gives. Only a `launched` month with no change waiting for finance.
+    pub fn edit_amount(
+        &mut self,
+        amount: i64,
+        scheduled: i64,
+        change_id: Uuid,
+    ) -> Result<(), DomainError> {
+        if self.status == SalaryLaunchStatus::Requested || self.pending_amount.is_some() {
+            return Err(launch_pending());
+        }
+        if self.status != SalaryLaunchStatus::Launched {
+            return Err(launch_not_editable());
+        }
+        if !self.request_amount_change(amount, change_id) {
+            return Err(DomainError::Invalid {
+                field: "amount",
+                message: "O valor informado já é o valor deste mês.".to_string(),
+            });
+        }
+        self.scheduled_amount = Some(scheduled);
+        Ok(())
+    }
+
+    /// The salary now gives `amount` for an edited month, which keeps its own. `false` on a
+    /// month that isn't edited.
+    pub fn reschedule(&mut self, amount: i64) -> bool {
+        if self.scheduled_amount.is_none() {
+            return false;
+        }
+        self.scheduled_amount = Some(amount);
+        if self.pending_amount.is_none() {
+            self.forget_matching_edit();
+        }
+        true
+    }
+
+    fn forget_matching_edit(&mut self) {
+        if self.scheduled_amount == Some(self.amount) {
+            self.scheduled_amount = None;
+        }
     }
 
     pub fn withdrawal_requested_at(&self) -> Option<DateTime<Utc>> {
@@ -443,6 +538,7 @@ impl SalaryLaunch {
                 self.amount = amount;
                 self.pending_amount = None;
                 self.amount_change_id = None;
+                self.forget_matching_edit();
                 true
             }
             _ => false,
@@ -470,6 +566,7 @@ impl SalaryLaunch {
         if self.amount_change_id == Some(change_id) {
             self.pending_amount = None;
             self.amount_change_id = None;
+            self.forget_matching_edit();
             true
         } else {
             false
@@ -575,6 +672,77 @@ mod tests {
         let mut launch = december();
         launch.registered(Uuid::now_v7(), Uuid::now_v7());
         launch
+    }
+
+    #[test]
+    fn an_edited_month_keeps_its_amount_and_follows_what_the_salary_gives() {
+        let mut row = launched();
+        let change = Uuid::now_v7();
+
+        row.edit_amount(200_000, 250_000, change).unwrap();
+        assert!(row.amount_changed(change));
+        assert_eq!(
+            (row.amount(), row.scheduled_amount()),
+            (200_000, Some(250_000))
+        );
+
+        assert!(row.reschedule(270_000));
+        assert_eq!(
+            (row.amount(), row.scheduled_amount()),
+            (200_000, Some(270_000))
+        );
+        assert_eq!(row.pending_amount(), None);
+
+        let back = Uuid::now_v7();
+        row.edit_amount(270_000, 270_000, back).unwrap();
+        assert!(row.amount_changed(back));
+        assert_eq!((row.amount(), row.scheduled_amount()), (270_000, None));
+        assert!(!row.reschedule(300_000));
+    }
+
+    #[test]
+    fn a_refused_first_edit_leaves_the_month_as_not_edited() {
+        let mut row = launched();
+        let change = Uuid::now_v7();
+        row.edit_amount(200_000, 250_000, change).unwrap();
+
+        assert!(row.amount_change_refused(change));
+
+        assert_eq!((row.amount(), row.scheduled_amount()), (250_000, None));
+    }
+
+    #[test]
+    fn only_a_launched_month_with_no_change_waiting_is_edited() {
+        let code = |result: Result<(), DomainError>| match result {
+            Err(DomainError::Rule { code, .. }) => code,
+            other => panic!("expected a rule, got {other:?}"),
+        };
+        let mut waiting = launched();
+        waiting
+            .edit_amount(200_000, 250_000, Uuid::now_v7())
+            .unwrap();
+        let mut withdrawing = launched();
+        withdrawing.withdraw(Utc::now());
+
+        assert_eq!(
+            code(december().edit_amount(1, 2, Uuid::now_v7())),
+            "salary_launch_pending"
+        );
+        assert_eq!(
+            code(waiting.edit_amount(1, 2, Uuid::now_v7())),
+            "salary_launch_pending"
+        );
+        assert_eq!(
+            code(withdrawing.edit_amount(1, 2, Uuid::now_v7())),
+            "salary_launch_not_editable"
+        );
+        assert!(matches!(
+            launched().edit_amount(250_000, 250_000, Uuid::now_v7()),
+            Err(DomainError::Invalid {
+                field: "amount",
+                ..
+            })
+        ));
     }
 
     /// ADR 0015 Delta A.2: `withdrawn` with no `withdrawal_requested_at` is reachable only

@@ -1185,6 +1185,7 @@ async fn moving_the_admission_past_a_launched_month_is_refused_with_the_latest_d
             },
         )
         .await;
+    kit.register_all().await;
     let allowed = kit
         .update(
             "2026-11-05",
@@ -1208,7 +1209,7 @@ async fn moving_the_admission_past_a_launched_month_is_refused_with_the_latest_d
     assert!(allowed.is_ok());
     assert_eq!(
         kit.months(),
-        pairs(&[("2026-11", Requested), ("2026-12", Requested)])
+        pairs(&[("2026-11", Launched), ("2026-12", Launched)])
     );
 }
 
@@ -1907,6 +1908,342 @@ mod first_salary {
                 .label(),
             "2026-12"
         );
+    }
+}
+
+/// FOL F2 (user 2026-12-29): admitted on 20/11 with R$ 3.000,00, November pays 11 of 30 days.
+#[tokio::test]
+async fn the_admission_month_is_launched_proportional_and_the_next_one_in_full() {
+    let kit = Kit::new();
+
+    kit.register("2026-11-20", kit.registered(300_000, "2026-11-20"))
+        .await;
+
+    let december = kit.launch("2026-12");
+    assert_eq!(
+        (december.amount(), december.worked_days()),
+        (110_000, Some(11))
+    );
+    let january = kit.launch("2027-01");
+    assert_eq!(
+        (january.amount(), january.worked_days()),
+        (300_000, Some(31))
+    );
+}
+
+#[tokio::test]
+async fn an_admission_on_the_first_day_launches_the_full_month() {
+    let kit = Kit::new();
+
+    kit.register("2026-11-04", kit.registered(300_000, "2026-11-01"))
+        .await;
+
+    assert_eq!(kit.launch("2026-12").amount(), 300_000);
+}
+
+#[tokio::test]
+async fn a_raise_keeps_the_admission_month_proportional() {
+    let kit = Kit::new();
+    kit.register("2026-11-20", kit.registered(300_000, "2026-11-20"))
+        .await;
+    kit.register_all().await;
+
+    kit.update(
+        "2026-11-21",
+        UpdateEmployeeRequest {
+            salary: Some(Some(330_000)),
+            ..UpdateEmployeeRequest::new(kit.launch("2026-12").employee_id())
+        },
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(kit.launch("2026-12").pending_amount(), Some(121_000));
+    assert_eq!(kit.launch("2027-01").pending_amount(), Some(330_000));
+}
+
+#[tokio::test]
+async fn a_corrected_admission_recounts_the_days_of_the_launched_month() {
+    let kit = Kit::new();
+    let carlos = kit
+        .register("2026-11-20", kit.registered(300_000, "2026-11-20"))
+        .await;
+    let correct = || UpdateEmployeeRequest {
+        admitted_on: Some(date("2026-11-16")),
+        ..UpdateEmployeeRequest::new(carlos.id())
+    };
+
+    let pending = kit.update("2026-11-20", correct()).await;
+    kit.register_all().await;
+    kit.update("2026-11-20", correct()).await.unwrap();
+
+    assert!(matches!(
+        pending,
+        Err(UseCaseError::Conflict {
+            code: "salary_launch_pending",
+            ..
+        })
+    ));
+    let december = kit.launch("2026-12");
+    assert_eq!(december.worked_days(), Some(15));
+    assert_eq!(december.pending_amount(), Some(150_000));
+    assert_eq!(kit.launch("2027-01").pending_amount(), None);
+}
+
+mod edit_amount {
+    use super::*;
+    use crate::application::ports::fakes::finance_directory::FakeFinanceDirectory;
+    use crate::application::ports::finance_directory::DirectorySalaryPayment;
+    use crate::application::usecases::employee::SalaryPorts;
+    use crate::application::usecases::salary::edit_amount::{
+        EditSalaryLaunchAmountRequest, EditSalaryLaunchAmountUseCase,
+    };
+
+    const WRITER: [&str; 3] = [
+        "employee:read",
+        "employee_payment:read",
+        "employee_payment:create",
+    ];
+
+    async fn launched() -> (Kit, Employee) {
+        let kit = Kit::new();
+        let carlos = kit.carlos("2026-11-04").await;
+        kit.register_all().await;
+        (kit, carlos)
+    }
+
+    fn payment(kit: &Kit, due_month: &str, status: &str, title: &str) -> FakeFinanceDirectory {
+        kit.world.finance().payment(
+            kit.world.company_id,
+            kit.launch(due_month).id(),
+            DirectorySalaryPayment {
+                employee_payment_id: Uuid::now_v7(),
+                payment_status: status.to_string(),
+                title_id: Some(Uuid::now_v7()),
+                title_status: Some(title.to_string()),
+                open_amount: Some(250_000),
+                title_next_due_on: None,
+                title_overdue: Some(false),
+            },
+        )
+    }
+
+    async fn edit(
+        kit: &Kit,
+        actor: &Actor,
+        finance: FakeFinanceDirectory,
+        request: EditSalaryLaunchAmountRequest,
+    ) -> Result<SalaryLaunch, UseCaseError> {
+        EditSalaryLaunchAmountUseCase::new(
+            kit.world.store.clone(),
+            SalaryPorts {
+                ledger: kit.world.store.clone(),
+                finance: Arc::new(finance),
+                clock: clock("2026-11-10"),
+            },
+        )
+        .handle(actor, request)
+        .await
+        .map(|response| response.data)
+    }
+
+    fn december(kit: &Kit, amount: i64) -> EditSalaryLaunchAmountRequest {
+        let launch = kit.launch("2026-12");
+        EditSalaryLaunchAmountRequest {
+            employee_id: launch.employee_id(),
+            launch_id: launch.id(),
+            amount: Some(amount),
+            reason: Some("Faltas de novembro".to_string()),
+        }
+    }
+
+    async fn open_edit(kit: &Kit, amount: i64) -> Result<SalaryLaunch, UseCaseError> {
+        edit(
+            kit,
+            &member(kit.world.company_id, &WRITER),
+            payment(kit, "2026-12", "registered", "open"),
+            december(kit, amount),
+        )
+        .await
+    }
+
+    async fn answer_change(kit: &Kit) {
+        let launch = kit.launch("2026-12");
+        kit.answer(LedgerCommand::AmountChanged {
+            launch_id: launch.id(),
+            change_id: launch.amount_change_id().unwrap(),
+            amount: launch.pending_amount().unwrap(),
+        })
+        .await;
+    }
+
+    #[tokio::test]
+    async fn an_open_month_is_edited_with_the_reason_and_both_amounts_in_the_audit() {
+        let (kit, _) = launched().await;
+
+        let edited = open_edit(&kit, 200_000).await.unwrap();
+
+        assert_eq!(edited.pending_amount(), Some(200_000));
+        assert_eq!(edited.scheduled_amount(), Some(250_000));
+        assert_eq!(kit.count("EmployeeSalaryLaunchAmountChanged"), 1);
+        let action = kit.world.store.actions().into_iter().next_back().unwrap();
+        assert_eq!(action.action, "staff.employee.salary_launch_edit");
+        assert_eq!(action.before.unwrap()["amount"], 250_000);
+        let after = action.after.unwrap();
+        assert_eq!(after["amount"], 200_000);
+        assert_eq!(after["reason"], "Faltas de novembro");
+        assert_eq!(
+            action.personal_fields,
+            ["/amount", "/scheduled_amount", "/reason"]
+        );
+        assert_eq!(
+            action.read_permission.as_deref(),
+            Some("employee_payment:read")
+        );
+    }
+
+    #[tokio::test]
+    async fn a_raise_leaves_an_edited_month_and_keeps_what_the_salary_gives() {
+        let (kit, carlos) = launched().await;
+        open_edit(&kit, 200_000).await.unwrap();
+        answer_change(&kit).await;
+        let version = kit.world.store.employee(carlos.id()).unwrap().version();
+
+        kit.update(
+            "2026-11-11",
+            UpdateEmployeeRequest {
+                salary: Some(Some(270_000)),
+                salary_starts_reference_month: Some(date("2026-11-01")),
+                version: Some(version),
+                ..UpdateEmployeeRequest::new(carlos.id())
+            },
+        )
+        .await
+        .unwrap();
+
+        let december = kit.launch("2026-12");
+        assert_eq!(
+            (december.amount(), december.pending_amount()),
+            (200_000, None)
+        );
+        assert_eq!(december.scheduled_amount(), Some(270_000));
+    }
+
+    #[tokio::test]
+    async fn the_last_month_of_a_terminated_employee_is_edited() {
+        let (kit, carlos) = launched().await;
+        kit.terminate("2026-11-10", &carlos, "2026-11-10").await;
+
+        let edited = open_edit(&kit, 90_000).await.unwrap();
+
+        assert_eq!(edited.pending_amount(), Some(90_000));
+    }
+
+    #[tokio::test]
+    async fn a_month_with_a_settlement_or_a_canceled_payment_is_refused() {
+        let (kit, _) = launched().await;
+        let actor = owner(kit.world.company_id);
+
+        for (status, title, expected) in [
+            ("registered", "partial", "salary_launch_settled"),
+            ("registered", "settled", "salary_launch_settled"),
+            ("canceled", "open", "salary_launch_not_editable"),
+        ] {
+            let refused = edit(
+                &kit,
+                &actor,
+                payment(&kit, "2026-12", status, title),
+                december(&kit, 200_000),
+            )
+            .await;
+            assert!(matches!(
+                refused,
+                Err(UseCaseError::Domain(shared_kernel::DomainError::Rule { code, .. }))
+                    if code == expected
+            ));
+        }
+        assert_eq!(kit.launch("2026-12").pending_amount(), None);
+    }
+
+    #[tokio::test]
+    async fn a_change_still_waiting_for_finance_is_a_conflict() {
+        let (kit, _) = launched().await;
+        open_edit(&kit, 200_000).await.unwrap();
+
+        assert!(matches!(
+            open_edit(&kit, 210_000).await,
+            Err(UseCaseError::Conflict {
+                code: "salary_launch_pending",
+                ..
+            })
+        ));
+    }
+
+    #[tokio::test]
+    async fn the_amount_and_the_reason_are_required() {
+        let (kit, _) = launched().await;
+        let actor = owner(kit.world.company_id);
+        let field = |result: Result<SalaryLaunch, UseCaseError>| match result {
+            Err(UseCaseError::Domain(shared_kernel::DomainError::Invalid { field, .. })) => field,
+            other => panic!("expected invalid, got {:?}", other.err()),
+        };
+
+        for amount in [None, Some(0)] {
+            let request = EditSalaryLaunchAmountRequest {
+                amount,
+                ..december(&kit, 1)
+            };
+            assert_eq!(
+                field(edit(&kit, &actor, kit.world.finance(), request).await),
+                "amount"
+            );
+        }
+        let request = EditSalaryLaunchAmountRequest {
+            reason: Some(" ".to_string()),
+            ..december(&kit, 200_000)
+        };
+        assert_eq!(
+            field(edit(&kit, &actor, kit.world.finance(), request).await),
+            "reason"
+        );
+    }
+
+    #[tokio::test]
+    async fn needs_both_salary_permissions_and_stays_in_the_company() {
+        let (kit, _) = launched().await;
+
+        let reader = member(
+            kit.world.company_id,
+            &["employee:read", "employee_payment:read"],
+        );
+        let forbidden = edit(&kit, &reader, kit.world.finance(), december(&kit, 200_000)).await;
+        let elsewhere = edit(
+            &kit,
+            &owner(Uuid::now_v7()),
+            kit.world.finance(),
+            december(&kit, 200_000),
+        )
+        .await;
+        let of_another = edit(
+            &kit,
+            &owner(kit.world.company_id),
+            kit.world.finance(),
+            EditSalaryLaunchAmountRequest {
+                employee_id: kit.world.maria.id(),
+                ..december(&kit, 200_000)
+            },
+        )
+        .await;
+
+        assert!(matches!(
+            forbidden,
+            Err(UseCaseError::Forbidden("employee_payment:create"))
+        ));
+        assert!(matches!(elsewhere, Err(UseCaseError::NotFound("employee"))));
+        assert!(matches!(
+            of_another,
+            Err(UseCaseError::NotFound("salary_launch"))
+        ));
     }
 }
 

@@ -556,6 +556,7 @@ staff_employee_list                        closed     -        Listar funcionár
 staff_employee_purge                       purge      physical Excluir funcionário de vez
 staff_employee_register                    closed     -        Cadastrar funcionário
 staff_employee_remove                      closed     soft     Remover funcionário
+staff_employee_salary_launch_edit_amount   closed     -        Alterar valor do salário do mês
 staff_employee_salary_launches             closed     -        -
 staff_employee_salary_preview              closed     -        -
 staff_employee_terminate                   closed     -        Desligar funcionário

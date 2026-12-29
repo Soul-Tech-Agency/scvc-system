@@ -117,6 +117,17 @@ fn checked_amount(amount: i64) -> Result<i64, DomainError> {
     }
 }
 
+/// The amount of one month edited by hand, in the limits of the salary.
+pub fn edited_amount(amount: Option<i64>) -> Result<i64, DomainError> {
+    let refuse = |message| invalid("amount", message);
+    match amount {
+        None => Err(refuse("Informe o valor.")),
+        Some(amount) if amount <= 0 => Err(refuse("Informe um valor maior que zero.")),
+        Some(amount) if amount > MAX_SALARY => Err(refuse(SALARY_TOO_HIGH)),
+        Some(amount) => Ok(amount),
+    }
+}
+
 /// A field of a request: `None` absent, `Some(None)` sent as `null`.
 pub type Field<T> = Option<Option<T>>;
 
@@ -304,6 +315,26 @@ pub fn admission_past_launch_message(due_month: Month) -> String {
     )
 }
 
+/// The days of `reference` from the admission to its end: every day of a month after the
+/// admission month (FOL F2, user 2026-12-29). Calendar days, as the month's total is.
+pub fn worked_days(reference: Month, admitted_on: NaiveDate) -> i16 {
+    reference
+        .days()
+        .filter(|day| *day >= admitted_on)
+        .fold(0, |days, _| days + 1)
+}
+
+/// `worked` when it is less than the whole month.
+pub fn partial_days(reference: Month, worked: i16) -> Option<i16> {
+    (worked < worked_days(reference, reference.first_day())).then_some(worked)
+}
+
+/// The salary of `reference` for the days worked, half up to the cent, never zero.
+pub fn proportional(amount: i64, reference: Month, worked: i16) -> i64 {
+    let month_days = i64::from(worked_days(reference, reference.first_day()));
+    ((2 * amount * i64::from(worked) + month_days) / (2 * month_days)).max(1)
+}
+
 /// The month the schedule starts at when the salary is first set (Erratum 4, E4-1, user
 /// answer 1a): the current month `C`, unless the employee was admitted before `C` and
 /// finance already has a `Salário` payment for `reference_month_for(C)`, or that month was
@@ -387,6 +418,33 @@ pub fn older_than(at: DateTime<Utc>, now: DateTime<Utc>, hours: i64) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_admission_month_pays_the_calendar_days_from_the_admission() {
+        let day = |text: &str| text.parse::<NaiveDate>().unwrap();
+        let november = Month::parse("2026-11").unwrap();
+        let worked = worked_days(november, day("2026-11-20"));
+
+        assert_eq!(worked, 11);
+        assert_eq!(proportional(300_000, november, worked), 110_000);
+        assert_eq!(partial_days(november, worked), Some(11));
+        for admitted_on in ["2026-11-01", "2026-10-20"] {
+            let worked = worked_days(november, day(admitted_on));
+            assert_eq!(worked, 30);
+            assert_eq!(proportional(300_000, november, worked), 300_000);
+            assert_eq!(partial_days(november, worked), None);
+        }
+    }
+
+    #[test]
+    fn a_proportional_amount_rounds_half_up_and_is_never_zero() {
+        let november = Month::parse("2026-11").unwrap();
+
+        assert_eq!(proportional(45, november, 1), 2);
+        assert_eq!(proportional(44, november, 1), 1);
+        assert_eq!(proportional(1, november, 1), 1);
+        assert_eq!(proportional(100, Month::parse("2028-02").unwrap(), 29), 100);
+    }
 
     fn month(text: &str) -> Month {
         Month::parse(text).unwrap()

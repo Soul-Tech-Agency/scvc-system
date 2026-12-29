@@ -116,6 +116,19 @@ export function useUpdateEmployee(id: string, companyId?: string) {
   });
 }
 
+export function useEditSalaryLaunchAmount(id: string, companyId?: string) {
+  return useStaffMutation(
+    async ({ launchId, amount, reason }: { launchId: string; amount: number; reason: string }) =>
+      dataOf(
+        await api.PUT("/employees/{id}/salary-launches/{launch_id}/amount", {
+          params: { path: { id, launch_id: launchId } },
+          body: { amount, reason },
+          headers: companyHeaders(companyId),
+        }),
+      ).data,
+  );
+}
+
 export function useTerminateEmployee(id: string) {
   return useStaffMutation(
     async (terminatedOn: string) =>

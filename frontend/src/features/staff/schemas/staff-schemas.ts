@@ -187,6 +187,13 @@ export function closeSchema(today: () => string, { hasLongDays }: { hasLongDays:
 export type CloseInput = z.input<ReturnType<typeof closeSchema>>;
 export type CloseValues = z.output<ReturnType<typeof closeSchema>>;
 
+export const launchAmountSchema = z.object({
+  amount: moneySchema({ requiredMessage: "Informe o valor." }),
+  reason: reasonSchema("Informe o motivo da alteração."),
+});
+export type LaunchAmountInput = z.input<typeof launchAmountSchema>;
+export type LaunchAmountValues = z.output<typeof launchAmountSchema>;
+
 export const reopenSchema = z.object({ reason: reasonSchema("Informe o motivo da reabertura.") });
 
 export type ReopenInput = z.input<typeof reopenSchema>;

@@ -2032,6 +2032,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/employees/{id}/salary-launches/{launch_id}/amount": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["staff_employee_salary_launch_edit_amount"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/employees/{id}/terminate": {
         parameters: {
             query?: never;
@@ -11424,6 +11440,19 @@ export interface components {
             /** @description Matches the caller may not see in detail */
             restricted_count: number;
         };
+        EditSalaryLaunchAmountBody: {
+            /**
+             * Format: int64
+             * @description Cents.
+             * @example 200000
+             */
+            amount?: number | null;
+            /**
+             * @description At least 3 characters.
+             * @example Faltas de novembro
+             */
+            reason?: string | null;
+        };
         EligibleSellerData: {
             /** @example Magno */
             name: string;
@@ -15355,6 +15384,14 @@ export interface components {
             overdue: boolean;
             /** @example 2026-10 */
             reference_month: string;
+            /**
+             * Format: int32
+             * @description The days the month pays, when it is the admission month and proportional: the salary
+             *     times `worked_days`, over the days of `reference_month`, half up to the cent; `null`
+             *     on a full month.
+             * @example 11
+             */
+            worked_days?: number | null;
         };
         PreviewProductData: components["schemas"]["ClosingProductData"] & {
             /** Format: uuid */
@@ -18478,6 +18515,9 @@ export interface components {
         };
         /** @enum {string} */
         SalaryDuplicateOutcomeData: "canceled" | "warning";
+        SalaryLaunchBody: {
+            data: components["schemas"]["SalaryLaunchData"];
+        };
         SalaryLaunchData: {
             /**
              * Format: int64
@@ -18520,6 +18560,13 @@ export interface components {
             pending_amount: number | null;
             /** @example 2026-10 */
             reference_month: string;
+            /**
+             * Format: int64
+             * @description Cents: what the salary gives for this month, when its amount was edited by hand; a
+             *     raise changes it and leaves the amount. `null` on a month that wasn't edited.
+             * @example 250000
+             */
+            scheduled_amount?: number | null;
             status: components["schemas"]["SalaryLaunchStatusData"];
             /** Format: uuid */
             title_id: string | null;
@@ -18528,6 +18575,13 @@ export interface components {
             title_overdue: boolean | null;
             /** @description As finance's titles: `open`, `partial`, `settled`. */
             title_status: string | null;
+            /**
+             * Format: int32
+             * @description The days it pays, when the admission month is proportional (admission to the month's
+             *     end, of the days of `reference_month`); `null` on a full month.
+             * @example 11
+             */
+            worked_days?: number | null;
         };
         SalaryLaunchListBody: {
             data: components["schemas"]["SalaryLaunchData"][];
@@ -37209,7 +37263,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Another active employee of the person (`employee_exists`), the account linked to another employee (`employee_account_in_use`), another `version` (`conflict`), or a month in range still being launched when the amount changes (`salary_launch_pending`, message "Os meses ainda estão sendo lançados. Tente de novo em instantes.") */
+            /** @description Another active employee of the person (`employee_exists`), the account linked to another employee (`employee_account_in_use`), another `version` (`conflict`), or a month in range still being launched when the amount or the admission changes (`salary_launch_pending`, message "Os meses ainda estão sendo lançados. Tente de novo em instantes.") */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -37395,6 +37449,102 @@ export interface operations {
                 };
             };
             /** @description Invalid page (`invalid`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    staff_employee_salary_launch_edit_amount: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The employee's id */
+                id: string;
+                /** @description The launched month's id */
+                launch_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EditSalaryLaunchAmountBody"];
+            };
+        };
+        responses: {
+            /** @description The month, with `pending_amount` until finance answers */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SalaryLaunchBody"];
+                };
+            };
+            /** @description Malformed request (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `employee:read`, `employee_payment:read` or `employee_payment:create` (`forbidden`; a missing `employee_payment:*` adds `reason: salary_permission`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such employee, or launch of this employee, in the company (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The month is still being launched or changed (`salary_launch_pending`), or the employee changed at the same time (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The payable has a settlement (`salary_launch_settled`), the month was canceled or never launched (`salary_launch_not_editable`), or invalid data (`invalid`, with `field`: `amount`, `reason`) */
             422: {
                 headers: {
                     [name: string]: unknown;

@@ -74,6 +74,12 @@ export function changedMonthsToast(months: readonly string[], amount: number): s
   return `Alterações salvas. Salário de ${target} passa para ${formatMoney(amount)}.`;
 }
 
+export const PROPORTIONAL_KEPT_TEXT = "O mês da admissão, se lançado proporcional aos dias, continua proporcional.";
+
+export function changesAdmissionMonth(months: readonly string[], admittedOn: string): boolean {
+  return !admittedOn.endsWith("-01") && months.includes(admittedOn.slice(0, 7));
+}
+
 export function paidDescription(firstName: string, amount: number, startMonth: string): string {
   return `O salário de ${firstName} passou para ${formatMoney(amount)} a partir de ${formatMonthLabel(startMonth)}. Estes meses já estavam pagos e ficaram com o valor antigo:`;
 }

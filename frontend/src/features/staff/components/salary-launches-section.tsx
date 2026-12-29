@@ -21,8 +21,10 @@ import { useSalaryLaunches } from "../api/salary";
 import type { Employee } from "../api/employees";
 import type { SalaryLaunch } from "../api/salary";
 import { editEmployeeHref, nameOf, paymentsHref } from "../lib/labels";
+import { useSalaryAccess } from "../lib/salary-access";
 import { pendingAmountSpoken, pendingAmountText, paymentsOfMonthHref } from "../lib/salary-change";
-import { dueRuleText, monthText, orderLaunches, overdueSummary, salaryIsSet, situationOf, type LaunchSituation } from "../lib/salary";
+import { amountCanChange, dueRuleText, editedText, monthText, orderLaunches, overdueSummary, salaryIsSet, situationOf, workedDaysText, type LaunchSituation } from "../lib/salary";
+import { LaunchAmountDialog } from "./launch-amount-dialog";
 
 const BADGES: Record<LaunchSituation["kind"], { label: string; variant: StatusBadgeVariant; icon: LucideIcon }> = {
   pending: { label: "Lançando", variant: "info", icon: Clock },
@@ -50,16 +52,26 @@ function Situation({ launch, today }: { launch: SalaryLaunch; today: string }) {
 
 function AmountCell({ launch, align = "end" }: { launch: SalaryLaunch; align?: "start" | "end" }) {
   const pending = pendingAmountOf(launch);
-  if (pending === null) return <Money value={launch.amount} />;
+  const days = workedDaysText(launch);
+  const edited = editedText(launch);
+  if (pending === null && days === null && edited === null) return <Money value={launch.amount} />;
   return (
     <span className={align === "end" ? "flex flex-col items-end gap-0.5" : "flex flex-col items-start gap-0.5"}>
-      <span className="sr-only">{pendingAmountSpoken(launch.amount, pending)}</span>
-      <span aria-hidden="true">
+      {pending === null ? (
         <Money value={launch.amount} />
-      </span>
-      <span aria-hidden="true" className="text-sm text-muted-foreground">
-        {pendingAmountText(pending)}
-      </span>
+      ) : (
+        <>
+          <span className="sr-only">{pendingAmountSpoken(launch.amount, pending)}</span>
+          <span aria-hidden="true">
+            <Money value={launch.amount} />
+          </span>
+          <span aria-hidden="true" className="text-sm text-muted-foreground">
+            {pendingAmountText(pending)}
+          </span>
+        </>
+      )}
+      {days ? <span className="text-sm text-muted-foreground">{`Proporcional: ${days}`}</span> : null}
+      {edited ? <span className="text-sm text-muted-foreground">{edited}</span> : null}
     </span>
   );
 }
@@ -95,6 +107,29 @@ function AccountLink({ launch, allowed }: { launch: SalaryLaunch; allowed: boole
   );
 }
 
+function EditAmountButton({
+  launch,
+  onEdit,
+  phone,
+}: {
+  launch: SalaryLaunch;
+  onEdit: (launch: SalaryLaunch) => void;
+  phone?: boolean;
+}) {
+  return (
+    <Button
+      type="button"
+      variant="outline"
+      size={phone ? "default" : "sm"}
+      className={phone ? "w-full" : undefined}
+      aria-label={`Alterar o valor de ${monthText(launch.reference_month)}`}
+      onClick={() => onEdit(launch)}
+    >
+      Alterar valor
+    </Button>
+  );
+}
+
 function dueOf(launch: SalaryLaunch): string {
   return launch.title_next_due_on ?? launch.due_on;
 }
@@ -103,6 +138,8 @@ export function SalaryLaunchesSection({ employee, canEdit }: { employee: Employe
   const launches = useSalaryLaunches(employee.id, { enabled: true });
   const canSeeTitles = useCan("title:read");
   const canSeePayments = useCan("employee_payment:read");
+  const { canSet } = useSalaryAccess();
+  const [editing, setEditing] = useState<SalaryLaunch | null>(null);
   const [today] = useState(() => todayInBrasilia());
   const rows = orderLaunches(launches.data?.data ?? []);
   const terminated = employee.terminated_on !== null;
@@ -205,7 +242,10 @@ export function SalaryLaunchesSection({ employee, canEdit }: { employee: Employe
                           <MonthPaymentsLink partnerId={employee.partner_id} launch={launch} />
                         ) : null
                       ) : (
-                        <AccountLink launch={launch} allowed={canSeeTitles} />
+                        <span className="flex flex-wrap items-center gap-3">
+                          <AccountLink launch={launch} allowed={canSeeTitles} />
+                          {canSet && amountCanChange(launch) ? <EditAmountButton launch={launch} onEdit={setEditing} /> : null}
+                        </span>
                       )}
                     </TableCell>
                   </TableRow>
@@ -236,11 +276,13 @@ export function SalaryLaunchesSection({ employee, canEdit }: { employee: Employe
                     </Link>
                   </Button>
                 ) : null}
+                {canSet && amountCanChange(launch) ? <EditAmountButton launch={launch} onEdit={setEditing} phone /> : null}
               </li>
             ))}
           </ul>
         </>
       )}
+      {editing ? <LaunchAmountDialog employee={employee} launch={editing} onClose={() => setEditing(null)} /> : null}
       {terminated && employee.terminated_on ? (
         <p className="text-sm text-muted-foreground">
           {`Desligado em ${formatCalendarDate(employee.terminated_on)}: nenhum mês novo é lançado. Os meses seguintes ainda abertos foram cancelados.`}

@@ -19,13 +19,14 @@ use uuid::Uuid;
 use crate::enterprise::entities::employee::Employee;
 use crate::enterprise::entities::salary_launch::{
     Registration, SalaryLaunch, SalaryLaunchStatus, Withdrawal, WithdrawalReason,
+    launch_not_editable, launch_pending,
 };
 use crate::enterprise::value_objects::month::Month;
 use crate::enterprise::value_objects::salary::SALARY_READ_PERMISSION as PAYMENT_READ;
 use crate::enterprise::value_objects::salary::{
     PlannedMonth, REJECTED_RETRY_AFTER_HOURS, STUCK_REQUEST_AFTER_HOURS, SalaryTerms,
     admission_past_launch_message, first_due_month, last_due_month, older_than, planned_months,
-    reference_month_for, salary_window,
+    proportional, reference_month_for, salary_window, worked_days,
 };
 use crate::enterprise::value_objects::salary_history::SalaryHistory;
 
@@ -90,6 +91,13 @@ pub enum LedgerCommand {
         launch_id: Uuid,
         change_id: Uuid,
         code: String,
+    },
+    /// A member edited the amount of one launched month (FOL F2). The use case checked with
+    /// finance that it has no settlement; finance checks it again on its own row.
+    EditAmount {
+        launch_id: Uuid,
+        amount: i64,
+        reason: String,
     },
     Canceled {
         launch_id: Uuid,
@@ -218,6 +226,11 @@ pub fn decide(
             change_id,
             code,
         } => working.amount_change_refused(*launch_id, *change_id, code),
+        LedgerCommand::EditAmount {
+            launch_id,
+            amount,
+            reason,
+        } => working.edit_amount(*launch_id, *amount, reason)?,
         LedgerCommand::Canceled { launch_id } => {
             working.answer(*launch_id, SalaryLaunch::canceled, Some(None));
         }
@@ -313,9 +326,11 @@ impl Working<'_> {
         paid: &BTreeSet<Month>,
         raise: Option<&SalaryRaise>,
     ) -> Result<(), DomainError> {
+        let recounted = self.recount_days()?;
         if let Some(raise) = raise {
             self.raise(raise)?;
         }
+        self.ask_recounted(&recounted);
         if let Some(bound) = self.bound() {
             self.withdraw_after(Some(bound), WithdrawalReason::Terminated);
         }
@@ -429,7 +444,11 @@ impl Working<'_> {
                 continue;
             }
             let due_on = terms.due_rule().due_on(month)?;
-            let row_terms = self.terms_for(terms, self.rows[index].0.reference_month());
+            let row_terms = self.terms_for(
+                terms,
+                self.rows[index].0.reference_month(),
+                self.rows[index].0.worked_days(),
+            );
             if self.rows[index].0.request_again(&row_terms, due_on, now) {
                 self.rows[index].1 = true;
                 let row = self.rows[index].0.clone();
@@ -476,14 +495,16 @@ impl Working<'_> {
     }
 
     fn insert(&mut self, terms: &SalaryTerms, planned: PlannedMonth) {
-        let row_terms = self.terms_for(terms, planned.reference_month);
+        let days = worked_days(planned.reference_month, self.employee.admitted_on());
+        let row_terms = self.terms_for(terms, planned.reference_month, Some(days));
         let launch = SalaryLaunch::new(
             self.employee.company_id(),
             self.employee.id(),
             &row_terms,
             planned,
             self.now,
-        );
+        )
+        .paying_days(days);
         self.request(&launch);
         self.effects.inserted.push(launch);
     }
@@ -574,9 +595,123 @@ impl Working<'_> {
     }
 
     /// The terms at the amount in force for `reference` (AC-46): the history for the months
-    /// before a raise, the latest amount from it on.
-    fn terms_for(&self, terms: &SalaryTerms, reference: Month) -> SalaryTerms {
-        terms.with_amount(self.history.amount_for(reference, terms.amount()))
+    /// before a raise, the latest amount from it on, for the days the month pays (FOL F2).
+    fn terms_for(&self, terms: &SalaryTerms, reference: Month, worked: Option<i16>) -> SalaryTerms {
+        let amount = self.history.amount_for(reference, terms.amount());
+        terms.with_amount(worked.map_or(amount, |days| proportional(amount, reference, days)))
+    }
+
+    /// A corrected admission changes the days the launched months pay. Answers the rows it
+    /// changed; a month still `requested` refuses, as in a raise.
+    fn recount_days(&mut self) -> Result<Vec<usize>, DomainError> {
+        let Some(terms) = self.terms() else {
+            return Ok(Vec::new());
+        };
+        let admitted_on = self.employee.admitted_on();
+        let first = first_due_month(terms.starts_month(), admitted_on);
+        let mut recounted = Vec::new();
+        for (index, (row, dirty)) in self.rows.iter_mut().enumerate() {
+            if !row.holds_the_month() || row.due_month() < first {
+                continue;
+            }
+            if !row.recount_days(worked_days(row.reference_month(), admitted_on)) {
+                continue;
+            }
+            if row.status() == SalaryLaunchStatus::Requested {
+                return Err(launch_pending());
+            }
+            *dirty = true;
+            recounted.push(index);
+        }
+        Ok(recounted)
+    }
+
+    /// Asks finance for the new amount of the recounted months, but the ones a raise in the
+    /// same change already asked.
+    fn ask_recounted(&mut self, recounted: &[usize]) {
+        let Some(terms) = self.terms() else {
+            return;
+        };
+        for &index in recounted {
+            let row = &self.rows[index].0;
+            let amount = self
+                .terms_for(&terms, row.reference_month(), row.worked_days())
+                .amount();
+            if row.pending_amount() != Some(amount) {
+                self.ask_amount(index, amount);
+            }
+        }
+    }
+
+    /// `false` when the row isn't `launched`, already has the amount, or was edited by hand:
+    /// an edited month only takes note of what the salary gives.
+    fn ask_amount(&mut self, index: usize, amount: i64) -> bool {
+        if self.rows[index].0.reschedule(amount) {
+            self.rows[index].1 = true;
+            return false;
+        }
+        let change_id = Uuid::now_v7();
+        if !self.rows[index].0.request_amount_change(amount, change_id) {
+            return false;
+        }
+        self.publish_amount(index, change_id, amount);
+        true
+    }
+
+    fn publish_amount(&mut self, index: usize, change_id: Uuid, amount: i64) {
+        self.rows[index].1 = true;
+        let row = &self.rows[index].0;
+        self.effects.events.push(EventEnvelope::new(
+            self.origin,
+            &EmployeeSalaryLaunchAmountChanged {
+                company_id: row.company_id(),
+                launch_id: row.id(),
+                change_id,
+                amount,
+            },
+        ));
+    }
+
+    fn edit_amount(
+        &mut self,
+        launch_id: Uuid,
+        amount: i64,
+        reason: &str,
+    ) -> Result<(), DomainError> {
+        let (Some(index), Some(terms)) = (self.find(launch_id), self.terms()) else {
+            return Err(launch_not_editable());
+        };
+        let row = &self.rows[index].0;
+        let before = row.amount();
+        let scheduled = self
+            .terms_for(&terms, row.reference_month(), row.worked_days())
+            .amount();
+        let change_id = Uuid::now_v7();
+        self.rows[index]
+            .0
+            .edit_amount(amount, scheduled, change_id)?;
+        self.publish_amount(index, change_id, amount);
+        let row = &self.rows[index].0;
+        let action = ActionPerformed::new(
+            self.origin,
+            "staff.employee.salary_launch_edit",
+            "employee",
+            self.employee.id(),
+        )
+        .before(json!({ "amount": before }))
+        .after(json!({
+            "launch_id": row.id(),
+            "due_month": row.due_month().label(),
+            "reference_month": row.reference_month().label(),
+            "amount": amount,
+            "scheduled_amount": scheduled,
+            "reason": reason,
+        }))
+        .personal_fields(["/amount", "/scheduled_amount", "/reason"])
+        .read_permission(PAYMENT_READ)
+        .subject_ids(self.employee.subject_ids());
+        self.effects.actions.push(action);
+        Ok(())
     }
 
     /// S3: the amount changed from `raise.start`. The history keeps the old amount for the
@@ -589,11 +724,7 @@ impl Working<'_> {
         if self.rows.iter().any(|(row, _)| {
             row.status() == SalaryLaunchStatus::Requested && row.reference_month() >= raise.start
         }) {
-            return Err(DomainError::Rule {
-                code: "salary_launch_pending",
-                message: "Os meses ainda estão sendo lançados. Tente de novo em instantes."
-                    .to_string(),
-            });
+            return Err(launch_pending());
         }
         self.history = self
             .history
@@ -604,23 +735,12 @@ impl Working<'_> {
             if reference < raise.start {
                 continue;
             }
-            let amount = self.history.amount_for(reference, terms.amount());
-            let change_id = Uuid::now_v7();
-            if !self.rows[index].0.request_amount_change(amount, change_id) {
-                continue;
+            let amount = self
+                .terms_for(&terms, reference, self.rows[index].0.worked_days())
+                .amount();
+            if self.ask_amount(index, amount) {
+                self.effects.amount_changed_months.push(reference);
             }
-            self.rows[index].1 = true;
-            let row = self.rows[index].0.clone();
-            self.effects.amount_changed_months.push(reference);
-            self.effects.events.push(EventEnvelope::new(
-                self.origin,
-                &EmployeeSalaryLaunchAmountChanged {
-                    company_id: row.company_id(),
-                    launch_id: row.id(),
-                    change_id,
-                    amount,
-                },
-            ));
         }
         let months: Vec<String> = self
             .effects

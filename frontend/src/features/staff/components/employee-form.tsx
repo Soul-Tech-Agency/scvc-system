@@ -75,13 +75,17 @@ import {
   monthsListText,
   paidNoteText,
   previewDatesText,
+  proportionalNoteText,
   salaryIsSet,
+  workedDaysText,
 } from "../lib/salary";
 import {
   LAUNCH_PENDING_CODE,
   LAUNCH_PENDING_TEXT,
+  PROPORTIONAL_KEPT_TEXT,
   STARTS_FIELD,
   changedMonthsToast,
+  changesAdmissionMonth,
   startsDate,
 } from "../lib/salary-change";
 import { ExpectedToPunchField } from "./expected-to-punch-field";
@@ -173,9 +177,14 @@ function OverdueMonthAlert({ month }: { month: SalaryPreview["months"][number] |
   if (!month?.overdue) return null;
   return (
     <InfoAlert>
-      {`O vencimento de ${monthText(month.due_on.slice(0, 7))} já passou. O salário de ${monthText(month.reference_month)} entra como vencido, no valor cheio.`}
+      {`O vencimento de ${monthText(month.due_on.slice(0, 7))} já passou. O salário de ${monthText(month.reference_month)} entra como vencido, ${month.worked_days ? `proporcional a ${workedDaysText(month)}` : "no valor cheio"}.`}
     </InfoAlert>
   );
+}
+
+function ProportionalMonthAlert({ preview, salary }: { preview: SalaryPreview | undefined; salary: number | null }) {
+  const text = proportionalNoteText(preview?.months ?? [], salary);
+  return text ? <InfoAlert>{text}</InfoAlert> : null;
 }
 
 function SalaryPreviewError({ preview }: { preview: ReturnType<typeof useSalaryPreview> }) {
@@ -268,6 +277,7 @@ function EmployeeCreate() {
   });
   const admittedOn = useWatch({ control: form.control, name: "admitted_on" });
   const payDay = useWatch({ control: form.control, name: "pay_day" });
+  const typedSalary = useWatch({ control: form.control, name: "salary" });
   const previousMonthPaid = useWatch({ control: form.control, name: "previous_month_paid" });
   const salaryKind: SalaryKind = kindOf(useWatch({ control: form.control, name: "kind" }));
   const withSalary = canSetSalary && salaryKind !== "day_laborer";
@@ -537,6 +547,7 @@ function EmployeeCreate() {
               {preview.data.paid_reference_month ? ` ${paidNoteText(preview.data.paid_reference_month)}` : ""}
             </InfoAlert>
           ) : null}
+          <ProportionalMonthAlert preview={preview.data} salary={typeof typedSalary === "number" ? typedSalary : null} />
           <OverdueMonthAlert month={preview.data?.months[0]} />
           <InfoAlert>
             {`Ao cadastrar, o salário de ${monthText(firstMonth)} e o de ${monthText(secondMonth)} entram em Contas a pagar. A cada virada de mês, entra mais um.`}
@@ -725,6 +736,7 @@ function SalarySection({
               {preview.data.paid_reference_month ? ` ${paidNoteText(preview.data.paid_reference_month)}` : ""}
             </InfoAlert>
           ) : null}
+          <ProportionalMonthAlert preview={preview.data} salary={typeof typedSalary === "number" ? typedSalary : null} />
           <OverdueMonthAlert month={set ? undefined : preview.data?.months[0]} />
           {!set ? <p className="text-sm text-muted-foreground">Deixe os três campos em branco para salvar sem salário.</p> : null}
         </>
@@ -839,7 +851,7 @@ function EmployeeEditForm({ employee }: { employee: Employee }) {
     const informed = previousMonthAsked ? informedPaidText(saved.employee) : "";
     const toast =
       salaryChanged && values.salary !== null && saved.change.changedMonths.length > 0
-        ? changedMonthsToast(saved.change.changedMonths, values.salary)
+        ? `${changedMonthsToast(saved.change.changedMonths, values.salary)}${changesAdmissionMonth(saved.change.changedMonths, values.admitted_on) ? ` ${PROPORTIONAL_KEPT_TEXT}` : ""}`
         : launched.length > 0
           ? `Alterações salvas. Salário de ${monthsListText(launched)} lançado.${informed}`
           : `Alterações salvas.${informed}`;

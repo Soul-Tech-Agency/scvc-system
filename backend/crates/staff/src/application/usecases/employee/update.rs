@@ -15,7 +15,7 @@ use crate::application::repositories::traits::employee_repository::EmployeeRepos
 use crate::application::repositories::traits::time_punch_repository::TimePunchRepository;
 use crate::application::usecases::salary::{
     access, check_category, first_set, opened_by_admission, paid_reference_months,
-    salary_set_action,
+    pending_is_a_conflict, salary_set_action,
 };
 use crate::application::usecases::{subjects, unique};
 use crate::enterprise::entities::employee::Employee;
@@ -29,7 +29,7 @@ use crate::enterprise::value_objects::employment_kind::EmploymentStatus;
 use crate::enterprise::value_objects::month::Month;
 use crate::enterprise::value_objects::salary::{
     Field, SalaryChange, SalaryTerms, TERMINATED_MESSAGE, admission_past_launch_message,
-    first_due_month,
+    first_due_month, proportional, worked_days,
 };
 
 pub struct UpdateEmployeeRequest {
@@ -359,7 +359,10 @@ impl UpdateEmployeeUseCase {
             .map_err(pending_is_a_conflict)?;
         employee.mark_saved();
         let paid_at_old_amount = raise.zip(employee.salary()).and_then(|(raise, terms)| {
-            paid_at_old_amount(&paid_salaries, raise.start, terms.amount())
+            paid_at_old_amount(&paid_salaries, raise.start, |month| {
+                let days = worked_days(month, employee.admitted_on());
+                proportional(terms.amount(), month, days)
+            })
         });
 
         let labels = EmployeeLabels::load(
@@ -415,20 +418,6 @@ fn raise_from(
         start,
         previous_amount,
     })
-}
-
-/// A month still being launched in range (`requested`) refuses the raise with a 409.
-fn pending_is_a_conflict(error: UseCaseError) -> UseCaseError {
-    match error {
-        UseCaseError::Domain(shared_kernel::DomainError::Rule {
-            code: "salary_launch_pending",
-            message,
-        }) => UseCaseError::Conflict {
-            code: "salary_launch_pending",
-            message,
-        },
-        other => other,
-    }
 }
 
 #[cfg(test)]

@@ -2,7 +2,7 @@ use axum::Json;
 use axum::extract::State;
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
-use shared_kernel::http::{ApiPath, ApiQuery, ErrorBody};
+use shared_kernel::http::{ApiJson, ApiPath, ApiQuery, ErrorBody};
 use shared_kernel::{Actor, PageMeta};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
@@ -10,11 +10,12 @@ use uuid::Uuid;
 use super::StaffState;
 use super::error::StaffError;
 use crate::application::ports::finance_directory::DirectorySalaryPayment;
+use crate::application::usecases::salary::edit_amount::EditSalaryLaunchAmountRequest;
 use crate::application::usecases::salary::launches::{ListSalaryLaunchesRequest, failure_message};
 use crate::application::usecases::salary::preview::SalaryPreviewRequest;
 use crate::enterprise::entities::salary_launch::{SalaryLaunch, SalaryLaunchStatus};
 use crate::enterprise::services::salary_raise::PaidAtOldAmount;
-use crate::enterprise::value_objects::salary::SalaryDueRule;
+use crate::enterprise::value_objects::salary::{SalaryDueRule, partial_days, worked_days};
 
 #[derive(Debug, Clone, Copy, Serialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
@@ -153,6 +154,14 @@ pub struct SalaryLaunchData {
     /// when no change is pending).
     #[schema(required = true, example = 270_000)]
     pending_amount: Option<i64>,
+    /// The days it pays, when the admission month is proportional (admission to the month's
+    /// end, of the days of `reference_month`); `null` on a full month.
+    #[schema(example = 11)]
+    worked_days: Option<i16>,
+    /// Cents: what the salary gives for this month, when its amount was edited by hand; a
+    /// raise changes it and leaves the amount. `null` on a month that wasn't edited.
+    #[schema(example = 250_000)]
+    scheduled_amount: Option<i64>,
     #[schema(required = true)]
     employee_payment_id: Option<Uuid>,
     /// `registered` or `canceled` (a clerk may cancel it in finance).
@@ -193,6 +202,10 @@ impl SalaryLaunchData {
             failure_message: failure_code.map(|code| failure_message(code).to_string()),
             cancel_reason,
             pending_amount: launch.pending_amount(),
+            worked_days: launch
+                .worked_days()
+                .and_then(|days| partial_days(launch.reference_month(), days)),
+            scheduled_amount: launch.scheduled_amount(),
             employee_payment_id: launch.employee_payment_id(),
             payment_status: payment.map(|payment| payment.payment_status.clone()),
             title_id: launch.title_id(),
@@ -265,6 +278,67 @@ pub async fn launches(
     }))
 }
 
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct EditSalaryLaunchAmountBody {
+    /// Cents.
+    #[schema(example = 200_000)]
+    amount: Option<i64>,
+    /// At least 3 characters.
+    #[schema(example = "Faltas de novembro")]
+    reason: Option<String>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct SalaryLaunchBody {
+    data: SalaryLaunchData,
+}
+
+#[utoipa::path(
+    put,
+    path = "/employees/{id}/salary-launches/{launch_id}/amount",
+    operation_id = "staff_employee_salary_launch_edit_amount",
+    tag = "staff",
+    security(("session" = []), ("integration_key" = [])),
+    params(
+        ("id" = Uuid, Path, description = "The employee's id"),
+        ("launch_id" = Uuid, Path, description = "The launched month's id"),
+    ),
+    request_body = EditSalaryLaunchAmountBody,
+    responses(
+        (status = 200, description = "The month, with `pending_amount` until finance answers", body = SalaryLaunchBody),
+        (status = 400, description = "Malformed request (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `employee:read`, `employee_payment:read` or `employee_payment:create` (`forbidden`; a missing `employee_payment:*` adds `reason: salary_permission`)", body = ErrorBody),
+        (status = 404, description = "No such employee, or launch of this employee, in the company (`not_found`)", body = ErrorBody),
+        (status = 409, description = "The month is still being launched or changed (`salary_launch_pending`), or the employee changed at the same time (`conflict`)", body = ErrorBody),
+        (status = 422, description = "The payable has a settlement (`salary_launch_settled`), the month was canceled or never launched (`salary_launch_not_editable`), or invalid data (`invalid`, with `field`: `amount`, `reason`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn edit_amount(
+    State(usecases): StaffState,
+    actor: Actor,
+    ApiPath((employee_id, launch_id)): ApiPath<(Uuid, Uuid)>,
+    ApiJson(body): ApiJson<EditSalaryLaunchAmountBody>,
+) -> Result<Json<SalaryLaunchBody>, StaffError> {
+    let response = usecases
+        .edit_salary_launch_amount
+        .handle(
+            &actor,
+            EditSalaryLaunchAmountRequest {
+                employee_id,
+                launch_id,
+                amount: body.amount,
+                reason: body.reason,
+            },
+        )
+        .await?;
+    Ok(Json(SalaryLaunchBody {
+        data: SalaryLaunchData::new(&response.data, response.payment.as_ref()),
+    }))
+}
+
 #[derive(Debug, Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
 pub struct SalaryPreviewQuery {
@@ -308,6 +382,11 @@ pub struct PreviewMonthData {
     reference_month: String,
     due_on: NaiveDate,
     overdue: bool,
+    /// The days the month pays, when it is the admission month and proportional: the salary
+    /// times `worked_days`, over the days of `reference_month`, half up to the cent; `null`
+    /// on a full month.
+    #[schema(example = 11)]
+    worked_days: Option<i16>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -365,6 +444,7 @@ pub async fn preview(
         )
         .await?;
     let today = response.today;
+    let admitted_on = response.admitted_on;
     let paid_reference_month = response.paid_reference_month.map(|month| month.label());
     Ok(Json(SalaryPreviewBody {
         data: SalaryPreviewData {
@@ -377,6 +457,10 @@ pub async fn preview(
                     reference_month: month.reference_month.label(),
                     due_on: month.due_on,
                     overdue: month.due_on < today,
+                    worked_days: partial_days(
+                        month.reference_month,
+                        worked_days(month.reference_month, admitted_on),
+                    ),
                 })
                 .collect(),
             paid_reference_month,

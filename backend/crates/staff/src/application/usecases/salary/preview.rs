@@ -32,6 +32,7 @@ pub struct SalaryPreviewRequest {
 
 pub struct SalaryPreviewResponse {
     pub today: NaiveDate,
+    pub admitted_on: NaiveDate,
     pub months: Vec<PlannedMonth>,
     /// The reference month finance already paid, which moved the start to next month.
     pub paid_reference_month: Option<Month>,
@@ -152,6 +153,7 @@ impl SalaryPreviewUseCase {
         else {
             return Ok(SalaryPreviewResponse {
                 today,
+                admitted_on,
                 months: Vec::new(),
                 paid_reference_month: None,
                 previous_month: None,
@@ -215,6 +217,7 @@ impl SalaryPreviewUseCase {
             .collect();
         Ok(SalaryPreviewResponse {
             today,
+            admitted_on,
             months,
             paid_reference_month,
             previous_month,

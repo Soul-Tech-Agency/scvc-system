@@ -27,6 +27,9 @@ use crate::application::usecases::employee::terminate::{
     TerminateEmployeeRequest, TerminateEmployeeUseCase,
 };
 use crate::application::usecases::fixtures::{World, at, date, owner};
+use crate::application::usecases::salary::edit_amount::{
+    EditSalaryLaunchAmountRequest, EditSalaryLaunchAmountUseCase,
+};
 use crate::application::usecases::salary::run::{LaunchSalariesRequest, LaunchSalariesUseCase};
 use crate::application::usecases::salary::settled::{
     LaunchOnSettlementRequest, LaunchOnSettlementUseCase,
@@ -868,6 +871,16 @@ mod qa {
             },
         )
         .await;
+        let december = pg.launch(&jose, "2026-12").await;
+        assert_eq!(
+            (december.amount(), december.worked_days()),
+            (126_000, Some(21)),
+            "21 of 30 days"
+        );
+        for month in ["2026-12", "2027-01"] {
+            let launch = pg.launch(&jose, month).await;
+            pg.deliver(&pg.registered(&launch)).await;
+        }
         save(
             "2026-11-20",
             UpdateEmployeeRequest {
@@ -891,6 +904,81 @@ mod qa {
             Some("2026-10".to_string())
         );
         assert_eq!(pg.count("salary_launches").await, 2);
+        let december = pg.launch(&jose, "2026-12").await;
+        assert_eq!(december.worked_days(), Some(30));
+        assert_eq!(december.pending_amount(), Some(180_000));
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn an_edited_amount_is_stored_with_what_the_salary_gives(pool: PgPool) {
+        let pg = Pg::new(&pool).await;
+        let carlos = pg.carlos().await;
+        let launch = pg.launch(&carlos, "2026-12").await;
+        pg.deliver(&pg.registered(&launch)).await;
+
+        EditSalaryLaunchAmountUseCase::new(pg.employees(), pg.ports("2026-11-10"))
+            .handle(
+                &owner(pg.world.company_id),
+                EditSalaryLaunchAmountRequest {
+                    employee_id: carlos.id(),
+                    launch_id: launch.id(),
+                    amount: Some(launch.amount() - 50_000),
+                    reason: Some("Faltas".to_string()),
+                },
+            )
+            .await
+            .unwrap();
+
+        let stored = pg.launch(&carlos, "2026-12").await;
+        assert_eq!(stored.amount(), launch.amount());
+        assert_eq!(stored.pending_amount(), Some(launch.amount() - 50_000));
+        assert_eq!(stored.scheduled_amount(), Some(launch.amount()));
+    }
+
+    /// A month launched before the days were kept (NULL) keeps its full amount.
+    #[sqlx::test(migrations = false)]
+    async fn a_month_launched_before_the_proportional_rule_keeps_its_amount(pool: PgPool) {
+        let pg = Pg::new(&pool).await;
+        let jose = pg.world.jose.clone();
+        let actor = owner(pg.world.company_id);
+        update_usecase(&pg, "2026-11-12")
+            .handle(
+                &actor,
+                UpdateEmployeeRequest {
+                    admitted_on: Some(date("2026-11-10")),
+                    salary: Some(Some(180_000)),
+                    salary_category_id: Some(Some(pg.world.salary_category)),
+                    ..UpdateEmployeeRequest::new(jose.id())
+                },
+            )
+            .await
+            .unwrap();
+        for month in ["2026-12", "2027-01"] {
+            let launch = pg.launch(&jose, month).await;
+            pg.deliver(&pg.registered(&launch)).await;
+        }
+        sqlx::query("UPDATE staff.salary_launches SET worked_days = NULL, amount = 180000")
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        update_usecase(&pg, "2026-11-13")
+            .handle(
+                &actor,
+                UpdateEmployeeRequest {
+                    admitted_on: Some(date("2026-11-20")),
+                    ..UpdateEmployeeRequest::new(jose.id())
+                },
+            )
+            .await
+            .unwrap();
+
+        let december = pg.launch(&jose, "2026-12").await;
+        assert_eq!(
+            (december.amount(), december.pending_amount()),
+            (180_000, None)
+        );
+        assert_eq!(december.worked_days(), None);
     }
 
     /// AC-25 / Q-E3: a raise applies only to months not launched yet; a rejected month is

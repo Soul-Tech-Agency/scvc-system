@@ -35,7 +35,8 @@ All of it in `enterprise/value_objects/salary.rs`, one place, so the PO can stil
 
 - `reference_month_for(due_month)`: **the month before the due month** (user's answer to U-2, 2026-11-05: the salary due on 07/11/2026 is October's).
 - `salary_window`: from the later of the starts month and the month after the admission month, up to the next month (two open launches, Q1); at the hire, when the first due month is already the next month, also the month after it. A termination keeps up to `last_due_month(terminated_on)`, the month after the termination month (it pays it); later months are withdrawn (Q-E2). A current month already overdue is launched as due on its date, unless it was informed as already paid when the salary was first set (see Informed as paid). *Rule derived by Maestro from the U-2 answer; the PO confirms.*
-- The termination month is launched in full, without proration (Erratum 4, E4-2, user answer 2a). To pay less, the clerk cancels the unpaid payable and records a manual payment.
+- **The admission month is proportional (FOL F2, user 2026-12-29).** It pays the salary times the calendar days from the admission to the month's end, over the days of the month, half up to the cent, at least one cent (admitted on 20/11 with R$ 3.000,00: 11 of 30 days, R$ 1.100,00). It applies to `Registrado` and `PJ`. The days are kept on the row (`salary_launches.worked_days`), so a raise changes the month in proportion, and a corrected admission recounts the launched months with no settlement (409 `salary_launch_pending` while one is still being launched). A row launched before this rule has `worked_days` `NULL` and keeps its full amount. `worked_days` in the launches and in the preview is `null` on a full month. *The base, days of the month or 30, is the accountant's to confirm.*
+- The termination month is launched in full, without proration (Erratum 4, E4-2, user answer 2a). To pay less, a member edits the amount of the unpaid month (see Editing the amount of one month).
 - Examples: salary set in November for an employee admitted in 2024 → due November (October's) on 07/11 and December (November's) on 05/12; a hire admitted in November → due December and January; terminated on 31/10 → November kept, December withdrawn.
 - Due date: the 5th business day of the due month, Monday to Saturday, without national holidays (`shared_kernel::calendar`, Q4, Q-E5), or the PJ's day.
 
@@ -51,6 +52,15 @@ All of it in `enterprise/value_objects/salary.rs`, one place, so the PO can stil
 The effect is an ensure: a redelivery (the inbox), a re-settlement after an estorno, or a settlement of a later month inserts nothing twice, and a reversal withdraws nothing (AC-41). Partial settlements, cancellations and manual payments publish no event, so they launch nothing early (AC-38). The daily job stays the floor (AC-40): it launches C and C + 1 whether anything is paid, and skips a removed company, the resend of stuck requests and the retry of rejected ones included. A company whose read fails is counted `failed` and the run goes on.
 
 **The job ensures too (AC-42, ADR 0015 Delta A.4).** Per employee, before the transaction, the job reads his `launched` rows (`SalaryLedgerRepository::launched`) and asks `FinanceDirectory::salary_payments` for them; a due month whose payment is `registered` and whose payable is `settled` goes in `LedgerCommand::Job.settled`. After `schedule`, `decide` runs the same `ensure_after` as the `Settled` event for each of those months, so a month settled before the update, or a lost or late event, is healed on every run (the first one a minute after startup). It is idempotent, a partial, reverted (`open`), removed or canceled payable launches nothing, and the references of candidates past the window (C + 2) are added to the manual-payment read. The job reads only `launched` rows from the current month on (an older settled month cannot produce a candidate), and each candidate beyond the window that is skipped for a manual payment counts once in `skipped_paid`. The paid read covers the window widened to C + 2, within the termination bound (Delta A.5), so a rejected C + 2 row paid by hand is not asked again on a terms change. The ensure writes the audit `staff.employee.salary_launch_settled` as the event does. The run record carries `ensured_on_settlement`; `launched` includes those months. Cost: one ledger read and one finance read more per salaried employee per daily run.
+
+## Editing the amount of one month (FOL F2, user 2026-12-29)
+
+`PUT /employees/{id}/salary-launches/{launch_id}/amount` with `amount` and `reason` (`EditSalaryLaunchAmountUseCase`, `LedgerCommand::EditAmount`), by a member with `employee:read`, `employee_payment:read` and `employee_payment:create`:
+
+- Any `launched` month whose payable has no settlement, the last one of a terminated employee included. With a settlement, 422 `salary_launch_settled`; canceled or never launched, 422 `salary_launch_not_editable`; still being launched, or with a change waiting for finance, 409 `salary_launch_pending`.
+- Finance gets the same `EmployeeSalaryLaunchAmountChanged` a raise sends, and answers the same way: the new amount is `pending_amount` until then, and finance checks the settlement again.
+- `salary_launches.scheduled_amount` keeps what the salary gives for the month; `NULL` when the amount wasn't edited. A raise or a corrected admission updates it and leaves the amount, so the list shows the difference. Editing back to it ends the edit.
+- Audit `staff.employee.salary_launch_edit`: both amounts and the reason, all personal, `read_permission` `employee_payment:read`.
 
 ## The ledger (`staff.salary_launches`)
 
@@ -108,6 +118,7 @@ Checked only in `application/usecases/salary/access.rs` (`staff` checks `finance
 | on an employee with a salary: undo a termination or move it later (`PATCH`, or `POST /terminate` on an existing termination), or change `admitted_on` (`PATCH`), which launch months again (Sec L-1) | `employee_payment:read` + `employee_payment:create` |
 | see the salary fields, `launched_months`, `canceled_months` | `employee_payment:read`; without it they are `null` |
 | `GET /employees/{id}/salary-launches` | `employee:read` + `employee_payment:read` |
+| `PUT /employees/{id}/salary-launches/{launch_id}/amount` | `employee:read` + `employee_payment:read` + `employee_payment:create` |
 | `GET /employees/salary-preview` | `employee:create` or `employee:update`, + `employee_payment:read`; with `employee_id` also `employee:read` (Sec L-2) |
 | terminate (a first termination, or moved earlier), remove | unchanged: stopping payables needs no finance permission |
 

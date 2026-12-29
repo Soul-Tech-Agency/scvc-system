@@ -52,7 +52,11 @@ The business-day rule and the holiday list are the backend's; the form only desc
 - On the edit page the question also appears when the admission of an employee with a salary moves back over months already due. With several: "Os salários de 08/2026 a 10/2026 já foram pagos?".
 - The form checks again when saving. A question that was not on the screen yet appears and nothing is saved: "Antes de salvar, responda: O salário de 10/2026 já foi pago?". The same when the API answers `previous_month_unanswered`.
 - When the check fails: "Não foi possível conferir se há salário já vencido." with "Tentar de novo"; saving is refused with "… Este envio não salvou nada."
-- With "Ainda não foi pago", the `Alert` (info): "O vencimento de 11/2026 já passou. O salário de 10/2026 entra como vencido, no valor cheio."
+- With "Ainda não foi pago", the `Alert` (info): "O vencimento de 11/2026 já passou. O salário de 10/2026 entra como vencido, no valor cheio." ("proporcional a 11 de 30 dias" on a proportional month)
+
+**Alterar valor [user 2026-12-29].** In "Salário lançado", an open month with no payment has the button "Alterar valor", for who can set salaries. Dialog "Alterar o valor de 11/2026": "Novo valor", "Motivo" (at least 3 characters), "Salvar". An edited month shows "Valor editado. Pelo salário: R$ 2.700,00 (R$ 700,00 a menos)."
+
+**Proportional admission month [user 2026-12-29, FOL-28].** `Alert` (info) under the due dates: "O salário de 11/2026, mês da admissão, é proporcional a 11 de 30 dias: R$ 3.000,00 × 11 ÷ 30 = R$ 1.100,00." The launched month shows "Proporcional: 11 de 30 dias" under its amount. After a raise that reaches the admission month, the toast adds "O mês da admissão, se lançado proporcional aos dias, continua proporcional."
 
 ### 1.3 Errors in the form
 

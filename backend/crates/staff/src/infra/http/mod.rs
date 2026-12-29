@@ -7,7 +7,7 @@ mod time_sheet;
 use std::sync::Arc;
 
 use axum::Router;
-use axum::routing::{get, post};
+use axum::routing::{get, post, put};
 use serde::{Deserialize, Deserializer};
 use sqlx::PgPool;
 use utoipa::openapi::{Ref, RefOr};
@@ -30,6 +30,7 @@ use crate::application::usecases::employee::register::RegisterEmployeeUseCase;
 use crate::application::usecases::employee::remove::RemoveEmployeeUseCase;
 use crate::application::usecases::employee::terminate::TerminateEmployeeUseCase;
 use crate::application::usecases::employee::update::UpdateEmployeeUseCase;
+use crate::application::usecases::salary::edit_amount::EditSalaryLaunchAmountUseCase;
 use crate::application::usecases::salary::launches::ListSalaryLaunchesUseCase;
 use crate::application::usecases::salary::preview::SalaryPreviewUseCase;
 use crate::application::usecases::time_punch::add::AddPunchUseCase;
@@ -61,6 +62,7 @@ struct UseCases {
     purge_employee: PurgeEmployeeUseCase,
     salary_preview: SalaryPreviewUseCase,
     list_salary_launches: ListSalaryLaunchesUseCase,
+    edit_salary_launch_amount: EditSalaryLaunchAmountUseCase,
     register_own_punch: RegisterOwnPunchUseCase,
     add_punch: AddPunchUseCase,
     change_punch: ChangePunchUseCase,
@@ -169,6 +171,7 @@ pub fn router_with_finance(
             Arc::new(SystemClock),
         ),
         list_salary_launches: ListSalaryLaunchesUseCase::new(employees.clone(), ledger, finance),
+        edit_salary_launch_amount: EditSalaryLaunchAmountUseCase::new(employees.clone(), salary),
         register_own_punch: RegisterOwnPunchUseCase::new(
             employees.clone(),
             punches.clone(),
@@ -224,6 +227,10 @@ pub fn router_with_finance(
         .route("/employees/{id}/purge", post(employee::purge))
         .route("/employees/{id}/terminate", post(employee::terminate))
         .route("/employees/{id}/salary-launches", get(salary::launches))
+        .route(
+            "/employees/{id}/salary-launches/{launch_id}/amount",
+            put(salary::edit_amount),
+        )
         .route("/employees/{id}/time-punches", post(time_punch::add))
         .route("/employees/{id}/time-sheets/{month}", get(time_sheet::get))
         .route(
@@ -260,6 +267,7 @@ pub fn router_with_finance(
         employee::purge,
         salary::preview,
         salary::launches,
+        salary::edit_amount,
         time_punch::register_own,
         time_punch::list,
         time_punch::list_own,
@@ -286,6 +294,8 @@ pub fn router_with_finance(
         salary::LaunchedMonthData,
         salary::SalaryLaunchData,
         salary::SalaryLaunchListBody,
+        salary::SalaryLaunchBody,
+        salary::EditSalaryLaunchAmountBody,
         salary::PreviewMonthData,
         salary::PreviousMonthData,
         salary::SalaryPreviewData,

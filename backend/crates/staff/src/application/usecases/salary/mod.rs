@@ -1,5 +1,6 @@
 pub mod access;
 pub mod answer;
+pub mod edit_amount;
 pub mod launches;
 pub mod preview;
 pub mod replaced;
@@ -119,6 +120,20 @@ pub(crate) async fn first_set(
         paid_reference_month: in_finance.then_some(reference),
         previous_month,
     })
+}
+
+/// A month still being launched is a conflict to retry, not invalid data.
+pub(crate) fn pending_is_a_conflict(error: UseCaseError) -> UseCaseError {
+    match error {
+        UseCaseError::Domain(DomainError::Rule {
+            code: "salary_launch_pending",
+            message,
+        }) => UseCaseError::Conflict {
+            code: "salary_launch_pending",
+            message,
+        },
+        other => other,
+    }
 }
 
 /// The terms after an admission moved back from `admitted_before`: the months it opens past

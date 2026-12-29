@@ -19683,7 +19683,7 @@
             }
           },
           "409": {
-            "description": "Another active employee of the person (`employee_exists`), the account linked to another employee (`employee_account_in_use`), another `version` (`conflict`), or a month in range still being launched when the amount changes (`salary_launch_pending`, message \"Os meses ainda estão sendo lançados. Tente de novo em instantes.\")",
+            "description": "Another active employee of the person (`employee_exists`), the account linked to another employee (`employee_account_in_use`), another `version` (`conflict`), or a month in range still being launched when the amount or the admission changes (`salary_launch_pending`, message \"Os meses ainda estão sendo lançados. Tente de novo em instantes.\")",
             "content": {
               "application/json": {
                 "schema": {
@@ -19936,6 +19936,142 @@
           },
           "422": {
             "description": "Invalid page (`invalid`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      }
+    },
+    "/employees/{id}/salary-launches/{launch_id}/amount": {
+      "put": {
+        "tags": [
+          "staff"
+        ],
+        "operationId": "staff_employee_salary_launch_edit_amount",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The employee's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "launch_id",
+            "in": "path",
+            "description": "The launched month's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EditSalaryLaunchAmountBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The month, with `pending_amount` until finance answers",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SalaryLaunchBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `employee:read`, `employee_payment:read` or `employee_payment:create` (`forbidden`; a missing `employee_payment:*` adds `reason: salary_permission`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such employee, or launch of this employee, in the company (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The month is still being launched or changed (`salary_launch_pending`), or the employee changed at the same time (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The payable has a settlement (`salary_launch_settled`), the month was canceled or never launched (`salary_launch_not_editable`), or invalid data (`invalid`, with `field`: `amount`, `reason`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -87437,6 +87573,29 @@
           }
         }
       },
+      "EditSalaryLaunchAmountBody": {
+        "type": "object",
+        "properties": {
+          "amount": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Cents.",
+            "example": 200000
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "At least 3 characters.",
+            "example": "Faltas de novembro"
+          }
+        },
+        "additionalProperties": false
+      },
       "EligibleSellerData": {
         "type": "object",
         "required": [
@@ -99147,6 +99306,15 @@
           "reference_month": {
             "type": "string",
             "example": "2026-10"
+          },
+          "worked_days": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "The days the month pays, when it is the admission month and proportional: the salary\ntimes `worked_days`, over the days of `reference_month`, half up to the cent; `null`\non a full month.",
+            "example": 11
           }
         }
       },
@@ -108001,6 +108169,17 @@
           "warning"
         ]
       },
+      "SalaryLaunchBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/SalaryLaunchData"
+          }
+        }
+      },
       "SalaryLaunchData": {
         "type": "object",
         "required": [
@@ -108110,6 +108289,15 @@
             "type": "string",
             "example": "2026-10"
           },
+          "scheduled_amount": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Cents: what the salary gives for this month, when its amount was edited by hand; a\nraise changes it and leaves the amount. `null` on a month that wasn't edited.",
+            "example": 250000
+          },
           "status": {
             "$ref": "#/components/schemas/SalaryLaunchStatusData"
           },
@@ -108139,6 +108327,15 @@
               "null"
             ],
             "description": "As finance's titles: `open`, `partial`, `settled`."
+          },
+          "worked_days": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "The days it pays, when the admission month is proportional (admission to the month's\nend, of the days of `reference_month`); `null` on a full month.",
+            "example": 11
           }
         }
       },
