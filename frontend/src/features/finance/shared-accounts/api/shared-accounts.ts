@@ -8,8 +8,7 @@ import type { components } from "@/lib/api/schema";
 import { SHARING_KEY, type SharingLink } from "@/lib/sharing-links";
 import { useRegisterWithKey } from "../../api/card-entries";
 import { FINANCE_SCOPE, financeKeys, inCompany } from "../../api/keys";
-import { reversalApi, type Reversal } from "../../api/reversals";
-import { REGISTER_SETTLEMENT_PATH, refreshAfterSettlement } from "../../api/settlements";
+import { REGISTER_SETTLEMENT_PATH, refreshAfterSettlement, type Reversal } from "../../api/settlements";
 
 export { SHARING_KEY, sharingLinksQueryOptions, useSharingLinks } from "@/lib/sharing-links";
 export type { SharingLink } from "@/lib/sharing-links";
@@ -175,7 +174,7 @@ export function useRemoveIntercompanyPayment(companyId?: string) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async ({ id, reason }: Reversal) => {
-      await reversalApi.DELETE("/intercompany-payments/{id}", {
+      await api.DELETE("/intercompany-payments/{id}", {
         params: { path: { id } },
         body: { reason },
         headers: companyHeaders(companyId),

@@ -33,12 +33,14 @@ describe("harvest suggestions", () => {
     expect(harvestForEntry([current, old], "2025-06-01")).toBeNull();
   });
 
-  it("takes an exit from the most recent harvest that has the whole quantity", () => {
-    const available = (id: string | null) => (id === "h2" ? 500 : id === "h1" ? 2_000 : 0);
-    expect(harvestForExit([old, current], available, "2025-10-14", 400)).toBe("h2");
-    expect(harvestForExit([old, current], available, "2025-10-14", 1_000)).toBe("h1");
+  it("takes an exit from the oldest harvest that has the whole quantity", () => {
+    const available = (id: string | null) => (id === "h1" ? 500 : id === "h2" ? 2_000 : 0);
+    expect(harvestForExit([current, old], available, "2025-10-14", null)).toBe("h1");
+    expect(harvestForExit([current, old], available, "2025-10-14", 400)).toBe("h1");
+    expect(harvestForExit([current, old], available, "2025-10-14", 1_000)).toBe("h2");
     expect(harvestForExit([old, current], available, "2025-10-14", 5_000)).toBeNull();
     expect(harvestForExit([old, current], available, "2024-08-01", 400)).toBeNull();
+    expect(harvestForExit([current, old], (id) => (id === "h2" ? 2_000 : 0), "2025-10-14", null)).toBe("h2");
   });
 
   it("tells whether a day falls inside a harvest", () => {

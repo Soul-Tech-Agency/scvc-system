@@ -194,11 +194,13 @@ describe("MovementFormPage request bodies", () => {
     await userEvent.click(await screen.findByRole("radio", { name: "Correção de dono ou safra" }));
     await continueStep(PRODUCT_STEP);
     const from = screen.getByRole("group", { name: "De" });
-    await waitFor(() => expect(within(from).getByRole("combobox", { name: "Safra" })).toHaveTextContent("Soja 2026/27"));
+    await waitFor(() => expect(within(from).getByRole("combobox", { name: "Safra" })).toHaveTextContent("Soja 2025/26"));
     await userEvent.type(quantityBox(), "10");
     await continueStep(DESTINATION_STEP);
     const to = screen.getByRole("group", { name: "Para" });
     await waitFor(() => expect(within(to).getByRole("combobox", { name: "Safra" })).toHaveTextContent("Soja 2026/27"));
+    await userEvent.click(within(to).getByRole("combobox", { name: "Safra" }));
+    await userEvent.click(await screen.findByRole("option", { name: /Soja 2025\/26/ }));
     await userEvent.click(screen.getByRole("button", { name: "Registrar transferência" }));
     expect(await screen.findByText("Escolha outro dono ou outra safra para o destino.")).toBeInTheDocument();
     expect(harness.sent).toHaveLength(0);
@@ -212,7 +214,7 @@ describe("MovementFormPage request bodies", () => {
       kind: "transfer",
       transfer_purpose: "correction",
       lines: [
-        { product_id: "p1", owner_id: null, harvest_id: "h2", quantity: 10_000 },
+        { product_id: "p1", owner_id: null, harvest_id: "h1", quantity: 10_000 },
         { product_id: "p1", owner_id: null, harvest_id: null, quantity: 10_000 },
       ],
     });
@@ -223,7 +225,7 @@ describe("MovementFormPage request bodies", () => {
 
     await userEvent.click(await screen.findByRole("radio", { name: "Venda" }));
     await continueStep(PRODUCT_STEP);
-    await waitFor(() => expect(screen.getByRole("combobox", { name: "Safra" })).toHaveTextContent("Soja 2026/27"));
+    await waitFor(() => expect(screen.getByRole("combobox", { name: "Safra" })).toHaveTextContent("Soja 2025/26"));
     expect(screen.getAllByRole("combobox", { name: "Safra" })).toHaveLength(1);
     await userEvent.type(quantityBox(), "20");
     await continueStep(DESTINATION_STEP);
@@ -237,8 +239,8 @@ describe("MovementFormPage request bodies", () => {
       kind: "transfer",
       transfer_purpose: "sale",
       lines: [
-        { product_id: "p1", owner_id: null, harvest_id: "h2", quantity: 20_000 },
-        { product_id: "p1", owner_id: "pj", harvest_id: "h2", quantity: 20_000 },
+        { product_id: "p1", owner_id: null, harvest_id: "h1", quantity: 20_000 },
+        { product_id: "p1", owner_id: "pj", harvest_id: "h1", quantity: 20_000 },
       ],
     });
   });
@@ -261,7 +263,7 @@ describe("MovementFormPage request bodies", () => {
     await userEvent.click(await screen.findByRole("radio", { name: "Para outra companhia" }));
     await continueStep(PRODUCT_STEP);
     await userEvent.type(quantityBox(), "10");
-    await waitFor(() => expect(screen.getByRole("combobox", { name: "Safra" })).toHaveTextContent("Soja 2026/27"));
+    await waitFor(() => expect(screen.getByRole("combobox", { name: "Safra" })).toHaveTextContent("Soja 2025/26"));
     await continueStep(DESTINATION_STEP);
     await userEvent.click(screen.getByRole("combobox", { name: "Companhia de destino" }));
     await userEvent.click(await screen.findByRole("option", { name: "Cerealista Filial" }));
@@ -275,7 +277,7 @@ describe("MovementFormPage request bodies", () => {
     expect(harness.sent[0]).toEqual({
       kind: "transfer",
       lines: [
-        { product_id: "p1", owner_id: null, harvest_id: "h2", quantity: 10_000 },
+        { product_id: "p1", owner_id: null, harvest_id: "h1", quantity: 10_000 },
         { company_id: "c2", product_id: "p2", owner_id: null, harvest_id: null, quantity: 10_000 },
       ],
     });
@@ -352,17 +354,17 @@ describe("MovementFormPage quantities", () => {
   it("keeps the exact balance when Usar tudo fills a quantity shown in sacas", async () => {
     renderPage(<MovementFormPage />, { searchParams: "?tipo=exit&produto=p1" });
 
-    await waitFor(() => expect(screen.getByRole("combobox", { name: "Safra" })).toHaveTextContent("Soja 2026/27"));
+    await waitFor(() => expect(screen.getByRole("combobox", { name: "Safra" })).toHaveTextContent("Soja 2025/26"));
     await userEvent.click(screen.getByRole("combobox", { name: "Unidade" }));
     await userEvent.click(await screen.findByRole("option", { name: "sc" }));
-    expect(await screen.findByText("Disponível: 33,33 sc")).toBeInTheDocument();
+    expect(await screen.findByText("Disponível: 133,33 sc")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Usar tudo" }));
-    expect(quantityBox()).toHaveValue("33,33");
+    expect(quantityBox()).toHaveValue("133,33");
     await userEvent.click(screen.getByRole("button", { name: "Registrar saída" }));
 
     await waitFor(() => expect(harness.sent).toHaveLength(1));
     expect(harness.sent[0]).toMatchObject({
-      lines: [{ product_id: "p1", harvest_id: "h2", quantity: 2_000_000 }],
+      lines: [{ product_id: "p1", harvest_id: "h1", quantity: 8_000_000 }],
     });
   });
 

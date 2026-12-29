@@ -45,7 +45,7 @@ export function harvestForExit(
   const needed = isPositiveInteger(quantity) ? quantity : 1;
   const candidates = harvests
     .filter((harvest) => harvest.starts_on <= day)
-    .sort((a, b) => (a.starts_on < b.starts_on ? 1 : a.starts_on > b.starts_on ? -1 : 0));
+    .sort((a, b) => (a.starts_on < b.starts_on ? -1 : a.starts_on > b.starts_on ? 1 : 0));
   return candidates.find((harvest) => available(harvest.id) >= needed)?.id ?? null;
 }
 

@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { LOST_ANSWER_MESSAGE } from "@/lib/api/register-key";
 import { notify } from "@/lib/notify";
-import { aCompany, aMovement, errorBody } from "@/test/factories";
+import { aCompany, aMovement, errorBody, pageOf } from "@/test/factories";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { resetNavigation, router } from "@/test/navigation";
@@ -14,6 +14,7 @@ import { renderPage, servePartners } from "../test/helpers";
 import {
   continueStep,
   freezeClock,
+  newHarvest,
   quantityBox,
   serveMovementForm,
   sister,
@@ -359,6 +360,7 @@ describe("MovementFormPage API errors", () => {
 
     servePartners([]);
     server.use(
+      http.get("/harvests", ({ response }) => response(200).json(pageOf([newHarvest]))),
       http.get("/harvests/{id}", ({ response }) =>
         response(404).json(errorBody("not_found", "Registro não encontrado.")),
       ),
@@ -367,7 +369,9 @@ describe("MovementFormPage API errors", () => {
 
     await waitFor(() => expect(screen.queryByText("Registro não encontrado.")).toBeNull());
     expect(screen.getByRole("combobox", { name: "De quem é o estoque" })).toHaveTextContent("Estoque da companhia");
-    expect(screen.getByRole("combobox", { name: "Safra" })).not.toHaveTextContent("Soja 2025/26");
+    await waitFor(() =>
+      expect(screen.getByRole("combobox", { name: "Safra" })).not.toHaveTextContent("Soja 2025/26"),
+    );
     expect(screen.getByRole("combobox", { name: "Produto" })).toHaveTextContent("Soja");
   });
 

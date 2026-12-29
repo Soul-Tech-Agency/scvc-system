@@ -15,13 +15,13 @@ import {
   transactionKeys,
 } from "./keys";
 import { refreshPermissionsOnForbidden } from "@/lib/account/refresh-permissions";
-import { reversalApi, type Reversal } from "./reversals";
 import { refreshTitleQueries } from "./titles";
 import type { UpdateSettlementBody } from "./correction-contract";
 import { documentKeys } from "../documents/api/keys";
 
 export type Settlement = components["schemas"]["SettlementData"];
 export type RegisterSettlementBody = components["schemas"]["RegisterSettlementBody"];
+export type Reversal = components["schemas"]["RemoveSettlementBody"] & { id: string };
 
 export const REGISTER_SETTLEMENT_PATH = "/settlements";
 
@@ -39,7 +39,7 @@ export async function registerSettlement(
 
 export async function removeSettlement({ id, reason }: Reversal, companyId?: string): Promise<Settlement> {
   return dataOf(
-    await reversalApi.DELETE("/settlements/{id}", {
+    await api.DELETE("/settlements/{id}", {
       params: { path: { id } },
       body: { reason },
       headers: companyHeaders(companyId),

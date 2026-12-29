@@ -46,7 +46,7 @@ This file holds the rules every task in `finance` needs. Each file in `docs/` ho
 | `docs/sharing-links.md` | `SharingLink`, `AccountOffer` (ADR 0025 S1-A) | links, offers, anything across two companies |
 | `docs/intercompany-payments.md` | `IntercompanyPayment` (ADR 0025 S1-B) | these payments, kind or origin `intercompany` |
 | `docs/shareholder-position.md` | the sócio's position (#128, ADR 0042 D8) | the sócio's position, or anything that must never count it |
-| `docs/period-close.md` | statements, reconciliation, close and reopen, the locks (#129, ADR 0045; not built) | any write dated in the past, statements, or closes |
+| `docs/period-close.md` | statements, reconciliation, close and reopen, the locks (#129, ADR 0045; the month lock built in part) | any write dated in the past, statements, or closes |
 | `docs/integration.md` | concurrency, ports, queries, events, inbox, audit | a usecase that writes, a port, query, or event |
 
 ## Money, prices, and quantities

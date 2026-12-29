@@ -1,6 +1,6 @@
 # Period close: bank reconciliation, account close, month close (#129)
 
-Decided by the user on 2026-12-10 (flow and decisions 1 to 6), 2026-12-14 (Q-1 to Q-20) and 2026-12-15 (Q-21 to Q-35, Q-D2, Q-D3; every recommendation accepted). Not built. Spec, stories and ACs: `docs/product/features/period-close.md`; design (locks, races, tables, routes, the full error list): `docs/adr/0045-period-close.md` (both at the repository root). Texts marked *proposed* are drafted by the designer and approved by the user (Q-20). Question codes that other specs also use carry the suffix "(fech.)" (user, 2026-12-15).
+Decided by the user on 2026-12-10 (flow and decisions 1 to 6), 2026-12-14 (Q-1 to Q-20) and 2026-12-15 (Q-21 to Q-35, Q-D2, Q-D3; every recommendation accepted). Built: slice 1, and of slice 2 the month close and reopen and part of the month lock (What the closed month locks today, below). Spec, stories and ACs: `docs/product/features/period-close.md`; design (locks, races, tables, routes, the full error list): `docs/adr/0045-period-close.md` (both at the repository root). Texts marked *proposed* are drafted by the designer and approved by the user (Q-20). Question codes that other specs also use carry the suffix "(fech.)" (user, 2026-12-15).
 
 | Slice | Scope |
 |---|---|
@@ -185,7 +185,7 @@ Race tests (D13.2, R3.2): `a_close_waits_for_a_writer_holding_the_key_and_then_s
 
 - **Required for M (Q-9, Q-23 (fech.)):** the live accounts with `opening_on` up to M's last day (a removed account is never required, user 2026-12-21); of those, only the ones whose first month to close is M or earlier, or not chosen yet (an account with no first month blocks the month, and the screen asks to choose it). An account whose first month is after M is not required for M.
 - **New account:** a `register` (or an `opening_on` update) with `opening_on` in a closed month of the company answers `period_closed`. **Built now, with the finance lock (user, 2026-12-19, S1-C1 ruling 2)**, not deferred to slice 2 as ADR 0045 R8.3 (e) planned.
-- **The month closes** in the same commit as the last required account close; `MonthClosed`; audit `finance.month_period.close`.
+- **The month closes** in the same commit as the last required account close; `MonthClosed` (decided, not published yet); audit `finance.month_period.close`.
 
 ### How the month writes are built (slice 2, S2-A1, commit B)
 
@@ -201,6 +201,20 @@ Race tests (D13.2, R3.2): `a_close_waits_for_a_writer_holding_the_key_and_then_s
 
 ## Month lock (decisions 1 and 5; user 2026-12-14 and 2026-12-15)
 
+### What the closed month locks today
+
+Only the writes that carry a `PeriodTouch::month`, or that the unit of work or a trigger probes by month:
+
+- "Não cobrar" and its reversal, also between companies (Offsets, below);
+- a title paid by someone else and its undo (`docs/paid-by-other.md`);
+- an intercompany payment made with a credit card, its reversal, its refund and the refund's undo, by the paying company's month (Intercompany, below);
+- the category or plantio of a title with an intercompany or paid-by-other settlement in the month;
+- a new account or a new `opening_on` in the month or before it, and a write on a transaction of a removed or restored account.
+
+Not built: every row of the table below except the paying company's month for a credit card. `find_closed_months` has no caller, and `STOCK_LOCK_ACTIVE` is false.
+
+### What the rule locks
+
 | What | Where the rule lives | Slice |
 |---|---|---|
 | Fiscal documents of M | `crates/fiscal/docs/period-close.md` | 2 |
@@ -210,12 +224,12 @@ Race tests (D13.2, R3.2): `a_close_waits_for_a_writer_holding_the_key_and_then_s
 | Intercompany, the paying company's side | Intercompany, below | 2 |
 | Stock movements dated in M | `crates/inventory/docs/period-close.md`, `crates/weighing/docs/stock.md`, `crates/farming/docs/applications.md` | 2b |
 
-- **Before slice 2b (Q-21):** the month close ships without the stock lock; a closed month's screens show "Neste mês o estoque ainda não fica travado." (*proposed*) until slice 2b ships.
+- **Before slice 2b (Q-21):** the month close ships without the stock lock; a closed month's screens name what it does not lock yet: "O mês fechado ainda não trava notas fiscais, Funrural, folha, compensações da troca por insumos nem estoque." (farm: without "Funrural"; `locks.stock` true: without "estoque").
 - `period_closed` on a month: "O mês {mm/aaaa} está fechado no financeiro. Para lançar ou corrigir nesse mês, o dono precisa reabrir o mês." (*proposed*).
 
 ### Funrural (decision 3, Q-11, Q-30 (fech.))
 
-While M is closed:
+Not built: today none of the writes below looks at the closed month. Decided: while M is closed:
 
 - a purchase `register`, or the `update` that prices one, whose competence is M: `period_closed`;
 - a purchase `update` that changes its taxes when its competence is M: `period_closed`;
@@ -226,11 +240,13 @@ A late NF of a closed month: reopen, launch, close again.
 
 ### Offsets
 
-- **#126 encontro de contas:** no account, so the company month governs, by its agreement date. Registering or reversing one dated in a closed month: `period_closed` (#126 decisions of 2026-12-10 Q-4 and 2026-12-14 group D; spec `docs/product/features/offset-settlement.md`).
-- **Barter offset (Q-22 (fech.)):** no account; locked by the month of its `settled_on` (the sale's date): creating or reversing one in a closed month is `period_closed` (`docs/titles-and-settlements.md`).
+- **#126 encontro de contas (not built):** no account, so the company month governs, by its agreement date. Registering or reversing one dated in a closed month: `period_closed` (#126 decisions of 2026-12-10 Q-4 and 2026-12-14 group D; spec `docs/product/features/offset-settlement.md`).
+- **Barter offset (Q-22 (fech.)); the lock is not built, a closed month refuses neither the offset nor its reversal today.** Decided: no account; locked by the month of its `settled_on` (the sale's date): creating or reversing one in a closed month is `period_closed` (`docs/titles-and-settlements.md`).
 - **"Não cobrar" (user, 2026-12-26):** no account; locked by the month of its `settled_on`. The preview, the register and the reversal of one dated in a closed month of the company answer `period_closed` with `scope = month` and the month text, until the month is reopened. Checked last by the usecase and again by the unit of work under the month's key. The one between two companies (`docs/intercompany-payments.md`) is refused, and so is its reversal, by a closed month in either company, which the text names. Tests: `a_closed_month_refuses_not_charging_and_its_reversal_until_it_is_reopened`, `a_month_closed_while_the_register_waits_refuses_it`.
 
 ### Intercompany (Q-12b)
+
+**Built:** the offering company's account lock, for every payment and reversal; the paying company's month, only for a payment with a credit card, its reversal, its refund and the refund's undo. **Not built:** the paying company's month for a payment with any other account. Decided:
 
 An intercompany payment, or its reversal, is refused when the offering company's account is locked for its date **or** the paying company's month of that date is closed: `period_closed` (`scope = intercompany`), "O mês {MM/AAAA} está fechado na empresa {nome}. Lançamentos entre empresas precisam do mês aberto nas duas." (`docs/intercompany-payments.md`). `{MM/AAAA}` is the closed month and `{nome}` the company whose month (or account horizon) is closed; the same text for every user, on both sides (user, 2026-12-19; ADR 0045 R8.4). **Accepted risk (user, 2026-12-19):** a member of the paying company learns whether the other company's month is open or closed, never amounts.
 
@@ -243,11 +259,13 @@ An intercompany payment, or its reversal, is refused when the offering company's
 | Who | the owner only |
 | Reason (Q-18) | required, trimmed, 10 to 200 characters, no control characters |
 | Account | marks the close reopened (who, when, reason; never deleted), reopens every later closed month of that account (Q-7), and, if M or a later month that required the account was a closed month, reopens it in the same commit |
-| Month alone (Q-9b, Q-28 (fech.)) | "Reabrir mês" reopens only M's month lock (fiscal, Funrural, payroll, stock); its accounts and every later month stay closed. While M is open, its stock and Funrural may change, and with them the cumulative positions shown for later closed months (stock balance on a date, Funrural to date); later months' own records stay locked. The dialog says so: "Os meses seguintes continuam fechados, mas o saldo de estoque e o Funrural acumulado que eles mostram podem mudar enquanto este mês estiver reaberto." (farm: "Os meses seguintes continuam fechados, mas o saldo de estoque que eles mostram pode mudar enquanto este mês estiver reaberto."; approved by the Maestro under the user's delegation of 2026-12-19) |
-| Told (Q-14) | every reopen (account or month) e-mails and WhatsApps all the company's owners, with who and the reason; texts in Reopen notice below |
-| Events, audit | `AccountPeriodReopened`, `MonthReopened`; `finance.account_period.reopen`, `finance.month_period.reopen` |
+| Month alone (Q-9b, Q-28 (fech.)) | "Reabrir mês" reopens only M's month lock (what it covers today: What the closed month locks today); its accounts and every later month stay closed. While M is open, its stock and Funrural may change, and with them the cumulative positions shown for later closed months (stock balance on a date, Funrural to date); later months' own records stay locked. The dialog says so: "Os meses seguintes continuam fechados, mas o saldo de estoque e o Funrural acumulado que eles mostram podem mudar enquanto este mês estiver reaberto." (farm: "Os meses seguintes continuam fechados, mas o saldo de estoque que eles mostram pode mudar enquanto este mês estiver reaberto."; approved by the Maestro under the user's delegation of 2026-12-19) |
+| Told (Q-14) | every reopen (account or month) e-mails and WhatsApps all the company's owners, with who and the reason; texts in Reopen notice below. Built for the account reopen; **a month reopened alone tells nobody yet**, it only records who and the reason |
+| Events, audit | `AccountPeriodReopened`; `MonthReopened` decided, not built; `finance.account_period.reopen`, `finance.month_period.reopen` |
 
 ### Reopen notice (AC-36)
+
+Only the account reopen is sent today: `MonthReopened` is not published, so the month text below is decided, not sent.
 
 Approved by the Maestro under the user's delegation of 2026-12-19. Sent by `notification` (one notice per reopen: `AccountPeriodReopened`, and `MonthReopened` only with `cause = month_reopen`, ADR 0045 D7.1), plain UTF-8 text, as the module's other templates. Placeholders: `{company_name}`; `{reopened_by_name}`; `{date}` and `{time}` of the reopen (Brasília, `dd/mm/aaaa`, `HH:mm`); `{reason}` as typed (validated: no line breaks or control characters); `{account_name}` and `{month}` (`mm/aaaa`) of the account reopen; `{month}` of the month reopen; `{also}`, the other months the account reopen reopened (the event's later account months and company months), each as "{conta} em {mm/aaaa}" or "o mês {mm/aaaa}", joined by ", " and a final " e "; `{app_name}`.
 

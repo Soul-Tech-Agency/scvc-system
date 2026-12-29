@@ -193,13 +193,19 @@ describe("MovementFormPage", () => {
     });
   });
 
-  it("suggests the most recent harvest with the whole quantity for an exit of grain", async () => {
+  it("suggests the oldest harvest with the whole quantity for an exit of grain", async () => {
+    serveBalances(() => [
+      aStockBalance({ harvest_id: "h1", harvest_name: "Soja 2025/26", quantity: 2_000_000 }),
+      aStockBalance({ harvest_id: "h2", harvest_name: "Soja 2026/27", quantity: 8_000_000 }),
+      aStockBalance({ harvest_id: null, harvest_name: null, quantity: 500_000 }),
+    ]);
     renderPage(<MovementFormPage />, { searchParams: "?tipo=exit&produto=p1" });
 
     await stepHeading(PRODUCT_STEP);
-    await waitFor(() => expect(screen.getByRole("combobox", { name: "Safra" })).toHaveTextContent("Soja 2026/27"));
-    await userEvent.type(quantity(), "3000");
     await waitFor(() => expect(screen.getByRole("combobox", { name: "Safra" })).toHaveTextContent("Soja 2025/26"));
+    expect(screen.getByText("Sugerida")).toBeInTheDocument();
+    await userEvent.type(quantity(), "3000");
+    await waitFor(() => expect(screen.getByRole("combobox", { name: "Safra" })).toHaveTextContent("Soja 2026/27"));
     expect(screen.getByText("Disponível: 8.000 kg")).toBeInTheDocument();
 
     await userEvent.click(screen.getByRole("combobox", { name: "Safra" }));
