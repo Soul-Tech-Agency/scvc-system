@@ -215,12 +215,13 @@ describe("conventions in the code", () => {
     expect(hasInlineComment(`const module = await import(\n  ${directives} FILE);`)).toBe(true);
   });
 
-  it("touches localStorage only for the active company, the default harvest, and the remembered filters", () => {
+  it("touches localStorage only for the active company, the default harvest, the remembered filters, and the sound of the notices", () => {
     const storageUsers = offenders(sources, /localStorage/).filter(
       (path) =>
         !path.endsWith(join("lib", "active-company.ts")) &&
         !path.endsWith(join("lib", "default-harvest.ts")) &&
-        !path.endsWith(join("lib", "remembered-filters.ts")),
+        !path.endsWith(join("lib", "remembered-filters.ts")) &&
+        !path.endsWith(join("lib", "notice-sound-setting.ts")),
     );
 
     expect(storageUsers).toEqual([]);

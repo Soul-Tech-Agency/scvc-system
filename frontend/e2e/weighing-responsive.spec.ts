@@ -168,7 +168,14 @@ test.describe("Tickets at every width", () => {
 
   test("stacks the attention strip's buttons at full width on a phone", async ({ page }) => {
     test.skip(!isPhone(page), "phone only");
-    await openAs(page, "/balanca/tickets");
+    await openAs(page, "/balanca/tickets", {
+      "GET /tickets": (request) => {
+        const query = new URL(request.url()).searchParams;
+        return query.get("per_page") === "1"
+          ? { status: 200, body: { data: [], meta: { page: 1, per_page: 1, total: 2 } } }
+          : { status: 200, body: { data: [posted, rejected], meta: { page: 1, per_page: 20, total: 87 } } };
+      },
+    });
 
     const strip = page.getByRole("heading", { level: 2, name: "Tickets que precisam de você" });
     await expect(strip).toBeVisible();

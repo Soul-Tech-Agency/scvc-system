@@ -157,7 +157,7 @@ Buttons "Cancelar" (initial focus stays on "Motivo") and `destructive` "Desfazer
 
 - Badges "Não lançado" and "Conferir duplicado" replace the situation badge.
 - Filter "Situação" gains "Conferir duplicado" (URL `conferir_duplicado`, `possible_duplicate=true`) and "Não lançado" (URL `nao_lancado`, `do_not_post=true`). "Recusado pelo estoque" sends `stock_status=rejected&possible_duplicate=false`; "Fora do estoque" sends `stock_status=skipped&do_not_post=false`.
-- Attention strip: the rejected count uses `possible_duplicate=false`; a new line, "{n} tickets podem ser duplicados. Confira antes de lançar." ("1 ticket pode ser duplicado. …"), "Ver tickets".
+- The rejected count, now in the bell (`scale-review-banner.md`), leaves out the possible duplicates. Attention strip: one line, "{n} tickets podem ser duplicados. Confira antes de lançar." ("1 ticket pode ser duplicado. …"), "Ver tickets".
 - Empty with "Não lançado": "Nenhum ticket marcado «Não lançar»."
 
 ## 7. The exit's refusal to be reversed (AC-10)

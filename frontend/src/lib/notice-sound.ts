@@ -1,0 +1,116 @@
+import { isNoticeSoundOn } from "@/lib/notice-sound-setting";
+import { TONE_MS, canPlayNoticeTones, playNoticeTone, type NoticeTone } from "@/lib/notice-tones";
+
+export const OFFLINE_SIGNAL = "offline";
+export const OFFLINE_SOUND_EVERY_MS = 60_000;
+export const GATHER_MS = 400;
+export const TOGETHER_MS = 3_000;
+const LATE_MS = 5_000;
+const TURN_LIMIT_MS = 3_000;
+const CHANNEL = "som-dos-avisos";
+
+export type Rise = { key: string; count: number; tone: NoticeTone; lowerAt: number; at: number };
+type Heard = { key: string; count: number; at: number };
+type Sound = { tone: NoticeTone | null; at: number; heard: Heard[] };
+
+let pending: Rise[] = [];
+let timer: number | null = null;
+let heard = new Map<string, Heard>();
+let last: Sound | null = null;
+let channel: BroadcastChannel | null = null;
+
+function remember(sound: Sound): void {
+  if (sound.tone !== null) last = sound;
+  for (const entry of sound.heard) heard.set(entry.key, entry);
+}
+
+export function joinNoticeSounds(): () => void {
+  if (channel !== null || typeof BroadcastChannel === "undefined") return () => undefined;
+  const joined = new BroadcastChannel(CHANNEL);
+  joined.onmessage = (event: MessageEvent<Sound>) => remember(event.data);
+  channel = joined;
+  return () => {
+    joined.close();
+    if (channel === joined) channel = null;
+  };
+}
+
+function isNew(rise: Rise, now: number): boolean {
+  if (now - rise.at > LATE_MS) return false;
+  const known = heard.get(rise.key);
+  if (!known) return true;
+  if (rise.key === OFFLINE_SIGNAL && now - known.at < OFFLINE_SOUND_EVERY_MS) return false;
+  return known.at < rise.lowerAt || known.count < rise.count;
+}
+
+function isTogether(tone: NoticeTone, now: number): boolean {
+  if (last === null || now - last.at > TOGETHER_MS) return false;
+  return tone === "notice" || last.tone === "urgent";
+}
+
+function hold(): Promise<void> {
+  return new Promise((resolve) => window.setTimeout(resolve, TONE_MS));
+}
+
+function untilFrozen(work: Promise<void>): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const free = () => resolve();
+    document.addEventListener("freeze", free, { once: true });
+    void work.then(resolve, reject).finally(() => document.removeEventListener("freeze", free));
+  });
+}
+
+async function soundOnce(rises: Rise[]): Promise<void> {
+  const now = Date.now();
+  const fresh = rises.filter((rise) => isNew(rise, now));
+  if (fresh.length === 0 || !isNoticeSoundOn()) return;
+  const tone = fresh.some((rise) => rise.tone === "urgent") ? "urgent" : "notice";
+  const joinsLast = isTogether(tone, now);
+  if (!joinsLast && !(await playNoticeTone(tone))) return;
+  const sound: Sound = {
+    tone: joinsLast ? null : tone,
+    at: now,
+    heard: fresh.map(({ key, count }) => ({ key, count, at: now })),
+  };
+  remember(sound);
+  channel?.postMessage(sound);
+  if (navigator.locks) await hold();
+}
+
+function isTimeout(error: unknown): boolean {
+  return typeof error === "object" && error !== null && "name" in error && error.name === "TimeoutError";
+}
+
+async function soundInTurn(rises: Rise[]): Promise<void> {
+  try {
+    await navigator.locks.request(CHANNEL, { signal: AbortSignal.timeout(TURN_LIMIT_MS) }, () =>
+      untilFrozen(soundOnce(rises)),
+    );
+  } catch (error) {
+    if (isTimeout(error)) await soundOnce(rises);
+  }
+}
+
+function flush(): void {
+  if (timer !== null) window.clearTimeout(timer);
+  timer = null;
+  const rises = pending;
+  pending = [];
+  if (!isNoticeSoundOn() || !canPlayNoticeTones()) return;
+  const sounding = navigator.locks ? soundInTurn(rises) : soundOnce(rises);
+  sounding.catch(() => undefined);
+}
+
+export function soundFor(rises: Rise[]): void {
+  pending.push(...rises);
+  if (document.visibilityState === "hidden" || rises.some((rise) => rise.tone === "urgent")) flush();
+  else timer ??= window.setTimeout(flush, GATHER_MS);
+}
+
+export function forgetNoticeSounds(): void {
+  if (timer !== null) window.clearTimeout(timer);
+  timer = null;
+  pending = [];
+  heard = new Map();
+  last = null;
+}

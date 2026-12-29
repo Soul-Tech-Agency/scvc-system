@@ -1,6 +1,5 @@
 import { configure, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { OnUrlUpdateFunction } from "nuqs/adapters/testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { errorBody, aPartnerDetail } from "@/test/factories";
@@ -130,28 +129,21 @@ describe("TicketsPage", () => {
     expect(screen.getByRole("combobox", { name: "Papel: Transportadora" })).toBeInTheDocument();
   });
 
-  it("shows the attention strip with the company's counts and sets the situation", async () => {
-    const served = serveTickets(() => [posted], { awaiting: 12, rejected: 1 });
-    const onUrlUpdate = vi.fn<OnUrlUpdateFunction>();
-    renderPage(<TicketsPage />, { onUrlUpdate });
+  it("shows the attention strip with the possible duplicates of the company and sets the situation", async () => {
+    const served = serveTickets(() => [posted], { duplicates: 12 });
+    renderPage(<TicketsPage />);
 
-    expect(await screen.findByText("12 tickets aguardam vínculo e ainda não entraram no estoque.")).toBeInTheDocument();
-    expect(screen.getByText("1 ticket foi recusado pelo estoque.")).toBeInTheDocument();
+    expect(await screen.findByText("12 tickets podem ser duplicados. Confira antes de lançar.")).toBeInTheDocument();
     expect(screen.getByRole("heading", { level: 2, name: "Tickets que precisam de você" })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Vincular códigos" })).toHaveAttribute(
-      "href",
-      "/balanca/codigos/participantes",
-    );
+    expect(screen.queryByText(/aguardam vínculo|recusado pelo estoque\./)).not.toBeInTheDocument();
 
-    await userEvent.click(screen.getAllByRole("button", { name: "Ver tickets" })[0]);
-    await waitFor(() => expect(lastQuery(served).get("stock_status")).toBe("awaiting_links"));
+    await userEvent.click(screen.getByRole("button", { name: "Ver tickets" }));
+    await waitFor(() => expect(lastQuery(served).get("possible_duplicate")).toBe("true"));
     expect(lastQuery(served).get("from")).toBeNull();
-    await waitFor(() =>
-      expect(screen.queryByText("12 tickets aguardam vínculo e ainda não entraram no estoque.")).not.toBeInTheDocument(),
-    );
+    await waitFor(() => expect(screen.queryByText("Tickets que precisam de você")).not.toBeInTheDocument());
   });
 
-  it("draws no strip when the counts fail", async () => {
+  it("draws no strip when the count fails", async () => {
     server.use(
       http.get("/tickets", ({ request, response }) => {
         const query = new URL(request.url).searchParams;

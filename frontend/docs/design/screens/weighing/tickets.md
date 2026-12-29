@@ -16,7 +16,7 @@ The home of the Balança group. Every truck the scale finishes weighing arrives 
 
 **Manual tickets (#132, S1).** The list also shows the tickets a person typed (number `M-{n}`, mark "Manual" in place of the scale's name), has the filter "Origem", the search by the document number, and the button "Novo ticket manual" for who may create one: all in `ticket-manual.md`, section 1, which wins over the text below for a manual ticket.
 
-A scale ticket is not created or edited here. Its data is what the scale sent; a mistake is fixed by a correction with a reason (`ticket-correction.md`). What the screen adds is the ticket's situation in the stock, a strip that says which tickets need a person, and the quickest way into each one.
+A scale ticket is not created or edited here. Its data is what the scale sent; a mistake is fixed by a correction with a reason (`ticket-correction.md`). What the screen adds is the ticket's situation in the stock, a strip for the possible duplicates, and the quickest way into each one.
 
 ## Layout
 
@@ -30,8 +30,7 @@ Desktop:
 | e o produtor estão vinculados ao cadastro do sistema.                                                |
 |                                                                                                      |
 | (!) Tickets que precisam de você                                                                     |
-|     12 tickets aguardam vínculo e ainda não entraram no estoque.  [Ver tickets] [Vincular códigos]   |
-|     3 tickets foram recusados pelo estoque.                        [Ver tickets]                      |
+|     3 tickets podem ser duplicados. Confira antes de lançar.       [Ver tickets]                      |
 |                                                                                                      |
 | [ (lupa) Buscar por código, placa ou nome (x) ] [ Últimos 7 dias v ] [ Situação: Todas v ]  |
 | [ Sentido: Todos v ] [ Balança: Todas v ] [ Produto: Todos v ] [ Parceiro: Todos v ]                 |
@@ -78,14 +77,15 @@ The list shows, beside the situation, the marks "Excluído na balança" (with it
 
 ## The attention strip
 
-An `Alert` (`warning`, `role="status"`) between the header and the filters, with the title "Tickets que precisam de você" and one line per kind. It counts tickets of the whole company, whatever the filters say, with two small list calls that read only `meta.total` (`per_page=1`, no period): `stock_status=awaiting_links` and `stock_status=rejected`.
+An `Alert` (`warning`, `role="status"`) between the header and the filters, with the title "Tickets que precisam de você" and one line, the possible duplicates (`ticket-do-not-post.md`, section 6). It counts tickets of the whole company, whatever the filters say, with a small list call that reads only `meta.total` (`possible_duplicate=true&per_page=1`, no period).
 
 | Line | Shown when | Text | Buttons |
 |---|---|---|---|
-| Awaiting links | the count is above 0 and the list is not already filtered to that situation | "{n} tickets aguardam vínculo e ainda não entraram no estoque." ("1 ticket aguarda vínculo e ainda não entrou no estoque.") | "Ver tickets" (sets `situacao=awaiting_links&periodo=todos`); "Vincular códigos" (to `/balanca/codigos/participantes`, only with `participant_alias:read` or `product_alias:read`) |
-| Rejected | the count is above 0 and the list is not already filtered to that situation | "{n} tickets foram recusados pelo estoque." ("1 ticket foi recusado pelo estoque.") | "Ver tickets" (sets `situacao=rejected&periodo=todos`) |
+| Possible duplicates | the count is above 0 and the list is not already filtered to that situation | "{n} tickets podem ser duplicados. Confira antes de lançar." ("1 ticket pode ser duplicado. Confira antes de lançar.") | "Ver tickets" (sets `situacao=conferir_duplicado&periodo=todos`) |
 
-When both counts are 0 the strip is not drawn. The table waits for the two counts before it leaves the skeleton, so the page does not move under the finger once it appears. This strip is the in-app side of the alerts: the same tickets are what make the system send the WhatsApp warning to the scale's responsible after 24 hours (`weighing` Alerts); the screen never says a message was delivered.
+When the count is 0 the strip is not drawn. The table waits for the count before it leaves the skeleton, so the page does not move under the finger once it appears.
+
+The tickets waiting for a link and the ones refused by the stock left this strip (user, 2026-12-27): they are two notices of the bell, on every page (`scale-review-banner.md`), which open this list on that situation with every period.
 
 ## Filters
 
@@ -106,7 +106,7 @@ The default view is the last 7 days, newest second weighing first (the API's ord
 | (chip) Um código de produto | "Só este produto da balança: {nome}" with an `X` | none; appears only when opened from the product codes list | `produto_balanca` (the id) | `product_alias_id` |
 | (chip) Um participante | "Só este participante: {nome}" with an `X` | none; appears only when opened from the participants list | `participante` (the id) | `participant_alias_id` |
 
-A change in any filter goes back to page 1. "Limpar filtros" clears every filter and chip and puts the period back to Últimos 7 dias. The links from other screens (the attention strip, the code lists, the scale row) say their period: the strip and the code lists send `periodo=todos`, so the whole history of that situation or code shows; the scale row sends only `balanca`, so the default period applies.
+A change in any filter goes back to page 1. "Limpar filtros" clears every filter and chip and puts the period back to Últimos 7 dias. The links from other screens (the attention strip, the bell, the code lists, the scale row) say their period: the strip, the bell, and the code lists send `periodo=todos`, so the whole history of that situation or code shows; the scale row sends only `balanca`, so the default period applies.
 
 The search is the way to find "the truck with this plate", "ticket 48213", or "Magno's ticket", whether or not Magno's code is linked to a partner yet: it reads the names as they came on the tickets. The partner filter finds the tickets of a partner the system knows, including every code linked to him. The API also has an exact `scale_code` filter; the screen does not offer it, because the search covers it. A plate typed in the search stays in the list's own address (`busca`), as every list keeps its search (6.1; Q72); a plate is never put in a toast or a live message.
 
@@ -150,24 +150,24 @@ The menu button is named "Ações do ticket {código}".
 | Action | What it does | Call |
 |---|---|---|
 | Open the list; filter; page | changes the URL, then the query | `GET /tickets?page=&per_page=&search=&from=&to=&stock_status=&direction=&scale_id=&product_id=&partner_id=&partner_type=&third_party=&corrected=&product_alias_id=&participant_alias_id=` (`weighing_ticket_list`) → `{ data: TicketData[], meta }`, newest second weighing first (`second_weighing_at DESC, id DESC`); removed tickets are not listed. An invalid page, filter value, or period is a 422 `invalid` with `field` (the screen builds valid values; the message goes to the list's `Alert` if it ever happens). `scale_code` exists but is not used (see Filters) |
-| The attention strip | two counts, read from `meta.total` | `GET /tickets?stock_status=awaiting_links&per_page=1` and `GET /tickets?stock_status=rejected&per_page=1` (`weighing_ticket_list`) |
+| The attention strip | one count, read from `meta.total` | `GET /tickets?possible_duplicate=true&per_page=1` (`weighing_ticket_list`) |
 | Limpar filtros | as above | same list call |
 | Row actions | as in the table above | see `ticket.md`, `ticket-correction.md`, `third-party-dialog.md` |
 
-After a row action succeeds, the list and the two counts are fetched again.
+After a row action succeeds, the list, the count of the strip, and the summary of the bell (`GET /scale-reviews/summary`) are fetched again.
 
 ## States and texts
 
 | State | What the user sees |
 |---|---|
-| Loading, first | the real header and the filter bar; 8 skeleton rows (5 list items on a phone). The strip's place stays empty until the counts arrive; the table stays in its skeleton until then too |
+| Loading, first | the real header and the filter bar; 8 skeleton rows (5 list items on a phone). The strip's place stays empty until the count arrives; the table stays in its skeleton until then too |
 | Loading, again | rows at `opacity-60`, `aria-busy` |
 | Empty, the company has no scale | `Empty` with icon `Scale`, title "Nenhum ticket ainda", text "Cadastre a balança e ligue a automação a ela. Os tickets chegam sozinhos depois de cada pesagem.", button "Cadastrar balança" (only with `scale:create`); without that permission, the text only. Known only when the member may read scales; otherwise the next row applies |
 | Empty (the default filters) | `Empty` with icon `ReceiptText`, title "Nenhum ticket neste período", text "Os tickets chegam sozinhos, assim que a balança termina cada pesagem. Escolha um período maior para ver mais.", button "Mudar o período" |
 | Empty, filtered | `Empty` with icon `SearchX`, title "Nada encontrado", text "Nenhum ticket corresponde ao período, à busca e aos filtros escolhidos. Confira o que você escolheu ou limpe os filtros.", button "Limpar filtros" |
 | Empty, "Aguardando vínculo" | the same as the filtered one, with the text "Nenhum ticket está aguardando vínculo. Tudo o que chegou já foi para o estoque ou foi recusado." (a good result, said as such) |
 | Error | `Alert` destructive with the API's message and "Tentar de novo" |
-| Error in the strip's counts | the strip is simply not drawn; the list works |
+| Error in the strip's count | the strip is simply not drawn; the list works |
 | No permission | `ForbiddenState` |
 | Not available (farm) | `NotAvailableState` |
 | A picker without permission | the field is replaced by "Você não tem permissão para ver os produtos." (or "os parceiros"); the other filters keep working |
@@ -182,7 +182,7 @@ After a row action succeeds, the list and the two counts are fetched again.
 - Table `caption` "Lista de tickets da balança"; the first column is the link, named by the code; the actions column header is the hidden text "Ações".
 - The situation, the direction, and the marks are words in badges with icons, never color alone; the situation of a ticket is read in the row ("48213, Entrada, No estoque, Corrigido").
 - The weights are right-aligned text with the unit ("18.000 kg", "33.442,5 kg"); a "—" has the hidden text "não informado". The header "Final" carries the hidden words "peso que vai para o estoque", so the column is named for what it is; the "lançado pelo líquido" line is text, and its `title` repeats it in full without being the only place it is said.
-- The strip is a polite status with a heading; its buttons are real buttons with text that says where they go; the count line is a sentence, not a badge.
+- The strip is a polite status with a heading; its button is a real button with text that says where it goes; the count line is a sentence, not a badge.
 - The result count under the title is announced politely after a filter changes ("21 tickets encontrados"). The period popover, the comboboxes, and the chips behave as in `movements.md`; the chip has a button named "Remover o filtro: só este participante", and focus goes to the page heading after it is removed.
 - Disabled menu items keep their reason as visible text inside the item.
 

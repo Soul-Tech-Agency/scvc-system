@@ -20,7 +20,7 @@ import {
 } from "@/test/register-retries";
 import { restrictedTo } from "@/test/render";
 
-import { manualTicketKeys, ticketKeys } from "../api/keys";
+import { manualTicketKeys, scaleReviewKeys, ticketKeys } from "../api/keys";
 import { MANUAL_TICKET_ID, aManualTicket, reachReview, serveManual, serveRecords } from "../test/manual";
 import { ManualTicketPage } from "./manual-ticket-form";
 
@@ -42,7 +42,7 @@ const ticket: RegisterCase = {
   another: "Registrar e adicionar outro",
   steps: true,
   confirmation: { flag: "weight_confirmed", code: "weight_confirmation_required", button: "Confirmar e registrar" },
-  refreshed: [ticketKeys.lists(), ticketKeys.counts(), manualTicketKeys.all],
+  refreshed: [ticketKeys.lists(), ticketKeys.counts(), scaleReviewKeys.summary(), manualTicketKeys.all],
   serve: () => {
     serveRecords();
     serveManual();

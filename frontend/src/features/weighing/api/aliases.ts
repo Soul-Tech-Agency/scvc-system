@@ -13,6 +13,7 @@ import {
   discountAliasKeys,
   participantAliasKeys,
   productAliasKeys,
+  scaleReviewKeys,
   ticketKeys,
   type DiscountAliasListParams,
   type ParticipantAliasListParams,
@@ -143,6 +144,7 @@ export function useUpdateParticipantAlias() {
       return Promise.all([
         queryClient.invalidateQueries({ queryKey: participantAliasKeys.lists() }),
         queryClient.invalidateQueries({ queryKey: ticketKeys.all }),
+        queryClient.invalidateQueries({ queryKey: scaleReviewKeys.summary() }),
       ]);
     },
   });
@@ -158,6 +160,7 @@ export function useUpdateProductAlias() {
       return Promise.all([
         queryClient.invalidateQueries({ queryKey: productAliasKeys.lists() }),
         queryClient.invalidateQueries({ queryKey: ticketKeys.all }),
+        queryClient.invalidateQueries({ queryKey: scaleReviewKeys.summary() }),
       ]);
     },
   });

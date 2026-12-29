@@ -180,6 +180,8 @@ pub struct ScaleReviewSummary {
     pub removals: i64,
     pub changes: i64,
     pub reasons_pending: i64,
+    pub awaiting_links: i64,
+    pub rejected: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

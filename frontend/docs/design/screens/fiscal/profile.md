@@ -88,7 +88,7 @@ One `Alert`, always first, whose title (`h2`) is the situation in words with the
 | Ready, Homologação | `info` | "Cadastro completo, em homologação" · "A emissão de notas por este sistema ainda não está disponível, nem a de teste." (user, 2026-12-29: every issue is refused today; back to "Pronto para emitir" when issuing works) | none |
 | Ready, Produção | `info` | "Cadastro completo" · "A emissão de notas por este sistema ainda não está disponível, nem a de teste." (same decision) | none |
 
-A certificate that expires within 30 days does not change the block; the certificate section shows the badge and the shell shows the banner (`certificate-expiry-notice.md`).
+A certificate that expires within 30 days does not change the block; the certificate section shows the badge and the bell of the header shows the notice (`certificate-expiry-notice.md`).
 
 ## Fields
 

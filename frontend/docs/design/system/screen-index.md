@@ -60,7 +60,7 @@ The scale (backlog #6, #7, #8), grain merchants only:
 | Descontos da balança | `/balanca/codigos/descontos` | `screens/weighing/discount-aliases.md` |
 | Balança: para revisar (the queue of tickets deleted or changed at the scale, with the decisions) | `/balanca/revisao` (`?aba=exclusoes\|alteracoes`, `balanca`, `mostrar=revisar\|sem-motivo`, `busca`, `pagina`) | `screens/weighing/scale-review.md` |
 | Motivo da exclusão (a dialog and a group of fields; no route) | none | `screens/weighing/scale-removal-reason.md` |
-| Aviso da balança (two banners in the shell and the counter of "Para revisar"; no route) | none | `screens/weighing/scale-review-banner.md` |
+| Avisos da balança e dos tickets (four notices in the bell of the header and the counter of "Para revisar"; no route) | none | `screens/weighing/scale-review-banner.md` |
 | O que a balança fez com o ticket (the scale block, the redo link, the history, "Transporte"; the marks and the filter "Na balança" of the list) | `/balanca/tickets/{id}`, `/balanca/tickets` (`balanca_status`) | `screens/weighing/ticket-scale-status.md` |
 | Estorno automático (removed, user 2026-12-29) | none | `screens/weighing/scale-auto-reversal.md` |
 | Balanças | `/balanca/balancas` | `screens/weighing/scales.md` |
@@ -166,7 +166,7 @@ Fiscal (backlog #11 to #13), both company kinds. The group is Fiscal, and the pr
 | Dados fiscais dos produtos (the products joined with their fiscal data, and the dialog to edit) | `/fiscal/produtos` | `screens/fiscal/product-taxes.md` |
 | Perfil fiscal (dados do emitente, certificado e ambiente) | `/fiscal/perfil` | `screens/fiscal/profile.md` |
 | Enviar certificado digital (a dialog opened from the profile and by `?certificado=enviar`) | none | `screens/fiscal/certificate-dialog.md` |
-| Aviso de certificado a vencer (a banner in the shell) | none | `screens/fiscal/certificate-expiry-notice.md` |
+| Aviso de certificado a vencer (a notice in the bell of the header) | none | `screens/fiscal/certificate-expiry-notice.md` |
 
 The company purge and the data export (backlog #14 and #22). The pages about companies that are gone use the Bare layout (3.7); the banner is in the shell (3.4). Their routes are the API as built (`party_company_request_purge`, `party_company_cancel_purge`, `party_company_request_purge_removed`, `party_company_cancel_purge_removed`, `auth_login_code_confirm_company_purge`, `data_export_company_export_list`, `data_export_company_export_download`); they are in `openapi.json` now:
 

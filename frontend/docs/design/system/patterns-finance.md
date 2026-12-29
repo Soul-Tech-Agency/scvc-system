@@ -55,7 +55,7 @@ Anatomy of the detail page (`screens/finance/purchase.md`, `sale.md`, `withdrawa
 
 ### 6.16 Attention strip
 
-An `Alert` (`warning`, `role="status"`) between the page header and the filters, with the title "{Algo} que precisa de você" and one line per kind of case: the count in words and, at the end of the line, a button that sets the list's filters to those cases (and `periodo=todos` where the list has a period, so the whole history of that situation shows). Created for the tickets list (`screens/weighing/tickets.md`) and reused by the finance lists.
+An `Alert` (`warning`, `role="status"`) between the page header and the filters, with the title "{Algo} que precisa de você" and one line per kind of case: the count in words and, at the end of the line, a button that sets the list's filters to those cases (and `periodo=todos` where the list has a period, so the whole history of that situation shows). Used by the finance lists. The tickets list, where it was born, has it in the bell since 2026-12-27 (3.3).
 
 - The counts are of the whole company, whatever the filters say, read from `meta.total` of a call with `per_page=1` and no period.
 - A line shows only when its count is above 0 and the list is not already filtered to that situation. With every count at 0 the strip is not drawn. The table waits for the counts before leaving its skeleton, so the page does not move under the finger.

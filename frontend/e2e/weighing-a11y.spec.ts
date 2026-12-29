@@ -146,7 +146,6 @@ test.describe("Tickets: accessibility in every state", () => {
     await openAs(page, "/balanca/tickets");
 
     await expect(page.getByRole("link", { name: "48213" }).first()).toBeVisible();
-    await expect(page.getByText("Tickets que precisam de você")).toBeVisible();
     await expectAccessible(page);
 
     await page.getByRole("button", { name: "Ações do ticket 48213" }).first().click();

@@ -23,7 +23,7 @@ const SECOND_SCALE = "01960000-0000-7000-8000-000000000f09";
 function serveSummary() {
   server.use(
     http.get("/scale-reviews/summary", ({ response }) =>
-      response(200).json({ data: { removals: 1, changes: 0, reasons_pending: 1, can_decide: true } }),
+      response(200).json({ data: { removals: 1, changes: 0, reasons_pending: 1, awaiting_links: 0, rejected: 0, can_decide: true } }),
     ),
   );
 }

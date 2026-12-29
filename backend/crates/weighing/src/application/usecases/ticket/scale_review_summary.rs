@@ -44,6 +44,7 @@ mod tests {
 
     use super::*;
     use crate::application::usecases::fixtures::{World, member, owner};
+    use crate::enterprise::value_objects::stock_status::StockStatus;
 
     fn usecase(world: &World) -> ScaleReviewSummaryUseCase {
         ScaleReviewSummaryUseCase::new(world.store.clone())
@@ -85,7 +86,9 @@ mod tests {
             ScaleReviewSummary {
                 removals: 2,
                 changes: 0,
-                reasons_pending: 1
+                reasons_pending: 1,
+                awaiting_links: 3,
+                rejected: 0,
             }
         );
         let other = usecase(&world)
@@ -120,6 +123,40 @@ mod tests {
             ))
             .await
         );
+    }
+
+    #[tokio::test]
+    async fn counts_the_tickets_the_stock_waits_for_or_refused_for_every_reader() {
+        let world = World::new();
+        for external_id in ["1", "2", "3"] {
+            ticket(&world, external_id).await;
+        }
+        let gone = ticket(&world, "4").await;
+        world
+            .store
+            .update_ticket(gone, |ticket| ticket.remove().unwrap());
+
+        let response = usecase(&world)
+            .handle(
+                &member(world.company_id, &["ticket:read"]),
+                ScaleReviewSummaryRequest,
+            )
+            .await
+            .unwrap();
+        assert!(!response.can_decide);
+        assert_eq!(
+            (response.data.awaiting_links, response.data.rejected),
+            (3, 0)
+        );
+
+        let linked = World::new().linked();
+        linked.ticket_in(StockStatus::Rejected).await;
+        let refused = usecase(&linked)
+            .handle(&owner(linked.company_id), ScaleReviewSummaryRequest)
+            .await
+            .unwrap()
+            .data;
+        assert_eq!((refused.awaiting_links, refused.rejected), (0, 1));
     }
 
     #[tokio::test]

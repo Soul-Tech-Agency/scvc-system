@@ -1187,6 +1187,15 @@ impl TicketRepository for FakeStore {
                     .is_some_and(|change| change.status() == ScaleChangeStatus::InReview)
             })
             .count() as i64;
+        let in_stock_situation = |status: StockStatus| {
+            self.tickets()
+                .iter()
+                .filter(|ticket| ticket.company_id() == company_id && !ticket.is_removed())
+                .filter(|ticket| {
+                    ticket.stock().status() == status && !ticket.waits_as_possible_duplicate()
+                })
+                .count() as i64
+        };
         Ok(ScaleReviewSummary {
             removals: pending
                 .iter()
@@ -1197,6 +1206,8 @@ impl TicketRepository for FakeStore {
                 .iter()
                 .filter(|removal| removal.reason().is_none())
                 .count() as i64,
+            awaiting_links: in_stock_situation(StockStatus::AwaitingLinks),
+            rejected: in_stock_situation(StockStatus::Rejected),
         })
     }
 

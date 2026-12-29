@@ -1,18 +1,17 @@
 import { formatCount } from "@/lib/formatters";
 import { PARTNER_TYPE_LABELS, type PartnerType } from "@/lib/records/partners";
+import { PARTICIPANT_CODES_PATH, PRODUCT_CODES_PATH, TICKETS_PATH } from "@/lib/routes";
 
 import type { ManualReason, TicketOrigin } from "./manual-ticket";
 import type { Direction, StockStatus, Ticket, TicketListParams } from "../api/tickets";
 
 export { PARTNER_TYPE_LABELS };
 export type { PartnerType };
+export { PARTICIPANT_CODES_PATH, PRODUCT_CODES_PATH, TICKETS_PATH };
 
-export const TICKETS_PATH = "/balanca/tickets";
 export const NEW_MANUAL_TICKET_PATH = "/balanca/tickets/novo";
 export const SCALES_PATH = "/balanca/balancas";
 export const NEW_SCALE_PATH = "/balanca/balancas/nova";
-export const PARTICIPANT_CODES_PATH = "/balanca/codigos/participantes";
-export const PRODUCT_CODES_PATH = "/balanca/codigos/produtos";
 export const DISCOUNT_CODES_PATH = "/balanca/codigos/descontos";
 
 export const STOCK_STATUSES: readonly StockStatus[] = [
@@ -174,18 +173,6 @@ export function discountsFoundText(total: number): string {
 
 export function codeOptionCountText(count: number): string {
   return plural(count, "código", "códigos");
-}
-
-export function awaitingLinksLine(count: number): string {
-  return count === 1
-    ? "1 ticket aguarda vínculo e ainda não entrou no estoque."
-    : `${formatCount(count)} tickets aguardam vínculo e ainda não entraram no estoque.`;
-}
-
-export function rejectedLine(count: number): string {
-  return count === 1
-    ? "1 ticket foi recusado pelo estoque."
-    : `${formatCount(count)} tickets foram recusados pelo estoque.`;
 }
 
 export function possibleDuplicateLine(count: number): string {

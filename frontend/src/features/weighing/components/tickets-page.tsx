@@ -22,7 +22,7 @@ import { PeriodFilter } from "@/components/shared/period-filter";
 import { ProductCombobox } from "@/components/shared/product-combobox";
 import { SearchInput } from "@/components/shared/search-input";
 import { Button } from "@/components/ui/button";
-import { useCan, useCanAny } from "@/lib/account/active-company-context";
+import { useCan } from "@/lib/account/active-company-context";
 import { periodChipValue, phoneChips } from "@/lib/filter-chip-sources";
 import { focusPageHeading } from "@/lib/focus-page-heading";
 import { searchParser, useListFilters, usePaginationParams } from "@/lib/list-params";
@@ -54,19 +54,15 @@ import {
   OWN_STOCK_LABEL,
   ORIGINS,
   ORIGIN_LABELS,
-  PARTICIPANT_CODES_PATH,
   PARTNER_TYPE_LABELS,
-  PRODUCT_CODES_PATH,
   REMOVED_PARTNER,
   REMOVED_PRODUCT,
   ROLE_FILTER_ORDER,
   SITUATIONS,
   SITUATION_LABELS,
   SITUATION_PARAMS,
-  awaitingLinksLine,
   codeName,
   possibleDuplicateLine,
-  rejectedLine,
   ticketCountText,
   ticketHref,
   ticketsFoundText,
@@ -300,8 +296,6 @@ function TicketsList() {
   const canReadScales = useCan("scale:read");
   const canCreateScale = useCan("scale:create");
   const canCreateManual = useCan(MANUAL_PERMISSION);
-  const canSeeCodes = useCanAny(["participant_alias:read", "product_alias:read"]);
-  const canSeeParticipants = useCan("participant_alias:read");
   const filtersRef = useRef<HTMLDivElement>(null);
   const pagination = usePaginationParams();
   const { filters, setFilters, clearFilters, activeKeys } = useListFilters(ticketFilters);
@@ -309,8 +303,6 @@ function TicketsList() {
   const period = usePeriodParams({ defaultPreset: DEFAULT_PERIOD, allowAll: true });
   const [today] = useState(() => todayInBrasilia());
   const scales = useScales(1, { enabled: canReadScales });
-  const awaiting = useTicketCount("awaiting_links");
-  const rejected = useTicketCount("rejected");
   const duplicates = useTicketCount("conferir_duplicado");
   const entriesFor = useTicketListEntries();
   const chips = useChipNames(filters.participante, filters.produto_balanca);
@@ -349,7 +341,7 @@ function TicketsList() {
   const sheetActive = activeKeys.filter((key) =>
     (SHEET_KEYS as readonly string[]).includes(String(key)),
   ).length;
-  const countsSettled = !awaiting.isPending && !rejected.isPending && !duplicates.isPending;
+  const countsSettled = !duplicates.isPending;
 
   const clearAll = () => {
     clearFilters();
@@ -369,30 +361,6 @@ function TicketsList() {
   };
 
   const lines: AttentionLine[] = [];
-  if ((awaiting.data ?? 0) > 0 && filters.situacao !== "awaiting_links") {
-    lines.push({
-      id: "awaiting_links",
-      text: awaitingLinksLine(awaiting.data ?? 0),
-      actions: (
-        <>
-          <AttentionButton onClick={() => showSituation("awaiting_links")}>Ver tickets</AttentionButton>
-          {canSeeCodes ? (
-            <AttentionButton asChild>
-              <Link href={canSeeParticipants ? PARTICIPANT_CODES_PATH : PRODUCT_CODES_PATH}>Vincular códigos</Link>
-            </AttentionButton>
-          ) : null}
-        </>
-      ),
-    });
-  }
-  if ((rejected.data ?? 0) > 0 && filters.situacao !== "rejected") {
-    lines.push({
-      id: "rejected",
-      text: rejectedLine(rejected.data ?? 0),
-      actions: <AttentionButton onClick={() => showSituation("rejected")}>Ver tickets</AttentionButton>,
-    });
-  }
-
   if ((duplicates.data ?? 0) > 0 && filters.situacao !== "conferir_duplicado") {
     lines.push({
       id: "conferir_duplicado",

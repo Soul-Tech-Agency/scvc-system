@@ -2,7 +2,7 @@
 
 **Route:** `/balanca/revisao` (the tab and filters in the address: `?aba=exclusoes|alteracoes`, `balanca={id}`, `mostrar=revisar|sem-motivo`, `busca`, `pagina`) · **Layout:** App · **Users:** the office clerk (decides each ticket), the owner or manager (follows what the scale deleted or changed and decides what the system did not), the scale operator (reads; phone) · **Permission to open:** owner or `ticket:read`; the decisions and the reason need `ticket:update` · **Company kind:** grain merchant only (a farm gets the "not available" state, 6.7) · **Sidebar:** Balança > "Para revisar" (`navigation.md`)
 
-Rules: `docs/product/features/scale-app.md` (AC-58 to AC-90, decisions of 2026-12-03), `docs/product/features/ticket-correction.md` (AC-16 to AC-30), `docs/adr/0008-ticket-removed-at-scale.md` (Delta 1 §2 to §4, §8; Revisions 1 to 3; §R10). Module: `backend/crates/weighing/docs/` (stock, tickets, corrections). Patterns: `design-system.md` 3.4 (the banner that leads here), 6.1, 6.5, 6.6, 6.7, 6.9, 6.22 (the phone rules this screen follows where they fit), 6.26, 6.27, 7.2, 7.4, 8, 9. Related specs: `scale-removal-reason.md` (the reason, used here), `scale-review-banner.md` (the warning that leads here), `ticket-scale-status.md` (the same status on the ticket).
+Rules: `docs/product/features/scale-app.md` (AC-58 to AC-90, decisions of 2026-12-03), `docs/product/features/ticket-correction.md` (AC-16 to AC-30), `docs/adr/0008-ticket-removed-at-scale.md` (Delta 1 §2 to §4, §8; Revisions 1 to 3; §R10). Module: `backend/crates/weighing/docs/` (stock, tickets, corrections). Patterns: `design-system.md` 3.3 (the bell that leads here), 6.1, 6.5, 6.6, 6.7, 6.9, 6.22 (the phone rules this screen follows where they fit), 6.26, 6.27, 7.2, 7.4, 8, 9. Related specs: `scale-removal-reason.md` (the reason, used here), `scale-review-banner.md` (the warning that leads here), `ticket-scale-status.md` (the same status on the ticket).
 
 ## No automatic reversal (user, 2026-12-29)
 
@@ -287,7 +287,7 @@ After any success: the item leaves the list (or updates in place in "Sem motivo"
 | Error in the summary | the tabs have no counts; the list works |
 | No permission | `ForbiddenState` |
 | Not available (farm) | `NotAvailableState` |
-| Read-only (no `ticket:update`) | the `Alert` `info` above, no decision buttons, links and the reading stay. The page is reachable by the sidebar entry and its counter (`ticket:read`), not by the shell banners, which only users who can correct tickets see |
+| Read-only (no `ticket:update`) | the `Alert` `info` above, no decision buttons, links and the reading stay. The page is reachable by the sidebar entry and its counter (`ticket:read`), not by the notices in the bell, which only users who can correct tickets see |
 | The stock is answering (a decision was just made) | the item is gone from the list; no spinner on the page |
 | Success | the toasts of each dialog and the polite status |
 

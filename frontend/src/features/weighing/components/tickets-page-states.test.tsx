@@ -13,7 +13,7 @@ import { server } from "@/test/msw/server";
 import { resetNavigation } from "@/test/navigation";
 import { restrictedTo } from "@/test/render";
 
-import { ticketKeys } from "../api/keys";
+import { scaleReviewKeys, ticketKeys } from "../api/keys";
 import type { Ticket } from "../api/tickets";
 import {
   aDoNotPost,
@@ -72,15 +72,14 @@ describe("TicketsPage states", () => {
   afterEach(() => vi.useRealTimers());
 
   describe("the attention strip", () => {
-    it("says one ticket in the singular, for both kinds", async () => {
-      serveTickets(() => [posted], { awaiting: 1, rejected: 1 });
+    it("says one possible duplicate in the singular", async () => {
+      serveTickets(() => [posted], { duplicates: 1 });
       renderPage(<TicketsPage />);
 
-      expect(await screen.findByText("1 ticket aguarda vínculo e ainda não entrou no estoque.")).toBeInTheDocument();
-      expect(screen.getByText("1 ticket foi recusado pelo estoque.")).toBeInTheDocument();
+      expect(await screen.findByText("1 ticket pode ser duplicado. Confira antes de lançar.")).toBeInTheDocument();
     });
 
-    it("is not drawn when both counts are zero", async () => {
+    it("is not drawn when no ticket waits as a possible duplicate", async () => {
       serveTickets(() => [posted]);
       renderPage(<TicketsPage />);
 
@@ -88,29 +87,22 @@ describe("TicketsPage states", () => {
       expect(screen.queryByText("Tickets que precisam de você")).not.toBeInTheDocument();
     });
 
-    it("sets the rejected situation and every period with the button of the rejected line", async () => {
-      const served = serveTickets(() => [rejected], { awaiting: 2, rejected: 3 });
+    it("sets the situation and every period with its button, and hides once filtered to it", async () => {
+      const served = serveTickets(() => [posted], { duplicates: 3 });
       const spy = urlUpdates();
       renderPage(<TicketsPage />, { onUrlUpdate: spy });
 
-      const line = (await screen.findByText("3 tickets foram recusados pelo estoque.")).closest("li");
+      const line = (await screen.findByText("3 tickets podem ser duplicados. Confira antes de lançar.")).closest("li");
       await userEvent.click(within(line as HTMLElement).getByRole("button", { name: "Ver tickets" }));
 
-      await waitFor(() => expect(lastQuery(served).get("stock_status")).toBe("rejected"));
+      await waitFor(() => expect(lastQuery(served).get("possible_duplicate")).toBe("true"));
       expect(lastQuery(served).get("from")).toBeNull();
-      expect(lastUrl(spy).get("situacao")).toBe("rejected");
+      expect(lastUrl(spy).get("situacao")).toBe("conferir_duplicado");
       expect(lastUrl(spy).get("periodo")).toBe("todos");
+      expect(screen.queryByText("Tickets que precisam de você")).not.toBeInTheDocument();
     });
 
-    it("hides the line of the situation the list is already filtered to, and keeps the other", async () => {
-      serveTickets(() => [rejected], { awaiting: 2, rejected: 3 });
-      renderPage(<TicketsPage />, { searchParams: "?situacao=rejected&periodo=todos" });
-
-      expect(await screen.findByText("2 tickets aguardam vínculo e ainda não entraram no estoque.")).toBeInTheDocument();
-      expect(screen.queryByText("3 tickets foram recusados pelo estoque.")).not.toBeInTheDocument();
-    });
-
-    it("counts the whole company: no period, no filter, one ticket per page", async () => {
+    it("counts the whole company, and only the possible duplicates: the bell has the others", async () => {
       const seen: URLSearchParams[] = [];
       server.use(
         http.get("/tickets", ({ request, response }) => {
@@ -124,33 +116,11 @@ describe("TicketsPage states", () => {
       );
       renderPage(<TicketsPage />, { searchParams: "?sentido=outbound&busca=ABC&periodo=todos" });
 
-      await screen.findByText("4 tickets aguardam vínculo e ainda não entraram no estoque.");
-      expect(
-        seen.map((query) => [query.get("stock_status"), query.get("possible_duplicate")].join(" ").trim()).sort(),
-      ).toEqual(["awaiting_links", "rejected false", "true"]);
-      for (const query of seen) {
-        expect(query.get("direction")).toBeNull();
-        expect(query.get("search")).toBeNull();
-        expect(query.get("from")).toBeNull();
-      }
+      await screen.findByText("4 tickets podem ser duplicados. Confira antes de lançar.");
+      expect(seen.map((query) => query.toString())).toEqual(["possible_duplicate=true&per_page=1"]);
     });
 
-    it("sends to the participants codes, or to the products when only those are readable, and hides the link without both", async () => {
-      serveTickets(() => [posted], { awaiting: 2 });
-      const first = renderPage(<TicketsPage />, { membership: restrictedTo("ticket:read", "product_alias:read") });
-      expect(await screen.findByRole("link", { name: "Vincular códigos" })).toHaveAttribute(
-        "href",
-        "/balanca/codigos/produtos",
-      );
-      first.unmount();
-
-      serveTickets(() => [posted], { awaiting: 2 });
-      renderPage(<TicketsPage />, { membership: restrictedTo("ticket:read") });
-      await screen.findByText("2 tickets aguardam vínculo e ainda não entraram no estoque.");
-      expect(screen.queryByRole("link", { name: "Vincular códigos" })).not.toBeInTheDocument();
-    });
-
-    it("keeps the table in its skeleton until the counts arrive", async () => {
+    it("keeps the table in its skeleton until the count arrives", async () => {
       server.use(
         http.get("/tickets", async ({ request, response }) => {
           const query = new URL(request.url).searchParams;
@@ -667,7 +637,7 @@ describe("TicketsPage states", () => {
       expect(within(outside).getByRole("menuitem", { name: "Remover" })).not.toHaveAttribute("aria-disabled", "true");
     });
 
-    it("undoes a launch from the row, toasts, and reads the list and the counts again", async () => {
+    it("undoes a launch from the row, toasts, and reads the list, the count, and the summary of the bell again", async () => {
       let counts = 0;
       let lists = 0;
       const success = vi.spyOn(notify, "success");
@@ -685,7 +655,8 @@ describe("TicketsPage states", () => {
           response(200).json({ data: { ...posted, stock_status: "reversal_requested" } satisfies Ticket }),
         ),
       );
-      renderPage(<TicketsPage />);
+      const { queryClient } = renderPage(<TicketsPage />);
+      queryClient.setQueryData(scaleReviewKeys.summary(), null);
 
       await userEvent.click(within(await openMenu("48213")).getByRole("menuitem", { name: "Desfazer lançamento" }));
       const dialog = await screen.findByRole("alertdialog", { name: "Desfazer o lançamento do ticket 48213?" });
@@ -695,6 +666,7 @@ describe("TicketsPage states", () => {
       await waitFor(() => expect(success).toHaveBeenCalledWith("Desfazendo o lançamento no estoque."));
       await waitFor(() => expect(lists).toBeGreaterThan(before.lists));
       await waitFor(() => expect(counts).toBeGreaterThan(before.counts));
+      expect(queryClient.getQueryState(scaleReviewKeys.summary())?.isInvalidated).toBe(true);
     });
 
     it("relaunches from the row and toasts what the stock answered", async () => {
@@ -924,6 +896,7 @@ describe("TicketsPage states", () => {
       await userEvent.click(within(sheet).getByRole("button", { name: "Aplicar" }));
 
       await waitFor(() => expect(lastQuery(served).get("stock_status")).toBe("rejected"));
+      expect(lastQuery(served).get("possible_duplicate")).toBe("false");
       expect(screen.getByRole("button", { name: "Filtros (1)" })).toBeInTheDocument();
     });
 

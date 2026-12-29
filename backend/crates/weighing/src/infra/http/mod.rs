@@ -3594,7 +3594,10 @@ mod tests {
         assert_eq!(status, StatusCode::OK, "{summary}");
         assert_eq!(
             summary["data"],
-            json!({ "removals": 1, "changes": 0, "reasons_pending": 1, "can_decide": false })
+            json!({
+                "removals": 1, "changes": 0, "reasons_pending": 1,
+                "awaiting_links": 2, "rejected": 0, "can_decide": false
+            })
         );
 
         let (status, refused) = api
@@ -3678,7 +3681,10 @@ mod tests {
         let (_, summary) = api.owner(Method::GET, "/scale-reviews/summary", None).await;
         assert_eq!(
             summary["data"],
-            json!({ "removals": 0, "changes": 0, "reasons_pending": 0, "can_decide": true })
+            json!({
+                "removals": 0, "changes": 0, "reasons_pending": 0,
+                "awaiting_links": 2, "rejected": 0, "can_decide": true
+            })
         );
         let (status, again) = api
             .owner(

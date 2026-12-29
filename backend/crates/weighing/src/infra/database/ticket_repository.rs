@@ -2681,10 +2681,24 @@ impl TicketRepository for PgTicketRepository {
         .bind(company_id)
         .fetch_one(&self.pool)
         .await?;
+        let (awaiting_links, rejected): (i64, i64) = sqlx::query_as(
+            "SELECT count(*) FILTER (WHERE k.stock_status = 'awaiting_links'),
+                    count(*) FILTER (WHERE k.stock_status = 'rejected'
+                      AND k.stock_rejection IS DISTINCT FROM 'possible_duplicate')
+             FROM weighing.ticket_stock k
+             JOIN weighing.tickets t ON t.id = k.ticket_id
+             WHERE t.company_id = $1 AND t.deleted_at IS NULL
+               AND k.stock_status IN ('awaiting_links', 'rejected')",
+        )
+        .bind(company_id)
+        .fetch_one(&self.pool)
+        .await?;
         Ok(ScaleReviewSummary {
             removals,
             changes,
             reasons_pending,
+            awaiting_links,
+            rejected,
         })
     }
 
@@ -3287,6 +3301,68 @@ mod tests {
             .unwrap();
         assert_eq!(page.total, 3);
         assert_eq!(page.items.len(), 1);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_summary_counts_the_stock_situations_as_the_list_does(pool: PgPool) {
+        let pg = PgWorld::new(pool.clone()).await;
+        let mut tickets = Vec::new();
+        for external_id in ["1", "2", "3", "4", "5", "6", "7", "8"] {
+            let mut request = pg.request();
+            request.external_id = external_id.to_string();
+            tickets.push(pg.import(request).await.id());
+        }
+        sqlx::query(
+            "UPDATE weighing.ticket_stock
+             SET stock_status = 'rejected',
+                 stock_rejection = CASE WHEN ticket_id = ANY($2) THEN 'possible_duplicate'
+                   ELSE 'insufficient_stock' END
+             WHERE ticket_id = ANY($1 || $2)",
+        )
+        .bind(&tickets[..3])
+        .bind(&tickets[6..])
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query("UPDATE weighing.tickets SET deleted_at = now() WHERE id = ANY($1)")
+            .bind([tickets[0], tickets[3]].as_slice())
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        let summary = pg
+            .tickets()
+            .scale_review_summary(pg.company_id())
+            .await
+            .unwrap();
+
+        assert_eq!((summary.awaiting_links, summary.rejected), (2, 2));
+        for (status, possible_duplicate, count) in [
+            (StockStatus::AwaitingLinks, None, summary.awaiting_links),
+            (StockStatus::Rejected, Some(false), summary.rejected),
+            (StockStatus::Rejected, None, 4),
+        ] {
+            let listed = pg
+                .tickets()
+                .list(
+                    pg.company_id(),
+                    &TicketFilter {
+                        stock_status: Some(status),
+                        possible_duplicate,
+                        ..TicketFilter::default()
+                    },
+                    &PageRequest::new(None, None).unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(count, listed.total, "{status:?} {possible_duplicate:?}");
+        }
+        let elsewhere = pg
+            .tickets()
+            .scale_review_summary(Uuid::now_v7())
+            .await
+            .unwrap();
+        assert_eq!(elsewhere, ScaleReviewSummary::default());
     }
 
     #[sqlx::test(migrations = false)]

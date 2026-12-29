@@ -2,7 +2,7 @@ import "./process-shim";
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { Info, TriangleAlert, XCircle } from "lucide-react";
+import { TriangleAlert, WifiOff } from "lucide-react";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
@@ -211,19 +211,8 @@ function SharedBlocks() {
         >
           Esta companhia será apagada em 15/10/2026 às 14:30.
         </ShellBanner>
-        <ShellBanner
-          variant="info"
-          icon={Info}
-          action={
-            <Button asChild variant="outline" size="sm" className={BANNER_ACTION_CLASSES}>
-              <a href="/fiscal/perfil?certificado=enviar">Enviar novo certificado</a>
-            </Button>
-          }
-        >
-          O certificado digital vence em 30 dias (13/11/2026).
-        </ShellBanner>
-        <ShellBanner variant="destructive" icon={XCircle}>
-          O certificado digital venceu em 14/10/2026 e a companhia não pode emitir notas fiscais.
+        <ShellBanner variant="warning" icon={WifiOff}>
+          Sem conexão com a internet. Você pode ver o que já carregou, mas não pode salvar.
         </ShellBanner>
       </section>
       <section className="flex flex-col gap-3">

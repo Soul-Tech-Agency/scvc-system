@@ -133,7 +133,7 @@ Some filters need one sentence to say what they match (the contracts' "Parceiro"
 
 ### What does not belong in the filter area
 
-The bar is directly above the data it filters; the only thing allowed between them besides the screen's own totals is the scope note of an applied filter (above). Alerts ("Tickets que precisam de você"), totals, and descriptions are page content: they go above the bar (alerts) or are the screen's own decision (totals, see the contracts question in the report). The page header description is not part of the filter budget.
+The bar is directly above the data it filters; the only thing allowed between them besides the screen's own totals is the scope note of an applied filter (above). Alerts ("Vendas que precisam de você"), totals, and descriptions are page content: they go above the bar (alerts) or are the screen's own decision (totals, see the contracts question in the report). The page header description is not part of the filter budget.
 
 ## "Mais filtros" on desktop
 

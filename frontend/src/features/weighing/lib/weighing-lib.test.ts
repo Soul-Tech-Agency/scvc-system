@@ -3,10 +3,8 @@ import { describe, expect, it } from "vitest";
 import { aTicket, aTicketParticipant, aTicketProduct } from "../test/factories";
 import { correctionDefaults, correctionDiff } from "./correction";
 import {
-  awaitingLinksLine,
   codeCountText,
   codeName,
-  rejectedLine,
   scaleCountText,
   ticketCountText,
   ticketsFoundText,
@@ -31,9 +29,6 @@ describe("labels", () => {
     expect(scaleCountText(2)).toBe("2 balanças");
     expect(codeCountText(9, true)).toBe("9 códigos sem vínculo");
     expect(codeCountText(1, false)).toBe("1 código");
-    expect(awaitingLinksLine(1)).toBe("1 ticket aguarda vínculo e ainda não entrou no estoque.");
-    expect(awaitingLinksLine(12)).toBe("12 tickets aguardam vínculo e ainda não entraram no estoque.");
-    expect(rejectedLine(3)).toBe("3 tickets foram recusados pelo estoque.");
   });
 
   it("names a code the scale left blank by its code", () => {

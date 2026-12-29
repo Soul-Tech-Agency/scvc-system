@@ -22,7 +22,7 @@ configure({ asyncUtilTimeout: 8_000 });
 
 const SECOND_ID = "01960000-0000-7000-8000-000000000e02";
 
-function serveSummary(summary = { removals: 2, changes: 0, reasons_pending: 1, can_decide: true }) {
+function serveSummary(summary = { removals: 2, changes: 0, reasons_pending: 1, awaiting_links: 0, rejected: 0, can_decide: true }) {
   server.use(http.get("/scale-reviews/summary", ({ response }) => response(200).json({ data: summary })));
 }
 
@@ -117,7 +117,7 @@ describe("ScaleReviewPage", () => {
     );
     server.use(
       http.get("/scale-reviews/summary", ({ response }) =>
-        response(200).json({ data: { removals: removed ? 1 : 2, changes: 0, reasons_pending: 1, can_decide: true } }),
+        response(200).json({ data: { removals: removed ? 1 : 2, changes: 0, reasons_pending: 1, awaiting_links: 0, rejected: 0, can_decide: true } }),
       ),
     );
     const success = vi.spyOn(notify, "success");
@@ -263,7 +263,7 @@ describe("ScaleReviewPage", () => {
   });
 
   it("shows the empty states, the filtered empty state and the Alterações tab", async () => {
-    serveSummary({ removals: 0, changes: 0, reasons_pending: 0, can_decide: true });
+    serveSummary({ removals: 0, changes: 0, reasons_pending: 0, awaiting_links: 0, rejected: 0, can_decide: true });
     const served = serveQueue(() => []);
     renderPage(<ScaleReviewPage />);
 

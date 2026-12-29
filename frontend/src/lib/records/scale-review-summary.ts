@@ -4,6 +4,7 @@ import { api, dataOf } from "@/lib/api/client";
 import type { components } from "@/lib/api/schema";
 import { WEIGHING_KINDS, type CompanyKind } from "@/lib/navigation";
 import { hasPermission, type Membership } from "@/lib/permissions";
+import { isUnauthenticated } from "@/lib/query-client";
 
 export type ScaleReviewSummary = components["schemas"]["ScaleReviewSummaryData"];
 
@@ -11,8 +12,13 @@ export const SCALE_REVIEW_HREF = "/balanca/revisao";
 export const SCALE_REVIEW_SUMMARY_KEY = ["weighing", "scale-reviews", "summary"] as const;
 export const SUMMARY_REFRESH_MS = 60_000;
 
+const NEWER_COUNTS: Pick<ScaleReviewSummary, "awaiting_links" | "rejected"> = {
+  awaiting_links: 0,
+  rejected: 0,
+};
+
 export async function fetchScaleReviewSummary(signal?: AbortSignal): Promise<ScaleReviewSummary> {
-  return dataOf(await api.GET("/scale-reviews/summary", { signal })).data;
+  return { ...NEWER_COUNTS, ...dataOf(await api.GET("/scale-reviews/summary", { signal })).data };
 }
 
 export function scaleReviewSummaryQueryOptions() {
@@ -22,10 +28,11 @@ export function scaleReviewSummaryQueryOptions() {
   });
 }
 
-export function useScaleReviewSummaryQuery(enabled = true) {
+export function useScaleReviewSummaryQuery(enabled = true, inHiddenTab = false) {
   return useQuery({
     ...scaleReviewSummaryQueryOptions(),
-    refetchInterval: SUMMARY_REFRESH_MS,
+    refetchInterval: (query) => (isUnauthenticated(query.state.error) ? false : SUMMARY_REFRESH_MS),
+    refetchIntervalInBackground: inHiddenTab,
     refetchOnWindowFocus: true,
     retry: false,
     enabled,
@@ -34,10 +41,6 @@ export function useScaleReviewSummaryQuery(enabled = true) {
 
 function isWeighingCompany(kind: CompanyKind): boolean {
   return WEIGHING_KINDS.includes(kind);
-}
-
-export function canSeeScaleReviewBanners(kind: CompanyKind, membership: Membership | null | undefined): boolean {
-  return isWeighingCompany(kind) && hasPermission(membership, "ticket:update");
 }
 
 export function canSeeScaleReviewCounter(kind: CompanyKind, membership: Membership | null | undefined): boolean {

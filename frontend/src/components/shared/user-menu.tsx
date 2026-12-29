@@ -61,8 +61,8 @@ export function UserMenu({
               {initialsOf(name)}
             </AvatarFallback>
           </Avatar>
-          <span className="max-w-40 truncate max-md:sr-only">{firstNameOf(name)}</span>
-          <ChevronDown aria-hidden="true" className="text-muted-foreground max-md:hidden" />
+          <span className="max-w-40 truncate max-md:sr-only @max-[32rem]/header:sr-only">{firstNameOf(name)}</span>
+          <ChevronDown aria-hidden="true" className="text-muted-foreground max-md:hidden @max-[32rem]/header:hidden" />
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-64">

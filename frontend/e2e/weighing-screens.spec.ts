@@ -68,8 +68,7 @@ function weighing(extra: Handlers = {}): Handlers {
     "GET /tickets": (request) => {
       const query = new URL(request.url()).searchParams;
       if (query.get("per_page") === "1") {
-        const total = query.get("stock_status") === "awaiting_links" ? 12 : query.get("possible_duplicate") === "true" ? 0 : 3;
-        return { status: 200, body: { data: [], meta: { page: 1, per_page: 1, total } } };
+        return { status: 200, body: { data: [], meta: { page: 1, per_page: 1, total: 0 } } };
       }
       return { status: 200, body: pageOf(tickets, 20) };
     },
@@ -149,12 +148,10 @@ test.describe("Balanças", () => {
 });
 
 test.describe("Tickets", () => {
-  test("lists the tickets with the attention strip, accessible at every width", { tag: "@visual" }, async ({ page }) => {
+  test("lists the tickets, accessible at every width", { tag: "@visual" }, async ({ page }) => {
     await openAs(page, "/balanca/tickets");
 
     await expect(page).toHaveTitle("Tickets · SCVC Sistemas");
-    await expect(page.getByRole("heading", { level: 2, name: "Tickets que precisam de você" })).toBeVisible();
-    await expect(page.getByText("12 tickets aguardam vínculo e ainda não entraram no estoque.")).toBeVisible();
     await expect(page.getByRole("link", { name: "48213" }).first()).toBeVisible();
     await expectAccessible(page);
   });
