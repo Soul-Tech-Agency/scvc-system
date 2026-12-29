@@ -8,11 +8,11 @@ export const HARVEST_CLOSING_MESSAGES = {
   price: "Informe o preço da sobra por saca.",
   positive: "Informe um valor maior que zero.",
   reasonRequired: "Informe o motivo da reabertura.",
-  reasonShort: "Use pelo menos 3 caracteres.",
-  reasonLong: "Use no máximo 500 caracteres.",
+  reasonShort: "Use pelo menos 10 caracteres.",
+  reasonLong: "O motivo é longo demais. Resuma o texto.",
 };
 
-export const REOPEN_REASON_MIN = 3;
+export const REOPEN_REASON_MIN = 10;
 export const REOPEN_REASON_MAX = 500;
 
 export type ClosingProductInput = { included: string[]; price: NumberFieldValue };
@@ -88,10 +88,6 @@ export function harvestClosingSchema(preview: HarvestClosingPreview) {
           }),
       }),
     );
-}
-
-export function reasonLength(reason: string): number {
-  return reason.trim().length;
 }
 
 export const reopenSchema = z.object({

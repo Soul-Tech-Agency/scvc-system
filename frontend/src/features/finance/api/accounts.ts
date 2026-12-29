@@ -60,8 +60,11 @@ export async function updateAccount(id: string, body: UpdateAccountBody): Promis
   return dataOf(await api.PATCH("/accounts/{id}", { params: { path: { id } }, body })).data;
 }
 
-export async function removeAccount(id: string): Promise<Account> {
-  return dataOf(await api.DELETE("/accounts/{id}", { params: { path: { id } } })).data;
+export type RemoveAccountInput = { id: string; confirmClosedMonths?: boolean };
+
+export async function removeAccount({ id, confirmClosedMonths }: RemoveAccountInput): Promise<Account> {
+  const query = confirmClosedMonths ? { confirm_closed_months: true } : {};
+  return dataOf(await api.DELETE("/accounts/{id}", { params: { path: { id }, query } })).data;
 }
 
 export async function fetchRemovedAccounts(

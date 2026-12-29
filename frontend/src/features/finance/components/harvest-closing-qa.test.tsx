@@ -231,7 +231,7 @@ describe("Reabrir safra (QA)", () => {
     expect(await seriousAxeViolations(document.body, { modalOpen: true })).toEqual([]);
   });
 
-  it("refuses a reason longer than 500 characters", async () => {
+  it("refuses a reason over the technical ceiling", async () => {
     const user = userEvent.setup();
     serveClosing(() => aClosing());
     serveClosings(() => [aClosing()]);
@@ -242,7 +242,7 @@ describe("Reabrir safra (QA)", () => {
     await user.click(reason);
     await user.paste("a".repeat(501));
     await user.click(within(dialog).getByRole("button", { name: "Reabrir safra" }));
-    expect(await within(dialog).findByText("Use no máximo 500 caracteres.")).toBeInTheDocument();
+    expect(await within(dialog).findByText("O motivo é longo demais. Resuma o texto.")).toBeInTheDocument();
   });
 
   it("sends the same reason again after a lost connection", async () => {

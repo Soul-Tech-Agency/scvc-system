@@ -87,6 +87,7 @@ An entry of a removed account keeps the account's balance until the account is r
 | `account_name_in_use` | 409 | Já existe uma conta ou um cartão com este nome nesta companhia. | account `register`, `update` or `restore` with the name of another account not removed |
 | `account_has_transactions` | 422 | O tipo da conta não pode mudar depois do primeiro lançamento. (`field: kind`) / A data de abertura não pode ficar depois do primeiro lançamento ({dd/mm/aaaa}). (`field: opening_on`) / A conta tem lançamentos e não pode ser apagada. | account `update` of the kind after a transaction, or of the opening date after the first live one; account `purge` of an account with transactions |
 | `account_has_balance` | 422 | A conta ainda tem saldo. Zere o saldo antes de remover. | account `remove` with a balance |
+| `account_has_closed_months` | 422 | Esta conta tem meses fechados até {mm/aaaa}. Só um dono pode removê-la, confirmando. | account `remove` with a live close, unless an owner sends `confirm_closed_months` (user, 2026-12-29) |
 | `transaction_from_settlement` | 422 | Este lançamento é de uma baixa: estorne a baixa para removê-lo. | transaction `remove` of a settlement's transaction |
 
 ## Tables

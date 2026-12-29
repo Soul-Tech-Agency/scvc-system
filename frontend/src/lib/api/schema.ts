@@ -22865,7 +22865,10 @@ export interface operations {
     };
     finance_account_remove: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Required `true`, from an owner, for an account with closed months */
+                confirm_closed_months?: boolean;
+            };
             header?: {
                 /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
                 "X-Company-Id"?: components["parameters"]["XCompanyId"];
@@ -22932,7 +22935,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The balance is not zero (`account_has_balance`), or a card not removed debits the account (`account_has_card`), or it is a credit card's own account (`card_has_bills`) */
+            /** @description The balance is not zero (`account_has_balance`), or a card not removed debits the account (`account_has_card`), or it is a credit card's own account (`card_has_bills`), or it has closed months and the caller is not an owner confirming with `confirm_closed_months` (`account_has_closed_months`) */
             422: {
                 headers: {
                     [name: string]: unknown;

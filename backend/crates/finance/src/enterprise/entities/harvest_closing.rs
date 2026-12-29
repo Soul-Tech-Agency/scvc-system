@@ -9,7 +9,7 @@ use crate::enterprise::value_objects::money::value_of;
 use crate::enterprise::value_objects::owner_group::OwnerGroup;
 use crate::enterprise::value_objects::surplus_status::SurplusStatus;
 
-const REASON_MIN: usize = 3;
+const REASON_MIN: usize = 10;
 const REASON_MAX: usize = 500;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -306,14 +306,21 @@ impl HarvestClosing {
         }
         let reason = reason.trim();
         let length = reason.chars().count();
-        if !(REASON_MIN..=REASON_MAX).contains(&length)
+        if length > REASON_MAX {
+            return Err(DomainError::Invalid {
+                field: "reason",
+                message: "O motivo é longo demais. Resuma o texto.".to_string(),
+            });
+        }
+        if length < REASON_MIN
             || reason
                 .chars()
                 .any(|char| char.is_control() && char != '\n' && char != '\r')
         {
             return Err(DomainError::Invalid {
                 field: "reason",
-                message: "Informe o motivo da reabertura, de 3 a 500 caracteres.".to_string(),
+                message: "Informe o motivo da reabertura, com pelo menos 10 caracteres."
+                    .to_string(),
             });
         }
         self.reopened_at = Some(at);

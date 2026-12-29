@@ -137,9 +137,9 @@ flowchart TD
 
 | Label | Type | Required | Default | Validation message | API field |
 |---|---|---|---|---|---|
-| Motivo da reabertura | `Textarea`, 3 rows, counter "0/500" | yes | empty; autofocus | "Informe o motivo da reabertura." · "Use pelo menos 3 caracteres." · "Use no máximo 500 caracteres." (counted without the spaces at the ends, as in a ticket's correction) | `reason` |
+| Motivo da reabertura | `Textarea`, 3 rows, no counter | yes | empty; autofocus | "Informe o motivo da reabertura." · "Use pelo menos 10 caracteres." · "O motivo é longo demais. Resuma o texto." (only past the technical ceiling) (counted without the spaces at the ends, as in a ticket's correction) | `reason` |
 
-The limits are the API's: 3 to 500 characters after trimming, line breaks allowed (so the field is a `Textarea` and Enter is a line break).
+The limits are the API's: at least 10 characters after trimming (user, 2026-12-29), with 500 as a technical ceiling that the screen does not show, line breaks allowed (so the field is a `Textarea` and Enter is a line break).
 
 **Success** (200 with the closing now reopened): the dialog closes, the toast says "Safra reaberta.", and the page shows the reopened state below. **Errors:** 422 `invalid` on `reason` under the field; 422 `harvest_closing_reopened` ("Este fechamento já foi reaberto em {dd/mm/aaaa}."), 422 `harvest_closing_surplus_pending` ("O estoque ainda está lançando a sobra deste fechamento. Tente de novo em instantes."), and 409 `conflict` (a reopening and a closing at the same moment, by the closing's version) as an `Alert` destructive inside the dialog with the API's message and the button "Atualizar" (reads the closing again and closes the dialog); 404 `not_found` as the not-found state; 403 as a toast, with the member's permissions refreshed (section 8); network failure as an `Alert` destructive "Sem conexão com o servidor. Confira a internet e tente de novo." with what was typed kept.
 
@@ -239,7 +239,7 @@ The balances (owners) of a closing are kept "as before the sobra", and the sobra
 - Real tables with hidden captions; the sobra's equation ("346,65 sc (20.799 kg) × R$ 120,00 / sc = R$ 41.598,00") is one line of text; the status is a word with an icon, never color alone; the badge `Parcial` carries its explanation in `title` and, as text, in the "Parcial explanation" line, because a `title` alone does not reach everyone.
 - The wait follows 6.13: hidden polite statuses when a status settles, `aria-busy` while reading again, no focus moved.
 - A link's name says where it goes ("Ver o ticket 1201", "Ver o ajuste no estoque").
-- Reopening (slice 2): the dialog has a title and a description, focus starts in the reason, the error under the reason is tied by `aria-describedby`, and the counter is `aria-hidden`; the disabled menu item keeps its reason as visible text ("Espere o estoque responder."); after "Safra reaberta." a hidden polite status says "Fechamento reaberto. Você pode fechar a safra de novo."; the badge `Reaberto` is a word with an icon; the history is a real table with `aria-current="page"` on the page's own row.
+- Reopening (slice 2): the dialog has a title and a description, focus starts in the reason, the error under the reason is tied by `aria-describedby`; the disabled menu item keeps its reason as visible text ("Espere o estoque responder."); after "Safra reaberta." a hidden polite status says "Fechamento reaberto. Você pode fechar a safra de novo."; the badge `Reaberto` is a word with an icon; the history is a real table with `aria-current="page"` on the page's own row.
 
 ## Acceptance criteria covered
 
@@ -260,7 +260,7 @@ Slice 2 (reopening) has no acceptance criteria in `harvest-close.md` yet; the de
 
 ## Open points
 
-- **Reopening** (slice 2) follows the user's decision and the module's docs, which now settle what the design had to propose before: the route and the fields (`status`, `reopened_*`), the limits of the reason (3 to 500), the two refusals, one closing in force per harvest, the loads of a `Rejected` sobra proposed again, and the new closing's "Resultado total" including the earlier sobra as "Sobra já lançada". Nothing about reopening is assumed any more; the generated `schema.ts` confirms the names.
+- **Reopening** (slice 2) follows the user's decision and the module's docs, which now settle what the design had to propose before: the route and the fields (`status`, `reopened_*`), the limits of the reason (at least 10; 500 only as a technical ceiling), the two refusals, one closing in force per harvest, the loads of a `Rejected` sobra proposed again, and the new closing's "Resultado total" including the earlier sobra as "Sobra já lançada". Nothing about reopening is assumed any more; the generated `schema.ts` confirms the names.
 - The confirmation of the closing form has two texts, one for slice 1 (a closing cannot be undone) and one for slice 2 (it can be reopened); both are written in `harvest-closing-form.md`. The module's docs already contain the reopening, so `frontend-dev` ships the second text if the two slices go out together.
 - **The tickets' situation** is not on the page: a column would need one read per ticket. If the closing's response carried each ticket's stock situation, the loads table would show it with the badges of 6.9 and the sentence under it could be dropped.
 - **A page that lists the company's closings** (every harvest) is not designed; the position reaches the closing of a harvest, and, from slice 2, the history section reaches the others of the same harvest.

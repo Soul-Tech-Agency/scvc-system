@@ -149,9 +149,9 @@ describe("HarvestClosingPage", () => {
     await waitFor(() => expect(reason).toHaveFocus());
     await user.click(within(dialog).getByRole("button", { name: "Reabrir safra" }));
     expect(await within(dialog).findByText("Informe o motivo da reabertura.")).toBeInTheDocument();
-    await user.type(reason, "ab");
+    await user.type(reason, "Errou ali");
     await user.click(within(dialog).getByRole("button", { name: "Reabrir safra" }));
-    expect(await within(dialog).findByText("Use pelo menos 3 caracteres.")).toBeInTheDocument();
+    expect(await within(dialog).findByText("Use pelo menos 10 caracteres.")).toBeInTheDocument();
 
     await user.clear(reason);
     await user.type(reason, "  Compra registrada depois ");

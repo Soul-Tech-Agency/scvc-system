@@ -579,7 +579,13 @@ async fn a_correction_racing_the_removal_of_its_accounts_never_leaves_a_removed_
                     ..change(row.id(), 0)
                 },
             ),
-            remove.handle(&owner, RemoveAccountRequest { id: target.id() }),
+            remove.handle(
+                &owner,
+                RemoveAccountRequest {
+                    id: target.id(),
+                    confirm_closed_months: false
+                }
+            ),
         );
         assert!(moved.is_err() || removed_target.is_err(), "round {round}");
 
@@ -593,7 +599,13 @@ async fn a_correction_racing_the_removal_of_its_accounts_never_leaves_a_removed_
                     ..change(row.id(), 0)
                 },
             ),
-            remove.handle(&owner, RemoveAccountRequest { id: saved.id() }),
+            remove.handle(
+                &owner,
+                RemoveAccountRequest {
+                    id: saved.id(),
+                    confirm_closed_months: false
+                }
+            ),
         );
         let saved_removed: bool =
             sqlx::query_scalar("SELECT deleted_at IS NOT NULL FROM finance.accounts WHERE id = $1")
@@ -710,7 +722,13 @@ async fn qa_a_row_on_a_removed_account_accepts_category_and_date_but_not_a_balan
     let saved = pg.account("Antiga", 1_000).await;
     let row = pg.spend(&saved, 1_000, "2026-10-10").await;
     RemoveAccountUseCase::new(pg.repositories.clone())
-        .handle(&pg.owner(), RemoveAccountRequest { id: saved.id() })
+        .handle(
+            &pg.owner(),
+            RemoveAccountRequest {
+                id: saved.id(),
+                confirm_closed_months: false,
+            },
+        )
         .await
         .unwrap();
 
@@ -766,6 +784,7 @@ async fn qa_period_balances_agree_with_the_listed_balance_after_at_every_edge(po
             &pg.owner(),
             RemoveAccountRequest {
                 id: removed_account.id(),
+                confirm_closed_months: false,
             },
         )
         .await

@@ -580,7 +580,7 @@ pub async fn get(
         (status = 403, description = "Only the owner reopens (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such closing in the company (`not_found`)", body = ErrorBody),
         (status = 409, description = "It changed at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "Already reopened (`harvest_closing_reopened`), its sobra is still waiting for the stock (`harvest_closing_surplus_pending`), or a reason outside 3 to 500 characters (`invalid`, field `reason`)", body = ErrorBody),
+        (status = 422, description = "Already reopened (`harvest_closing_reopened`), its sobra is still waiting for the stock (`harvest_closing_surplus_pending`), or a reason under 10 characters or over the technical ceiling of 500 (`invalid`, field `reason`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]

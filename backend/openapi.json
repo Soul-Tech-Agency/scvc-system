@@ -484,6 +484,15 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "name": "confirm_closed_months",
+            "in": "query",
+            "description": "Required `true`, from an owner, for an account with closed months",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -548,7 +557,7 @@
             }
           },
           "422": {
-            "description": "The balance is not zero (`account_has_balance`), or a card not removed debits the account (`account_has_card`), or it is a credit card's own account (`card_has_bills`)",
+            "description": "The balance is not zero (`account_has_balance`), or a card not removed debits the account (`account_has_card`), or it is a credit card's own account (`card_has_bills`), or it has closed months and the caller is not an owner confirming with `confirm_closed_months` (`account_has_closed_months`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -25440,7 +25449,7 @@
             }
           },
           "422": {
-            "description": "Already reopened (`harvest_closing_reopened`), its sobra is still waiting for the stock (`harvest_closing_surplus_pending`), or a reason outside 3 to 500 characters (`invalid`, field `reason`)",
+            "description": "Already reopened (`harvest_closing_reopened`), its sobra is still waiting for the stock (`harvest_closing_surplus_pending`), or a reason under 10 characters or over the technical ceiling of 500 (`invalid`, field `reason`)",
             "content": {
               "application/json": {
                 "schema": {

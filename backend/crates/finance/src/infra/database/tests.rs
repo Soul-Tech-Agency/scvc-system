@@ -373,7 +373,13 @@ async fn removing_an_account_while_it_is_settled_never_leaves_a_live_transaction
 
         let (settled, removed) = tokio::join!(
             settle.handle(&owner, settlement(title.id(), account.id(), 400)),
-            remove.handle(&owner, RemoveAccountRequest { id: account.id() }),
+            remove.handle(
+                &owner,
+                RemoveAccountRequest {
+                    id: account.id(),
+                    confirm_closed_months: false
+                }
+            ),
         );
 
         let removed_at: Option<chrono::DateTime<chrono::Utc>> =

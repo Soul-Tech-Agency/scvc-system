@@ -530,7 +530,13 @@ async fn a_correction_racing_the_removal_of_its_new_account_never_leaves_a_live_
                     ..change(settlement.id())
                 },
             ),
-            remove.handle(&owner, RemoveAccountRequest { id: target.id() }),
+            remove.handle(
+                &owner,
+                RemoveAccountRequest {
+                    id: target.id(),
+                    confirm_closed_months: false
+                }
+            ),
         );
 
         let removed_at: Option<chrono::DateTime<chrono::Utc>> =
@@ -701,7 +707,13 @@ async fn a_correction_racing_the_removal_of_its_saved_account_never_moves_a_remo
                     ..change(settlement.id())
                 },
             ),
-            remove.handle(&owner, RemoveAccountRequest { id: saved.id() }),
+            remove.handle(
+                &owner,
+                RemoveAccountRequest {
+                    id: saved.id(),
+                    confirm_closed_months: false
+                }
+            ),
         );
 
         let removed_at: Option<chrono::DateTime<chrono::Utc>> =

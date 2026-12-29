@@ -132,7 +132,7 @@ describe("accounts api", () => {
     expect(query).toBe("?page=1&per_page=100");
     await registerAccount({ name: "Caixa", kind: "cash", opening_balance: -500, opening_on: "2026-10-01" });
     await expect(updateAccount("a1", { name: "Sicredi" })).resolves.toMatchObject({ name: "Sicredi" });
-    await expect(removeAccount("a1")).resolves.toMatchObject({ deleted_at: "2026-10-15T10:00:00Z" });
+    await expect(removeAccount({ id: "a1" })).resolves.toMatchObject({ deleted_at: "2026-10-15T10:00:00Z" });
     await expect(
       transferBetweenAccounts(
         "a1",
@@ -169,7 +169,7 @@ describe("accounts api", () => {
         ),
       ),
     );
-    await expect(removeAccount("a1")).rejects.toMatchObject({ status: 422, code: "account_has_balance" });
+    await expect(removeAccount({ id: "a1" })).rejects.toMatchObject({ status: 422, code: "account_has_balance" });
   });
 
   it("reads the list and one account, and refreshes what each change touches", async () => {
@@ -219,7 +219,7 @@ describe("accounts api", () => {
 
     invalidate.mockClear();
     const remove = renderHook(() => useRemoveAccount(), { wrapper });
-    await remove.result.current.mutateAsync("a1");
+    await remove.result.current.mutateAsync({ id: "a1" });
     expect(invalidatedKeys(invalidate)).toEqual([financeAccountKeys.lists(), removedAccountKeys.all]);
 
     invalidate.mockClear();

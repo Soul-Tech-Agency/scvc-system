@@ -1004,7 +1004,7 @@ async fn the_owner_reopens_a_closing_which_stays_as_history() {
         Err(UseCaseError::Forbidden("owner"))
     ));
     assert_eq!(
-        invalid_field(reopen(kit, &example.owner, closed.closing.id(), "ab").await),
+        invalid_field(reopen(kit, &example.owner, closed.closing.id(), "Errou ali").await),
         "reason"
     );
     let reopened = reopen(
@@ -1125,7 +1125,15 @@ async fn a_reopened_closing_cannot_reopen_and_a_waiting_sobra_blocks_it() {
         .await
         .unwrap();
 
-    let (code, message) = rule_of(reopen(kit, &example.owner, closed.closing.id(), "Motivo").await);
+    let (code, message) = rule_of(
+        reopen(
+            kit,
+            &example.owner,
+            closed.closing.id(),
+            "Motivo da reabertura",
+        )
+        .await,
+    );
     assert_eq!(code, "harvest_closing_surplus_pending");
     assert_eq!(
         message,
@@ -1137,10 +1145,23 @@ async fn a_reopened_closing_cannot_reopen_and_a_waiting_sobra_blocks_it() {
         SurplusResult::Rejected("product_not_found".to_string()),
     )
     .await;
-    let reopened = reopen(kit, &example.owner, closed.closing.id(), "Motivo")
-        .await
-        .unwrap();
-    let (code, message) = rule_of(reopen(kit, &example.owner, closed.closing.id(), "Motivo").await);
+    let reopened = reopen(
+        kit,
+        &example.owner,
+        closed.closing.id(),
+        "Motivo da reabertura",
+    )
+    .await
+    .unwrap();
+    let (code, message) = rule_of(
+        reopen(
+            kit,
+            &example.owner,
+            closed.closing.id(),
+            "Motivo da reabertura",
+        )
+        .await,
+    );
     assert_eq!(code, "harvest_closing_reopened");
     assert_eq!(
         message,
