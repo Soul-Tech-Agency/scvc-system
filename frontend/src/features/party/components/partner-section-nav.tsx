@@ -21,12 +21,13 @@ export const PARTNER_PAGE_LABELS = {
   position: "Posição do sócio",
 };
 
-export function PartnerSectionNav({ partnerId }: { partnerId: string }) {
+export function PartnerSectionNav({ partnerId, current }: { partnerId: string; current?: "position" }) {
   const canReadAccounts = useCan("partner_payment_account:read");
   const canReadWithholdings = useCan("withholding_tax:read");
   const isGrainMerchant = useActiveCompany()?.company.kind === "grain_merchant";
   const canReadPosition = useCan(SHAREHOLDER_ACCOUNT_READ) && isGrainMerchant;
-  const isShareholder = useIsShareholder(partnerId, { enabled: canReadPosition });
+  const onPosition = current === "position";
+  const isShareholder = useIsShareholder(partnerId, { enabled: canReadPosition && !onPosition });
   const links: SectionNavLink[] = [{ href: partnerPath(partnerId), label: PARTNER_PAGE_LABELS.data }];
   if (canReadAccounts) {
     links.push({
@@ -37,7 +38,7 @@ export function PartnerSectionNav({ partnerId }: { partnerId: string }) {
   if (canReadWithholdings) {
     links.push({ href: partnerWithholdingsPath(partnerId), label: PARTNER_PAGE_LABELS.withholdings });
   }
-  if (canReadPosition && isShareholder) {
+  if (canReadPosition && (onPosition || isShareholder)) {
     links.push({ href: partnerPositionPath(partnerId), label: PARTNER_PAGE_LABELS.position });
   }
   if (links.length === 1) return null;

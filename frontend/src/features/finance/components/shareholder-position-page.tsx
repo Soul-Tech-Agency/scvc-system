@@ -18,7 +18,7 @@ import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
-import { useActiveCompany } from "@/lib/account/active-company-context";
+import { useActiveCompany, useCan } from "@/lib/account/active-company-context";
 import { errorMessage } from "@/lib/api/api-error";
 import { saveBlob } from "@/lib/files";
 import { formatDate } from "@/lib/formatters";
@@ -51,7 +51,12 @@ import {
 } from "./shareholder-position-sections";
 
 const t = SHAREHOLDER_TEXTS;
-const TRAIL = [{ label: "Parceiros", href: "/parceiros" }] as const;
+const PARTNERS_TRAIL = [{ label: "Parceiros", href: "/parceiros" }] as const;
+const LIST_TRAIL = [{ label: t.listTitle, href: t.listPath }] as const;
+
+function useTrail() {
+  return useCan("partner:read") ? PARTNERS_TRAIL : LIST_TRAIL;
+}
 
 const PRINT_CSS = `@page { size: A4 portrait; margin: 15mm; }
 @media print {
@@ -180,6 +185,7 @@ function PositionView({
   onRefresh: () => Promise<{ isError: boolean; error: unknown }>;
 }) {
   const access = useShareholderAccess();
+  const trail = useTrail();
   const companyName = useActiveCompany()?.company.name ?? "";
   const name = partnerNameOf(position.partner_name);
   const title = `Posição de ${name}`;
@@ -224,7 +230,7 @@ function PositionView({
         title={title}
         breadcrumb={
           <div className="print:hidden">
-            <PageBreadcrumb trail={TRAIL} current={name} />
+            <PageBreadcrumb trail={trail} current={name} />
           </div>
         }
         description={
@@ -388,6 +394,8 @@ function DetailSkeleton() {
 function PositionLoader({ partnerId, nav }: { partnerId: string; nav?: ReactNode }) {
   const query = useShareholderPosition(partnerId);
   const queryError = usePageError(query);
+  const canReadPartner = useCan("partner:read");
+  const trail = useTrail();
 
   if (isForbidden(queryError)) return <ForbiddenState />;
   if (isNotFound(queryError)) {
@@ -399,7 +407,9 @@ function PositionLoader({ partnerId, nav }: { partnerId: string; nav?: ReactNode
         headingLevel={1}
         action={
           <Button asChild>
-            <Link href={`/parceiros/${partnerId}`}>{t.backToPartner}</Link>
+            <Link href={canReadPartner ? `/parceiros/${partnerId}` : t.listPath}>
+              {canReadPartner ? t.backToPartner : t.backToList}
+            </Link>
           </Button>
         }
       />
@@ -418,7 +428,7 @@ function PositionLoader({ partnerId, nav }: { partnerId: string; nav?: ReactNode
   }
   return (
     <>
-      <PageHeader title={t.detailTitle} breadcrumb={<PageBreadcrumb trail={TRAIL} current={t.detailTitle} />} />
+      <PageHeader title={t.detailTitle} breadcrumb={<PageBreadcrumb trail={trail} current={t.detailTitle} />} />
       {nav}
       {query.isPending ? (
         <DetailSkeleton />
@@ -431,11 +441,12 @@ function PositionLoader({ partnerId, nav }: { partnerId: string; nav?: ReactNode
 
 export function ShareholderPositionPage({ partnerId, nav }: { partnerId: string; nav?: ReactNode }) {
   const access = useShareholderAccess();
+  const canReadPartner = useCan("partner:read");
   if (!access.isGrainMerchant) return <NotAvailableState />;
   if (!access.canRead) return <ForbiddenState />;
   return (
     <div className="mx-auto w-full max-w-5xl">
-      <PositionLoader partnerId={partnerId} nav={nav} />
+      <PositionLoader partnerId={partnerId} nav={canReadPartner ? nav : undefined} />
     </div>
   );
 }

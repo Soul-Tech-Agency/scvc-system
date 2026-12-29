@@ -323,3 +323,5 @@ Inline, warning color with the `TriangleAlert` icon and text (`components/shared
 
 - Dialog "Definir comprador e preço", with a contract chosen whose quantity the sale passes (`delivered` + the sale's quantity above `quantity`; not for the sale's own contract, nor a contract by value): "Passa {qtd} sc do contrato. Confira o preço das sacas a mais." under the value line, also announced politely.
 - "Cancelar esta venda?": "O grão não volta sozinho para o estoque. Para voltar, é preciso desfazer a saída ou registrar um ajuste.", part of the dialog's description.
+
+The over-contract warning counts once what this sale, split, already has on the chosen contract.

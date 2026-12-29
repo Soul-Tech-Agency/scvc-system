@@ -62,6 +62,11 @@ test.describe("Posição do sócio on the partner's record", () => {
     expect(await wcagViolations(page)).toEqual([]);
   });
 
+  test("keeps the list of sócios at its address", async ({ page }) => {
+    await open(page, "/financeiro/posicao-de-socios");
+    await expect(page.getByRole("heading", { level: 1, name: "Posição dos sócios" })).toBeVisible();
+  });
+
   test("is where the old address leads, with its tab", async ({ page }) => {
     await open(page, `/financeiro/posicao-de-socios/${PARTNER_ID}`);
     await expect(page).toHaveURL(new RegExp(`/parceiros/${PARTNER_ID}/posicao$`));

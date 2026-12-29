@@ -49,7 +49,7 @@ export const BROKER_TEXTS = {
   unknownPayment:
     "Você não vê as comissões nem os pagamentos do corretor. Se a conta dele já tem pagamento, mudar o corretor, o valor ou a data não altera o que já foi ganho nem pago: vale para as entregas daqui em diante.",
   dateLocked: "Não muda depois do pagamento.",
-  paidRemoved: "A comissão deste corretor já foi paga.",
+  paidRemoved: "A comissão deste corretor já tem pagamento.",
 };
 
 export const BROKER_FIELDS = ["broker", "rateKind", "ratePerSack", "ratePercent", "rateFixed", "brokerDueOn"] as const;

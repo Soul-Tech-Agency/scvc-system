@@ -26,11 +26,13 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { useCan } from "@/lib/account/active-company-context";
+import { useActiveCompany, useCan } from "@/lib/account/active-company-context";
 import { isApiError } from "@/lib/api/api-error";
 import { focusPageHeading } from "@/lib/focus-page-heading";
 import { searchParser, useListFilters, usePaginationParams } from "@/lib/list-params";
 import { notify } from "@/lib/notify";
+import { SHAREHOLDER_ACCOUNT_READ } from "@/lib/permissions";
+import { SHAREHOLDER_LIST_PATH, SHAREHOLDER_LIST_TITLE } from "@/lib/records/shareholders";
 import {
   PARTNER_TYPES,
   PARTNER_TYPE_LABELS,
@@ -187,6 +189,8 @@ function PartnerActions({
 }
 
 function PartnersList() {
+  const canReadPositions = useCan(SHAREHOLDER_ACCOUNT_READ);
+  const isGrainMerchant = useActiveCompany()?.company.kind === "grain_merchant";
   const canCreate = useCan("partner:create");
   const canUpdate = useCan("partner:update");
   const canDelete = useCan("partner:delete");
@@ -308,6 +312,7 @@ function PartnersList() {
         count={total === undefined ? undefined : partnerCountText(total)}
         description={filters.incompletos ? PARTNER_INCOMPLETE_TEXTS.onlyIncompleteHelper : undefined}
         primaryAction={canCreate ? newPartner("Novo parceiro") : undefined}
+        links={canReadPositions && isGrainMerchant ? [{ label: SHAREHOLDER_LIST_TITLE, href: SHAREHOLDER_LIST_PATH }] : []}
       />
       <p aria-live="polite" className="sr-only">
         {isFiltered && total !== undefined && !partners.isFetching ? partnersFoundText(total) : ""}

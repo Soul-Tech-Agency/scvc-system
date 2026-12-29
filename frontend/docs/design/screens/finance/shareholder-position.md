@@ -10,8 +10,8 @@ Rules: `docs/product/features/partner-current-account.md` (#128, slice S0: AC-25
 
 Replaces every mention below of the menu entry, the list screen and the old routes.
 
-- One sócio's position is `/parceiros/{partner_id}/posicao`, a page of the partner's record: the tab "Posição do sócio" in "Páginas do parceiro", for a current sócio, in a `grain_merchant`, for the owner or `shareholder_account:read`. The page's permission does not ask for `partner:read`. Breadcrumb "Parceiros" and the name; not found offers "Voltar para o cadastro".
-- There is no list screen and no menu entry. `/financeiro/posicao-de-socios` leads to `/parceiros`; `/financeiro/posicao-de-socios/{partner_id}` leads to the new page.
+- One sócio's position is `/parceiros/{partner_id}/posicao`, a page of the partner's record: the tab "Posição do sócio" in "Páginas do parceiro", for a current sócio, in a `grain_merchant`, for the owner or `shareholder_account:read`. The page's permission does not ask for `partner:read`. Breadcrumb "Parceiros" and the name; not found offers "Voltar para o cadastro". Without `partner:read` the breadcrumb is "Posição dos sócios" (the list), not found offers "Voltar para a posição dos sócios", and the "Páginas do parceiro" tabs are not shown. The tab of this page does not wait for the list of sócios.
+- The list stays at `/financeiro/posicao-de-socios` (section 1) until the user decides about it, linked as "Posição dos sócios" in the header of Parceiros for who can see it. The menu entry exists only for who has `shareholder_account:read` and no `partner:read`. `/financeiro/posicao-de-socios/{partner_id}` leads to the new page.
 - **Not built, waiting for the server:** what the sócio's Fazenda owes, on a separate line outside the total (SOC-P7), and a broker's debt in the total (SOC-30).
 
 ## Purpose

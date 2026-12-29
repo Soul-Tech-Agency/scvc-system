@@ -22,10 +22,16 @@ function financeLabels(kind: "farm" | "grain_merchant", membership: ReturnType<t
   );
 }
 
-describe("menu without Posição dos sócios (SOC-12)", () => {
-  it("has no entry for anyone", () => {
+describe("menu entry Posição dos sócios (SOC-12)", () => {
+  it("is kept for who has shareholder_account:read and no partner:read", () => {
+    expect(financeLabels("grain_merchant", restricted("shareholder_account:read"))).toEqual(["Posição dos sócios"]);
+  });
+
+  it("is out of the menu for everyone else", () => {
     expect(financeLabels("grain_merchant", owner)).not.toContain("Posição dos sócios");
-    expect(financeLabels("grain_merchant", restricted("shareholder_account:read"))).toEqual([]);
+    expect(financeLabels("grain_merchant", restricted("shareholder_account:read", "partner:read"))).toEqual([]);
+    expect(financeLabels("grain_merchant", restricted("title:read"))).not.toContain("Posição dos sócios");
+    expect(financeLabels("farm", restricted("shareholder_account:read"))).not.toContain("Posição dos sócios");
   });
 
   it("lights Parceiros on the position of a sócio", () => {

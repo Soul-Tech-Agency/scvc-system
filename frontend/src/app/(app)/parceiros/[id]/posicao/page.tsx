@@ -10,7 +10,7 @@ export default async function ShareholderPositionRoute({ params }: { params: Pro
   const { id } = await params;
   return (
     <FreshPage>
-      <ShareholderPositionPage partnerId={id} nav={<PartnerSectionNav partnerId={id} />} />
+      <ShareholderPositionPage partnerId={id} nav={<PartnerSectionNav partnerId={id} current="position" />} />
     </FreshPage>
   );
 }

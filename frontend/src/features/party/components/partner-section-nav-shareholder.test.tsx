@@ -31,6 +31,13 @@ describe("PartnerSectionNav for a sócio", () => {
     expect(await screen.findByRole("link", { name: "Posição do sócio" })).toHaveAttribute("href", "/parceiros/p1/posicao");
   });
 
+  it("keeps the tab on the position page when the list of sócios fails", () => {
+    server.use(http.get("/shareholder-positions", ({ response }) => response.untyped(Response.error())));
+    setLocation("/parceiros/p1/posicao");
+    renderInCompany(<PartnerSectionNav partnerId="p1" current="position" />);
+    expect(screen.getByRole("link", { name: "Posição do sócio" })).toHaveAttribute("aria-current", "page");
+  });
+
   it("has no position without shareholder_account:read", () => {
     renderInCompany(<PartnerSectionNav partnerId="p1" />, {
       membership: restrictedTo("partner:read", "withholding_tax:read"),

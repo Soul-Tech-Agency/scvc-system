@@ -19,6 +19,9 @@ import { TextLink } from "@/components/shared/text-link";
 export const GRAIN_STAYS_OUT_TEXT =
   "O grão não volta sozinho para o estoque. Para voltar, é preciso desfazer a saída ou registrar um ajuste.";
 
+export const NOT_CHARGE_GRAIN_TEXT =
+  "Se o grão não saiu de fato, é preciso desfazer a saída ou registrar um ajuste.";
+
 export const CANCEL_SALE_TEXTS = {
   title: "Cancelar esta venda?",
   back: "Voltar",
@@ -130,7 +133,7 @@ export function NotChargeDialog({
       description={
         <span className="flex flex-col gap-2">
           <span>{NOT_CHARGE_TEXTS.description}</span>
-          <WarningNote>{GRAIN_STAYS_OUT_TEXT}</WarningNote>
+          <WarningNote>{NOT_CHARGE_GRAIN_TEXT}</WarningNote>
         </span>
       }
       confirmLabel={NOT_CHARGE_TEXTS.confirm}

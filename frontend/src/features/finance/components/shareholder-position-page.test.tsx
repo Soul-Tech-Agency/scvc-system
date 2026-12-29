@@ -69,6 +69,17 @@ describe("Posição do sócio (detail)", () => {
     vi.mocked(saveBlob).mockReset();
   });
 
+  it("leads a member without partner:read back to the list of sócios, never to Parceiros", async () => {
+    serve(() => aPosition());
+    renderInCompany(<ShareholderPositionPage partnerId={PARTNER_ID} />, { membership: READER });
+
+    expect(await screen.findByRole("link", { name: "Posição dos sócios" })).toHaveAttribute(
+      "href",
+      "/financeiro/posicao-de-socios",
+    );
+    expect(screen.queryByRole("link", { name: "Parceiros" })).not.toBeInTheDocument();
+  });
+
   it("shows the net in words with its equation, the notice, and both sides line by line (AC-26, AC-27, AC-28, AC-29)", async () => {
     serve(() => aPosition());
     renderInCompany(<ShareholderPositionPage partnerId={PARTNER_ID} />, { membership: READER });

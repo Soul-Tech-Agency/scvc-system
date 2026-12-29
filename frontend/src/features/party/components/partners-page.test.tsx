@@ -71,6 +71,18 @@ async function openActions(name: string) {
 describe("PartnersPage", { timeout: 20_000 }, () => {
   beforeEach(() => resetNavigation());
 
+  it("links the list of sócios only for who can see it", async () => {
+    servePartners();
+    const { unmount } = renderPartners();
+    expect(await screen.findByRole("link", { name: "Posição dos sócios" })).toHaveAttribute(
+      "href",
+      "/financeiro/posicao-de-socios",
+    );
+    unmount();
+    renderPartners({ membership: restrictedTo("partner:read") });
+    expect(screen.queryByRole("link", { name: "Posição dos sócios" })).not.toBeInTheDocument();
+  });
+
   it("shows a dash with the hidden text for a partner without phone", async () => {
     servePartners(() => [aPartner({ id: "p3", name: "Sem Fone", phone: null })], 1);
     renderPartners();

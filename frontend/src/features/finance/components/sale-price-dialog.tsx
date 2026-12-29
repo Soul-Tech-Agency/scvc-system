@@ -103,11 +103,14 @@ function sameSalePricing(sale: Sale, values: Pick<SalePriceInput, "mode" | "pric
 }
 
 export function overContractText(
-  sale: Pick<Sale, "quantity" | "contract_id">,
+  sale: Pick<Sale, "quantity" | "contract_id" | "allocations">,
   contract: Pick<Contract, "id" | "quantity" | "delivered"> | null,
 ): string | null {
   if (!contract || contract.quantity === null || sale.contract_id === contract.id) return null;
-  const over = contract.delivered + sale.quantity - contract.quantity;
+  const counted = sale.allocations
+    .filter((allocation) => allocation.contract_id === contract.id)
+    .reduce((sum, allocation) => sum + allocation.quantity, 0);
+  const over = contract.delivered - counted + sale.quantity - contract.quantity;
   return over > 0 ? `Passa ${sacksText(over)} do contrato. Confira o preço das sacas a mais.` : null;
 }
 

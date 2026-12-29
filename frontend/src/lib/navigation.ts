@@ -433,6 +433,15 @@ export const NAV_ITEMS: readonly NavItem[] = [
   },
   {
     group: "finance",
+    label: "Posição dos sócios",
+    href: "/financeiro/posicao-de-socios",
+    icon: Handshake,
+    kinds: ["grain_merchant"],
+    requires: "shareholder_account:read",
+    hiddenWith: "partner:read",
+  },
+  {
+    group: "finance",
     label: "Configurações",
     href: "/financeiro/configuracoes",
     icon: SlidersHorizontal,
@@ -591,6 +600,7 @@ export const NAV_ITEMS: readonly NavItem[] = [
     icon: Handshake,
     kinds: EVERY_KIND,
     requires: "partner:read",
+    alsoActiveFor: ["/financeiro/posicao-de-socios"],
   },
   {
     group: "company",

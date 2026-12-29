@@ -383,4 +383,4 @@ Decided by the user, 2026-10-26 (AC-4). When the active company's kind is `farm`
 
 Inline, warning color with the `TriangleAlert` icon and text (`components/shared/warning-note.tsx`); never blocks saving and takes no focus.
 
-- Broker group: when the contract's broker has a payment (`brokerage.title_has_settlements`) and the person clears or changes him, "A comissão deste corretor já foi paga." under "Corretor", also announced politely. Not shown without `commission:read`, which does not get the field.
+- Broker group: when the contract's broker has a payment (`brokerage.title_has_settlements`) and the person clears or changes him, "A comissão deste corretor já tem pagamento." under "Corretor", also announced politely. Not shown without `commission:read`, which does not get the field.
