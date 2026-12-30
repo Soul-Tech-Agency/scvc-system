@@ -17,9 +17,9 @@ _spec.loader.exec_module(r3)
 r1, MOTIVO = r3.r1, r3.MOTIVO
 
 # Unico lugar das versoes da 3: o workflow e o ensaio da 4 (que parte da NOVA daqui) as leem deste arquivo.
-r1.ANTIGA = "45d17c58356c5c79a694e949a4ab463b868482f2"
-r1.NOVA = "eb910f843e2c537bf570a52725ae4191c962b6dd"
-r1.VOLTA = "aeb70cbd19c6f598c2cc0e1bf713457c40376897"
+r1.ANTIGA = "3fa66aa514415ecc202b1a6b15cfe83744bfcdd5"
+r1.NOVA = "35180dfdd4b9fbfda6e6d7f6a01b1dbaf9e23ca2"
+r1.VOLTA = "a5032e6ddf8e3d699b42025a2cea07e6ccbede02"
 r1.QUANTAS = 6
 ITENS = (
     "nova: na conta de compra desfeita, Corrigir e estornar sem to_correct são recusados antes de estornar, e com "
