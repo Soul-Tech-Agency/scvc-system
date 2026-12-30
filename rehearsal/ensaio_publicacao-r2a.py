@@ -20,7 +20,7 @@ EstadoR1 = r2b.Estado.__base__  # a r2b troca r1.Estado pela dela; aqui precisa 
 
 r1.ANTIGA = "ba787c330e879730fd326d799bb97273f75c1833"
 r1.NOVA = "4c3deb7df96e6640ce764a5dd50712c64f375510"
-r1.VOLTA = "37f4a11e5f82570f51da5ec6180b4f7da231ccbf"
+r1.VOLTA = "d07b522a0e8f8a18a8ff09c88a8a241b0beaecd4"
 r1.QUANTAS = 2
 r1.INDICES = ("titles_origin_active_key", "commissions_origin_active_key")
 r1.RETIRADO = "commissions_origin_key"
@@ -324,7 +324,7 @@ class Estado(r2b.Estado):
         antes = self.sql(propostas)
         venda = self.venda_em(self.pago, "MNO8P23")
         novas = self.espera(60, "a comissão nova", lambda: [
-            c for c in self.comissoes(self.pago) if c["origin_sale_id"] == venda])
+            c for c in self.comissoes(self.pago) if venda in (c["origin_id"], c["origin_sale_id"])])
         conta = self.api("GET", f"/titles/{novas[0]['title_id']}", empresa=e)
         estornadas = [c["status"] for c in self.comissoes(self.pago)].count("reversed")
         a_pagar = conta["amount"] - conta["settled_amount"]
