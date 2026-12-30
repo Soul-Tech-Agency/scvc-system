@@ -70231,6 +70231,98 @@
         ]
       }
     },
+    "/stock-balances/at-grain-merchants": {
+      "get": {
+        "tags": [
+          "inventory"
+        ],
+        "operationId": "inventory_stock_balance_at_grain_merchants",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "harvest_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The farm's own grain at each grain merchant linked to it, one line per link, for a harvest of the farm (the active company). `status` is the first that applies: `forbidden` (the reader lacks `stock_balance:read` there), `partner_removed`, `document_mismatch` (the linked partner no longer has the farm's document), `no_matching_harvest`, or `ok`. `harvests` has the grain merchant's harvests of the same crop whose dates overlap (and of the same season when both have one), each counted whole, only when `ok`. Quantities are in grams and may be below zero; a line's `quantity` is `null` for `forbidden`, `partner_removed`, and `document_mismatch`, and 0 for `no_matching_harvest`; the top `quantity` sums the others",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GrainMerchantBalancesBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed query, `harvest_id` missing included (`bad_request`), or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `stock_balance:read`, or not a user, such as an integration key (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such harvest in the company, or it was removed (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/stock-balances/dismiss-negative": {
       "post": {
         "tags": [
@@ -83038,98 +83130,6 @@
           },
           {
             "integration_key": []
-          }
-        ]
-      }
-    },
-    "/stock-balances/at-grain-merchants": {
-      "get": {
-        "tags": [
-          "inventory"
-        ],
-        "operationId": "inventory_stock_balance_at_grain_merchants",
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/XCompanyId"
-          },
-          {
-            "name": "harvest_id",
-            "in": "query",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "The farm's own grain at each grain merchant linked to it, one line per link, for a harvest of the farm (the active company). `status` is the first that applies: `forbidden` (the reader lacks `stock_balance:read` there), `partner_removed`, `document_mismatch` (the linked partner no longer has the farm's document), `no_matching_harvest`, or `ok`. `harvests` has the grain merchant's harvests of the same crop whose dates overlap (and of the same season when both have one), each counted whole, only when `ok`. Quantities are in grams and may be below zero; a line's `quantity` is `null` for `forbidden`, `partner_removed`, and `document_mismatch`, and 0 for `no_matching_harvest`; the top `quantity` sums the others",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/GrainMerchantBalancesBody"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Malformed query, `harvest_id` missing included (`bad_request`), or no active company (`company_required`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Not logged in (`unauthenticated`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Missing `stock_balance:read`, or not a user, such as an integration key (`forbidden`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "No such harvest in the company, or it was removed (`not_found`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Unexpected error (`internal`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "503": {
-            "$ref": "#/components/responses/Timeout"
-          }
-        },
-        "security": [
-          {
-            "session": []
           }
         ]
       }

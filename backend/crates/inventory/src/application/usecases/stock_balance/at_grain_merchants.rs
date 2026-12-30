@@ -177,6 +177,7 @@ mod tests {
     use std::collections::HashMap;
     use std::sync::Mutex;
 
+    use shared_kernel::events::ActionPerformed;
     use shared_kernel::{Page, PageRequest, RepositoryError};
 
     use super::*;
@@ -184,7 +185,9 @@ mod tests {
     use crate::application::ports::fakes::membership_directory::FakeMembershipDirectory;
     use crate::application::repositories::fakes::harvest_repository::FakeHarvestRepository;
     use crate::application::repositories::fakes::movement_repository::FakeMovementRepository;
-    use crate::application::repositories::traits::stock_balance_repository::StockBalanceFilter;
+    use crate::application::repositories::traits::stock_balance_repository::{
+        SeenBalance, StockBalanceFilter,
+    };
     use crate::application::usecases::fixtures::{
         harvest, integration, member, owner, soybean, soybean_harvest,
     };
@@ -216,6 +219,19 @@ mod tests {
         ) -> Result<HashMap<Option<Uuid>, i64>, RepositoryError> {
             self.stored
                 .quantities_by_harvest(company_id, product_id, owner_id)
+                .await
+        }
+
+        async fn dismiss_negative(
+            &self,
+            company_id: Uuid,
+            user_id: Uuid,
+            without_harvests: &[Uuid],
+            seen: &[SeenBalance],
+            action: ActionPerformed,
+        ) -> Result<i64, RepositoryError> {
+            self.stored
+                .dismiss_negative(company_id, user_id, without_harvests, seen, action)
                 .await
         }
 
