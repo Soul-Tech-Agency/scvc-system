@@ -17,7 +17,7 @@ use crate::source::{
 use crate::start::{ReadPosition, StartPoint};
 use crate::store::{
     Activity, Counts, ItemState, LastSent, ListKind, Offer, OfferResult, PresenceCounts,
-    PresenceItem, Removal, Store, StoreError,
+    PresenceItem, Removal, Store, StoreError, waits,
 };
 use crate::texts;
 
@@ -1291,7 +1291,7 @@ impl Engine {
                     false,
                     now,
                 )?;
-                self.store.hold_presence(until)?;
+                self.store.hold_presence(until, now)?;
                 Ok(SendStep::Answered)
             }
             PresenceOutcome::PauseQueue(cause) => {
@@ -1378,7 +1378,7 @@ impl Engine {
 
     pub async fn send_next(&mut self, now: DateTime<Utc>) -> Result<SendStep, EngineError> {
         let state = self.store.sender_state()?;
-        if state.manual_pause || state.paused_until.is_some_and(|until| until > now) {
+        if state.manual_pause || state.paused_until.is_some_and(|until| waits(until, now)) {
             return Ok(SendStep::Paused);
         }
         if let Some(report) = self.store.next_presence_due(now)? {
@@ -1794,7 +1794,7 @@ impl Engine {
     /// The list of open tickets to send now, only while nothing else holds the sending.
     pub fn open_list_due(&self, now: DateTime<Utc>) -> Option<Value> {
         let state = self.store.sender_state().ok()?;
-        if state.manual_pause || state.paused_until.is_some_and(|until| until > now) {
+        if state.manual_pause || state.paused_until.is_some_and(|until| waits(until, now)) {
             return None;
         }
         self.open_list.due(now).cloned()
@@ -1851,9 +1851,9 @@ impl Engine {
         if let Ok(state) = self.store.sender_state()
             && !state.manual_pause
         {
-            let after_pause = state.paused_until.filter(|u| *u > now);
-            let ticket = self.store.next_attempt_at().ok().flatten();
-            let report = self.store.next_presence_at().ok().flatten();
+            let after_pause = state.paused_until.filter(|u| waits(*u, now));
+            let ticket = self.store.next_attempt_at(now).ok().flatten();
+            let report = self.store.next_presence_at(now).ok().flatten();
             if let Some(due) = ticket.into_iter().chain(report).min() {
                 let due = after_pause.map_or(due, |p| p.max(due));
                 let due = self.send_hold_until.map_or(due, |h| h.max(due));
@@ -1947,7 +1947,7 @@ pub fn status_of(store: &Store, now: DateTime<Utc>) -> Result<Status, EngineErro
         });
     }
     errors.reverse();
-    let paused = state.paused_until.is_some_and(|until| until > now);
+    let paused = state.paused_until.is_some_and(|until| waits(until, now));
     let pause_cause = state.pause_cause.filter(|_| paused);
     let overall = if state.manual_pause {
         Overall::Paused(texts::pause(PauseCause::Manual).into())
@@ -1995,7 +1995,7 @@ pub fn status_of(store: &Store, now: DateTime<Utc>) -> Result<Status, EngineErro
             .is_some_and(|s| s.abs() > CLOCK_TOLERANCE_SECONDS),
         manual_pause: state.manual_pause,
         pause_cause,
-        paused_until: state.paused_until.filter(|until| *until > now),
+        paused_until: state.paused_until.filter(|until| waits(*until, now)),
         low_disk: store.low_disk()?,
         recreated_at: store.recreated_at()?,
         expiring: store.ageing(now)?,

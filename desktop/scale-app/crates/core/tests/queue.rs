@@ -2,7 +2,7 @@ mod common;
 
 use chrono::{DateTime, Duration, TimeZone, Utc};
 use common::{FakeApi, FakeSource, brt, finished, scale_id, start, ticket};
-use scale_core::answer::{ApiAnswer, PauseCause};
+use scale_core::answer::{self, ApiAnswer, PauseCause, PresenceOutcome};
 use scale_core::api::TransportError;
 use scale_core::engine::{
     Command, Engine, EngineConfig, Overall, SendStep, change_log_diagnostics, list_of, status_of,
@@ -1218,6 +1218,79 @@ async fn items_waiting_over_30_days_fail_and_stay_listed_until_they_are_sent_aga
     assert!(e.store().items(&[ItemState::Failed]).unwrap().is_empty());
 }
 
+#[tokio::test]
+async fn reenviar_sends_an_expired_ticket_as_it_is_at_the_scale_now() {
+    let source = FakeSource::default();
+    let api = FakeApi::default();
+    let mut weighed = ticket(1, brt(2026, 10, 20, 8, 0));
+    source.put(1, finished(weighed.clone()));
+    let mut e = engine(&source, &api);
+    read_all(&mut e, now()).await;
+    let later = now() + Duration::days(31);
+    e.housekeeping(later).unwrap();
+
+    weighed.gross_weight_kg = 48_000;
+    source.put(1, finished(weighed));
+    e.read_cycle(later).await.unwrap();
+    e.recent_scan(later).await.unwrap();
+    e.edit_scan(later).await.unwrap();
+    assert_eq!(
+        drain(&mut e, later).await,
+        [SendStep::Idle],
+        "weighed before the window and with no row in the scale's log"
+    );
+
+    e.resend("1", later).await.unwrap();
+    drain(&mut e, later).await;
+    let received = api.received();
+    assert_eq!(received.len(), 1);
+    assert_eq!(received[0]["gross_weight_kg"], 48_000);
+    assert_eq!(
+        list_of(e.store(), ListKind::Errors, 0, 20).unwrap().total,
+        0
+    );
+}
+
+#[tokio::test]
+async fn an_expired_ticket_counts_as_not_sent_while_it_is_listed() {
+    let source = FakeSource::default();
+    let api = FakeApi::default();
+    for id in 1..=4 {
+        source.put(id, finished(ticket(id, brt(2026, 10, 19 + id, 8, 0))));
+    }
+    let mut e = engine(&source, &api);
+    read_all(&mut e, now()).await;
+    api.status(422, Some("invalid"));
+    assert_eq!(e.send_next(now()).await.unwrap(), SendStep::Answered);
+    let counted = |e: &Engine| {
+        let store = e.store();
+        (store.open_work().unwrap(), store.unsent().unwrap())
+    };
+    assert_eq!(counted(&e), (3, 3), "a refused one is not counted");
+
+    let later = now() + Duration::days(31);
+    e.housekeeping(later).unwrap();
+    assert_eq!(counted(&e), (0, 3));
+
+    source.put(
+        3,
+        SourceRead::Skipped {
+            external_id: "3".into(),
+            scale_code: Some("C3".into()),
+            reason: SkipReason::ExcludedProduct {
+                product_id: "2".into(),
+            },
+        },
+    );
+    assert!(e.resend("3", later).await.is_err());
+    assert_eq!(counted(&e), (0, 2), "no longer listed");
+
+    e.resend("4", later).await.unwrap();
+    assert_eq!(counted(&e), (1, 2), "waiting again, counted once");
+    drain(&mut e, later).await;
+    assert_eq!(counted(&e), (0, 1));
+}
+
 /// A queue file left by an earlier version, with one ticket that has waited 45 days. It does
 /// not wait for the disk: the tests below go through an hour of reads.
 async fn old_queue(db: &std::path::Path, source: &FakeSource, api: &FakeApi) -> Engine {
@@ -1281,6 +1354,50 @@ async fn an_item_past_the_limit_that_cannot_go_is_listed_an_hour_after_the_start
     task.await.unwrap();
 }
 
+#[tokio::test(start_paused = true)]
+async fn an_old_queue_without_internet_is_listed_and_only_reenviar_sends_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("balanca.db");
+    let source = FakeSource::default();
+    let api = FakeApi::default();
+    let e = old_queue(&db, &source, &api).await;
+    for _ in 0..1_000 {
+        api.answer(Err(TransportError::Timeout));
+    }
+    let (tx, rx) = tokio::sync::mpsc::channel(8);
+    let task = tokio::spawn(e.run(rx));
+    let minutes = |n: u64| tokio::time::sleep(std::time::Duration::from_secs(n * 60));
+    let waiting_and_listed = || {
+        let store = Store::open_reader(&db).unwrap();
+        let counts = status_of(&store, Utc::now()).unwrap().counts;
+        (counts.pending, counts.failed)
+    };
+
+    minutes(59).await;
+    assert_eq!(waiting_and_listed(), (1, 0));
+    assert!(!api.received().is_empty(), "tried before it is listed");
+    minutes(2).await;
+    assert_eq!(waiting_and_listed(), (0, 1));
+
+    api.0.lock().unwrap().script.clear();
+    let tried = api.received().len();
+    tx.send(Command::TryNow).await.unwrap();
+    minutes(5).await;
+    assert_eq!(api.received().len(), tried, "it does not go by itself");
+
+    let (reply, answer) = tokio::sync::oneshot::channel();
+    let external_id = "1".to_string();
+    tx.send(Command::Resend { external_id, reply })
+        .await
+        .unwrap();
+    assert!(answer.await.unwrap().is_ok());
+    minutes(1).await;
+    assert_eq!(api.received().len(), tried + 1);
+    assert_eq!(waiting_and_listed(), (0, 0));
+    tx.send(Command::Shutdown).await.unwrap();
+    task.await.unwrap();
+}
+
 #[tokio::test]
 async fn reenviar_after_a_lost_answer_is_a_correction_not_a_second_ticket() {
     // The system keeps external_id unique per scale; a new event_id with the same
@@ -1327,6 +1444,73 @@ async fn any_http_answer_clears_the_offline_state_and_an_expired_pause_is_not_sh
     assert_eq!(e.send_next(after).await.unwrap(), SendStep::Answered);
     assert_eq!(e.store().sender_state().unwrap().pause_cause, None);
     assert_eq!(e.status(after).unwrap().counts.blocked, 1);
+}
+
+#[tokio::test]
+async fn a_queue_stopped_with_the_clock_ahead_goes_when_the_clock_is_corrected() {
+    let source = FakeSource::default();
+    let api = FakeApi::default();
+    source.put(1, finished(ticket(1, brt(2026, 10, 20, 8, 0))));
+    source.put(2, finished(ticket(2, brt(2026, 10, 21, 8, 0))));
+    let mut e = engine(&source, &api);
+    let ahead = now() + Duration::hours(5);
+    read_all(&mut e, ahead).await;
+    api.status(409, Some("ticket_in_stock"));
+    api.answer(Err(TransportError::Timeout));
+    assert_eq!(e.send_next(ahead).await.unwrap(), SendStep::Answered);
+    assert_eq!(e.send_next(ahead).await.unwrap(), SendStep::Offline);
+    assert_eq!(e.status(ahead).unwrap().overall, Overall::Offline);
+
+    assert_eq!(e.status(now()).unwrap().overall, Overall::Working);
+    assert_eq!(e.store().next_attempt_at(now()).unwrap(), Some(now()));
+    assert_eq!(
+        drain(&mut e, now()).await,
+        [SendStep::Sent, SendStep::Sent, SendStep::Idle]
+    );
+    assert_eq!(e.status(now()).unwrap().overall, Overall::AllClear);
+}
+
+#[tokio::test]
+async fn a_wait_up_to_two_hours_ahead_still_holds() {
+    for (minutes, held) in [(120, true), (121, false)] {
+        let source = FakeSource::default();
+        let api = FakeApi::default();
+        source.put(1, finished(ticket(1, brt(2026, 10, 20, 8, 0))));
+        let mut e = engine(&source, &api);
+        let until = now() + Duration::minutes(minutes);
+        let blocked_at = until - Duration::hours(1);
+        read_all(&mut e, blocked_at).await;
+        api.status(409, Some("ticket_in_stock"));
+        assert_eq!(e.send_next(blocked_at).await.unwrap(), SendStep::Answered);
+        let step = e.send_next(now()).await.unwrap();
+        assert_eq!(step == SendStep::Idle, held, "the ticket, {minutes}");
+
+        e.store()
+            .set_pause(Some(PauseCause::Offline), Some(until), 1)
+            .unwrap();
+        let step = e.send_next(now()).await.unwrap();
+        assert_eq!(step == SendStep::Paused, held, "the queue, {minutes}");
+    }
+}
+
+#[test]
+fn no_wait_the_app_sets_is_longer_than_an_hour() {
+    let day = Some(std::time::Duration::from_secs(24 * 60 * 60));
+    let mut limited = ApiAnswer::status(429);
+    limited.retry_after = day;
+    let PresenceOutcome::RouteLimited(notices) = answer::classify_presence(&limited) else {
+        panic!("a 429 without a code holds the notices");
+    };
+    for wait in [
+        notices,
+        answer::PRESENCE_RETRY,
+        answer::BLOCKED_RETRY,
+        answer::backoff(u32::MAX, 1.0),
+        answer::pause_duration(PauseCause::RateLimited, day),
+        answer::pause_duration(PauseCause::KeyRejected, day),
+    ] {
+        assert!(wait <= std::time::Duration::from_secs(60 * 60), "{wait:?}");
+    }
 }
 
 #[test]

@@ -603,6 +603,40 @@ async fn a_server_without_the_route_is_retried_every_hour() {
 }
 
 #[tokio::test]
+async fn notices_held_with_the_clock_ahead_go_when_it_is_corrected_within_the_limits() {
+    let source = FakeSource::default();
+    let api = FakeApi::default();
+    let mut e = sent_tickets(&source, &api).await;
+    for id in [1, 2] {
+        delete_at_scale(&source, id);
+        push_mark(&source, mark(id, ChangeKind::Deleted, 9, 30));
+    }
+    let ahead = later(6 * 60);
+    api.presence_status(404, Some("route_not_found"), None);
+    e.read_cycle(ahead).await.unwrap();
+    assert_eq!(
+        drain(&mut e, ahead).await,
+        [SendStep::Answered, SendStep::Idle]
+    );
+
+    let at = later(60);
+    assert_eq!(e.store().next_presence_at(at).unwrap(), Some(at));
+    let mut limited = answer(429, Some("too_many_requests"), None);
+    limited.retry_after = Some(StdDuration::from_secs(30));
+    api.presence_answer(Ok(limited));
+    assert_eq!(
+        drain(&mut e, at).await,
+        [SendStep::Answered, SendStep::Idle],
+        "the limit holds both"
+    );
+    assert_eq!(api.presence().len(), 2);
+    assert_eq!(
+        drain(&mut e, at + Duration::seconds(30)).await,
+        [SendStep::Sent, SendStep::Sent, SendStep::Idle]
+    );
+}
+
+#[tokio::test]
 async fn setup_errors_pause_the_whole_queue() {
     for (status, code, cause) in [
         (401, None, PauseCause::KeyRejected),
