@@ -6,7 +6,10 @@ use shared_kernel::{Actor, RepositoryError, UseCaseError};
 use uuid::Uuid;
 
 use super::figures::{BrokerageOwed, ContractFigures, ContractView, owe, view};
-use super::{contract_json, detail_label_ids, ensure_number_free};
+use super::{
+    CONTRACTS_BY_VALUE_OPEN, contract_by_value_unavailable, contract_json, detail_label_ids,
+    ensure_number_free,
+};
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::barter::{barter_views, check_barter};
 use crate::application::usecases::board_price::register::PRODUCT_NOT_GRAIN;
@@ -38,7 +41,9 @@ pub struct RegisterContractRequest {
     pub partner_id: Uuid,
     pub product_id: Uuid,
     pub harvest_id: Option<Uuid>,
-    pub quantity: i64,
+    pub quantity: Option<i64>,
+    /// Cents, instead of `quantity`: a contract by value.
+    pub agreed_value: Option<i64>,
     pub pricing: String,
     pub price_per_sack: Option<i64>,
     pub premium: Option<i64>,
@@ -65,6 +70,7 @@ pub struct RegisterContractResponse {
 pub struct RegisterContractUseCase {
     repositories: Repositories,
     ports: Ports,
+    by_value_open: bool,
 }
 
 pub async fn check_harvest(
@@ -93,10 +99,12 @@ pub async fn check_harvest(
 fn registered_figures(contract: &Contract, brokerage: Option<&Brokerage>) -> ContractFigures {
     ContractFigures {
         missing: contract.quantity(),
+        delivered_value: contract.agreed_value().map(|_| 0),
+        missing_value: contract.agreed_value(),
         uncovered: contract.quantity(),
         effective_price: contract.pricing().price_per_sack(),
-        unpriced_delivered: (contract.kind() == ContractKind::Sale
-            && contract.pricing().is_to_be_fixed())
+        unpriced_delivered: (contract.agreed_value().is_some()
+            || contract.kind() == ContractKind::Sale && contract.pricing().is_to_be_fixed())
         .then_some(0),
         commission_per_sack: brokerage.and_then(|brokerage| {
             brokerage.rate().per_sack(
@@ -155,7 +163,14 @@ impl RegisterContractUseCase {
         Self {
             repositories,
             ports,
+            by_value_open: CONTRACTS_BY_VALUE_OPEN,
         }
+    }
+
+    #[cfg(test)]
+    pub fn opening_by_value(mut self) -> Self {
+        self.by_value_open = true;
+        self
     }
 
     async fn save_with_suggestion(
@@ -197,6 +212,9 @@ impl RegisterContractUseCase {
         request: RegisterContractRequest,
     ) -> Result<RegisterContractResponse, UseCaseError> {
         actor.require("contract:create")?;
+        if request.agreed_value.is_some() && !self.by_value_open {
+            return Err(contract_by_value_unavailable());
+        }
         let attempt = attempt_of(actor, request.retry.as_ref())?;
 
         let outcome = once(
@@ -269,6 +287,10 @@ impl RegisterContractUseCase {
             .premium
             .map(|premium| capped_money("premium", premium))
             .transpose()?;
+        request
+            .agreed_value
+            .map(|value| capped_money("agreed_value", value))
+            .transpose()?;
 
         let harvest_id = request
             .harvest_id
@@ -281,6 +303,7 @@ impl RegisterContractUseCase {
                 product_id: request.product_id,
                 harvest_id,
                 quantity: request.quantity,
+                agreed_value: request.agreed_value,
                 pricing: Pricing::new(&request.pricing, request.price_per_sack)?,
                 premium: request.premium,
                 payment_modality: request.payment_modality.parse::<PaymentModality>()?,
@@ -382,6 +405,7 @@ impl RegisterContractUseCase {
                     payable: book.payable().cloned(),
                     payable_not_charged: 0,
                 }),
+            shortfall_title_id: None,
             brokerage,
             quality_items: quality
                 .map(|quality| quality.items().clone())
@@ -418,7 +442,8 @@ mod tests {
             partner_id: kit.producer,
             product_id: kit.soybean.id,
             harvest_id: Some(kit.harvest.id),
-            quantity: sacks(500),
+            quantity: Some(sacks(500)),
+            agreed_value: None,
             pricing: "fixed".to_string(),
             price_per_sack: Some(6_000),
             premium: None,

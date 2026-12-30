@@ -5,8 +5,8 @@ use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
 use super::{
-    TicketAliasMap, TicketLabels, TicketSources, ensure_covers_no_ticket, personal_fields,
-    ticket_json,
+    MARK_REASON, TicketAliasMap, TicketLabels, TicketSources, ensure_covers_no_ticket, mark_json,
+    personal_fields, ticket_json,
 };
 use crate::application::repositories::traits::ticket_repository::TicketRepository;
 use crate::enterprise::entities::ticket::Ticket;
@@ -46,14 +46,19 @@ impl RemoveTicketUseCase {
             .await?
             .ok_or(UseCaseError::NotFound("ticket"))?;
         ensure_covers_no_ticket(self.ticket_repository.as_ref(), &ticket).await?;
-        let before = ticket_json(&ticket);
+        let mut before = ticket_json(&ticket);
+        let mut personal = personal_fields(&[&ticket]);
+        if ticket.stock().do_not_post() {
+            before["do_not_post"] = mark_json(&ticket);
+            personal.push(MARK_REASON.to_string());
+        }
         ticket.remove()?;
         let aliases =
             TicketAliasMap::load(&self.sources.aliases, actor.company_id(), &[&ticket]).await?;
         let action = ActionPerformed::new(actor, "weighing.ticket.remove", "ticket", ticket.id())
             .before(before)
             .after(ticket_json(&ticket))
-            .personal_fields(personal_fields(&[&ticket]))
+            .personal_fields(personal)
             .subject_ids(aliases.partner_ids(&ticket));
         self.ticket_repository.save(&ticket, &action, &[]).await?;
 

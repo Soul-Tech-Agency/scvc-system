@@ -208,7 +208,7 @@ mod tests {
                 .handle(&kit.owner(), request(&sale, &purchase, 1))
                 .await,
             Err(UseCaseError::Domain(DomainError::Rule {
-                code: "link_exceeds_contract",
+                code: "contracts_not_linkable",
                 ..
             }))
         ));

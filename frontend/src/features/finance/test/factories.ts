@@ -547,6 +547,7 @@ export function aTicket(overrides: Partial<TicketData> = {}): TicketData {
     stock_negative_balance: null,
     scale_removal: null,
     scale_change: null,
+    do_not_post: null,
     id: TICKET_ID,
     alerted_at: null,
     corrected: false,
@@ -648,6 +649,7 @@ export function aContract(overrides: Partial<ContractData> = {}): ContractData {
     harvest_id: HARVEST_ID,
     harvest_name: "Soja 2025/26",
     quantity: sacks(500),
+    agreed_value: null,
     pricing: "fixed",
     price_per_sack: 6_000,
     premium: null,
@@ -659,10 +661,13 @@ export function aContract(overrides: Partial<ContractData> = {}): ContractData {
     notes: null,
     status: "open",
     closed_at: null,
+    shortfall: null,
     created_at: "2026-03-01T12:00:00Z",
     deleted_at: null,
     delivered: 0,
     missing: sacks(500),
+    delivered_value: null,
+    missing_value: null,
     fixed: 0,
     covered: 0,
     uncovered: sacks(500),
@@ -688,10 +693,7 @@ export function aContract(overrides: Partial<ContractData> = {}): ContractData {
   };
 }
 
-export const WITHOUT_QUANTITY = { quantity: null, missing: null, uncovered: null } as unknown as Pick<
-  ContractData,
-  "quantity" | "missing" | "uncovered"
->;
+export const WITHOUT_QUANTITY = { quantity: null, missing: null, uncovered: null };
 
 export function aSaleContract(overrides: Partial<ContractData> = {}): ContractData {
   return aContract({
@@ -708,6 +710,24 @@ export function aSaleContract(overrides: Partial<ContractData> = {}): ContractDa
     uncovered: sacks(10_000),
     effective_price: null,
     unpriced_delivered: 0,
+    ...overrides,
+  });
+}
+
+export function aContractByValue(overrides: Partial<ContractData> = {}): ContractData {
+  return aContract({
+    ...WITHOUT_QUANTITY,
+    agreed_value: 10_000_000,
+    delivered_value: 3_600_000,
+    missing_value: 6_400_000,
+    pricing: "to_be_fixed",
+    price_per_sack: null,
+    premium: 200,
+    payment_modality: "on_delivery",
+    payment_term_days: null,
+    delivered: sacks(450),
+    unpriced_delivered: sacks(150),
+    effective_price: null,
     ...overrides,
   });
 }

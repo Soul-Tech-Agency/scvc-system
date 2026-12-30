@@ -48,9 +48,6 @@ pub async fn find_contract_for_print(
     else {
         return Ok(None);
     };
-    let Some(quantity_grams) = contract.quantity() else {
-        return Ok(None);
-    };
     let brokerage = PgBrokerageRepository::new(pool.clone())
         .current_of(company_id, &[id])
         .await?
@@ -60,16 +57,22 @@ pub async fn find_contract_for_print(
             broker_id: brokerage.broker_id(),
             commission: commission(brokerage.rate()),
         });
-    let (pricing, total_value) = match contract.pricing() {
-        Pricing::Fixed(price_per_sack) => (
+    let (pricing, total_value) = match (contract.quantity(), contract.pricing()) {
+        (Some(quantity_grams), Pricing::Fixed(price_per_sack)) => (
             ContractPrintPricing::Fixed { price_per_sack },
             Some(
                 value_of(quantity_grams, price_per_sack)
                     .map_err(|error| RepositoryError::Unexpected(Box::new(error)))?,
             ),
         ),
-        Pricing::ToBeFixed => (ContractPrintPricing::ToBeFixed, None),
-        Pricing::BoardPrice => return Ok(None),
+        (Some(_), Pricing::ToBeFixed) => (ContractPrintPricing::ToBeFixed, None),
+        (None, Pricing::Fixed(price_per_sack)) => (
+            ContractPrintPricing::Fixed { price_per_sack },
+            contract.agreed_value(),
+        ),
+        (None, Pricing::ToBeFixed) | (_, Pricing::BoardPrice) => {
+            (ContractPrintPricing::BoardPrice, contract.agreed_value())
+        }
     };
     let payment = contract.payment();
     Ok(Some(ContractForPrint {
@@ -82,7 +85,7 @@ pub async fn find_contract_for_print(
         partner_id: contract.partner_id(),
         product_id: contract.product_id(),
         harvest_id: contract.harvest_id(),
-        quantity_grams,
+        quantity_grams: contract.quantity(),
         pricing,
         premium_per_sack: contract.premium(),
         total_value,
@@ -120,16 +123,18 @@ fn number_pattern(term: Option<&str>) -> Option<String> {
     Some(format!("%{escaped}%"))
 }
 
-type PickRow = (
-    Uuid,
-    Option<String>,
-    Uuid,
-    Uuid,
-    Uuid,
-    i64,
-    bool,
-    DateTime<Utc>,
-);
+#[derive(sqlx::FromRow)]
+struct PickRow {
+    id: Uuid,
+    number: Option<String>,
+    partner_id: Uuid,
+    product_id: Uuid,
+    harvest_id: Uuid,
+    quantity: Option<i64>,
+    agreed_value: Option<i64>,
+    closed: bool,
+    created_at: DateTime<Utc>,
+}
 
 pub async fn search_contracts_for_print(
     pool: &PgPool,
@@ -142,10 +147,10 @@ pub async fn search_contracts_for_print(
     let pattern = number_pattern(number_term);
     let filtered = pattern.is_some() || !partner_ids.is_empty();
     let rows: Vec<PickRow> = sqlx::query_as(
-        "SELECT id, number, partner_id, product_id, harvest_id, quantity,
-                closed_at IS NOT NULL, created_at
+        "SELECT id, number, partner_id, product_id, harvest_id, quantity, agreed_value,
+                closed_at IS NOT NULL AS closed, created_at
          FROM finance.contracts
-         WHERE company_id = $1 AND kind = $2 AND deleted_at IS NULL AND quantity IS NOT NULL
+         WHERE company_id = $1 AND kind = $2 AND deleted_at IS NULL
            AND (NOT $3::boolean
                 OR ($4::text IS NOT NULL AND number ILIKE $4 ESCAPE '\\')
                 OR partner_id = ANY($5))
@@ -163,7 +168,7 @@ pub async fn search_contracts_for_print(
     .await?;
     let total: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM finance.contracts
-         WHERE company_id = $1 AND kind = $2 AND deleted_at IS NULL AND quantity IS NOT NULL
+         WHERE company_id = $1 AND kind = $2 AND deleted_at IS NULL
            AND (NOT $3::boolean
                 OR ($4::text IS NOT NULL AND number ILIKE $4 ESCAPE '\\')
                 OR partner_id = ANY($5))",
@@ -178,20 +183,17 @@ pub async fn search_contracts_for_print(
     Ok(Page {
         items: rows
             .into_iter()
-            .map(
-                |(id, number, partner_id, product_id, harvest_id, quantity, closed, created_at)| {
-                    ContractPrintPick {
-                        id,
-                        number,
-                        partner_id,
-                        product_id,
-                        harvest_id,
-                        quantity_grams: quantity,
-                        closed,
-                        created_at,
-                    }
-                },
-            )
+            .map(|row| ContractPrintPick {
+                id: row.id,
+                number: row.number,
+                partner_id: row.partner_id,
+                product_id: row.product_id,
+                harvest_id: row.harvest_id,
+                quantity_grams: row.quantity,
+                agreed_value: row.agreed_value,
+                closed: row.closed,
+                created_at: row.created_at,
+            })
             .collect(),
         total,
     })

@@ -12,6 +12,7 @@ import {
   hasClosedSection,
   hasOpenContracts,
   hasOpenSection,
+  hasValueLeft,
   isRemovedName,
   productAnyPartial,
   productLabel,
@@ -27,6 +28,7 @@ import {
   SacksOnly,
   SituationBadge,
   UnpricedLine,
+  ValueLeftLine,
 } from "./contracts-totals-parts";
 
 type Row = { key: "sale" | "purchase"; label: string; moveWord: string; side: TotalsSide };
@@ -89,6 +91,7 @@ function OpenTable({ product, harvest, rows, farm }: { product: TotalsProduct; h
                 <span className="flex flex-col gap-0.5">
                   <Sacks grams={row.side.to_move.quantity} />
                   <span className="text-muted-foreground">{row.moveWord}</span>
+                  <ValueLeftLine left={row.side.by_value} />
                 </span>
               </TableCell>
               <TableCell className="whitespace-normal align-top">
@@ -161,6 +164,7 @@ function OpenList({ product, rows, farm }: { product: TotalsProduct; rows: Row[]
           {rows.map((row) => (
             <PhoneItem key={row.key} label={row.label}>
               <Sacks grams={row.side.to_move.quantity} />
+              <ValueLeftLine left={row.side.by_value} />
             </PhoneItem>
           ))}
         </dl>
@@ -259,6 +263,7 @@ export function ProductBlock({
       ) : null}
       {emptyOpen ? <p className="text-sm text-muted-foreground">{TOTALS_TEXTS.noOpen}</p> : null}
       {productAnyPartial(product) ? <PartialNote /> : null}
+      {product.situation && hasValueLeft(product) ? <InfoLine>{TOTALS_TEXTS.notCounted}</InfoLine> : null}
       {note ? <InfoLine>{note}</InfoLine> : null}
       {hasClosedSection(product) ? <ClosedLines product={product} farm={farm} /> : null}
       {statusOpen && product.has_closed ? (

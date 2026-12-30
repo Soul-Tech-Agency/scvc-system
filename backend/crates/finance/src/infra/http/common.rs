@@ -13,6 +13,7 @@ use crate::application::usecases::{Labels, Ports, Repositories};
 use crate::enterprise::entities::title::Title;
 use crate::enterprise::value_objects::calendar::today;
 use crate::enterprise::value_objects::commission_rate::CommissionRate;
+use crate::enterprise::value_objects::value_left::ValueLeft;
 
 pub struct Finance {
     pub repositories: Repositories,
@@ -96,6 +97,23 @@ impl TitleSummaryData {
             title,
             title.map_or(0, |title| labels.not_charged_share(title.id(), None)),
         )
+    }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct ValueLeftData {
+    #[schema(example = 1)]
+    contracts: i64,
+    #[schema(example = 6_400_000)]
+    value: i64,
+}
+
+impl From<ValueLeft> for ValueLeftData {
+    fn from(left: ValueLeft) -> Self {
+        Self {
+            contracts: left.contracts,
+            value: left.value,
+        }
     }
 }
 

@@ -215,14 +215,17 @@ test.describe("Balança with the keyboard only", () => {
   test("undoes a launch from the status block and lands the focus on the status heading", async ({ page }) => {
     // Long keyboard walk: Tab by Tab under CI load needs more than the default 30s.
     test.slow();
+    // The page reads the ticket again after the answer, so the mock keeps the new state as the server does.
+    let ticket = posted;
     await openAs(
       page,
       `/balanca/tickets/${posted.id}`,
       weighing({
-        "POST /tickets/*/revert": () => ({
-          status: 200,
-          body: { data: { ...posted, stock_status: "reversal_requested", stock_movement_id: null } },
-        }),
+        "GET /tickets/*": () => ({ status: 200, body: { data: ticket } }),
+        "POST /tickets/*/revert": () => {
+          ticket = { ...posted, stock_status: "reversal_requested", stock_movement_id: null };
+          return { status: 200, body: { data: ticket } };
+        },
       }),
     );
 

@@ -7,7 +7,8 @@ use uuid::Uuid;
 
 use super::{TicketLabels, TicketSources};
 use crate::application::repositories::traits::ticket_repository::{
-    OriginFilter, PartnerFilter, RedoView, TicketFilter, TicketRepository, TicketSearch,
+    OriginFilter, PartnerFilter, PossibleDuplicate, RedoView, TicketFilter, TicketRepository,
+    TicketSearch,
 };
 use crate::enterprise::entities::ticket::Ticket;
 use crate::enterprise::value_objects::direction::Direction;
@@ -40,6 +41,8 @@ pub struct ListTicketsRequest {
     pub scale_kept: Option<bool>,
     pub scale_redo_target: Option<bool>,
     pub origin: Option<String>,
+    pub possible_duplicate: Option<bool>,
+    pub do_not_post: Option<bool>,
 }
 
 pub struct ListTicketsResponse {
@@ -47,6 +50,7 @@ pub struct ListTicketsResponse {
     pub labels: TicketLabels,
     pub meta: PageMeta,
     pub redos: Vec<RedoView>,
+    pub possible_duplicates: Vec<PossibleDuplicate>,
 }
 
 pub struct ListTicketsUseCase {
@@ -106,6 +110,8 @@ fn filter(request: ListTicketsRequest) -> Result<TicketFilter, DomainError> {
         scale_kept: request.scale_kept,
         scale_redo_target: request.scale_redo_target,
         origin: request.origin.as_deref().map(origin).transpose()?,
+        possible_duplicate: request.possible_duplicate,
+        do_not_post: request.do_not_post,
     })
 }
 
@@ -155,12 +161,25 @@ impl ListTicketsUseCase {
         labels
             .load_redo_users(&self.sources, actor.company_id(), &redos)
             .await?;
+        labels
+            .load_exits(
+                &self.sources,
+                self.ticket_repository.as_ref(),
+                actor.company_id(),
+                &references,
+            )
+            .await?;
+        let possible_duplicates = self
+            .ticket_repository
+            .possible_duplicates(actor.company_id(), &ids)
+            .await?;
 
         Ok(ListTicketsResponse {
             data: tickets.items,
             labels,
             meta: PageMeta::new(&page, tickets.total),
             redos,
+            possible_duplicates,
         })
     }
 

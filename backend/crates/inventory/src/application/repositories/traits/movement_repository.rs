@@ -74,6 +74,14 @@ pub enum Registration {
     AlreadyProcessed,
 }
 
+/// #150 AC-10: the reversal of a manual exit, or the ticket the exit covers,
+/// with nothing written.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ExitReversal {
+    Answered(Registration),
+    CoversTicket { id: Uuid, code: String },
+}
+
 /// ADR 0031 D4: each lock wait of the batch routes and the work before their
 /// commit. The commit itself is never bounded, so a write whose commit was sent
 /// is never answered as "nothing written" (Ferrolho S2 L-1).
@@ -162,6 +170,17 @@ pub trait MovementRepository: Send + Sync {
         inbox: Option<&InboxEntry>,
         records: RecordMovements<'_>,
     ) -> Result<Registration, RepositoryError>;
+
+    /// `register` of the reversal of the manual exit `exit_id`, refused while the
+    /// exit covers a ticket marked "Não lançar". Under the lock of the exit, so a
+    /// mark saved at the same moment is seen.
+    async fn register_exit_reversal(
+        &self,
+        company_id: Uuid,
+        exit_id: Uuid,
+        reversals: &[Movement],
+        records: RecordMovements<'_>,
+    ) -> Result<ExitReversal, RepositoryError>;
 
     /// `register` of one movement, claiming the attempt first.
     async fn register_attempt(

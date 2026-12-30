@@ -1,6 +1,9 @@
 "use client";
 
+import { createContext, useContext } from "react";
+
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
+import { TextLink } from "@/components/shared/text-link";
 import { Button } from "@/components/ui/button";
 import { formatWeightKg } from "@/lib/units";
 import { notify } from "@/lib/notify";
@@ -8,7 +11,8 @@ import { notify } from "@/lib/notify";
 import { isManualTicket } from "../lib/manual-ticket";
 import { isHeldAtScale } from "../api/scale-removals";
 import { useRemoveTicket, useRevertTicket, type Ticket } from "../api/tickets";
-import { REFRESH_LABEL } from "../lib/labels";
+import { EXIT_COVERS_TICKET, coveredTicketOf, type CoveredTicket } from "../lib/do-not-post";
+import { REFRESH_LABEL, ticketHref } from "../lib/labels";
 import { discountsTotal, sentBeforeRule, stockWeightOf } from "../lib/ticket-view";
 
 export const OUTBOUND_FINANCE =
@@ -17,6 +21,8 @@ export const INBOUND_FINANCE = "A entrada não gera cobrança, então o financei
 
 const REMOVE_TEXT =
   "Ele sai da lista de tickets e nunca entra no estoque. A balança não consegue enviá-lo de novo. Esta ação não pode ser desfeita.";
+
+export const MARKED_REMOVE_TEXT = "A saída digitada continua e fica livre para outro ticket.";
 
 export function manualRemoveText(code: string): string {
   return `Ele sai da lista de tickets e nunca entra no estoque. O número ${code} não será usado de novo. Esta ação não pode ser desfeita.`;
@@ -46,6 +52,13 @@ function RefreshButton({ onClick }: { onClick: () => void }) {
   );
 }
 
+const CoveredTicketContext = createContext<CoveredTicket | null>(null);
+
+function CoveredTicketLink() {
+  const covered = useContext(CoveredTicketContext);
+  return covered ? <TextLink href={ticketHref(covered.id)}>{`Ver o ticket ${covered.code}`}</TextLink> : null;
+}
+
 export function RevertTicketDialog({
   ticket,
   open,
@@ -60,37 +73,40 @@ export function RevertTicketDialog({
     onRefresh();
   };
   return (
-    <ConfirmDialog
-      open={open}
-      onOpenChange={onOpenChange}
-      title={`Desfazer o lançamento do ticket ${ticket.scale_code}?`}
-      description={
-        <>
-          <span className="block">
-            {`O estoque desfaz ${movementWord(ticket)} de ${kilos(stockWeightOf(ticket))} e o movimento continua no histórico. O ticket fica aqui, pronto para ser corrigido e relançado.`}
-          </span>
-          {sentBeforeRule(ticket) && discountsTotal(ticket) > 0 ? (
-            <span className="mt-3 block">{`Ao relançar, o ticket entra pelo peso final (${kilos(ticket.final_weight_kg)}), não pelo líquido de antes.`}</span>
-          ) : null}
-          <span className="mt-3 block">
-            {ticket.direction === "outbound" ? OUTBOUND_FINANCE : INBOUND_FINANCE}
-          </span>
-          <span className="mt-3 block">Se o grão já saiu do estoque, o estoque pode recusar.</span>
-        </>
-      }
-      confirmLabel="Desfazer lançamento"
-      pendingLabel="Desfazendo…"
-      blockingCodes={{
-        ticket_not_posted: <RefreshButton onClick={refresh} />,
-        conflict: <RefreshButton onClick={refresh} />,
-      }}
-      onConfirm={async () => {
-        const next = await revert.mutateAsync(ticket.id);
-        notify.success("Desfazendo o lançamento no estoque.");
-        onReverted?.(next);
-      }}
-      onCloseAutoFocus={onCloseAutoFocus}
-    />
+    <CoveredTicketContext.Provider value={coveredTicketOf(revert.error)}>
+      <ConfirmDialog
+        open={open}
+        onOpenChange={onOpenChange}
+        title={`Desfazer o lançamento do ticket ${ticket.scale_code}?`}
+        description={
+          <>
+            <span className="block">
+              {`O estoque desfaz ${movementWord(ticket)} de ${kilos(stockWeightOf(ticket))} e o movimento continua no histórico. O ticket fica aqui, pronto para ser corrigido e relançado.`}
+            </span>
+            {sentBeforeRule(ticket) && discountsTotal(ticket) > 0 ? (
+              <span className="mt-3 block">{`Ao relançar, o ticket entra pelo peso final (${kilos(ticket.final_weight_kg)}), não pelo líquido de antes.`}</span>
+            ) : null}
+            <span className="mt-3 block">
+              {ticket.direction === "outbound" ? OUTBOUND_FINANCE : INBOUND_FINANCE}
+            </span>
+            <span className="mt-3 block">Se o grão já saiu do estoque, o estoque pode recusar.</span>
+          </>
+        }
+        confirmLabel="Desfazer lançamento"
+        pendingLabel="Desfazendo…"
+        blockingCodes={{
+          ticket_not_posted: <RefreshButton onClick={refresh} />,
+          conflict: <RefreshButton onClick={refresh} />,
+          [EXIT_COVERS_TICKET]: <CoveredTicketLink />,
+        }}
+        onConfirm={async () => {
+          const next = await revert.mutateAsync(ticket.id);
+          notify.success("Desfazendo o lançamento no estoque.");
+          onReverted?.(next);
+        }}
+        onCloseAutoFocus={onCloseAutoFocus}
+      />
+    </CoveredTicketContext.Provider>
   );
 }
 
@@ -104,36 +120,41 @@ export function RemoveTicketDialog({
 }: DialogProps & { onRemoved: () => void }) {
   const remove = useRemoveTicket();
   return (
-    <ConfirmDialog
-      open={open}
-      onOpenChange={onOpenChange}
-      title={`Remover o ticket ${ticket.scale_code}?`}
-      description={
-        isManualTicket(ticket)
-          ? manualRemoveText(ticket.scale_code)
-          : isHeldAtScale(ticket)
-          ? `${REMOVE_TEXT} O histórico e a auditoria ficam guardados.`
-          : REMOVE_TEXT
-      }
-      confirmLabel="Remover"
-      pendingLabel="Removendo…"
-      codes={["ticket_in_stock", "conflict"]}
-      codeHints={{
-        conflict: (
-          <RefreshButton
-            onClick={() => {
-              onOpenChange(false);
-              onRefresh();
-            }}
-          />
-        ),
-      }}
-      onConfirm={async () => {
-        await remove.mutateAsync(ticket.id);
-        notify.success("Ticket removido.");
-        onRemoved();
-      }}
-      onCloseAutoFocus={onCloseAutoFocus}
-    />
+    <CoveredTicketContext.Provider value={coveredTicketOf(remove.error)}>
+      <ConfirmDialog
+        open={open}
+        onOpenChange={onOpenChange}
+        title={`Remover o ticket ${ticket.scale_code}?`}
+        description={
+          isManualTicket(ticket)
+            ? manualRemoveText(ticket.scale_code)
+            : isHeldAtScale(ticket)
+            ? `${REMOVE_TEXT} O histórico e a auditoria ficam guardados.${ticket.do_not_post ? ` ${MARKED_REMOVE_TEXT}` : ""}`
+            : ticket.do_not_post
+            ? `${REMOVE_TEXT} ${MARKED_REMOVE_TEXT}`
+            : REMOVE_TEXT
+        }
+        confirmLabel="Remover"
+        pendingLabel="Removendo…"
+        codes={["ticket_in_stock", "conflict"]}
+        blockingCodes={{ [EXIT_COVERS_TICKET]: <CoveredTicketLink /> }}
+        codeHints={{
+          conflict: (
+            <RefreshButton
+              onClick={() => {
+                onOpenChange(false);
+                onRefresh();
+              }}
+            />
+          ),
+        }}
+        onConfirm={async () => {
+          await remove.mutateAsync(ticket.id);
+          notify.success("Ticket removido.");
+          onRemoved();
+        }}
+        onCloseAutoFocus={onCloseAutoFocus}
+      />
+    </CoveredTicketContext.Provider>
   );
 }

@@ -216,6 +216,17 @@ describe("ContractLinkDialog", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   });
 
+  it("does not offer a contract without a quantity (#149 AC-10)", async () => {
+    serveContracts(() => [producerA, { ...producerA, id: "by-value", partner_name: "Produtor V", ...WITHOUT_QUANTITY }]);
+    serveContractLinks(() => []);
+    renderPage(<Harness contract={sale} />);
+    const dialog = await screen.findByRole("dialog", { name: "Ligar a contrato de compra" });
+    const picker = await within(dialog).findByRole("combobox", { name: "Contrato de compra" });
+    await waitFor(() => expect(picker).toHaveTextContent("Contrato de compra · Produtor A"));
+    await userEvent.click(picker);
+    expect(await screen.findAllByRole("option")).toHaveLength(1);
+  });
+
   it("suggests no quantity for a contract without one", async () => {
     serveContracts(() => [producerA]);
     serveContractLinks(() => []);

@@ -1,8 +1,8 @@
 "use client";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { CircleAlert, Info } from "lucide-react";
-import { useId, useState, type FormEvent } from "react";
+import { CircleAlert, Info, TriangleAlert } from "lucide-react";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 
 import { FieldErrorMessage, FieldLabelText } from "@/components/shared/form-field";
 import {
@@ -32,8 +32,10 @@ import { useReturnFocus } from "@/lib/use-return-focus";
 
 import { ticketKeys } from "../api/keys";
 import { useRepostTicket, type RepostTicketBody, type Ticket } from "../api/tickets";
-import { REFRESH_LABEL } from "../lib/labels";
+import { duplicateLines } from "../lib/do-not-post";
+import { POSSIBLE_DUPLICATE, REFRESH_LABEL, situationOf, type SituationTicket } from "../lib/labels";
 import { isNotFound } from "../lib/page-errors";
+import { settledText } from "../lib/use-waited-ticket";
 import { kilos, movementWord } from "./stock-dialogs";
 import { isGrainTicket, participantOf, refusedBeforeText } from "../lib/ticket-view";
 
@@ -43,6 +45,9 @@ export const HARVEST_HELP =
 export const HARVEST_NOT_FOUND = "Safra não encontrada.";
 export const CHOOSE_ANOTHER_HARVEST = "Escolha outra safra.";
 export const NEWEST_HARVEST = "Mais recente";
+export const POST_ANYWAY_LABEL = "Lançar mesmo assim";
+export const POST_ANYWAY_WARNING =
+  "O grão desta carga já saiu pela venda digitada. Se for a mesma carga, ele sai duas vezes. Lance só se for outra carga.";
 
 const REPOST_TOASTS: Partial<Record<Ticket["stock_status"], string>> = {
   requested: "Ticket enviado ao estoque.",
@@ -50,7 +55,9 @@ const REPOST_TOASTS: Partial<Record<Ticket["stock_status"], string>> = {
   skipped: "Este ticket não entra no estoque.",
 };
 
-export function repostToast(ticket: Pick<Ticket, "stock_status">): string {
+export function repostToast(ticket: SituationTicket): string {
+  const situation = situationOf(ticket);
+  if (situation === "conferir_duplicado") return settledText(situation);
   return REPOST_TOASTS[ticket.stock_status] ?? "Ticket enviado ao estoque.";
 }
 
@@ -113,6 +120,9 @@ export function RepostTicketDialog({
   const [harvestError, setHarvestError] = useState(false);
   const [problem, setProblem] = useState<Problem>(null);
   const [wasOpen, setWasOpen] = useState(open);
+  const [anyway, setAnyway] = useState(() => situationOf(ticket) === "conferir_duplicado");
+  const [duplicate, setDuplicate] = useState<string | null>(null);
+  const cancel = useRef<HTMLButtonElement>(null);
   const harvests = useQuery({
     ...harvestListQueryOptions({ per_page: HARVEST_PAGE_SIZE, ...(crop ? { crop } : {}) }),
     enabled: open && showsHarvest,
@@ -121,12 +131,19 @@ export function RepostTicketDialog({
   const newestId = harvests.data?.data[0]?.id ?? null;
   const pending = repost.isPending;
 
+  useEffect(() => {
+    if (duplicate !== null && !pending) cancel.current?.focus();
+  }, [duplicate, pending]);
+
   if (open !== wasOpen) {
     setWasOpen(open);
     if (open) {
       setHarvest(defaultHarvest(ticket));
       setHarvestError(false);
       setProblem(null);
+      const waits = situationOf(ticket) === "conferir_duplicado";
+      setAnyway(waits);
+      setDuplicate(null);
     }
   }
 
@@ -136,8 +153,10 @@ export function RepostTicketDialog({
   };
 
   const body = (): RepostTicketBody => {
-    if (!showsHarvest) return {};
-    return { harvest_id: harvest === LET_STOCK_CHOOSE ? null : harvest };
+    return {
+      ...(showsHarvest ? { harvest_id: harvest === LET_STOCK_CHOOSE ? null : harvest } : {}),
+      ...(anyway ? { post_anyway: true } : {}),
+    };
   };
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
@@ -163,6 +182,11 @@ export function RepostTicketDialog({
         onRefresh();
         return;
       }
+      if (isApiError(error) && error.code === POSSIBLE_DUPLICATE) {
+        setAnyway(true);
+        setDuplicate(error.message);
+        return;
+      }
       if (isApiError(error) && (error.code === "ticket_not_repostable" || error.code === "conflict")) {
         setProblem({ kind: "blocking", message: error.message });
         return;
@@ -171,7 +195,9 @@ export function RepostTicketDialog({
     }
   };
 
-  const refusal = ticket.stock_status === "rejected" && ticket.stock_rejection ? ticket.stock_rejection : null;
+  const refusal =
+    !anyway && ticket.stock_status === "rejected" && ticket.stock_rejection ? ticket.stock_rejection : null;
+  const duplicates = duplicate !== null ? [duplicate] : anyway ? duplicateLines(ticket).map((line) => line.text) : [];
 
   const optionNote = (value: string) => {
     if (value === LET_STOCK_CHOOSE) return null;
@@ -195,18 +221,39 @@ export function RepostTicketDialog({
         onInteractOutside={(event) => {
           if (pending) event.preventDefault();
         }}
-        onOpenAutoFocus={() => returnFocus.onOpenAutoFocus()}
+        onOpenAutoFocus={(event) => {
+          returnFocus.onOpenAutoFocus();
+          if (!anyway) return;
+          event.preventDefault();
+          cancel.current?.focus();
+        }}
         onCloseAutoFocus={returnFocus.onCloseAutoFocus}
       >
         <form noValidate onSubmit={(event) => void submit(event)} className="flex flex-col gap-6">
           <DialogHeader>
-            <DialogTitle>{`Relançar o ticket ${ticket.scale_code} no estoque?`}</DialogTitle>
-            <DialogDescription>O ticket volta para o estoque com os dados de agora.</DialogDescription>
+            <DialogTitle>
+              {anyway
+                ? `Lançar o ticket ${ticket.scale_code} mesmo assim?`
+                : `Relançar o ticket ${ticket.scale_code} no estoque?`}
+            </DialogTitle>
+            <DialogDescription>
+              {anyway ? "O ticket vai para o estoque com os dados de agora." : "O ticket volta para o estoque com os dados de agora."}
+            </DialogDescription>
           </DialogHeader>
           {refusal ? (
             <Alert variant="info" role="status">
               <Info aria-hidden="true" />
               <AlertDescription>{refusedBeforeText(refusal, ticket)}</AlertDescription>
+            </Alert>
+          ) : null}
+          {duplicates.length > 0 ? (
+            <Alert variant="warning" role={duplicate !== null ? "alert" : undefined}>
+              <TriangleAlert aria-hidden="true" />
+              <AlertDescription>
+                {duplicates.map((text) => (
+                  <p key={text}>{text}</p>
+                ))}
+              </AlertDescription>
             </Alert>
           ) : null}
           <p className="text-sm">{`Vai para o estoque: ${movementWord(ticket)} de ${kilos(ticket.final_weight_kg)} (peso final).`}</p>
@@ -259,8 +306,14 @@ export function RepostTicketDialog({
               </Field>
             </fieldset>
           ) : null}
+          {anyway ? (
+            <p id={`${fieldId}-anyway`} className="text-sm font-medium">
+              {POST_ANYWAY_WARNING}
+            </p>
+          ) : null}
           <DialogFooter>
             <Button
+              ref={cancel}
               type="button"
               variant="outline"
               disabled={pending}
@@ -269,12 +322,15 @@ export function RepostTicketDialog({
               Cancelar
             </Button>
             <PendingButton
+              key={anyway ? "anyway" : "repost"}
               type="submit"
+              variant={anyway ? "destructive" : "default"}
               pending={pending}
-              pendingLabel="Relançando…"
+              pendingLabel={anyway ? "Lançando…" : "Relançando…"}
               disabled={problem !== null}
+              aria-describedby={anyway ? `${fieldId}-anyway` : undefined}
             >
-              Relançar no estoque
+              {anyway ? POST_ANYWAY_LABEL : "Relançar no estoque"}
             </PendingButton>
           </DialogFooter>
         </form>

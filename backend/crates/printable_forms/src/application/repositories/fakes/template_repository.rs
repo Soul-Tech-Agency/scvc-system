@@ -173,6 +173,10 @@ impl TemplateRepository for FakeTemplateRepository {
                         .published
                         .as_ref()
                         .is_some_and(|version| prints_partner_beyond_name(&version.definition)),
+                    uses_quantity: state
+                        .published
+                        .as_ref()
+                        .is_some_and(|version| version.definition.uses_quantity()),
                     published_version: state.published.as_ref().map(|version| version.number),
                     has_draft: state.draft.is_some(),
                     archived: state.template.is_archived(),

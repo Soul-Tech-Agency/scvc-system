@@ -1,9 +1,10 @@
 import { TriangleAlert } from "lucide-react";
 
+import { EmptyValue } from "@/components/shared/formatted-values";
 import { formatQuantity, isQuantityTooLarge } from "@/lib/units";
 import { cn } from "@/lib/utils";
 
-import { CONTRACT_KIND_TEXTS, type ContractKind } from "../lib/contracts";
+import { CONTRACT_KIND_TEXTS, NOT_BY_VALUE_TEXT, type ContractKind } from "../lib/contracts";
 
 export type CoverageUnit = "sc";
 
@@ -79,12 +80,15 @@ export function ContractCoverage({
   className,
 }: {
   covered: number;
-  quantity: number;
+  quantity: number | null;
   kind: ContractKind;
   unit?: CoverageUnit;
   align?: "start" | "end";
   className?: string;
 }) {
+  if (quantity === null) {
+    return <EmptyValue hiddenText={NOT_BY_VALUE_TEXT} className={cn("text-muted-foreground", className)} />;
+  }
   const view = describe(kind, covered, quantity, unit);
   if (view.state === "none") {
     return <span className={cn("text-muted-foreground", className)}>{view.text}</span>;

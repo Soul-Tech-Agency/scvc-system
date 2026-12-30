@@ -3,7 +3,7 @@
 import { CalendarX2 } from "lucide-react";
 import type { RefObject } from "react";
 
-import { Money } from "@/components/shared/formatted-values";
+import { EmptyValue, Money } from "@/components/shared/formatted-values";
 import { LabeledValue, LabeledValueList } from "@/components/shared/labeled-value";
 import { StatusBadge } from "@/components/shared/status-badge";
 import { Button } from "@/components/ui/button";
@@ -12,6 +12,7 @@ import { formatCalendarDate } from "@/lib/formatters";
 
 import type { Contract, ContractBrokerage } from "../api/contracts";
 import { COMMISSIONS_NO_PERMISSION, NO_DATE_BADGE, deliveryCommissionText, rateText } from "../lib/brokerage";
+import { NOT_BY_VALUE_TEXT } from "../lib/contracts";
 import { REMOVED_PARTNER_LABEL } from "../lib/labels";
 import { contractCommissionsPath, partnerPath, titleHref } from "../lib/paths";
 import { SectionHeading } from "./contract-sections";
@@ -139,7 +140,19 @@ export function BrokerageSection({
             )
           }
         />
-        <LabeledValue label={BROKERAGE_SECTION_TEXTS.commission} value={rateText(brokerage.rate, contract.kind)} />
+        <LabeledValue
+          label={BROKERAGE_SECTION_TEXTS.commission}
+          value={
+            contract.agreed_value != null && brokerage.rate.kind === "fixed" ? (
+              <>
+                {`${rateText(brokerage.rate, contract.kind)} · por saca: `}
+                <EmptyValue hiddenText={NOT_BY_VALUE_TEXT} />
+              </>
+            ) : (
+              rateText(brokerage.rate, contract.kind)
+            )
+          }
+        />
         <LabeledValue label={BROKERAGE_SECTION_TEXTS.payment} value={payment} />
         {canReadCommissions ? (
           <>

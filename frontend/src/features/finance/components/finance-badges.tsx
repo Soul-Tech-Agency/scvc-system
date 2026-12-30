@@ -213,6 +213,10 @@ export function ToBeFixedBadge() {
   return <StatusBadge variant="info" icon={CircleHelp} label={TO_BE_FIXED_LABEL} />;
 }
 
+export function OverContractBadge({ label }: { label: string }) {
+  return <StatusBadge variant="warning" icon={TriangleAlert} label={label} />;
+}
+
 export function PartialMarginBadge({ withTitle = false }: { withTitle?: boolean }) {
   return (
     <StatusBadge

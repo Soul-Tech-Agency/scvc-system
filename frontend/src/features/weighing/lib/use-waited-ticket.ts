@@ -1,11 +1,11 @@
 import { ANOTHER_MODULE_WINDOW, SCHEDULED_JOB_WINDOW, useWaitWindow } from "@/lib/wait-window";
 
-import { useTicket, type StockStatus, type Ticket } from "../api/tickets";
-import { STOCK_STATUS_LABELS, isWaiting } from "./labels";
+import { useTicket, type Ticket } from "../api/tickets";
+import { SITUATION_LABELS, isWaiting, type Situation } from "./labels";
 import { linksComplete } from "./ticket-view";
 
-export function settledText(status: StockStatus): string {
-  return `Situação do ticket: ${STOCK_STATUS_LABELS[status]}.`;
+export function settledText(situation: Situation): string {
+  return `Situação do ticket: ${SITUATION_LABELS[situation]}.`;
 }
 
 export function isWaitingForJob(ticket: Ticket): boolean {

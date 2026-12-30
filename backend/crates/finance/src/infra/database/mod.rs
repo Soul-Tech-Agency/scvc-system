@@ -207,6 +207,8 @@ mod contract_by_value_migration_tests;
 #[cfg(test)]
 mod contract_shortfall_migration_tests;
 #[cfg(test)]
+mod contract_shortfall_tests;
+#[cfg(test)]
 mod contract_without_quantity_tests;
 #[cfg(test)]
 mod correction_tests;

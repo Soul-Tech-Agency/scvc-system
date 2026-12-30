@@ -6631,6 +6631,55 @@ export interface paths {
         patch: operations["weighing_ticket_update"];
         trace?: never;
     };
+    "/tickets/{id}/covering-exits": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["weighing_ticket_covering_exit_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tickets/{id}/do-not-post": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description The exit is the person's choice: an assistant shows the candidates and asks, even when there is only one, and never picks it. */
+        post: operations["weighing_ticket_do_not_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tickets/{id}/do-not-post/undo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["weighing_ticket_do_not_post_undo"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/tickets/{id}/purge": {
         parameters: {
             query?: never;
@@ -9086,6 +9135,9 @@ export interface components {
              */
             month: string;
         };
+        CloseContractBody: {
+            charge?: components["schemas"]["ContractChargeBody"] | null;
+        };
         CloseHarvestBody: {
             /** Format: uuid */
             harvest_id: string;
@@ -9718,9 +9770,26 @@ export interface components {
             partner_id: string;
             principal: boolean;
         };
+        ContractChargeBody: {
+            /**
+             * Format: int64
+             * @example 450000
+             */
+            amount: number;
+            /**
+             * Format: date
+             * @example 2027-01-15
+             */
+            due_on: string;
+        };
         ContractData: {
             /** @example 2 */
             additional_buyers_count: number;
+            /**
+             * Format: int64
+             * @example 10000000
+             */
+            agreed_value: number | null;
             attachments?: components["schemas"]["ContractAttachmentData"][] | null;
             /** Format: int64 */
             average_linked_price: number | null;
@@ -9743,6 +9812,11 @@ export interface components {
             deleted_at: string | null;
             /** Format: int64 */
             delivered: number;
+            /**
+             * Format: int64
+             * @example 3600000
+             */
+            delivered_value: number | null;
             /** Format: date */
             delivery_from: string;
             /** Format: date */
@@ -9775,7 +9849,12 @@ export interface components {
             /** Format: int64 */
             margin_total: number | null;
             /** Format: int64 */
-            missing: number;
+            missing: number | null;
+            /**
+             * Format: int64
+             * @example 6400000
+             */
+            missing_value: number | null;
             notes: string | null;
             /** @example 004/2026 */
             number: string | null;
@@ -9802,12 +9881,13 @@ export interface components {
             product_name: string | null;
             quality_items: components["schemas"]["QualityItemData"][];
             /** Format: int64 */
-            quantity: number;
+            quantity: number | null;
+            shortfall: components["schemas"]["ContractShortfallData"] | null;
             signed: boolean;
             /** @example open */
             status: string;
             /** Format: int64 */
-            uncovered: number;
+            uncovered: number | null;
             /** Format: int64 */
             unpriced_delivered: number | null;
         };
@@ -9874,8 +9954,11 @@ export interface components {
             number: string | null;
             partner_name: string | null;
             product_name: string | null;
-            /** Format: int64 */
-            quantity_grams: number;
+            /**
+             * Format: int64
+             * @description Null in a contract by value, whose `quantity_text` is its value in reais
+             */
+            quantity_grams: number | null;
             /** @example 1.000,00 sc */
             quantity_text: string;
         };
@@ -9888,6 +9971,37 @@ export interface components {
             board_price_id?: string | null;
             /** Format: uuid */
             contract_id: string;
+        };
+        ContractShortfallData: {
+            /**
+             * Format: int64
+             * @example 450000
+             */
+            amount: number;
+            /**
+             * Format: int64
+             * @example 12500
+             */
+            board_price: number | null;
+            /**
+             * Format: int64
+             * @example 11000
+             */
+            contract_price: number | null;
+            /** @example partner */
+            owed_by: string;
+            /**
+             * Format: int64
+             * @example 18000000
+             */
+            quantity: number;
+            /**
+             * Format: int64
+             * @example 450000
+             */
+            suggested_amount: number | null;
+            /** Format: uuid */
+            title_id: string | null;
         };
         ContractSummaryData: {
             /** Format: uuid */
@@ -10027,6 +10141,44 @@ export interface components {
             received_sacks: number;
             /** Format: date */
             to: string;
+        };
+        CoveredTicketData: {
+            removed_at_scale: boolean;
+            /** @example 1234 */
+            scale_code: string;
+            /** Format: uuid */
+            ticket_id: string;
+            /** @example 30000 */
+            weight_kg: string;
+        };
+        CoveringExitData: {
+            /** @example M-12 */
+            code: string | null;
+            covered_by: components["schemas"]["CoveringExitKindData"];
+            /** Format: uuid */
+            covered_by_id: string;
+            covers: components["schemas"]["CoveredTicketData"][];
+            /** @example 500 */
+            difference_kg: string | null;
+            /** @example 30000 */
+            free_kg: string | null;
+            /** Format: uuid */
+            moved_from_ticket_id: string | null;
+            /** Format: date-time */
+            occurred_at: string;
+            /** Format: uuid */
+            partner_id: string | null;
+            /** @example Ana Souza */
+            partner_name: string | null;
+            /** @example 30000 */
+            quantity_kg: string | null;
+        };
+        /** @enum {string} */
+        CoveringExitKindData: "movement" | "manual_ticket";
+        CoveringExitListBody: {
+            data: components["schemas"]["CoveringExitData"][];
+            /** @description There are more exits than the 50 nearest of each kind, which are the ones read. */
+            has_more: boolean;
         };
         CreateChargeProfileBody: components["schemas"]["ChargeRatesBody"] & {
             /**
@@ -13243,6 +13395,20 @@ export interface components {
             /** @example Entrega no mesmo dia */
             reason: string | null;
         };
+        MarkDoNotPostBody: {
+            /**
+             * @description The `difference_kg` the person saw in `covering-exits`, with its sign; not sent when it is zero.
+             * @example 500
+             */
+            confirmed_difference_kg?: string | null;
+            covered_by?: components["schemas"]["CoveringExitKindData"] | null;
+            /** Format: uuid */
+            covered_by_id?: string | null;
+            /** Format: uuid */
+            moved_from_ticket_id?: string | null;
+            /** @example Venda digitada antes da balança voltar */
+            reason?: string | null;
+        };
         MatchedDocumentData: {
             /** Format: uuid */
             id: string;
@@ -15245,8 +15411,10 @@ export interface components {
             third_party_total: number | null;
             /** Format: int64 */
             to_deliver: number;
+            to_deliver_by_value: components["schemas"]["ValueLeftData"];
             /** Format: int64 */
             to_receive: number;
+            to_receive_by_value: components["schemas"]["ValueLeftData"];
             /**
              * Format: int64
              * @example 30000000
@@ -17590,6 +17758,8 @@ export interface components {
         RepostTicketBody: {
             /** Format: uuid */
             harvest_id?: string | null;
+            /** @description "Lançar mesmo assim": the person saw the `possible_duplicate` warning and it is another load. Only a user may send `true`; the assistant, only after the person says so and in a confirmed preview. */
+            post_anyway?: boolean;
         };
         RequestCompanyPurgeBody: {
             channel: components["schemas"]["Channel"];
@@ -19783,6 +19953,8 @@ export interface components {
             published_version: number | null;
             required_permissions: string[];
             status: components["schemas"]["StatusData"];
+            /** @description Whether the published version prints a quantity, which a contract by value doesn't have */
+            uses_quantity: boolean;
         };
         TemplateListBody: {
             data: components["schemas"]["TemplateSummaryData"][];
@@ -19808,6 +19980,8 @@ export interface components {
              */
             required_permissions: string[];
             status: components["schemas"]["StatusData"];
+            /** @description Whether the published version prints a quantity, which a contract by value doesn't have */
+            uses_quantity: boolean;
         };
         TerminateEmployeeBody: {
             /**
@@ -19884,6 +20058,7 @@ export interface components {
             /** @example 540.5 */
             discount_weight_kg: string;
             discounts: components["schemas"]["TicketDiscountData"][];
+            do_not_post: components["schemas"]["TicketDoNotPostData"] | null;
             /** @example 9001 */
             external_id: string;
             /** @example 17459.5 */
@@ -19909,6 +20084,7 @@ export interface components {
             net_weight_kg: number;
             origin: components["schemas"]["TicketOriginData"];
             participants: components["schemas"]["TicketParticipantData"][];
+            possible_duplicates?: components["schemas"]["TicketPossibleDuplicateData"][];
             product: components["schemas"]["TicketProductData"] | null;
             scale_change: components["schemas"]["ScaleChangeData"] | null;
             scale_changes?: components["schemas"]["ScaleChangeData"][];
@@ -19959,6 +20135,45 @@ export interface components {
             name: string | null;
             /** @example 540.5 */
             weight_kg: string;
+        };
+        TicketDoNotPostData: {
+            covered_by: components["schemas"]["CoveringExitKindData"];
+            /** Format: uuid */
+            covered_by_id: string;
+            /** @example 29500 */
+            covered_quantity_kg: string | null;
+            /**
+             * @description How much more the ticket weighs now than what the exit had left when it was marked; `null` when it doesn't.
+             * @example 500
+             */
+            difference_kg: string | null;
+            /** @description Only in `GET /tickets` and `GET /tickets/{id}`. */
+            exit?: components["schemas"]["TicketDoNotPostExitData"];
+            /**
+             * @description What the exit has left now, for a ticket lighter than what it had; `null` for the others and once nothing is left. Only in `GET /tickets` and `GET /tickets/{id}`.
+             * @example 30000
+             */
+            exit_free_kg: string | null;
+            /** Format: date-time */
+            marked_at: string;
+            /** @example Venda digitada antes da balança voltar */
+            reason: string;
+            /** Format: uuid */
+            user_id: string;
+            /** @example Ana Souza */
+            user_name: string | null;
+        };
+        TicketDoNotPostExitData: {
+            /** @example M-12 */
+            code: string | null;
+            /** Format: date-time */
+            occurred_at: string;
+            /** Format: uuid */
+            partner_id: string | null;
+            /** @example Ana Souza */
+            partner_name: string | null;
+            /** @example 30000 */
+            quantity_kg: string | null;
         };
         TicketErrorBody: {
             error: components["schemas"]["TicketErrorDetail"];
@@ -20056,6 +20271,17 @@ export interface components {
             /** @example Magno Antonio da Silva */
             partner_name: string | null;
             partner_type: components["schemas"]["PartnerType"];
+        };
+        /** @description A scale ticket with the same tractor plate, direction and Brasília day of the second weighing, one of the two marked "Não lançar". */
+        TicketPossibleDuplicateData: {
+            /** @description Whether the other ticket is the one marked "Não lançar". */
+            do_not_post: boolean;
+            /** @description Whether the other ticket is deleted at the scale now (not returned nor kept). */
+            removed_at_scale: boolean;
+            /** @example 1234 */
+            scale_code: string;
+            /** Format: uuid */
+            ticket_id: string;
         };
         TicketProductData: {
             /** Format: uuid */
@@ -20619,6 +20845,7 @@ export interface components {
             situation_unavailable: string | null;
         };
         TotalsSideData: {
+            by_value: components["schemas"]["ValueLeftData"];
             contracted: components["schemas"]["TotalsFigureData"];
             to_move: components["schemas"]["TotalsFigureData"];
         };
@@ -20760,6 +20987,10 @@ export interface components {
         TransferPurpose: "purchase" | "sale" | "correction" | "debt_waived";
         TransferResultBody: {
             data: components["schemas"]["TransferData"];
+        };
+        UndoDoNotPostBody: {
+            /** @example A venda digitada era de outra carga */
+            reason?: string | null;
         };
         UnlinkBody: {
             data: components["schemas"]["UnlinkData"];
@@ -21717,6 +21948,18 @@ export interface components {
             detected: components["schemas"]["DetectedData"];
             employees: number;
             totals: components["schemas"]["TotalsData"];
+        };
+        ValueLeftData: {
+            /**
+             * Format: int64
+             * @example 1
+             */
+            contracts: number;
+            /**
+             * Format: int64
+             * @example 6400000
+             */
+            value: number;
         };
         VehicleBody: {
             /** @example ABC1D23 */
@@ -31275,7 +31518,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description With its `quality_items` (a sale contract's classification standard, in order; empty for none) and its figures: `delivered` (the purchases or sales not canceled allocated to it), `missing` (`max(quantity - delivered, 0)`, what a close leaves undelivered), `fixed`, `covered`, `uncovered`, `effective_price` (the fixed price, or the average price of a purchase contract's purchases or of a sale contract's fixations; null while nothing is priced), `unpriced_delivered` (a sale contract a fixar: delivered grams waiting for a fixation), `average_linked_price`, and the gross margin (`margin_per_sack`, `margin_total`, null with nothing priced on a side; `margin_partial` while a side isn't priced for all of the linked quantity); its current `brokerage` (`null` without a broker): the broker, his `rate` (`kind` `per_sack` or `fixed` with `value` in cents, or `percentage` with `value` a decimal string), and his `due_on` (`null` while none is agreed), read with `contract:read`, and what the company owes him, `commissions_total` (its earned and reverted commissions) and its payable (`title_id`, `title_status`, `title_amount`, `title_has_settlements`), all `null` for a caller without `commission:read`; `commission_per_sack` (`null` without a broker), and the margin after both sides' commissions (`margin_after_commission_per_sack`, `margin_after_commission_total`, `null` when the margin is); `additional_buyers_count` and, on a sale contract only, `buyers` (the principal first, `principal: true`, then the additional buyers by name, compared without case or accents, each with its `partner_id`, `name`, and `document`, digits only; `document` is `null` for a caller without `partner:read` and when the stored document is not valid; `name` and `document` are `null` for a partner removed since); a purchase contract has no `buyers` */
+            /** @description With its `quality_items` (a sale contract's classification standard, in order; empty for none) and its figures: `delivered` (the purchases or sales not canceled allocated to it; in a contract by value, without the reversed ones either), `missing` (`max(quantity - delivered, 0)`, what a close leaves undelivered), `fixed`, `covered`, `uncovered`, `effective_price` (the fixed price, or the average price of a purchase contract's purchases, of a sale contract's fixations, or of the sales of a sale contract at the lousa; null while nothing is priced), `unpriced_delivered` (a sale contract a fixar: delivered grams waiting for a fixation; a contract by value: delivered grams without a price), `average_linked_price`, and the gross margin (`margin_per_sack`, `margin_total`, null with nothing priced on a side; `margin_partial` while a side isn't priced for all of the linked quantity); its current `brokerage` (`null` without a broker): the broker, his `rate` (`kind` `per_sack` or `fixed` with `value` in cents, or `percentage` with `value` a decimal string), and his `due_on` (`null` while none is agreed), read with `contract:read`, and what the company owes him, `commissions_total` (its earned and reverted commissions) and its payable (`title_id`, `title_status`, `title_amount`, `title_has_settlements`), all `null` for a caller without `commission:read`; `commission_per_sack` (`null` without a broker), and the margin after both sides' commissions (`margin_after_commission_per_sack`, `margin_after_commission_total`, `null` when the margin is); `additional_buyers_count` and, on a sale contract only, `buyers` (the principal first, `principal: true`, then the additional buyers by name, compared without case or accents, each with its `partner_id`, `name`, and `document`, digits only; `document` is `null` for a caller without `partner:read` and when the stored document is not valid; `name` and `document` are `null` for a partner removed since); a purchase contract has no `buyers`. A contract **by value** has an `agreed_value` in cents instead of a `quantity`: `delivered_value` is the gross value of its priced loads and `missing_value` is `max(agreed_value - delivered_value, 0)`, the three `null` in a contract by quantity; `quantity`, `missing`, and `uncovered` are `null`, `complete` and `over_delivered` compare the values, and a `fixed` commission has no `commission_per_sack`. `pricing` `board_price` is only of a sale contract by value: each sale takes the lousa in effect at its moment plus `premium` */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -31904,9 +32147,14 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        /** @description Optional: no body, `{}`, or `charge: null` closes without charging. `charge`, on a purchase contract closed with less delivered than agreed, creates one account receivable from the producer with the closing: `amount` in cents, above 0, and `due_on`, today or later, both always typed (the server never fills an amount) */
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["CloseContractBody"] | null;
+            };
+        };
         responses: {
-            /** @description The contract, closed: it takes no new allocations, fixations, or links, and keeps its links as history. Closing a closed contract changes nothing */
+            /** @description The contract, closed: it takes no new allocations, fixations, or links, and keeps its links as history. `shortfall` says what was charged (`null` when nothing was): who owes, the missing grams (by value, what the value left buys at the fixed price), the contract's price, the lousa of the closing, the suggested amount (missing sacas × (lousa − price); `null` when not above 0 or without one of the two), the amount, and the account (`title_id`, `null` without `title:read` or once the account is removed). Closing a closed contract changes nothing and charges nothing */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -31915,7 +32163,7 @@ export interface operations {
                     "application/json": components["schemas"]["ContractBody"];
                 };
             };
-            /** @description Malformed id (`bad_request`) or no active company (`company_required`) */
+            /** @description Malformed id or body, or an unknown field (`bad_request`) or no active company (`company_required`) */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -31933,7 +32181,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Missing `contract:update` (`forbidden`) */
+            /** @description Missing `contract:update`, or `title:create` with a `charge`; the assistant with a `charge` (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -31953,6 +32201,15 @@ export interface operations {
             };
             /** @description It was changed at the same time (`conflict`) */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description With a `charge`, and the contract stays open: nothing is missing, or it is by value at the lousa of the day (`invalid`, `charge`), an amount of 0 or less (`invalid`, `charge.amount`), a due date before today (`invalid`, `charge.due_on`), or a sale contract, not charged here yet (`contract_shortfall_unavailable`) */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -38474,7 +38731,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The totals of **all** the contracts the filters select (not a page), one group per safra (`starts_on` descending, then name) and, inside it, one block per product (by name); sacas and reais of different products are never added. Takes exactly the filters of `GET /contracts` except paging; `status` decides the sections, not the groups: a safra and product appears when any of its contracts passes the other filters, `open` is `null` with `status=closed`, `closed` is `null` with `status=open`, and `has_closed` says whether a closed contract passes every filter but `status`. Each `Figure` is `quantity` and `unpriced_quantity` in grams and `value` in cents of the priced part only, rounded once per group, side and basis (`null` when it does not fit a 64-bit integer); the figure is partial while `unpriced_quantity` is above 0. `open.*.contracted` is the contracted quantity and `open.*.to_move` what is still to deliver (sale) or receive (purchase), the same as `to_deliver`/`to_receive` of the harvest position; a contract delivered above its quantity counts 0 in `to_move`. `closed.*` carries the contracted figure only. `situation` compares the open sale and purchase in grams (`direction` and a non-negative `difference`), never in reais; it is `null` with `situation_unavailable` `farm`, `closed_only` (`status=closed`) or `kind_filter` (`kind` set). A farm sees only sale (`purchase` is `null` everywhere). Removed contracts never count. Nothing is written */
+            /** @description The totals of **all** the contracts the filters select (not a page), one group per safra (`starts_on` descending, then name) and, inside it, one block per product (by name); sacas and reais of different products are never added. Takes exactly the filters of `GET /contracts` except paging; `status` decides the sections, not the groups: a safra and product appears when any of its contracts passes the other filters, `open` is `null` with `status=closed`, `closed` is `null` with `status=open`, and `has_closed` says whether a closed contract passes every filter but `status`. Each `Figure` is `quantity` and `unpriced_quantity` in grams and `value` in cents of the priced part only, rounded once per group, side and basis (`null` when it does not fit a 64-bit integer); the figure is partial while `unpriced_quantity` is above 0. `open.*.contracted` is the contracted quantity and `open.*.to_move` what is still to deliver (sale) or receive (purchase), the same as `to_deliver`/`to_receive` of the harvest position; a contract delivered above its quantity counts 0 in `to_move`. A contract by value adds nothing to these figures: `open.*.by_value` has how many open ones still lack something (`contracts`) and how much, in cents (`value`). `closed.*` carries the contracted figure only. `situation` compares the open sale and purchase in grams (`direction` and a non-negative `difference`), never in reais; it is `null` with `situation_unavailable` `farm`, `closed_only` (`status=closed`) or `kind_filter` (`kind` set). A farm sees only sale (`purchase` is `null` everywhere). Removed contracts never count. Nothing is written */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -38628,7 +38885,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The harvest's trading position, computed now: one block per grain product with a purchase, a sale, an open contract, or a balance of the harvest, ordered by name. Purchases and sales not canceled or reverted count; `bought_unpriced` and `sold_unpriced` are the quantities without a price; the averages are per saca of the priced items, gross (before withheld taxes, without freight, drying, or commissions), `null` without priced items; `gain_per_sack` and `gross_result` (the smaller priced quantity times the gain, from the exact averages) are `null` when either average is; `to_deliver` and `to_receive` are the open contracts' remainders; `uncovered` = `to_deliver − (company_stock + to_receive)`: positive is short, negative is grain without destination. Quantities in grams, prices and money in cents. `owners` lists every balance of the product in the harvest other than 0 (a producer's balance may be negative: grain that left beyond what he had, until a transfer covers it), `owner_id` `null` for the company, `group` `house` (the company and the sócios of the settings) or `third_party`, the house first (the company first), then by `owner_name`; `house_total` and `third_party_total` sum only the positive balances of their group, `owing_total` sums the negative ones (zero or less), and `silo_total` is net: `house_total + third_party_total + owing_total`; `owners`, the totals, and `owing_total` (also in `totals` with `silo_total`) come only for the owner or a member who also has `stock_balance:read`, `null` otherwise. `closing` is the harvest's closing in force (`id`, `closed_at`, `partial`), `null` when there is none or it was reopened: the figures here stay live */
+            /** @description The harvest's trading position, computed now: one block per grain product with a purchase, a sale, an open contract, or a balance of the harvest, ordered by name. Purchases and sales not canceled or reverted count; `bought_unpriced` and `sold_unpriced` are the quantities without a price; the averages are per saca of the priced items, gross (before withheld taxes, without freight, drying, or commissions), `null` without priced items; `gain_per_sack` and `gross_result` (the smaller priced quantity times the gain, from the exact averages) are `null` when either average is; `to_deliver` and `to_receive` are the open contracts' remainders, without the contracts by value, whose remainder is in `to_deliver_by_value` and `to_receive_by_value`: how many open ones still lack something (`contracts`) and how much, in cents (`value`); `uncovered` = `to_deliver − (company_stock + to_receive)`: positive is short, negative is grain without destination. Quantities in grams, prices and money in cents. `owners` lists every balance of the product in the harvest other than 0 (a producer's balance may be negative: grain that left beyond what he had, until a transfer covers it), `owner_id` `null` for the company, `group` `house` (the company and the sócios of the settings) or `third_party`, the house first (the company first), then by `owner_name`; `house_total` and `third_party_total` sum only the positive balances of their group, `owing_total` sums the negative ones (zero or less), and `silo_total` is net: `house_total + third_party_total + owing_total`; `owners`, the totals, and `owing_total` (also in `totals` with `silo_total`) come only for the owner or a member who also has `stock_balance:read`, `null` otherwise. `closing` is the harvest's closing in force (`id`, `closed_at`, `partial`), `null` when there is none or it was reopened: the figures here stay live */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -38706,7 +38963,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description How much grain the company can still receive from third parties, computed now: `cash` (every account not removed, each in `accounts`) + `receivable` (`receivable_titles`, the open amount of the receivables of sales and fixations, plus `contracts_to_deliver`, the open sale contracts' priced quantity still to deliver) − `producer_payables` (`producer_payable_titles`, the open payables of purchases, plus `pending_purchases_value`, the purchases without a price at the lousa in effect) − the value of `third_party` (per grain product, the balances of every harvest and sem safra whose owner is neither the company, nor a sócio, nor the client of an open service contract of that product, at the lousa in effect). `service_clients` lists, per client and product, the grams left out of `third_party` because of an open service contract (balances above 0 of every harvest and sem safra, never valued), by product name, then client name; empty when there is none. `per_product` is the `capacity` in grams at each lousa in effect; `no_cash` is true when `capacity` is below 0. While `missing_board_prices` lists a product with third-party grain or a purchase without a price and no lousa in effect, `capacity`, `per_product`, and `no_cash` are `null` (and `pending_purchases_value` and `producer_payables` when that product has a purchase without a price). `terms` is `null` while either payment term isn't set; dates are business days (Monday to Friday) from today in Brasília. Money in cents, quantities in grams */
+            /** @description How much grain the company can still receive from third parties, computed now: `cash` (every account not removed, each in `accounts`) + `receivable` (`receivable_titles`, the open amount of the receivables of sales and fixations, plus `contracts_to_deliver`, the open sale contracts' priced quantity still to deliver and what is left of the value of those by value) − `producer_payables` (`producer_payable_titles`, the open payables of purchases, plus `pending_purchases_value`, the purchases without a price at the lousa in effect) − the value of `third_party` (per grain product, the balances of every harvest and sem safra whose owner is neither the company, nor a sócio, nor the client of an open service contract of that product, at the lousa in effect). `service_clients` lists, per client and product, the grams left out of `third_party` because of an open service contract (balances above 0 of every harvest and sem safra, never valued), by product name, then client name; empty when there is none. `per_product` is the `capacity` in grams at each lousa in effect; `no_cash` is true when `capacity` is below 0. While `missing_board_prices` lists a product with third-party grain or a purchase without a price and no lousa in effect, `capacity`, `per_product`, and `no_cash` are `null` (and `pending_purchases_value` and `producer_payables` when that product has a purchase without a price). `terms` is `null` while either payment term isn't set; dates are business days (Monday to Friday) from today in Brasília. Money in cents, quantities in grams */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -47290,7 +47547,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `grain_debt_charge_reversal_unavailable` for a grain-debt charge (not reversible yet, nothing written); `movement_not_reversible` with `error.reason` (`already_reversed`, `is_reversal` or `not_reversible`); `harvest_closing_in_force` with `error.harvest_id` (manual reversals only: a closing in force, partial included, on the original's `used_in_harvest_id` or a line's `harvest_id`); `negative_balance_unconfirmed` with `error.balance` (a manual reversal taking a partner's balance below zero without `confirm_negative_balance`); `insufficient_stock` (with `error.balance` on a manual reversal of the company's own stock, flag or not; as today on the other reversals); `invalid` on `reason`, or with `field` `lines.<index>.quantity` when a balance would pass the largest quantity or value it holds */
+            /** @description `grain_debt_charge_reversal_unavailable` for a grain-debt charge (not reversible yet, nothing written); `movement_not_reversible` with `error.reason` (`already_reversed`, `is_reversal` or `not_reversible`); `harvest_closing_in_force` with `error.harvest_id` (manual reversals only: a closing in force, partial included, on the original's `used_in_harvest_id` or a line's `harvest_id`); `exit_covers_ticket`, with `ticket_id` and `scale_code` in `error.details` (a manual exit that covers a ticket marked "Não lançar"; undo the mark first); `negative_balance_unconfirmed` with `error.balance` (a manual reversal taking a partner's balance below zero without `confirm_negative_balance`); `insufficient_stock` (with `error.balance` on a manual reversal of the company's own stock, flag or not; as today on the other reversals); `invalid` on `reason`, or with `field` `lines.<index>.quantity` when a balance would pass the largest quantity or value it holds */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -71837,6 +72094,8 @@ export interface operations {
                 scale_redo_target?: boolean;
                 /** @example manual */
                 origin?: string;
+                possible_duplicate?: boolean;
+                do_not_post?: boolean;
             };
             header?: {
                 /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
@@ -71847,7 +72106,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The company's tickets not removed, latest second weighing first (`second_weighing_at`, then `id`). `from` and `to` bound `second_weighing_at`, both included (URL-encode the `+` of an offset). `scale_code` matches the whole code. `product_id` keeps the tickets whose product code is linked to that product; `partner_id` those where any participant's code is linked to that partner, only in the role `partner_type` when given. `search` matches part of the ticket code, the scale's ticket id, a plate, or a participant's or product's name (without accents or capitals). `negative_balance=true` keeps the tickets whose posting left the producer's grain balance below zero (`stock_negative_balance` set), `false` the others. In every ticket, `stock_negative_balance.quantity_kg` (the balance after the posting) is `null` unless the caller is an owner or has `stock_balance:read` */
+            /** @description The company's tickets not removed, latest second weighing first (`second_weighing_at`, then `id`). `from` and `to` bound `second_weighing_at`, both included (URL-encode the `+` of an offset). `scale_code` matches the whole code. `product_id` keeps the tickets whose product code is linked to that product; `partner_id` those where any participant's code is linked to that partner, only in the role `partner_type` when given. `search` matches part of the ticket code, the scale's ticket id, a plate, or a participant's or product's name (without accents or capitals). `negative_balance=true` keeps the tickets whose posting left the producer's grain balance below zero (`stock_negative_balance` set), `false` the others. `possible_duplicate=true` keeps the tickets waiting for a person because one of the same load is marked "Não lançar" (`rejected` with `possible_duplicate`), `false` the others. `do_not_post=true` keeps the tickets marked "Não lançar", `false` the others. In every ticket, `stock_negative_balance.quantity_kg` (the balance after the posting) is `null` unless the caller is an owner or has `stock_balance:read`. `do_not_post` is the mark "Não lançar", `null` without one; its `exit` is the exit that covers the ticket (`code` only for a manual ticket), absent when it is no longer found, and its partner and quantities are `null` without `movement:read` for a manual `Exit`, or `ticket:read` for a manual ticket */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -72022,7 +72281,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The ticket with its product, participants, discounts, corrections (oldest first), and stock state, with the names of the scale, its responsible, the linked partners and products, the harvest, and who corrected it (`null` when no longer found). `stock_negative_balance` is set while the ticket is `posted` or `reversal_requested` and its posting left the producer's grain balance below zero: the harvest it landed on (`null`: sem safra) and the balance after the posting (`quantity_kg`, negative, `null` unless the caller is an owner or has `stock_balance:read`), the fact at posting, never recomputed */
+            /** @description The ticket with its product, participants, discounts, corrections (oldest first), and stock state, with the names of the scale, its responsible, the linked partners and products, the harvest, and who corrected it (`null` when no longer found). `stock_negative_balance` is set while the ticket is `posted` or `reversal_requested` and its posting left the producer's grain balance below zero: the harvest it landed on (`null`: sem safra) and the balance after the posting (`quantity_kg`, negative, `null` unless the caller is an owner or has `stock_balance:read`), the fact at posting, never recomputed. `do_not_post` is the mark "Não lançar", `null` without one; its `exit` is the exit that covers the ticket (`code` only for a manual ticket), absent when it is no longer found, and its partner and quantities are `null` without `movement:read` for a manual `Exit`, or `ticket:read` for a manual ticket */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -72148,7 +72407,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The ticket is in the stock: `requested`, `posted`, or `reversal_requested` (`ticket_in_stock`) */
+            /** @description The ticket is in the stock: `requested`, `posted`, or `reversal_requested` (`ticket_in_stock`); a manual ticket that covers one marked "Não lançar" (`exit_covers_ticket`, with `ticket_id` and `scale_code` in `error.details`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -72243,7 +72502,278 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Invalid data, such as a missing or short `reason`, the gross weight below the tare, the 2nd weighing before the 1st, or discounts above the net weight (`invalid`, with `field`), or a discount weight that is negative or has more than 3 decimal places (`invalid` on `discounts.<index>.weight_kg`); nothing changes (`ticket_unchanged`); a field that moves the stock (the weights, the discounts...) on a ticket in the stock (`ticket_in_stock`); a manual ticket's gross weight changed to 60.000 kg or more without `weight_confirmed` (`weight_confirmation_required`, `field` `gross_weight_kg`), or a product not measured in kilograms (`product_not_in_kilograms`); a manual ticket's date, product or direction changed into a harvest with a closing in force, or a person's repost of a manual ticket in such a harvest (`manual_ticket_harvest_closed`, with `harvest_id`) */
+            /** @description Invalid data, such as a missing or short `reason`, the gross weight below the tare, the 2nd weighing before the 1st, or discounts above the net weight (`invalid`, with `field`), or a discount weight that is negative or has more than 3 decimal places (`invalid` on `discounts.<index>.weight_kg`); nothing changes (`ticket_unchanged`); a field that moves the stock (the weights, the discounts...) on a ticket in the stock (`ticket_in_stock`); a manual ticket's gross weight changed to 60.000 kg or more without `weight_confirmed` (`weight_confirmation_required`, `field` `gross_weight_kg`), or a product not measured in kilograms (`product_not_in_kilograms`); a manual ticket's date, product or direction changed into a harvest with a closing in force, or a person's repost of a manual ticket in such a harvest (`manual_ticket_harvest_closed`, with `harvest_id`); a manual ticket that covers one marked "Não lançar" (`exit_covers_ticket`, with `ticket_id` and `scale_code` in `error.details`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    weighing_ticket_covering_exit_list: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The ticket's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The exits typed by hand that can cover the ticket (a manual `Exit` of the stock or a `posted` manual ticket, not reversed, same product, company's own stock) and still have something left, nearest date first. `free_kg` is what the exit has left, `difference_kg` the ticket's weight minus it, `covers` the tickets it already covers. With `moved_from_ticket_id`, listed first, the exit covers a ticket of the same load deleted at the scale, whose weight counts as free: send that id in the mark to move the exit. It answers for a ticket still in the stock too, to see the exits before its posting is undone. The partner and the quantities are `null` without `movement:read` for a manual `Exit`, or `ticket:read` for a manual ticket */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CoveringExitListBody"];
+                };
+            };
+            /** @description Malformed id (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `ticket:update`, or an integration key (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such ticket in the company, or it was removed (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description It isn't an own-stock exit of the scale with its product linked, or it is already marked (`ticket_not_markable`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    weighing_ticket_do_not_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The ticket's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        /** @description `covered_by` and `covered_by_id`: the exit typed by hand this load left in, one of `covering-exits`. `reason`: required, 3 to 500 characters. `confirmed_difference_kg`: the `difference_kg` of the exit in `covering-exits`, as the person saw it (a number or a string), not sent when it is zero. `moved_from_ticket_id`: the ticket of the same load deleted at the scale whose exit moves to this one */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MarkDoNotPostBody"];
+            };
+        };
+        responses: {
+            /** @description The ticket marked "Não lançar": `skipped`, with `do_not_post`. It never goes to the stock while marked, and the exit can't be reversed */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TicketBody"];
+                };
+            };
+            /** @description Malformed request or an unknown field (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `ticket:update`, or an integration key (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such ticket in the company, or it was removed, this one or `moved_from_ticket_id` (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The ticket was changed at the same time, or the one its exit comes from (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Invalid `reason` (`invalid`, with `field`); the ticket is in the stock (`ticket_in_stock`) or can't be marked (`ticket_not_markable`); no exit chosen, or it can't cover this ticket (`covering_exit_required`); the exit has nothing left (`covering_exit_used`); the difference now isn't `confirmed_difference_kg`, with the one of now in the message and in `details`, path `confirmed_difference_kg`, as a plain number (`covering_exit_difference`); the exit of `moved_from_ticket_id` can't move, because that ticket still exists at the scale or isn't of the same load (`exit_not_movable`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    weighing_ticket_do_not_post_undo: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The ticket's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        /** @description `reason`: required, 3 to 500 characters */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UndoDoNotPostBody"];
+            };
+        };
+        responses: {
+            /** @description The ticket without the mark, sent through the stock check at once: `requested`, `awaiting_links`, or `rejected` with `possible_duplicate`; one deleted at the scale goes nowhere until it returns (`awaiting_links`) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TicketBody"];
+                };
+            };
+            /** @description Malformed request or an unknown field (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `ticket:update`, or an integration key (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such ticket in the company, or it was removed (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The ticket was changed at the same time (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Invalid `reason` (`invalid`, with `field`), or the ticket isn't marked (`ticket_not_marked`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -72367,14 +72897,14 @@ export interface operations {
             };
             cookie?: never;
         };
-        /** @description `harvest_id`: a harvest of the company for the ticket's stock, or `null` to let the stock pick it by the ticket's date; absent keeps the ticket's choice. Send `{}` to keep it */
+        /** @description `harvest_id`: a harvest of the company for the ticket's stock, or `null` to let the stock pick it by the ticket's date; absent keeps the ticket's choice. Send `{}` to keep it. `post_anyway`: `true` posts a ticket the comparison holds (`possible_duplicate`), after a person saw the warning */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["RepostTicketBody"];
             };
         };
         responses: {
-            /** @description The ticket sent through the stock check again, its refusal cleared: `requested` (the stock is asked again), `awaiting_links`, or `skipped` */
+            /** @description The ticket sent through the stock check again, its refusal cleared: `requested` (the stock is asked again), `awaiting_links`, or `skipped`; or `rejected` with `possible_duplicate` when a ticket of the same load was marked "Não lançar" at that moment */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -72401,7 +72931,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Missing `ticket:update` (`forbidden`) */
+            /** @description Missing `ticket:update`, or `post_anyway` by an integration key (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -72428,7 +72958,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The ticket is not `rejected` or `reverted` (`ticket_not_repostable`); a manual ticket's date, product or direction changed into a harvest with a closing in force, or a person's repost of a manual ticket in such a harvest (`manual_ticket_harvest_closed`, with `harvest_id`) */
+            /** @description The ticket is not `rejected` or `reverted` (`ticket_not_repostable`); a manual ticket's date, product or direction changed into a harvest with a closing in force, or a person's repost of a manual ticket in such a harvest (`manual_ticket_harvest_closed`, with `harvest_id`); a ticket of the same load (tractor plate, direction and Brasília day of the second weighing) is marked "Não lançar" and `post_anyway` didn't come (`possible_duplicate`, naming it) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -72518,7 +73048,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The ticket is not `posted` (`ticket_not_posted`), or it is deleted at the scale and not kept (`ticket_removed_at_scale`): use `POST /tickets/{id}/scale-removal/revert` */
+            /** @description The ticket is not `posted` (`ticket_not_posted`), or it is deleted at the scale and not kept (`ticket_removed_at_scale`): use `POST /tickets/{id}/scale-removal/revert`; a manual ticket that covers one marked "Não lançar" (`exit_covers_ticket`, with `ticket_id` and `scale_code` in `error.details`) */
             422: {
                 headers: {
                     [name: string]: unknown;

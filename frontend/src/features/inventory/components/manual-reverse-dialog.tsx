@@ -46,12 +46,14 @@ import {
   MANUAL_REVERSE_TEXTS as TEXTS,
   closingHarvestId,
   companyStockNumbers,
+  coveredTicketOf,
   isIncreaseAdjustment,
   manualReverseSentences,
   manualReverseSuccess,
   manualReverseTitle,
   negativeConfirmText,
   quantityDirection,
+  type CoveredTicket,
 } from "../lib/manual-reversal";
 import {
   REVERSE_REASON_MAX,
@@ -63,6 +65,7 @@ import {
 } from "../schemas/reverse-reason-schema";
 
 const NOT_REVERSIBLE = "movement_not_reversible";
+const EXIT_COVERS_TICKET = "exit_covers_ticket";
 const CLOSING_IN_FORCE = "harvest_closing_in_force";
 const INSUFFICIENT_STOCK = "insufficient_stock";
 const NEGATIVE_UNCONFIRMED = "negative_balance_unconfirmed";
@@ -71,14 +74,14 @@ const FIELDSET_OUT_OF_LAYOUT_SO_THE_SCROLL_AREA_SHRINKS = "contents";
 
 const API_ERRORS: ApiErrorOptions<ReverseReasonInput> = {
   codes: Object.fromEntries(
-    [NOT_REVERSIBLE, CLOSING_IN_FORCE, INSUFFICIENT_STOCK, NEGATIVE_UNCONFIRMED, NETWORK_ERROR_CODE].map(
+    [NOT_REVERSIBLE, EXIT_COVERS_TICKET, CLOSING_IN_FORCE, INSUFFICIENT_STOCK, NEGATIVE_UNCONFIRMED, NETWORK_ERROR_CODE].map(
       (code) => [code, "none" as const],
     ),
   ),
 };
 
 type Refusal =
-  | { kind: "blocked"; message: string }
+  | { kind: "blocked"; message: string; ticket?: CoveredTicket | null }
   | { kind: "closing"; message: string; harvestId: string | null }
   | { kind: "stock"; message: string; numbers: string | null }
   | { kind: "network" };
@@ -177,6 +180,7 @@ function RefusalAlert({
 }) {
   const canReadHarvests = useCan("harvest:read");
   const canReadReports = useCan("finance_report:read");
+  const canReadTickets = useCan("ticket:read");
   const owner = useIsOwner();
   if (refusal.kind === "network") {
     return (
@@ -193,6 +197,11 @@ function RefusalAlert({
       <CircleAlert aria-hidden="true" />
       <AlertDescription className="flex flex-col items-start gap-1">
         <p>{refusal.message}</p>
+        {refusal.kind === "blocked" && refusal.ticket && canReadTickets ? (
+          <TextLink href={`/balanca/tickets/${encodeURIComponent(refusal.ticket.id)}`}>
+            {`Ver o ticket ${refusal.ticket.code}`}
+          </TextLink>
+        ) : null}
         {refusal.kind === "stock" ? (
           <>
             {isIncreaseAdjustment(kind, line) ? <p>{TEXTS.companyStockLacks}</p> : null}
@@ -288,6 +297,9 @@ export function ManualReverseDialog({
     if (isNetworkError(error)) return { kind: "network" };
     if (!isApiError(error)) return null;
     if (error.code === NOT_REVERSIBLE) return { kind: "blocked", message: error.message };
+    if (error.code === EXIT_COVERS_TICKET) {
+      return { kind: "blocked", message: error.message, ticket: coveredTicketOf(error) };
+    }
     if (error.code === CLOSING_IN_FORCE) {
       return { kind: "closing", message: error.message, harvestId: closingHarvestId(error, movement, line) };
     }

@@ -32,6 +32,7 @@ export const TOTALS_TEXTS = {
   toDeliver: "a entregar",
   toReceive: "a receber",
   partial: "parcial",
+  notCounted: "Sem contar contratos por valor.",
   onlySacks: "Só em sacas",
   onlySacksPhone: "A situação é só em sacas.",
   closed: "Encerrados",
@@ -105,7 +106,11 @@ export function situationNote(product: Pick<TotalsProduct, "situation" | "situat
 
 export function hasOpenContracts(product: TotalsProduct): boolean {
   const { sale, purchase } = product.open;
-  return (sale?.contracted.quantity ?? 0) > 0 || (purchase?.contracted.quantity ?? 0) > 0;
+  return (sale?.contracted.quantity ?? 0) > 0 || (purchase?.contracted.quantity ?? 0) > 0 || hasValueLeft(product);
+}
+
+export function hasValueLeft({ open: { sale, purchase } }: Pick<TotalsProduct, "open">): boolean {
+  return (sale?.by_value.contracts ?? 0) > 0 || (purchase?.by_value.contracts ?? 0) > 0;
 }
 
 export function hasOpenSection(product: TotalsProduct): boolean {

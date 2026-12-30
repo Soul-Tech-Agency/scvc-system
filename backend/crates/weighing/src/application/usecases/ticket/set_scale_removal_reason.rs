@@ -70,8 +70,10 @@ impl SetScaleRemovalReasonUseCase {
             .into_iter()
             .chain(redos)
             .collect();
-        save_removal_with_redos(self.ticket_repository.as_ref(), &ticket, &records, &writes)
-            .await?;
+        let ticket =
+            save_removal_with_redos(self.ticket_repository.as_ref(), &ticket, &records, &writes)
+                .await?
+                .unwrap_or(ticket);
 
         let labels = TicketLabels::load(&self.sources, actor.company_id(), &[&ticket]).await?;
         Ok(SetScaleRemovalReasonResponse {

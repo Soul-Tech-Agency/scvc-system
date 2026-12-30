@@ -1,6 +1,6 @@
 # "Não lançar": a scale ticket whose sale was already typed by hand (backlog #150, number proposed)
 
-**Status:** ready; decided by the user (2026-12-27) · **Track:** Full (stock, migration) · **Modules:** `weighing`, `inventory`, `app` (ports), `mcp`, frontend; `finance` doesn't change · **Company kinds:** as the tickets · **Rules:** [weighing, Stock](../../../backend/crates/weighing/docs/stock.md#não-lançar) · Related: [manual-ticket](manual-ticket.md) (#132)
+**Status:** in code: slice 1 (R1), slices 2 and 3 (R2), slices 4 and 5 (R3, the third contracts release); slice 6 waits for #132 S4; decided by the user (2026-12-27) · **Track:** Full (stock, migration) · **Modules:** `weighing`, `inventory`, `app` (ports), `mcp`, frontend; `finance` doesn't change · **Company kinds:** as the tickets · **Rules:** [weighing, Stock](../../../backend/crates/weighing/docs/stock.md#não-lançar) · Related: [manual-ticket](manual-ticket.md) (#132)
 
 ## Problem
 
@@ -73,10 +73,10 @@ In the order they can be released, in three releases.
 
 - **2. The exit can't vanish.** Backend (`inventory`, `weighing`, `app`): reversing a "Saída", or undoing, correcting or removing a manual ticket, is refused while it covers a ticket (AC-10); `weighing` reads the exits that can cover one. Screen: the refusal's message only. Built after 1.
 - **3. Marking.** Backend (`weighing`): the routes to list the exits, mark, and undo, with the reason, the difference and the audit (AC-1 to AC-8, AC-11, AC-12, AC-14); and, before anyone can mark, another ticket of the same truck waiting for a person (AC-17 to AC-22). Screen: nothing. Built after 2; never released without it. If it passes one day of work, AC-17 to AC-22 are built first, in a branch of their own; the slice keeps its number.
-- **4. Assistant.** Backend (`mcp`): the preview (AC-15). Screen: nothing. Built after 3; in the same release, so the assistant never marks without it.
 
 **R3: on the screen** (needs R2 live)
 
+- **4. Assistant.** Backend (`mcp`): the preview (AC-15). Screen: nothing. Built after 3; released only together with 5, or the assistant would hold tickets nobody can release.
 - **5. The ticket's screen.** Backend: nothing. Screen: "Não lançar", choosing the exit, the difference to confirm, the mark, the filter, the link, and undoing; the waiting ticket's warning, "Não lançar" and "Lançar mesmo assim" (AC-17 to AC-20). Built after 3 and the designer.
 - **6. Possible duplicate.** Backend (`weighing`): the pair loses the mark while covered (AC-13). Screen: nothing new. Live before: #132 S4; if S4 comes later, this goes with it and stops nothing else.
 
