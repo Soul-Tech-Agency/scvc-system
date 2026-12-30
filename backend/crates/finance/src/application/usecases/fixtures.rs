@@ -570,9 +570,19 @@ impl Kit {
     }
 
     pub fn board_price(&self, product_id: Uuid, effective_at: &str, price: i64) -> BoardPrice {
+        self.board_price_of(self.company_id, product_id, effective_at, price)
+    }
+
+    pub fn board_price_of(
+        &self,
+        company_id: Uuid,
+        product_id: Uuid,
+        effective_at: &str,
+        price: i64,
+    ) -> BoardPrice {
         let entry = BoardPrice::restore(BoardPriceRecord {
             id: Uuid::now_v7(),
-            company_id: self.company_id,
+            company_id,
             product_id,
             effective_at: moment(effective_at),
             price_per_sack: price,

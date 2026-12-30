@@ -396,7 +396,7 @@ mod tests {
     use crate::application::usecases::fixtures::{
         Kit, assert_typed_text_is_personal, date, decode, moment, sacks,
     };
-    use crate::enterprise::entities::board_price::{BoardPrice, BoardPriceRecord};
+    use crate::enterprise::entities::board_price::BoardPrice;
     use crate::enterprise::value_objects::commercial_status::CommercialStatus;
     use crate::enterprise::value_objects::contract_kind::ContractKind;
     use crate::enterprise::value_objects::payment_modality::PaymentModality;
@@ -797,28 +797,28 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_lousa_of_another_company_never_prices_the_moment() {
+    async fn the_lousa_of_another_company_never_prices_a_purchase() {
         let kit = Kit::new();
-        two_prices_in_the_day(&kit);
-        let foreign = BoardPrice::restore(BoardPriceRecord {
-            id: Uuid::now_v7(),
-            company_id: Uuid::now_v7(),
-            product_id: kit.soybean.id,
-            effective_at: moment("2026-03-10T10:00:00-03:00"),
-            price_per_sack: 99_000,
-            created_at: Utc::now(),
-        })
-        .unwrap();
-        kit.store
-            .seed(|state| state.board_prices.push(foreign.clone()));
+        let foreign = kit.board_price_of(
+            Uuid::now_v7(),
+            kit.soybean.id,
+            "2026-03-12T10:00:00-03:00",
+            99_000,
+        );
         let at = "2026-03-10T11:00:00-03:00";
+        let without_its_own =
+            RegisterPurchaseUseCase::new(kit.repositories.clone(), kit.ports.clone())
+                .handle(&kit.owner(), agreed(&kit, at, None))
+                .await;
+        two_prices_in_the_day(&kit);
 
         let purchase = register(&kit, agreed(&kit, at, None)).await;
         let named = RegisterPurchaseUseCase::new(kit.repositories.clone(), kit.ports.clone())
             .handle(&kit.owner(), agreed(&kit, at, Some(foreign.id())))
             .await;
 
-        assert_eq!(purchase.item().price_per_sack(), Some(12_100));
+        assert_eq!(refused_rule(without_its_own).0, "board_price_missing");
+        assert_eq!(purchase.item().price_per_sack(), Some(12_250));
         assert!(matches!(named, Err(UseCaseError::NotFound("board_price"))));
     }
 

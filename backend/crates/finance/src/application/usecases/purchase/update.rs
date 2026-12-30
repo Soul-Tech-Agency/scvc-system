@@ -432,7 +432,7 @@ mod tests {
             }))
         ));
         assert_eq!(kit.store.commits(), commits);
-        assert_eq!(kit.store.state().purchases[0], priced);
+        assert_eq!(kit.store.state().purchases[0], priced.next_version());
         assert_eq!(kit.broker_payable(brokerage.id()).unwrap().amount(), 3_000);
     }
 

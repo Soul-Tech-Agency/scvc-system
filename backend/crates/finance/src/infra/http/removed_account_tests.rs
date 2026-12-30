@@ -223,7 +223,7 @@ async fn send(api: &Api, (method, uri, body): &(Method, String, Value)) -> (Stat
 #[sqlx::test(migrations = false)]
 async fn a_restored_account_takes_no_write_in_a_closed_month(pool: PgPool) {
     let api = api(&pool).await;
-    let account = cash(&api, "Caixa antigo", 5_000).await;
+    let account = cash(&api, "Caixa antigo", 4_000).await;
     let other = cash(&api, "Caixa", 0).await;
     let writes = march_writes(&api, &account, &other).await;
     api.ok(Method::DELETE, &format!("/accounts/{}", id(&account)), None)
