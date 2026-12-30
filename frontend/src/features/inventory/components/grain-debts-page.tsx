@@ -3,7 +3,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { CircleCheck, TriangleAlert } from "lucide-react";
 import { parseAsString, parseAsStringLiteral, useQueryStates } from "nuqs";
-import { useId, useRef, useState, type RefObject } from "react";
+import { useRef, useState, type RefObject } from "react";
 
 import { type MenuEntry, ActionsMenu } from "@/components/shared/actions-menu";
 import { DataTable, createDataTableColumnHelper } from "@/components/shared/data-table";
@@ -116,26 +116,6 @@ function ResidueNote() {
   );
 }
 
-function ShareholderAction({ full }: { full: boolean }) {
-  const id = useId();
-  return (
-    <span className="flex flex-col items-end gap-1">
-      <Button
-        type="button"
-        variant="outline"
-        disabled
-        aria-describedby={id}
-        className={full ? "w-full" : undefined}
-      >
-        {GRAIN_DEBT_TEXTS.shareholderAccount}
-      </Button>
-      <span id={id} className="text-xs text-muted-foreground">
-        {GRAIN_DEBT_TEXTS.shareholderUnavailable}
-      </span>
-    </span>
-  );
-}
-
 function InlineAction({
   debt,
   canCharge,
@@ -147,7 +127,6 @@ function InlineAction({
   full: boolean;
   onCharge: (debt: GrainDebt) => void;
 }) {
-  if (debt.owner_is_shareholder) return <ShareholderAction full={full} />;
   if (debt.is_residue) return <ResidueNote />;
   if (!canCharge || !debt.actions.charge) return null;
   return (

@@ -104,13 +104,18 @@ export async function chargeGrainDebt(
   body: ChargeGrainDebtBody,
   key: string,
   companyId?: string,
-): Promise<{ action: GrainDebtAction; alreadySaved: boolean }> {
+): Promise<{ action: GrainDebtAction; ownStockLeft: number | null; alreadySaved: boolean }> {
   const result = await api.POST(CHARGE_GRAIN_DEBT_PATH, {
     body,
     params: { header: { "Idempotency-Key": key } },
     headers: companyHeaders(companyId),
   });
-  return { action: dataOf(result).data as GrainDebtAction, alreadySaved: result.response.status === 200 };
+  const { data, negative_balances } = dataOf(result);
+  return {
+    action: data as GrainDebtAction,
+    ownStockLeft: negative_balances?.[0]?.quantity ?? null,
+    alreadySaved: result.response.status === 200,
+  };
 }
 
 type BoardPrice = Schemas["BoardPriceData"];

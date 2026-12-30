@@ -443,7 +443,7 @@ impl From<CheckedMovements> for MovementBatchPreviewBody {
     }
 }
 
-fn negative_balances_data(
+pub(super) fn negative_balances_data(
     negatives: &[NegativeBalance],
     shows_balances: bool,
 ) -> Vec<NegativeBalanceData> {

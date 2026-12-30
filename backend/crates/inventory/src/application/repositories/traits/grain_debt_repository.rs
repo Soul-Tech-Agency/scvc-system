@@ -5,7 +5,7 @@ use shared_kernel::idempotency::{Attempt, Stored};
 use shared_kernel::{Page, PageRequest, RepositoryError};
 use uuid::Uuid;
 
-use super::movement_repository::{ClosedMonth, RecordMovements, Shortfall};
+use super::movement_repository::{ClosedMonth, NegativeBalance, RecordMovements, Shortfall};
 use crate::enterprise::entities::grain_debt_action::GrainDebtAction;
 use crate::enterprise::entities::movement::Movement;
 use crate::enterprise::value_objects::grain_debt_action_kind::GrainDebtActionKind;
@@ -52,10 +52,13 @@ pub struct GrainDebtHistoryFilter {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ChargeOutcome {
-    Charged(Movement),
+    /// The movement, and the company's own balance it left below zero, if any.
+    Charged(Movement, Option<Box<NegativeBalance>>),
     DebtNotFound,
     DebtChanged,
-    DebtExceeded { open_quantity: i64 },
+    DebtExceeded {
+        open_quantity: i64,
+    },
     Residue,
     InsufficientStock(Shortfall),
     Overflow(usize),

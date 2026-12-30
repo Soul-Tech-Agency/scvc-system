@@ -129,7 +129,7 @@ pub(super) fn movement_json(movement: &Movement) -> serde_json::Value {
     })
 }
 
-fn negative_balances_json(negatives: &[NegativeBalance]) -> serde_json::Value {
+pub(super) fn negative_balances_json(negatives: &[NegativeBalance]) -> serde_json::Value {
     serde_json::Value::Array(
         negatives
             .iter()

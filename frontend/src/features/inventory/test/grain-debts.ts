@@ -152,7 +152,10 @@ export function serveHistory(
   return served;
 }
 
-export function serveCharge(answer: (body: ChargeGrainDebtBody) => Response | GrainDebtAction) {
+export function serveCharge(
+  answer: (body: ChargeGrainDebtBody) => Response | GrainDebtAction,
+  ownStockLeft: number | null = null,
+) {
   const bodies: ChargeGrainDebtBody[] = [];
   server.use(
     http.post("/grain-debts/charge", async ({ request, response }) => {
@@ -160,7 +163,21 @@ export function serveCharge(answer: (body: ChargeGrainDebtBody) => Response | Gr
       bodies.push(body);
       const result = answer(body);
       if (result instanceof Response) return response.untyped(result);
-      return response(201).json({ data: asContract(result) });
+      return response(201).json({
+        data: asContract(result),
+        ...(ownStockLeft === null
+          ? {}
+          : {
+              negative_balances: [
+                {
+                  product_id: body.product_id,
+                  owner_id: null,
+                  harvest_id: body.harvest_id,
+                  quantity: ownStockLeft,
+                },
+              ],
+            }),
+      });
     }),
   );
   return bodies;

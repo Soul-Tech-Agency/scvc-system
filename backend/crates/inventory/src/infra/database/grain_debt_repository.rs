@@ -183,19 +183,6 @@ async fn is_residue(
     .unwrap_or(false))
 }
 
-fn shortfall_of(action: &GrainDebtAction, company_id: Uuid, current: i64) -> Shortfall {
-    Shortfall {
-        index: 0,
-        line: 0,
-        company_id,
-        product_id: action.product_id(),
-        owner_id: None,
-        harvest_id: action.harvest_id(),
-        current,
-        resulting: current.saturating_sub(action.quantity()),
-    }
-}
-
 #[async_trait]
 impl GrainDebtRepository for PgGrainDebtRepository {
     async fn charge(
@@ -253,13 +240,7 @@ impl GrainDebtRepository for PgGrainDebtRepository {
         if action.quantity() > open_quantity {
             return Ok(ChargeOutcome::DebtExceeded { open_quantity });
         }
-        let own = quantity_of(None).unwrap_or_default();
-        if own < action.quantity() {
-            return Ok(ChargeOutcome::InsufficientStock(shortfall_of(
-                action, company_id, own,
-            )));
-        }
-        let (settled, _, _) = match stage(
+        let (settled, negatives, _) = match stage(
             &mut tx,
             movements,
             records,
@@ -306,7 +287,10 @@ impl GrainDebtRepository for PgGrainDebtRepository {
         let movement = settled.into_iter().next().ok_or_else(|| {
             RepositoryError::Unexpected("the staged charge registered no movement".into())
         })?;
-        Ok(ChargeOutcome::Charged(movement))
+        Ok(ChargeOutcome::Charged(
+            movement,
+            negatives.into_iter().next().map(Box::new),
+        ))
     }
 
     async fn positive_balances(
@@ -430,7 +414,7 @@ impl GrainDebtRepository for PgGrainDebtRepository {
         let movement = settled.into_iter().next().ok_or_else(|| {
             RepositoryError::Unexpected("the staged offset registered no movement".into())
         })?;
-        Ok(ChargeOutcome::Charged(movement))
+        Ok(ChargeOutcome::Charged(movement, None))
     }
 
     async fn find_attempt(&self, attempt: &Attempt) -> Result<Option<Stored>, RepositoryError> {
@@ -1581,7 +1565,7 @@ mod tests {
             .unwrap();
 
         assert!(
-            matches!(outcome, ChargeOutcome::Charged(ref charged) if charged.id() == movement.id())
+            matches!(outcome, ChargeOutcome::Charged(ref charged, None) if charged.id() == movement.id())
         );
         assert_eq!(quantity(&pool, &stock, None).await, 400 * SACK);
         assert_eq!(quantity(&pool, &stock, Some(ana)).await, -200 * SACK);
@@ -1762,7 +1746,7 @@ mod tests {
             let mut charged = 0;
             for attempt in attempts {
                 match attempt.await.unwrap() {
-                    ChargeOutcome::Charged(_) => charged += 1,
+                    ChargeOutcome::Charged(..) => charged += 1,
                     ChargeOutcome::DebtChanged | ChargeOutcome::DebtNotFound => {}
                     other => panic!("unexpected {other:?}"),
                 }
@@ -1864,7 +1848,7 @@ mod tests {
         let (mut charged, mut short) = (0, 0);
         for attempt in attempts {
             match attempt.await.unwrap() {
-                ChargeOutcome::Charged(_) => charged += 1,
+                ChargeOutcome::Charged(..) => charged += 1,
                 ChargeOutcome::InsufficientStock(_) => short += 1,
                 ChargeOutcome::DebtChanged | ChargeOutcome::DebtNotFound => {}
                 other => panic!("unexpected {other:?}"),
@@ -1876,6 +1860,90 @@ mod tests {
         assert_eq!(quantity(&pool, &stock, None).await, 50 * SACK);
         assert_eq!(written(&pool).await.0, 1);
         assert_eq!(total(&pool, &stock).await, before);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn switched_on_charges_of_two_debts_at_once_all_go_through_and_the_own_stock_goes_negative(
+        pool: PgPool,
+    ) {
+        let _next_release = crate::enterprise::stock_policy::company_negative::switch_on();
+        let stock = stock(&pool).await;
+        let (ana, bia) = (Uuid::now_v7(), Uuid::now_v7());
+        let harvest = Some(stock.harvest.id());
+        for (owner, quantity) in [(None, 80), (Some(ana), -100), (Some(bia), -50)] {
+            balance(
+                &pool,
+                stock.company_id,
+                stock.soybean.id(),
+                owner,
+                harvest,
+                quantity * SACK,
+            )
+            .await;
+        }
+        let before = total(&pool, &stock).await;
+        let attempts: Vec<_> = [(ana, 100), (bia, 50), (ana, 100), (bia, 50)]
+            .into_iter()
+            .map(|(partner, sacks)| {
+                let pool = pool.clone();
+                let (action, movement) = charge_of(&stock, partner, sacks * SACK);
+                tokio::spawn(async move {
+                    PgGrainDebtRepository::with_open_months(pool)
+                        .charge(&action, &movement, sacks * SACK, None, &charge_records)
+                        .await
+                        .unwrap()
+                })
+            })
+            .collect();
+        let mut left = Vec::new();
+        for attempt in attempts {
+            match attempt.await.unwrap() {
+                ChargeOutcome::Charged(_, negative) => {
+                    left.push(negative.map(|negative| negative.quantity));
+                }
+                ChargeOutcome::DebtChanged | ChargeOutcome::DebtNotFound => {}
+                other => panic!("unexpected {other:?}"),
+            }
+        }
+
+        assert_eq!(left.len(), 2);
+        assert!(left.contains(&Some(-70 * SACK)));
+        assert_eq!(quantity(&pool, &stock, None).await, -70 * SACK);
+        for partner in [ana, bia] {
+            assert_eq!(quantity(&pool, &stock, Some(partner)).await, 0);
+        }
+        assert_eq!(written(&pool).await.0, 2);
+        assert_eq!(total(&pool, &stock).await, before);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn switched_on_a_closed_month_still_refuses_a_charge(pool: PgPool) {
+        let _next_release = crate::enterprise::stock_policy::company_negative::switch_on();
+        let stock = stock(&pool).await;
+        let ana = Uuid::now_v7();
+        balance(
+            &pool,
+            stock.company_id,
+            stock.soybean.id(),
+            Some(ana),
+            Some(stock.harvest.id()),
+            -100 * SACK,
+        )
+        .await;
+        let (action, movement) = charge_of(&stock, ana, 100 * SACK);
+        let months = Arc::new(FakeClosedMonths::default());
+        for (company_id, month) in movement.periods() {
+            months.close(company_id, month);
+        }
+
+        let outcome = PgGrainDebtRepository::new(pool.clone(), months)
+            .charge(&action, &movement, 100 * SACK, None, &charge_records)
+            .await
+            .unwrap();
+
+        assert!(matches!(outcome, ChargeOutcome::PeriodClosed(_)));
+        assert_eq!(written(&pool).await, (0, 0));
+        assert_eq!(quantity(&pool, &stock, Some(ana)).await, -100 * SACK);
     }
 
     #[sqlx::test(migrations = false)]
@@ -1915,7 +1983,7 @@ mod tests {
                         .charge(&action, &movement, 300 * SACK, None, &charge_records)
                         .await
                         .unwrap(),
-                    ChargeOutcome::Charged(_)
+                    ChargeOutcome::Charged(..)
                 )
             }));
             let pool = pool.clone();
@@ -2025,7 +2093,7 @@ mod tests {
         let mut done = Vec::new();
         for attempt in attempts {
             match attempt.await.unwrap() {
-                ChargeOutcome::Charged(movement) => done.push(movement),
+                ChargeOutcome::Charged(movement, _) => done.push(movement),
                 ChargeOutcome::DebtNotFound => {}
                 other => panic!("unexpected {other:?}"),
             }

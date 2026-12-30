@@ -184,6 +184,19 @@ describe("GrainDebtChargeDialog", () => {
     expect(plain(success.mock.calls[0]?.[0])).toBe("Dívida cobrada. Conta a receber de R$ 18.000,00 criada.");
   });
 
+  it("says when the charge left the company's own stock below zero", async () => {
+    setup();
+    serveCharge(() => anAction({ quantity: 6_000_000, price_per_sack: 6_000 }), -1_200_000);
+    const success = vi.spyOn(notify, "success");
+    const user = userEvent.setup();
+    await chargePart(user, await openCharge(user));
+
+    await waitFor(() => expect(success).toHaveBeenCalled());
+    expect(plain(success.mock.calls[0]?.[0])).toBe(
+      "Dívida cobrada. Conta a receber de R$ 6.000,00 criada. O estoque da companhia ficou em −20,00 sc: registre a entrada ou a transferência que falta.",
+    );
+  });
+
   it("sends the same charge again after a lost answer and says it was already saved", async () => {
     const charges = lostPartialCharge();
     const info = vi.spyOn(notify, "info");

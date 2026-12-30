@@ -45,7 +45,6 @@ const shareholder = aGrainDebt({
   owner_name: "S1",
   owner_is_shareholder: true,
   open_quantity: 180_360_000,
-  actions: { charge: false, offset: true, waive: true },
 });
 const residue = aGrainDebt({
   owner_id: "0a000000-0000-4000-8000-000000000004",
@@ -131,17 +130,15 @@ describe("GrainDebtsPage: open debts", () => {
     expect(within(table).queryByRole("button", { name: /^Cobrar/ })).toBeNull();
   });
 
-  it("explains the sócio and the residue rows instead of Cobrar", async () => {
+  it("charges a sócio like anyone and explains the residue row instead of Cobrar", async () => {
     serveDefaults([shareholder, residue]);
     renderPage(<GrainDebtsPage />);
     const table = await openTable();
     const rows = within(table).getAllByRole("row");
     expect(within(rows[1]).getByText("Sócio")).toBeInTheDocument();
-    const account = within(rows[1]).getByRole("button", { name: "Ver na conta do sócio" });
-    expect(account).toBeDisabled();
-    expect(account).toHaveAccessibleDescription("Disponível com a conta do sócio.");
+    expect(within(rows[1]).getByRole("button", { name: "Cobrar: S1, Milho, Milho 2025/26" })).toBeEnabled();
     expect(rows[2]).toHaveTextContent("Cobrada em grão A quirera é cobrada em grão, nunca em dinheiro.");
-    expect(within(table).queryByRole("button", { name: /^Cobrar/ })).toBeNull();
+    expect(within(rows[2]).queryByRole("button", { name: /^Cobrar/ })).toBeNull();
   });
 
   it("links the menu to the balance and the movements of the debt", async () => {

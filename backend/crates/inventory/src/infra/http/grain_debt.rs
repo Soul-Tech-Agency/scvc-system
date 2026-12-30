@@ -10,6 +10,7 @@ use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 use super::InventoryState;
+use super::movement::{NegativeBalanceData, negative_balances_data};
 use crate::application::usecases::Labels;
 use crate::application::usecases::grain_debt::charge::{ChargeGrainDebtRequest, GRAIN_DEBT};
 use crate::application::usecases::grain_debt::history::{
@@ -145,7 +146,7 @@ pub struct GrainDebtListQuery {
     security(("session" = []), ("integration_key" = [])),
     params(GrainDebtListQuery),
     responses(
-        (status = 200, description = "The open grain debts of the active company: each partner's balance below zero, of any product, per product and harvest (`harvest_id` null is \"Sem safra\"), ordered by `open_quantity` (grams, positive) from the largest, then by owner name. `is_residue` marks a product that is some grain's residue product; `owner_is_shareholder` a sócio. `actions` says what the caller may start on the row (the server still checks every write): `charge` for a grain that is not residue nor a sócio's debt, by the owner, in person; `offset` for a grain, only by the owner, in person; `waive` only by the owner; all false for an integration key or an assistant connection", body = GrainDebtListBody),
+        (status = 200, description = "The open grain debts of the active company: each partner's balance below zero, of any product, per product and harvest (`harvest_id` null is \"Sem safra\"), ordered by `open_quantity` (grams, positive) from the largest, then by owner name. `is_residue` marks a product that is some grain's residue product; `owner_is_shareholder` a sócio. `actions` says what the caller may start on the row (the server still checks every write): `charge` for a grain that is not residue, by the owner, in person; `offset` for a grain, only by the owner, in person; `waive` only by the owner; all false for an integration key or an assistant connection", body = GrainDebtListBody),
         (status = 400, description = "Malformed query (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `stock_balance:read` (`forbidden`)", body = ErrorBody),
@@ -436,6 +437,10 @@ pub struct ChargeGrainDebtBody {
 #[derive(Debug, Serialize, ToSchema)]
 pub struct GrainDebtActionBody {
     data: GrainDebtHistoryEntryData,
+    /// The company's own balance the action left below zero; absent when none.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[schema(required = false)]
+    negative_balances: Vec<NegativeBalanceData>,
 }
 
 #[utoipa::path(
@@ -457,7 +462,7 @@ pub struct GrainDebtActionBody {
         (status = 403, description = "Only the company's owner charges a grain debt, in person: a member, an integration key or an assistant connection gets `forbidden`", body = ErrorBody),
         (status = 404, description = "The partner, the product or the harvest (of the product's crop) is not in the company (`not_found`), or the balance is no longer below zero (`grain_debt_not_found`)", body = ErrorBody),
         (status = 409, description = "The open quantity is no longer `expected_open_quantity` (`grain_debt_changed`)", body = ErrorBody),
-        (status = 422, description = "`invalid` (with `field`); `grain_debt_charge_unconfirmed` without `confirmed: true`; `grain_debt_charge_value_too_small` when quantity × price is under R$ 0,01; `residue_debt_grain_only` for a residue product; `grain_debt_charge_not_grain`; `shareholder_debt_in_account` for a sócio; `grain_debt_exceeded` (field `quantity`); `insufficient_stock` when the company's own stock of the product in the harvest is short (with `balance`); `period_closed`, with the month, when the current month is closed in the financeiro; the `Idempotency-Key` already saved a charge with another body (`idempotency_key_reused`), or that charge was reversed since (`idempotency_record_removed`). Nothing is written", body = ErrorBody),
+        (status = 422, description = "`invalid` (with `field`); `grain_debt_charge_unconfirmed` without `confirmed: true`; `grain_debt_charge_value_too_small` when quantity × price is under R$ 0,01; `residue_debt_grain_only` for a residue product; `grain_debt_charge_not_grain`; `grain_debt_exceeded` (field `quantity`); `insufficient_stock` when the company's own stock of the product in the harvest is short (with `balance`); `period_closed`, with the month, when the current month is closed in the financeiro; the `Idempotency-Key` already saved a charge with another body (`idempotency_key_reused`), or that charge was reversed since (`idempotency_record_removed`). Nothing is written", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -504,6 +509,10 @@ pub async fn charge(
             status,
             Json(GrainDebtActionBody {
                 data: GrainDebtHistoryEntryData::new(action, &response.data),
+                negative_balances: negative_balances_data(
+                    response.negative_balance.as_slice(),
+                    true,
+                ),
             }),
         )
             .into_response(),
@@ -727,6 +736,7 @@ pub async fn offset(
             StatusCode::CREATED,
             Json(GrainDebtActionBody {
                 data: GrainDebtHistoryEntryData::new(action, &response),
+                negative_balances: Vec::new(),
             }),
         )
             .into_response(),

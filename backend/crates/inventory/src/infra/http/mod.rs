@@ -198,7 +198,7 @@ pub fn router(
             products.clone(),
             harvests.clone(),
             partners.clone(),
-            grain_debts.shareholders.clone(),
+            grain_debts.shareholders,
         ),
         grain_debt_summary: GrainDebtSummaryUseCase::new(
             debts.clone(),
@@ -225,7 +225,6 @@ pub fn router(
             products,
             harvests,
             partners,
-            grain_debts.shareholders,
             grain_debts.board_prices,
             grain_debts.users,
         ),
