@@ -54,7 +54,7 @@ How it is told (engineering choices after the security review of 2026-12-30, not
 - **One item for each account and author**, with his newest change, grouped before any limit: changing one account many times never pushes another change out. `added` is true when that author registered it in the period.
 - **The last 30 days**, at most the 20 newest items, and `total`, how many there are. With more than 20 the bell shows the total first, with a link to the audit, where every change is.
 - **The owner's own changes come too** (`by_you`), with the same sound and toast as any other, so he notices one made with his access.
-- **Another change of the same account** by the same author has the sound and the toast again: the bell compares the time of the newest change, not the total.
+- **Another change of the same account** by the same author has the sound and the toast again: the bell compares the time of the newest change and then the total, so one that reaches the audit late is told too.
 
 **In the other companies.** The bell reads only the active company, so `GET /payment-account-changes/companies` answers a user, for each company he owns now (not removed) with something to tell, its id and its `total`: nothing else crosses companies. It takes no active company, and the assistant and the integration keys are refused. The company switcher shows it. It reads one company at a time, which is enough for the few companies one person owns.
 

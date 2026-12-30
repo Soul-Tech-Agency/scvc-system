@@ -76,17 +76,17 @@ describe("changes of payment accounts in the bell", () => {
       "/parceiros/p1/contas-para-pagamento",
     );
     expect(
-      screen.getByText("PIX, conta alterada por Ana em 02/05/2026. Confira antes de pagar."),
+      screen.getByText("PIX, conta alterada por Ana em 02/05/2026 às 09:00. Confira antes de pagar."),
     ).toBeInTheDocument();
     expect(
-      screen.getByText("Conta bancária (TED), nova conta por você em 02/05/2026. Confira antes de pagar."),
+      screen.getByText("Conta bancária (TED), nova conta por você em 02/05/2026 às 09:00. Confira antes de pagar."),
     ).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Conta de pagamento alterada: parceiro removido/ })).toHaveAttribute(
       "href",
       "/parceiros",
     );
     expect(
-      screen.getByText("PIX, conta alterada por uma integração em 02/05/2026. Confira antes de pagar."),
+      screen.getByText("PIX, conta alterada por uma integração em 02/05/2026 às 09:00. Confira antes de pagar."),
     ).toBeInTheDocument();
     expect(screen.queryByText(/mudanças em contas de pagamento/)).not.toBeInTheDocument();
   });
@@ -106,37 +106,81 @@ describe("changes of payment accounts in the bell", () => {
     );
   });
 
-  it("tells with a toast a change the owner made, and another one of the same account", async () => {
-    const change = {
-      account_id: "c1",
+  describe("with a toast", () => {
+    const KEY = ["party", "payment-account-changes"];
+    const JOAO = "Conta de pagamento alterada: João.";
+    const at = (time: string, account = "c1", partner = "João") => ({
+      account_id: account,
       partner_id: "p1",
-      partner_name: "João",
+      partner_name: partner,
       partner_removed: false,
       method: "pix" as const,
       added: false,
       changed_by_name: "Bruno",
       by_integration: false,
       by_you: true,
-    };
-    const { queryClient } = renderInCompany(
-      <>
-        <NoticeBell kind="farm" membership={{ role: "owner", permissions: [] }} />
-        <Toaster customAriaLabel="Notificações" />
-      </>,
-      { company: aCompany({ kind: "farm" }) },
-    );
-    const key = ["party", "payment-account-changes"];
-    await waitFor(() => expect(queryClient.getQueryData(key)).toBeDefined());
-    const changedAt = (changed_at: string) =>
-      act(() => void queryClient.setQueryData(key, { data: [{ ...change, changed_at }], total: 1 }));
+      changed_at: `2026-05-02T${time}:00Z`,
+    });
 
-    changedAt("2026-05-02T12:00:00Z");
-    expect(await screen.findByText("Conta de pagamento alterada: João.")).toBeInTheDocument();
-    act(() => void toast.dismiss());
-    await waitFor(() => expect(screen.queryByText("Conta de pagamento alterada: João.")).not.toBeInTheDocument());
+    async function openBell() {
+      const { queryClient } = renderInCompany(
+        <>
+          <NoticeBell kind="farm" membership={{ role: "owner", permissions: [] }} />
+          <Toaster customAriaLabel="Notificações" />
+        </>,
+        { company: aCompany({ kind: "farm" }) },
+      );
+      await waitFor(() => expect(queryClient.getQueryData(KEY)).toBeDefined());
+      return (data: ReturnType<typeof at>[], total = data.length) =>
+        act(() => void queryClient.setQueryData(KEY, { data, total }));
+    }
 
-    changedAt("2026-05-02T12:05:00Z");
-    expect(await screen.findByText("Conta de pagamento alterada: João.")).toBeInTheDocument();
+    async function closeToast(text: string) {
+      act(() => void toast.dismiss());
+      await waitFor(() => expect(screen.queryByText(text)).not.toBeInTheDocument());
+    }
+
+    it("tells a change the owner made, and another one of the same account", async () => {
+      const read = await openBell();
+
+      read([at("12:00")]);
+      expect(await screen.findByText(JOAO)).toBeInTheDocument();
+      await closeToast(JOAO);
+
+      read([at("12:05")]);
+      expect(await screen.findByText(JOAO)).toBeInTheDocument();
+    });
+
+    it("says how many when more than one is newer, and names only one alone", async () => {
+      const read = await openBell();
+
+      read([at("12:01", "c2", "Maria"), at("12:00")]);
+      const two = "2 mudanças em contas de pagamento.";
+      expect(await screen.findByText(two)).toBeInTheDocument();
+      expect(screen.queryByText(/Conta de pagamento alterada: Maria\./)).not.toBeInTheDocument();
+      await closeToast(two);
+
+      read([at("12:06"), at("12:05", "c2", "Maria")]);
+      expect(await screen.findByText(two)).toBeInTheDocument();
+      await closeToast(two);
+
+      read([at("12:07", "c3", "Pedro"), at("12:06"), at("12:05", "c2", "Maria")]);
+      expect(await screen.findByText("Conta de pagamento alterada: Pedro.")).toBeInTheDocument();
+    });
+
+    it("tells one that arrives late with the card of the total, or the newest without it", async () => {
+      const read = await openBell();
+      read([at("12:00")]);
+      expect(await screen.findByText(JOAO)).toBeInTheDocument();
+      await closeToast(JOAO);
+
+      read([at("12:00"), at("11:00", "c2", "Maria")]);
+      expect(await screen.findByText(JOAO)).toBeInTheDocument();
+      await closeToast(JOAO);
+
+      read([at("12:00"), at("11:00", "c2", "Maria")], 3);
+      expect(await screen.findByText("3 mudanças em contas de pagamento.")).toBeInTheDocument();
+    });
   });
 
   it("asks for nothing to who is not an owner, even with every permission of the accounts", async () => {

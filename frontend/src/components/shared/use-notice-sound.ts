@@ -43,7 +43,7 @@ export function useNoticeSound(
     ];
     const rises: Rise[] = [];
     const arrivals: NoticeArrival[] = [];
-    for (const { id, count, tone, readAt, toastFor } of current) {
+    for (const { id, count, tone, readAt, toastFor, toastTitle } of current) {
       if (readAt === 0) continue;
       const before = seen.current.get(id);
       seen.current.set(id, { count, at: readAt });
@@ -51,7 +51,7 @@ export function useNoticeSound(
       const key = id === OFFLINE_SIGNAL ? id : `${companyId}:${id}`;
       const rise: Rise = { key, count, tone, lowerAt: before.at, at: now };
       rises.push(rise);
-      if (toastFor) arrivals.push({ ...rise, noticeId: toastFor });
+      if (toastFor) arrivals.push({ ...rise, noticeId: toastFor, toastTitle });
     }
     if (rises.length === 0) return;
     soundFor(rises);
