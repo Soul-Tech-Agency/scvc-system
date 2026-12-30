@@ -24,6 +24,8 @@ function aNotice(
     id: "01960000-0000-7000-8000-0000000000d1",
     kind: "month_moved",
     purchase_id: PURCHASE_ID,
+    producer_id: null,
+    producer_name: null,
     tax_name: "Funrural",
     reason: null,
     previous_rate: null,
@@ -96,6 +98,42 @@ describe("withholding changes in the bell", () => {
     ).toBeInTheDocument();
     expect(
       screen.getByText("Funrural: de 09/2026 para 10/2026, pela nota da compra, em 05/10/2026."),
+    ).toBeInTheDocument();
+  });
+
+  it("tells an owner the tax and the producer that stopped being withheld", async () => {
+    const stopped = { purchase_id: null, previous_month: null, month: null, changed_by_name: "Ana" };
+    serveNotices([
+      aNotice({
+        ...stopped,
+        id: "01960000-0000-7000-8000-0000000000d4",
+        kind: "tax_stopped",
+        reason: "Lei nova dispensou",
+      }),
+      aNotice({
+        ...stopped,
+        id: "01960000-0000-7000-8000-0000000000d5",
+        kind: "producer_stopped",
+        producer_id: "p1",
+        producer_name: "Pedro",
+        reason: "Paga na folha de pagamento",
+      }),
+    ]);
+    renderBell({ role: "owner", permissions: [] });
+
+    await userEvent.click(await screen.findByRole("button", { name: "Avisos: 2" }));
+
+    expect(screen.getByRole("link", { name: /Imposto deixou de ser retido/ })).toHaveAttribute(
+      "href",
+      "/financeiro/impostos-retidos/impostos",
+    );
+    expect(screen.getByText("Funrural, por Ana em 05/10/2026. Motivo: Lei nova dispensou")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Produtor ficou sem o imposto/ })).toHaveAttribute(
+      "href",
+      "/parceiros/p1/impostos-retidos",
+    );
+    expect(
+      screen.getByText("Funrural, de Pedro, por Ana em 05/10/2026. Motivo: Paga na folha de pagamento"),
     ).toBeInTheDocument();
   });
 

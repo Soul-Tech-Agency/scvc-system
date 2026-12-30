@@ -211,9 +211,10 @@ describe("WithholdingTaxEditPage: more than the rate", () => {
     await userEvent.click(await screen.findByRole("option", { name: /^Fazenda Estadual/ }));
     await userEvent.click(screen.getByRole("radio", { name: "Não retido" }));
     await userEvent.click(screen.getByRole("checkbox", { name: "Ativo" }));
+    await userEvent.type(screen.getByRole("textbox", { name: "Por que o imposto deixa de ser retido?" }), "Lei nova dispensou");
     await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
     await waitFor(() => expect(router.push).toHaveBeenCalledWith(LIST));
-    expect(bodies).toEqual([{ payee_id: estado.id, withheld_by_default: false, active: false }]);
+    expect(bodies).toEqual([{ payee_id: estado.id, withheld_by_default: false, active: false, withholding_reason: "Lei nova dispensou" }]);
   });
 
   it("puts a repeated name under Nome on a rename", async () => {
@@ -277,9 +278,13 @@ describe("WithholdingTaxEditPage: more than the rate", () => {
     const dialog = await screen.findByRole("alertdialog", { name: "Remover o imposto Funrural?" });
     await userEvent.click(within(dialog).getByRole("button", { name: "Remover" }));
     expect(await within(dialog).findByRole("alert")).toHaveTextContent(message);
+    await userEvent.type(
+      within(dialog).getByRole("textbox", { name: "Por que o imposto deixa de ser retido?" }),
+      "Lei nova dispensou",
+    );
     await userEvent.click(within(dialog).getByRole("button", { name: "Desativar em vez de remover" }));
     await waitFor(() => expect(success).toHaveBeenCalledWith("Imposto desativado."));
-    expect(bodies).toEqual([{ active: false }]);
+    expect(bodies).toEqual([{ active: false, withholding_reason: "Lei nova dispensou" }]);
   });
 
   it("shows only the removal to a member who may delete but not update", async () => {

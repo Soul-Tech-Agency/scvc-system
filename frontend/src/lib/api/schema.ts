@@ -22644,6 +22644,11 @@ export interface components {
         };
         UpdateProducerWithholdingsBody: {
             taxes: components["schemas"]["ProducerWithholdingSettingBody"][];
+            /**
+             * @description Why the producer is left without a tax, at least 10 characters. Required when he is.
+             * @example Produtor paga na folha de pagamento
+             */
+            withholding_reason?: string | null;
         };
         UpdateProductAliasBody: {
             no_stock?: boolean | null;
@@ -23123,6 +23128,12 @@ export interface components {
              */
             rate_reason?: string | null;
             withheld_by_default?: boolean | null;
+            /**
+             * @description Why the tax stops being withheld, at least 10 characters. Required when it is turned off
+             *     or `withheld_by_default` goes from `true` to `false`.
+             * @example Lei nova dispensou a retenção
+             */
+            withholding_reason?: string | null;
         };
         UploadOpenInput: {
             purpose: components["schemas"]["UploadPurpose"];
@@ -23621,7 +23632,7 @@ export interface components {
             /** Format: uuid */
             id: string;
             /**
-             * @description `tax_removed`, `rate_changed` or `month_moved`
+             * @description `tax_removed`, `rate_changed`, `month_moved`, `tax_stopped` or `producer_stopped`
              * @example month_moved
              */
             kind: string;
@@ -23641,7 +23652,14 @@ export interface components {
             previous_rate: string | null;
             /**
              * Format: uuid
-             * @description Null in `rate_changed`
+             * @description Only in `producer_stopped`
+             */
+            producer_id: string | null;
+            /** @example João da Silva */
+            producer_name: string | null;
+            /**
+             * Format: uuid
+             * @description Only in `tax_removed` and `month_moved`
              */
             purchase_id: string | null;
             /** @example 1.63 */
@@ -23652,7 +23670,7 @@ export interface components {
              */
             reason: string | null;
             /**
-             * @description The tax, or the taxes of the purchase separated by commas
+             * @description The tax, or the taxes separated by commas
              * @example Funrural
              */
             tax_name: string;
@@ -61865,7 +61883,7 @@ export interface operations {
             };
             cookie?: never;
         };
-        /** @description The producer's setting for each tax given: `withheld` `true` or `false` (e.g., `false` for the Funrural of a producer who contributes on his payroll), or `null` to go back to the tax's default; the taxes left out keep theirs */
+        /** @description The producer's setting for each tax given: `withheld` `true` or `false` (e.g., `false` for the Funrural of a producer who contributes on his payroll), or `null` to go back to the tax's default; the taxes left out keep theirs. Leaving the producer without a tax needs `withholding_reason` and tells the owners in the bell; withholding it again needs none */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["UpdateProducerWithholdingsBody"];
@@ -61926,7 +61944,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description A tax given twice (`invalid`, with `field` `taxes`) */
+            /** @description A tax given twice (`invalid`, with `field` `taxes`), or the producer left without a tax and no reason of at least 10 characters (`invalid`, with `field` `withholding_reason`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -80189,7 +80207,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The changes of the last 7 days in what is withheld, at most the 100 newest: for an owner, the taxes taken off a purchase and the rates changed by somebody else, and the withholdings a note moved to another month; for any other member, only these. Not paged */
+            /** @description The changes of the last 7 days in what is withheld, at most the 100 newest: for an owner, the taxes taken off a purchase, the rates changed, and the taxes and producers no longer withheld, by somebody else, and the withholdings a note moved to another month; for any other member, only these. Not paged */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -80597,7 +80615,7 @@ export interface operations {
             };
             cookie?: never;
         };
-        /** @description Only the fields that change; any other field answers 400. Purchases registered or updated, and months created, from then on take the new values; the purchases that already withheld it keep their copied name and rate. A new `due_day` or `due_day_adjustment` also recalculates, in the same transaction, the due date of the tax's existing months whose payable never had a settlement (reversed ones included) and has one installment, overwriting a date moved by hand; the others keep their dates. A new payee, due day, or adjustment tells the owners; a new `rate` needs `rate_reason` and tells them in the bell */
+        /** @description Only the fields that change; any other field answers 400. Purchases registered or updated, and months created, from then on take the new values; the purchases that already withheld it keep their copied name and rate. A new `due_day` or `due_day_adjustment` also recalculates, in the same transaction, the due date of the tax's existing months whose payable never had a settlement (reversed ones included) and has one installment, overwriting a date moved by hand; the others keep their dates. A new payee, due day, or adjustment tells the owners; a new `rate` needs `rate_reason`, and a tax turned off or no longer withheld by default needs `withholding_reason`; both tell them in the bell */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["UpdateWithholdingTaxBody"];
@@ -80658,7 +80676,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Invalid data (`invalid`, with `field`: `name`, `rate`, `rate_reason` when the rate changes without one, `due_day`, or `due_day_adjustment`) */
+            /** @description Invalid data (`invalid`, with `field`: `name`, `rate`, `rate_reason` when the rate changes without one, `withholding_reason` when the tax stops being withheld without one, `due_day`, or `due_day_adjustment`) */
             422: {
                 headers: {
                     [name: string]: unknown;

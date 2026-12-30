@@ -205,6 +205,7 @@ describe("WithholdingTaxEditPage", () => {
     capture("patch", { status: 409, code: "conflict", message: "O registro mudou ao mesmo tempo." });
     renderPage(<WithholdingTaxEditPage id={FUNRURAL_ID} />);
     await userEvent.click(await screen.findByRole("checkbox", { name: "Ativo" }));
+    await userEvent.type(screen.getByRole("textbox", { name: "Por que o imposto deixa de ser retido?" }), "Lei nova dispensou");
     await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent("O registro mudou ao mesmo tempo.");

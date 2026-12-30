@@ -3457,7 +3457,10 @@ async fn a_record_of_another_company_is_not_found_on_every_route_and_stays_untou
         (
             Method::PATCH,
             format!("/producer-withholdings/{}", api.producer),
-            Some(json!({ "taxes": [{ "tax_id": tax["id"], "withheld": false }] })),
+            Some(json!({
+                "taxes": [{ "tax_id": tax["id"], "withheld": false }],
+                "withholding_reason": "Produtor paga na folha"
+            })),
         ),
         (
             Method::GET,
@@ -3658,13 +3661,13 @@ async fn a_tax_is_registered_withheld_on_purchases_and_listed_with_its_month_pay
     assert_eq!(month["next_due_on"], "2026-04-20");
 
     let uri = format!("/producer-withholdings/{}", api.producer);
-    let payroll = api
-        .ok(
-            Method::PATCH,
-            &uri,
-            Some(json!({ "taxes": [{ "tax_id": funrural["id"], "withheld": false }] })),
-        )
-        .await;
+    let mut off = json!({ "taxes": [{ "tax_id": funrural["id"], "withheld": false }] });
+    let (status, refused) = api.owner(Method::PATCH, &uri, Some(off.clone())).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
+    assert_eq!(refused["error"]["field"], "withholding_reason");
+    assert!(api.ok(Method::GET, &uri, None).await["data"]["taxes"][0]["setting"].is_null());
+    off["withholding_reason"] = json!("Produtor paga na folha");
+    let payroll = api.ok(Method::PATCH, &uri, Some(off.clone())).await;
     assert_eq!(payroll["data"]["producer_name"], "João da Silva");
     assert_eq!(payroll["data"]["taxes"][0]["setting"], false);
     assert_eq!(payroll["data"]["taxes"][0]["withheld"], false);
@@ -3748,6 +3751,27 @@ async fn a_tax_is_registered_withheld_on_purchases_and_listed_with_its_month_pay
     assert_eq!(notice["tax_name"], "Funrural");
     assert_eq!(notice["reason"], "Produtor isento por liminar");
     assert!(notice["month"].is_null());
+    clerk.ok(Method::PATCH, &uri, Some(off)).await;
+    let tax_uri = format!("/withholding-taxes/{}", id(&funrural));
+    let (status, refused) = clerk
+        .owner(Method::PATCH, &tax_uri, Some(json!({ "active": false })))
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
+    assert_eq!(refused["error"]["field"], "withholding_reason");
+    clerk
+        .ok(
+            Method::PATCH,
+            &tax_uri,
+            Some(json!({ "active": false, "withholding_reason": "Lei nova dispensou" })),
+        )
+        .await;
+    let told = api.ok(Method::GET, "/withholding-notices", None).await;
+    assert_eq!(told["data"].as_array().unwrap().len(), 3);
+    assert_eq!(told["data"][0]["kind"], "tax_stopped");
+    assert_eq!(told["data"][0]["reason"], "Lei nova dispensou");
+    assert_eq!(told["data"][1]["kind"], "producer_stopped");
+    assert_eq!(told["data"][1]["producer_id"], json!(api.producer));
+    assert_eq!(told["data"][1]["producer_name"], "João da Silva");
 
     let (status, code) = api
         .error(
@@ -3835,7 +3859,7 @@ async fn an_inactive_tax_is_never_withheld_for_a_producer_and_the_withheld_list_
         .ok(
             Method::PATCH,
             &format!("/withholding-taxes/{}", id(&funrural)),
-            Some(json!({ "active": false })),
+            Some(json!({ "active": false, "withholding_reason": "Lei nova dispensou" })),
         )
         .await;
     assert_eq!(deactivated["data"]["active"], false);

@@ -20,6 +20,12 @@ pub enum WithholdingChange {
         previous: NaiveDate,
         month: NaiveDate,
     },
+    /// The tax was turned off, or stopped being withheld by default.
+    TaxStopped { reason: WithholdingReason },
+    ProducerStopped {
+        producer_id: Uuid,
+        reason: WithholdingReason,
+    },
 }
 
 impl WithholdingChange {
@@ -28,6 +34,8 @@ impl WithholdingChange {
             Self::TaxRemoved { .. } => "tax_removed",
             Self::RateChanged { .. } => "rate_changed",
             Self::MonthMoved { .. } => "month_moved",
+            Self::TaxStopped { .. } => "tax_stopped",
+            Self::ProducerStopped { .. } => "producer_stopped",
         }
     }
 }

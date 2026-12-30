@@ -77,6 +77,10 @@ pub struct UpdateWithholdingTaxBody {
     #[schema(example = "Nova lei do Funrural")]
     rate_reason: Option<String>,
     withheld_by_default: Option<bool>,
+    /// Why the tax stops being withheld, at least 10 characters. Required when it is turned off
+    /// or `withheld_by_default` goes from `true` to `false`.
+    #[schema(example = "Lei nova dispensou a retenção")]
+    withholding_reason: Option<String>,
     active: Option<bool>,
     payee_id: Option<Uuid>,
     #[schema(minimum = 1, maximum = 31)]
@@ -228,6 +232,9 @@ pub struct ProducerWithholdingSettingBody {
 #[serde(deny_unknown_fields)]
 pub struct UpdateProducerWithholdingsBody {
     taxes: Vec<ProducerWithholdingSettingBody>,
+    /// Why the producer is left without a tax, at least 10 characters. Required when he is.
+    #[schema(example = "Produtor paga na folha de pagamento")]
+    withholding_reason: Option<String>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -490,7 +497,7 @@ pub async fn get(
     params(("id" = Uuid, Path, description = "The tax's id")),
     request_body(
         content = UpdateWithholdingTaxBody,
-        description = "Only the fields that change; any other field answers 400. Purchases registered or updated, and months created, from then on take the new values; the purchases that already withheld it keep their copied name and rate. A new `due_day` or `due_day_adjustment` also recalculates, in the same transaction, the due date of the tax's existing months whose payable never had a settlement (reversed ones included) and has one installment, overwriting a date moved by hand; the others keep their dates. A new payee, due day, or adjustment tells the owners; a new `rate` needs `rate_reason` and tells them in the bell"
+        description = "Only the fields that change; any other field answers 400. Purchases registered or updated, and months created, from then on take the new values; the purchases that already withheld it keep their copied name and rate. A new `due_day` or `due_day_adjustment` also recalculates, in the same transaction, the due date of the tax's existing months whose payable never had a settlement (reversed ones included) and has one installment, overwriting a date moved by hand; the others keep their dates. A new payee, due day, or adjustment tells the owners; a new `rate` needs `rate_reason`, and a tax turned off or no longer withheld by default needs `withholding_reason`; both tell them in the bell"
     ),
     responses(
         (status = 200, description = "The tax, and in `meta` how many of its months had their due date recalculated (`months_recalculated`) and how many kept dates off the new rule because their payable ever had a settlement or has several installments (`months_kept`); a month already on the computed date counts in neither", body = WithholdingTaxUpdateBody),
@@ -499,7 +506,7 @@ pub async fn get(
         (status = 403, description = "Missing `withholding_tax:update` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such tax in the company, it was removed, or the new payee doesn't exist (`not_found`), or the company is a farm (`not_found`)", body = ErrorBody),
         (status = 409, description = "Another tax has this name (`withholding_tax_name_in_use`), or it, one of its months' payables, or its months (one created at the same time) changed meanwhile (`conflict`)", body = ErrorBody),
-        (status = 422, description = "Invalid data (`invalid`, with `field`: `name`, `rate`, `rate_reason` when the rate changes without one, `due_day`, or `due_day_adjustment`)", body = ErrorBody),
+        (status = 422, description = "Invalid data (`invalid`, with `field`: `name`, `rate`, `rate_reason` when the rate changes without one, `withholding_reason` when the tax stops being withheld without one, `due_day`, or `due_day_adjustment`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -519,6 +526,7 @@ pub async fn update(
                     rate: body.rate,
                     rate_reason: body.rate_reason,
                     withheld_by_default: body.withheld_by_default,
+                    withholding_reason: body.withholding_reason,
                     active: body.active,
                     payee_id: body.payee_id,
                     due_day: body.due_day,
@@ -538,13 +546,18 @@ pub async fn update(
 #[derive(Debug, Serialize, ToSchema)]
 pub struct WithholdingNoticeData {
     id: Uuid,
-    /// `tax_removed`, `rate_changed` or `month_moved`
+    /// `tax_removed`, `rate_changed`, `month_moved`, `tax_stopped` or `producer_stopped`
     #[schema(example = "month_moved")]
     kind: &'static str,
-    /// Null in `rate_changed`
+    /// Only in `tax_removed` and `month_moved`
     #[schema(required = true)]
     purchase_id: Option<Uuid>,
-    /// The tax, or the taxes of the purchase separated by commas
+    /// Only in `producer_stopped`
+    #[schema(required = true)]
+    producer_id: Option<Uuid>,
+    #[schema(required = true, example = "João da Silva")]
+    producer_name: Option<String>,
+    /// The tax, or the taxes separated by commas
     #[schema(example = "Funrural")]
     tax_name: String,
     /// Personal field; null in `month_moved`
@@ -567,11 +580,13 @@ pub struct WithholdingNoticeData {
 }
 
 impl WithholdingNoticeData {
-    fn new(notice: &WithholdingNotice, names: &HashMap<Uuid, String>) -> Self {
+    fn new(notice: &WithholdingNotice, names: &HashMap<Uuid, String>, labels: &Labels) -> Self {
         let data = Self {
             id: notice.id,
             kind: notice.change.kind(),
             purchase_id: None,
+            producer_id: None,
+            producer_name: None,
             tax_name: notice.tax_name.clone(),
             reason: None,
             previous_rate: None,
@@ -610,6 +625,19 @@ impl WithholdingNoticeData {
                 month: Some(month_text(*month)),
                 ..data
             },
+            WithholdingChange::TaxStopped { reason } => Self {
+                reason: Some(reason.as_str().to_string()),
+                ..data
+            },
+            WithholdingChange::ProducerStopped {
+                producer_id,
+                reason,
+            } => Self {
+                producer_id: Some(*producer_id),
+                producer_name: labels.partner(*producer_id).map(str::to_string),
+                reason: Some(reason.as_str().to_string()),
+                ..data
+            },
         }
     }
 }
@@ -627,7 +655,7 @@ pub struct WithholdingNoticesBody {
     tag = "finance",
     security(("session" = [])),
     responses(
-        (status = 200, description = "The changes of the last 7 days in what is withheld, at most the 100 newest: for an owner, the taxes taken off a purchase and the rates changed by somebody else, and the withholdings a note moved to another month; for any other member, only these. Not paged", body = WithholdingNoticesBody),
+        (status = 200, description = "The changes of the last 7 days in what is withheld, at most the 100 newest: for an owner, the taxes taken off a purchase, the rates changed, and the taxes and producers no longer withheld, by somebody else, and the withholdings a note moved to another month; for any other member, only these. Not paged", body = WithholdingNoticesBody),
         (status = 400, description = "No active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `title:read`, an integration key, or the assistant (`forbidden`)", body = ErrorBody),
@@ -647,7 +675,7 @@ pub async fn notices(
         data: response
             .data
             .iter()
-            .map(|notice| WithholdingNoticeData::new(notice, &response.names))
+            .map(|notice| WithholdingNoticeData::new(notice, &response.names, &response.labels))
             .collect(),
     }))
 }
@@ -722,7 +750,7 @@ pub async fn producer_get(
     params(("producer_id" = Uuid, Path, description = "The producer's id (a partner of the company)")),
     request_body(
         content = UpdateProducerWithholdingsBody,
-        description = "The producer's setting for each tax given: `withheld` `true` or `false` (e.g., `false` for the Funrural of a producer who contributes on his payroll), or `null` to go back to the tax's default; the taxes left out keep theirs"
+        description = "The producer's setting for each tax given: `withheld` `true` or `false` (e.g., `false` for the Funrural of a producer who contributes on his payroll), or `null` to go back to the tax's default; the taxes left out keep theirs. Leaving the producer without a tax needs `withholding_reason` and tells the owners in the bell; withholding it again needs none"
     ),
     responses(
         (status = 200, description = "Each tax not removed with the producer's setting, as `finance_producer_withholding_get`", body = ProducerWithholdingsBody),
@@ -731,7 +759,7 @@ pub async fn producer_get(
         (status = 403, description = "Missing `withholding_tax:update` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such partner, or a tax not in the company or removed (`not_found`), or the company is a farm (`not_found`)", body = ErrorBody),
         (status = 409, description = "A tax was removed at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "A tax given twice (`invalid`, with `field` `taxes`)", body = ErrorBody),
+        (status = 422, description = "A tax given twice (`invalid`, with `field` `taxes`), or the producer left without a tax and no reason of at least 10 characters (`invalid`, with `field` `withholding_reason`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -755,6 +783,7 @@ pub async fn producer_update(
                             withheld: setting.withheld,
                         })
                         .collect(),
+                    reason: body.withholding_reason,
                 },
             )
             .await?;

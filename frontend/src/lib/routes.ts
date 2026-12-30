@@ -30,6 +30,10 @@ export const ASSISTANT_CONSENT_PATH = "/conectar-assistente";
 export const ASSISTANT_ATTACH_PATH = "/anexar";
 export const ALWAYS_BARE_PATHS = [REMOVED_COMPANIES_PATH, COMPANY_EXPORTS_PATH, ASSISTANT_CONSENT_PATH, ASSISTANT_ATTACH_PATH] as const;
 
+export function producerWithholdingsHref(partnerId: string): string {
+  return `/parceiros/${partnerId}/impostos-retidos`;
+}
+
 export function purchaseHref(purchaseId: string): string {
   return `/comercial/compras/${purchaseId}`;
 }

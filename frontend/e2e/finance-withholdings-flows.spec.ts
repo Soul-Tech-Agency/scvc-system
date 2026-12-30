@@ -223,11 +223,12 @@ test.describe("Registering and changing the taxes", () => {
     await page.keyboard.press("Enter");
     const dialog = page.getByRole("alertdialog", { name: "Desativar o imposto Funrural?" });
     await expect(dialog).toBeVisible();
+    await dialog.getByRole("textbox", { name: "Por que o imposto deixa de ser retido?" }).fill("Lei nova dispensou");
     await dialog.getByRole("button", { name: "Desativar" }).focus();
     await page.keyboard.press("Enter");
 
     await expect(page.getByText("Imposto desativado.")).toBeVisible();
-    expect(body).toEqual({ active: false });
+    expect(body).toEqual({ active: false, withholding_reason: "Lei nova dispensou" });
     await expect(dialog).toHaveCount(0);
   });
 
@@ -272,12 +273,16 @@ test.describe("A producer who pays on payroll", () => {
     await pressTo(page, "ArrowDown", page.getByRole("radio", { name: "Na folha" }).first());
     await page.keyboard.press("Space");
     await expect(page.getByRole("radio", { name: "Na folha" }).first()).toBeChecked();
+    await page.getByRole("textbox", { name: "Por que este produtor fica sem o imposto?" }).fill("Paga na folha de pagamento");
     const save = page.getByRole("button", { name: "Salvar" });
     await tabTo(page, save);
     await page.keyboard.press("Enter");
 
     await expect(page.getByText("Alterações salvas.").first()).toBeVisible();
-    expect(body).toEqual({ taxes: [{ tax_id: FUNRURAL_ID, withheld: false }] });
+    expect(body).toEqual({
+      taxes: [{ tax_id: FUNRURAL_ID, withheld: false }],
+      withholding_reason: "Paga na folha de pagamento",
+    });
     await expect(save).toBeFocused();
     await expect(page).toHaveURL(new RegExp(`/parceiros/${PRODUCER_ID}/impostos-retidos(#conteudo)?$`));
   });
@@ -289,6 +294,7 @@ test.describe("A producer who pays on payroll", () => {
     );
 
     await page.getByRole("radio", { name: "Na folha" }).first().click();
+    await page.getByRole("textbox", { name: "Por que este produtor fica sem o imposto?" }).fill("Paga na folha de pagamento");
     await page.getByRole("button", { name: "Salvar" }).click();
 
     await expect(page.getByText(NETWORK_TEXT)).toBeVisible();

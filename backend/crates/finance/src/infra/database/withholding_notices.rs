@@ -23,6 +23,7 @@ struct NoticeRow {
     month: Option<NaiveDate>,
     changed_by: Option<Uuid>,
     created_at: DateTime<Utc>,
+    producer_id: Option<Uuid>,
 }
 
 impl NoticeRow {
@@ -40,6 +41,7 @@ impl NoticeRow {
             month: None,
             changed_by: notice.changed_by,
             created_at: notice.created_at,
+            producer_id: None,
         };
         match &notice.change {
             WithholdingChange::TaxRemoved {
@@ -70,6 +72,18 @@ impl NoticeRow {
                 month: Some(*month),
                 ..row
             },
+            WithholdingChange::TaxStopped { reason } => Self {
+                reason: Some(reason.as_str().to_string()),
+                ..row
+            },
+            WithholdingChange::ProducerStopped {
+                producer_id,
+                reason,
+            } => Self {
+                producer_id: Some(*producer_id),
+                reason: Some(reason.as_str().to_string()),
+                ..row
+            },
         }
     }
 
@@ -89,6 +103,7 @@ impl NoticeRow {
             rate_of(self.rate).map_err(corrupt)?,
             self.previous_month,
             self.month,
+            self.producer_id,
         ) {
             ("tax_removed", Some(purchase_id), Some(reason), ..) => WithholdingChange::TaxRemoved {
                 purchase_id,
@@ -101,11 +116,18 @@ impl NoticeRow {
                     rate,
                 }
             }
-            ("month_moved", Some(purchase_id), _, _, _, Some(previous), Some(month)) => {
+            ("month_moved", Some(purchase_id), _, _, _, Some(previous), Some(month), _) => {
                 WithholdingChange::MonthMoved {
                     purchase_id,
                     previous,
                     month,
+                }
+            }
+            ("tax_stopped", _, Some(reason), ..) => WithholdingChange::TaxStopped { reason },
+            ("producer_stopped", _, Some(reason), _, _, _, _, Some(producer_id)) => {
+                WithholdingChange::ProducerStopped {
+                    producer_id,
+                    reason,
                 }
             }
             _ => {
@@ -137,10 +159,10 @@ pub(super) async fn write_notices(
     sqlx::query(
         "INSERT INTO finance.withholding_notices
            (id, company_id, kind, purchase_id, tax_name, reason, previous_rate, rate,
-            previous_month, month, changed_by, created_at)
+            previous_month, month, changed_by, created_at, producer_id)
          SELECT * FROM UNNEST($1::uuid[], $2::uuid[], $3::text[], $4::uuid[], $5::text[],
            $6::text[], $7::int[], $8::int[], $9::date[], $10::date[], $11::uuid[],
-           $12::timestamptz[])",
+           $12::timestamptz[], $13::uuid[])",
     )
     .bind(rows.iter().map(|row| row.id).collect::<Vec<_>>())
     .bind(rows.iter().map(|row| row.company_id).collect::<Vec<_>>())
@@ -166,6 +188,7 @@ pub(super) async fn write_notices(
     .bind(rows.iter().map(|row| row.month).collect::<Vec<_>>())
     .bind(rows.iter().map(|row| row.changed_by).collect::<Vec<_>>())
     .bind(rows.iter().map(|row| row.created_at).collect::<Vec<_>>())
+    .bind(rows.iter().map(|row| row.producer_id).collect::<Vec<_>>())
     .execute(&mut *conn)
     .await?;
     Ok(())
@@ -179,7 +202,7 @@ pub(super) async fn notices_since(
 ) -> Result<Vec<WithholdingNotice>, RepositoryError> {
     sqlx::query_as::<_, NoticeRow>(
         "SELECT id, company_id, kind, purchase_id, tax_name, reason, previous_rate, rate,
-                previous_month, month, changed_by, created_at
+                previous_month, month, changed_by, created_at, producer_id
          FROM finance.withholding_notices
          WHERE company_id = $1 AND created_at >= $2 AND (NOT $3 OR kind = 'month_moved')
          ORDER BY created_at DESC, id DESC

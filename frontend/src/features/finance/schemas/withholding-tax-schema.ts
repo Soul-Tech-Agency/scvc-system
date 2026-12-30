@@ -32,6 +32,7 @@ export type WithholdingTaxFormInput = {
   dueDay: string;
   dueDayAdjustment: DueDayAdjustment;
   active: boolean;
+  stopReason: string;
 };
 
 export type WithholdingTaxFormValues = {
@@ -39,6 +40,7 @@ export type WithholdingTaxFormValues = {
   rate: string;
   rate_reason?: string;
   withheld_by_default: boolean;
+  withholding_reason?: string;
   payee_id: string | null;
   due_day: number;
   due_day_adjustment: DueDayAdjustment;
@@ -60,12 +62,24 @@ export function rateChanged(savedRate: string | null, rate: PercentFieldValue): 
   return savedRate !== null && typeof rate === "string" && percentInputText(rate) !== percentInputText(savedRate);
 }
 
+export type SavedWithholding = { withheld_by_default: boolean; active: boolean };
+
+export function stopsWithholding(
+  saved: SavedWithholding | null,
+  values: Pick<WithholdingTaxFormInput, "withheldByDefault" | "active">,
+): boolean {
+  if (saved === null) return false;
+  return (saved.active && !values.active) || (saved.withheld_by_default && values.withheldByDefault === "false");
+}
+
 export function withholdingTaxFormSchema({
   payeeRequired,
   savedRate = null,
+  saved = null,
 }: {
   payeeRequired: boolean;
   savedRate?: string | null;
+  saved?: SavedWithholding | null;
 }) {
   return z
     .object({
@@ -77,6 +91,7 @@ export function withholdingTaxFormSchema({
       dueDay: z.string(),
       dueDayAdjustment: z.enum(DUE_DAY_ADJUSTMENTS),
       active: z.boolean(),
+      stopReason: z.string(),
     })
     .transform((values, context): WithholdingTaxFormValues => {
       let failed = false;
@@ -96,12 +111,16 @@ export function withholdingTaxFormSchema({
       if (payeeRequired && values.payee === null) add("payee", WITHHOLDING_TAX_MESSAGES.payee);
       const dueDay = dueDayOf(values.dueDay);
       if (dueDay === null) add("dueDay", WITHHOLDING_TAX_MESSAGES.dueDay);
+      const stops = stopsWithholding(saved, values);
+      const stopIssue = stops ? withholdingReasonIssue(values.stopReason, WITHHOLDING_MESSAGES.taxStopped) : null;
+      if (stopIssue) add("stopReason", stopIssue);
       if (failed || !rate.success || dueDay === null) return z.NEVER;
       return {
         name,
         rate: rate.data,
         ...(changed ? { rate_reason: values.rateReason.trim() } : {}),
         withheld_by_default: values.withheldByDefault === "true",
+        ...(stops ? { withholding_reason: values.stopReason.trim() } : {}),
         payee_id: values.payee,
         due_day: dueDay,
         due_day_adjustment: values.dueDayAdjustment,

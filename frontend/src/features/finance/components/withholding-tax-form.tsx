@@ -48,6 +48,7 @@ import { WITHHOLDING_REASON_TEXTS, monthsRedoneText } from "../lib/withholdings"
 import {
   dueDayAdjustmentOf,
   rateChanged,
+  stopsWithholding,
   withholdingTaxFormSchema,
   type WithholdingTaxFormInput,
   type WithholdingTaxFormValues,
@@ -130,6 +131,7 @@ const API_ERRORS: ApiErrorOptions<WithholdingTaxFormInput> = {
     due_day_adjustment: "dueDayAdjustment",
     payee_id: "payee",
     withheld_by_default: "withheldByDefault",
+    withholding_reason: "stopReason",
   },
 };
 
@@ -172,6 +174,7 @@ function defaultsOf(tax: WithholdingTax | null): WithholdingTaxFormInput {
       dueDay: "",
       dueDayAdjustment: "previous_business_day",
       active: true,
+      stopReason: "",
     };
   }
   return {
@@ -183,6 +186,7 @@ function defaultsOf(tax: WithholdingTax | null): WithholdingTaxFormInput {
     dueDay: String(tax.due_day),
     dueDayAdjustment: dueDayAdjustmentOf(tax.due_day_adjustment),
     active: tax.active,
+    stopReason: "",
   };
 }
 
@@ -200,6 +204,7 @@ function changesOf(tax: WithholdingTax, values: WithholdingTaxFormValues): Updat
     body.due_day_adjustment = values.due_day_adjustment;
   }
   if (values.active !== tax.active) body.active = values.active;
+  if (values.withholding_reason !== undefined) body.withholding_reason = values.withholding_reason;
   return body;
 }
 
@@ -236,8 +241,8 @@ function WithholdingTaxForm({ tax }: { tax: WithholdingTax | null }) {
   const editing = current !== null;
   const payeeEditable = canReadPartners;
   const schema = useMemo(
-    () => withholdingTaxFormSchema({ payeeRequired: payeeEditable, savedRate: current?.rate ?? null }),
-    [payeeEditable, current?.rate],
+    () => withholdingTaxFormSchema({ payeeRequired: payeeEditable, savedRate: current?.rate ?? null, saved: current }),
+    [payeeEditable, current],
   );
   const form = useForm<WithholdingTaxFormInput, unknown, WithholdingTaxFormValues>({
     resolver: zodResolver(schema),
@@ -246,6 +251,9 @@ function WithholdingTaxForm({ tax }: { tax: WithholdingTax | null }) {
   });
   const blocked = !editing && !canReadPartners;
   const asksRateReason = rateChanged(current?.rate ?? null, useWatch({ control: form.control, name: "rate" }));
+
+  const [withheldByDefault, active] = useWatch({ control: form.control, name: ["withheldByDefault", "active"] });
+  const asksStopReason = stopsWithholding(current, { withheldByDefault, active });
 
   useEffect(() => {
     if (!editing) form.setFocus("name");
@@ -457,6 +465,13 @@ function WithholdingTaxForm({ tax }: { tax: WithholdingTax | null }) {
                 </p>
               </div>
             )}
+          />
+        ) : null}
+        {asksStopReason ? (
+          <WithholdingReasonField
+            control={form.control}
+            name="stopReason"
+            label={WITHHOLDING_REASON_TEXTS.taxStopped}
           />
         ) : null}
         <FormActions

@@ -38,8 +38,13 @@ use crate::enterprise::value_objects::competence::tests::nfe_key;
 use crate::enterprise::value_objects::doc_type::DocType;
 use crate::enterprise::value_objects::producer_note::ProducerNote;
 use crate::enterprise::value_objects::withholding_rate::WithholdingRate;
+use crate::enterprise::value_objects::withholding_reason::WithholdingReason;
 
 const FUNRURAL: i64 = 48_900;
+const STOPS_UP: &str =
+    include_str!("../../../migrations/20270127120000_add_withholding_notices_stops.up.sql");
+const STOPS_DOWN: &str =
+    include_str!("../../../migrations/20270127120000_add_withholding_notices_stops.down.sql");
 const NOTICES_UP: &str =
     include_str!("../../../migrations/20270127110000_create_withholding_notices.up.sql");
 const NOTICES_DOWN: &str =
@@ -449,7 +454,7 @@ async fn the_notices_migration_is_undone_only_while_it_keeps_nothing(pool: PgPoo
     let case = Case::new(&pool).await;
     let purchase = case.purchase("2026-09-28").await;
     let mut tx = pool.begin().await.unwrap();
-    for sql in [NOTICES_DOWN, NOTICES_UP] {
+    for sql in [STOPS_DOWN, NOTICES_DOWN, NOTICES_UP, STOPS_UP] {
         sqlx::raw_sql(sqlx::AssertSqlSafe(sql))
             .execute(&mut *tx)
             .await
@@ -460,6 +465,41 @@ async fn the_notices_migration_is_undone_only_while_it_keeps_nothing(pool: PgPoo
     case.note(&purchase, Some("2026-10-02"), 1, false).await;
 
     let refused = sqlx::raw_sql(sqlx::AssertSqlSafe(NOTICES_DOWN))
+        .execute(&pool)
+        .await;
+
+    let message = refused.unwrap_err().to_string();
+    assert!(message.contains("undoing would lose it"), "{message}");
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_tax_and_a_producer_no_longer_withheld_are_kept_and_block_the_undoing(pool: PgPool) {
+    let case = Case::new(&pool).await;
+    let reason = || WithholdingReason::parse("reason", "Produtor isento por liminar").unwrap();
+    let producer_id = Uuid::now_v7();
+    let kept: Vec<WithholdingNotice> = [
+        WithholdingChange::TaxStopped { reason: reason() },
+        WithholdingChange::ProducerStopped {
+            producer_id,
+            reason: reason(),
+        },
+    ]
+    .map(|change| WithholdingNotice::new(case.docs.company_id(), &["Funrural"], change, None))
+    .into();
+    case.docs
+        .repositories
+        .unit_of_work
+        .commit(Changes {
+            withholding_notices: kept.clone(),
+            ..Changes::default()
+        })
+        .await
+        .unwrap();
+
+    let mut stored = case.notices().await;
+    stored.sort_by_key(|notice| notice.id);
+    assert_eq!(stored, kept);
+    let refused = sqlx::raw_sql(sqlx::AssertSqlSafe(STOPS_DOWN))
         .execute(&pool)
         .await;
 

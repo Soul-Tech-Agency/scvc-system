@@ -7,7 +7,7 @@ import { useNoticeSoundOn } from "@/lib/notice-sound-setting";
 import { formatPercent } from "@/lib/percent";
 import { hasPermission, type Membership } from "@/lib/permissions";
 import { useWithholdingNoticesQuery } from "@/lib/records/withholding-notices";
-import { PAYABLES_PATH, WITHHOLDING_TAXES_PATH, purchaseHref } from "@/lib/routes";
+import { PAYABLES_PATH, WITHHOLDING_TAXES_PATH, producerWithholdingsHref, purchaseHref } from "@/lib/routes";
 
 const ID = "withholding";
 
@@ -32,6 +32,22 @@ function toNotice(notice: Withholding, canReadPurchases: boolean): AppNotice {
       title: "Imposto tirado de uma compra",
       detail: `${tax_name}${who}. Motivo: ${reason}`,
       href,
+    };
+  }
+  if (kind === "tax_stopped") {
+    return {
+      ...base,
+      title: "Imposto deixou de ser retido",
+      detail: `${tax_name}${who}. Motivo: ${reason}`,
+      href: WITHHOLDING_TAXES_PATH,
+    };
+  }
+  if (kind === "producer_stopped") {
+    return {
+      ...base,
+      title: "Produtor ficou sem o imposto",
+      detail: `${tax_name}, de ${notice.producer_name ?? "um produtor"}${who}. Motivo: ${reason}`,
+      href: notice.producer_id ? producerWithholdingsHref(notice.producer_id) : WITHHOLDING_TAXES_PATH,
     };
   }
   return {

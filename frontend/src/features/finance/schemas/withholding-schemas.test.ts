@@ -4,7 +4,7 @@ import { HARVEST_ID, PRODUCER_ID, SOY_ID, sacks } from "../test/factories";
 import { INSTALLMENT_MESSAGES } from "./installments-schema";
 import { purchaseFormSchema, EMPTY_PRICE, type PurchaseFormInput } from "./purchase-schema";
 import { purchaseWithholdingSchema } from "./purchase-withholding-schema";
-import { changedSettings, producerWithholdingDefaults } from "./producer-withholding-schema";
+import { changedSettings, producerWithholdingDefaults, producerWithholdingSchema } from "./producer-withholding-schema";
 import { dueDayOf, withholdingTaxFormSchema, type WithholdingTaxFormInput } from "./withholding-tax-schema";
 
 const TODAY = "2026-03-10";
@@ -24,6 +24,7 @@ function taxInput(overrides: Partial<WithholdingTaxFormInput> = {}): Withholding
     dueDay: "20",
     dueDayAdjustment: "previous_business_day",
     active: true,
+    stopReason: "",
     ...overrides,
   };
 }
@@ -105,6 +106,25 @@ describe("withholdingTaxFormSchema", () => {
       rate: "1.50",
       rate_reason: "Nova lei do Funrural",
     });
+  });
+
+  it("asks why the tax stops being withheld, only when it does", () => {
+    const on = { withheld_by_default: true, active: true };
+    const edit = withholdingTaxFormSchema({ payeeRequired: true, saved: on });
+    expect(edit.parse(taxInput())).not.toHaveProperty("withholding_reason");
+    for (const stopped of [{ active: false }, { withheldByDefault: "false" }] as const) {
+      expect(issues(edit.safeParse(taxInput(stopped)))).toEqual({
+        stopReason: "Diga por que o imposto deixa de ser retido.",
+      });
+      expect(edit.parse(taxInput({ ...stopped, stopReason: " Lei nova dispensou " })).withholding_reason).toBe(
+        "Lei nova dispensou",
+      );
+    }
+    const turnedOn = withholdingTaxFormSchema({
+      payeeRequired: true,
+      saved: { withheld_by_default: false, active: false },
+    });
+    expect(turnedOn.parse(taxInput())).not.toHaveProperty("withholding_reason");
   });
 
   it("does not ask for the payee when the member cannot choose one", () => {
@@ -299,12 +319,28 @@ describe("producer withholding settings", () => {
           { tax_id: "a", choice: "payroll" },
           { tax_id: "b", choice: "default" },
         ],
+        reason: " Paga na folha ",
       }),
     ).toEqual({
       taxes: [
         { tax_id: "a", withheld: false },
         { tax_id: "b", withheld: null },
       ],
+      withholding_reason: "Paga na folha",
     });
+  });
+
+  it("asks why the producer is left without a tax, and nothing when it is withheld again", () => {
+    const schema = producerWithholdingSchema(taxes);
+    const left = (choices: { tax_id: string; choice: "default" | "withheld" | "payroll" }[], reason = "") =>
+      issues(schema.safeParse({ taxes: choices, reason }));
+    const missing = { reason: "Diga por que este produtor fica sem o imposto." };
+    expect(left([{ tax_id: "a", choice: "payroll" }])).toEqual(missing);
+    expect(left([{ tax_id: "b", choice: "default" }])).toEqual(missing);
+    expect(left([{ tax_id: "a", choice: "payroll" }], "curto")).toEqual({
+      reason: "Escreva o motivo com pelo menos 10 caracteres.",
+    });
+    expect(left([{ tax_id: "a", choice: "payroll" }], "Paga na folha")).toEqual({});
+    expect(left([{ tax_id: "a", choice: "withheld" }])).toEqual({});
   });
 });

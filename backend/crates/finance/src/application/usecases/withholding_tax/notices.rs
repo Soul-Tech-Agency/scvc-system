@@ -4,7 +4,7 @@ use chrono::TimeDelta;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
-use crate::application::usecases::{Ports, Repositories};
+use crate::application::usecases::{LabelIds, Labels, Ports, Repositories, load_labels};
 use crate::enterprise::entities::withholding_notice::{WithholdingChange, WithholdingNotice};
 
 const SHOWN_DAYS: i64 = 7;
@@ -12,9 +12,10 @@ const SHOWN_DAYS: i64 = 7;
 pub struct ListWithholdingNoticesResponse {
     pub data: Vec<WithholdingNotice>,
     pub names: HashMap<Uuid, String>,
+    pub labels: Labels,
 }
 
-/// The bell: an owner sees every notice but the taxes and rates he changed himself; a member
+/// The bell: an owner sees every notice but the ones of what he changed himself; a member
 /// who reads the payables sees the withholdings that moved to another month.
 pub struct ListWithholdingNoticesUseCase {
     repositories: Repositories,
@@ -60,7 +61,27 @@ impl ListWithholdingNoticesUseCase {
         } else {
             self.ports.members.names(actor.company_id(), &users).await?
         };
-        Ok(ListWithholdingNoticesResponse { data, names })
+        let labels = load_labels(
+            &self.repositories,
+            &self.ports,
+            actor.company_id(),
+            LabelIds {
+                partners: data
+                    .iter()
+                    .filter_map(|notice| match notice.change {
+                        WithholdingChange::ProducerStopped { producer_id, .. } => Some(producer_id),
+                        _ => None,
+                    })
+                    .collect(),
+                ..LabelIds::default()
+            },
+        )
+        .await?;
+        Ok(ListWithholdingNoticesResponse {
+            data,
+            names,
+            labels,
+        })
     }
 }
 
@@ -109,6 +130,18 @@ mod tests {
         )
     }
 
+    fn stopped(kit: &Kit, by: Option<Uuid>) -> [WithholdingNotice; 2] {
+        let reason = || WithholdingReason::parse("reason", "Produtor isento por liminar").unwrap();
+        [
+            WithholdingChange::TaxStopped { reason: reason() },
+            WithholdingChange::ProducerStopped {
+                producer_id: kit.producer,
+                reason: reason(),
+            },
+        ]
+        .map(|change| WithholdingNotice::new(kit.company_id, &["Funrural"], change, by))
+    }
+
     async fn kinds(kit: &Kit, actor: &Actor) -> Result<Vec<&'static str>, UseCaseError> {
         let response =
             ListWithholdingNoticesUseCase::new(kit.repositories.clone(), kit.ports.clone())
@@ -149,6 +182,36 @@ mod tests {
             kinds(&kit, &kit.member(&["purchase:read"])).await,
             Err(UseCaseError::Forbidden("title:read"))
         ));
+    }
+
+    #[tokio::test]
+    async fn only_an_owner_who_did_not_do_it_sees_a_tax_or_a_producer_stopped() {
+        let kit = Kit::new();
+        let owner = kit.owner();
+        kit.store
+            .seed(|state| state.withholding_notices = stopped(&kit, Some(Uuid::now_v7())).into());
+
+        assert_eq!(
+            kinds(&kit, &owner).await.unwrap(),
+            ["producer_stopped", "tax_stopped"]
+        );
+        assert!(
+            kinds(&kit, &kit.member(&["title:read"]))
+                .await
+                .unwrap()
+                .is_empty()
+        );
+        let labels =
+            ListWithholdingNoticesUseCase::new(kit.repositories.clone(), kit.ports.clone())
+                .handle(&owner)
+                .await
+                .unwrap()
+                .labels;
+        assert_eq!(labels.partner(kit.producer), Some("João da Silva"));
+
+        kit.store
+            .seed(|state| state.withholding_notices = stopped(&kit, owner.user_id()).into());
+        assert!(kinds(&kit, &owner).await.unwrap().is_empty());
     }
 
     #[tokio::test]
