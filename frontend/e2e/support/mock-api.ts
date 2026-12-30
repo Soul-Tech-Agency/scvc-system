@@ -35,6 +35,14 @@ function payablesFrom(titles: Handler | undefined): Handlers {
   };
 }
 
+const notFound: Reply = { status: 404, body: errorBody("not_found", "Registro não encontrado.") };
+
+const noticeLists: Handlers = {
+  "GET /contracts/notices": () => notFound,
+  "GET /movements/changes": () => notFound,
+  "GET /time-sheets/notices": () => notFound,
+};
+
 export async function mockApi(page: Page, handlers: Handlers): Promise<string[]> {
   const calls: string[] = [];
   await page.route(`${API_URL}/**`, async (route) => {
@@ -52,8 +60,8 @@ export async function mockApi(page: Page, handlers: Handlers): Promise<string[]>
     }
     const path = new URL(request.url()).pathname;
     calls.push(`${request.method()} ${path}`);
-    let reply: Reply = { status: 404, body: errorBody("not_found", "Registro não encontrado.") };
-    for (const [key, handler] of Object.entries({ ...payablesFrom(handlers["GET /titles"]), ...handlers })) {
+    let reply = notFound;
+    for (const [key, handler] of Object.entries({ ...noticeLists, ...payablesFrom(handlers["GET /titles"]), ...handlers })) {
       const [method, pattern] = key.split(" ");
       const params = method === request.method() ? matches(pattern, path) : null;
       if (params) {
