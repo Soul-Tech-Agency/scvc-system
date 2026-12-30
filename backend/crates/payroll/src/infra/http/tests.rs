@@ -636,7 +636,7 @@ fn every_operation_is_tagged_payroll_and_takes_the_company_header() {
             );
         }
     }
-    assert_eq!(operations, 45);
+    assert_eq!(operations, 46);
 }
 
 #[test]
