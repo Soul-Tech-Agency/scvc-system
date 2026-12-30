@@ -216,8 +216,6 @@ mod contract_shortfall_tests;
 #[cfg(test)]
 mod contract_without_quantity_tests;
 #[cfg(test)]
-mod correction_tests;
-#[cfg(test)]
 mod dashboard_chart_queries_tests;
 #[cfg(test)]
 mod dashboard_queries_tests;

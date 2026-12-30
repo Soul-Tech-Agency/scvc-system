@@ -43,7 +43,7 @@ pub struct Figures {
     pub accounts: HashMap<Uuid, i128>,
     pub cards_with_bills: HashSet<Uuid>,
     pub cards_owed: i128,
-    pub interest_and_discounts: HashMap<MonthWindow, InterestAndDiscounts>,
+    pub interest_and_discounts: HashMap<(MonthWindow, bool), InterestAndDiscounts>,
     pub neighbour: Option<Box<Figures>>,
     pub titles: Vec<OpenTitle>,
     pub account_months: Option<AccountMonths>,
@@ -196,11 +196,12 @@ impl FinanceFigures for FakeSources {
         &mut self,
         call: SourceCall,
         window: MonthWindow,
+        with_payroll: bool,
     ) -> Result<InterestAndDiscounts, UseCaseError> {
         self.answer("interest_and_discounts", call, |figures| {
             figures
                 .interest_and_discounts
-                .get(&window)
+                .get(&(window, with_payroll))
                 .copied()
                 .unwrap_or_default()
         })

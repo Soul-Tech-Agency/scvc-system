@@ -9,11 +9,11 @@ import { useFixation } from "../api/fixations";
 import { useStatement } from "../service-contracts/api/service-contracts";
 import { useShortfallCharge } from "../service-contracts/api/shortfall-charges";
 import { serviceContractPath, statementPath } from "../service-contracts/lib/names";
-import { titleOriginLabel } from "../lib/labels";
+import { originWords, titleOriginLabel } from "../lib/labels";
 import { ORIGIN_READ_PERMISSIONS, contractPath, titleOriginPath, type TitleOriginOf } from "../lib/paths";
 import { TextLink } from "@/components/shared/text-link";
 
-export function useFixationContractHref(fixationId: string | null): string | null {
+function useFixationContractHref(fixationId: string | null): string | null {
   const canReadFixation = useCan("fixation:read");
   const canReadContract = useCan("contract:read");
   const canRead = canReadFixation && canReadContract;
@@ -21,7 +21,7 @@ export function useFixationContractHref(fixationId: string | null): string | nul
   return canRead && fixation.data ? contractPath(fixation.data.contract_id) : null;
 }
 
-export function useServiceOriginHref({ origin, origin_id }: TitleOriginOf): string | null {
+function useServiceOriginHref({ origin, origin_id }: TitleOriginOf): string | null {
   const canReadStatements = useCan("service_statement:read");
   const canReadCharges = useCan("withdrawal:read");
   const canReadContracts = useCan("service_contract:read");
@@ -63,6 +63,19 @@ export function TitleOrigin({ title, withFixation = false }: { title: TitleOrigi
   const href = titleOriginPath(title);
   if (!href || !canRead) return <>{label}</>;
   return <TextLink href={href}>{label}</TextLink>;
+}
+
+export function OriginLink({ title }: { title: TitleOriginOf }) {
+  const originHref = useOriginHref(title);
+  const contractHref = useFixationContractHref(title.origin === "fixation" ? title.origin_id : null);
+  const serviceHref = useServiceOriginHref(title);
+  const href = originHref ?? contractHref ?? serviceHref;
+  if (!href) return null;
+  return (
+    <Link href={href} className="font-medium">
+      {`Ver ${originWords(title.origin).definite}`}
+    </Link>
+  );
 }
 
 export function useOriginHref(title: TitleOriginOf): string | null {

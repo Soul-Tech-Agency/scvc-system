@@ -22,9 +22,6 @@ use crate::application::usecases::settlement::register::{
 use crate::application::usecases::settlement::remove::{
     RemoveSettlementRequest, RemoveSettlementUseCase,
 };
-use crate::application::usecases::settlement::update::{
-    UpdateSettlementRequest, UpdateSettlementUseCase,
-};
 use crate::enterprise::entities::account::Account;
 use crate::enterprise::entities::category::Category;
 use crate::enterprise::entities::settlement::Settlement;
@@ -257,41 +254,6 @@ async fn a_reversal_enqueues_nothing_and_a_settlement_after_it_enqueues_again(po
         .map(|event| event.id)
         .collect();
     assert_ne!(ids[0], ids[1]);
-}
-
-#[sqlx::test(migrations = false)]
-async fn a_correction_that_completes_the_payable_enqueues_it_with_the_settlement_date(
-    pool: PgPool,
-) {
-    let pg = Pg::new(&pool).await;
-    let launched = pg.launch(250_000).await;
-    let partial = pg
-        .settle(launched.title_id, None, 200_000, "2026-11-06")
-        .await
-        .unwrap();
-    assert!(pg.settled().await.is_empty());
-
-    UpdateSettlementUseCase::new(pg.repositories.clone(), pg.kit.ports.clone())
-        .handle(
-            &pg.kit.owner(),
-            UpdateSettlementRequest {
-                card_id: None,
-                id: partial.id(),
-                version: None,
-                account_id: None,
-                amount: Some(250_000),
-                interest: None,
-                discount: None,
-                settled_on: None,
-            },
-        )
-        .await
-        .unwrap();
-
-    let settled = pg.settled().await;
-    assert_eq!(settled.len(), 1);
-    assert_eq!(settled[0].launch_id, launched.launch_id);
-    assert_eq!(settled[0].settled_on, date("2026-11-06"));
 }
 
 #[sqlx::test(migrations = false)]

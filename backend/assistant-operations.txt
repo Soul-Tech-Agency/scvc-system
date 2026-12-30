@@ -301,7 +301,7 @@ finance_settlement_list                    read       -        Listar baixas
 finance_settlement_documents               read       -        Listar documentos da baixa
 finance_settlement_register                write_s    -        Dar baixa
 finance_settlement_remove                  write_s    soft     Estornar baixa
-finance_settlement_update                  write_s    -        Corrigir baixa
+finance_settlement_update                  closed     -        Corrigir baixa
 finance_shareholder_bill_mark_register     closed     -        Marcar conta paga em nome do sócio
 finance_shareholder_bill_mark_unmark       closed     soft     Desmarcar conta paga em nome do sócio
 finance_shareholder_position_get           full_read  -        Consultar posição do sócio
@@ -329,7 +329,7 @@ finance_transaction_get                    read       -        Consultar lançam
 finance_transaction_list                   read       -        Listar lançamentos
 finance_transaction_register               write      -        Cadastrar lançamento
 finance_transaction_remove                 write      soft     Remover lançamento
-finance_transaction_update                 write_s    -        Corrigir lançamento
+finance_transaction_update                 closed     -        Corrigir lançamento
 finance_waiver_shortfall_charge_approve    write      -        Aprovar cobrança de isenção excedida
 finance_waiver_shortfall_charge_dismiss    write      -        Dispensar cobrança de isenção excedida
 finance_waiver_shortfall_charge_get        read       -        Consultar cobrança de isenção excedida

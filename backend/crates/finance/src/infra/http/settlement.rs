@@ -8,7 +8,7 @@ use shared_kernel::{Actor, PageMeta, UseCaseError};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
-use super::common::{FinanceState, PaymentCardData, present};
+use super::common::{FinanceState, PaymentCardData};
 use crate::application::repositories::traits::credit_card_repository::SettlementBill;
 use crate::application::usecases::Labels;
 use crate::application::usecases::settlement::get::{GetSettlementRequest, GetSettlementUseCase};
@@ -75,26 +75,6 @@ pub struct CommissionPaymentBody {
     amount: i64,
 }
 
-#[derive(Debug, Deserialize, ToSchema)]
-#[serde(deny_unknown_fields)]
-pub struct UpdateSettlementBody {
-    #[schema(example = 4)]
-    version: Option<i64>,
-    account_id: Option<Uuid>,
-    /// Absent keeps the card, `null` clears it; a new `account_id` without it clears it too
-    #[serde(default, deserialize_with = "present")]
-    #[schema(value_type = Option<Uuid>)]
-    card_id: Option<Option<Uuid>>,
-    #[schema(example = 5_000_000)]
-    amount: Option<i64>,
-    #[schema(example = 0)]
-    interest: Option<i64>,
-    #[schema(example = 0)]
-    discount: Option<i64>,
-    /// `settled_on` is the payment date: the day the money entered or left the account (PIX, bank transfer, boleto), as on the bank statement. It is never the invoice (NF-e) issue date nor the installment's due date. When the member has not given the payment date, ask for it; do not take it from a note. Tell the member, before the preview: "A data da baixa é a data do pagamento: o dia em que o dinheiro entrou ou saiu da conta (PIX, transferência, boleto), como no extrato do banco. Não é a data de emissão da nota nem o vencimento da parcela."
-    #[schema(example = "2026-10-03")]
-    settled_on: Option<NaiveDate>,
-}
 
 #[derive(Debug, Serialize, ToSchema)]
 pub struct SettlementOffsetData {
@@ -475,18 +455,16 @@ pub async fn remove(
     path = "/settlements/{id}",
     operation_id = "finance_settlement_update",
     tag = "finance",
-    description = "Corrects a settlement (baixa) in place; its transaction follows in the same commit. Partial body: only the fields that change. The installment and the title never change (moving a payment is a reversal and a new settlement), and a barter offset is never corrected. `version` is the title's version, as in `POST /settlements`. A body that changes nothing writes nothing. Owner or `settlement:update`. The settlement date is the payment date (see `settled_on`).",
+    description = "Always refused: a settlement (baixa) is never corrected. Reverse it with a reason (`DELETE /settlements/{id}`) and register another (`POST /settlements`). The route stays for screens of earlier versions, and ignores the body.",
     security(("session" = []), ("integration_key" = [])),
     params(("id" = Uuid, Path, description = "The settlement's id")),
-    request_body = UpdateSettlementBody,
     responses(
-        (status = 200, description = "The corrected settlement (same id); read the title again for the statuses", body = SettlementBody),
-        (status = 400, description = "Malformed id or body, an unknown field such as `title_id` or `installment_number` (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
+        (status = 200, description = "Never: only what earlier versions answered", body = SettlementBody),
+        (status = 400, description = "Malformed id (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `settlement:update` (`forbidden`)", body = ErrorBody),
-        (status = 404, description = "No such settlement in the company, or it was reversed; or the account or the card doesn't exist in the company, or was removed; or the card isn't a debit card (`not_found`)", body = ErrorBody),
-        (status = 409, description = "`version` is not the title's, or a concurrent write on the title won (`conflict`); the card debits another account than the payment's (`card_account_changed`). Nothing written", body = ErrorBody),
-        (status = 422, description = "A barter offset (`settlement_is_offset`); paid with a credit card (`settlement_on_card`: reverse it and register it again), or moved to one (`card_has_bills`); paid with another company's account (`settlement_intercompany`: reverse it with `DELETE /intercompany-payments/{id}`); more than the installment owes without this settlement (`settlement_exceeds_installment`); another amount of what was settled before the installment was marked to be paid back to a person (`installment_marked_for_reimbursement`); `invalid` on `amount`, `interest`, `discount` (negative, above the cap, amount or net not above zero), on `settled_on` (before the account's opening), or on `account_id` (\"A conta {nome} foi removida. Para mudar o valor ou a conta, restaure a conta antes.\": the saved account was removed and the account, the amount, or the net changes)", body = ErrorBody),
+        (status = 404, description = "No such settlement in the company, or it was reversed (`not_found`)", body = ErrorBody),
+        (status = 422, description = "Always (`settlement_edit_ended`), or why this one could not be corrected: a barter offset (`settlement_is_offset`), paid with a credit card (`settlement_on_card`) or with another company's account (`settlement_intercompany`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -494,25 +472,9 @@ pub async fn update(
     State(finance): FinanceState,
     actor: Actor,
     ApiPath(id): ApiPath<Uuid>,
-    ApiJson(body): ApiJson<UpdateSettlementBody>,
 ) -> Result<Json<SettlementBody>, UseCaseError> {
-    let response =
-        UpdateSettlementUseCase::new(finance.repositories.clone(), finance.ports.clone())
-            .handle(
-                &actor,
-                UpdateSettlementRequest {
-                    id,
-                    version: body.version,
-                    account_id: body.account_id,
-                    card_id: body.card_id,
-                    amount: body.amount,
-                    interest: body.interest,
-                    discount: body.discount,
-                    settled_on: body.settled_on,
-                },
-            )
-            .await?;
-    Ok(Json(SettlementBody {
-        data: SettlementData::new(&response.data, &response.labels),
-    }))
+    let Err(refused) = UpdateSettlementUseCase::new(finance.repositories.clone())
+        .handle(&actor, UpdateSettlementRequest { id })
+        .await;
+    Err(refused)
 }

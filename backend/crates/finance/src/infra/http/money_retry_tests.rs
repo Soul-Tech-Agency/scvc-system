@@ -442,7 +442,7 @@ async fn a_key_repeated_after_the_month_closed_answers_the_saved_record(pool: Pg
 }
 
 #[sqlx::test(migrations = false)]
-async fn a_replay_of_a_corrected_settlement_shows_the_correction_only_to_who_reads(pool: PgPool) {
+async fn a_replay_of_a_settlement_corrected_before_shows_it_only_to_who_reads(pool: PgPool) {
     let money = Money::new(&pool).await;
     let key = Uuid::now_v7();
     let (_, saved) = money
@@ -453,14 +453,11 @@ async fn a_replay_of_a_corrected_settlement_shows_the_correction_only_to_who_rea
             money.settlement(),
         )
         .await;
-    money
-        .owner_calls(
-            Method::PATCH,
-            "/settlements",
-            &saved["data"]["id"],
-            json!({ "amount": 15_000, "interest": 0 }),
-        )
-        .await;
+    sqlx::query("UPDATE finance.settlements SET amount = 15000, interest = 0 WHERE id = $1::uuid")
+        .bind(saved["data"]["id"].as_str())
+        .execute(&pool)
+        .await
+        .unwrap();
 
     let (status, registered) = money
         .post(
@@ -573,46 +570,6 @@ async fn a_payment_key_is_refused_with_another_card_or_without_it(pool: PgPool) 
 }
 
 #[sqlx::test(migrations = false)]
-async fn a_replay_shows_the_corrected_card_only_to_who_reads(pool: PgPool) {
-    let money = Money::new(&pool).await;
-    let bank = money.bank("Banco Exemplo").await;
-    let card = money.debit_card("Cartão Exemplo", &bank).await;
-    let other = money.debit_card("Outro cartão", &bank).await;
-    for (registered, corrected) in [
-        (card.clone(), other),
-        (card.clone(), Value::Null),
-        (Value::Null, card),
-    ] {
-        let key = Uuid::now_v7();
-        let mut body = money.paid_with(&bank, &registered);
-        body["amount"] = json!(1_000);
-        body.as_object_mut().unwrap().remove("version");
-        let (status, saved) = money
-            .post("/settlements", &money.clerk(CREATE), key, body.clone())
-            .await;
-        assert_eq!(status, StatusCode::CREATED, "{saved}");
-        money
-            .owner_calls(
-                Method::PATCH,
-                "/settlements",
-                &saved["data"]["id"],
-                json!({ "card_id": corrected }),
-            )
-            .await;
-
-        let (_, clerk_sees) = money
-            .post("/settlements", &money.clerk(CREATE), key, body.clone())
-            .await;
-        let (_, reader_sees) = money
-            .post("/settlements", &money.clerk(READ), key, body)
-            .await;
-
-        assert_eq!(shown(&clerk_sees), shown(&saved));
-        assert_eq!(reader_sees["data"]["card"]["id"], corrected);
-    }
-}
-
-#[sqlx::test(migrations = false)]
 async fn two_equal_transactions_at_once_move_the_money_once(pool: PgPool) {
     let money = Money::new(&pool).await;
     let events = money.http.events().await;
@@ -667,7 +624,7 @@ async fn a_replay_of_a_corrected_transaction_shows_the_correction_only_to_who_re
             Method::PATCH,
             "/transactions",
             &saved["data"]["id"],
-            json!({ "version": 0, "amount": 40_000, "description": "Conta de luz e água" }),
+            json!({ "version": 0, "description": "Conta de luz e água" }),
         )
         .await;
 
@@ -693,9 +650,8 @@ async fn a_replay_of_a_corrected_transaction_shows_the_correction_only_to_who_re
     let mut expected = shown(&saved);
     expected["balance_after"] = Value::Null;
     assert_eq!(shown(&registered), expected);
-    assert_eq!(current["data"]["amount"], 40_000);
     assert_eq!(current["data"]["description"], "Conta de luz e água");
-    assert_eq!(current["data"]["balance_after"], 960_000);
+    assert_eq!(current["data"]["balance_after"], 968_000);
 }
 
 #[sqlx::test(migrations = false)]
@@ -837,8 +793,6 @@ async fn a_transfer_key_answers_after_the_month_closed_on_either_side(pool: PgPo
 #[sqlx::test(migrations = false)]
 async fn a_replay_of_a_corrected_transfer_shows_the_correction_only_to_who_reads(pool: PgPool) {
     let money = Money::new(&pool).await;
-    let third =
-        owner_posts(&money.http, &money.owner, "/accounts", account("Cofre")).await["id"].clone();
     let (uri, key) = (money.transfer_uri(), Uuid::now_v7());
     let (_, saved) = money
         .post(&uri, &money.clerk(CREATE), key, money.transfer())
@@ -848,7 +802,7 @@ async fn a_replay_of_a_corrected_transfer_shows_the_correction_only_to_who_reads
             Method::PATCH,
             "/transactions",
             &saved["data"]["outgoing"]["id"],
-            json!({ "version": 0, "amount": 40_000, "to_account_id": third }),
+            json!({ "version": 0, "description": "Retirada" }),
         )
         .await;
 
@@ -865,14 +819,8 @@ async fn a_replay_of_a_corrected_transfer_shows_the_correction_only_to_who_reads
             shown(&json!({ "data": registered["data"][side] })),
             shown(&json!({ "data": saved["data"][side] }))
         );
-        assert_eq!(current["data"][side]["amount"], 40_000);
+        assert_eq!(current["data"][side]["description"], "Retirada");
     }
-    assert_eq!(current["data"]["incoming"]["account_id"], third);
-    assert_eq!(current["data"]["incoming"]["account_name"], "Cofre");
-    assert_eq!(
-        current["data"]["outgoing"]["counterpart_account_name"],
-        "Cofre"
-    );
 }
 
 #[sqlx::test(migrations = false)]
@@ -884,14 +832,12 @@ async fn a_transfer_replay_leaves_out_the_name_of_an_account_purged_since(pool: 
     let (_, saved) = money
         .post(&uri, &money.clerk(CREATE), key, money.transfer())
         .await;
-    money
-        .owner_calls(
-            Method::PATCH,
-            "/transactions",
-            &saved["data"]["outgoing"]["id"],
-            json!({ "version": 0, "to_account_id": third }),
-        )
-        .await;
+    sqlx::query("UPDATE finance.transactions SET account_id = $1::uuid WHERE id = $2::uuid")
+        .bind(third.as_str())
+        .bind(saved["data"]["incoming"]["id"].as_str())
+        .execute(&pool)
+        .await
+        .unwrap();
     owner_posts(
         &money.http,
         &money.owner,

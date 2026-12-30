@@ -114,7 +114,7 @@ Money (group Financeiro). `{tipo}` is `contas-a-pagar` or `contas-a-receber`:
 | Uma conta (parcelas e baixas) | `/financeiro/{tipo}/{id}` | `screens/finance/title.md` |
 | Registrar ou editar conta | `/financeiro/{tipo}/nova`, `/financeiro/{tipo}/{id}/editar` | `screens/finance/title-form.md` |
 | Dar baixa e estornar a baixa (dialogs opened from the lists and the conta) | none | `screens/finance/settlement-dialog.md` |
-| Editar a baixa (dialog opened from the conta's Baixas) | none | `screens/finance/settlement-edit-dialog.md` |
+| Estornar e lançar de novo (dialogs opened from the conta's Baixas) | none | `screens/finance/settlement-edit-dialog.md` |
 | Anexar pelo assistente (the page of the assistant's link: contas, baixas, via assinada) | `/anexar` | `screens/finance/assistant-attach.md` |
 | Documentos das contas (section of the conta, attach dialog, comprovante on the baixa, markers and 3 filters in the lists; payroll restriction) | none (section of `title.md`, dialogs, `titles.md`) | `screens/finance/document-attachments.md` |
 | Não cobrar uma conta (dialog with preview, "Não cobrado" section, selo, filter, estorno with reason; #140 N1) | none (changes the conta's page and the lists) | `screens/finance/not-charged-dialog.md` |

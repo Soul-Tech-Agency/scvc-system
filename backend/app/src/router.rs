@@ -8130,13 +8130,13 @@ mod tests {
             .await;
             settlements.push(settlement["data"]["id"].as_str().unwrap().to_string());
         }
-        let correction = json!({ "settled_on": "2026-11-06" });
+        let reversal = json!({ "reason": "Lançada em duplicidade." });
 
         for settlement in &settlements[..2] {
             let path = format!("/settlements/{settlement}");
             for (method, body) in [
-                ("PATCH", correction.clone()),
-                ("DELETE", json!({ "reason": "Lançada em duplicidade." })),
+                ("PATCH", json!({ "settled_on": "2026-11-06" })),
+                ("DELETE", reversal.clone()),
             ] {
                 let (status, answer) =
                     confirmed_send(&api, &access, method, &path, body.clone()).await;
@@ -8147,9 +8147,9 @@ mod tests {
         let (status, answer) = confirmed_send(
             &api,
             &access,
-            "PATCH",
+            "DELETE",
             &format!("/settlements/{}", settlements[2]),
-            correction,
+            reversal,
         )
         .await;
         assert_eq!(status, StatusCode::OK, "{answer}");

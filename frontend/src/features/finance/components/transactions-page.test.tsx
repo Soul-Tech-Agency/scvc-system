@@ -269,15 +269,15 @@ describe("TransactionsPage", () => {
     const menu = await openMenu("Pagamento Compra de Soja");
     expect(within(menu).getAllByRole("menuitem").map((item) => item.textContent)).toEqual([
       "Ver a conta",
-      "EditarVem de uma baixa: edite a baixa na conta.",
+      "EditarVem de uma baixa: corrija a baixa na conta.",
     ]);
     expect(within(menu).getByRole("menuitem", { name: /Editar/ })).toHaveAttribute("aria-disabled", "true");
   });
 
-  it("offers Editar a baixa only with settlement:update (finance-entry-correction S2, AC-22)", async () => {
+  it("offers Corrigir a baixa only to who reverses and pays", async () => {
     setup([settlement]);
     renderPage(<TransactionsPage />, {
-      membership: restrictedTo("transaction:read", "title:read", "account:read", "settlement:create", "settlement:delete"),
+      membership: restrictedTo("transaction:read", "title:read", "account:read", "settlement:update", "settlement:delete"),
     });
     const menu = await openMenu("Pagamento Compra de Soja");
     expect(within(menu).getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["Ver a conta"]);
@@ -337,11 +337,11 @@ describe("TransactionsPage", () => {
     const menu = await openMenu("Pagamento Compra de Soja");
     expect(within(menu).getAllByRole("menuitem").map((item) => item.textContent)).toEqual([
       "Ver a conta",
-      "Editar a baixa",
+      "Corrigir a baixa",
       "Ver histórico",
       "RemoverVem de uma baixa: estorne a baixa na conta.",
     ]);
-    expect(within(menu).getByRole("menuitem", { name: "Editar a baixa" })).toHaveAttribute(
+    expect(within(menu).getByRole("menuitem", { name: "Corrigir a baixa" })).toHaveAttribute(
       "href",
       "/financeiro/contas-a-pagar/t1?baixa=s1",
     );

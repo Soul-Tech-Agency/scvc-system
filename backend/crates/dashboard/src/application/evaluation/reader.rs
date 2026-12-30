@@ -35,6 +35,7 @@ pub struct SourceReader {
     session: Box<dyn EvaluationSession>,
     company_id: Uuid,
     today: NaiveDate,
+    reads_payroll: bool,
     deadline: Instant,
     calls: usize,
     product_ids: Vec<Uuid>,
@@ -96,6 +97,7 @@ impl SourceReader {
             session,
             company_id,
             today,
+            reads_payroll: false,
             deadline: started + EVALUATION_LIMIT,
             calls: 0,
             product_ids: Vec::new(),
@@ -124,6 +126,14 @@ impl SourceReader {
 
     pub fn today(&self) -> NaiveDate {
         self.today
+    }
+
+    pub fn reads_payroll(&self) -> bool {
+        self.reads_payroll
+    }
+
+    pub fn set_reads_payroll(&mut self, reads_payroll: bool) {
+        self.reads_payroll = reads_payroll;
     }
 
     pub fn calls_left(&self) -> usize {
@@ -234,7 +244,7 @@ impl SourceReader {
             read!(
                 self,
                 "interest and discounts",
-                interest_and_discounts(month)
+                interest_and_discounts(month, self.reads_payroll)
             )
         )
     }

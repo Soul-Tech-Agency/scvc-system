@@ -86,7 +86,7 @@ The dialog takes the conta (its id, kind, description, partner, `version`, and p
 
 ### With a credit card
 
-On a conta a pagar, while credit cards are offered (`CREDIT_CARDS_OFFERED`, `cards.md`), "Cartões" also has the credit cards, with "Crédito · total devido {valor}". A conta a receber offers them too (AC-27); "Editar a baixa" offers debit cards only, and a card's own account is in no account picker. When a credit card pays:
+On a conta a pagar, while credit cards are offered (`CREDIT_CARDS_OFFERED`, `cards.md`), "Cartões" also has the credit cards, with "Crédito · total devido {valor}". A conta a receber offers them too (AC-27); a card's own account is in no account picker. When a credit card pays:
 
 - "Parcelas no cartão" (1 to 99, starts at 1; "Informe de 1 a 99 parcelas.") comes under the picker, `installments`; the payment sends the card's own account as `account_id`.
 - The bills it enters come from `GET /cards/{id}/purchase-bills`, never from a rule of the screen: "Entra na fatura que vence em {data}.", or one line per installment, "1 de 3 · fatura que vence em {data} · {valor}". On a paid bill: "Esta fatura já foi paga. A compra vai deixar {valor} em aberto nela.", with the bill's `open_amount`; nothing when it is zero, and "Esta fatura já foi paga, e a compra entra nela." when the API sends none. With `refused`: "Uma fatura desta compra, ou o mês dela, já foi fechado. O dono precisa reabrir o mês antes.". Without `refused`, one warning per bill of `reopened`: "A fatura que vence em {data} volta a ter {valor} em aberto.". Above the limit left: "Esta compra passa do limite do cartão.". They warn and don't block: the server decides.
@@ -129,7 +129,7 @@ COR K6 (user, 2026-12-29). On a broker's payable, with `commission:read` and not
 - **Error:** a 404 (someone estornou first) closes the dialog with the toast "Essa baixa não existe mais." and reloads the conta; a 409 `conflict` (the conta changed at the same time) is an `Alert` inside the dialog with the API's message and "Atualizar"; any other error is a toast with the API's message, and the dialog stays open (section 9). A baixa that came from a conta can be estornada only from the conta: the lançamento it made cannot be removed on its own (`transaction_from_settlement`, `transactions.md`).
 - **Motivo do estorno** (user, 2026-12-29; replaces Q39): a required `Textarea`, the `reason` of `ConfirmDialog`, sent trimmed as `reason` in the body of the DELETE. Empty or only spaces: "Informe o motivo do estorno." under the field, which takes the focus, and nothing is sent. No visible character limit. A 422 `invalid` on `reason` shows the API's message under the field. Focus still starts on "Cancelar".
 
-**Editar a baixa** (correcting date, account, value, juros e multa, desconto in place) is `settlement-edit-dialog.md`.
+**Corrigir uma baixa** is reversing it and opening this dialog filled: `settlement-edit-dialog.md`.
 
 **Conta de outra companhia (#78):** choosing an offered account shows the notice "Conta de outra companhia", names the other company in "Sai da conta", and submits `POST /intercompany-payments` instead of `POST /settlements`; the estorno of such a baixa is `DELETE /intercompany-payments/{id}`. All in `intercompany-payment.md` (sections 2 and 3).
 

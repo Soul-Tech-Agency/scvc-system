@@ -10,7 +10,7 @@ use crate::import_confirm::clean;
 use crate::privacy::{self, Employees};
 use crate::tools::Assistant;
 
-use crate::corrections::{self, Batch, SETTLEMENT_REGISTER, SETTLEMENT_UPDATE, TRANSACTION_UPDATE};
+use crate::corrections::{self, Batch, SETTLEMENT_REGISTER};
 const SETTLEMENT_REMOVE: &str = "finance_settlement_remove";
 const ACCOUNT_TRANSFER: &str = "finance_account_transfer";
 const NAMED_WITHOUT_CARD_NUMBER: [&str; 6] = [
@@ -71,10 +71,8 @@ const PROFILE_EMPTY: &str = "vazio";
 const PROFILE_HOMOLOGATION: &str = "homologação";
 const PROFILE_PRODUCTION: &str = "produção";
 
-pub const ENRICHED: [&str; 20] = [
+pub const ENRICHED: [&str; 18] = [
     SETTLEMENT_REGISTER,
-    SETTLEMENT_UPDATE,
-    TRANSACTION_UPDATE,
     SETTLEMENT_REMOVE,
     ACCOUNT_TRANSFER,
     "party_company_update",
@@ -104,7 +102,7 @@ pub const PREVIEW_ONLY: [&str; 5] = [
     "weighing_manual_ticket_duplicate_check",
 ];
 
-const BATCHED: [&str; 3] = [SETTLEMENT_REGISTER, SETTLEMENT_UPDATE, SETTLEMENT_REMOVE];
+const BATCHED: [&str; 2] = [SETTLEMENT_REGISTER, SETTLEMENT_REMOVE];
 
 const NO_ENABLING: &str = "O assistente não pode ativar o assistente da empresa.";
 const OWN_CONNECTION_ONLY: &str =
@@ -1114,14 +1112,6 @@ impl Assistant {
                 self.settlement_register(identity, employees, body, batch)
                     .await
             }
-            SETTLEMENT_UPDATE => {
-                self.settlement_update(identity, employees, body, before, batch)
-                    .await
-            }
-            TRANSACTION_UPDATE => {
-                self.transaction_update(identity, employees, body, before)
-                    .await
-            }
             corrections::ACCOUNT_UPDATE => Ok(corrections::account_update(body, before)),
             SETTLEMENT_REMOVE => {
                 self.settlement_remove(identity, employees, body, before)
@@ -1850,7 +1840,7 @@ mod tests {
             );
         }
         assert_eq!(
-            refused_early(TRANSACTION_UPDATE, &json!({ "name": "4111111111111111" })),
+            refused_early(SETTLEMENT_REGISTER, &json!({ "name": "4111111111111111" })),
             None
         );
     }

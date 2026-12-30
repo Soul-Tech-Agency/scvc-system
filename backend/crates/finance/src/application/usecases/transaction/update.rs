@@ -1,7 +1,6 @@
 use chrono::NaiveDate;
 use serde_json::json;
 use shared_kernel::events::ActionPerformed;
-use shared_kernel::value_objects::capped_money;
 use shared_kernel::{Actor, RepositoryError, UseCaseError};
 use uuid::Uuid;
 
@@ -12,14 +11,16 @@ use crate::application::usecases::card::{transaction_of_bill, transaction_on_car
 use crate::application::usecases::intercompany::transaction_from_payment;
 use crate::application::usecases::period_lock;
 use crate::application::usecases::{
-    Labels, Ports, Repositories, invalid, load_labels, require_planting, rule,
+    Labels, Ports, Repositories, load_labels, require_planting, rule,
 };
-use crate::enterprise::entities::account::Account;
 use crate::enterprise::entities::transaction::{Transaction, TransactionCorrection, other_shape};
 use crate::enterprise::value_objects::cash_direction::CashDirection;
-use crate::enterprise::value_objects::text::DESCRIPTION;
 use crate::enterprise::value_objects::transaction_origin::TransactionOrigin;
 
+pub const MONEY_EDIT_ENDED: &str = "Conta, valor, data e entrada ou saída de um lançamento não são mais corrigidos. Remova o lançamento e registre outro.";
+
+/// What moves a balance is accepted only when equal to what is saved, for the screens of the
+/// versions before, which send every field.
 pub struct UpdateTransactionRequest {
     pub id: Uuid,
     pub version: i64,
@@ -75,7 +76,7 @@ impl UpdateTransactionUseCase {
             TransactionOrigin::Settlement(_) => {
                 return Err(rule(
                     "transaction_from_settlement",
-                    "Este lançamento é de uma baixa: corrija a baixa.",
+                    "Este lançamento é de uma baixa: estorne a baixa e registre outra.",
                 ));
             }
             TransactionOrigin::Intercompany(_) => {
@@ -145,21 +146,11 @@ impl UpdateTransactionUseCase {
         if request.to_account_id.is_some() {
             return Err(other_shape("to_account_id").into());
         }
-        check_direction(request, stored.direction())?;
-        let amount = request.amount.unwrap_or(stored.amount());
-        let description = request
-            .description
-            .clone()
-            .unwrap_or_else(|| stored.description().to_string());
-        check_values(amount, &description)?;
-
-        let account_id = request.account_id.unwrap_or(stored.account_id());
-        let saved = self.saved_account(actor, stored.account_id()).await?;
-        let account = if account_id == saved.id() {
-            saved.clone()
-        } else {
-            self.live_account(actor, account_id).await?
-        };
+        check_money(
+            request,
+            &stored,
+            [(request.account_id, stored.account_id())],
+        )?;
         let stored_category = stored.origin().category_id().unwrap_or_default();
         let category_id = request.category_id.unwrap_or(stored_category);
         if category_id != stored_category {
@@ -171,27 +162,22 @@ impl UpdateTransactionUseCase {
                 .ok_or(UseCaseError::NotFound("category"))?;
             stored.direction().check_category(category.kind())?;
         }
-        saved.check_balance_kept(account_id != saved.id() || amount != stored.amount())?;
         let planting_id = request.planting_id.unwrap_or(stored.planting_id());
-        let occurred_on = request.occurred_on.unwrap_or(stored.occurred_on());
 
         let mut corrected = stored.clone();
         let changed = corrected.correct(TransactionCorrection {
-            account_id: account.id(),
-            amount,
-            occurred_on,
-            description: &description,
+            account_id: stored.account_id(),
+            amount: stored.amount(),
+            occurred_on: stored.occurred_on(),
+            description: request
+                .description
+                .as_deref()
+                .unwrap_or(stored.description()),
             category_id,
             planting_id,
         })?;
         if planting_id != stored.planting_id() {
             require_planting(&self.ports, actor.company_id(), planting_id).await?;
-        }
-        // C5(a): a legacy row dated before its account's opening can still be
-        // corrected in other fields; the opening is re-checked only when the
-        // date or the account moves (the infra writer does the same).
-        if account.id() != stored.account_id() || occurred_on != stored.occurred_on() {
-            account.check_date(occurred_on, "occurred_on")?;
         }
         if !changed {
             return Ok(None);
@@ -249,54 +235,33 @@ impl UpdateTransactionUseCase {
         } else {
             incoming
         };
-        check_direction(request, addressed.direction())?;
-        let amount = request.amount.unwrap_or(outgoing.amount());
+        check_money(
+            request,
+            addressed,
+            [
+                (request.from_account_id, outgoing.account_id()),
+                (request.to_account_id, incoming.account_id()),
+            ],
+        )?;
         let description = request
             .description
-            .clone()
-            .unwrap_or_else(|| outgoing.description().to_string());
-        check_values(amount, &description)?;
-
-        let from_id = request.from_account_id.unwrap_or(outgoing.account_id());
-        let to_id = request.to_account_id.unwrap_or(incoming.account_id());
-        let saved_from = self.saved_account(actor, outgoing.account_id()).await?;
-        let saved_to = self.saved_account(actor, incoming.account_id()).await?;
-        let moves_money =
-            amount != outgoing.amount() || from_id != saved_from.id() || to_id != saved_to.id();
-        let from = if from_id == saved_from.id() {
-            saved_from.clone()
-        } else {
-            self.live_account(actor, from_id).await?
-        };
-        let to = if to_id == saved_to.id() {
-            saved_to.clone()
-        } else {
-            self.live_account(actor, to_id).await?
-        };
-        saved_from.check_balance_kept(moves_money)?;
-        saved_to.check_balance_kept(moves_money)?;
-        if from.id() == to.id() {
-            return Err(invalid(
-                "to_account_id",
-                "Escolha uma conta de destino diferente da de origem.",
-            ));
-        }
-        let occurred_on = request.occurred_on.unwrap_or(outgoing.occurred_on());
-        // C5(a): each side re-checks its account's opening only when the date
-        // or that side's account moves.
-        if occurred_on != outgoing.occurred_on() || from.id() != outgoing.account_id() {
-            from.check_date(occurred_on, "occurred_on")?;
-        }
-        if occurred_on != incoming.occurred_on() || to.id() != incoming.account_id() {
-            to.check_date(occurred_on, "occurred_on")?;
-        }
+            .as_deref()
+            .unwrap_or(outgoing.description());
 
         let mut out_after = outgoing.clone();
         let mut in_after = incoming.clone();
-        let out_changed =
-            out_after.correct_transfer_side(from.id(), amount, occurred_on, &description)?;
-        let in_changed =
-            in_after.correct_transfer_side(to.id(), amount, occurred_on, &description)?;
+        let out_changed = out_after.correct_transfer_side(
+            outgoing.account_id(),
+            outgoing.amount(),
+            outgoing.occurred_on(),
+            description,
+        )?;
+        let in_changed = in_after.correct_transfer_side(
+            incoming.account_id(),
+            incoming.amount(),
+            incoming.occurred_on(),
+            description,
+        )?;
         if !out_changed && !in_changed {
             return Ok(None);
         }
@@ -322,45 +287,31 @@ impl UpdateTransactionUseCase {
             .extend(corrected.into_iter().map(Stored::Changed));
         Ok(Some(changes))
     }
-
-    async fn saved_account(&self, actor: &Actor, id: Uuid) -> Result<Account, UseCaseError> {
-        self.repositories
-            .accounts
-            .find_any(actor.company_id(), id)
-            .await?
-            .ok_or(UseCaseError::NotFound("account"))
-    }
-
-    async fn live_account(&self, actor: &Actor, id: Uuid) -> Result<Account, UseCaseError> {
-        self.repositories
-            .accounts
-            .find(actor.company_id(), id)
-            .await?
-            .ok_or(UseCaseError::NotFound("account"))
-    }
 }
 
-fn check_direction(
+fn check_money<const ACCOUNTS: usize>(
     request: &UpdateTransactionRequest,
-    direction: CashDirection,
+    stored: &Transaction,
+    accounts: [(Option<Uuid>, Uuid); ACCOUNTS],
 ) -> Result<(), UseCaseError> {
-    if let Some(requested) = &request.direction
-        && requested.parse::<CashDirection>()? != direction
-    {
-        return Err(invalid(
-            "direction",
-            "Não é possível trocar entrada por saída. Remova o lançamento e lance de novo.",
-        ));
+    let direction = request
+        .direction
+        .as_deref()
+        .map(str::parse::<CashDirection>)
+        .transpose()?;
+    let moves = direction.is_some_and(|direction| direction != stored.direction())
+        || request
+            .amount
+            .is_some_and(|amount| amount != stored.amount())
+        || request
+            .occurred_on
+            .is_some_and(|occurred_on| occurred_on != stored.occurred_on())
+        || accounts
+            .into_iter()
+            .any(|(sent, saved)| sent.is_some_and(|sent| sent != saved));
+    if moves {
+        return Err(rule("transaction_edit_ended", MONEY_EDIT_ENDED));
     }
-    Ok(())
-}
-
-fn check_values(amount: i64, description: &str) -> Result<(), UseCaseError> {
-    capped_money("amount", amount)?;
-    if amount <= 0 {
-        return Err(invalid("amount", "O valor deve ser maior que zero."));
-    }
-    DESCRIPTION.required(description)?;
     Ok(())
 }
 
@@ -374,7 +325,6 @@ mod tests {
     };
     use crate::application::usecases::fixtures::{Kit, date, personal_values};
     use crate::enterprise::entities::account::Account;
-    use crate::enterprise::value_objects::account_kind::AccountKind;
 
     fn change(id: Uuid, version: i64) -> UpdateTransactionRequest {
         UpdateTransactionRequest {
@@ -394,20 +344,6 @@ mod tests {
 
     fn usecase(kit: &Kit) -> UpdateTransactionUseCase {
         UpdateTransactionUseCase::new(kit.repositories.clone(), kit.ports.clone())
-    }
-
-    fn balance(kit: &Kit, account: &Account) -> i64 {
-        account.opening_balance()
-            + kit
-                .store
-                .state()
-                .transactions
-                .iter()
-                .filter(|transaction| {
-                    transaction.account_id() == account.id() && !transaction.is_removed()
-                })
-                .map(|transaction| transaction.signed_amount())
-                .sum::<i64>()
     }
 
     fn remove_account(kit: &Kit, account: &Account) {
@@ -448,37 +384,151 @@ mod tests {
         (made.outgoing, made.incoming)
     }
 
-    #[tokio::test]
-    async fn ac_1_a_manual_out_is_corrected_in_place_and_both_balances_follow() {
-        let kit = Kit::new();
-        let sicredi = kit.account("Sicredi PJ", 100_000);
-        let caixa = kit.account("Caixa", 0);
-        let energy = kit.out_transaction(&sicredi, 85_000, "2026-10-10", "Conta de energia");
-        let repair = kit.category("Manutenção");
+    fn ended(result: Result<UpdateTransactionResponse, UseCaseError>) {
+        match result {
+            Err(UseCaseError::Domain(DomainError::Rule { code, message })) => {
+                assert_eq!(code, "transaction_edit_ended");
+                assert_eq!(message, MONEY_EDIT_ENDED);
+            }
+            Err(other) => panic!("expected transaction_edit_ended, got {other:?}"),
+            Ok(_) => panic!("expected transaction_edit_ended"),
+        }
+    }
 
-        let response = usecase(&kit)
+    #[tokio::test]
+    async fn what_moves_a_balance_is_never_corrected_on_a_manual_entry_or_a_transfer() {
+        let kit = Kit::new();
+        let sicredi = kit.account("Sicredi PJ", 0);
+        let caixa = kit.account("Caixa", 0);
+        let brasil = kit.account("Banco do Brasil PF", 0);
+        let out = kit.out_transaction(&caixa, 1_000, "2026-10-10", "Luz");
+        let (outgoing, incoming) = transfer(&kit, &sicredi, &caixa).await;
+        let before = kit.store.state().transactions.clone();
+
+        for id in [out.id(), outgoing.id(), incoming.id()] {
+            for request in [
+                UpdateTransactionRequest {
+                    amount: Some(900),
+                    description: Some("Outra".to_string()),
+                    ..change(id, 0)
+                },
+                UpdateTransactionRequest {
+                    occurred_on: Some(date("2026-10-12")),
+                    ..change(id, 0)
+                },
+            ] {
+                ended(usecase(&kit).handle(&kit.owner(), request).await);
+            }
+        }
+        for request in [
+            UpdateTransactionRequest {
+                direction: Some("in".to_string()),
+                ..change(out.id(), 0)
+            },
+            UpdateTransactionRequest {
+                account_id: Some(brasil.id()),
+                ..change(out.id(), 0)
+            },
+            UpdateTransactionRequest {
+                from_account_id: Some(brasil.id()),
+                ..change(incoming.id(), 0)
+            },
+            UpdateTransactionRequest {
+                to_account_id: Some(brasil.id()),
+                ..change(outgoing.id(), 0)
+            },
+        ] {
+            ended(usecase(&kit).handle(&kit.owner(), request).await);
+        }
+        assert_eq!(kit.store.state().transactions, before);
+        assert_eq!(kit.store.commits(), 1);
+    }
+
+    #[tokio::test]
+    async fn the_whole_form_of_an_old_screen_still_saves_the_description_and_the_category() {
+        let kit = Kit::new();
+        let sicredi = kit.account("Sicredi PJ", 0);
+        let caixa = kit.account("Caixa", 0);
+        let out = kit.out_transaction(&caixa, 1_000, "2026-10-10", "Luz");
+        let (_, incoming) = transfer(&kit, &sicredi, &caixa).await;
+        let repair = kit.category("Manutenção");
+        remove_account(&kit, &caixa);
+
+        let saved = usecase(&kit)
             .handle(
                 &kit.member(&["transaction:update"]),
                 UpdateTransactionRequest {
-                    amount: Some(58_000),
-                    occurred_on: Some(date("2026-10-12")),
+                    direction: Some("out".to_string()),
+                    amount: Some(1_000),
+                    occurred_on: Some(date("2026-10-10")),
+                    account_id: Some(caixa.id()),
                     description: Some("Conserto do secador".to_string()),
                     category_id: Some(repair.id()),
-                    account_id: Some(caixa.id()),
-                    ..change(energy.id(), 0)
+                    ..change(out.id(), 0)
                 },
             )
             .await
             .unwrap();
+        assert_eq!(saved.data.transaction.description(), "Conserto do secador");
+        assert_eq!(saved.data.transaction.version(), 1);
+        assert_eq!(saved.data.category_id, Some(repair.id()));
 
-        assert_eq!(response.data.transaction.id(), energy.id());
-        assert_eq!(response.data.transaction.version(), 1);
-        assert_eq!(response.data.transaction.amount(), 58_000);
-        assert_eq!(response.data.category_id, Some(repair.id()));
-        assert_eq!(response.labels.account(caixa.id()), Some("Caixa"));
-        assert_eq!(balance(&kit, &sicredi), 100_000);
-        assert_eq!(balance(&kit, &caixa), -58_000);
-        assert_eq!(kit.store.state().transactions.len(), 1);
+        let side = usecase(&kit)
+            .handle(
+                &kit.owner(),
+                UpdateTransactionRequest {
+                    amount: Some(500_000),
+                    from_account_id: Some(sicredi.id()),
+                    to_account_id: Some(caixa.id()),
+                    description: Some("Retirada".to_string()),
+                    ..change(incoming.id(), 0)
+                },
+            )
+            .await
+            .unwrap();
+        assert_eq!(side.data.counterpart_account_id, Some(sicredi.id()));
+        let state = kit.store.state();
+        for side in &state.transactions {
+            if side.origin() == incoming.origin() {
+                assert_eq!(side.description(), "Retirada");
+                assert_eq!((side.amount(), side.version()), (500_000, 1));
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn the_description_and_the_category_follow_the_rules_of_register() {
+        let kit = Kit::new();
+        let caixa = kit.account("Caixa", 0);
+        let out = kit.out_transaction(&caixa, 1_000, "2026-10-10", "Luz");
+        let of_category = |category_id| UpdateTransactionRequest {
+            category_id: Some(category_id),
+            ..change(out.id(), 0)
+        };
+
+        let blank = UpdateTransactionRequest {
+            description: Some("   ".to_string()),
+            ..change(out.id(), 0)
+        };
+        let refused = usecase(&kit).handle(&kit.owner(), blank).await;
+        assert_eq!(invalid_on(refused).0, "description");
+        assert!(matches!(
+            usecase(&kit)
+                .handle(&kit.owner(), of_category(kit.income().id()))
+                .await,
+            Err(UseCaseError::Domain(DomainError::Rule {
+                code: "category_kind_mismatch",
+                ..
+            }))
+        ));
+        let foreign = Kit::new().category("Manutenção");
+        assert!(matches!(
+            usecase(&kit)
+                .handle(&kit.owner(), of_category(foreign.id()))
+                .await,
+            Err(UseCaseError::NotFound("category"))
+        ));
+        assert_eq!(kit.store.commits(), 0);
     }
 
     #[tokio::test]
@@ -539,202 +589,6 @@ mod tests {
             )
             .0,
             "planting_id"
-        );
-    }
-
-    #[tokio::test]
-    async fn ac_3_the_direction_never_changes_and_the_category_keeps_its_kind() {
-        let kit = Kit::new();
-        let caixa = kit.account("Caixa", 0);
-        let out = kit.out_transaction(&caixa, 1_000, "2026-10-10", "Luz");
-
-        let (field, message) = invalid_on(
-            usecase(&kit)
-                .handle(
-                    &kit.owner(),
-                    UpdateTransactionRequest {
-                        direction: Some("in".to_string()),
-                        ..change(out.id(), 0)
-                    },
-                )
-                .await,
-        );
-        assert_eq!(field, "direction");
-        assert_eq!(
-            message,
-            "Não é possível trocar entrada por saída. Remova o lançamento e lance de novo."
-        );
-        usecase(&kit)
-            .handle(
-                &kit.owner(),
-                UpdateTransactionRequest {
-                    direction: Some("out".to_string()),
-                    description: Some("Luz de outubro".to_string()),
-                    ..change(out.id(), 0)
-                },
-            )
-            .await
-            .unwrap();
-        assert!(matches!(
-            usecase(&kit)
-                .handle(
-                    &kit.owner(),
-                    UpdateTransactionRequest {
-                        category_id: Some(kit.income().id()),
-                        ..change(out.id(), 1)
-                    },
-                )
-                .await,
-            Err(UseCaseError::Domain(DomainError::Rule {
-                code: "category_kind_mismatch",
-                ..
-            }))
-        ));
-    }
-
-    #[tokio::test]
-    async fn ac_4_the_new_values_follow_the_rules_of_register() {
-        let kit = Kit::new();
-        let caixa = kit.account("Caixa", 0);
-        let out = kit.out_transaction(&caixa, 1_000, "2026-10-10", "Luz");
-        let late = Account::new(
-            kit.company_id,
-            "Conta nova",
-            AccountKind::Cash,
-            None,
-            0,
-            date("2026-10-11"),
-        )
-        .unwrap();
-        kit.store.seed(|state| state.accounts.push(late.clone()));
-        let other = Kit::new();
-        let foreign_account = other.account("Outra", 0);
-        let foreign_category = other.category("Manutenção");
-
-        for (request, field) in [
-            (
-                UpdateTransactionRequest {
-                    amount: Some(0),
-                    ..change(out.id(), 0)
-                },
-                "amount",
-            ),
-            (
-                UpdateTransactionRequest {
-                    amount: Some(10_000_000_000_001),
-                    ..change(out.id(), 0)
-                },
-                "amount",
-            ),
-            (
-                UpdateTransactionRequest {
-                    description: Some("   ".to_string()),
-                    ..change(out.id(), 0)
-                },
-                "description",
-            ),
-            (
-                UpdateTransactionRequest {
-                    occurred_on: Some(date("2025-12-31")),
-                    ..change(out.id(), 0)
-                },
-                "occurred_on",
-            ),
-            (
-                UpdateTransactionRequest {
-                    account_id: Some(late.id()),
-                    ..change(out.id(), 0)
-                },
-                "occurred_on",
-            ),
-        ] {
-            assert_eq!(
-                invalid_on(usecase(&kit).handle(&kit.owner(), request).await).0,
-                field
-            );
-        }
-        assert!(matches!(
-            usecase(&kit)
-                .handle(
-                    &kit.owner(),
-                    UpdateTransactionRequest {
-                        account_id: Some(foreign_account.id()),
-                        ..change(out.id(), 0)
-                    },
-                )
-                .await,
-            Err(UseCaseError::NotFound("account"))
-        ));
-        assert!(matches!(
-            usecase(&kit)
-                .handle(
-                    &kit.owner(),
-                    UpdateTransactionRequest {
-                        category_id: Some(foreign_category.id()),
-                        ..change(out.id(), 0)
-                    },
-                )
-                .await,
-            Err(UseCaseError::NotFound("category"))
-        ));
-        assert_eq!(kit.store.commits(), 0);
-    }
-
-    #[tokio::test]
-    async fn ac_5_a_transfer_is_corrected_from_its_in_side_both_rows_in_one_commit() {
-        let kit = Kit::new();
-        let sicredi = kit.account("Sicredi PJ", 0);
-        let caixa = kit.account("Caixa", 0);
-        let brasil = kit.account("Banco do Brasil PF", 0);
-        let (outgoing, incoming) = transfer(&kit, &sicredi, &caixa).await;
-
-        let response = usecase(&kit)
-            .handle(
-                &kit.owner(),
-                UpdateTransactionRequest {
-                    amount: Some(450_000),
-                    occurred_on: Some(date("2026-10-11")),
-                    description: Some("Retirada".to_string()),
-                    to_account_id: Some(brasil.id()),
-                    ..change(incoming.id(), 0)
-                },
-            )
-            .await
-            .unwrap();
-
-        assert_eq!(response.data.transaction.id(), incoming.id());
-        assert_eq!(response.data.counterpart_account_id, Some(sicredi.id()));
-        assert_eq!(kit.store.commits(), 2);
-        {
-            let state = kit.store.state();
-            assert_eq!(state.transactions.len(), 2);
-            for side in &state.transactions {
-                assert_eq!(side.origin(), outgoing.origin());
-                assert_eq!(side.amount(), 450_000);
-                assert_eq!(side.occurred_on(), date("2026-10-11"));
-                assert_eq!(side.description(), "Retirada");
-                assert_eq!(side.version(), 1);
-            }
-        }
-        assert_eq!(balance(&kit, &sicredi), -450_000);
-        assert_eq!(balance(&kit, &caixa), 0);
-        assert_eq!(balance(&kit, &brasil), 450_000);
-
-        let (field, message) = invalid_on(
-            usecase(&kit)
-                .handle(
-                    &kit.owner(),
-                    UpdateTransactionRequest {
-                        from_account_id: Some(brasil.id()),
-                        ..change(outgoing.id(), 1)
-                    },
-                )
-                .await,
-        );
-        assert_eq!(field, "to_account_id");
-        assert_eq!(
-            message,
-            "Escolha uma conta de destino diferente da de origem."
         );
     }
 
@@ -820,7 +674,7 @@ mod tests {
         {
             Err(UseCaseError::Domain(DomainError::Rule { code, message })) => {
                 assert_eq!(code, "transaction_from_settlement");
-                assert_eq!(message, "Este lançamento é de uma baixa: corrija a baixa.");
+                assert_eq!(message, "Este lançamento é de uma baixa: estorne a baixa e registre outra.");
             }
             Err(other) => panic!("expected transaction_from_settlement, got {other:?}"),
             Ok(_) => panic!("expected transaction_from_settlement"),
@@ -912,7 +766,7 @@ mod tests {
             .handle(
                 &kit.owner(),
                 UpdateTransactionRequest {
-                    amount: Some(2),
+                    description: Some("Luz do galpão".to_string()),
                     ..change(out.id(), 0)
                 },
             )
@@ -1009,192 +863,4 @@ mod tests {
         assert!(kit.store.actions().is_empty());
     }
 
-    #[tokio::test]
-    async fn ac_34_a_manual_row_on_a_removed_account_keeps_that_balance() {
-        let kit = Kit::new();
-        let caixa = kit.account("Caixa", 0);
-        let sicredi = kit.account("Sicredi PJ", 0);
-        let out = kit.out_transaction(&caixa, 1_000, "2026-10-10", "Luz");
-        remove_account(&kit, &caixa);
-
-        for request in [
-            UpdateTransactionRequest {
-                amount: Some(900),
-                ..change(out.id(), 0)
-            },
-            UpdateTransactionRequest {
-                account_id: Some(sicredi.id()),
-                ..change(out.id(), 0)
-            },
-        ] {
-            let (field, message) = invalid_on(usecase(&kit).handle(&kit.owner(), request).await);
-            assert_eq!(field, "account_id");
-            assert_eq!(
-                message,
-                "A conta Caixa foi removida. Para mudar o valor ou a conta, restaure a conta antes."
-            );
-        }
-        let response = usecase(&kit)
-            .handle(
-                &kit.owner(),
-                UpdateTransactionRequest {
-                    occurred_on: Some(date("2026-10-12")),
-                    description: Some("Luz de outubro".to_string()),
-                    category_id: Some(kit.category("Manutenção").id()),
-                    ..change(out.id(), 0)
-                },
-            )
-            .await
-            .unwrap();
-        assert_eq!(response.labels.account(caixa.id()), Some("Caixa"));
-        assert_eq!(balance(&kit, &caixa), -1_000);
-    }
-
-    #[tokio::test]
-    async fn ac_34_a_transfer_with_a_removed_side_changes_only_date_and_description() {
-        let kit = Kit::new();
-        let sicredi = kit.account("Sicredi PJ", 0);
-        let caixa = kit.account("Caixa", 0);
-        let brasil = kit.account("Banco do Brasil PF", 0);
-        let (outgoing, incoming) = transfer(&kit, &sicredi, &caixa).await;
-        remove_account(&kit, &caixa);
-
-        for request in [
-            UpdateTransactionRequest {
-                amount: Some(1),
-                ..change(outgoing.id(), 0)
-            },
-            UpdateTransactionRequest {
-                from_account_id: Some(brasil.id()),
-                ..change(outgoing.id(), 0)
-            },
-            UpdateTransactionRequest {
-                to_account_id: Some(brasil.id()),
-                ..change(incoming.id(), 0)
-            },
-        ] {
-            let (field, message) = invalid_on(usecase(&kit).handle(&kit.owner(), request).await);
-            assert_eq!(field, "account_id");
-            assert!(message.starts_with("A conta Caixa foi removida."));
-        }
-        let response = usecase(&kit)
-            .handle(
-                &kit.owner(),
-                UpdateTransactionRequest {
-                    occurred_on: Some(date("2026-10-11")),
-                    description: Some("Retirada".to_string()),
-                    ..change(outgoing.id(), 0)
-                },
-            )
-            .await
-            .unwrap();
-        assert_eq!(response.labels.account(caixa.id()), Some("Caixa"));
-        assert_eq!(balance(&kit, &caixa), 500_000);
-        assert_eq!(balance(&kit, &sicredi), -500_000);
-    }
-
-    /// Moves the stored opening of an account past its rows, as legacy data
-    /// written before the opening rule can be.
-    fn reopen(kit: &Kit, account: &Account, opening_on: &str) {
-        let mut legacy = account.clone();
-        legacy
-            .reshape(
-                legacy.kind(),
-                legacy.bank().cloned(),
-                legacy.opening_balance(),
-                date(opening_on),
-            )
-            .unwrap();
-        kit.store.seed(|state| {
-            state.accounts.retain(|stored| stored.id() != legacy.id());
-            state.accounts.push(legacy.clone());
-        });
-    }
-
-    #[tokio::test]
-    async fn c5_a_a_legacy_row_before_the_opening_keeps_its_date_while_other_fields_change() {
-        let kit = Kit::new();
-        let caixa = kit.account("Caixa", 0);
-        let out = kit.out_transaction(&caixa, 1_000, "2026-10-10", "Luz");
-        reopen(&kit, &caixa, "2026-11-01");
-
-        let response = usecase(&kit)
-            .handle(
-                &kit.owner(),
-                UpdateTransactionRequest {
-                    description: Some("Luz de outubro".to_string()),
-                    amount: Some(1_200),
-                    ..change(out.id(), 0)
-                },
-            )
-            .await
-            .unwrap();
-        assert_eq!(response.data.transaction.description(), "Luz de outubro");
-        assert_eq!(response.data.transaction.occurred_on(), date("2026-10-10"));
-
-        let (field, message) = invalid_on(
-            usecase(&kit)
-                .handle(
-                    &kit.owner(),
-                    UpdateTransactionRequest {
-                        occurred_on: Some(date("2026-10-11")),
-                        ..change(out.id(), 1)
-                    },
-                )
-                .await,
-        );
-        assert_eq!(field, "occurred_on");
-        assert_eq!(
-            message,
-            "A data não pode ser antes da abertura da conta (01/11/2026)."
-        );
-        usecase(&kit)
-            .handle(
-                &kit.owner(),
-                UpdateTransactionRequest {
-                    occurred_on: Some(date("2026-11-01")),
-                    ..change(out.id(), 1)
-                },
-            )
-            .await
-            .unwrap();
-    }
-
-    #[tokio::test]
-    async fn c5_a_a_legacy_transfer_before_an_opening_keeps_its_date_while_other_fields_change() {
-        let kit = Kit::new();
-        let sicredi = kit.account("Sicredi PJ", 0);
-        let caixa = kit.account("Caixa", 0);
-        let brasil = kit.account("Banco do Brasil PF", 0);
-        let (outgoing, incoming) = transfer(&kit, &sicredi, &caixa).await;
-        reopen(&kit, &caixa, "2026-11-01");
-
-        let response = usecase(&kit)
-            .handle(
-                &kit.owner(),
-                UpdateTransactionRequest {
-                    description: Some("Retirada".to_string()),
-                    from_account_id: Some(brasil.id()),
-                    ..change(incoming.id(), 0)
-                },
-            )
-            .await
-            .unwrap();
-        assert_eq!(response.data.transaction.description(), "Retirada");
-        assert_eq!(balance(&kit, &brasil), -500_000);
-        assert_eq!(balance(&kit, &caixa), 500_000);
-
-        let (field, _) = invalid_on(
-            usecase(&kit)
-                .handle(
-                    &kit.owner(),
-                    UpdateTransactionRequest {
-                        occurred_on: Some(date("2026-10-11")),
-                        ..change(outgoing.id(), 1)
-                    },
-                )
-                .await,
-        );
-        assert_eq!(field, "occurred_on");
-    }
 }

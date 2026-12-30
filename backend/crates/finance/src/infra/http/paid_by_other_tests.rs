@@ -431,7 +431,7 @@ async fn a_bill_owed_to_a_person_keeps_its_amount_and_is_not_removed(pool: PgPoo
 }
 
 #[sqlx::test(migrations = false)]
-async fn a_payment_made_before_the_mark_is_neither_reversed_nor_given_another_amount(pool: PgPool) {
+async fn a_payment_made_before_the_mark_is_not_reversed_while_it_stands(pool: PgPool) {
     let moments = Moments::new(&pool).await;
     let before = moments.pay_in_part().await;
     moments.mark().await;
@@ -440,8 +440,6 @@ async fn a_payment_made_before_the_mark_is_neither_reversed_nor_given_another_am
     let marked = || refused("installment_marked_for_reimbursement");
 
     assert_eq!(api.error(Method::DELETE, &uri, reversal()).await, marked());
-    let less = Some(json!({ "amount": 3_000 }));
-    assert_eq!(api.error(Method::PATCH, &uri, less).await, marked());
     assert_eq!(
         api.refusal(None, Method::DELETE, &uri).await,
         format!(
@@ -453,8 +451,6 @@ async fn a_payment_made_before_the_mark_is_neither_reversed_nor_given_another_am
             .await,
         "Esta parcela está marcada para reembolso. Desfaça a marca antes de estornar."
     );
-    let day = Some(json!({ "settled_on": "2026-01-21" }));
-    api.ok(Method::PATCH, &uri, day).await;
     assert_eq!(api.owed_to(api.buyer).await, 5_000);
 
     let to_the_person = api

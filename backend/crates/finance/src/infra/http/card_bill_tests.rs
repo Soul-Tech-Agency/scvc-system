@@ -700,24 +700,6 @@ async fn no_other_writer_puts_money_on_a_card_with_bills(pool: PgPool) {
     let on_card = &card["credit"]["account_id"];
     let payable = api.bill_to_pay(100).await;
     let category = api.category("Energia").await;
-    let paid = api
-        .created(
-            "/settlements",
-            json!({
-                "title_id": api.bill_to_pay(100).await["id"], "installment_number": 1,
-                "account_id": bank["id"], "amount": 100, "settled_on": "2026-01-20"
-            }),
-        )
-        .await;
-    let manual = api
-        .created(
-            "/transactions",
-            json!({
-                "account_id": bank["id"], "direction": "out", "amount": 100,
-                "occurred_on": "2026-01-20", "description": "Taxa", "category_id": category
-            }),
-        )
-        .await;
     let mut without_card = purchase(&payable, &card, 100, "2026-01-20", 1);
     without_card["card_id"] = Value::Null;
     without_card["installments"] = Value::Null;
@@ -725,27 +707,12 @@ async fn no_other_writer_puts_money_on_a_card_with_bills(pool: PgPool) {
     for (method, uri, body) in [
         (Method::POST, "/settlements".to_string(), without_card),
         (
-            Method::PATCH,
-            at("settlements", &paid),
-            json!({ "account_id": on_card }),
-        ),
-        (
-            Method::PATCH,
-            at("settlements", &paid),
-            json!({ "account_id": on_card, "card_id": card["id"] }),
-        ),
-        (
             Method::POST,
             "/transactions".to_string(),
             json!({
                 "account_id": on_card, "direction": "out", "amount": 100,
                 "occurred_on": "2026-01-20", "description": "Taxa", "category_id": category
             }),
-        ),
-        (
-            Method::PATCH,
-            at("transactions", &manual),
-            json!({ "version": 0, "account_id": on_card }),
         ),
         (
             Method::POST,

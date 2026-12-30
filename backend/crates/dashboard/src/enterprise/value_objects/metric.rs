@@ -165,6 +165,11 @@ impl Metric {
         matches!(self, Self::AccountBalance | Self::Stock | Self::BoardPrice)
     }
 
+    /// Whether it adds up payroll, which only who reads payroll gets in the sum.
+    pub fn counts_payroll(self) -> bool {
+        matches!(self, Self::InterestPaid | Self::DiscountObtained)
+    }
+
     pub fn served_to(self, kind: CompanyKind) -> bool {
         match self {
             Self::ContractsToReceive

@@ -1,3 +1,5 @@
+use std::path::Path;
+
 use shared_kernel::events::ActionPerformed;
 use shared_kernel::{Actor, Caller, PageRequest, RepositoryError, UseCaseError};
 use sqlx::PgPool;
@@ -21,7 +23,9 @@ use crate::application::usecases::transaction::update::{
 };
 use crate::enterprise::entities::account::Account;
 use crate::enterprise::entities::category::Category;
-use crate::enterprise::entities::transaction::{Transaction, TransactionDraft};
+use crate::enterprise::entities::transaction::{
+    Transaction, TransactionCorrection, TransactionDraft,
+};
 use crate::enterprise::value_objects::account_kind::AccountKind;
 use crate::enterprise::value_objects::cash_direction::CashDirection;
 use crate::enterprise::value_objects::period::DatePeriod;
@@ -88,13 +92,18 @@ impl Pg {
     }
 
     async fn account(&self, name: &str, opening_balance: i64) -> Account {
+        self.account_opened(name, opening_balance, "2026-01-01")
+            .await
+    }
+
+    async fn account_opened(&self, name: &str, opening_balance: i64, on: &str) -> Account {
         let account = Account::new(
             self.kit.company_id,
             name,
             AccountKind::Cash,
             None,
             opening_balance,
-            date("2026-01-01"),
+            date(on),
         )
         .unwrap();
         let mut changes = self.audited(account.id());
@@ -209,58 +218,80 @@ fn is_conflict<T>(result: &Result<T, UseCaseError>) -> bool {
 }
 
 #[sqlx::test(migrations = false)]
-async fn ac_1_a_correction_moves_the_row_and_every_balance_after_follows(pool: PgPool) {
+async fn a_correction_changes_the_description_and_the_category_and_no_balance(pool: PgPool) {
     let pg = Pg::new(&pool).await;
     let sicredi = pg.account("Sicredi PJ", 100_000).await;
-    let caixa = pg.account("Caixa", 0).await;
     let energy = pg.spend(&sicredi, 85_000, "2026-10-10").await;
-    pg.spend(&caixa, 1_000, "2026-10-11").await;
-    pg.spend(&caixa, 2_000, "2026-10-13").await;
 
     let response = pg
         .correction()
         .handle(
             &pg.owner(),
             UpdateTransactionRequest {
-                amount: Some(58_000),
-                occurred_on: Some(date("2026-10-12")),
                 description: Some("Conserto do secador".to_string()),
                 category_id: Some(pg.repair.id()),
-                account_id: Some(caixa.id()),
                 ..change(energy.id(), 0)
             },
         )
         .await
         .unwrap();
 
-    assert_eq!(response.data.balance_after, -59_000);
-    assert_eq!(response.data.transaction.version(), 1);
-    assert_eq!(pg.balance(&sicredi).await, 100_000);
-    assert_eq!(pg.balance(&caixa).await, -61_000);
-    let (account_id, amount, occurred_on, description, version) = pg.row(energy.id()).await;
+    assert_eq!(response.data.balance_after, 15_000);
+    assert_eq!(response.data.category_id, Some(pg.repair.id()));
     assert_eq!(
+        pg.row(energy.id()).await,
         (
-            account_id,
-            amount,
-            occurred_on,
-            description.as_str(),
-            version
-        ),
-        (
-            caixa.id(),
-            58_000,
-            date("2026-10-12"),
-            "Conserto do secador",
+            sicredi.id(),
+            85_000,
+            date("2026-10-10"),
+            "Conserto do secador".to_string(),
             1
         )
     );
-    let category: Option<Uuid> =
-        sqlx::query_scalar("SELECT category_id FROM finance.transactions WHERE id = $1")
-            .bind(energy.id())
-            .fetch_one(&pool)
-            .await
+    assert_eq!(pg.balance(&sicredi).await, 15_000);
+}
+
+/// The database guards what a balance is made of, whatever the use cases allow.
+#[sqlx::test(migrations = false)]
+async fn the_database_refuses_a_date_before_the_opening_and_moving_a_removed_balance(
+    pool: PgPool,
+) {
+    let pg = Pg::new(&pool).await;
+    let caixa = pg.account("Caixa", 0).await;
+    let late = pg.account_opened("Conta nova", 0, "2026-11-01").await;
+    let row = pg.spend(&caixa, 1_000, "2026-10-10").await;
+    let save = |account: Uuid, amount: i64, occurred_on: &str| {
+        let mut corrected = row.clone();
+        corrected
+            .correct(TransactionCorrection {
+                account_id: account,
+                amount,
+                occurred_on: date(occurred_on),
+                description: "Conta de energia",
+                category_id: pg.expense.id(),
+                planting_id: None,
+            })
             .unwrap();
-    assert_eq!(category, Some(pg.repair.id()));
+        let mut changes = pg.audited(corrected.id());
+        changes.transactions.push(Stored::Changed(corrected));
+        pg.repositories.unit_of_work.commit(changes)
+    };
+
+    assert!(matches!(
+        save(late.id(), 1_000, "2026-10-10").await,
+        Err(RepositoryError::Conflict(_))
+    ));
+    sqlx::query("UPDATE finance.accounts SET deleted_at = now() WHERE id = $1")
+        .bind(caixa.id())
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert!(matches!(
+        save(caixa.id(), 900, "2026-10-10").await,
+        Err(RepositoryError::Conflict(_))
+    ));
+    save(caixa.id(), 1_000, "2026-10-12").await.unwrap();
+    assert_eq!(pg.balance(&caixa).await, -1_000);
 }
 
 #[sqlx::test(migrations = false)]
@@ -363,17 +394,13 @@ async fn ac_5_a_transfer_is_corrected_from_its_in_side_with_the_same_ids(pool: P
     let pg = Pg::new(&pool).await;
     let sicredi = pg.account("Sicredi PJ", 0).await;
     let caixa = pg.account("Caixa", 0).await;
-    let brasil = pg.account("Banco do Brasil PF", 0).await;
     let (outgoing, incoming) = pg.transfer(&sicredi, &caixa).await;
 
     pg.correction()
         .handle(
             &pg.owner(),
             UpdateTransactionRequest {
-                amount: Some(450_000),
-                occurred_on: Some(date("2026-10-11")),
                 description: Some("Retirada".to_string()),
-                to_account_id: Some(brasil.id()),
                 ..change(incoming.id(), 0)
             },
         )
@@ -384,8 +411,8 @@ async fn ac_5_a_transfer_is_corrected_from_its_in_side_with_the_same_ids(pool: P
         pg.row(outgoing.id()).await,
         (
             sicredi.id(),
-            450_000,
-            date("2026-10-11"),
+            500_000,
+            date("2026-10-10"),
             "Retirada".to_string(),
             1
         )
@@ -393,16 +420,15 @@ async fn ac_5_a_transfer_is_corrected_from_its_in_side_with_the_same_ids(pool: P
     assert_eq!(
         pg.row(incoming.id()).await,
         (
-            brasil.id(),
-            450_000,
-            date("2026-10-11"),
+            caixa.id(),
+            500_000,
+            date("2026-10-10"),
             "Retirada".to_string(),
             1
         )
     );
-    assert_eq!(pg.balance(&caixa).await, 0);
-    assert_eq!(pg.balance(&brasil).await, 450_000);
-    assert_eq!(pg.balance(&sicredi).await, -450_000);
+    assert_eq!(pg.balance(&caixa).await, 500_000);
+    assert_eq!(pg.balance(&sicredi).await, -500_000);
 }
 
 #[sqlx::test(migrations = false)]
@@ -418,7 +444,8 @@ async fn ac_8_a_stale_version_writes_nothing_and_two_corrections_never_mix(pool:
             correction.handle(
                 &owner,
                 UpdateTransactionRequest {
-                    amount: Some(2_000),
+                    category_id: Some(pg.repair.id()),
+                    description: Some("Conserto".to_string()),
                     ..change(row.id(), 0)
                 },
             ),
@@ -436,11 +463,17 @@ async fn ac_8_a_stale_version_writes_nothing_and_two_corrections_never_mix(pool:
             first.as_ref().map(drop),
             second.as_ref().map(drop)
         );
-        let (_, amount, _, description, version) = pg.row(row.id()).await;
+        let (_, _, _, description, version) = pg.row(row.id()).await;
+        let category: Uuid =
+            sqlx::query_scalar("SELECT category_id FROM finance.transactions WHERE id = $1")
+                .bind(row.id())
+                .fetch_one(&pool)
+                .await
+                .unwrap();
         assert_eq!(version, 1, "round {round}");
         assert!(
-            (amount, description.as_str()) == (2_000, "Conta de energia")
-                || (amount, description.as_str()) == (1_000, "Outra"),
+            (category, description.as_str()) == (pg.repair.id(), "Conserto")
+                || (category, description.as_str()) == (pg.expense.id(), "Outra"),
             "round {round}: a mix"
         );
     }
@@ -450,13 +483,13 @@ async fn ac_8_a_stale_version_writes_nothing_and_two_corrections_never_mix(pool:
         .handle(
             &owner,
             UpdateTransactionRequest {
-                amount: Some(5),
+                description: Some("Tarde demais".to_string()),
                 ..change(row.id(), 3)
             },
         )
         .await;
     assert!(is_conflict(&stale));
-    assert_eq!(pg.row(row.id()).await.1, 1_000);
+    assert_eq!(pg.row(row.id()).await.3, "Conta de energia");
 }
 
 #[sqlx::test(migrations = false)]
@@ -473,14 +506,14 @@ async fn c3_two_transfer_corrections_from_opposite_sides_give_one_200_and_one_40
             correction.handle(
                 &owner,
                 UpdateTransactionRequest {
-                    amount: Some(400_000),
+                    description: Some("Retirada".to_string()),
                     ..change(outgoing.id(), 0)
                 },
             ),
             correction.handle(
                 &owner,
                 UpdateTransactionRequest {
-                    amount: Some(300_000),
+                    description: Some("Depósito".to_string()),
                     ..change(incoming.id(), 0)
                 },
             ),
@@ -498,9 +531,9 @@ async fn c3_two_transfer_corrections_from_opposite_sides_give_one_200_and_one_40
                 .map(drop)
                 .map_err(|error| error.to_string()),
         );
-        let (_, out_amount, _, _, out_version) = pg.row(outgoing.id()).await;
-        let (_, in_amount, _, _, in_version) = pg.row(incoming.id()).await;
-        assert_eq!(out_amount, in_amount, "round {round}");
+        let (_, _, _, out_text, out_version) = pg.row(outgoing.id()).await;
+        let (_, _, _, in_text, in_version) = pg.row(incoming.id()).await;
+        assert_eq!(out_text, in_text, "round {round}");
         assert_eq!((out_version, in_version), (1, 1), "round {round}");
     }
 }
@@ -519,15 +552,15 @@ async fn a_remove_racing_a_correction_never_overwrites_it(pool: PgPool) {
             correction.handle(
                 &owner,
                 UpdateTransactionRequest {
-                    amount: Some(2_000),
+                    description: Some("Luz".to_string()),
                     ..change(row.id(), 0)
                 },
             ),
             remove.handle(&owner, RemoveTransactionRequest { id: row.id() }),
         );
-        let (deleted, amount, version): (Option<chrono::DateTime<chrono::Utc>>, i64, i64) =
+        let (deleted, text, version): (Option<chrono::DateTime<chrono::Utc>>, String, i64) =
             sqlx::query_as(
-                "SELECT deleted_at, amount, version FROM finance.transactions WHERE id = $1",
+                "SELECT deleted_at, description, version FROM finance.transactions WHERE id = $1",
             )
             .bind(row.id())
             .fetch_one(&pool)
@@ -536,16 +569,16 @@ async fn a_remove_racing_a_correction_never_overwrites_it(pool: PgPool) {
         let state = (corrected.is_ok(), removed.is_ok(), deleted.is_some());
         // Valid endings. The removal reads the row on its own, so when it reads
         // after the correction committed, both land in series and the removal
-        // carries the corrected amount (version 2). When the removal also
+        // carries the corrected description (version 2). When the removal also
         // commits before the correction reads its answer back, the correction
         // landed but answers 404 (the row is gone now). The one forbidden
         // ending is a correction lost under the removal.
         let read_back_gone = matches!(corrected, Err(UseCaseError::NotFound("transaction")));
         let expected = match state {
-            (true, false, false) => (2_000, 1),
-            (false, true, true) if read_back_gone && version == 2 => (2_000, 2),
-            (false, true, true) => (1_000, 1),
-            (true, true, true) => (2_000, 2),
+            (true, false, false) => ("Luz", 1),
+            (false, true, true) if read_back_gone && version == 2 => ("Luz", 2),
+            (false, true, true) => ("Conta de energia", 1),
+            (true, true, true) => ("Luz", 2),
             _ => panic!(
                 "round {round}: corrected={:?} removed={:?} deleted={}",
                 corrected.as_ref().map(drop),
@@ -553,70 +586,7 @@ async fn a_remove_racing_a_correction_never_overwrites_it(pool: PgPool) {
                 deleted.is_some()
             ),
         };
-        assert_eq!((amount, version), expected, "round {round}: {state:?}");
-    }
-}
-
-#[sqlx::test(migrations = false)]
-async fn a_correction_racing_the_removal_of_its_accounts_never_leaves_a_removed_balance(
-    pool: PgPool,
-) {
-    let pg = Pg::new(&pool).await;
-    let owner = pg.owner();
-    let correction = pg.correction();
-    let remove = RemoveAccountUseCase::new(pg.repositories.clone());
-
-    for round in 0..ROUNDS {
-        let saved = pg.account(&format!("Salva {round}"), 1_000).await;
-        let target = pg.account(&format!("Nova {round}"), 0).await;
-        let row = pg.spend(&saved, 1_000, "2026-10-10").await;
-
-        let (moved, removed_target) = tokio::join!(
-            correction.handle(
-                &owner,
-                UpdateTransactionRequest {
-                    account_id: Some(target.id()),
-                    ..change(row.id(), 0)
-                },
-            ),
-            remove.handle(
-                &owner,
-                RemoveAccountRequest {
-                    id: target.id(),
-                    confirm_closed_months: false
-                }
-            ),
-        );
-        assert!(moved.is_err() || removed_target.is_err(), "round {round}");
-
-        let saved = pg.account(&format!("Zerada {round}"), 500).await;
-        let row = pg.spend(&saved, 500, "2026-10-11").await;
-        let (shrunk, removed_saved) = tokio::join!(
-            correction.handle(
-                &owner,
-                UpdateTransactionRequest {
-                    amount: Some(400),
-                    ..change(row.id(), 0)
-                },
-            ),
-            remove.handle(
-                &owner,
-                RemoveAccountRequest {
-                    id: saved.id(),
-                    confirm_closed_months: false
-                }
-            ),
-        );
-        let saved_removed: bool =
-            sqlx::query_scalar("SELECT deleted_at IS NOT NULL FROM finance.accounts WHERE id = $1")
-                .bind(saved.id())
-                .fetch_one(&pool)
-                .await
-                .unwrap();
-        if saved_removed {
-            assert_eq!(pg.balance(&saved).await, 0, "round {round}");
-        }
-        assert!(shrunk.is_err() || removed_saved.is_err(), "round {round}");
+        assert_eq!((text.as_str(), version), expected, "round {round}: {state:?}");
     }
 }
 
@@ -670,7 +640,6 @@ async fn qa_a_transfer_correction_moves_both_sides_in_one_commit_with_one_audit_
         .handle(
             &pg.owner(),
             UpdateTransactionRequest {
-                amount: Some(200_000),
                 description: Some("Reposição de caixa".to_string()),
                 ..change(incoming.id(), 0)
             },
@@ -682,13 +651,13 @@ async fn qa_a_transfer_correction_moves_both_sides_in_one_commit_with_one_audit_
         let (_, amount, _, description, version) = pg.row(id).await;
         assert_eq!(
             (amount, description.as_str(), version),
-            (200_000, "Reposição de caixa", 1)
+            (500_000, "Reposição de caixa", 1)
         );
     }
     assert_eq!(pg.row(outgoing.id()).await.0, sicredi.id());
     assert_eq!(pg.row(incoming.id()).await.0, caixa.id());
-    assert_eq!(pg.balance(&sicredi).await, 800_000);
-    assert_eq!(pg.balance(&caixa).await, 200_000);
+    assert_eq!(pg.balance(&sicredi).await, 500_000);
+    assert_eq!(pg.balance(&caixa).await, 500_000);
     assert_eq!(
         audit_events(&pool, "finance.transfer.update").await - before,
         1
@@ -701,13 +670,13 @@ async fn qa_a_transfer_correction_moves_both_sides_in_one_commit_with_one_audit_
         .handle(
             &pg.owner(),
             UpdateTransactionRequest {
-                amount: Some(100),
+                description: Some("Tarde demais".to_string()),
                 ..change(outgoing.id(), 0)
             },
         )
         .await;
     assert!(is_conflict(&stale));
-    assert_eq!(pg.row(outgoing.id()).await.1, 200_000);
+    assert_eq!(pg.row(outgoing.id()).await.3, "Reposição de caixa");
     assert_eq!(
         audit_events(&pool, "finance.transfer.update").await - before,
         1
@@ -715,7 +684,7 @@ async fn qa_a_transfer_correction_moves_both_sides_in_one_commit_with_one_audit_
 }
 
 #[sqlx::test(migrations = false)]
-async fn qa_a_row_on_a_removed_account_accepts_category_and_date_but_not_a_balance_change(
+async fn qa_a_row_on_a_removed_account_accepts_category_and_description_but_not_a_balance_change(
     pool: PgPool,
 ) {
     let pg = Pg::new(&pool).await;
@@ -749,7 +718,6 @@ async fn qa_a_row_on_a_removed_account_accepts_category_and_date_but_not_a_balan
         .handle(
             &pg.owner(),
             UpdateTransactionRequest {
-                occurred_on: Some(date("2026-10-12")),
                 description: Some("Luz corrigida".to_string()),
                 category_id: Some(pg.repair.id()),
                 ..change(row.id(), 0)
@@ -760,7 +728,7 @@ async fn qa_a_row_on_a_removed_account_accepts_category_and_date_but_not_a_balan
     let (account, amount, on, description, version) = pg.row(row.id()).await;
     assert_eq!(account, saved.id());
     assert_eq!((amount, version), (1_000, 1));
-    assert_eq!(on, date("2026-10-12"));
+    assert_eq!(on, date("2026-10-10"));
     assert_eq!(description, "Luz corrigida");
     assert_eq!(pg.balance(&saved).await, 0);
 }
@@ -882,4 +850,32 @@ async fn qa_period_balances_agree_with_the_listed_balance_after_at_every_edge(po
         .await
         .unwrap();
     assert!(unknown.is_empty());
+}
+
+#[test]
+fn only_the_unit_of_work_updates_transactions() {
+    fn visit(dir: &Path, hits: &mut Vec<String>) {
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                visit(&path, hits);
+                continue;
+            }
+            let name = path.file_name().unwrap().to_string_lossy().to_string();
+            if !name.ends_with(".rs") || name.ends_with("tests.rs") {
+                continue;
+            }
+            let text = std::fs::read_to_string(&path).unwrap();
+            let squashed = text.split_whitespace().collect::<Vec<_>>().join(" ");
+            for _ in squashed.matches("UPDATE finance.transactions") {
+                hits.push(name.clone());
+            }
+        }
+    }
+    let mut hits = Vec::new();
+    visit(
+        &Path::new(env!("CARGO_MANIFEST_DIR")).join("src"),
+        &mut hits,
+    );
+    assert_eq!(hits, ["unit_of_work.rs"]);
 }

@@ -47,7 +47,7 @@ Dates are Brasília dates (America/Sao_Paulo). Money in cents.
 - **Automatic match (Q-1):** same direction and amount, dated within 3 days of the line, and the **only** candidate; a transaction takes at most one automatic match. Two or more candidates: none matched, they are suggested.
 - **Manual match (Q-2, Q-29 (fech.)):** by the owner or `bank_statement:reconcile`: one line to one transaction, one line to several transactions, or several lines to one transaction. Lines and transactions may have different signs (a bank estorno, for example): the **signed** totals (`In` +, `Out` −) must be equal, otherwise "Os valores não batem: extrato {valor}, sistema {valor}." (*proposed*). Records who and when. Groups are never matched automatically.
 - **Unmatch:** "Desfazer conciliação" while (account, M) is open.
-- **Changes:** a matched transaction corrected (amount, date, account), removed, or whose settlement is reversed, while (account, M) is open, loses its match; both sides return to the lists.
+- **Changes:** a matched transaction removed, or whose settlement is reversed, while (account, M) is open, loses its match; both sides return to the lists.
 - **The lists:** "Conciliados", "No extrato, falta no sistema", "No sistema, falta no extrato", each with count and signed total; "Saldo do extrato em {dd/mm/aaaa}", "Saldo do sistema em {dd/mm/aaaa}" and "Diferença" for M's last day. The system balance is `opening_balance` plus the live transactions up to M's last day, as `balance_after` computes it (`docs/accounts-and-transactions.md`).
 - **"Lançar" (slice 4, Q-2b):** opens the new manual transaction prefilled (date, direction, amount, memo as description); saving is the normal `register` (category required) and the line matches it.
 - **"Marcar como conferida"** (designer Q-D3): not now (user, 2026-12-15).
@@ -135,13 +135,13 @@ Every writer of `finance.transactions` and `finance.accounts`, with its rule. Te
 | Writer | Rule | Refusal test |
 |---|---|---|
 | Manual transaction `register` | locked on its date | `a_manual_transaction_on_a_closed_month_is_refused_with_the_account_text`, `a_manual_transaction_before_the_first_closed_month_is_refused_too` |
-| Manual transaction `update` | locked on the stored and the new date and account | `moving_a_manual_transaction_into_a_closed_month_is_refused`, `moving_a_manual_transaction_out_of_a_closed_month_is_refused`, `changing_the_amount_of_a_manual_transaction_in_a_closed_month_is_refused` |
+| Manual transaction `update` | locked on its date and account | `changing_the_category_of_a_manual_transaction_in_a_closed_month_is_refused` |
 | Manual transaction `remove` | locked | `removing_a_manual_transaction_in_a_closed_month_is_refused` |
 | Transfer `register` | locked when either side's account is locked for the date | `a_transfer_into_a_closed_account_is_refused` |
 | Transfer `update` (both sides) | locked, either side | `correcting_a_transfer_with_a_closed_side_is_refused` |
 | Transfer `remove` (both sides) | locked, either side | `removing_a_transfer_with_a_closed_side_is_refused` |
 | Settlement `register` | locked on `settled_on` | `a_settlement_on_a_closed_month_is_refused_and_leaves_the_title_open` |
-| Settlement `update` | locked on the stored and the new position | `correcting_a_settlement_into_a_closed_month_is_refused` |
+| Settlement `update` | never writes (`settlement_edit_ended`) | `settlement/update.rs` |
 | Settlement `remove` (estorno) | locked | `the_estorno_of_a_settlement_in_a_closed_month_is_refused` |
 | Input purchase `register` paid at registration (`settle_paid`) | locked | `an_input_purchase_paid_from_a_closed_month_is_refused` |
 | Employee payment `register` paid at registration (`settle_paid`) | locked | `an_employee_payment_paid_from_a_closed_month_is_refused` |

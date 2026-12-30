@@ -6307,7 +6307,7 @@ export interface paths {
         delete: operations["finance_settlement_remove"];
         options?: never;
         head?: never;
-        /** @description Corrects a settlement (baixa) in place; its transaction follows in the same commit. Partial body: only the fields that change. The installment and the title never change (moving a payment is a reversal and a new settlement), and a barter offset is never corrected. `version` is the title's version, as in `POST /settlements`. A body that changes nothing writes nothing. Owner or `settlement:update`. The settlement date is the payment date (see `settled_on`). */
+        /** @description Always refused: a settlement (baixa) is never corrected. Reverse it with a reason (`DELETE /settlements/{id}`) and register another (`POST /settlements`). The route stays for screens of earlier versions, and ignores the body. */
         patch: operations["finance_settlement_update"];
         trace?: never;
     };
@@ -7352,7 +7352,7 @@ export interface paths {
         delete: operations["finance_transaction_remove"];
         options?: never;
         head?: never;
-        /** @description Corrects a manual transaction or a transfer (either side) in place. Partial body: only the fields that change, plus `version`. A transfer is corrected as a whole (both sides, one commit), always in its own direction: `from_account_id` is the Out side's account and `to_account_id` the In side's, whichever side `{id}` is. A body that changes nothing writes nothing. Owner or `transaction:update`. */
+        /** @description Corrects the description, the category or the plantio of a manual transaction, or the description of a transfer (both sides, one commit). The account, the amount, the date and the direction are never corrected (`transaction_edit_ended`): remove the transaction and register another; they are accepted only when equal to what is saved. Partial body: only the fields that change, plus `version`. `from_account_id` is the Out side's account and `to_account_id` the In side's, whichever side `{id}` is. A body that changes nothing writes nothing. Owner or `transaction:update`. */
         patch: operations["finance_transaction_update"];
         trace?: never;
     };
@@ -11338,7 +11338,7 @@ export interface components {
             version: number;
         };
         /** @enum {string} */
-        DashboardWarningCodeData: "mixed_units";
+        DashboardWarningCodeData: "mixed_units" | "payroll_hidden";
         DashboardWarningData: {
             code: components["schemas"]["DashboardWarningCodeData"];
             units: components["schemas"]["DashboardUnitData"][];
@@ -22797,41 +22797,6 @@ export interface components {
              */
             withdrawal_markup_per_sack?: number | null;
         };
-        UpdateSettlementBody: {
-            /** Format: uuid */
-            account_id?: string | null;
-            /**
-             * Format: int64
-             * @example 5000000
-             */
-            amount?: number | null;
-            /**
-             * Format: uuid
-             * @description Absent keeps the card, `null` clears it; a new `account_id` without it clears it too
-             */
-            card_id?: string | null;
-            /**
-             * Format: int64
-             * @example 0
-             */
-            discount?: number | null;
-            /**
-             * Format: int64
-             * @example 0
-             */
-            interest?: number | null;
-            /**
-             * Format: date
-             * @description `settled_on` is the payment date: the day the money entered or left the account (PIX, bank transfer, boleto), as on the bank statement. It is never the invoice (NF-e) issue date nor the installment's due date. When the member has not given the payment date, ask for it; do not take it from a note. Tell the member, before the preview: "A data da baixa é a data do pagamento: o dia em que o dinheiro entrou ou saiu da conta (PIX, transferência, boleto), como no extrato do banco. Não é a data de emissão da nota nem o vencimento da parcela."
-             * @example 2026-10-03
-             */
-            settled_on?: string | null;
-            /**
-             * Format: int64
-             * @example 4
-             */
-            version?: number | null;
-        };
         UpdateShiftBody: {
             helper_name?: string | null;
             notes?: string | null;
@@ -22960,12 +22925,12 @@ export interface components {
         UpdateTransactionBody: {
             /**
              * Format: uuid
-             * @description Manual only
+             * @description Manual only; never changes, as `direction`
              */
             account_id?: string | null;
             /**
              * Format: int64
-             * @description Cents, > 0, capped
+             * @description Never changes, as `direction`
              * @example 58000
              */
             amount?: number | null;
@@ -22977,17 +22942,18 @@ export interface components {
             /** @example Conserto do secador */
             description?: string | null;
             /**
-             * @description Accepted only to refuse a change (422 `invalid` when different)
+             * @description Never changes (422 `transaction_edit_ended` when different)
              * @example out
              */
             direction?: string | null;
             /**
              * Format: uuid
-             * @description Transfer only: the Out side's account
+             * @description Transfer only: the Out side's account; never changes
              */
             from_account_id?: string | null;
             /**
              * Format: date
+             * @description Never changes, as `direction`
              * @example 2026-10-12
              */
             occurred_on?: string | null;
@@ -22998,7 +22964,7 @@ export interface components {
             planting_id?: string | null;
             /**
              * Format: uuid
-             * @description Transfer only: the In side's account
+             * @description Transfer only: the In side's account; never changes
              */
             to_account_id?: string | null;
             /**
@@ -70134,13 +70100,9 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["UpdateSettlementBody"];
-            };
-        };
+        requestBody?: never;
         responses: {
-            /** @description The corrected settlement (same id); read the title again for the statuses */
+            /** @description Never: only what earlier versions answered */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -70149,7 +70111,7 @@ export interface operations {
                     "application/json": components["schemas"]["SettlementBody"];
                 };
             };
-            /** @description Malformed id or body, an unknown field such as `title_id` or `installment_number` (`bad_request`), or no active company (`company_required`) */
+            /** @description Malformed id (`bad_request`) or no active company (`company_required`) */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -70176,7 +70138,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description No such settlement in the company, or it was reversed; or the account or the card doesn't exist in the company, or was removed; or the card isn't a debit card (`not_found`) */
+            /** @description No such settlement in the company, or it was reversed (`not_found`) */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -70185,16 +70147,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `version` is not the title's, or a concurrent write on the title won (`conflict`); the card debits another account than the payment's (`card_account_changed`). Nothing written */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            /** @description A barter offset (`settlement_is_offset`); paid with a credit card (`settlement_on_card`: reverse it and register it again), or moved to one (`card_has_bills`); paid with another company's account (`settlement_intercompany`: reverse it with `DELETE /intercompany-payments/{id}`); more than the installment owes without this settlement (`settlement_exceeds_installment`); another amount of what was settled before the installment was marked to be paid back to a person (`installment_marked_for_reimbursement`); `invalid` on `amount`, `interest`, `discount` (negative, above the cap, amount or net not above zero), on `settled_on` (before the account's opening), or on `account_id` ("A conta {nome} foi removida. Para mudar o valor ou a conta, restaure a conta antes.": the saved account was removed and the account, the amount, or the net changes) */
+            /** @description Always (`settlement_edit_ended`), or why this one could not be corrected: a barter offset (`settlement_is_offset`), paid with a credit card (`settlement_on_card`) or with another company's account (`settlement_intercompany`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -70212,7 +70165,6 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            503: components["responses"]["Timeout"];
         };
     };
     finance_settlement_documents: {
@@ -78326,7 +78278,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description No such transaction in the company, or it was removed; or the new account or category doesn't exist in the company or was removed (`not_found`) */
+            /** @description No such transaction in the company, or it was removed; or the new category doesn't exist in the company or was removed (`not_found`) */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -78344,7 +78296,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description A settlement's transaction (`transaction_from_settlement`); another company's payment from this account (`transaction_from_intercompany_payment`); `invalid` on `direction` (a different direction), on a field of the other shape, on `amount`, `description`, `planting_id`, on `to_account_id` (same account on both sides), on `occurred_on` (before the account's opening), or on `account_id` (the amount or an account changes while a saved account was removed); `category_kind_mismatch` */
+            /** @description A settlement's transaction (`transaction_from_settlement`); another company's payment from this account (`transaction_from_intercompany_payment`); another account, amount, date or direction (`transaction_edit_ended`); `invalid` on a field of the other shape, on `description` or `planting_id`; `category_kind_mismatch` */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -78362,7 +78314,6 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            503: components["responses"]["Timeout"];
         };
     };
     app_upload_open: {
