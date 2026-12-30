@@ -27,6 +27,7 @@ const STRICT: Limits = Limits {
 pub const MAX_SPREADSHEET_ELEMENTS: usize = 300_000;
 
 const SPREADSHEET: Limits = Limits {
+    namespace_tag_bytes: 4 * MAX_NAMESPACE_TAG_BYTES,
     namespaces_per_element: 64,
     namespaces: 64,
     elements: MAX_SPREADSHEET_ELEMENTS,
@@ -392,6 +393,9 @@ mod tests {
         assert!(!within_spreadsheet_limits(
             sheet(MAX_SPREADSHEET_ELEMENTS + 1).as_bytes()
         ));
+        let namespace = |length: usize| format!("<r xmlns=\"{}\"/>", "u".repeat(length));
+        assert!(within_spreadsheet_limits(namespace(16_000).as_bytes()));
+        assert!(!within_spreadsheet_limits(namespace(16_400).as_bytes()));
         assert!(!within_spreadsheet_limits(nested(MAX_DEPTH + 1).as_bytes()));
         assert!(!within_spreadsheet_limits(
             b"<!DOCTYPE r [<!ENTITY a \"b\">]><r/>"

@@ -10,7 +10,7 @@ use super::commit::{
     CommitOutcome,
 };
 use super::validate::{ValidateImportRequest, ValidateImportUseCase};
-use crate::application::import::xlsx::tests::from_csv;
+use crate::application::import::xlsx::tests::{CODE, book_from_csv, from_csv, number};
 use crate::application::ports::clock::FixedClock;
 use crate::application::repositories::fakes::store::AttachFailure;
 use crate::application::usecases::fixtures::{
@@ -259,6 +259,56 @@ async fn a_wrong_line_of_a_sheet_is_reported_by_its_number_and_blocks_the_whole_
         "import_failed"
     );
     assert!(setup.world.store.runs.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn what_a_sheet_hides_is_told_and_what_it_leaves_in_doubt_is_refused() {
+    let setup = setup();
+    let actor = folha(setup.world.company_id);
+    let validated = async |bytes: Vec<u8>| {
+        let answer = validate(&setup, NOW)
+            .handle(&actor, request(bytes))
+            .await
+            .unwrap();
+        let problems: Vec<(String, Option<u32>)> = answer
+            .data
+            .problems()
+            .iter()
+            .map(|problem| (problem.code.clone(), problem.row))
+            .collect();
+        (answer.data.status(), problems)
+    };
+
+    let mut hiding = book_from_csv(&october_csv());
+    hiding.sheet = hiding
+        .sheet
+        .replacen("</row><row>", "</row><row hidden=\"1\">", 1);
+    assert_eq!(
+        validated(hiding.file()).await,
+        (
+            ImportStatus::Validated,
+            vec![("hidden_rows_read".to_string(), None)]
+        )
+    );
+
+    let mut zeros = book_from_csv(&october_csv());
+    zeros.sheet = zeros
+        .sheet
+        .replacen(&number("998", 0), &number("998", CODE), 1);
+    assert_eq!(
+        validated(zeros.file()).await,
+        (
+            ImportStatus::Failed,
+            vec![("rubric_zeros_lost".to_string(), Some(5))]
+        )
+    );
+
+    let repeated = october_csv().replacen(";valor_fgts", ";Valor", 1);
+    for bytes in [from_csv(&repeated), repeated.into_bytes()] {
+        let (status, problems) = validated(bytes).await;
+        assert_eq!(status, ImportStatus::Failed);
+        assert!(problems.contains(&("column_repeated".to_string(), Some(1))));
+    }
 }
 
 #[tokio::test]

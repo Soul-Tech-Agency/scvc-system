@@ -2,11 +2,11 @@
 //! run or fetched: a formula is the value Excel saved. The caller checks the archive with
 //! `office_type` before.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::{Cursor, Read};
 
 use chrono::{Days, NaiveDate};
-use roxmltree::{Document, Node};
+use roxmltree::{Document, Node, ParsingOptions};
 use shared_kernel::nfe::depth;
 use zip::ZipArchive;
 
@@ -14,15 +14,22 @@ use super::csv::{MAX_FIELDS, Table, too_many_columns, too_many_rows};
 use crate::enterprise::entities::import::{MAX_IMPORT_BYTES, MAX_IMPORT_ROWS, Problem};
 
 const MAX_PART_BYTES: u64 = 10 * 1024 * 1024;
+/// Texts, comments and instructions count here, and not in the limit of elements.
+const MAX_NODES: u32 = 700_000;
 
 type Archive<'a> = ZipArchive<Cursor<&'a [u8]>>;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Format {
     General,
-    Decimals(i32),
+    /// `zeros` is how many digits the whole part always shows: 4 in `0000`.
+    Number {
+        decimals: i32,
+        zeros: usize,
+    },
     Percent,
     Date,
+    Time,
 }
 
 struct Workbook {
@@ -30,6 +37,10 @@ struct Workbook {
     strings: Vec<String>,
     formats: Vec<Format>,
     epoch: NaiveDate,
+    /// The formulas' saved results may be old: Excel calculates them again on opening, or only when
+    /// asked to.
+    stale: bool,
+    other_sheets: usize,
 }
 
 pub fn unreadable() -> Problem {
@@ -61,7 +72,11 @@ fn part(archive: &mut Archive<'_>, name: &str) -> Option<String> {
 }
 
 fn document(xml: &str) -> Option<Document<'_>> {
-    Document::parse(xml.trim_start_matches('\u{feff}')).ok()
+    let options = ParsingOptions {
+        nodes_limit: MAX_NODES,
+        ..ParsingOptions::default()
+    };
+    Document::parse_with_options(xml.trim_start_matches('\u{feff}'), options).ok()
 }
 
 fn children<'a, 'i: 'a>(
@@ -76,6 +91,10 @@ fn child<'a, 'i: 'a>(node: Node<'a, 'i>, name: &'static str) -> Option<Node<'a, 
     children(node, name).next()
 }
 
+fn is_true(value: Option<&str>) -> bool {
+    matches!(value, Some("1" | "true"))
+}
+
 /// The text of a `si` or an `is`: whole, or in formatted runs; the phonetic guide is left out.
 fn rich_text(node: Node<'_, '_>) -> String {
     children(node, "t")
@@ -84,17 +103,29 @@ fn rich_text(node: Node<'_, '_>) -> String {
         .collect()
 }
 
+/// A time, a date or a percentage in any section of the code decides; the decimals are of the first.
 fn format_of(code: &str) -> Format {
     let mut plain = String::new();
+    let mut first = None;
+    let mut elapsed = false;
     let mut characters = code.chars();
     while let Some(character) = characters.next() {
         match character {
-            ';' => break,
+            ';' => {
+                first.get_or_insert_with(|| plain.clone());
+            }
             '"' => {
                 characters.by_ref().find(|next| *next == '"');
             }
             '[' => {
-                characters.by_ref().find(|next| *next == ']');
+                let inside: String = characters
+                    .by_ref()
+                    .take_while(|next| *next != ']')
+                    .collect();
+                elapsed |= !inside.is_empty()
+                    && inside
+                        .chars()
+                        .all(|letter| matches!(letter.to_ascii_lowercase(), 'h' | 'm' | 's'));
             }
             '\\' | '_' | '*' => {
                 characters.next();
@@ -102,30 +133,40 @@ fn format_of(code: &str) -> Format {
             other => plain.push(other.to_ascii_lowercase()),
         }
     }
+    let number = first.as_deref().unwrap_or(&plain);
     if plain.contains('%') {
         Format::Percent
+    } else if elapsed {
+        Format::Time
     } else if plain.contains(['y', 'd']) {
         Format::Date
-    } else if plain.contains("e+") || !plain.contains(['0', '#']) {
+    } else if plain.contains(['h', 's']) {
+        Format::Time
+    } else if plain.contains('m') {
+        Format::Date
+    } else if number.contains("e+") || !number.contains(['0', '#']) {
         Format::General
     } else {
-        let decimals = plain.split_once('.').map_or(0, |(_, after)| {
-            after
+        let (whole, after) = number.split_once('.').unwrap_or((number, ""));
+        Format::Number {
+            decimals: after
                 .chars()
                 .take_while(|digit| matches!(digit, '0' | '#' | '?'))
                 .take(9)
-                .count()
-        });
-        Format::Decimals(decimals as i32)
+                .count() as i32,
+            zeros: whole.matches('0').count(),
+        }
     }
 }
 
 fn built_in_format(id: u32) -> Format {
+    let number = |decimals| Format::Number { decimals, zeros: 1 };
     match id {
         14..=17 | 22 => Format::Date,
+        18..=21 | 45..=47 => Format::Time,
         9 | 10 => Format::Percent,
-        1 | 3 | 5 | 6 | 37 | 38 | 41 | 42 => Format::Decimals(0),
-        2 | 4 | 7 | 8 | 39 | 40 | 43 | 44 => Format::Decimals(2),
+        1 | 3 | 5 | 6 | 37 | 38 | 41 | 42 => number(0),
+        2 | 4 | 7 | 8 | 39 | 40 | 43 | 44 => number(2),
         _ => Format::General,
     }
 }
@@ -204,15 +245,22 @@ impl Workbook {
         let xml = part(archive, "xl/workbook.xml")?;
         let book = document(&xml)?;
         let root = book.root_element();
-        let sheet = children(child(root, "sheets")?, "sheet")
-            .find(|sheet| !matches!(sheet.attribute("state"), Some("hidden" | "veryHidden")))?;
+        let mut visible = children(child(root, "sheets")?, "sheet")
+            .filter(|sheet| !matches!(sheet.attribute("state"), Some("hidden" | "veryHidden")));
+        let sheet = visible.next()?;
+        let other_sheets = visible.count();
         let sheet_id = sheet
             .attributes()
             .find(|attribute| attribute.name() == "id" && attribute.namespace().is_some())?
             .value();
-        let since_1904 = child(root, "workbookPr")
-            .and_then(|properties| properties.attribute("date1904"))
-            .is_some_and(|value| matches!(value, "1" | "true"));
+        let since_1904 = is_true(
+            child(root, "workbookPr").and_then(|properties| properties.attribute("date1904")),
+        );
+        let stale = child(root, "calcPr").is_some_and(|calculation| {
+            is_true(calculation.attribute("fullCalcOnLoad"))
+                || calculation.attribute("calcMode") == Some("manual")
+                || matches!(calculation.attribute("calcCompleted"), Some("0" | "false"))
+        });
 
         let xml = part(archive, "xl/_rels/workbook.xml.rels")?;
         let relations = document(&xml)?;
@@ -257,21 +305,29 @@ impl Workbook {
             } else {
                 NaiveDate::from_ymd_opt(1899, 12, 30)?
             },
+            stale,
+            other_sheets,
         })
     }
 
-    fn number(&self, raw: &str, style: Option<&str>) -> Option<String> {
-        let value: f64 = raw.parse().ok().filter(|value: &f64| value.is_finite())?;
-        let value = fifteen_digits(value);
-        let format = match style {
+    fn format(&self, cell: Node<'_, '_>) -> Option<Format> {
+        let format = match cell.attribute("s") {
             Some(style) => self.formats.get(style.parse::<usize>().ok()?).copied(),
             None => None,
-        }
-        .unwrap_or(Format::General);
+        };
+        Some(format.unwrap_or(Format::General))
+    }
+
+    fn number(&self, raw: &str, format: Format) -> Option<String> {
+        let value: f64 = raw.parse().ok().filter(|value: &f64| value.is_finite())?;
+        let value = fifteen_digits(value);
         match format {
-            Format::General => Some(brazilian(value)),
-            // Cents hidden by the cell's format are kept.
-            Format::Decimals(decimals) => Some(brazilian(rounded(value, decimals.max(2)))),
+            Format::Number { decimals, .. } if decimals >= 2 => {
+                Some(brazilian(rounded(value, decimals)))
+            }
+            // Decimals the cell's format hides are kept, for the column to refuse what it can't take.
+            Format::General | Format::Number { .. } => Some(brazilian(value)),
+            Format::Time => None,
             Format::Percent => Some(format!("{}%", brazilian(fifteen_digits(value * 100.0)))),
             Format::Date => self
                 .epoch
@@ -280,7 +336,22 @@ impl Workbook {
         }
     }
 
+    /// `value` has fewer digits than the cell shows: 12 in a cell that shows 0012.
+    fn loses_zeros(&self, cell: Node<'_, '_>, value: &str) -> bool {
+        let Some(Format::Number { zeros, .. }) = self.format(cell) else {
+            return false;
+        };
+        let whole = value.split(',').next().unwrap_or_default();
+        cell.attribute("t").unwrap_or("n") == "n" && whole.trim_start_matches('-').len() < zeros
+    }
+
     fn text(&self, cell: Node<'_, '_>) -> Result<String, Problem> {
+        if self.stale && child(cell, "f").is_some() {
+            return Err(cell_problem(
+                "formula_outdated",
+                "o resultado salvo da fórmula pode ser antigo. No Excel, deixe o cálculo no automático, salve e envie de novo, ou digite o valor.",
+            ));
+        }
         let raw = child(cell, "v").map(|value| value.text().unwrap_or_default());
         let kind = cell.attribute("t").unwrap_or("n");
         if kind == "inlineStr" {
@@ -303,7 +374,15 @@ impl Workbook {
             };
         }
         match kind {
-            "n" => self.number(raw, cell.attribute("s")),
+            "n" => match self.format(cell).ok_or_else(unreadable)? {
+                Format::Time => {
+                    return Err(cell_problem(
+                        "time_cell",
+                        "a célula está em formato de hora. Mude o formato para Número e digite as horas com vírgula, como 220,00.",
+                    ));
+                }
+                format => self.number(raw, format),
+            },
             "s" => raw
                 .parse::<usize>()
                 .ok()
@@ -324,12 +403,14 @@ impl Workbook {
         .ok_or_else(unreadable)
     }
 
-    fn rows(&self) -> Result<Vec<(u32, Vec<String>)>, Problem> {
+    fn table(&self) -> Result<Table, Problem> {
         let document = document(&self.sheet).ok_or_else(unreadable)?;
         let data = child(document.root_element(), "sheetData").ok_or_else(unreadable)?;
         let mut rows: Vec<(u32, Vec<String>)> = Vec::new();
         let mut last = 0u32;
         let mut size = 0usize;
+        let mut hidden = 0usize;
+        let mut lost_zeros = HashSet::new();
         for row in children(data, "row") {
             last = match row.attribute("r") {
                 Some(number) => number.parse().ok(),
@@ -363,6 +444,9 @@ impl Workbook {
                 if index >= MAX_FIELDS {
                     return Err(too_many_columns(last));
                 }
+                if self.loses_zeros(cell, &value) {
+                    lost_zeros.insert((last, index));
+                }
                 values.resize(index, String::new());
                 values.push(value);
             }
@@ -372,16 +456,39 @@ impl Workbook {
             if rows.len() > MAX_IMPORT_ROWS {
                 return Err(too_many_rows());
             }
+            if !rows.is_empty() && is_true(row.attribute("hidden")) {
+                hidden += 1;
+            }
             rows.push((last, values));
         }
-        Ok(rows)
+        let mut table = Table::new(None, None, rows)?;
+        table.lost_zeros = lost_zeros;
+        if self.other_sheets > 0 {
+            table.warnings.push(Problem::warning(
+                None,
+                None,
+                "other_sheets_ignored",
+                format!(
+                    "Só a primeira aba visível foi lida. Abas visíveis que ficaram de fora: {}.",
+                    self.other_sheets
+                ),
+            ));
+        }
+        if hidden > 0 {
+            table.warnings.push(Problem::warning(
+                None,
+                None,
+                "hidden_rows_read",
+                format!("Linhas escondidas da planilha que também foram lidas: {hidden}. Confira se fazem parte da folha."),
+            ));
+        }
+        Ok(table)
     }
 }
 
 pub fn parse(bytes: &[u8]) -> Result<Table, Problem> {
     let mut archive = ZipArchive::new(Cursor::new(bytes)).map_err(|_| unreadable())?;
-    let book = Workbook::open(&mut archive).ok_or_else(unreadable)?;
-    Table::new(None, None, book.rows()?)
+    Workbook::open(&mut archive).ok_or_else(unreadable)?.table()
 }
 
 #[cfg(test)]
