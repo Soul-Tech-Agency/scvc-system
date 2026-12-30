@@ -77,6 +77,7 @@ impl ReportOpenTicketsUseCase {
 
 #[cfg(test)]
 mod tests {
+    use chrono::DateTime;
     use shared_kernel::PageRequest;
 
     use super::*;
@@ -113,6 +114,7 @@ mod tests {
             world.store.as_ref(),
             world.company_id,
             None,
+            DateTime::UNIX_EPOCH,
             &PageRequest::new(None, None).unwrap(),
         )
         .await

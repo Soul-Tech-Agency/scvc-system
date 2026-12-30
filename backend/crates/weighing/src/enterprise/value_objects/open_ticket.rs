@@ -1,10 +1,13 @@
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, TimeDelta, Utc};
 use shared_kernel::DomainError;
 
 use super::direction::Direction;
 use super::plate::Plate;
 use super::text::{EXTERNAL_ID, PARTICIPANT_NAME, PRODUCT_NAME, SCALE_CODE, TextRules};
 use super::weights::moment;
+
+/// How long a list its scale stopped reporting is shown and kept: it holds names and plates.
+pub const OPEN_TICKET_KEPT_FOR: TimeDelta = TimeDelta::days(2);
 
 const PRODUCT: TextRules = TextRules {
     field: "product_name",

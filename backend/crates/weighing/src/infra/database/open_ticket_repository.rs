@@ -9,7 +9,7 @@ use crate::application::repositories::traits::open_ticket_repository::{
     OpenTicketEntry, OpenTicketRepository,
 };
 use crate::enterprise::value_objects::direction::Direction;
-use crate::enterprise::value_objects::open_ticket::OpenTicket;
+use crate::enterprise::value_objects::open_ticket::{OPEN_TICKET_KEPT_FOR, OpenTicket};
 
 macro_rules! open_tickets {
     () => {
@@ -17,6 +17,7 @@ macro_rules! open_tickets {
           JOIN weighing.scales s
             ON s.id = o.scale_id AND s.company_id = o.company_id AND s.deleted_at IS NULL
           WHERE o.company_id = $1 AND ($2::uuid IS NULL OR o.scale_id = $2)
+            AND o.reported_at > $3
             AND NOT EXISTS (
               SELECT 1 FROM weighing.tickets t
               WHERE t.scale_id = o.scale_id AND t.external_id = o.external_id)"
@@ -74,6 +75,15 @@ fn texts<'a>(
     text: impl Fn(&'a OpenTicket) -> Option<&'a str>,
 ) -> Vec<Option<&'a str>> {
     tickets.iter().map(text).collect()
+}
+
+/// Erases the lists of every company that their scales stopped reporting.
+pub async fn sweep_open_tickets(pool: &PgPool) -> Result<u64, RepositoryError> {
+    let swept = sqlx::query("DELETE FROM weighing.open_tickets WHERE reported_at <= $1")
+        .bind(Utc::now() - OPEN_TICKET_KEPT_FOR)
+        .execute(pool)
+        .await?;
+    Ok(swept.rows_affected())
 }
 
 pub struct PgOpenTicketRepository {
@@ -159,11 +169,13 @@ impl OpenTicketRepository for PgOpenTicketRepository {
         &self,
         company_id: Uuid,
         scale_id: Option<Uuid>,
+        reported_after: DateTime<Utc>,
         page: &PageRequest,
     ) -> Result<Page<OpenTicketEntry>, RepositoryError> {
         let total: i64 = sqlx::query_scalar(concat!("SELECT count(*)", open_tickets!()))
             .bind(company_id)
             .bind(scale_id)
+            .bind(reported_after)
             .fetch_one(&self.pool)
             .await?;
         let rows: Vec<OpenTicketRow> = sqlx::query_as(concat!(
@@ -172,10 +184,11 @@ impl OpenTicketRepository for PgOpenTicketRepository {
                     o.tractor_plate, o.gross_weight_kg, o.tare_weight_kg, o.first_weighing_at",
             open_tickets!(),
             " ORDER BY o.first_weighing_at NULLS LAST, o.scale_id, o.external_id
-              LIMIT $3 OFFSET $4"
+              LIMIT $4 OFFSET $5"
         ))
         .bind(company_id)
         .bind(scale_id)
+        .bind(reported_after)
         .bind(page.limit())
         .bind(page.offset())
         .fetch_all(&self.pool)
@@ -192,9 +205,14 @@ impl OpenTicketRepository for PgOpenTicketRepository {
 
 #[cfg(test)]
 mod tests {
+    use chrono::TimeDelta;
+    use shared_kernel::events::ActionPerformed;
+
     use super::*;
-    use crate::application::usecases::fixtures::moment;
+    use crate::application::repositories::traits::scale_repository::ScaleRepository;
+    use crate::application::usecases::fixtures::{moment, owner};
     use crate::enterprise::value_objects::open_ticket::OpenTicketDraft;
+    use crate::infra::database::scale_repository::PgScaleRepository;
     use crate::infra::database::testing::{PgWorld, outbox_types};
 
     fn open(external_id: &str, first_weighing_at: Option<&str>) -> OpenTicket {
@@ -229,7 +247,12 @@ mod tests {
         company_id: Uuid,
     ) -> Page<OpenTicketEntry> {
         repository
-            .list(company_id, None, &PageRequest::new(None, None).unwrap())
+            .list(
+                company_id,
+                None,
+                moment("2026-10-13T14:59:59-03:00"),
+                &PageRequest::new(None, None).unwrap(),
+            )
             .await
             .unwrap()
     }
@@ -320,6 +343,62 @@ mod tests {
                 .await
                 .unwrap()
         );
+    }
+
+    async fn stored(pool: &PgPool) -> Vec<String> {
+        sqlx::query_scalar("SELECT external_id FROM weighing.open_tickets ORDER BY external_id")
+            .fetch_all(pool)
+            .await
+            .unwrap()
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn removing_a_scale_erases_its_list_and_renaming_it_does_not(pool: PgPool) {
+        let pg = PgWorld::new(pool.clone()).await;
+        let (company_id, scale_id) = (pg.company_id(), pg.world.scale.id());
+        PgOpenTicketRepository::new(pool.clone())
+            .replace(company_id, scale_id, &[whole()], Utc::now())
+            .await
+            .unwrap();
+        let scales = PgScaleRepository::new(pool.clone());
+        let mut scale = scales
+            .find_by_id(company_id, scale_id)
+            .await
+            .unwrap()
+            .unwrap();
+        let action = ActionPerformed::new(
+            &owner(company_id),
+            "weighing.scale.update",
+            "scale",
+            scale_id,
+        );
+
+        scales.save(&scale, &action).await.unwrap();
+        assert_eq!(stored(&pool).await, ["7"]);
+
+        scale.remove();
+        scales.save(&scale, &action).await.unwrap();
+        assert!(stored(&pool).await.is_empty());
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_sweep_erases_only_a_list_not_reported_for_two_days(pool: PgPool) {
+        let pg = PgWorld::new(pool.clone()).await;
+        let repository = PgOpenTicketRepository::new(pool.clone());
+        for (age, swept) in [(TimeDelta::hours(47), 0), (TimeDelta::hours(49), 1)] {
+            repository
+                .replace(
+                    pg.company_id(),
+                    pg.world.scale.id(),
+                    &[open("1", None)],
+                    Utc::now() - age,
+                )
+                .await
+                .unwrap();
+
+            assert_eq!(sweep_open_tickets(&pool).await.unwrap(), swept);
+        }
+        assert!(stored(&pool).await.is_empty());
     }
 
     #[sqlx::test(migrations = false)]

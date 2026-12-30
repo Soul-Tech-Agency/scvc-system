@@ -52170,7 +52170,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The tickets the company's scales have not finished, as last reported (`reported_at`), without the ones already registered as tickets; the oldest first weighing first. Empty for a scale whose program does not report them */
+            /** @description The tickets the company's scales have not finished, as last reported (`reported_at`), without the ones already registered as tickets and the lists not reported for 2 days; the oldest first weighing first. Empty for a scale whose program does not report them */
             200: {
                 headers: {
                     [name: string]: unknown;
