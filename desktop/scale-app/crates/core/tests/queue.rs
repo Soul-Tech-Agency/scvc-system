@@ -377,6 +377,23 @@ async fn ticket_in_stock_is_blocked_and_retried_hourly_with_the_same_event_id() 
 }
 
 #[tokio::test]
+async fn a_change_waiting_for_a_person_does_not_hold_the_tickets_behind_it() {
+    let source = FakeSource::default();
+    let api = FakeApi::default();
+    source.put(1, finished(ticket(1, brt(2026, 10, 20, 8, 0))));
+    source.put(2, finished(ticket(2, brt(2026, 10, 21, 8, 0))));
+    let mut e = engine(&source, &api);
+    read_all(&mut e, now()).await;
+    api.status(409, Some("ticket_in_stock"));
+
+    drain(&mut e, now()).await;
+
+    assert_eq!(api.received().len(), 2);
+    assert_eq!(e.store().items(&[ItemState::Blocked]).unwrap().len(), 1);
+    assert_eq!(e.store().items(&[ItemState::Done]).unwrap().len(), 1);
+}
+
+#[tokio::test]
 async fn ticket_conflict_fails_for_good() {
     let source = FakeSource::default();
     let api = FakeApi::default();

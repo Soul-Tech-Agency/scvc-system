@@ -254,6 +254,55 @@ async fn a_newer_version_supersedes_the_change_still_waiting() {
 }
 
 #[tokio::test]
+async fn a_scale_that_goes_back_on_its_change_withdraws_it_from_the_review() {
+    let bench = Bench::new();
+    let ticket = bench.weight_change_held().await;
+
+    let back = bench.send(bench.version("e-3", |_| {})).await.unwrap().data;
+
+    assert_eq!(back.gross_weight_kg(), 33_000);
+    let stored = bench.stored(&ticket);
+    assert!(stored.pending_scale_change().is_none());
+    assert_eq!(
+        stored.scale_changes()[0].status(),
+        ScaleChangeStatus::Superseded
+    );
+    assert_eq!(bench.actions(), ["weighing.ticket.scale_change_superseded"]);
+    assert_eq!(bench.world.store.scale_events()[0].event_id, "e-3");
+}
+
+#[tokio::test]
+async fn a_scale_that_goes_back_after_the_change_was_accepted_waits_as_a_new_change() {
+    let bench = Bench::switched_off();
+    let ticket = bench.weight_change_held().await;
+    bench.resolve().await;
+    let reverting = bench
+        .decide(
+            &owner(bench.world.company_id),
+            &ticket,
+            ScaleChangeDecision::Apply,
+        )
+        .await
+        .unwrap();
+
+    let early = bench.send(bench.version("e-3", |_| {})).await;
+    assert_eq!(conflict(early), "ticket_in_stock");
+    assert!(bench.world.store.scale_events().is_empty());
+    bench.answer(&reverting, StockResult::Reversed).await;
+    assert_eq!(bench.stored(&ticket).gross_weight_kg(), 33_100);
+
+    let again = bench.send(bench.version("e-3", |_| {})).await;
+
+    assert_eq!(conflict(again), "ticket_in_stock");
+    let stored = bench.stored(&ticket);
+    assert_eq!(stored.gross_weight_kg(), 33_100);
+    assert_eq!(
+        stored.pending_scale_change().unwrap().changes()[0].after,
+        FieldValue::Kilograms(33_000)
+    );
+}
+
+#[tokio::test]
 async fn driver_and_plate_are_applied_at_once_and_only_the_weight_waits() {
     let bench = Bench::new();
     let ticket = bench.posted().await;
