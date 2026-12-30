@@ -26,6 +26,7 @@ pub const OWNER_GRANTED_PERMISSIONS: &[&str] = &[
     "shareholder_account:read",
     "shareholder_account:post",
     "manual_ticket:create",
+    "manual_ticket:manage",
     "bank_statement:create",
     "bank_statement:reconcile",
     "payroll_guide:manage",
@@ -354,7 +355,13 @@ mod tests {
 
     #[test]
     fn only_an_owner_grants_the_manual_ticket() {
-        assert!(OWNER_GRANTED_PERMISSIONS.contains(&"manual_ticket:create"));
+        for permission in ["manual_ticket:create", "manual_ticket:manage"] {
+            assert!(
+                OWNER_GRANTED_PERMISSIONS.contains(&permission),
+                "{permission}"
+            );
+            assert!(key_forbidden_message(permission).is_some(), "{permission}");
+        }
     }
 
     #[test]

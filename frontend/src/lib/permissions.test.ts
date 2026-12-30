@@ -214,6 +214,17 @@ describe("Criar ticket manual", () => {
   });
 });
 
+describe("Aprovar ticket manual", () => {
+  it("is owner-granted, with its own label and line", () => {
+    expect(isOwnerGrantedPermission("manual_ticket:manage")).toBe(true);
+    expect(permissionLabel("manual_ticket:manage")).toBe("Aprovar ticket manual");
+    expect(permissionLines(["manual_ticket:manage", "manual_ticket:create"])).toEqual([
+      "Criar ticket manual",
+      "Aprovar ticket manual",
+    ]);
+  });
+});
+
 describe("Registrar as guias de encargos da folha", () => {
   it("is owner-granted, with its own label and line", () => {
     expect(isOwnerGrantedPermission("payroll_guide:manage")).toBe(true);

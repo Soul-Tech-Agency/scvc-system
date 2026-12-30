@@ -38,6 +38,7 @@ import { SharedAccountUseField } from "@/components/shared/shared-account-use-fi
 import {
   ACCOUNTANT_PERMISSIONS,
   FISCAL_OWNER_GRANTED,
+  MANUAL_TICKET_APPROVE_PERMISSION,
   MANUAL_TICKET_PERMISSION,
   PAYROLL_GUIDE_PERMISSION,
   SHARED_ACCOUNT_USE,
@@ -170,9 +171,11 @@ function MemberForm({ member }: { member: Member | null }) {
       ? SHAREHOLDER_PERMISSIONS.filter((permission) => permissionCatalog.includes(permission.code))
       : [];
   const hasSharedAccount = Boolean(permissionCatalog?.includes(SHARED_ACCOUNT_USE));
-  const ownerOnlyPermissions = [MANUAL_TICKET_PERMISSION, PAYROLL_GUIDE_PERMISSION].filter(
-    (permission) => isOwner && permissionCatalog?.includes(permission.code),
-  );
+  const ownerOnlyPermissions = [
+    MANUAL_TICKET_PERMISSION,
+    MANUAL_TICKET_APPROVE_PERMISSION,
+    PAYROLL_GUIDE_PERMISSION,
+  ].filter((permission) => isOwner && permissionCatalog?.includes(permission.code));
   const canOfferAccountant =
     isOwner && ACCOUNTANT_PERMISSIONS.every((code) => permissionCatalog?.includes(code));
   const accountantHelpId = useId();
