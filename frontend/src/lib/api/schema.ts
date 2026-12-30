@@ -50596,7 +50596,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Missing `stock_entry_exit:create` here or in the destination company, an adjustment, a loss or a correction without `movement:create`, a correction between a partner and the company by someone who is not the owner, a destination company that does not exist, a transfer between companies by an integration key, or `price_per_sack` without `sale:update` (`forbidden`) */
+            /** @description Missing `stock_entry_exit:create` here or in the destination company, an adjustment, a loss or a correction without `movement:create`, a correction between a partner and the company by someone who is not the owner, a destination company that does not exist, a transfer between companies by an integration key, `price_per_sack` without `sale:update`, or a movement other than a sale that adds to a partner's balance below zero by someone who is not the owner (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;
