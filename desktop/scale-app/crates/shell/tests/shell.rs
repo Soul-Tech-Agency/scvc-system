@@ -929,7 +929,16 @@ fn status_view_card_and_texts() {
     assert_eq!(
         v.expiring.as_deref(),
         Some(
-            "1 ticket espera há mais de 60 dias. Se não for enviado até 20/11/2026, ele sai da fila e precisa de Reenviar."
+            "1 ticket espera há mais de 20 dias. Se não for enviado até 20/11/2026, ele sai da fila e precisa de Reenviar."
+        )
+    );
+    low.expiring = Some((2, Utc.with_ymd_and_hms(2026, 11, 20, 12, 0, 0).unwrap()));
+    assert_eq!(
+        view::status(&low, true, None, None, zone, now())
+            .expiring
+            .as_deref(),
+        Some(
+            "2 tickets esperam há mais de 20 dias. O mais antigo sai da fila em 20/11/2026 se não for enviado; depois disso, use Reenviar."
         )
     );
     assert_eq!(
