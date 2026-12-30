@@ -28,6 +28,12 @@ export const chargeKeys = {
   month: (competence: string) => [...chargeKeys.all, competence] as const,
 };
 
+export const costCenterKeys = {
+  all: [...ROOT, "cost-centers"] as const,
+  list: () => [...costCenterKeys.all, "list"] as const,
+  costs: (competence: string) => [...costCenterKeys.all, "costs", competence] as const,
+};
+
 export const reconciliationKeys = {
   all: [...ROOT, "reconciliation"] as const,
   month: (competence: string) => [...reconciliationKeys.all, competence] as const,

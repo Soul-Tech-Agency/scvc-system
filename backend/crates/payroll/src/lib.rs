@@ -50,7 +50,7 @@ pub use application::usecases::cost_center::update::{
 };
 pub use application::usecases::costs::{
     CenterCost, CostRow, CostSources, EmployerCostsUseCase, FieldCost, GetEmployerCostsRequest,
-    MonthCosts,
+    MonthCosts, SectorCost, SectorCosts,
 };
 pub use application::usecases::defaults::ensure::{
     EnsurePayrollDefaultsRequest, EnsurePayrollDefaultsUseCase,

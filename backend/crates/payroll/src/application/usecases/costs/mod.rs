@@ -12,6 +12,7 @@ use crate::application::usecases::allocation::administrative;
 use crate::application::usecases::charges::ChargeSources;
 use crate::application::usecases::figures::{Ledger, charges_of_month};
 use crate::application::usecases::{PAYROLL_READ, PAYROLL_SUMMARY_READ, require_any};
+use crate::enterprise::entities::cost_center::CostCenter;
 use crate::enterprise::services::allocation::{allocate, effective};
 use crate::enterprise::services::cost::{EmployeeCost, EmployeeMonth, employer_costs};
 use crate::enterprise::services::provisions::accrual;
@@ -56,6 +57,26 @@ pub struct FieldCost {
     pub month: NaiveDate,
     pub amount: i64,
     pub single_person: bool,
+}
+
+/// The employer cost of one sector in one month. `amount` is `None` when the whole cost is one
+/// person's and the caller lacks `payroll:read`: it would be that person's pay. It has no `Debug`
+/// so that it never reaches a log.
+#[derive(Clone, PartialEq, Eq)]
+pub struct SectorCost {
+    pub cost_center: CostCenter,
+    pub amount: Option<i64>,
+    pub single_person: bool,
+    pub pending: bool,
+}
+
+/// `total` sums only the amounts shown, so a hidden one can't be found by subtraction.
+pub struct SectorCosts {
+    pub competence: Competence,
+    pub estimated: bool,
+    pub sectors: Vec<SectorCost>,
+    pub total: i64,
+    pub hidden: usize,
 }
 
 pub struct GetEmployerCostsRequest {
@@ -251,6 +272,51 @@ impl EmployerCostsUseCase {
         actor.require(PAYROLL_READ)?;
         let competence = Competence::new("competence", request.competence)?;
         self.month(actor.company_id(), competence).await
+    }
+
+    pub async fn by_sector(
+        &self,
+        actor: &Actor,
+        request: GetEmployerCostsRequest,
+    ) -> Result<SectorCosts, UseCaseError> {
+        let costs = self.cost_centers(actor, request).await?;
+        let sees_pay = actor.has(PAYROLL_READ);
+        let mut sectors: Vec<SectorCost> = self
+            .sources
+            .cost_centers
+            .list_with_removed(actor.company_id())
+            .await?
+            .into_iter()
+            .filter_map(|cost_center| {
+                let cost = costs.centers.get(&cost_center.id())?;
+                let single_person = cost.people == 1;
+                Some(SectorCost {
+                    amount: (sees_pay || !single_person).then_some(cost.amount),
+                    single_person,
+                    pending: cost.pending,
+                    cost_center,
+                })
+            })
+            .collect();
+        sectors.sort_by(|a, b| {
+            let key = |sector: &SectorCost| {
+                (
+                    sector.cost_center.name().key_str().to_string(),
+                    sector.cost_center.id(),
+                )
+            };
+            key(a).cmp(&key(b))
+        });
+        Ok(SectorCosts {
+            competence: costs.competence,
+            estimated: costs.estimated,
+            total: sectors.iter().filter_map(|sector| sector.amount).sum(),
+            hidden: sectors
+                .iter()
+                .filter(|sector| sector.amount.is_none())
+                .count(),
+            sectors,
+        })
     }
 
     pub async fn cost_centers(

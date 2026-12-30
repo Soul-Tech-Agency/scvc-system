@@ -743,6 +743,55 @@ async fn qa_p4_employer_cost_uses_the_guide_and_excludes_employee_withholdings(p
 }
 
 #[sqlx::test(migrations = false)]
+async fn qa_p4_the_cost_by_sector_hides_one_person_s_and_names_nobody(pool: PgPool) {
+    let (env, _) = env_with(pool, &[]).await;
+    let router = env.router_at(T0);
+    record_october(&env, &router, env.a).await;
+    let silo = center(&router, &env, "Silo 3").await;
+    let split = put_split(
+        &router,
+        &env,
+        env.employees_a[0],
+        "month",
+        "2026-10-01",
+        &[(silo, 10_000)],
+    )
+    .await;
+    assert!(split.status.is_success(), "{}", split.text());
+    let path = "/payroll/reports/cost-centers?competence=2026-10-01";
+    let row = |body: &Value| {
+        body["data"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["cost_center_id"] == json!(silo))
+            .cloned()
+            .unwrap()
+    };
+
+    let pay = get_json(&router, full(env.a), path).await;
+    let totals = get_json(&router, user(env.a, &["payroll_summary:read"]), path).await;
+    let refused = get_json(&router, user(env.a, &["employee:read"]), path).await;
+    let malformed = get_json(
+        &router,
+        full(env.a),
+        "/payroll/reports/cost-centers?competence=2026-10-02",
+    )
+    .await;
+
+    assert_eq!(pay.status, StatusCode::OK, "{}", pay.text());
+    let (pay, totals) = (pay.json(), totals.json());
+    assert!(row(&pay)["amount"].as_i64().unwrap() > 0);
+    assert_eq!(row(&totals)["amount"], Value::Null);
+    assert_eq!(row(&totals)["single_person"], true);
+    assert_eq!(totals["meta"]["hidden"], 1);
+    assert!(totals["meta"]["total"].as_i64() < pay["meta"]["total"].as_i64());
+    assert!(!totals.to_string().contains(&env.employees_a[0].to_string()));
+    assert_eq!(refused.status, StatusCode::FORBIDDEN);
+    assert_eq!(malformed.status, StatusCode::UNPROCESSABLE_ENTITY);
+}
+
+#[sqlx::test(migrations = false)]
 async fn qa_p4_field_costs_are_the_company_s_and_outlive_a_removed_center(pool: PgPool) {
     let (env, _) = env_with(pool, &[]).await;
     let router = env.router_at(T0);

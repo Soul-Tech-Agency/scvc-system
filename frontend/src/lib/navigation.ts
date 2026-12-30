@@ -47,6 +47,7 @@ import {
   ScanBarcode,
   ShoppingCart,
   SlidersHorizontal,
+  Split,
   SprayCan,
   Sprout,
   Stamp,
@@ -612,6 +613,14 @@ export const NAV_ITEMS: readonly NavItem[] = [
     icon: Scale,
     kinds: EVERY_KIND,
     requires: "payroll:read",
+  },
+  {
+    group: "payroll",
+    label: "Custo por setor",
+    href: "/folha/relatorios/centros-de-custo",
+    icon: Split,
+    kinds: EVERY_KIND,
+    requires: ["payroll:read", "payroll_summary:read"],
   },
   {
     group: "payroll",

@@ -509,6 +509,7 @@ payroll_charges_get                        closed     -        Consultar encargo
 payroll_cost_center_list                   read       -        Listar centros de custo
 payroll_cost_center_register               closed     -        Cadastrar centro de custo
 payroll_cost_center_remove                 closed     soft     Remover centro de custo
+payroll_cost_center_report                 closed     -        Consultar custo por setor
 payroll_cost_center_update                 closed     -        Atualizar centro de custo
 payroll_document_file                      closed     -        Baixar documento da folha
 payroll_guide_link                         closed     -        Vincular guia de encargos

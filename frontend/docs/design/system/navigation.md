@@ -20,7 +20,7 @@ Group order in the sidebar, top to bottom (Q142). A group is added by the spec o
 | Fiscal | `fiscal` | yes | yes | defined by the fiscal specs |
 | Tarefas | `tasks` | yes | yes | defined by the tasks specs |
 | Equipe | `staff` | yes | yes | Funcionários, Ponto |
-| Folha | `payroll` | yes | yes | Folhas, Encargos, Provisões, Configurações |
+| Folha | `payroll` | yes | yes | Folhas, Encargos, Provisões, Conciliação, Custo por setor, Configurações |
 | Monitoramento | `monitoring` | yes | yes | Câmeras (#85; only while the cameras' flag is on, see "Entries defined by the cameras specs" below) |
 | Cadastros | `party` | yes | yes | Parceiros |
 | Companhia | `party`, `auth` | yes | yes | Dados da companhia, Membros, Chaves de integração, Assistentes conectados |
@@ -182,7 +182,8 @@ Entries defined by the payroll specs (#74; in the menu by the user's decision of
 | Folha | Folhas | `/folha` (also current on `/folha/nova`, `/folha/importar`, `/folha/{id}`) | `FileSpreadsheet` | `payroll:read` |
 | Folha | Encargos | `/folha/encargos` | `Receipt` | `payroll:read` or `payroll_guide:manage` |
 | Folha | Provisões | `/folha/provisoes` | `PiggyBank` | `payroll:read` |
-| Folha | Configurações | `/folha/configuracoes` (also current on its rubrics) | `SlidersHorizontal` | `payroll:read` |
+| Folha | Custo por setor | `/folha/relatorios/centros-de-custo` | `Split` | `payroll:read` or `payroll_summary:read` |
+| Folha | Configurações | `/folha/configuracoes` (also current on its rubrics and sectors) | `SlidersHorizontal` | `payroll:read` |
 
 Entries defined by the cameras specs (backlog #85, slice 1; placement decided 2026-11-30, Q161; texts provisional until the user approves); the group serves both company kinds and sits after Folha and before Cadastros. The icon of the group is `Cctv`:
 

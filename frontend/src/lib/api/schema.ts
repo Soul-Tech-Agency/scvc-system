@@ -4869,6 +4869,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/payroll/reports/cost-centers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["payroll_cost_center_report"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/payroll/revenue-codes": {
         parameters: {
             query?: never;
@@ -21092,6 +21108,44 @@ export interface components {
         };
         SectorBody: {
             data: components["schemas"]["SectorData"];
+        };
+        SectorCostBody: {
+            data: components["schemas"]["SectorCostData"][];
+            meta: components["schemas"]["SectorCostMeta"];
+        };
+        /** @description The employer cost of one sector (cost center) in the month. */
+        SectorCostData: {
+            /**
+             * Format: int64
+             * @description Cents; `null` when the whole cost is one person's and the caller lacks `payroll:read`.
+             * @example 520000
+             */
+            amount: number | null;
+            /** Format: uuid */
+            cost_center_id: string;
+            /** @example silo */
+            kind: string;
+            /** @example Silo 3 */
+            name: string;
+            /** @description Someone here has no sector nor division yet. */
+            pending: boolean;
+            /** @description The sector was removed after it had a cost. */
+            removed: boolean;
+            /** @description The whole cost is one person's. */
+            single_person: boolean;
+        };
+        SectorCostMeta: {
+            /** Format: date */
+            competence: string;
+            /** @description Some charge of the month still has no guide. */
+            estimated: boolean;
+            /** @description How many sectors have their amount hidden. */
+            hidden: number;
+            /**
+             * Format: int64
+             * @description The sum of the amounts shown, never the hidden ones.
+             */
+            total: number;
         };
         SectorData: {
             area: components["schemas"]["RefData"];
@@ -60717,6 +60771,81 @@ export interface operations {
                 };
             };
             /** @description Invalid competência or run type (termination is not reconciled) (`invalid`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    payroll_cost_center_report: {
+        parameters: {
+            query: {
+                /**
+                 * @description The first day of the month.
+                 * @example 2026-10-01
+                 */
+                competence: string;
+            };
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The month's employer cost (earnings, charges and provisions) of each sector with one, by name; no employee is named */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SectorCostBody"];
+                };
+            };
+            /** @description Malformed request (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `payroll_summary:read` and `payroll:read` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not the first day of a month (`invalid`) */
             422: {
                 headers: {
                     [name: string]: unknown;

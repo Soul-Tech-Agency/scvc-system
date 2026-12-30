@@ -59,6 +59,10 @@ API `GET /payroll/reports/employee-cost?employee_id=&from_competence=&to_compete
 
 ## 3. Custo por centro de custo (`/folha/relatorios/centros-de-custo`) (AC-19, AC-21, AC-22)
 
+**Built (FOL F14), smaller than the design below:** "Custo por setor", one month at a time (`competencia`, default the last month), a table with Setor, Tipo and Custo and the total, no chart and no split into proventos, encargos and provisões. Permission: `payroll_summary:read` or `payroll:read`. API `GET /payroll/reports/cost-centers?competence=`.
+
+**Small groups (replaces Q-PF2's recommendation):** a sector with one person shows "Uma pessoa só" instead of the value to who lacks `payroll:read`, an `Alert` says how many are hidden and that they are out of the total, and the footer reads "Total dos setores mostrados". With `payroll:read` every value shows, with "É o custo de uma pessoa só." under the sector.
+
 Filters: **Meses** (default the last 3 months) and **Tipo** (Todos, Talhão, Máquina, Silo, Administrativo): two filters, no "Mais filtros". Table grouped by kind (rows "Talhões", "Máquinas", "Silos", "Administrativo", each with a subtotal and its centers):
 
 | Column | Content |
@@ -133,6 +137,5 @@ AC-17 (the cost formula), AC-19 (allocation feeds the cost reports), AC-20 (mont
 
 ## Open points
 
-- Q-PF2 (owner): centers with one employee for members without Folha.
 - Q-PF15 (PO): a consolidated group line in the comparison.
 - Q-PF5 (Architect/PO): which existing cost screens receive "Mão de obra (folha)".

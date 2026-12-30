@@ -85,7 +85,7 @@ describe("visibleNavigation", () => {
     ["Tarefas", ["Minhas tarefas", "Tarefas", "Observações", "Áreas e setores"]],
     ["Fichas e formulários", ["Modelos", "Formulários emitidos"]],
     ["Equipe", ["Funcionários", "Ponto"]],
-    ["Folha", ["Folhas", "Encargos", "Provisões", "Conciliação", "Configurações"]],
+    ["Folha", ["Folhas", "Encargos", "Provisões", "Conciliação", "Custo por setor", "Configurações"]],
     ["Cadastros", ["Parceiros"]],
     ["Companhia", ["Dados da companhia", "Membros", "Chaves de integração", "Assistentes conectados"]],
     ["Auditoria", ["Alterações", "Requisições"]],
@@ -175,6 +175,7 @@ describe("visibleNavigation", () => {
       ["/folha/encargos", ["payroll:read", "payroll_guide:manage"]],
       ["/folha/provisoes", "payroll:read"],
       ["/folha/conciliacao", "payroll:read"],
+      ["/folha/relatorios/centros-de-custo", ["payroll:read", "payroll_summary:read"]],
       ["/folha/configuracoes", "payroll:read"],
       ["/parceiros", "partner:read"],
       ["/companhia", null],
@@ -417,11 +418,14 @@ describe("the group Folha", () => {
       ?.items.map((item) => item.label);
 
   it.each(["farm", "grain_merchant"] as const)("shows whole to whoever reads the payroll of a %s, and to nobody else", (kind) => {
-    expect(payroll(kind, "payroll:read")).toEqual(["Folhas", "Encargos", "Provisões", "Conciliação", "Configurações"]);
-    expect(
-      payroll(kind, "payroll_summary:read", "finance_report:read", "title:read", "employee:read", "employee_payment:read"),
-    ).toBeUndefined();
+    expect(payroll(kind, "payroll:read")).toEqual(["Folhas", "Encargos", "Provisões", "Conciliação", "Custo por setor", "Configurações"]);
+    expect(payroll(kind, "finance_report:read", "title:read", "employee:read", "employee_payment:read")).toBeUndefined();
     expect(homeHref(kind, restricted("payroll:read"))).toBe("/folha");
+  });
+
+  it("shows only Custo por setor to who sees the payroll's totals", () => {
+    expect(payroll("farm", "payroll_summary:read")).toEqual(["Custo por setor"]);
+    expect(homeHref("farm", restricted("payroll_summary:read"))).toBe("/folha/relatorios/centros-de-custo");
   });
 
   it("shows only Encargos to the accountant who records the guides", () => {
@@ -437,6 +441,7 @@ describe("the group Folha", () => {
     ["/folha/encargos", "/folha/encargos"],
     ["/folha/provisoes", "/folha/provisoes"],
     ["/folha/configuracoes/rubricas", "/folha/configuracoes"],
+    ["/folha/configuracoes/setores", "/folha/configuracoes"],
   ])("marks %s under %s", (pathname, href) => {
     expect(activeNavHref(pathname, NAV_ITEMS)).toBe(href);
   });

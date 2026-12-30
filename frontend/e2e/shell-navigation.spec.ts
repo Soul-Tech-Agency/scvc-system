@@ -255,6 +255,7 @@ test.describe("Menu and home by kind of company and permission", () => {
       { text: "Encargos", href: "/folha/encargos" },
       { text: "Provisões", href: "/folha/provisoes" },
       { text: "Conciliação", href: "/folha/conciliacao" },
+      { text: "Custo por setor", href: "/folha/relatorios/centros-de-custo" },
       { text: "Configurações", href: "/folha/configuracoes" },
     ]);
     expect(await wcagViolations(page)).toEqual([]);
