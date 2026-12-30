@@ -126,7 +126,6 @@ function UseCreditForm({
   );
 }
 
-/** The proofs already attached to the credit's payment that no return in force used. */
 function useAttachedProofs(credit: CustomerCredit) {
   const { data } = useTitleDocuments(credit.title_id);
   const undone = new Set(credit.moves.filter((move) => move.undone).flatMap((move) => move.document_ids));

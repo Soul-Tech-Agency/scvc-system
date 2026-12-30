@@ -6,7 +6,6 @@ import type { CustomerCredit, CustomerCreditMove } from "../api/customer-credits
 export const CREDIT_USE = "credit_use";
 export const ADVANCE_USE = "contract_advance";
 
-/** Settled with money the company already had or had already paid: undone where it was used, not on the title. */
 export const isBalanceUse = (purpose: string | null) => purpose === CREDIT_USE || purpose === ADVANCE_USE;
 export const CREDIT_RETURN = "credit_return";
 

@@ -1,0 +1,308 @@
+use std::io::Write;
+
+use zip::ZipWriter;
+use zip::write::SimpleFileOptions;
+
+use super::*;
+use crate::application::import::csv;
+use crate::application::import::read_table;
+use crate::enterprise::value_objects::kinds::ImportFormat;
+
+const MAIN: &str = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+const RELATIONS: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+const PACKAGE: &str = "http://schemas.openxmlformats.org/package/2006/relationships";
+const WORKBOOK_TYPE: &str =
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml";
+
+const PLAIN: usize = 0;
+const MONTH: usize = 1;
+const MONEY: usize = 2;
+const PERCENT: usize = 3;
+const WHOLE: usize = 4;
+const CUSTOM_MONEY: usize = 5;
+const CPF: usize = 6;
+
+struct Book {
+    workbook: String,
+    relations: String,
+    styles: String,
+    strings: String,
+    sheet: String,
+    content_type: &'static str,
+}
+
+impl Book {
+    fn new(rows: &str) -> Self {
+        let relation = |id: &str, kind: &str, target: &str| {
+            format!("<Relationship Id=\"{id}\" Type=\"{RELATIONS}/{kind}\" Target=\"{target}\"/>")
+        };
+        Self {
+            workbook: format!(
+                "<workbook xmlns=\"{MAIN}\" xmlns:r=\"{RELATIONS}\" xmlns:a=\"urn:a\" xmlns:b=\"urn:b\" xmlns:c=\"urn:c\" xmlns:d=\"urn:d\"><workbookPr/><sheets>\
+                 <sheet name=\"Antiga\" sheetId=\"1\" state=\"hidden\" r:id=\"rId9\"/>\
+                 <sheet name=\"Folha\" sheetId=\"2\" r:id=\"rId1\"/>\
+                 <sheet name=\"Outra\" sheetId=\"3\" r:id=\"rId8\"/></sheets></workbook>"
+            ),
+            relations: format!(
+                "<Relationships xmlns=\"{PACKAGE}\">{}{}{}</Relationships>",
+                relation("rId1", "worksheet", "worksheets/sheet1.xml"),
+                relation("rId2", "styles", "/xl/styles.xml"),
+                relation("rId3", "sharedStrings", "sharedStrings.xml"),
+            ),
+            styles: format!(
+                "<styleSheet xmlns=\"{MAIN}\"><numFmts count=\"3\">\
+                 <numFmt numFmtId=\"164\" formatCode=\"[$-416]mmm/yy;@\"/>\
+                 <numFmt numFmtId=\"165\" formatCode=\"_-&quot;R$ dy&quot;\\ * #,##0.00_-;-0\"/>\
+                 <numFmt numFmtId=\"166\" formatCode=\"000\\.000\\.000\\-00\"/></numFmts>\
+                 <cellStyleXfs><xf numFmtId=\"14\"/></cellStyleXfs><cellXfs>\
+                 <xf numFmtId=\"0\"/><xf numFmtId=\"164\"/><xf numFmtId=\"4\"/><xf numFmtId=\"9\"/>\
+                 <xf numFmtId=\"1\"/><xf numFmtId=\"165\"/><xf numFmtId=\"166\"/></cellXfs></styleSheet>"
+            ),
+            strings: format!(
+                "<sst xmlns=\"{MAIN}\"><si><t>cpf</t></si>\
+                 <si><r><t>Trator</t></r><r><t>ista</t></r><rPh sb=\"0\" eb=\"1\"><t>x</t></rPh></si></sst>"
+            ),
+            sheet: format!("<worksheet xmlns=\"{MAIN}\"><sheetData>{rows}</sheetData></worksheet>"),
+            content_type: WORKBOOK_TYPE,
+        }
+    }
+
+    fn file(&self) -> Vec<u8> {
+        let types = format!(
+            "<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"><Override PartName=\"/xl/workbook.xml\" ContentType=\"{}\"/></Types>",
+            self.content_type
+        );
+        let mut writer = ZipWriter::new(Cursor::new(Vec::new()));
+        for (name, content) in [
+            ("[Content_Types].xml", &types),
+            ("xl/workbook.xml", &self.workbook),
+            ("xl/_rels/workbook.xml.rels", &self.relations),
+            ("xl/styles.xml", &self.styles),
+            ("xl/sharedStrings.xml", &self.strings),
+            ("xl/worksheets/sheet1.xml", &self.sheet),
+        ] {
+            writer
+                .start_file(name, SimpleFileOptions::default())
+                .unwrap();
+            writer.write_all(content.as_bytes()).unwrap();
+        }
+        writer.finish().unwrap().into_inner()
+    }
+}
+
+fn number(value: &str, style: usize) -> String {
+    format!("<c s=\"{style}\"><v>{value}</v></c>")
+}
+
+fn text(value: &str) -> String {
+    format!("<c t=\"inlineStr\"><is><t>{value}</t></is></c>")
+}
+
+/// The template's CSV as Excel would keep it: the month a date, and CPF, code and money numbers.
+pub(crate) fn from_csv(content: &str) -> Vec<u8> {
+    let table = csv::parse(content.as_bytes()).unwrap();
+    let mut rows = format!(
+        "<row>{}</row>",
+        table
+            .header
+            .iter()
+            .map(|name| text(name))
+            .collect::<String>()
+    );
+    for (_, values) in &table.rows {
+        let cells: String = values
+            .iter()
+            .enumerate()
+            .map(|(column, value)| match column {
+                _ if value.is_empty() => "<c/>".to_string(),
+                0 => {
+                    let (month, year) = value.split_once('/').unwrap();
+                    let first =
+                        NaiveDate::from_ymd_opt(year.parse().unwrap(), month.parse().unwrap(), 1)
+                            .unwrap();
+                    let start = NaiveDate::from_ymd_opt(1899, 12, 30).unwrap();
+                    number(&(first - start).num_days().to_string(), MONTH)
+                }
+                1 | 3 | 4 => text(value),
+                2 | 7 => number(value.trim_start_matches('0'), PLAIN),
+                _ => number(&value.replace('.', "").replace(',', "."), PLAIN),
+            })
+            .collect();
+        rows.push_str(&format!("<row>{cells}</row>"));
+    }
+    Book::new(&rows).file()
+}
+
+fn first_row(cells: &str) -> Result<Vec<String>, Problem> {
+    let rows = format!("<row r=\"1\">{}</row><row r=\"4\">{cells}</row>", text("a"));
+    parse(&Book::new(&rows).file()).map(|table| {
+        assert_eq!(table.rows[0].0, 4);
+        table.rows[0].1.clone()
+    })
+}
+
+fn value(cell: &str) -> String {
+    first_row(cell).unwrap().remove(0)
+}
+
+#[test]
+fn numbers_come_with_a_decimal_comma_and_without_binary_noise() {
+    for (raw, style, expected) in [
+        ("2900", PLAIN, "2900"),
+        ("30.125", PLAIN, "30,125"),
+        ("3708.3700000000003", PLAIN, "3708,37"),
+        ("1.5E-2", PLAIN, "0,015"),
+        ("-0", PLAIN, "0"),
+        ("296.6696", PLAIN, "296,6696"),
+        ("296.6696", MONEY, "296,67"),
+        ("1.005", MONEY, "1,01"),
+        ("-1.005", CUSTOM_MONEY, "-1,01"),
+        ("2900.5", WHOLE, "2900,5"),
+        ("52998224725", CPF, "52998224725"),
+        ("0.3", PERCENT, "30%"),
+    ] {
+        assert_eq!(value(&number(raw, style)), expected, "{raw} {style}");
+    }
+}
+
+#[test]
+fn a_date_cell_is_its_month_in_both_calendars() {
+    assert_eq!(value(&number("46296", MONTH)), "10/2026");
+    assert_eq!(value(&number("46310.75", MONTH)), "10/2026");
+    assert_eq!(
+        value("<c t=\"d\"><v>2026-10-01T00:00:00</v></c>"),
+        "10/2026"
+    );
+    let rows = format!(
+        "<row>{}</row><row>{}</row>",
+        text("a"),
+        number("44834", MONTH)
+    );
+    let mut book = Book::new(&rows);
+    book.workbook = book
+        .workbook
+        .replace("<workbookPr/>", "<workbookPr date1904=\"1\"/>");
+    assert_eq!(parse(&book.file()).unwrap().rows[0].1, ["10/2026"]);
+}
+
+#[test]
+fn texts_formulas_and_booleans_are_read_and_nothing_is_run() {
+    assert_eq!(value("<c t=\"s\"><v>1</v></c>"), "Tratorista");
+    assert_eq!(value(&text("=1+1")), "=1+1");
+    assert_eq!(value(&text("@cmd &amp; x")), "@cmd & x");
+    assert_eq!(value("<c t=\"b\"><v>1</v></c>"), "VERDADEIRO");
+    assert_eq!(value("<c><f>1+1</f><v>7</v></c>"), "7");
+    assert_eq!(value("<c t=\"str\"><f>A1</f><v>mensal</v></c>"), "mensal");
+}
+
+#[test]
+fn a_formula_without_result_and_an_excel_error_point_to_their_cell() {
+    for (cell, code) in [
+        ("<c r=\"AB4\"><f>SUM(A1)</f></c>", "formula_without_value"),
+        (
+            "<c r=\"AB4\"><f>SUM(A1)</f><v></v></c>",
+            "formula_without_value",
+        ),
+        ("<c r=\"AB4\" t=\"e\"><v>#REF!</v></c>", "cell_error"),
+    ] {
+        let problem = first_row(cell).unwrap_err();
+        assert_eq!((problem.code.as_str(), problem.row), (code, Some(4)));
+        assert!(
+            problem.message.starts_with("Célula AB4: "),
+            "{}",
+            problem.message
+        );
+    }
+}
+
+#[test]
+fn empty_cells_and_rows_are_skipped_and_the_places_kept() {
+    let rows = format!(
+        "<row r=\"2\"><c r=\"A2\" t=\"s\"><v>0</v></c><c r=\"C2\" t=\"inlineStr\"><is><t> valor </t></is></c></row>\
+         <row r=\"3\"><c r=\"A3\" s=\"2\"/></row>\
+         <row r=\"7\"><c r=\"C7\"><v>5</v></c><c r=\"ZZ7\" s=\"2\"/></row>"
+    );
+    let table = parse(&Book::new(&rows).file()).unwrap();
+
+    assert_eq!(table.header, ["cpf", "", "valor"]);
+    assert_eq!(
+        table.rows,
+        [(7, vec![String::new(), String::new(), "5".to_string()])]
+    );
+    assert_eq!((table.encoding, table.separator), (None, None));
+    assert_eq!(parse(&Book::new("").file()).unwrap_err().code, "file_empty");
+}
+
+#[test]
+fn the_limits_of_the_text_file_hold() {
+    let rows = |count: usize| "<row><c><v>1</v></c></row>".repeat(count);
+
+    assert!(parse(&Book::new(&rows(MAX_IMPORT_ROWS + 1)).file()).is_ok());
+    assert_eq!(
+        parse(&Book::new(&rows(MAX_IMPORT_ROWS + 2)).file())
+            .unwrap_err()
+            .code,
+        "too_many_rows"
+    );
+    assert!(first_row("<c r=\"BL4\"><v>1</v></c>").is_ok());
+    assert_eq!(
+        first_row("<c r=\"BM4\"><v>1</v></c>").unwrap_err().code,
+        "too_many_columns"
+    );
+}
+
+#[test]
+fn a_sheet_that_expands_past_its_limits_or_is_malformed_is_unreadable() {
+    let code = |book: Book| parse(&book.file()).unwrap_err().code;
+    let cell = "<c t=\"s\"><v>0</v></c>";
+
+    let mut bomb = Book::new("");
+    bomb.sheet.push_str(&" ".repeat(MAX_PART_BYTES as usize));
+    assert!(bomb.file().len() < 1024 * 1024);
+    assert_eq!(code(bomb), "file_unreadable");
+
+    for repeated in ["x", " "] {
+        let mut shared = Book::new(&format!("<row>{}</row>", cell.repeat(6)));
+        shared.strings = format!(
+            "<sst xmlns=\"{MAIN}\"><si><t>{}</t></si></sst>",
+            repeated.repeat(1024 * 1024)
+        );
+        assert_eq!(code(shared), "file_unreadable");
+    }
+
+    let mut entity = Book::new(&format!("<row>{cell}</row>"));
+    entity.strings = format!(
+        "<!DOCTYPE sst [<!ENTITY a SYSTEM \"file:///etc/hosts\">]>{}",
+        entity.strings
+    );
+    assert_eq!(code(entity), "file_unreadable");
+
+    for rows in [
+        "<row r=\"2\"><c><v>1</v></c></row><row r=\"2\"/>",
+        "<row r=\"0\"/>",
+        "<row><c r=\"B1\"><v>1</v></c><c r=\"A1\"><v>2</v></c></row>",
+        "<row><c r=\"1\"><v>1</v></c></row>",
+        "<row><c t=\"s\"><v>99</v></c></row>",
+        "<row><c><v>NaN</v></c></row>",
+        "<row><c><v>1</v></row>",
+    ] {
+        assert_eq!(code(Book::new(rows)), "file_unreadable", "{rows}");
+    }
+}
+
+#[tokio::test]
+async fn a_file_with_macros_or_that_is_no_spreadsheet_never_reaches_the_reader() {
+    let rows = "<row><c><v>1</v></c></row>";
+    let good = Book::new(rows).file();
+    let mut macros = Book::new(rows);
+    macros.content_type = "application/vnd.ms-excel.sheet.macroEnabled.main+xml";
+
+    assert!(read_table(ImportFormat::Xlsx, &good).await.unwrap().is_ok());
+    for bytes in [macros.file(), b"PK\x03\x04rest".to_vec(), Vec::new()] {
+        let problem = read_table(ImportFormat::Xlsx, &bytes)
+            .await
+            .unwrap()
+            .unwrap_err();
+        assert_eq!(problem.code, "file_unreadable");
+    }
+}

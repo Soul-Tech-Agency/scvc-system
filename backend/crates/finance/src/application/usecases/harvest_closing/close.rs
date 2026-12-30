@@ -45,7 +45,7 @@ fn surplus_event(closing: &HarvestClosing) -> Option<HarvestClosed> {
         .iter()
         .filter_map(|product| {
             let ticket_ids = ticket_ids.remove(&product.product_id).unwrap_or_default();
-            (product.surplus.quantity > 0 || !ticket_ids.is_empty()).then(|| HarvestSurplus {
+            (product.surplus.quantity > 0 || !ticket_ids.is_empty()).then_some(HarvestSurplus {
                 product_id: product.product_id,
                 quantity: product.surplus.quantity,
                 ticket_ids,

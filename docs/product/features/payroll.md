@@ -53,7 +53,7 @@ Source: the user's brief of 2026-11-05 (`inbox/specs/user-payroll-spec-2026-11-0
 - **AC-9.** A correction is a **new version** of the run (or a reversal); earlier versions stay visible to the permitted; reports use the latest version.
 
 **4. Data entry**
-- **AC-10.** Phase 1: a manual entry form, and CSV/Excel import with a documented template and column mapping; a bad row is reported with its line and reason and never half-imports a run.
+- **AC-10.** Phase 1: a manual entry form, and CSV/Excel import with a documented template and column mapping; a bad row is reported with its line and reason and never half-imports a run. An `.xlsx` follows the CSV's template, limits and row errors; only its first visible sheet is read, and no formula or macro is run (user, 2026-12-29, FOL-C5).
 - **AC-11.** Phase 2 (designed for, **not built**): import of the accountant's export layout and extraction from the PDF.
 
 **5. Employer charges: estimated vs actual**

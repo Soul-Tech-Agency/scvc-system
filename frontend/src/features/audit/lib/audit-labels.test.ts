@@ -23,6 +23,7 @@ describe("audit labels", () => {
   it("composes an action from the usecase noun and the kind of record", () => {
     expect(actionLabel("party.partner.register")).toBe("Cadastro de parceiro");
     expect(actionLabel("party.member.update")).toBe("Alteração de membro");
+    expect(actionLabel("party.partner_payment_account.update")).toBe("Alteração de conta para pagamento do parceiro");
     expect(actionLabel("auth.integration_key.remove")).toBe("Remoção de chave de integração");
     expect(actionLabel("inventory.product.purge")).toBe("Apagamento de produto");
     expect(actionLabel("weighing.ticket.repost")).toBe("Relançamento de ticket");

@@ -8,7 +8,8 @@ use crate::enterprise::value_objects::payment_account::method::PaymentMethod;
 pub const PAYMENT_ACCOUNT_REGISTER_ACTION: &str = "party.partner_payment_account.register";
 pub const PAYMENT_ACCOUNT_UPDATE_ACTION: &str = "party.partner_payment_account.update";
 
-/// A partner's payment account added or changed. It never carries the key, the account or the holder.
+/// What one author did to a partner's payment account: his newest change, and whether he added it.
+/// It never carries the key, the account or the holder.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PaymentAccountChange {
     pub account_id: Uuid,
@@ -21,8 +22,8 @@ pub struct PaymentAccountChange {
 
 #[async_trait]
 pub trait PaymentAccountChangeDirectory: Send + Sync {
-    /// The company's newest `limit` changes since `since`, newest first, and how many there are in
-    /// all. An account that only stopped being the primary, because another became it, is no change.
+    /// The company's changes since `since`, one for each account and author, the newest `limit`
+    /// first, and how many there are in all. An account that only stopped being the primary, because another became it, is no change.
     async fn changed_since(
         &self,
         company_id: Uuid,

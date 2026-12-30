@@ -4,7 +4,7 @@ use axum::http::StatusCode;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use shared_kernel::http::{ApiJson, ApiPath, ApiQuery, ErrorBody};
-use shared_kernel::{Actor, CallerKind, PageMeta, UseCaseError};
+use shared_kernel::{Actor, Caller, CallerKind, PageMeta, UseCaseError};
 use utoipa::ToSchema;
 use uuid::Uuid;
 
@@ -597,7 +597,7 @@ pub struct PaymentAccountChangeData {
     /// Removed or purged
     partner_removed: bool,
     method: PartnerPaymentMethod,
-    /// A new account; false for a change of one already registered
+    /// Registered by this author in the period; false when he only changed it
     added: bool,
     /// Null for an integration key and for who left the company
     #[schema(required = true)]
@@ -625,7 +625,7 @@ pub struct PaymentAccountChangeListBody {
     tag = "party",
     security(("session" = [])),
     responses(
-        (status = 200, description = "The partners' payment accounts added or changed in the last 7 days, by anyone, at most the 20 newest, and how many there are, without the key or the account. Not paged", body = PaymentAccountChangeListBody),
+        (status = 200, description = "The partners' payment accounts added or changed in the last 30 days, by anyone, one item for each account and author with the newest change, at most the 20 newest, and how many there are, without the key or the account. Not paged", body = PaymentAccountChangeListBody),
         (status = 400, description = "No active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Only an owner, signed in (`forbidden`)", body = ErrorBody),
@@ -656,5 +656,52 @@ pub async fn changes(
             })
             .collect(),
         total: response.total,
+    }))
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct PaymentAccountChangeCountData {
+    company_id: Uuid,
+    /// The `total` of `GET /payment-account-changes` in this company, never 0
+    #[schema(example = 2)]
+    total: i64,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct PaymentAccountChangeCountBody {
+    data: Vec<PaymentAccountChangeCountData>,
+}
+
+#[utoipa::path(
+    get,
+    path = "/payment-account-changes/companies",
+    operation_id = "party_payment_account_change_count",
+    tag = "party",
+    security(("session" = [])),
+    responses(
+        (status = 200, description = "The companies the user owns that have payment accounts added or changed in the last 30 days, and how many in each. Takes no active company. Not paged", body = PaymentAccountChangeCountBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "The caller is not a user, signed in (`forbidden`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+        (status = 502, description = "The audit could not be read (`gateway_error`)", body = ErrorBody),
+    )
+)]
+pub async fn count_changes(
+    State(usecases): PartyState,
+    caller: Caller,
+) -> Result<Json<PaymentAccountChangeCountBody>, UseCaseError> {
+    let response = usecases
+        .count_payment_account_changes
+        .handle(&caller)
+        .await?;
+    Ok(Json(PaymentAccountChangeCountBody {
+        data: response
+            .data
+            .into_iter()
+            .map(|company| PaymentAccountChangeCountData {
+                company_id: company.company_id,
+                total: company.total,
+            })
+            .collect(),
     }))
 }

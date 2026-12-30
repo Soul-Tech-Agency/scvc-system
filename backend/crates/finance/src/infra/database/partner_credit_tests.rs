@@ -11,8 +11,8 @@ use crate::application::usecases::company::purge::{
     PurgeCompanyFinanceRequest, PurgeCompanyFinanceUseCase,
 };
 use crate::application::usecases::document::create::CreateForm;
+use crate::application::usecases::document::link::UnlinkDocumentUseCase;
 use crate::application::usecases::document::replace::ReplaceDocumentUseCase;
-use crate::application::usecases::document::unlink::UnlinkDocumentUseCase;
 use crate::application::usecases::fixtures::{date, inbox, owner};
 use crate::application::usecases::forget_encontro_reasons::ForgetEncontroReasonsUseCase;
 use crate::application::usecases::partner_credit::give_back::{

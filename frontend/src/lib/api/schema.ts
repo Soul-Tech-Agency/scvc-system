@@ -4613,6 +4613,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/payment-account-changes/companies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["party_payment_account_change_count"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/payroll/allocations": {
         parameters: {
             query?: never;
@@ -17087,10 +17103,23 @@ export interface components {
         PaymentAccountBody: {
             data: components["schemas"]["PaymentAccountData"];
         };
+        PaymentAccountChangeCountBody: {
+            data: components["schemas"]["PaymentAccountChangeCountData"][];
+        };
+        PaymentAccountChangeCountData: {
+            /** Format: uuid */
+            company_id: string;
+            /**
+             * Format: int64
+             * @description The `total` of `GET /payment-account-changes` in this company, never 0
+             * @example 2
+             */
+            total: number;
+        };
         PaymentAccountChangeData: {
             /** Format: uuid */
             account_id: string;
-            /** @description A new account; false for a change of one already registered */
+            /** @description Registered by this author in the period; false when he only changed it */
             added: boolean;
             /** @description Changed by an integration key */
             by_integration: boolean;
@@ -42365,7 +42394,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The month hasn't ended (`month_not_ended`), an Entrada has no Saída (`month_incomplete`, its message lists the days), a pair over 12 hours is not confirmed (`long_nights_unconfirmed`, `long_days_unconfirmed`), a role the employee picked is still to check and not confirmed (`roles_to_check_unconfirmed`, its message has the count), or invalid data (`invalid`, with `field`: `month`, `signed_on`, `reason`) */
+            /** @description The month hasn't ended (`month_not_ended`), an Entrada has no Saída (`month_incomplete`, its message lists the days), a pair over 12 hours is not confirmed (`long_nights_unconfirmed`, `long_days_unconfirmed`), a role the employee picked is still to check, confirmed or not (`roles_to_check_unconfirmed`, its message has the count), or invalid data (`invalid`, with `field`: `month`, `signed_on`, `reason`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -59546,6 +59575,63 @@ export interface operations {
             503: components["responses"]["Timeout"];
         };
     };
+    party_payment_account_change_count: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The companies the user owns that have payment accounts added or changed in the last 30 days, and how many in each. Takes no active company. Not paged */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaymentAccountChangeCountBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The caller is not a user, signed in (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The audit could not be read (`gateway_error`) */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
     party_payment_account_change_list: {
         parameters: {
             query?: never;
@@ -59558,7 +59644,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The partners' payment accounts added or changed in the last 7 days, by anyone, at most the 20 newest, and how many there are, without the key or the account. Not paged */
+            /** @description The partners' payment accounts added or changed in the last 30 days, by anyone, one item for each account and author with the newest change, at most the 20 newest, and how many there are, without the key or the account. Not paged */
             200: {
                 headers: {
                     [name: string]: unknown;

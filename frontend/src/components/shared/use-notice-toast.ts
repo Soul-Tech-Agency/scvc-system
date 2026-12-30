@@ -8,7 +8,7 @@ export const NOTICE_TOAST_MS = 8_000;
 export const NOTICE_TOAST_ACTION = "Ver avisos";
 const CHANNEL = "avisos-na-tela";
 
-export type NoticeArrival = Rise & { noticeId: string };
+export type NoticeArrival = Rise & { noticeId: string; toastTitle?: string };
 
 function toastText(titles: string[]): string {
   return titles.length === 1 ? `${titles[0]}.` : `${titles.length} avisos novos.`;
@@ -44,12 +44,13 @@ export function useNoticeToast(notices: AppNotice[], openAt: (noticeId: string) 
       waiting = [];
       const arrived = latest.current.notices.filter(({ id }) => fresh.some(({ noticeId }) => noticeId === id));
       if (arrived.length === 0) return;
+      const written = new Map(fresh.map(({ noticeId, toastTitle }) => [noticeId, toastTitle]));
       const at = Date.now();
       const entries = fresh.map(({ key, count }) => ({ key, count, at }));
       remember(entries);
       channel?.postMessage(entries);
       toasts.push(
-        toast.warning(toastText(arrived.map(({ title }) => title)), {
+        toast.warning(toastText(arrived.map(({ id, title }) => written.get(id) ?? title)), {
           duration: NOTICE_TOAST_MS,
           closeButton: true,
           action: {

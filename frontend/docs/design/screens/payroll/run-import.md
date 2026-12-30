@@ -10,6 +10,8 @@ Bring in a whole run from a spreadsheet in three steps: choose the file, say whi
 
 Phase 2 (AC-11, not built): importing the accountant's own export layout and extracting from the PDF will arrive as **another source of the same step 3**: the preview and the atomic import stay, only steps 1 and 2 change. This is why the preview is its own step with its own data contract (`ImportPreview`), and why step 1 has a place for "Tipo de arquivo" with one option today.
 
+**As built for Excel (2026-12-30, FOL F19):** the server reads only the first visible sheet, with the template's column names, so there is no "Planilha" field, step 2 is skipped, and the page goes from step 1 to step 3. The note under step 1 says "No Excel, só a primeira aba é lida, e as colunas precisam ter os nomes do modelo." The template is downloaded only as CSV.
+
 ## The steps (`StepForm`, 6.20, with `Conferir` as step 3; no draft, no files kept)
 
 | # | Step | Questions | API |

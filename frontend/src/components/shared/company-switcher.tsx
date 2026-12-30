@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 
 import { COMPANY_KIND_LABEL, CompanyKindBadge } from "@/components/shared/company-badges";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   Command,
@@ -16,8 +17,9 @@ import {
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Separator } from "@/components/ui/separator";
 import type { Company } from "@/lib/account/queries";
-import { formatDocument } from "@/lib/formatters";
+import { formatCount, formatDocument } from "@/lib/formatters";
 import { leavePage } from "@/lib/leaving";
+import { useCompaniesPaymentAccountChanges } from "@/lib/records/payment-account-changes";
 import { CREATE_COMPANY_PATH, REMOVED_COMPANIES_PATH } from "@/lib/routes";
 
 export const COMPANIES_LABEL = "Companhias";
@@ -32,7 +34,11 @@ function matches(_value: string, search: string, keywords: string[] = []): numbe
   return text.includes(search.trim().toLocaleLowerCase("pt-BR")) ? 1 : 0;
 }
 
-function CompanyOption({ company }: { company: Company }) {
+function changesText(count: number): string {
+  return count === 1 ? "1 mudança em conta de pagamento" : `${formatCount(count)} mudanças em contas de pagamento`;
+}
+
+function CompanyOption({ company, changes }: { company: Company; changes: number }) {
   return (
     <span className="flex min-w-0 flex-col">
       <span className="truncate font-medium">{company.name}</span>{" "}
@@ -40,6 +46,14 @@ function CompanyOption({ company }: { company: Company }) {
         {COMPANY_KIND_LABEL[company.kind]} ·{" "}
         <span className="tabular-nums">{formatDocument(company.document)}</span>
       </span>
+      {changes > 0 ? (
+        <>
+          {" "}
+          <Badge variant="warning" className="mt-1 max-w-full text-left whitespace-normal">
+            {changesText(changes)}
+          </Badge>
+        </>
+      ) : null}
     </span>
   );
 }
@@ -58,6 +72,10 @@ export function CompanySwitcher({
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [announcement, setAnnouncement] = useState("");
+  const others = companies.filter(({ id, membership }) => id !== active.id && membership?.role === "owner");
+  const changes = useCompaniesPaymentAccountChanges(others.length > 0);
+  const changesOf = ({ id }: Company) => (id === active.id ? 0 : (changes.get(id) ?? 0));
+  const changesElsewhere = others.reduce((sum, company) => sum + changesOf(company), 0);
 
   const choose = (company: Company) => {
     if (!open) return;
@@ -89,6 +107,15 @@ export function CompanySwitcher({
               {active.name}
             </span>{" "}
             <CompanyKindBadge kind={active.kind} className="max-md:hidden @max-[32rem]/header:hidden" />
+            {changesElsewhere > 0 ? (
+              <>
+                {" "}
+                <Badge variant="warning" className="relative min-w-5 px-1 tabular-nums">
+                  <span aria-hidden="true">{formatCount(changesElsewhere)}</span>
+                  <span className="sr-only">{`${changesText(changesElsewhere)} em outra companhia`}</span>
+                </Badge>
+              </>
+            ) : null}
             <ChevronsUpDown aria-hidden="true" className="text-muted-foreground @max-[32rem]/header:size-3.5" />
           </Button>
         </PopoverTrigger>
@@ -111,7 +138,7 @@ export function CompanySwitcher({
                       onSelect={() => choose(company)}
                       className="items-start"
                     >
-                      <CompanyOption company={company} />
+                      <CompanyOption company={company} changes={changesOf(company)} />
                     </CommandItem>
                   ))}
                 </CommandGroup>
@@ -129,7 +156,7 @@ export function CompanySwitcher({
                       onClick={() => choose(company)}
                       className="flex w-full items-start gap-2 rounded-sm px-2 py-1.5 text-left text-sm hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none max-md:min-h-11"
                     >
-                      <CompanyOption company={company} />
+                      <CompanyOption company={company} changes={changesOf(company)} />
                       {isActive ? (
                         <Check aria-hidden="true" className="mt-0.5 ml-auto size-4 shrink-0" />
                       ) : null}

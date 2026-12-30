@@ -22072,7 +22072,7 @@
             }
           },
           "422": {
-            "description": "The month hasn't ended (`month_not_ended`), an Entrada has no Saída (`month_incomplete`, its message lists the days), a pair over 12 hours is not confirmed (`long_nights_unconfirmed`, `long_days_unconfirmed`), a role the employee picked is still to check and not confirmed (`roles_to_check_unconfirmed`, its message has the count), or invalid data (`invalid`, with `field`: `month`, `signed_on`, `reason`)",
+            "description": "The month hasn't ended (`month_not_ended`), an Entrada has no Saída (`month_incomplete`, its message lists the days), a pair over 12 hours is not confirmed (`long_nights_unconfirmed`, `long_days_unconfirmed`), a role the employee picked is still to check, confirmed or not (`roles_to_check_unconfirmed`, its message has the count), or invalid data (`invalid`, with `field`: `month`, `signed_on`, `reason`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -45920,7 +45920,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The partners' payment accounts added or changed in the last 7 days, by anyone, at most the 20 newest, and how many there are, without the key or the account. Not paged",
+            "description": "The partners' payment accounts added or changed in the last 30 days, by anyone, one item for each account and author with the newest change, at most the 20 newest, and how many there are, without the key or the account. Not paged",
             "content": {
               "application/json": {
                 "schema": {
@@ -45951,6 +45951,74 @@
           },
           "403": {
             "description": "Only an owner, signed in (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "The audit could not be read (`gateway_error`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/payment-account-changes/companies": {
+      "get": {
+        "tags": [
+          "party"
+        ],
+        "operationId": "party_payment_account_change_count",
+        "responses": {
+          "200": {
+            "description": "The companies the user owns that have payment accounts added or changed in the last 30 days, and how many in each. Takes no active company. Not paged",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentAccountChangeCountBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller is not a user, signed in (`forbidden`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -108408,6 +108476,39 @@
           }
         }
       },
+      "PaymentAccountChangeCountBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PaymentAccountChangeCountData"
+            }
+          }
+        }
+      },
+      "PaymentAccountChangeCountData": {
+        "type": "object",
+        "required": [
+          "company_id",
+          "total"
+        ],
+        "properties": {
+          "company_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The `total` of `GET /payment-account-changes` in this company, never 0",
+            "example": 2
+          }
+        }
+      },
       "PaymentAccountChangeData": {
         "type": "object",
         "required": [
@@ -108429,7 +108530,7 @@
           },
           "added": {
             "type": "boolean",
-            "description": "A new account; false for a change of one already registered"
+            "description": "Registered by this author in the period; false when he only changed it"
           },
           "by_integration": {
             "type": "boolean",

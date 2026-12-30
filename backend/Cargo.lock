@@ -3100,6 +3100,7 @@ dependencies = [
  "chrono-tz",
  "futures-util",
  "hex",
+ "roxmltree",
  "serde",
  "serde_json",
  "sha1 0.10.7",
@@ -3112,6 +3113,7 @@ dependencies = [
  "unicode-normalization",
  "utoipa",
  "uuid",
+ "zip",
 ]
 
 [[package]]
