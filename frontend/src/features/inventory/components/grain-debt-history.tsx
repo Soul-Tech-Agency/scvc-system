@@ -242,11 +242,11 @@ function UndoCharge({ entry }: { entry: GrainDebtHistoryEntry }) {
         open={open}
         onOpenChange={setOpen}
         title={CHARGE_UNDO_TEXTS.title}
-        description={`${quantity} voltam ao estoque da companhia e a dívida de ${partnerName(entry.owner_name)} em ${harvestName(entry)} reabre. A conta a receber fica como «Estornada» e nada é apagado.`}
+        description={`${quantity} voltam ao estoque da companhia e saem do saldo de ${partnerName(entry.owner_name)} em ${harvestName(entry)}. Se faltar saldo, a dívida reabre. A conta a receber fica como «Estornada» e nada é apagado.`}
         confirmLabel={CHARGE_UNDO_TEXTS.undo}
         reason={{ label: CHARGE_UNDO_TEXTS.reason, required: CHARGE_UNDO_TEXTS.reasonRequired }}
         codes={["title_has_settlements", "movement_not_reversible", "conflict", "period_closed", "forbidden"]}
-        codeHints={{ title_has_settlements: CHARGE_UNDO_TEXTS.receivedHint }}
+        codeHints={{ title_has_settlements: CHARGE_UNDO_TEXTS.settledHint }}
         onConfirm={async (reason) => {
           await reverse.mutateAsync({ movementId, reason });
           notify.success(CHARGE_UNDO_TEXTS.done);

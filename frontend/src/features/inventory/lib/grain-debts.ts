@@ -89,8 +89,8 @@ export const CHARGE_UNDO_TEXTS = {
   title: "Estornar a cobrança",
   reason: "Motivo",
   reasonRequired: "Escreva o motivo do estorno (pelo menos 10 caracteres).",
-  done: "Cobrança estornada. A dívida em sacas reabriu.",
-  receivedHint: "Estorne primeiro o recebimento na conta, com o comprovante da devolução do dinheiro.",
+  done: "Cobrança estornada. O grão voltou ao estoque da companhia.",
+  settledHint: "Estorne primeiro o que baixou a conta. Se houve dinheiro, com o comprovante da devolução.",
 };
 
 export const HISTORY_ACTION_OPTIONS: readonly { value: GrainDebtHistoryAction; label: string }[] = [

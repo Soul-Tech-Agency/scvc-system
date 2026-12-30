@@ -640,7 +640,7 @@ Either way G2 still waits for R2-Q1 (R3.1). Invariants: GD-9 now reads "a charge
 
 ### R5.1 A waiver's or an offset's reversal is never retried forever (CR 1)
 
-On `main`, `finance` matches the `Reversal` of a `Grain` transfer as "reverses an exit or a sale" and answers `NotFound("sale")` when no sale exists, so the event would be retried forever for a `DebtWaived` (or `grain_debt` `Correction`) reversal.
+On `main`, `finance` matches the `Reversal` of a `Grain` transfer as "reverses an exit or a sale" and answers `NotFound("sale")` when no sale exists, so the event of a `DebtWaived` reversal would fail on each of the outbox's 10 tries (about 43 minutes) and stay marked as failed. A `grain_debt` `Correction` never reached that error, as both its lines are the partner's; it is ignored by name all the same. The reversal of a loss or of a decrease adjustment of grain reaches it too and has no transfer purpose: `finance` has to recognise it another way.
 - `MovementRegistered` gains `reverses_transfer_purpose: Option<TransferPurpose>` (additive, `#[serde(default)]`; set on every `Reversal` of a `Transfer`, from the reversed movement), besides `grain_debt_action_id` (D2.3).
 - `finance` answers **Ignored** for a `Reversal` whose `reverses_transfer_purpose` is `debt_waived` or `correction`, **before** the `NotFound` fallback. An old event without the field keeps today's path (no `DebtWaived` exists before this release).
 - Test: a waiver's reversal (and an offset's) is applied once, `finance` writes nothing, the inbox records it, no retry.
