@@ -48,6 +48,7 @@ finance_contract_close contract:update
 finance_contract_link_register contract_link:create
 finance_contract_link_remove contract_link:delete
 finance_contract_link_update contract_link:update
+finance_contract_notice_list contract:read
 finance_contract_register contract:create
 finance_contract_remove contract:delete
 finance_contract_tolerance contract:update

@@ -1,12 +1,14 @@
 use std::collections::{BTreeMap, HashMap};
 
 use async_trait::async_trait;
+use chrono::{DateTime, Utc};
 use shared_kernel::{Page, PageRequest, RepositoryError};
 use uuid::Uuid;
 
 use super::{FakeFinance, State, average, paginate};
 use crate::application::repositories::traits::contract_repository::{
     AggregateFigure, ContractFilter, ContractGroupTotals, ContractRepository, ContractTotals,
+    LoadWatch, Removal,
 };
 use crate::enterprise::entities::contract::Contract;
 use crate::enterprise::entities::sale::SaleItem;
@@ -303,6 +305,79 @@ impl ContractRepository for FakeFinance {
         Ok(ids
             .iter()
             .filter_map(|id| state.tolerance_percents.get(id).map(|value| (*id, *value)))
+            .collect())
+    }
+
+    async fn load_watch(&self, company_id: Uuid) -> Result<Vec<LoadWatch>, RepositoryError> {
+        let state = self.state();
+        Ok(state
+            .contracts
+            .iter()
+            .filter(|contract| {
+                contract.company_id() == company_id
+                    && contract.closed_at().is_none()
+                    && !contract.is_removed()
+            })
+            .map(|contract| {
+                let purchases = state
+                    .purchases
+                    .iter()
+                    .filter(|purchase| {
+                        purchase.contract_id() == Some(contract.id())
+                            && counts(contract, purchase.status())
+                    })
+                    .map(|purchase| (purchase.purchased_on(), purchase.quantity()));
+                let sales = state
+                    .sales
+                    .iter()
+                    .filter(|sale| counts(contract, sale.status()))
+                    .map(|sale| (sale.sold_on(), sale.allocated_quantity_of(contract.id())))
+                    .filter(|(_, quantity)| *quantity > 0);
+                let loads: Vec<_> = purchases.chain(sales).collect();
+                let marks = state
+                    .contract_marks
+                    .get(&contract.id())
+                    .copied()
+                    .unwrap_or_default();
+                LoadWatch {
+                    contract_id: contract.id(),
+                    outside: loads
+                        .iter()
+                        .filter(|(on, _)| {
+                            *on < contract.delivery_from() || *on > contract.delivery_until()
+                        })
+                        .map(|(_, quantity)| quantity)
+                        .sum(),
+                    last_load: loads.iter().map(|(on, _)| *on).max(),
+                    over_seen: marks.over_seen,
+                    outside_seen: marks.outside_seen,
+                }
+            })
+            .collect())
+    }
+
+    async fn unseen_removals(
+        &self,
+        company_id: Uuid,
+        since: DateTime<Utc>,
+    ) -> Result<Vec<Removal>, RepositoryError> {
+        let state = self.state();
+        Ok(state
+            .contracts
+            .iter()
+            .filter(|contract| contract.company_id() == company_id)
+            .filter_map(|contract| {
+                let removed_at = contract.deleted_at().filter(|at| *at >= since)?;
+                let marks = state.contract_marks.get(&contract.id())?;
+                Some(Removal {
+                    contract_id: contract.id(),
+                    kind: contract.kind(),
+                    number: contract.number().map(|number| number.as_str().to_string()),
+                    partner_id: contract.partner_id(),
+                    removed_by: marks.removed_by.filter(|_| !marks.removal_seen)?,
+                    removed_at,
+                })
+            })
             .collect())
     }
 

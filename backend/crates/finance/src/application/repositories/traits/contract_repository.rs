@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 
 use async_trait::async_trait;
+use chrono::{DateTime, NaiveDate, Utc};
 use shared_kernel::{Page, PageRequest, RepositoryError};
 use uuid::Uuid;
 
@@ -10,6 +11,26 @@ use crate::enterprise::value_objects::contract_kind::ContractKind;
 use crate::enterprise::value_objects::contract_number::ContractNumber;
 use crate::enterprise::value_objects::payment_modality::PaymentModality;
 use crate::enterprise::value_objects::value_left::ValueLeft;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LoadWatch {
+    pub contract_id: Uuid,
+    /// Grams of the loads dated outside the delivery period.
+    pub outside: i64,
+    pub last_load: Option<NaiveDate>,
+    pub over_seen: i64,
+    pub outside_seen: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Removal {
+    pub contract_id: Uuid,
+    pub kind: ContractKind,
+    pub number: Option<String>,
+    pub partner_id: Uuid,
+    pub removed_by: Uuid,
+    pub removed_at: DateTime<Utc>,
+}
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ContractFilter {
@@ -109,6 +130,16 @@ pub trait ContractRepository: Send + Sync {
         company_id: Uuid,
         ids: &[Uuid],
     ) -> Result<HashMap<Uuid, i32>, RepositoryError>;
+
+    /// Every open contract of the company, with what the notices need.
+    async fn load_watch(&self, company_id: Uuid) -> Result<Vec<LoadWatch>, RepositoryError>;
+
+    /// Contracts removed since `since` whose notice nobody marked as seen.
+    async fn unseen_removals(
+        &self,
+        company_id: Uuid,
+        since: DateTime<Utc>,
+    ) -> Result<Vec<Removal>, RepositoryError>;
 
     async fn in_use(&self, company_id: Uuid, id: Uuid) -> Result<bool, RepositoryError>;
 

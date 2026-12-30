@@ -238,6 +238,7 @@ for (const dataset of DATASETS) {
       const confirm = page.getByRole("alertdialog");
       await expectReachable(page, confirm);
       expect(await wcagViolations(page)).toEqual([]);
+      await confirm.getByRole("textbox", { name: /Motivo da remoção/ }).fill("Preço digitado errado.");
       await confirm.getByRole("button", { name: "Remover" }).click();
       await expect(confirm.getByText("Esta fixação já foi usada por uma venda.")).toBeVisible();
       await expect(

@@ -39,11 +39,13 @@ export const CONTRACT_DIALOG_TEXTS = {
   brokerDate: "Data de pagamento ao corretor (opcional)",
   brokerDateHint: "A comissão percentual ainda não tem data. Pode deixar em branco e definir depois.",
   removeText:
-    "Ele sai da lista de contratos, e as ligações dele também. Só é possível sem entregas nem fixações. Esta ação não pode ser desfeita.",
+    "Ele sai da lista de contratos, e as ligações e os anexos dele também. Só é possível sem entregas nem fixações. Quem removeu aparece nos avisos. Esta ação não pode ser desfeita.",
   removed: "Contrato removido.",
   removeBroker: "O corretor, as comissões e a conta a pagar dele também saem.",
   brokerPaid: "A conta a pagar do corretor já tem pagamento. Estorne a baixa dela antes de remover o contrato.",
   seePayable: "Ver a conta a pagar",
+  fixationReason: "Motivo da remoção",
+  fixationReasonRequired: "Informe o motivo, com pelo menos 10 caracteres.",
   fixationText:
     "Ela sai do contrato, e a conta a receber dela também. Só é possível enquanto nenhuma venda usa esta fixação. Esta ação não pode ser desfeita.",
   fixationInUse: "Uma venda já usa esta fixação. Para removê-la, desfaça antes essa venda.",
@@ -305,12 +307,13 @@ export function RemoveFixationDialog({
       description={CONTRACT_DIALOG_TEXTS.fixationText}
       confirmLabel="Remover"
       pendingLabel="Removendo…"
+      reason={{ label: CONTRACT_DIALOG_TEXTS.fixationReason, required: CONTRACT_DIALOG_TEXTS.fixationReasonRequired }}
       codes={["fixation_in_use", "title_has_offset_history"]}
       codeHints={{ fixation_in_use: target ? <FixationInUseHint contractId={target.contract_id} /> : null }}
-      onConfirm={async () => {
+      onConfirm={async (reason) => {
         if (!target) return;
         try {
-          await remove.mutateAsync(target.id);
+          await remove.mutateAsync({ id: target.id, reason });
         } catch (error) {
           if (!isNotFound(error)) throw error;
           onGone();

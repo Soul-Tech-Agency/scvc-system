@@ -1335,6 +1335,7 @@ impl UnitOfWork for FakeFinance {
             contracts,
             tolerances,
             reopenings,
+            contract_marks,
             tolerance_percents,
             suggested_numbers: _,
             touched_contracts,
@@ -1575,6 +1576,16 @@ impl UnitOfWork for FakeFinance {
                 Some(value) => state.tolerance_percents.insert(change.contract_id, value),
                 None => state.tolerance_percents.remove(&change.contract_id),
             };
+        }
+        for change in contract_marks {
+            use crate::application::repositories::traits::unit_of_work::ContractMark;
+            let marks = state.contract_marks.entry(change.contract_id).or_default();
+            match change.mark {
+                ContractMark::RemovedBy(by) => marks.removed_by = Some(by),
+                ContractMark::RemovalSeen => marks.removal_seen = true,
+                ContractMark::OverSeen(grams) => marks.over_seen = grams,
+                ContractMark::OutsideSeen(grams) => marks.outside_seen = grams,
+            }
         }
         for reopening in reopenings {
             let changed = Stored::Changed(reopening.contract);

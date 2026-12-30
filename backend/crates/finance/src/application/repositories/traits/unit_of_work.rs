@@ -267,6 +267,22 @@ pub struct ContractReopening {
     pub reason: String,
 }
 
+#[derive(Debug, Clone, Copy)]
+pub enum ContractMark {
+    RemovedBy(Uuid),
+    RemovalSeen,
+    /// Grams above the contract, or outside its period, that someone already saw.
+    OverSeen(i64),
+    OutsideSeen(i64),
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct ContractNoticeMark {
+    pub company_id: Uuid,
+    pub contract_id: Uuid,
+    pub mark: ContractMark,
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct Changes {
     /// The request's `Idempotency-Key` and the record it saves: claimed first, before any lock.
@@ -326,6 +342,7 @@ pub struct Changes {
     pub contracts: Vec<Stored<Contract>>,
     pub tolerances: Vec<ContractTolerance>,
     pub reopenings: Vec<ContractReopening>,
+    pub contract_marks: Vec<ContractNoticeMark>,
     pub tolerance_percents: Vec<TolerancePercent>,
     pub suggested_numbers: Vec<uuid::Uuid>,
     pub touched_contracts: Vec<Contract>,

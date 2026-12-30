@@ -239,6 +239,8 @@ pub fn router(
         )
         .route("/contracts", post(contract::register).get(contract::list))
         .route("/contracts/next-number", get(contract::next_number))
+        .route("/contracts/notices", get(contract::notices))
+        .route("/contracts/{id}/notice-seen", post(contract::notice_seen))
         .route(
             "/contracts/{id}",
             get(contract::get)
@@ -943,6 +945,8 @@ pub struct StatementsApiDoc;
         contract::update,
         contract::close,
         contract::reopen,
+        contract::notices,
+        contract::notice_seen,
         contract::tolerance,
         contract::tolerance_percent,
         contract::remove,
@@ -1304,6 +1308,7 @@ pub struct StatementsApiDoc;
         partner_contract::SellerBalanceData,
         partner_contract::SellerBalanceBody,
         fixation::RegisterFixationBody,
+        fixation::RemoveFixationBody,
         fixation::FixationData,
         fixation::FixationBody,
         fixation::FixationListBody,

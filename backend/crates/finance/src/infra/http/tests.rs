@@ -2417,6 +2417,7 @@ fn every_operation_documents_the_responses_it_can_give() {
                 && !by_id
                 && path != "/finance/settings"
                 && path != "/finance/reports/receiving-capacity"
+                && path != "/contracts/notices"
                 && path != "/partner-contracts/next-number"
                 && path != "/service-contracts/next-number"
                 && path != "/partner-contracts/sellers"

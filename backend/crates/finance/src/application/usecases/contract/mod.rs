@@ -3,6 +3,7 @@ pub mod figures;
 pub mod get;
 pub mod list;
 pub mod next_number;
+pub mod notices;
 pub mod register;
 pub mod remove;
 pub mod reopen;

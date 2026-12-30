@@ -86,6 +86,14 @@ pub struct FakeClose {
     pub month: chrono::NaiveDate,
 }
 
+#[derive(Debug, Clone, Copy, Default)]
+pub struct ContractMarks {
+    pub removed_by: Option<Uuid>,
+    pub removal_seen: bool,
+    pub over_seen: i64,
+    pub outside_seen: i64,
+}
+
 #[derive(Default)]
 pub struct State {
     /// ADR 0045: the live account closes.
@@ -107,6 +115,7 @@ pub struct State {
     pub board_prices: Vec<BoardPrice>,
     pub settings: Vec<Settings>,
     pub contracts: Vec<Contract>,
+    pub contract_marks: std::collections::HashMap<Uuid, ContractMarks>,
     pub tolerance_percents: std::collections::HashMap<Uuid, i32>,
     pub tolerances:
         std::collections::HashMap<Uuid, (crate::enterprise::entities::partner_contract::Stamp, i64)>,

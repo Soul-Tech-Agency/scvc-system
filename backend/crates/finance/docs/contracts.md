@@ -221,6 +221,12 @@ A sale contract paid, in whole or in part, in inputs (the troca): the buyer deli
 - **Errors:** 403 without owner or `contract:read`; 404 for a `harvest_id`, `product_id`, `partner_id`, or `broker_id` of another company or missing. This differs from `GET /contracts`, which answers an empty page for those ids; the list stays as it is (AC-12). 422 `invalid` for a malformed filter.
 - Tested with a priced purchase only: through the entities a purchase gets a `contract_id` only when priced, so the delivered-and-unpriced purchase case is handled by the SQL and the fake but not built in a test.
 
+A removal takes an optional `reason` (10 to 200 characters; the screen asks for it), kept in the history as personal data with who removed it and when.
+
+## Notices
+
+`GET /contracts/notices` (`contract:read`) answers, for open contracts, the sacks delivered above the quantity and the sacks loaded outside the delivery period, and the contracts removed in the last 30 days with who removed them. `POST /contracts/{id}/notice-seen` (`contract:update`) takes one off for the company; more loads bring it back. A contract by value has no notice above it.
+
 ## Errors
 
 | Code | Status | Message | When |
@@ -237,7 +243,7 @@ A sale contract paid, in whole or in part, in inputs (the troca): the buyer deli
 | `contract_shortfall_unavailable` | 422 | A diferença de um contrato de venda ainda não pode ser cobrada aqui. | contract `close` of a sale contract with a `charge` |
 | `contract_by_value_unavailable` | 422 | Contrato por valor ainda não pode ser registrado nem alterado. | contract `register` or `update` by value while the switch is off |
 | `fixation_not_allowed` | 422 | Num contrato de compra, cada fixação é uma compra: registre a compra pelo contrato. / Só contratos de venda a fixar recebem fixações. | fixation `register` on a purchase contract or a fixed sale contract, or on one by value |
-| `fixation_exceeds_contract` | 422 | As fixações passam da quantidade do contrato. | fixation `register` past the contract's quantity |
+| `fixation_exceeds_contract` | 422 | As fixações passam da quantidade do contrato e do que já foi entregue. | fixation `register` past the contract's quantity and what was delivered on it |
 | `fixation_in_use` | 422 | Esta fixação já precificou vendas e não pode ser apagada. | fixation `remove` while an item of a sale not canceled uses it |
 | `contracts_not_linkable` | 422 | Só é possível ligar contratos abertos do mesmo produto e da mesma safra. | contract link `register` of contracts that aren't an open sale and an open purchase contract of the same product and harvest, or with one by value |
 | `link_exceeds_contract` | 422 | A quantidade ligada passa do que o contrato ainda tem livre. | contract link `register` or `update` past a contract's quantity |

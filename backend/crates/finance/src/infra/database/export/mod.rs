@@ -899,6 +899,7 @@ struct ContractRow {
     reopened_at: Option<DateTime<Utc>>,
     reopened_by: Option<Uuid>,
     reopen_reason: Option<String>,
+    removed_by: Option<Uuid>,
 }
 
 async fn contracts(
@@ -935,6 +936,7 @@ async fn contracts(
         "Reaberto em",
         "Id de quem reabriu",
         "Motivo da reabertura",
+        "Id de quem removeu",
     ]);
     each_row(
         conn,
@@ -942,7 +944,7 @@ async fn contracts(
                 price_per_sack, premium, payment_modality, payment_term_days, payment_due_on,
                 delivery_from, delivery_until, notes, closed_at, created_at, deleted_at,
                 tolerated_at, tolerated_by, tolerated_missing,
-                tolerance_hundredths, reopened_at, reopened_by, reopen_reason
+                tolerance_hundredths, reopened_at, reopened_by, reopen_reason, removed_by
          FROM finance.contracts
          WHERE company_id = $1 AND id > $2
          ORDER BY id
@@ -1002,6 +1004,7 @@ async fn contracts(
                 row.reopen_reason
                     .map(CsvField::text)
                     .unwrap_or_default(),
+                row.removed_by.map(CsvField::uuid).unwrap_or_default(),
             ]);
             Ok(())
         },

@@ -11,7 +11,7 @@ import { server } from "@/test/msw/server";
 import type { Contract } from "../api/contracts";
 import { SALE_CONTRACT_ID, WITHOUT_QUANTITY, aFixation, aSaleContract, sacks } from "../test/factories";
 import { renderPage } from "../test/helpers";
-import { FixationDialog, fixationInfoLines } from "./fixation-dialog";
+import { FixationDialog, remainingToFix, fixationInfoLines } from "./fixation-dialog";
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
 
@@ -155,5 +155,12 @@ describe("FixationDialog", () => {
   it("leaves the due date out when it passes the year 9999", () => {
     const line = fixationInfoLines({ ...contract, payment_modality: "term", payment_term_days: 30, payment_due_on: null }, sacks(100), 13_000, "9999-12-31")[1];
     expect(line).toMatch(/viram uma conta a receber\.$/);
+  });
+});
+
+describe("remainingToFix", () => {
+  it("goes up to what was delivered above the contract", () => {
+    expect(remainingToFix({ quantity: sacks(1_000), delivered: sacks(1_050), fixed: sacks(1_000) })).toBe(sacks(50));
+    expect(remainingToFix({ quantity: sacks(1_000), delivered: sacks(900), fixed: sacks(1_000) })).toBe(0);
   });
 });

@@ -170,6 +170,8 @@ finance_contract_link_remove               write      physical Remover vínculo 
 finance_contract_link_update               write      -        Atualizar vínculo de contrato
 finance_contract_list                      read       -        Listar contratos
 finance_contract_next_number               read       -        Consultar próximo número de contrato
+finance_contract_notice_list               read       -        Consultar avisos de contrato
+finance_contract_notice_seen               closed     -        -
 finance_contract_register                  write      -        Cadastrar contrato
 finance_contract_remove                    write      soft     Remover contrato
 finance_contract_reopen                    closed     -        -
