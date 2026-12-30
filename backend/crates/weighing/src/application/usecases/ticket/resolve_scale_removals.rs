@@ -497,7 +497,10 @@ mod tests {
         assert_eq!(stored.stock().status(), StockStatus::Posted);
         let removal = stored.pending_scale_removal().unwrap();
         assert_eq!(removal.status(), ScaleRemovalStatus::InReview);
-        assert_eq!(removal.reasons(), [ReviewReason::Linked]);
+        assert_eq!(
+            removal.reasons(),
+            [ReviewReason::AutoOff, ReviewReason::Linked]
+        );
         assert_eq!(removal.links().len(), 1);
         assert_eq!(removal.links()[0].kind, TicketLinkKind::Nfe);
         assert!(
@@ -732,7 +735,10 @@ mod tests {
 
         let stored = bench.stored(&ticket);
         let removal = stored.pending_scale_removal().unwrap();
-        assert_eq!(removal.reasons(), [ReviewReason::Linked]);
+        assert_eq!(
+            removal.reasons(),
+            [ReviewReason::AutoOff, ReviewReason::Linked]
+        );
         assert_eq!(
             removal
                 .links()
@@ -765,7 +771,10 @@ mod tests {
             .unwrap()
             .clone();
         assert_eq!(removal.status(), ScaleRemovalStatus::InReview);
-        assert_eq!(removal.reasons(), [ReviewReason::Linked]);
+        assert_eq!(
+            removal.reasons(),
+            [ReviewReason::AutoOff, ReviewReason::Linked]
+        );
     }
 
     #[tokio::test]

@@ -24340,7 +24340,7 @@
             }
           },
           "403": {
-            "description": "Without `fiscal_profile:read` (`forbidden`)",
+            "description": "Missing `fiscal_profile:read` (`forbidden`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -39207,6 +39207,605 @@
         ]
       }
     },
+    "/offsets": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_offset_list",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "purpose",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "encontro"
+              ]
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "partner_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "created_by",
+            "in": "query",
+            "description": "Who recorded the encontro",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "payable_created_by",
+            "in": "query",
+            "description": "Who entered the payable",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "payable_author",
+            "in": "query",
+            "description": "The payable's author against who recorded the encontro",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "same",
+                "different",
+                "unknown",
+                "system",
+                "integration"
+              ]
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "description": "Default `all`",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "live",
+                "reversed",
+                "all"
+              ]
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "description": "Ignored by the CSV",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 1
+            },
+            "example": 1
+          },
+          {
+            "name": "per_page",
+            "in": "query",
+            "description": "Ignored by the CSV",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "maximum": 100,
+              "minimum": 1
+            },
+            "example": 20
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The encontros de contas, newest first; payroll titles only for who has `payroll:read`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EncontroListBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed parameter (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `settlement:read` or `title:read` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid period or page (`invalid`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_offset_register",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Optional: a UUID per register, sent again with every retry of the same request. For 7 days, the same key and body answer what the first request saved, and save nothing",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegisterEncontroBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The same `Idempotency-Key` and body again: the encontro the first request saved; nothing is saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EncontroBody"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "The encontro: one offset (`encontro`) and one settlement on each of the two installments; no account and no transaction. Without `title:read` the descriptions, `created_by_name` and `partner_name` are `null`; `partner_name` also needs `partner:read`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EncontroBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request or `Idempotency-Key`, or an unknown field (`bad_request`), or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `settlement:create`, or an integration key; or, for who isn't an owner, a sócio's accounts, or a payable of his own, of an integration or of unknown author created at or after the receivable (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such title or installment in the company, the title was removed, or it is a payroll title the caller can't see (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A title changed since its `version` or at the same time (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`invalid` (amount, date, reason); `encontro_title_kinds`, `encontro_title_excluded`, `offset_title_intercompany`, `encontro_partner_mismatch`, `encontro_partner_purged`, `encontro_shareholder_mark`, `title_has_reimbursement`, `settlement_exceeds_installment`, `period_closed`; `idempotency_key_reused`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/offsets/encontro-authors": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_offset_encontro_author_list",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Who recorded an encontro or entered its payable, by name; one the company no longer resolves is left out",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EncontroAuthorListBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "No active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `settlement:read` or `title:read` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/offsets/export.csv": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_offset_list_export",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "purpose",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "encontro"
+              ]
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "partner_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "created_by",
+            "in": "query",
+            "description": "Who recorded the encontro",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "payable_created_by",
+            "in": "query",
+            "description": "Who entered the payable",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "payable_author",
+            "in": "query",
+            "description": "The payable's author against who recorded the encontro",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "same",
+                "different",
+                "unknown",
+                "system",
+                "integration"
+              ]
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "description": "Default `all`",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "live",
+                "reversed",
+                "all"
+              ]
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "description": "Ignored by the CSV",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 1
+            },
+            "example": 1
+          },
+          {
+            "name": "per_page",
+            "in": "query",
+            "description": "Ignored by the CSV",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "maximum": 100,
+              "minimum": 1
+            },
+            "example": 20
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The same list as a CSV file, cut at 10,000 lines with a last line `truncado`",
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed parameter (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `settlement:read` or `title:read` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid period (`invalid`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/offsets/{id}/reverse": {
       "post": {
         "tags": [
@@ -39240,7 +39839,7 @@
         },
         "responses": {
           "200": {
-            "description": "A \"Não cobrar\" (`not_charged` or `creditor_forgave`) reversed whole: its rows are kept, marked reversed with who and why, and the installments open again. The title as `finance_title_get` answers it",
+            "description": "A \"Não cobrar\" (`not_charged` or `creditor_forgave`) or an encontro (`encontro`, with `title_id`; both titles open again) reversed whole: its rows are kept, marked reversed with who and why, and the installments open again. The title as `finance_title_get` answers it",
             "content": {
               "application/json": {
                 "schema": {
@@ -39280,7 +39879,7 @@
             }
           },
           "404": {
-            "description": "No such \"Não cobrar\" in the company, or it was already reversed (`not_found`)",
+            "description": "No such \"Não cobrar\" or encontro in the company, or it was already reversed (`not_found`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -39300,7 +39899,7 @@
             }
           },
           "422": {
-            "description": "`invalid` on `reason` (10 to 200 characters, no control or invisible character); `offset_is_intercompany` (an `intercompany_not_charged` offset: reverse it through the pair between the companies); settled before the installment was marked to be paid back to a person (`installment_marked_for_reimbursement`); `period_closed` (the month of its date is closed)",
+            "description": "`invalid` on `reason` (10 to 200 characters, no control or invisible character) or on `title_id` (missing for an encontro, or not one of the offset's titles); `offset_is_intercompany` (an `intercompany_not_charged` offset: reverse it through the pair between the companies); settled before the installment was marked to be paid back to a person (`installment_marked_for_reimbursement`); `period_closed` (the month of its date is closed)",
             "content": {
               "application/json": {
                 "schema": {
@@ -76413,6 +77012,132 @@
         ]
       }
     },
+    "/titles/{id}/encontro-candidates": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_offset_encontro_candidates",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The title's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 1
+            },
+            "example": 1
+          },
+          {
+            "name": "per_page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "maximum": 100,
+              "minimum": 1
+            },
+            "example": 20
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The open installments of the other kind, of the same partner, that can be offset with the title, paged by account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EncontroCandidateListBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed id (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `settlement:create` or `title:read`, an integration key, or a sócio's title for who isn't an owner (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such title in the company, it was removed, or it is a payroll title the caller can't see (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The title can't be offset, or invalid page (`invalid`): `encontro_title_excluded`, `offset_title_intercompany`, `encontro_partner_mismatch` (no partner), `encontro_partner_purged`, `encontro_shareholder_mark`, `title_has_reimbursement`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/titles/{id}/not-charged": {
       "post": {
         "tags": [
@@ -84676,6 +85401,7 @@
           "done",
           "not_charged",
           "paid_by_other",
+          "encontro_done",
           "reversed"
         ],
         "properties": {
@@ -84695,6 +85421,12 @@
             "type": "integer",
             "format": "int64",
             "example": 120000
+          },
+          "encontro_done": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The part of `done` settled by an encontro de contas (ADR 0048 D10.3): no money moved",
+            "example": 0
           },
           "kind": {
             "type": "string",
@@ -86361,12 +87093,21 @@
             "type": "string",
             "example": "earned"
           },
+          "title_encontro_amount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "What an encontro de contas settled of the payable, not of this commission alone"
+          },
           "title_id": {
             "type": [
               "string",
               "null"
             ],
             "format": "uuid"
+          },
+          "title_offset_only": {
+            "type": "boolean",
+            "description": "The payable is closed with no money, only by an encontro de contas"
           },
           "title_status": {
             "type": [
@@ -86474,6 +87215,11 @@
             "type": "integer",
             "format": "int64",
             "example": 5000
+          },
+          "settled_by_encontro": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The part of `settled` settled by an encontro de contas"
           },
           "without_due_date": {
             "type": "integer",
@@ -87629,6 +88375,11 @@
             "format": "int64",
             "example": 9575
           },
+          "title_encontro_amount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "What an encontro de contas settled of the payable"
+          },
           "title_has_settlements": {
             "type": [
               "boolean",
@@ -87641,6 +88392,10 @@
               "null"
             ],
             "format": "uuid"
+          },
+          "title_offset_only": {
+            "type": "boolean",
+            "description": "The payable is closed with no money, only by an encontro de contas"
           },
           "title_status": {
             "type": [
@@ -89546,6 +90301,10 @@
           "empty": {
             "type": "boolean"
           },
+          "encontro_amount": {
+            "type": "string",
+            "description": "How much of what is drawn was paid or received by encontro de contas, as a figure."
+          },
           "left_out": {
             "type": "integer",
             "description": "Bars not drawn where they do not add up.",
@@ -90625,6 +91384,10 @@
           },
           "empty": {
             "type": "boolean"
+          },
+          "encontro_amount": {
+            "type": "string",
+            "description": "How much of what is drawn was paid or received by encontro de contas, as a figure."
           },
           "notes": {
             "type": "array",
@@ -93718,6 +94481,426 @@
           "terminated"
         ]
       },
+      "EncontroAuthorData": {
+        "type": "object",
+        "required": [
+          "id",
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "EncontroAuthorListBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EncontroAuthorData"
+            }
+          }
+        }
+      },
+      "EncontroBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/EncontroData"
+          }
+        }
+      },
+      "EncontroCandidateData": {
+        "type": "object",
+        "required": [
+          "title_id",
+          "kind",
+          "description",
+          "installment_number",
+          "due_on",
+          "open_amount",
+          "version",
+          "earliest_on",
+          "owner_reason"
+        ],
+        "properties": {
+          "description": {
+            "type": "string"
+          },
+          "due_on": {
+            "type": "string",
+            "format": "date"
+          },
+          "earliest_on": {
+            "type": "string",
+            "format": "date",
+            "description": "The earliest `settled_on` with this candidate"
+          },
+          "installment_number": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "kind": {
+            "type": "string",
+            "example": "receivable"
+          },
+          "open_amount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "owner_reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`own`, `unknown` or `integration` when only an owner may record the pair"
+          },
+          "title_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "EncontroCandidateListBody": {
+        "type": "object",
+        "required": [
+          "data",
+          "meta"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EncontroCandidateData"
+            }
+          },
+          "meta": {
+            "$ref": "#/components/schemas/PageMeta",
+            "description": "Counts accounts, not installments"
+          }
+        }
+      },
+      "EncontroData": {
+        "type": "object",
+        "required": [
+          "id",
+          "purpose",
+          "amount",
+          "settled_on",
+          "partner_id",
+          "payable",
+          "receivable",
+          "created_at"
+        ],
+        "properties": {
+          "amount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "created_by_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`null` for who lacks `title:read`"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "partner_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "partner_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`null` without `title:read` and `partner:read`"
+          },
+          "payable": {
+            "$ref": "#/components/schemas/EncontroSideData"
+          },
+          "purpose": {
+            "$ref": "#/components/schemas/EncontroPurpose"
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "receivable": {
+            "$ref": "#/components/schemas/EncontroSideData"
+          },
+          "settled_on": {
+            "type": "string",
+            "format": "date"
+          }
+        }
+      },
+      "EncontroListBody": {
+        "type": "object",
+        "required": [
+          "data",
+          "meta"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EncontroListItemData"
+            }
+          },
+          "meta": {
+            "$ref": "#/components/schemas/PageMeta"
+          }
+        }
+      },
+      "EncontroListItemData": {
+        "type": "object",
+        "required": [
+          "offset_id",
+          "settled_on",
+          "amount",
+          "reason",
+          "partner_id",
+          "partner_name",
+          "payable",
+          "receivable",
+          "created_by",
+          "created_by_name",
+          "created_at",
+          "payable_created_by",
+          "payable_created_by_kind",
+          "payable_created_by_name",
+          "payable_created_at",
+          "reversed"
+        ],
+        "properties": {
+          "amount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "created_by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "created_by_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "offset_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "partner_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "partner_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "payable": {
+            "$ref": "#/components/schemas/EncontroListSideData"
+          },
+          "payable_created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "payable_created_by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The member who entered the payable, or asked the assistant to"
+          },
+          "payable_created_by_kind": {
+            "type": "string",
+            "description": "`user`, `assistant`, `system`, `integration`, or `unknown`"
+          },
+          "payable_created_by_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "receivable": {
+            "$ref": "#/components/schemas/EncontroListSideData"
+          },
+          "reversed": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/EncontroListReversalData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "settled_on": {
+            "type": "string",
+            "format": "date"
+          }
+        }
+      },
+      "EncontroListReversalData": {
+        "type": "object",
+        "required": [
+          "by_name",
+          "at",
+          "reason"
+        ],
+        "properties": {
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "by_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "EncontroListSideData": {
+        "type": "object",
+        "required": [
+          "title_id",
+          "description",
+          "installment_number"
+        ],
+        "properties": {
+          "description": {
+            "type": "string"
+          },
+          "installment_number": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "title_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "EncontroPurpose": {
+        "type": "string",
+        "enum": [
+          "encontro"
+        ]
+      },
+      "EncontroSideData": {
+        "type": "object",
+        "required": [
+          "title_id",
+          "kind",
+          "installment_number",
+          "settlement_id"
+        ],
+        "properties": {
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`null` for who lacks `title:read`"
+          },
+          "installment_number": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "kind": {
+            "type": "string",
+            "example": "payable"
+          },
+          "settlement_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "title_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "EncontroSideRefBody": {
+        "type": "object",
+        "required": [
+          "title_id",
+          "installment_number",
+          "version"
+        ],
+        "properties": {
+          "installment_number": {
+            "type": "integer",
+            "format": "int32",
+            "example": 1,
+            "minimum": 1
+          },
+          "title_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The title's version the screen read",
+            "example": 3
+          }
+        },
+        "additionalProperties": false
+      },
       "EndedSessionsBody": {
         "type": "object",
         "required": [
@@ -94132,13 +95315,14 @@
       },
       "ExpenseAmountsData": {
         "type": "object",
-        "description": "Cents. `offset_paid` is the part of `paid` that came from barter offsets; `paid_by_other`, the\npart paid with someone else's card that the company will not pay back (ADR 0053).",
+        "description": "Cents. `offset_paid` is the part of `paid` that came from barter offsets; `paid_by_other`, the\npart paid with someone else's card that the company will not pay back (ADR 0053); `encontro_paid`,\nthe part settled by an encontro de contas.",
         "required": [
           "paid",
           "due",
           "previous_paid",
           "year_before_paid",
           "offset_paid",
+          "encontro_paid",
           "paid_by_other"
         ],
         "properties": {
@@ -94146,6 +95330,10 @@
             "type": "integer",
             "format": "int64",
             "example": 19200000
+          },
+          "encontro_paid": {
+            "type": "integer",
+            "format": "int64"
           },
           "offset_paid": {
             "type": "integer",
@@ -94181,6 +95369,7 @@
           "previous_paid",
           "year_before_paid",
           "offset_paid",
+          "encontro_paid",
           "paid_by_other"
         ],
         "properties": {
@@ -94192,6 +95381,10 @@
             "type": "string"
           },
           "due": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "encontro_paid": {
             "type": "integer",
             "format": "int64"
           },
@@ -94745,12 +95938,21 @@
             ],
             "format": "int64"
           },
+          "receivable_encontro_amount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "What an encontro de contas settled of the receivable"
+          },
           "receivable_id": {
             "type": [
               "string",
               "null"
             ],
             "format": "uuid"
+          },
+          "receivable_offset_only": {
+            "type": "boolean",
+            "description": "The receivable is closed with no money, only by an encontro de contas"
           },
           "receivable_status": {
             "type": [
@@ -97655,6 +98857,11 @@
           "due_on": {
             "type": "string",
             "format": "date"
+          },
+          "encontro": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The part of `settled_money` settled by an encontro de contas"
           },
           "not_charged": {
             "type": "integer",
@@ -110501,6 +111708,49 @@
           }
         }
       },
+      "RegisterEncontroBody": {
+        "type": "object",
+        "required": [
+          "purpose",
+          "payable",
+          "receivable",
+          "amount",
+          "settled_on",
+          "reason"
+        ],
+        "properties": {
+          "amount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Cents, above 0 and at most what is open on each of the two installments",
+            "example": 100000,
+            "minimum": 1
+          },
+          "payable": {
+            "$ref": "#/components/schemas/EncontroSideRefBody"
+          },
+          "purpose": {
+            "$ref": "#/components/schemas/EncontroPurpose"
+          },
+          "reason": {
+            "type": "string",
+            "description": "Trimmed; 1 to 200 characters; no control or invisible character",
+            "example": "Acordo com o parceiro",
+            "maxLength": 200,
+            "minLength": 1
+          },
+          "receivable": {
+            "$ref": "#/components/schemas/EncontroSideRefBody"
+          },
+          "settled_on": {
+            "type": "string",
+            "format": "date",
+            "description": "The date of the agreement: today (Brasília) or earlier, not before either title's issue date",
+            "example": "2026-12-14"
+          }
+        },
+        "additionalProperties": false
+      },
       "RegisterFieldBody": {
         "type": "object",
         "properties": {
@@ -114585,6 +115835,14 @@
             "maxLength": 200,
             "minLength": 10
           },
+          "title_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "One of the offset's titles: the one `version` belongs to. Required for an encontro"
+          },
           "version": {
             "type": "integer",
             "format": "int64",
@@ -116193,12 +117451,21 @@
             ],
             "format": "int64"
           },
+          "fixation_receivable_encontro_amount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "What an encontro de contas settled of the fixation's receivable"
+          },
           "fixation_receivable_id": {
             "type": [
               "string",
               "null"
             ],
             "format": "uuid"
+          },
+          "fixation_receivable_offset_only": {
+            "type": "boolean",
+            "description": "The fixation's receivable is closed with no money, only by an encontro de contas"
           },
           "fixation_receivable_status": {
             "type": [
@@ -117596,6 +118863,11 @@
           "received": {
             "type": "integer",
             "format": "int64"
+          },
+          "received_by_encontro": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The part of `received` settled by an encontro de contas"
           }
         }
       },
@@ -119768,6 +121040,11 @@
               "received_amount": {
                 "type": "integer",
                 "format": "int64"
+              },
+              "received_by_encontro_amount": {
+                "type": "integer",
+                "format": "int64",
+                "description": "The part of `received_amount` settled by an encontro de contas"
               },
               "reversed_at": {
                 "type": [
@@ -123748,6 +125025,11 @@
               "description": {
                 "type": "string"
               },
+              "encontro_amount": {
+                "type": "integer",
+                "format": "int64",
+                "description": "The part of `settled_amount` settled by an encontro de contas"
+              },
               "has_settlements": {
                 "type": "boolean"
               },
@@ -124013,6 +125295,123 @@
           }
         }
       },
+      "TitleEncontroCounterpartData": {
+        "type": "object",
+        "required": [
+          "title_id",
+          "kind",
+          "description",
+          "installment_number"
+        ],
+        "properties": {
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`null` on a payroll title for who can't see it"
+          },
+          "installment_number": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "kind": {
+            "type": "string",
+            "example": "receivable"
+          },
+          "title_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "TitleEncontroData": {
+        "type": "object",
+        "required": [
+          "offset_id",
+          "installment_number",
+          "amount",
+          "settled_on",
+          "reason",
+          "counterpart",
+          "reversed",
+          "partner_purged"
+        ],
+        "properties": {
+          "amount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "counterpart": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TitleEncontroCounterpartData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "installment_number": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "offset_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "partner_purged": {
+            "type": "boolean",
+            "description": "The partner's data was erased: a reversal won't keep the typed reason"
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reversed": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TitleEncontroReversalData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "settled_on": {
+            "type": "string",
+            "format": "date"
+          }
+        }
+      },
+      "TitleEncontroReversalData": {
+        "type": "object",
+        "required": [
+          "by_name",
+          "at",
+          "reason"
+        ],
+        "properties": {
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "by_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
       "TitleIndicatorsData": {
         "type": "object",
         "description": "ADR 0016 Decision 3: derived, computed over every document (Folha-restricted included).",
@@ -124088,6 +125487,11 @@
           "description": {
             "type": "string",
             "example": "Compra de milho 23/09/2026"
+          },
+          "encontro_amount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The part of `settled_amount` settled by an encontro de contas"
           },
           "next_due_on": {
             "type": [
@@ -124373,6 +125777,11 @@
               "null"
             ]
           },
+          "title_encontro_amount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "What an encontro de contas settled of it"
+          },
           "title_has_settlements": {
             "type": [
               "boolean",
@@ -124399,6 +125808,10 @@
               "null"
             ],
             "format": "date"
+          },
+          "title_offset_only": {
+            "type": "boolean",
+            "description": "Closed with no money: everything settled on it came from an encontro de contas"
           },
           "title_overdue": {
             "type": [
@@ -124522,7 +125935,9 @@
             "type": "object",
             "required": [
               "partner_payment_account",
-              "shareholder_mark"
+              "shareholder_mark",
+              "can_encontro",
+              "encontros"
             ],
             "properties": {
               "author": {
@@ -124536,6 +125951,10 @@
                   }
                 ]
               },
+              "can_encontro": {
+                "type": "boolean",
+                "description": "Whether the caller may record an \"Encontro de contas\" from this title now; the server still\nchecks"
+              },
               "contract_sales_open_amount": {
                 "type": [
                   "integer",
@@ -124543,6 +125962,13 @@
                 ],
                 "format": "int64",
                 "description": "Only on a broker's payable of a sale contract, for who has `sale:read`: what the buyers of\nthe contract's sales still owe, in cents"
+              },
+              "encontros": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/TitleEncontroData"
+                },
+                "description": "Every \"Encontro de contas\" of the title, live and reversed, oldest first"
               },
               "partner_payment_account": {
                 "oneOf": [

@@ -448,16 +448,17 @@ mod tests {
             r#""channel":"session""#,
             r#""assistant_connection_id":"0f000000-0000-4000-8000-000000000001""#,
             r#""title_ids":["0f000000-0000-4000-8000-000000000001"]"#,
-            r#""reverse_commission":false"#,
         ] {
             let text = format!(
                 r#"{{"amount":1,"settled_on":"2026-12-14","reason":"Combinado com o dono.","version":1,{extra}}}"#
             );
-            assert!(serde_json::from_str::<NotChargedBody>(&text).is_err());
+            let refused = serde_json::from_str::<NotChargedBody>(&text).unwrap_err();
+            assert!(refused.to_string().contains("unknown field"), "{refused}");
             let text = format!(
                 r#"{{"amount":1,"settled_on":"2026-12-14","reason":"Combinado com o dono.","version":1,"preview_token":"x",{extra}}}"#
             );
-            assert!(serde_json::from_str::<RegisterNotChargedBody>(&text).is_err());
+            let refused = serde_json::from_str::<RegisterNotChargedBody>(&text).unwrap_err();
+            assert!(refused.to_string().contains("unknown field"), "{refused}");
         }
         assert!(
             serde_json::from_str::<ReverseOffsetBody>(

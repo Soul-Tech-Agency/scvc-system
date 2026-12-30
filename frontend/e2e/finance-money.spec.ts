@@ -379,7 +379,8 @@ test.describe("Uma conta: baixa and estorno", () => {
     );
     await dialog.getByRole("button", { name: /Juros, multa ou desconto/ }).click();
     await dialog.getByRole("textbox", { name: "Juros e multa" }).fill("120,00");
-    await dialog.getByRole("textbox", { name: "Desconto" }).fill("20,00");
+    await dialog.getByRole("textbox", { name: "Desconto", exact: true }).fill("20,00");
+    await dialog.getByRole("textbox", { name: "Motivo dos juros ou do desconto" }).fill("Combinado com o produtor");
     await expect(dialog.getByText("Sai da conta Sicredi Principal: R$ 8.080,00").first()).toBeVisible();
     await page.mouse.move(0, 0);
     expect(await wcagViolations(page)).toEqual([]);
@@ -476,7 +477,8 @@ test.describe("Uma conta: baixa and estorno", () => {
 
     await value.fill("100,00");
     await dialog.getByRole("button", { name: /Juros, multa ou desconto/ }).click();
-    await dialog.getByRole("textbox", { name: "Desconto" }).fill("100,00");
+    await dialog.getByRole("textbox", { name: "Desconto", exact: true }).fill("100,00");
+    await dialog.getByRole("textbox", { name: "Motivo dos juros ou do desconto" }).fill("Combinado com o produtor");
     await dialog.getByRole("button", { name: "Dar baixa", exact: true }).click();
     await expect(value).toHaveAccessibleDescription(/O valor que sai da conta precisa ser maior que zero\./);
     await expect(dialog.getByText(/Sai da conta Sicredi Principal: R\$\s0,00/).first()).toBeVisible();

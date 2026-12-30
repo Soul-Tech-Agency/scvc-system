@@ -410,6 +410,7 @@ mod tests {
             assert!(run(&world).await.is_empty());
             assert_eq!(world.store.ticket(new.id()).unwrap(), new);
 
+            world.give_removal_reason(old.id(), "test");
             world.store.update_ticket(old.id(), |ticket| {
                 ticket
                     .revert_scale_removal(Uuid::now_v7(), Utc::now())
@@ -483,6 +484,7 @@ mod tests {
             if undoes_the_pair {
                 reject_pair(&world, pair).await;
             } else {
+                world.give_removal_reason(old.id(), "test");
                 world.store.update_ticket(old.id(), |ticket| {
                     ticket
                         .revert_scale_removal(Uuid::now_v7(), Utc::now())

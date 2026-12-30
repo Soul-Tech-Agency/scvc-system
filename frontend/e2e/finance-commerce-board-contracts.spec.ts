@@ -234,7 +234,7 @@ for (const dataset of DATASETS) {
         }),
       });
       await expect(page.getByRole("heading", { level: 2, name: "Fixações" })).toBeVisible();
-      await page.getByRole("button", { name: /^Remover a fixação de /, disabled: false }).click();
+      await page.getByRole("button", { name: /^Remover a fixação de / }).last().click();
       const confirm = page.getByRole("alertdialog");
       await expectReachable(page, confirm);
       expect(await wcagViolations(page)).toEqual([]);

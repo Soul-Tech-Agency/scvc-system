@@ -1601,7 +1601,7 @@ mod tests {
         assert_eq!(
             notes[1],
             format!(
-                "{};Emitida;NF-e (modelo 55);{};1;1;11222333000181;Cerealista Boa Safra Ltda;52998224725;15/10/2026;65000,00;Venda;{};Cancelada;Homologação;{};Pedido 123;Venda desfeita a pedido do comprador;141260000000002;15/10/2026 12:00;15/10/2026 10:30;",
+                "{};Emitida;NF-e (modelo 55);{};1;1;11222333000181;Cerealista Boa Safra Ltda;52998224725;15/10/2026;65000,00;Venda;{};Cancelada;Homologação;{};Pedido 123;Venda desfeita a pedido do comprador;141260000000002;15/10/2026 12:00;15/10/2026 10:30;;;",
                 company.issued_id, company.issued_key, company.sale_id, company.rule_id
             )
         );
@@ -1866,7 +1866,7 @@ mod tests {
             lines(&exported, TABLES[6])
                 .iter()
                 .any(|line| line.starts_with(&removed_note.to_string())
-                    && line.ends_with("02/10/2026 11:00"))
+                    && line.ends_with("02/10/2026 11:00;;"))
         );
         assert_eq!(
             text(

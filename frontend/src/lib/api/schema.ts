@@ -3988,6 +3988,54 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/offsets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["finance_offset_list"];
+        put?: never;
+        post: operations["finance_offset_register"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/offsets/encontro-authors": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["finance_offset_encontro_author_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/offsets/export.csv": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["finance_offset_list_export"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/offsets/{id}/reverse": {
         parameters: {
             query?: never;
@@ -7561,6 +7609,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/titles/{id}/encontro-candidates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["finance_offset_encontro_candidates"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/titles/{id}/not-charged": {
         parameters: {
             query?: never;
@@ -9602,6 +9666,12 @@ export interface components {
              * @example 120000
              */
             due: number;
+            /**
+             * Format: int64
+             * @description The part of `done` settled by an encontro de contas (ADR 0048 D10.3): no money moved
+             * @example 0
+             */
+            encontro_done: number;
             /** @example expense */
             kind: string;
             /**
@@ -10203,8 +10273,15 @@ export interface components {
             rate: components["schemas"]["RateData"];
             /** @example earned */
             status: string;
+            /**
+             * Format: int64
+             * @description What an encontro de contas settled of the payable, not of this commission alone
+             */
+            title_encontro_amount?: number;
             /** Format: uuid */
             title_id: string | null;
+            /** @description The payable is closed with no money, only by an encontro de contas */
+            title_offset_only?: boolean;
             /** @example open */
             title_status: string | null;
             /**
@@ -10252,6 +10329,11 @@ export interface components {
              * @example 5000
              */
             settled: number;
+            /**
+             * Format: int64
+             * @description The part of `settled` settled by an encontro de contas
+             */
+            settled_by_encontro?: number;
             /**
              * Format: int64
              * @example 0
@@ -10603,9 +10685,16 @@ export interface components {
              * @example 9575
              */
             title_amount: number | null;
+            /**
+             * Format: int64
+             * @description What an encontro de contas settled of the payable
+             */
+            title_encontro_amount?: number;
             title_has_settlements: boolean | null;
             /** Format: uuid */
             title_id: string | null;
+            /** @description The payable is closed with no money, only by an encontro de contas */
+            title_offset_only?: boolean;
             /** @example open */
             title_status: string | null;
         };
@@ -11235,6 +11324,8 @@ export interface components {
             bars: components["schemas"]["DashboardChartBarData"][];
             chosen: components["schemas"]["DashboardChartChosenData"];
             empty: boolean;
+            /** @description How much of what is drawn was paid or received by encontro de contas, as a figure. */
+            encontro_amount?: string;
             /** @description Bars not drawn where they do not add up. */
             left_out: number;
             notes: components["schemas"]["DashboardChartNoteData"][];
@@ -11535,6 +11626,8 @@ export interface components {
             chosen: components["schemas"]["DashboardChartChosenData"];
             columns: components["schemas"]["DashboardChartColumnData"][];
             empty: boolean;
+            /** @description How much of what is drawn was paid or received by encontro de contas, as a figure. */
+            encontro_amount?: string;
             notes: components["schemas"]["DashboardChartNoteData"][];
             series: components["schemas"]["DashboardChartSeriesData"][];
             shape: components["schemas"]["DashboardColumnsShapeData"];
@@ -12566,6 +12659,140 @@ export interface components {
         EmploymentKindData: "registered" | "day_laborer" | "contractor";
         /** @enum {string} */
         EmploymentStatusData: "active" | "terminated";
+        EncontroAuthorData: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+        };
+        EncontroAuthorListBody: {
+            data: components["schemas"]["EncontroAuthorData"][];
+        };
+        EncontroBody: {
+            data: components["schemas"]["EncontroData"];
+        };
+        EncontroCandidateData: {
+            description: string;
+            /** Format: date */
+            due_on: string;
+            /**
+             * Format: date
+             * @description The earliest `settled_on` with this candidate
+             */
+            earliest_on: string;
+            /** Format: int32 */
+            installment_number: number;
+            /** @example receivable */
+            kind: string;
+            /** Format: int64 */
+            open_amount: number;
+            /** @description `own`, `unknown` or `integration` when only an owner may record the pair */
+            owner_reason: string | null;
+            /** Format: uuid */
+            title_id: string;
+            /** Format: int64 */
+            version: number;
+        };
+        EncontroCandidateListBody: {
+            data: components["schemas"]["EncontroCandidateData"][];
+            /** @description Counts accounts, not installments */
+            meta: components["schemas"]["PageMeta"];
+        };
+        EncontroData: {
+            /** Format: int64 */
+            amount: number;
+            /** Format: date-time */
+            created_at: string;
+            /** @description `null` for who lacks `title:read` */
+            created_by_name?: string | null;
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            partner_id: string;
+            /** @description `null` without `title:read` and `partner:read` */
+            partner_name?: string | null;
+            payable: components["schemas"]["EncontroSideData"];
+            purpose: components["schemas"]["EncontroPurpose"];
+            reason?: string | null;
+            receivable: components["schemas"]["EncontroSideData"];
+            /** Format: date */
+            settled_on: string;
+        };
+        EncontroListBody: {
+            data: components["schemas"]["EncontroListItemData"][];
+            meta: components["schemas"]["PageMeta"];
+        };
+        EncontroListItemData: {
+            /** Format: int64 */
+            amount: number;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: uuid */
+            created_by: string | null;
+            created_by_name: string | null;
+            /** Format: uuid */
+            offset_id: string;
+            /** Format: uuid */
+            partner_id: string | null;
+            partner_name: string | null;
+            payable: components["schemas"]["EncontroListSideData"];
+            /** Format: date-time */
+            payable_created_at: string;
+            /**
+             * Format: uuid
+             * @description The member who entered the payable, or asked the assistant to
+             */
+            payable_created_by: string | null;
+            /** @description `user`, `assistant`, `system`, `integration`, or `unknown` */
+            payable_created_by_kind: string;
+            payable_created_by_name: string | null;
+            reason: string | null;
+            receivable: components["schemas"]["EncontroListSideData"];
+            reversed: components["schemas"]["EncontroListReversalData"] | null;
+            /** Format: date */
+            settled_on: string;
+        };
+        EncontroListReversalData: {
+            /** Format: date-time */
+            at: string;
+            by_name: string | null;
+            reason: string | null;
+        };
+        EncontroListSideData: {
+            description: string;
+            /** Format: int32 */
+            installment_number: number;
+            /** Format: uuid */
+            title_id: string;
+        };
+        /** @enum {string} */
+        EncontroPurpose: "encontro";
+        EncontroSideData: {
+            /** @description `null` for who lacks `title:read` */
+            description?: string | null;
+            /** Format: int32 */
+            installment_number: number;
+            /** @example payable */
+            kind: string;
+            /** Format: uuid */
+            settlement_id: string;
+            /** Format: uuid */
+            title_id: string;
+        };
+        EncontroSideRefBody: {
+            /**
+             * Format: int32
+             * @example 1
+             */
+            installment_number: number;
+            /** Format: uuid */
+            title_id: string;
+            /**
+             * Format: int64
+             * @description The title's version the screen read
+             * @example 3
+             */
+            version: number;
+        };
         EndedSessionsBody: {
             data: components["schemas"]["SessionData"][];
         };
@@ -12741,7 +12968,8 @@ export interface components {
         };
         /**
          * @description Cents. `offset_paid` is the part of `paid` that came from barter offsets; `paid_by_other`, the
-         *     part paid with someone else's card that the company will not pay back (ADR 0053).
+         *     part paid with someone else's card that the company will not pay back (ADR 0053); `encontro_paid`,
+         *     the part settled by an encontro de contas.
          */
         ExpenseAmountsData: {
             /**
@@ -12749,6 +12977,8 @@ export interface components {
              * @example 19200000
              */
             due: number;
+            /** Format: int64 */
+            encontro_paid: number;
             /** Format: int64 */
             offset_paid: number;
             /**
@@ -12769,6 +12999,8 @@ export interface components {
             category_name: string;
             /** Format: int64 */
             due: number;
+            /** Format: int64 */
+            encontro_paid: number;
             /** Format: int64 */
             offset_paid: number;
             /** Format: int64 */
@@ -12939,8 +13171,15 @@ export interface components {
             quantity: number;
             /** Format: int64 */
             receivable_amount: number | null;
+            /**
+             * Format: int64
+             * @description What an encontro de contas settled of the receivable
+             */
+            receivable_encontro_amount?: number;
             /** Format: uuid */
             receivable_id: string | null;
+            /** @description The receivable is closed with no money, only by an encontro de contas */
+            receivable_offset_only?: boolean;
             /** @example open */
             receivable_status: string | null;
             /** Format: int64 */
@@ -13953,6 +14192,11 @@ export interface components {
             amount: number;
             /** Format: date */
             due_on: string;
+            /**
+             * Format: int64
+             * @description The part of `settled_money` settled by an encontro de contas
+             */
+            encontro?: number;
             /**
              * Format: int64
              * @description The live "Não cobrar" part of `settled` (display, #140)
@@ -18328,6 +18572,28 @@ export interface components {
             /** @example 2026-09 */
             reference_month: string;
         };
+        RegisterEncontroBody: {
+            /**
+             * Format: int64
+             * @description Cents, above 0 and at most what is open on each of the two installments
+             * @example 100000
+             */
+            amount: number;
+            payable: components["schemas"]["EncontroSideRefBody"];
+            purpose: components["schemas"]["EncontroPurpose"];
+            /**
+             * @description Trimmed; 1 to 200 characters; no control or invisible character
+             * @example Acordo com o parceiro
+             */
+            reason: string;
+            receivable: components["schemas"]["EncontroSideRefBody"];
+            /**
+             * Format: date
+             * @description The date of the agreement: today (Brasília) or earlier, not before either title's issue date
+             * @example 2026-12-14
+             */
+            settled_on: string;
+        };
         RegisterFieldBody: {
             /**
              * Format: int64
@@ -19865,6 +20131,11 @@ export interface components {
              */
             reason: string;
             /**
+             * Format: uuid
+             * @description One of the offset's titles: the one `version` belongs to. Required for an encontro
+             */
+            title_id?: string | null;
+            /**
              * Format: int64
              * @description The title's version
              * @example 8
@@ -20403,8 +20674,15 @@ export interface components {
             fixation_id: string | null;
             /** Format: int64 */
             fixation_receivable_amount: number | null;
+            /**
+             * Format: int64
+             * @description What an encontro de contas settled of the fixation's receivable
+             */
+            fixation_receivable_encontro_amount?: number;
             /** Format: uuid */
             fixation_receivable_id: string | null;
+            /** @description The fixation's receivable is closed with no money, only by an encontro de contas */
+            fixation_receivable_offset_only?: boolean;
             /** @example open */
             fixation_receivable_status: string | null;
             /** Format: int64 */
@@ -20840,6 +21118,11 @@ export interface components {
             progress: string | null;
             /** Format: int64 */
             received: number;
+            /**
+             * Format: int64
+             * @description The part of `received` settled by an encontro de contas
+             */
+            received_by_encontro?: number;
         };
         ServiceLineBody: {
             /** @example 14 */
@@ -21654,6 +21937,11 @@ export interface components {
             partner_id: string;
             /** Format: int64 */
             received_amount: number;
+            /**
+             * Format: int64
+             * @description The part of `received_amount` settled by an encontro de contas
+             */
+            received_by_encontro_amount?: number;
             /** Format: date-time */
             reversed_at: string | null;
             /** Format: uuid */
@@ -22833,6 +23121,11 @@ export interface components {
             /** Format: date-time */
             deleted_at: string | null;
             description: string;
+            /**
+             * Format: int64
+             * @description The part of `settled_amount` settled by an encontro de contas
+             */
+            encontro_amount?: number;
             has_settlements: boolean;
             /** Format: uuid */
             id: string;
@@ -22952,6 +23245,37 @@ export interface components {
             /** @description A payroll title: its documents follow the Folha permission */
             payroll: boolean;
         };
+        TitleEncontroCounterpartData: {
+            /** @description `null` on a payroll title for who can't see it */
+            description: string | null;
+            /** Format: int32 */
+            installment_number: number;
+            /** @example receivable */
+            kind: string;
+            /** Format: uuid */
+            title_id: string;
+        };
+        TitleEncontroData: {
+            /** Format: int64 */
+            amount: number;
+            counterpart: components["schemas"]["TitleEncontroCounterpartData"] | null;
+            /** Format: int32 */
+            installment_number: number;
+            /** Format: uuid */
+            offset_id: string;
+            /** @description The partner's data was erased: a reversal won't keep the typed reason */
+            partner_purged: boolean;
+            reason: string | null;
+            reversed: components["schemas"]["TitleEncontroReversalData"] | null;
+            /** Format: date */
+            settled_on: string;
+        };
+        TitleEncontroReversalData: {
+            /** Format: date-time */
+            at: string;
+            by_name: string | null;
+            reason: string | null;
+        };
         /** @description ADR 0016 Decision 3: derived, computed over every document (Folha-restricted included). */
         TitleIndicatorsData: {
             /** @description "Sem nota fiscal": no nota fiscal attached, issued or imported for it */
@@ -22975,6 +23299,11 @@ export interface components {
             category_name: string | null;
             /** @example Compra de milho 23/09/2026 */
             description: string;
+            /**
+             * Format: int64
+             * @description The part of `settled_amount` settled by an encontro de contas
+             */
+            encontro_amount?: number;
             /** Format: date */
             next_due_on: string | null;
             /** Format: int64 */
@@ -23068,12 +23397,19 @@ export interface components {
             /** Format: int64 */
             title_amount: number | null;
             title_description: string | null;
+            /**
+             * Format: int64
+             * @description What an encontro de contas settled of it
+             */
+            title_encontro_amount?: number;
             title_has_settlements: boolean | null;
             /** Format: uuid */
             title_id: string | null;
             title_installments_count: number | null;
             /** Format: date */
             title_next_due_on: string | null;
+            /** @description Closed with no money: everything settled on it came from an encontro de contas */
+            title_offset_only?: boolean;
             title_overdue: boolean | null;
             /** @example open */
             title_status: string | null;
@@ -23125,11 +23461,18 @@ export interface components {
         TitleWithPaymentAccountData: components["schemas"]["TitleDetailData"] & {
             author?: components["schemas"]["TitleAuthor"] | null;
             /**
+             * @description Whether the caller may record an "Encontro de contas" from this title now; the server still
+             *     checks
+             */
+            can_encontro: boolean;
+            /**
              * Format: int64
              * @description Only on a broker's payable of a sale contract, for who has `sale:read`: what the buyers of
              *     the contract's sales still owe, in cents
              */
             contract_sales_open_amount?: number | null;
+            /** @description Every "Encontro de contas" of the title, live and reversed, oldest first */
+            encontros: components["schemas"]["TitleEncontroData"][];
             partner_payment_account: components["schemas"]["TitlePaymentAccountData"] | null;
             shareholder_mark: components["schemas"]["TitleShareholderMark"] | null;
         };
@@ -42826,7 +43169,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Without `fiscal_profile:read` (`forbidden`) */
+            /** @description Missing `fiscal_profile:read` (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -53691,6 +54034,352 @@ export interface operations {
             503: components["responses"]["Timeout"];
         };
     };
+    finance_offset_list: {
+        parameters: {
+            query: {
+                purpose: "encontro";
+                from?: string;
+                to?: string;
+                partner_id?: string;
+                /** @description Who recorded the encontro */
+                created_by?: string;
+                /** @description Who entered the payable */
+                payable_created_by?: string;
+                /** @description The payable's author against who recorded the encontro */
+                payable_author?: "same" | "different" | "unknown" | "system" | "integration";
+                /** @description Default `all` */
+                status?: "live" | "reversed" | "all";
+                /**
+                 * @description Ignored by the CSV
+                 * @example 1
+                 */
+                page?: number;
+                /**
+                 * @description Ignored by the CSV
+                 * @example 20
+                 */
+                per_page?: number;
+            };
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The encontros de contas, newest first; payroll titles only for who has `payroll:read` */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EncontroListBody"];
+                };
+            };
+            /** @description Malformed parameter (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `settlement:read` or `title:read` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Invalid period or page (`invalid`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    finance_offset_register: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+                /** @description Optional: a UUID per register, sent again with every retry of the same request. For 7 days, the same key and body answer what the first request saved, and save nothing */
+                "Idempotency-Key"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RegisterEncontroBody"];
+            };
+        };
+        responses: {
+            /** @description The same `Idempotency-Key` and body again: the encontro the first request saved; nothing is saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EncontroBody"];
+                };
+            };
+            /** @description The encontro: one offset (`encontro`) and one settlement on each of the two installments; no account and no transaction. Without `title:read` the descriptions, `created_by_name` and `partner_name` are `null`; `partner_name` also needs `partner:read` */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EncontroBody"];
+                };
+            };
+            /** @description Malformed request or `Idempotency-Key`, or an unknown field (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `settlement:create`, or an integration key; or, for who isn't an owner, a sócio's accounts, or a payable of his own, of an integration or of unknown author created at or after the receivable (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such title or installment in the company, the title was removed, or it is a payroll title the caller can't see (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description A title changed since its `version` or at the same time (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `invalid` (amount, date, reason); `encontro_title_kinds`, `encontro_title_excluded`, `offset_title_intercompany`, `encontro_partner_mismatch`, `encontro_partner_purged`, `encontro_shareholder_mark`, `title_has_reimbursement`, `settlement_exceeds_installment`, `period_closed`; `idempotency_key_reused` */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    finance_offset_encontro_author_list: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Who recorded an encontro or entered its payable, by name; one the company no longer resolves is left out */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EncontroAuthorListBody"];
+                };
+            };
+            /** @description No active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `settlement:read` or `title:read` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    finance_offset_list_export: {
+        parameters: {
+            query: {
+                purpose: "encontro";
+                from?: string;
+                to?: string;
+                partner_id?: string;
+                /** @description Who recorded the encontro */
+                created_by?: string;
+                /** @description Who entered the payable */
+                payable_created_by?: string;
+                /** @description The payable's author against who recorded the encontro */
+                payable_author?: "same" | "different" | "unknown" | "system" | "integration";
+                /** @description Default `all` */
+                status?: "live" | "reversed" | "all";
+                /**
+                 * @description Ignored by the CSV
+                 * @example 1
+                 */
+                page?: number;
+                /**
+                 * @description Ignored by the CSV
+                 * @example 20
+                 */
+                per_page?: number;
+            };
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The same list as a CSV file, cut at 10,000 lines with a last line `truncado` */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": string;
+                };
+            };
+            /** @description Malformed parameter (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `settlement:read` or `title:read` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Invalid period (`invalid`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
     finance_offset_reverse: {
         parameters: {
             query?: never;
@@ -53710,7 +54399,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description A "Não cobrar" (`not_charged` or `creditor_forgave`) reversed whole: its rows are kept, marked reversed with who and why, and the installments open again. The title as `finance_title_get` answers it */
+            /** @description A "Não cobrar" (`not_charged` or `creditor_forgave`) or an encontro (`encontro`, with `title_id`; both titles open again) reversed whole: its rows are kept, marked reversed with who and why, and the installments open again. The title as `finance_title_get` answers it */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -53746,7 +54435,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description No such "Não cobrar" in the company, or it was already reversed (`not_found`) */
+            /** @description No such "Não cobrar" or encontro in the company, or it was already reversed (`not_found`) */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -53764,7 +54453,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `invalid` on `reason` (10 to 200 characters, no control or invisible character); `offset_is_intercompany` (an `intercompany_not_charged` offset: reverse it through the pair between the companies); settled before the installment was marked to be paid back to a person (`installment_marked_for_reimbursement`); `period_closed` (the month of its date is closed) */
+            /** @description `invalid` on `reason` (10 to 200 characters, no control or invisible character) or on `title_id` (missing for an encontro, or not one of the offset's titles); `offset_is_intercompany` (an `intercompany_not_charged` offset: reverse it through the pair between the companies); settled before the installment was marked to be paid back to a person (`installment_marked_for_reimbursement`); `period_closed` (the month of its date is closed) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -80737,6 +81426,92 @@ export interface operations {
             };
             /** @description No such title in the company, or it was removed (`not_found`) */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    finance_offset_encontro_candidates: {
+        parameters: {
+            query?: {
+                /** @example 1 */
+                page?: number;
+                /** @example 20 */
+                per_page?: number;
+            };
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The title's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The open installments of the other kind, of the same partner, that can be offset with the title, paged by account */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EncontroCandidateListBody"];
+                };
+            };
+            /** @description Malformed id (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `settlement:create` or `title:read`, an integration key, or a sócio's title for who isn't an owner (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such title in the company, it was removed, or it is a payroll title the caller can't see (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The title can't be offset, or invalid page (`invalid`): `encontro_title_excluded`, `offset_title_intercompany`, `encontro_partner_mismatch` (no partner), `encontro_partner_purged`, `encontro_shareholder_mark`, `title_has_reimbursement` */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

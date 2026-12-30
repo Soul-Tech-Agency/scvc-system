@@ -559,7 +559,13 @@ mod tests {
     async fn a_month_waiting_for_a_reopen_stays_with_the_old_record_and_is_launched_once() {
         let world = World::new();
         let carlos = carlos(&world).await;
-        let waiting = world.store.launches()[0].id();
+        let waiting = world
+            .store
+            .launches()
+            .iter()
+            .find(|launch| launch.reference_month().label() == "2026-11")
+            .unwrap()
+            .id();
         world.store.update_launch(waiting, |row| {
             row.rejected("period_closed", at(date("2026-12-02"), "08:00"));
         });
