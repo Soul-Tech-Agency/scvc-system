@@ -308,7 +308,7 @@ pub(crate) mod testing {
         crate::migrate(pool).await.unwrap();
     }
 
-    const LATEST: [(&str, &str, &str); 39] = [
+    const LATEST: [(&str, &str, &str); 44] = [
         (
             "20261202100000",
             include_str!(
@@ -611,6 +611,7 @@ pub(crate) mod testing {
             ),
             include_str!(
                 "../../../migrations/20270130100100_validate_commission_reversals_offset.down.sql"
+            ),
         ),
         (
             "20270203100000",
