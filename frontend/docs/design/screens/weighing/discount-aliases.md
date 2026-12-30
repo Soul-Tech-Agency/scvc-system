@@ -12,7 +12,7 @@ Discount codes have nothing to link to. They exist so that every kind the scale 
 
 Several codes of one scale may be marked (a scale can have "Umidade" and "Umidade extra"). Marking changes nothing in a ticket and nothing in the stock: the past and the future tickets are read by the mark at the moment the report is computed.
 
-The other mark is the impurity ("É impureza"; EST E12a). For now it only identifies the code: the residue it will add to the company's stock is not built, and the screen says so. A code is never both: the server refuses the second mark (`discount_mark_conflict`), and the person turns the other one off first.
+The other mark is the impurity ("É impureza"; EST E12a): the discount that becomes the residue of the cleaning (quirera). The weight of the codes marked here enters the company's own stock as residue (Residue in `backend/crates/weighing/docs/stock.md`; `screens/inventory/residue-settings.md` chooses the product) only once that is switched on. The screen says what the mark is and not that the stock changes, so its text is true before and after. A code is never both: the server refuses the second mark (`discount_mark_conflict`), and the person turns the other one off first.
 
 The ticket correction uses the same codes to let the clerk choose a discount (`ticket-correction.md`); the mark does not affect it.
 
@@ -25,8 +25,8 @@ The ticket correction uses the same codes to let the clerk choose a discount (`t
 | Os tipos de desconto que a balança aplica nos tickets. Eles aparecem aqui    |
 | sozinhos, quando chegam no primeiro ticket que os usa. Marque o que é a      |
 | umidade: é por ele que os contratos de serviço calculam a secagem cobrada    |
-| por ponto de umidade. Marque também o que é a impureza; por enquanto, essa   |
-| marca só identifica o desconto e não muda o estoque.                         |
+| por ponto de umidade. Marque também o que é a impureza: é o desconto que     |
+| vira o resíduo da limpeza (quirera).                                         |
 |                                                                              |
 | (i) Nenhum desconto está marcado como umidade.                               |
 |     Sem isso, os contratos de serviço não conseguem calcular a secagem       |

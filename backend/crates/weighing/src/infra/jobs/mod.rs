@@ -14,7 +14,6 @@ use crate::application::usecases::ticket::alert_awaiting::{
 use crate::application::usecases::ticket::dispatch_awaiting_alerts::{
     DispatchAwaitingAlertsRequest, DispatchAwaitingAlertsUseCase,
 };
-use crate::application::usecases::ticket::redo::{PairScaleRedosRequest, PairScaleRedosUseCase};
 use crate::application::usecases::ticket::repost_due::{
     RepostDueTicketsRequest, RepostDueTicketsUseCase,
 };
@@ -52,17 +51,14 @@ pub async fn resolve_scale_removals(
     .handle(&caller, ResolveScaleRemovalsRequest)
     .await?;
     let changes = ResolveScaleChangesUseCase::new(
-        tickets.clone(),
+        tickets,
         scales,
         alias_readers(&pool, closed_months),
         links,
     )
     .handle(&caller, ResolveScaleChangesRequest)
     .await?;
-    let paired = PairScaleRedosUseCase::new(tickets)
-        .handle(&caller, PairScaleRedosRequest)
-        .await?;
-    Ok(removals.data.len() + changes.data.len() + paired.data.len())
+    Ok(removals.data.len() + changes.data.len())
 }
 
 pub async fn summarize_scale_auto_reversals(

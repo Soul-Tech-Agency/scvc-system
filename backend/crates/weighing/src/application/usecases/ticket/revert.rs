@@ -1,11 +1,11 @@
 use std::sync::Arc;
 
 use serde_json::json;
-use shared_kernel::events::{ActionPerformed, EventEnvelope, TicketStockReversalRequested};
+use shared_kernel::events::ActionPerformed;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
-use super::{TicketLabels, TicketSources, ensure_covers_no_ticket, stock_json};
+use super::{TicketLabels, TicketSources, ensure_covers_no_ticket, reversal_requested, stock_json};
 use crate::application::repositories::traits::ticket_repository::TicketRepository;
 use crate::enterprise::entities::ticket::Ticket;
 use crate::enterprise::value_objects::reason::Reason;
@@ -50,15 +50,7 @@ impl RevertTicketUseCase {
         ensure_covers_no_ticket(self.ticket_repository.as_ref(), &ticket).await?;
         let before = stock_json(&ticket);
         let movement_id = ticket.revert()?;
-        let event = EventEnvelope::new(
-            actor,
-            &TicketStockReversalRequested {
-                residue_movement_id: ticket.stock().residue_movement_id(),
-                ticket_id: ticket.id(),
-                company_id: ticket.company_id(),
-                movement_id,
-            },
-        );
+        let event = reversal_requested(actor, &ticket, movement_id);
         let mut after = stock_json(&ticket);
         after["undo_reason"] = json!(reason.as_str());
         let action = ActionPerformed::new(actor, "weighing.ticket.revert", "ticket", ticket.id())
@@ -80,6 +72,7 @@ impl RevertTicketUseCase {
 #[cfg(test)]
 mod tests {
     use shared_kernel::DomainError;
+    use shared_kernel::events::TicketStockReversalRequested;
 
     use super::*;
     use crate::application::usecases::fixtures::{World, member, owner};

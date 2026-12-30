@@ -376,7 +376,7 @@ The user's rule: a **weight** change with nothing linked is redone automatically
 
 #### R4. A ticket deleted and redone at the scale
 
-Delta 1 did not pair them; this revision adds it.
+Delta 1 did not pair them; this revision adds it. *(Amended by the user 2026-12-29, BAL-41: the system neither pairs nor suggests anymore, and `scale_redo_candidates[]` (§R15) left the API. The pairing by hand of §R6 and the pairs already stored stay.)*
 
 - **What the scale tells.** A redo is an `EXCLUSÃO` row for the old `Id` and a new `Id` with its own `ATUALIZAÇÃO` rows. The log does not link them. Whether the new ticket keeps the old `Codigo` (the number given to the producer) is unknown: export I below answers it.
 - **Recognition (server, no new app data).** When a removal episode opens, and again for 48 hours after it, `weighing` looks for a candidate. The candidate is a ticket of the same scale and direction, not removed, received in the 48 hours around `removed_at_scale_at` (or `detected_at`), with the same `Producer` alias and product alias. Each extra match is recorded as a reason in `matched_on`: the same `scale_code`, the same `tractor_plate`, a `first_weighing_at` within 24 hours.
@@ -724,7 +724,7 @@ Each link is `{ kind, reference, record_id, detail }`:
 - `paired_at`: when it was suggested or confirmed;
 - `confirmed_by`: `{ kind: "system" | "user", user_id, name }`.
 
-`GET /tickets/{id}` also answers `scale_redo_candidates[]` for an old ticket with several candidates, each `{ ticket_id, scale_code, difference_kg }`, computed live.
+*(Ended with BAL-41, 2026-12-29.)* `GET /tickets/{id}` also answers `scale_redo_candidates[]` for an old ticket with several candidates, each `{ ticket_id, scale_code, difference_kg }`, computed live.
 
 **`corrections[]`** each gain:
 - `changes`: `[{ field, before, after }]` as in `scale_change`; `null` for rows written before §R7;

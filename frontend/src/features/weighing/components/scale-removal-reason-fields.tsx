@@ -10,7 +10,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Textarea } from "@/components/ui/textarea";
 import { isApiError } from "@/lib/api/api-error";
 
-import { oldRedoOf, redosOf } from "../api/scale-changes";
+import { oldRedoOf } from "../api/scale-changes";
 import type { ScaleRemoval } from "../api/scale-removals";
 import type { Ticket } from "../api/tickets";
 import { DELETION_REASONS, deletionReasonLabel } from "../lib/scale-removal";
@@ -40,7 +40,7 @@ export function reasonDefaults(
   return {
     reason: reason ?? "",
     note: reason === "other" ? (removal?.reason_note ?? "") : "",
-    redo_ticket_id: preset?.redoTicketId ?? pair?.other_ticket_id ?? "",
+    redo_ticket_id: preset?.redoTicketId ?? (pair?.status === "confirmed" ? pair.other_ticket_id : ""),
   };
 }
 
@@ -94,10 +94,6 @@ export function ScaleRemovalReasonFields({
   const redoId = `${id}-redo`;
   const other = reason === "other";
   const redone = reason === "wrong_weight_redone" && ticket !== undefined;
-  const chosen = useWatch({ control: form.control, name: "redo_ticket_id" });
-  const suggested =
-    ticket !== undefined &&
-    redosOf(ticket).some((redo) => redo.role === "old" && redo.status === "suggested" && redo.other_ticket_id === chosen);
 
   return (
     <div className="flex flex-col gap-4">
@@ -172,9 +168,7 @@ export function ScaleRemovalReasonFields({
           {redoError ? (
             <FieldErrorMessage id={`${redoId}-error`} message={redoError} />
           ) : (
-            <FieldDescription id={`${redoId}-help`}>
-              {suggested ? "Sugerido pelo sistema. Os dois tickets ficam ligados." : "Os dois tickets ficam ligados."}
-            </FieldDescription>
+            <FieldDescription id={`${redoId}-help`}>Os dois tickets ficam ligados.</FieldDescription>
           )}
         </Field>
       ) : null}

@@ -50,6 +50,8 @@ pub struct ApplyStockResultRequest {
 
 pub struct ApplyStockResultResponse {
     pub data: Option<Ticket>,
+    /// The entry of residue the ticket had when the answer came.
+    pub residue_movement_id: Option<Uuid>,
 }
 
 pub struct ApplyStockResultUseCase {
@@ -84,9 +86,13 @@ impl ApplyStockResultUseCase {
             .await?
         else {
             self.ticket_repository.answer(&request.inbox, None).await?;
-            return Ok(ApplyStockResultResponse { data: None });
+            return Ok(ApplyStockResultResponse {
+                data: None,
+                residue_movement_id: None,
+            });
         };
         let before = stock_json(&ticket);
+        let residue_movement_id = ticket.stock().residue_movement_id();
         let changed = match &request.result {
             StockResult::Posted {
                 movement_id,
@@ -112,7 +118,10 @@ impl ApplyStockResultUseCase {
         };
         if !changed {
             self.ticket_repository.answer(&request.inbox, None).await?;
-            return Ok(ApplyStockResultResponse { data: None });
+            return Ok(ApplyStockResultResponse {
+                data: None,
+                residue_movement_id,
+            });
         }
 
         let action = ActionPerformed::new(
@@ -238,6 +247,7 @@ impl ApplyStockResultUseCase {
 
         Ok(ApplyStockResultResponse {
             data: applied.then_some(ticket),
+            residue_movement_id,
         })
     }
 }
@@ -512,6 +522,34 @@ mod tests {
         assert!(ignored.is_none());
         assert_eq!(world.store.ticket(ticket.id()).unwrap(), ticket);
         assert!(world.store.actions().is_empty());
+    }
+
+    #[tokio::test]
+    async fn an_undo_answered_without_the_residue_still_undoes_and_names_the_entry_left_behind() {
+        let world = World::new().linked();
+        let ticket = world.ticket_in(StockStatus::Posted).await;
+        let residue = TicketResidue::new(Uuid::now_v7(), Uuid::now_v7(), 600_000).unwrap();
+        world.store.update_ticket(ticket.id(), |ticket| {
+            ticket.record_residue(Some(ResidueAnswer::Recorded(residue)));
+            ticket.revert().unwrap();
+        });
+
+        let response = usecase(&world)
+            .handle(
+                &system(world.company_id),
+                ApplyStockResultRequest {
+                    ticket_id: ticket.id(),
+                    result: StockResult::Reversed,
+                    inbox: inbox("weighing.TicketStockReversed"),
+                },
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(response.residue_movement_id, Some(residue.movement_id()));
+        let undone = response.data.unwrap();
+        assert_eq!(undone.stock().status(), StockStatus::Reverted);
+        assert_eq!(undone.stock().residue_answer(), None);
     }
 
     #[tokio::test]

@@ -107,7 +107,7 @@ The decisions (in review; since 2026-12-29 the buttons are "Aceitar" and "Manter
 
 ## 3. The redo link
 
-The pair of AC-78. One `Alert` (`info`, icon `Replace`, no title) under the scale block (or under the header when the ticket has no scale block, the new ticket), full width, `text-sm`:
+The pair of AC-78. Since 2026-12-29 (user, BAL-41) the system makes no pair and no suggestion; the "suggested" rows below are only for the ones it had made and nobody answered yet. One `Alert` (`info`, icon `Replace`, no title) under the scale block (or under the header when the ticket has no scale block, the new ticket), full width, `text-sm`:
 
 | Ticket | Pair | Text | Actions |
 |---|---|---|---|
@@ -115,9 +115,8 @@ The pair of AC-78. One `Alert` (`info`, icon `Replace`, no title) under the scal
 | the new one | suggested | "Possível substituto: este ticket pode ser a nova pesagem do ticket {código}, excluído na balança. Confirmar?" | "Confirmar" (`outline`, `sm`; opens the reason dialog of the old ticket with the pair chosen), "Não é este" (`ghost`, `sm`) |
 | the old one | confirmed | "Substituído pelo ticket {código} em {data hora}. Diferença no peso final: {+120 kg}." with the code a link | none |
 | the old one | suggested | "Possível substituto: ticket {código} ({+120 kg}). Confirmar?" | the same two buttons |
-| the old one | several candidates | "Possíveis substitutos: {código}, {código}." each a link | "Escolher" (opens the reason dialog) |
 
-The pairs come from `scale_redos[]`: 0 to 2 elements, because a ticket can be the new one of a pair and the old one of another (the page draws one notice per pair, the `new` one first); each has `role` (`old` or `new`), `status`, `other_ticket_id`, `other_scale_code`, `difference_kg` (a decimal string, written with the sign), `paired_at`, `confirmed_by` ("pelo sistema" or the user's name). A `rejected` pair is not drawn (only the history says it). The candidates of an old ticket with several come from `scale_redo_candidates[]` (`ticket_id`, `scale_code`, `difference_kg`). "Não é este" and "Desfazer ligação" call `POST /scale-redos/{redo_id}/reject`. The difference is the API's `difference_kg`; the screen only formats it, as in `scale-review.md`. When the old ticket still has linked items (a sale, a contract, a note, a freight), the notice adds, in `text-muted-foreground`: "Os vínculos do ticket {código antigo} não passam sozinhos para o novo ticket. Refaça-os no registro de cada um." (AC-79). Confirming or rejecting writes to the history (`scale_redo_confirmed`, `scale_redo_rejected`).
+The pairs come from `scale_redos[]`: 0 to 2 elements, because a ticket can be the new one of a pair and the old one of another (the page draws one notice per pair, the `new` one first); each has `role` (`old` or `new`), `status`, `other_ticket_id`, `other_scale_code`, `difference_kg` (a decimal string, written with the sign), `paired_at`, `confirmed_by` ("pelo sistema" or the user's name). A `rejected` pair is not drawn (only the history says it). "Não é este" and "Desfazer ligação" call `POST /scale-redos/{redo_id}/reject`. The difference is the API's `difference_kg`; the screen only formats it, as in `scale-review.md`. When the old ticket still has linked items (a sale, a contract, a note, a freight), the notice adds, in `text-muted-foreground`: "Os vínculos do ticket {código antigo} não passam sozinhos para o novo ticket. Refaça-os no registro de cada um." (AC-79). Confirming or rejecting writes to the history (`scale_redo_confirmed`, `scale_redo_rejected`).
 
 ## 4. The history ("Histórico")
 
@@ -184,7 +183,7 @@ Personal data (AC-84): the driver's name and the plates are shown on this page a
 
 | Action | What it does | Call |
 |---|---|---|
-| Open the page | as `ticket.md`; the response gains `scale_removal` (the current episode or `null`), `scale_removals[]` (all, oldest first, each with `events[]`), `scale_change`, `scale_redos[]`, `scale_redo_candidates[]`, `corrections[].changes` and `.source`; the links are `scale_removal.links[]`, read live here (ADR 0008 §R13 to §R15) | `GET /tickets/{id}` (`weighing_ticket_get`) |
+| Open the page | as `ticket.md`; the response gains `scale_removal` (the current episode or `null`), `scale_removals[]` (all, oldest first, each with `events[]`), `scale_change`, `scale_redos[]`, `corrections[].changes` and `.source`; the links are `scale_removal.links[]`, read live here (ADR 0008 §R13 to §R15) | `GET /tickets/{id}` (`weighing_ticket_get`) |
 | Estornar do estoque, Confirmar exclusão, Manter no sistema, Informar ou alterar o motivo, Confirmar, Não é este | the dialogs of `scale-review.md` and `scale-removal-reason.md` | as there |
 | Corrigir ticket | goes to the correction | none |
 | Mostrar mais antigas | shows 10 more entries of the history | none |

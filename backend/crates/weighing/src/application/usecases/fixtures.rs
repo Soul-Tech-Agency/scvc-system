@@ -17,6 +17,7 @@ use crate::application::ports::fakes::partner_directory::FakePartnerDirectory;
 use crate::application::ports::fakes::product_catalog::FakeProductCatalog;
 use crate::application::ports::product_catalog::CatalogProduct;
 use crate::application::repositories::fakes::store::FakeStore;
+use crate::application::repositories::traits::ticket_repository::{RedoWrite, TicketRepository};
 use crate::application::usecases::ticket::register::{
     ImportedCodeRequest, ImportedDiscountRequest, ImportedParticipantRequest,
     RegisterTicketRequest, RegisterTicketUseCase,
@@ -25,11 +26,12 @@ use crate::application::usecases::ticket::{AliasReaders, TicketSources};
 use crate::enterprise::entities::participant_alias::ParticipantAlias;
 use crate::enterprise::entities::product_alias::ProductAlias;
 use crate::enterprise::entities::scale::Scale;
+use crate::enterprise::entities::scale_redo::{ScaleRedo, ScaleRedoRecord};
 use crate::enterprise::entities::ticket::Ticket;
 use crate::enterprise::value_objects::deletion_reason::DeletionReason;
 use crate::enterprise::value_objects::participant_link::ParticipantLink;
 use crate::enterprise::value_objects::presence::PresenceReport;
-use crate::enterprise::value_objects::scale_review::ReviewGates;
+use crate::enterprise::value_objects::scale_review::{RedoMatch, RedoStatus, ReviewGates};
 use crate::enterprise::value_objects::stock_status::StockStatus;
 
 pub fn owner(company_id: Uuid) -> Actor {
@@ -82,6 +84,35 @@ pub fn moment(text: &str) -> DateTime<Utc> {
 
 pub fn decimal(text: &str) -> Decimal {
     Decimal::from_str(text).unwrap()
+}
+
+/// A pair the system suggested while it still did, stored and not answered yet.
+pub async fn suggested_before(
+    repository: &dyn TicketRepository,
+    old: &Ticket,
+    new_ticket_id: Uuid,
+) -> Uuid {
+    let redo = ScaleRedo::restore(ScaleRedoRecord {
+        id: Uuid::now_v7(),
+        old_ticket_id: old.id(),
+        new_ticket_id,
+        status: RedoStatus::Suggested,
+        matched_on: vec![RedoMatch::ScaleCode],
+        suggested_at: moment("2026-12-28T12:00:00Z"),
+        resolved_at: None,
+        resolved_by_user_id: None,
+    })
+    .unwrap();
+    let id = redo.id();
+    let write = RedoWrite {
+        redo,
+        read_as: None,
+    };
+    repository
+        .save_redos(old.company_id(), None, &[write], &[])
+        .await
+        .unwrap();
+    id
 }
 
 pub fn scale(company_id: Uuid, name: &str) -> Scale {

@@ -500,7 +500,6 @@ pub fn ticket_links_router(pool: PgPool, links: Arc<dyn TicketLinkDirectory>) ->
         ticket::RedoMatchData,
         ticket::RedoRoleData,
         ticket::ScaleRedoData,
-        ticket::ScaleRedoCandidateData,
         ticket::ScaleRemovalStatusData,
         ticket::ScaleReviewReasonData,
         ticket::ScaleChangeDecisionBody,

@@ -17,6 +17,13 @@ import { TicketPage } from "./ticket-page";
 import { STATUS_HEADING_ID } from "./ticket-status-block";
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
+const flag = vi.hoisted(() => ({ approval: false }));
+vi.mock("../lib/manual-ticket", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../lib/manual-ticket")>()),
+  get MANUAL_APPROVAL_OFFERED() {
+    return flag.approval;
+  },
+}));
 
 vi.setConfig({ testTimeout: 30_000 });
 
@@ -46,7 +53,10 @@ const refused = ticketWith(
 );
 
 describe("a manual ticket that waits for approval", () => {
-  beforeEach(() => resetNavigation());
+  beforeEach(() => {
+    resetNavigation();
+    flag.approval = false;
+  });
 
   it("goes to the stock only after the person confirms what they read", async () => {
     let current = waiting;
@@ -165,6 +175,39 @@ describe("a manual ticket that waits for approval", () => {
 
     expect(await screen.findByText(WAITING_TEXT)).toBeInTheDocument();
     expect(bodies).toEqual([{ harvest_id: safra.id }]);
+  });
+
+  it.each([true, false])(
+    "warns about another harvest on a ticket typed before the rule only while the approval is on (%s)",
+    async (on) => {
+      flag.approval = on;
+      serveRecords();
+      serveTicket(ticketWith({ stock_status: "reverted", stock_rejection: null }, undefined));
+      renderPage(<TicketPage id={MANUAL_TICKET_ID} />);
+
+      await userEvent.click(await screen.findByRole("button", { name: "Relançar no estoque" }));
+      const dialog = await screen.findByRole("dialog", { name: "Relançar o ticket M-12 no estoque?" });
+      expect(within(dialog).queryByText(HARVEST_ASKS_APPROVAL)).not.toBeInTheDocument();
+      await pick("Safra (opcional)", /Soja 2026\/27/);
+
+      expect(within(dialog).queryAllByText(HARVEST_ASKS_APPROVAL)).toHaveLength(on ? 1 : 0);
+    },
+  );
+
+  it("warns as soon as the dialog opens when the chosen harvest was removed, because none is sent", async () => {
+    serveRecords();
+    serveTicket(
+      ticketWith(
+        { stock_status: "reverted", stock_rejection: null, harvest_id: "01960000-0000-7000-8000-0000000000ff", harvest_name: null },
+        { status: "approved", version: 6, ...ANA },
+      ),
+    );
+    renderPage(<TicketPage id={MANUAL_TICKET_ID} />);
+
+    await userEvent.click(await screen.findByRole("button", { name: "Relançar no estoque" }));
+    const dialog = await screen.findByRole("dialog", { name: "Relançar o ticket M-12 no estoque?" });
+
+    expect(within(dialog).getByText(HARVEST_ASKS_APPROVAL)).toBeInTheDocument();
   });
 
   it("tells who cannot decide whom to ask", async () => {

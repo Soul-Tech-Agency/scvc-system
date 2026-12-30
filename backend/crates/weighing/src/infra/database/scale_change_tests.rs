@@ -18,7 +18,7 @@ use crate::application::repositories::traits::scale_repository::ScaleRepository;
 use crate::application::repositories::traits::ticket_repository::{
     ReversalCap, TicketFilter, TicketRepository,
 };
-use crate::application::usecases::fixtures::{integration, owner};
+use crate::application::usecases::fixtures::{integration, owner, suggested_before};
 use crate::application::usecases::ticket::apply_stock_result::{
     ApplyStockResultRequest, ApplyStockResultUseCase, StockResult,
 };
@@ -369,41 +369,33 @@ async fn the_routes_list_and_count_a_change_in_review_alike(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = false)]
-async fn a_ticket_deleted_and_redone_with_the_same_code_is_only_suggested_through_the_database(
+async fn no_job_links_a_deleted_ticket_to_the_one_made_again_and_a_pair_from_before_stays(
     pool: PgPool,
 ) {
     let bench = Bench::new(pool).await;
-    let old = bench.posted("9001").await;
-    ReportScalePresenceUseCase::new(bench.pg.tickets(), bench.pg.sources())
-        .handle(
-            &integration(bench.pg.company_id(), &["ticket:create"]),
-            ReportScalePresenceRequest {
-                scale_id: bench.pg.world.scale.id(),
-                external_id: "9001".to_string(),
-                present: Some(false),
-                observed_at: Some((Utc::now() - Duration::seconds(30)).to_rfc3339()),
-                removed_at_scale_at: None,
-                backlog: false,
-                source: None,
-            },
-        )
-        .await
-        .unwrap();
-    let mut redo = bench.pg.request();
-    redo.external_id = "9002".to_string();
-    redo.gross_weight_kg = 33_120;
-    let new = bench.pg.import(redo).await;
+    let (old, new) = deleted_and_made_again(&bench).await;
+    let read = async || {
+        GetTicketUseCase::new(bench.pg.tickets(), bench.pg.sources())
+            .handle(
+                &owner(bench.pg.company_id()),
+                GetTicketRequest { id: old.id() },
+            )
+            .await
+            .unwrap()
+    };
 
     bench.run_jobs().await;
 
-    let got = GetTicketUseCase::new(bench.pg.tickets(), bench.pg.sources())
-        .handle(
-            &owner(bench.pg.company_id()),
-            GetTicketRequest { id: old.id() },
-        )
-        .await
-        .unwrap();
+    let got = read().await;
+    assert!(got.redos.is_empty());
+    assert!(got.data.pending_scale_removal().unwrap().reason().is_none());
+
+    let pair = suggested_before(bench.pg.tickets().as_ref(), &old, new.id()).await;
+    bench.run_jobs().await;
+
+    let got = read().await;
     assert_eq!(got.redos.len(), 1);
+    assert_eq!(got.redos[0].redo.id(), pair);
     assert_eq!(got.redos[0].redo.status(), RedoStatus::Suggested);
     assert_eq!(got.redos[0].redo.new_ticket_id(), new.id());
     assert_eq!(got.redos[0].other_scale_code, new.scale_code());
@@ -458,6 +450,15 @@ async fn the_change_episodes_are_exported_with_the_company(pool: PgPool) {
     assert!(text.contains("gross_weight_kg"));
 }
 
+async fn deleted_and_made_again(bench: &Bench) -> (Ticket, Ticket) {
+    let old = bench.posted("9001").await;
+    report_deleted(bench, "9001").await;
+    let mut again = bench.pg.request();
+    again.external_id = "9002".to_string();
+    again.gross_weight_kg = 33_120;
+    (old, bench.pg.import(again).await)
+}
+
 async fn report_deleted(bench: &Bench, external_id: &str) {
     ReportScalePresenceUseCase::new(bench.pg.tickets(), bench.pg.sources())
         .handle(
@@ -505,66 +506,11 @@ async fn no_participant_name_is_copied_into_the_change_or_correction_history(poo
 }
 
 #[sqlx::test(migrations = false)]
-async fn a_deletion_or_a_new_ticket_beyond_48_hours_is_not_paired_through_the_database(
-    pool: PgPool,
-) {
+async fn a_pair_of_another_company_is_not_found_and_a_rejected_one_stays_rejected(pool: PgPool) {
     let bench = Bench::new(pool).await;
-    let old = bench.posted("9001").await;
-    report_deleted(&bench, "9001").await;
-    let mut redo = bench.pg.request();
-    redo.external_id = "9002".to_string();
-    let new = bench.pg.import(redo).await;
-    sqlx::query("UPDATE weighing.tickets SET created_at = now() - interval '3 days' WHERE id = $1")
-        .bind(new.id())
-        .execute(&bench.pg.pool)
-        .await
-        .unwrap();
-
-    bench.run_jobs().await;
-    let none: Vec<(Uuid,)> = sqlx::query_as("SELECT id FROM weighing.ticket_scale_redos")
-        .fetch_all(&bench.pg.pool)
-        .await
-        .unwrap();
-    assert!(none.is_empty());
-
-    sqlx::query("UPDATE weighing.tickets SET created_at = now() WHERE id = $1")
-        .bind(new.id())
-        .execute(&bench.pg.pool)
-        .await
-        .unwrap();
-    sqlx::query(
-        "UPDATE weighing.ticket_scale_removals SET detected_at = now() - interval '49 hours'
-         WHERE ticket_id = $1",
-    )
-    .bind(old.id())
-    .execute(&bench.pg.pool)
-    .await
-    .unwrap();
-
-    bench.run_jobs().await;
-    let none: Vec<(Uuid,)> = sqlx::query_as("SELECT id FROM weighing.ticket_scale_redos")
-        .fetch_all(&bench.pg.pool)
-        .await
-        .unwrap();
-    assert!(none.is_empty());
-}
-
-#[sqlx::test(migrations = false)]
-async fn a_pair_of_another_company_is_not_found_and_a_rejected_one_is_not_paired_again(
-    pool: PgPool,
-) {
-    let bench = Bench::new(pool).await;
-    bench.posted("9001").await;
-    report_deleted(&bench, "9001").await;
-    let mut redo = bench.pg.request();
-    redo.external_id = "9002".to_string();
-    bench.pg.import(redo).await;
-    bench.run_jobs().await;
-    let (pair,): (Uuid,) = sqlx::query_as("SELECT id FROM weighing.ticket_scale_redos")
-        .fetch_one(&bench.pg.pool)
-        .await
-        .unwrap();
+    let (old, new) = deleted_and_made_again(&bench).await;
     let repository = bench.pg.tickets();
+    let pair = suggested_before(repository.as_ref(), &old, new.id()).await;
 
     assert!(
         repository
@@ -602,13 +548,9 @@ async fn a_pair_of_another_company_is_not_found_and_a_rejected_one_is_not_paired
 #[sqlx::test(migrations = false)]
 async fn the_batched_open_pairs_leave_out_rejected_ones_and_other_companies(pool: PgPool) {
     let bench = Bench::new(pool).await;
-    let old = bench.posted("9001").await;
-    report_deleted(&bench, "9001").await;
-    let mut redo = bench.pg.request();
-    redo.external_id = "9002".to_string();
-    let new = bench.pg.import(redo).await;
-    bench.run_jobs().await;
+    let (old, new) = deleted_and_made_again(&bench).await;
     let repository = bench.pg.tickets();
+    suggested_before(repository.as_ref(), &old, new.id()).await;
     let ids = [old.id(), new.id()];
 
     let open = repository

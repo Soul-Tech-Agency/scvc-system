@@ -12,7 +12,7 @@ use crate::enterprise::entities::discount_alias::DiscountAlias;
 use crate::enterprise::entities::participant_alias::ParticipantAlias;
 use crate::enterprise::entities::product_alias::ProductAlias;
 use crate::enterprise::entities::scale::Scale;
-use crate::enterprise::entities::scale_redo::{RedoCandidate, ScaleRedo};
+use crate::enterprise::entities::scale_redo::ScaleRedo;
 use crate::enterprise::entities::scale_removal::ScaleRemoval;
 use crate::enterprise::entities::ticket::{PresenceStep, Ticket};
 use crate::enterprise::value_objects::awaiting_alert::AlertReason;
@@ -660,26 +660,6 @@ pub trait TicketRepository: Send + Sync {
         company_id: Uuid,
         id: Uuid,
     ) -> Result<Option<ScaleRedo>, RepositoryError>;
-
-    /// The tickets that may be the redo of `old`: same scale and direction,
-    /// not removed and not held by a deletion, received within 48 hours of
-    /// `around`, with the same producer and product aliases, not paired yet
-    /// and never rejected for `old`; oldest first.
-    async fn redo_candidates(
-        &self,
-        old: &Ticket,
-        around: DateTime<Utc>,
-    ) -> Result<Vec<RedoCandidate>, RepositoryError>;
-
-    /// Tickets of every company, not removed, with a deletion episode not
-    /// returned detected after `since` and no pair as the old ticket; by
-    /// `(detected_at, episode id)` after `after`, at most `limit`.
-    async fn redos_due(
-        &self,
-        since: DateTime<Utc>,
-        after: Option<DueRemoval>,
-        limit: i64,
-    ) -> Result<Vec<DueRemoval>, RepositoryError>;
 
     /// Writes the pairs (new ones inserted, known ones updated while still
     /// in the status they were read in) with their records, and the ticket's
