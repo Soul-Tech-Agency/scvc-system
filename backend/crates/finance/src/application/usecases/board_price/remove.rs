@@ -6,6 +6,8 @@ use super::board_price_json;
 use crate::application::repositories::traits::unit_of_work::Changes;
 use crate::application::usecases::{Repositories, rule};
 use crate::enterprise::entities::board_price::BoardPrice;
+use crate::enterprise::value_objects::calendar::date_of;
+use crate::enterprise::value_objects::period_touch::PeriodTouch;
 
 pub struct RemoveBoardPriceRequest {
     pub id: Uuid,
@@ -57,6 +59,10 @@ impl RemoveBoardPriceUseCase {
         )
         .before(board_price_json(&entry));
         let mut changes = Changes::audited(action);
+        changes.periods.push(PeriodTouch::month(
+            entry.company_id(),
+            date_of(entry.effective_at()),
+        ));
         changes.deleted_board_prices.push(entry.clone());
         self.repositories.unit_of_work.commit(changes).await?;
 
@@ -71,6 +77,21 @@ mod tests {
     use super::*;
     use crate::application::usecases::fixtures::{Kit, date, sacks};
     use crate::enterprise::entities::purchase::{Purchase, PurchaseDraft, SpotPrice};
+
+    #[tokio::test]
+    async fn a_lousa_of_a_closed_month_is_not_deleted() {
+        let kit = Kit::new();
+        let entry = kit.board_price(kit.soybean.id, "2026-03-10T11:00:00Z", 12_000);
+        kit.store.close_month(kit.company_id, date("2026-03-01"));
+
+        assert!(matches!(
+            RemoveBoardPriceUseCase::new(kit.repositories.clone())
+                .handle(&kit.owner(), RemoveBoardPriceRequest { id: entry.id() })
+                .await,
+            Err(UseCaseError::PeriodClosed { month, .. }) if month == date("2026-03-01")
+        ));
+        assert_eq!(kit.store.state().board_prices, [entry]);
+    }
 
     #[tokio::test]
     async fn deletes_an_entry_nobody_used() {

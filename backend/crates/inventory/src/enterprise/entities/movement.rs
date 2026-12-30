@@ -1,4 +1,7 @@
-use chrono::{DateTime, SubsecRound, Utc};
+use std::collections::BTreeSet;
+
+use chrono::{DateTime, Datelike, Days, NaiveDate, SubsecRound, Utc};
+use chrono_tz::America::Sao_Paulo;
 use shared_kernel::DomainError;
 use shared_kernel::value_objects::{MovementKind, TransferPurpose, capped_money};
 use uuid::Uuid;
@@ -463,6 +466,20 @@ impl Movement {
 
     pub fn occurred_at(&self) -> DateTime<Utc> {
         self.occurred_at
+    }
+
+    /// The first day of its month in Brasília, which the financeiro closes.
+    pub fn month(&self) -> NaiveDate {
+        let on = self.occurred_at.with_timezone(&Sao_Paulo).date_naive();
+        on - Days::new(u64::from(on.day0()))
+    }
+
+    /// The company and month whose close refuses it, one per company of its lines.
+    pub fn periods(&self) -> BTreeSet<(Uuid, NaiveDate)> {
+        self.lines
+            .iter()
+            .map(|line| (line.company_id, self.month()))
+            .collect()
     }
 
     pub fn created_at(&self) -> DateTime<Utc> {

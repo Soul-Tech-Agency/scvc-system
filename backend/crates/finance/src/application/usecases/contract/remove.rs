@@ -11,7 +11,7 @@ use super::{contract_json, label_ids};
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::repositories::traits::unit_of_work::{ContractMark, ContractNoticeMark};
 use crate::application::usecases::brokerage::{
-    books_json, brokers, linked_refusal, remove_brokerages, write_books,
+    Book, books_json, brokers, linked_refusal, remove_brokerages, write_books,
 };
 use crate::application::usecases::contract_attachment::{delete_objects, removal_action, remover};
 use crate::application::usecases::{Labels, Ports, Repositories, load_labels, rule};
@@ -122,6 +122,9 @@ impl RemoveContractUseCase {
             });
         }
         write_books(&books, &mut changes);
+        changes
+            .periods
+            .extend(books.iter().flat_map(Book::touched_months));
         changes.deleted_links = links;
         let mut removed = Vec::new();
         let kept: Vec<&ContractAttachment> = attachments
@@ -233,6 +236,36 @@ mod tests {
 
         assert!(removed.is_removed());
         assert!(kit.store.state().links.is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_contract_with_a_commission_of_a_closed_month_is_not_removed() {
+        use crate::enterprise::value_objects::commission_rate::CommissionRate;
+
+        let kit = Kit::new();
+        let sale = kit.contract(
+            ContractKind::Sale,
+            500,
+            Pricing::Fixed(6_500),
+            PaymentModality::OnDelivery,
+            None,
+            None,
+        );
+        kit.brokerage(&sale, CommissionRate::Fixed(5_000), None);
+        let earned_on = kit.commissions()[0].earned_on();
+        kit.store.close_month(kit.company_id, earned_on);
+
+        assert!(matches!(
+            RemoveContractUseCase::new(
+                kit.repositories.clone(),
+                kit.ports.clone(),
+                kit.storage.clone(),
+            )
+            .handle(&kit.owner(), RemoveContractRequest { id: sale.id() })
+            .await,
+            Err(UseCaseError::PeriodClosed { .. })
+        ));
+        assert_eq!(kit.commissions().len(), 1);
     }
 
     #[tokio::test]

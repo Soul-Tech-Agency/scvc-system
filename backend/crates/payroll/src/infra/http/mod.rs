@@ -39,6 +39,7 @@ use utoipa::openapi::{Content, Ref, RefOr, ResponseBuilder};
 use utoipa::{Modify, OpenApi};
 
 use crate::application::ports::clock::{Clock, SystemClock};
+use crate::application::ports::closed_months::ClosedMonths;
 use crate::application::ports::company_directory::CompanyDirectory;
 use crate::application::ports::employee_directory::EmployeeDirectory;
 use crate::application::ports::farming_directory::FarmingDirectory;
@@ -125,6 +126,8 @@ pub struct Ports {
     pub fields: Arc<dyn FarmingDirectory>,
     pub finance: Arc<dyn FinanceDirectory>,
     pub storage: Arc<dyn FileStorage>,
+    /// Asked inside the write's transaction: give it connections of its own.
+    pub closed_months: Arc<dyn ClosedMonths>,
 }
 
 pub(crate) struct UseCases {
@@ -200,14 +203,19 @@ pub(crate) fn usecases(
     let rubrics: Arc<dyn RubricRepository> = Arc::new(PgRubricRepository::new(pool.clone()));
     let centers: Arc<dyn CostCenterRepository> =
         Arc::new(PgCostCenterRepository::new(pool.clone()));
-    let runs: Arc<dyn RunRepository> = Arc::new(PgRunRepository::new(pool.clone()));
+    let closed_months = ports.closed_months.clone();
+    let runs: Arc<dyn RunRepository> =
+        Arc::new(PgRunRepository::new(pool.clone(), closed_months.clone()));
     let documents: Arc<dyn DocumentRepository> = Arc::new(PgDocumentRepository::new(pool.clone()));
     let imports: Arc<dyn ImportRepository> = Arc::new(PgImportRepository::new(pool.clone()));
     let openings: Arc<dyn ProvisionOpeningRepository> =
         Arc::new(PgProvisionOpeningRepository::new(pool.clone()));
-    let allocations: Arc<dyn AllocationRepository> =
-        Arc::new(PgAllocationRepository::new(pool.clone()));
-    let guides: Arc<dyn GuideRepository> = Arc::new(PgGuideRepository::new(pool.clone()));
+    let allocations: Arc<dyn AllocationRepository> = Arc::new(PgAllocationRepository::new(
+        pool.clone(),
+        closed_months.clone(),
+    ));
+    let guides: Arc<dyn GuideRepository> =
+        Arc::new(PgGuideRepository::new(pool.clone(), closed_months));
     let codes: Arc<dyn RevenueCodeRepository> =
         Arc::new(PgRevenueCodeRepository::new(pool.clone()));
     let snapshot_sources = SnapshotSources {
@@ -347,7 +355,7 @@ pub fn router_with_uploads(pool: PgPool, ports: Ports, uploads: Arc<dyn StagedUp
 
 /// The precheck of `UploadPurpose::PayrollRunDocument`, for `POST /uploads`.
 pub fn run_document_precheck(pool: PgPool) -> RunDocumentPrecheck {
-    RunDocumentPrecheck::new(Arc::new(PgRunRepository::new(pool)))
+    RunDocumentPrecheck::new(Arc::new(PgRunRepository::read_only(pool)))
 }
 
 pub(crate) fn routes(state: Arc<UseCases>) -> Router {

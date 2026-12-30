@@ -32,7 +32,8 @@ impl CompanyFiscalRepository for PgCompanyFiscalRepository {
             invoice_imports,
             invoice_import_idempotency,
             write_idempotency,
-        ): (i64, i64, i64, i64, i64, i64, i64, i64, i64) = sqlx::query_as(
+            number_voidings,
+        ): (i64, i64, i64, i64, i64, i64, i64, i64, i64, i64) = sqlx::query_as(
             "SELECT
                (SELECT count(*) FROM fiscal.profiles WHERE company_id = $1),
                (SELECT count(*) FROM fiscal.product_taxes WHERE company_id = $1),
@@ -42,7 +43,8 @@ impl CompanyFiscalRepository for PgCompanyFiscalRepository {
                (SELECT count(*) FROM fiscal.invoices WHERE company_id = $1),
                (SELECT count(*) FROM fiscal.invoice_imports WHERE company_id = $1),
                (SELECT count(*) FROM fiscal.invoice_import_idempotency WHERE company_id = $1),
-               (SELECT count(*) FROM fiscal.write_idempotency WHERE company_id = $1)",
+               (SELECT count(*) FROM fiscal.write_idempotency WHERE company_id = $1),
+               (SELECT count(*) FROM fiscal.number_voidings WHERE company_id = $1)",
         )
         .bind(company_id)
         .fetch_one(&self.pool)
@@ -57,6 +59,7 @@ impl CompanyFiscalRepository for PgCompanyFiscalRepository {
             invoice_imports,
             invoice_import_idempotency,
             write_idempotency,
+            number_voidings,
         })
     }
 
@@ -75,6 +78,8 @@ impl CompanyFiscalRepository for PgCompanyFiscalRepository {
                DELETE FROM fiscal.invoice_import_idempotency WHERE company_id = $1),
              keys AS (
                DELETE FROM fiscal.write_idempotency WHERE company_id = $1),
+             voidings AS (
+               DELETE FROM fiscal.number_voidings WHERE company_id = $1),
              tombstones AS (
                DELETE FROM fiscal.pending_object_deletions WHERE company_id = $1)
              DELETE FROM fiscal.invoice_imports WHERE company_id = $1",
@@ -176,6 +181,29 @@ mod tests {
         .bind(import_id)
         .bind(Uuid::now_v7())
         .bind(Uuid::now_v7())
+        .execute(pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO fiscal.number_voidings
+               (id, company_id, environment, series, first_number, last_number, year, reason,
+                status, sent_at)
+             VALUES (gen_random_uuid(), $1, 'homologation', 1, 3, 4, 2026,
+                     'Números pulados no sistema', 'sending', now())",
+        )
+        .bind(company_id)
+        .execute(pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO fiscal.number_voidings
+               (id, company_id, environment, series, first_number, last_number, year, reason,
+                status, sent_at, code, message, protocol, registered_at, xml)
+             VALUES (gen_random_uuid(), $1, 'production', 1, 3, 3, 2026,
+                     'Número pulado no sistema', 'registered', now(), '102', 'Homologada',
+                     '141260000000102', now(), '\\x3c612f3e')",
+        )
+        .bind(company_id)
         .execute(pool)
         .await
         .unwrap();
@@ -290,8 +318,19 @@ mod tests {
                 invoice_imports: 1,
                 invoice_import_idempotency: 1,
                 write_idempotency: 1,
+                number_voidings: 2,
             }
         );
+        let voidings = async || -> Vec<String> {
+            sqlx::query_scalar(
+                "SELECT v::text FROM fiscal.number_voidings v WHERE company_id = $1 ORDER BY id",
+            )
+            .bind(other)
+            .fetch_all(&pool)
+            .await
+            .unwrap()
+        };
+        let untouched = voidings().await;
         assert!(
             repository
                 .purge(company_id, &action(company_id), &event)
@@ -307,6 +346,7 @@ mod tests {
 
         assert!(repository.count(company_id).await.unwrap().is_empty());
         assert_eq!(repository.count(other).await.unwrap(), counts);
+        assert_eq!(voidings().await, untouched);
         let files: i64 = sqlx::query_scalar("SELECT count(*) FROM fiscal.invoice_files")
             .fetch_one(&pool)
             .await

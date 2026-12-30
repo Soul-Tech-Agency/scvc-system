@@ -24,6 +24,11 @@ pub struct FiscalNoteChanged {
     pub issued_on: Option<NaiveDate>,
     #[serde(default)]
     pub replay: bool,
+    #[serde(default)]
+    pub number: Option<i64>,
+    /// An issued note of the SEFAZ test environment; false in older events.
+    #[serde(default)]
+    pub homologation: bool,
 }
 
 impl FiscalNoteChanged {
@@ -63,6 +68,8 @@ mod tests {
             version: 3,
             issued_on: NaiveDate::from_ymd_opt(2026, 5, 14),
             replay: true,
+            number: None,
+            homologation: false,
         });
         assert_round_trip(FiscalNoteChanged {
             company_id: Uuid::now_v7(),
@@ -75,6 +82,8 @@ mod tests {
             version: 1,
             issued_on: None,
             replay: false,
+            number: None,
+            homologation: false,
         });
     }
 
@@ -93,6 +102,8 @@ mod tests {
             version: 7,
             issued_on: NaiveDate::from_ymd_opt(2026, 5, 14),
             replay: true,
+            number: None,
+            homologation: false,
         };
 
         assert_eq!(FiscalNoteChanged::TYPE, "FiscalNoteChanged");

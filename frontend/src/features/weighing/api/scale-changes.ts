@@ -35,6 +35,7 @@ export type ScaleChange = {
   resolved_at: string | null;
   resolved_by: ScalePerson | null;
   decision_reason: string | null;
+  closed_month?: string | null;
 };
 
 export type ScaleRedoActor = { kind: "system" | "user" | (string & {}); user_id: string | null; name: string | null };

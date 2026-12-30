@@ -413,6 +413,9 @@ impl UpdateContractUseCase {
             }
             changes.contract_qualities.extend(quality);
             write_books(&books, &mut changes);
+            changes
+                .periods
+                .extend(books.iter().flat_map(Book::touched_months));
             self.repositories
                 .unit_of_work
                 .commit(changes)
@@ -2395,6 +2398,72 @@ mod tests {
             assert_eq!(values(&kit), [Some(6_000), Some(6_000)]);
             assert_eq!(kit.broker_payable(brokerage.id()).unwrap().amount(), 12_000);
             assert_eq!(current(&kit).unwrap().id(), brokerage.id());
+        }
+
+        #[tokio::test]
+        async fn a_new_rate_never_values_again_a_commission_of_a_closed_month() {
+            let kit = Kit::new();
+            let (contract, _) = brokered(&kit, Some("2026-06-30")).await;
+            let before = values(&kit);
+            let closed = "2026-03-01".parse().unwrap();
+            kit.store.close_month(kit.company_id, closed);
+
+            let refused = change(
+                &kit,
+                &contract,
+                set(BrokerageInput {
+                    rate: per_sack(12),
+                    ..BrokerageInput::default()
+                }),
+            )
+            .await;
+
+            assert!(matches!(
+                refused,
+                Err(UseCaseError::PeriodClosed { month, .. }) if month == closed
+            ));
+            assert_eq!(values(&kit), before);
+        }
+
+        #[tokio::test]
+        async fn the_brokers_bill_and_his_commissions_do_not_change_in_a_closed_month() {
+            let other = Uuid::now_v7();
+            let due_on = |due_on: Option<&str>| {
+                set(BrokerageInput {
+                    due_on: Some(due_on.map(date)),
+                    ..BrokerageInput::default()
+                })
+            };
+            let new_broker = set(BrokerageInput {
+                broker_id: Some(other),
+                ..BrokerageInput::default()
+            });
+            for (closed, patch) in [
+                ("2026-06-01", due_on(Some("2026-07-31"))),
+                ("2026-07-01", due_on(Some("2026-07-31"))),
+                ("2026-06-01", due_on(None)),
+                ("2026-06-01", new_broker.clone()),
+                ("2026-03-01", new_broker),
+                ("2026-06-01", Some(BrokeragePatch::Remove)),
+            ] {
+                let kit = Kit::new();
+                let (contract, brokerage) = brokered(&kit, Some("2026-06-30")).await;
+                kit.partners.set(kit.company_id, other, "Outro Corretor");
+                kit.store.close_month(kit.company_id, date(closed));
+
+                let refused = change(&kit, &contract, patch).await;
+
+                assert!(
+                    matches!(
+                        refused,
+                        Err(UseCaseError::PeriodClosed { month, .. }) if month == date(closed)
+                    ),
+                    "{closed}"
+                );
+                let payable = kit.broker_payable(brokerage.id()).unwrap();
+                assert_eq!(payable.partner_id(), Some(kit.broker));
+                assert_eq!(payable.installments()[0].due_on(), date("2026-06-30"));
+            }
         }
 
         #[tokio::test]

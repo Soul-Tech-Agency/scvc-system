@@ -953,7 +953,8 @@ async fn purchase(http: &Http) -> Case {
         json!({
             "producer_id": kit.producer, "product_id": kit.soybean.id,
             "harvest_id": kit.harvest.id, "quantity": sacks * SACK,
-            "purchased_on": "2026-03-10", "spot_price": {}, "withholding_tax_ids": [tax]
+            "purchased_on": "2026-03-10", "spot_price": {}, "producer_note": "with_note",
+            "withholding_tax_ids": [tax]
         })
     };
     Case {
@@ -1078,7 +1079,10 @@ async fn a_purchase_whose_price_or_taxes_changed_since_is_shown_only_to_who_read
     };
     unpriced.body.as_object_mut().unwrap().remove("spot_price");
     for (case, change) in [
-        (&taxed, json!({ "withholding_tax_ids": [] })),
+        (
+            &taxed,
+            json!({ "withholding_tax_ids": [], "withholding_reason": "Produtor isento por liminar" }),
+        ),
         (&unpriced, json!({ "spot_price": {} })),
     ] {
         let (clerk, key) = (case.clerk(&http), Uuid::now_v7());
@@ -1106,7 +1110,7 @@ async fn a_purchase_whose_note_answer_changed_since_is_shown_only_to_who_reads(p
         &http,
         Method::PATCH,
         &uri_of(case.uri, &saved),
-        json!({ "producer_note": "with_note" }),
+        json!({ "producer_note": "note_to_come" }),
     )
     .await;
 
@@ -1116,7 +1120,7 @@ async fn a_purchase_whose_note_answer_changed_since_is_shown_only_to_who_reads(p
         .await;
 
     assert_eq!(refused, "idempotency_key_reused");
-    assert_eq!(shown["data"]["producer_note"], "with_note");
+    assert_eq!(shown["data"]["producer_note"], "note_to_come");
     assert_eq!(shown["data"]["net_value"], saved["data"]["net_value"]);
 }
 

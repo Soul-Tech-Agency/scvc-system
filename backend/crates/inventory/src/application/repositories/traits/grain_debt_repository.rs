@@ -5,7 +5,7 @@ use shared_kernel::idempotency::{Attempt, Stored};
 use shared_kernel::{Page, PageRequest, RepositoryError};
 use uuid::Uuid;
 
-use super::movement_repository::{RecordMovements, Shortfall};
+use super::movement_repository::{ClosedMonth, RecordMovements, Shortfall};
 use crate::enterprise::entities::grain_debt_action::GrainDebtAction;
 use crate::enterprise::entities::movement::Movement;
 use crate::enterprise::value_objects::grain_debt_action_kind::GrainDebtActionKind;
@@ -60,6 +60,7 @@ pub enum ChargeOutcome {
     InsufficientStock(Shortfall),
     Overflow(usize),
     Unavailable(&'static str),
+    PeriodClosed(ClosedMonth),
 }
 
 #[async_trait]

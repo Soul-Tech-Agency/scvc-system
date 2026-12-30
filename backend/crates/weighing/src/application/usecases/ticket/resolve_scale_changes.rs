@@ -178,7 +178,9 @@ impl ResolveScaleChangesUseCase {
         let Some(links) = self.read_links(key).await else {
             return Ok(None);
         };
-        let (cap, cap_reached) = if gates.is_empty() && links.is_empty() {
+        let month_closed = aliases.closed_for_change(&ticket, &change).is_some();
+        let free = gates.is_empty() && links.is_empty() && !month_closed;
+        let (cap, cap_reached) = if free {
             self.cap(&scale, now).await?
         } else {
             (0, false)
@@ -188,8 +190,11 @@ impl ResolveScaleChangesUseCase {
         let mut cap_notice = None;
         let mut review_noticed = false;
         let mut reversal_cap = None;
-        let after = if !gates.is_empty() || !links.is_empty() || cap_reached {
+        let after = if !free || cap_reached {
             let mut reasons = gates;
+            if month_closed {
+                reasons.push(ReviewReason::MonthClosed);
+            }
             if !links.is_empty() {
                 reasons.push(ReviewReason::Linked);
             }

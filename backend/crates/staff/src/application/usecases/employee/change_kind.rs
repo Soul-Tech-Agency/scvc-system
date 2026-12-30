@@ -315,13 +315,16 @@ mod tests {
     use super::*;
     use crate::application::ports::fakes::finance_directory::FakeFinanceDirectory;
     use crate::application::ports::finance_directory::DirectoryPaidSalary;
+    use crate::application::repositories::traits::salary_ledger_repository::SalaryLedgerRepository;
     use crate::application::usecases::employee::register::{
         RegisterEmployeeRequest, RegisterEmployeeUseCase,
     };
     use crate::application::usecases::fixtures::{
         World, at, clock_on, date, invalid_field, member, owner, rule_code,
     };
-    use crate::enterprise::entities::salary_launch::SalaryLaunchStatus::Requested;
+    use crate::enterprise::entities::salary_launch::SalaryLaunchStatus::{
+        self, Rejected, Requested,
+    };
 
     fn usecase(
         world: &World,
@@ -550,6 +553,59 @@ mod tests {
             .map(|launch| (launch.employee_id(), launch.awaits_withdrawal()))
             .collect();
         assert_eq!(november, [(carlos.id(), true), (response.data.id(), false)]);
+    }
+
+    #[tokio::test]
+    async fn a_month_waiting_for_a_reopen_stays_with_the_old_record_and_is_launched_once() {
+        let world = World::new();
+        let carlos = carlos(&world).await;
+        let waiting = world.store.launches()[0].id();
+        world.store.update_launch(waiting, |row| {
+            row.rejected("period_closed", at(date("2026-12-02"), "08:00"));
+        });
+        let owners = |month: &str| -> Vec<(Uuid, SalaryLaunchStatus)> {
+            world
+                .store
+                .launches()
+                .iter()
+                .filter(|launch| launch.reference_month().label() == month)
+                .filter(|launch| !launch.awaits_withdrawal())
+                .map(|launch| (launch.employee_id(), launch.status()))
+                .collect()
+        };
+
+        let contractor = usecase(&world, "2026-12-05", world.finance())
+            .handle(
+                &owner(world.company_id),
+                to_contractor(&world, carlos.id(), "2026-12-01"),
+            )
+            .await
+            .unwrap()
+            .data;
+
+        assert_eq!(owners("2026-11"), [(carlos.id(), Rejected)]);
+        assert_eq!(owners("2026-12"), [(contractor.id(), Requested)]);
+
+        for employee_id in [carlos.id(), contractor.id()] {
+            world
+                .store
+                .apply(
+                    world.company_id,
+                    employee_id,
+                    &LedgerCommand::Job {
+                        today: date("2026-12-06"),
+                        paid: BTreeSet::new(),
+                        settled: BTreeSet::new(),
+                    },
+                    &owner(world.company_id),
+                    at(date("2026-12-06"), "08:00"),
+                )
+                .await
+                .unwrap();
+        }
+
+        assert_eq!(owners("2026-11"), [(carlos.id(), Requested)]);
+        assert_eq!(owners("2026-12"), [(contractor.id(), Requested)]);
     }
 
     #[tokio::test]

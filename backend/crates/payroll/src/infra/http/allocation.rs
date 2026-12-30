@@ -203,7 +203,7 @@ pub async fn list(
         (status = 201, description = "The new split; the earlier one of the same scope and month is superseded", body = AllocationSetBody),
         (status = 403, description = "Missing `payroll:create` or `payroll:read` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such employee or cost center (`not_found`)", body = ErrorBody),
-        (status = 422, description = "Not 100% (`allocation_sum`), a default before this month (`invalid`, `valid_from`) or invalid data (`invalid`)", body = ErrorBody),
+        (status = 422, description = "Not 100% (`allocation_sum`), a default before this month (`invalid`, `valid_from`), invalid data (`invalid`), or its month is closed in the financeiro (`period_closed`, with `month`)", body = ErrorBody),
     )
 )]
 pub async fn put(
@@ -248,6 +248,7 @@ pub async fn bulk(
         (status = 204, description = "The month override is superseded; the month falls back to the default"),
         (status = 403, description = "Missing `payroll:create` or `payroll:read` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No override for that month (`not_found`)", body = ErrorBody),
+        (status = 422, description = "Its month is closed in the financeiro (`period_closed`, with `month`)", body = ErrorBody),
     )
 )]
 pub async fn clear_month(

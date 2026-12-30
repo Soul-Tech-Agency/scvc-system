@@ -9,15 +9,15 @@ use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
 use super::{
-    HARVEST_NOT_FOUND, INSUFFICIENT_STOCK, INVALID, OWNER_NOT_FOUND, Outcome, PRODUCT_NOT_FOUND,
-    PRODUCT_UNIT_NOT_KILOGRAM, brasilia_date, movement_action, movement_registered, not_after_now,
-    unavailable_code, unexpected,
+    APPLICATION_REQUIRED, HARVEST_NOT_FOUND, INSUFFICIENT_STOCK, INVALID, OWNER_NOT_FOUND, Outcome,
+    PERIOD_CLOSED, PRODUCT_NOT_FOUND, PRODUCT_UNIT_NOT_KILOGRAM, brasilia_date, movement_action,
+    movement_registered, not_after_now, unavailable_code, unexpected,
 };
 use crate::application::ports::company_directory::CompanyDirectory;
 use crate::application::ports::partner_directory::PartnerDirectory;
 use crate::application::repositories::traits::harvest_repository::HarvestRepository;
 use crate::application::repositories::traits::movement_repository::{
-    MovementRecords, MovementRepository, NegativeBalance, Registration,
+    BatchLimits, Checked, MovementRecords, MovementRepository, NegativeBalance, Registration,
 };
 use crate::application::repositories::traits::product_repository::ProductRepository;
 use crate::application::repositories::traits::stock_balance_repository::StockBalanceRepository;
@@ -63,7 +63,6 @@ const SPLIT_TRIES: usize = 3;
 enum Harvest {
     Chosen(Vec<Portion>),
     NotFound,
-    InsufficientStock,
 }
 
 impl PostTicketStockUseCase {
@@ -121,18 +120,18 @@ impl PostTicketStockUseCase {
             && matches!(product.category().category(), "agrochemical" | "fertilizer")
             && self.company_directory.kind(company_id).await? == Some(CompanyKind::Farm)
         {
-            return self
-                .reject(actor, &request, super::APPLICATION_REQUIRED)
-                .await;
+            let code = if self.month_is_closed(company_id, &product, &request).await? {
+                PERIOD_CLOSED
+            } else {
+                APPLICATION_REQUIRED
+            };
+            return self.reject(actor, &request, code).await;
         }
         let occurred_at = not_after_now(request.occurred_at);
         for _ in 0..SPLIT_TRIES {
             let portions = match self.harvest(actor, &product, &request, occurred_at).await? {
                 Harvest::Chosen(portions) => portions,
                 Harvest::NotFound => return self.reject(actor, &request, HARVEST_NOT_FOUND).await,
-                Harvest::InsufficientStock => {
-                    return self.reject(actor, &request, INSUFFICIENT_STOCK).await;
-                }
             };
             let Some(movements) = movements(company_id, &product, &request, occurred_at, &portions)
             else {
@@ -153,6 +152,9 @@ impl PostTicketStockUseCase {
                     return self.reject(actor, &request, INSUFFICIENT_STOCK).await;
                 }
                 Registration::Overflow(..) => return self.reject(actor, &request, INVALID).await,
+                Registration::PeriodClosed(_) => {
+                    return self.reject(actor, &request, PERIOD_CLOSED).await;
+                }
                 Registration::AlreadyProcessed => {
                     return Ok(PostTicketStockResponse {
                         data: Outcome::Duplicate,
@@ -162,6 +164,35 @@ impl PostTicketStockUseCase {
         }
         Err(unexpected(
             "the balances kept changing while the ticket was split over the harvests",
+        ))
+    }
+
+    async fn month_is_closed(
+        &self,
+        company_id: Uuid,
+        product: &Product,
+        request: &PostTicketStockRequest,
+    ) -> Result<bool, UseCaseError> {
+        let whole = [Portion {
+            harvest_id: None,
+            quantity: request.quantity_grams,
+            covered: false,
+        }];
+        let occurred_at = not_after_now(request.occurred_at);
+        let Some(movements) = movements(company_id, product, request, occurred_at, &whole) else {
+            return Ok(false);
+        };
+        let nothing = |_: &[Movement], _: &[NegativeBalance]| MovementRecords {
+            actions: Vec::new(),
+            events: Vec::new(),
+        };
+        let checked = self
+            .movement_repository
+            .check_register(&movements, &nothing, BatchLimits::default())
+            .await?;
+        Ok(matches!(
+            checked,
+            Checked::Refused(Registration::PeriodClosed(_))
         ))
     }
 
@@ -298,9 +329,7 @@ impl PostTicketStockUseCase {
                 .chain(started.iter().rev().map(|harvest| Some(harvest.id())))
                 .collect();
             let current = started.first().map(|harvest| harvest.id());
-            return Ok(
-                split(&in_order, current).map_or(Harvest::InsufficientStock, Harvest::Chosen)
-            );
+            return Ok(split(&in_order, current).map_or_else(|| whole(current), Harvest::Chosen));
         }
         if let Some(harvest) = started
             .iter()
@@ -310,9 +339,6 @@ impl PostTicketStockUseCase {
         }
         if has_enough(None) {
             return Ok(whole(None));
-        }
-        if !may_go_negative {
-            return Ok(Harvest::InsufficientStock);
         }
         let has_some =
             |harvest_id: Option<Uuid>| balances.get(&harvest_id).copied().unwrap_or_default() > 0;

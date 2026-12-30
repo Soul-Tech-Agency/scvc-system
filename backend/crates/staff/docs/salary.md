@@ -80,8 +80,8 @@ One row per launched month, `id` = the `launch_id` finance keeps as its `origin_
 |---|---|---|
 | `requested` | asked to finance, no answer yet (`withdrawal_requested_at` set: a withdrawal waits for the answer) | `pending` |
 | `launched` | finance registered the payment and payable | `launched` |
-| `rejected` | finance refused (`rejection_code`: `partner_not_employee`, `not_found`, `category_kind_mismatch`, `invalid`) | `failed` |
-| `withdrawing` | asked finance to cancel | `canceling` |
+| `rejected` | finance refused (`rejection_code`: `partner_not_employee`, `not_found`, `category_kind_mismatch`, `invalid`, `period_closed`: it enters by itself after the reopen, `salary_deductions_exceed`: the repeating deductions pass the salary) | `failed` |
+| `withdrawing` | asked finance to cancel; stays here with `rejection_code = period_closed` while the reference month is closed in finance; back to `launched`, with its amount, when the termination or the stop is undone during that wait | `canceling` (`failure_code: period_closed` during that wait, "Aguardando reabrir o mês") |
 | `withdrawn` | canceled, or never launched | `canceled` |
 | `kept` | finance refused the cancellation (the payable has settlements, AC-16) | `kept` |
 
@@ -89,14 +89,14 @@ The decisions are the pure domain service `enterprise/services/salary_ledger.rs:
 
 | Trigger | What happens |
 |---|---|
-| register, update, terminate (`Reconcile`) | withdraw the months after `last_due_month`; keep a `requested` month a termination undone brings back; on a terms change ask again the `rejected` months with the new terms; launch the missing months of the window |
+| register, update, terminate (`Reconcile`) | withdraw the months after `last_due_month`; keep a `requested` month, or a `withdrawing` one held by a closed month, a termination undone brings back; on a terms change ask again the `rejected` months with the new terms; launch the missing months of the window |
 | remove (`Remove`) | withdraw every month (reason `removed`) |
-| daily job (`Job`) | re-send the `requested` months stuck 24 hours (same launch, `attempts + 1`, E1-L4) of **every** employee, removed or long terminated included, so a waiting withdrawal always ends; ask again, while the employee has terms, the `rejected` months last asked 12 hours ago inside the schedule (the month that pays the termination month included, after the month turn too); launch the missing months |
+| daily job (`Job`) | re-send the `requested` months stuck 24 hours (same launch, `attempts + 1`, E1-L4) of **every** employee, removed or long terminated included, so a waiting withdrawal always ends; ask again, while the employee has terms, the `rejected` months last asked 12 hours ago inside the schedule (the month that pays the termination month included, after the month turn too); ask again, for every employee, what a closed month refused: the withdrawal of a `withdrawing` row, or the pending new amount of a `launched` one with its same `change_id` (`rejection_code = period_closed`, `SalaryLaunch::is_held`), so both enter by themselves after the reopen; launch the missing months |
 | `ScheduledSalaryRegistered` | `requested` → `launched` (audit `staff.employee.salary_launch`), or `withdrawing` and `EmployeeSalaryLaunchWithdrawn` when a withdrawal waited |
 | `ScheduledSalaryRejected` | `requested` → `rejected`, or `withdrawn` when a withdrawal waited; ignored when answered before the row was last asked (a late copy of an earlier attempt, CR L1) |
 | `ScheduledSalaryRejected` with `code = paid_by_hand` | `requested` → `withdrawn` for good, `withdrawal_requested_at` cleared (finance found a registered manual Salário of the month); the job never retries it, and S1's guard keeps the month skipped while that payment stays registered |
 | `ScheduledSalaryReplacedByManual` | `launched`, `withdrawing`, `kept` or `requested` → `withdrawn`, `withdrawal_requested_at` cleared; audit `reason: replaced_by_manual` (S1b, AC-35) |
-| `ScheduledSalaryCanceled` / `CancelRefused` | `withdrawing` → `withdrawn` / `kept` (audit `staff.employee.salary_launch_cancel`) |
+| `ScheduledSalaryCanceled` / `CancelRefused` | `withdrawing` → `withdrawn` / `kept` (audit `staff.employee.salary_launch_cancel`); refused with `period_closed` it stays `withdrawing`, audited once, and the daily job asks again. A `Canceled` that reaches a `launched` row (undone while finance was taking the withdrawal) still ends it `withdrawn`, and the next daily job launches the month again. A new amount refused with `period_closed` stays pending the same way; a new edit or raise replaces it |
 
 `cancel_reason` of the launches list is derived, not stored (Delta A.2): `terminated`/`removed` while `withdrawal_requested_at` is set (`stopped` when the row's `stopped` is true); `replaced_by_manual` for a `withdrawn` row with none, which only the two S1b transitions above produce (a unit test pins it); the manual payment id is not exposed. A pending S3 amount change on the row is cleared too once S3 exists.
 

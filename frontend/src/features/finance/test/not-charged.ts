@@ -53,6 +53,7 @@ export function anEntry(overrides: Partial<NotChargedEntry> = {}): NotChargedEnt
     created_by_name: "Ana Souza",
     created_at: "2026-12-14T15:00:00Z",
     reversed: null,
+    commission_reversed: false,
     ...overrides,
   };
 }

@@ -6,7 +6,8 @@ use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
 use super::{
-    MARK_REASON, TicketAliasMap, TicketLabels, TicketSources, stock_and_mark_json, stock_requested,
+    MARK_REASON, TicketAliasMap, TicketLabels, TicketSources, ensure_old_one_reviewed,
+    stock_and_mark_json, stock_requested,
 };
 use crate::application::repositories::traits::ticket_repository::TicketRepository;
 use crate::enterprise::entities::ticket::Ticket;
@@ -49,6 +50,7 @@ impl UndoDoNotPostUseCase {
             .await?
             .ok_or(UseCaseError::NotFound("ticket"))?;
         let reason = Reason::of_mark(&request.reason)?;
+        ensure_old_one_reviewed(self.ticket_repository.as_ref(), &ticket).await?;
         let aliases =
             TicketAliasMap::load(&self.sources.aliases, actor.company_id(), &[&ticket]).await?;
         let before = stock_and_mark_json(&ticket);

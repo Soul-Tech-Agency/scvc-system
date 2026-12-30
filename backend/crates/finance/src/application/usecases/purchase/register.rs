@@ -18,9 +18,10 @@ use crate::application::usecases::commercial::{
     check_negotiation, check_over_purchase_contract, price_purchase, purchase_title,
 };
 use crate::application::usecases::contract::register::check_harvest;
+use crate::application::usecases::period_lock;
 use crate::application::usecases::title::{InstallmentInput, capped_installments, drafts};
 use crate::application::usecases::withholding::{
-    added, choose_taxes, month_changes, months_json, name_paths, payees,
+    added, choose_taxes, explain_left_out, month_changes, months_json, name_paths, named, payees,
 };
 use crate::application::usecases::{
     Labels, Ports, Repositories, attempt_of, find_product, invalid, load_labels, record_removed,
@@ -28,6 +29,7 @@ use crate::application::usecases::{
 };
 use crate::enterprise::entities::purchase::{Purchase, PurchaseDraft};
 use crate::enterprise::value_objects::calendar::start_of;
+use crate::enterprise::value_objects::period_touch::PeriodTouch;
 use crate::enterprise::value_objects::producer_note::ProducerNote;
 use crate::enterprise::value_objects::system_category::SystemCategory;
 
@@ -44,14 +46,21 @@ pub struct RegisterPurchaseRequest {
     pub contract: Option<ContractInput>,
     pub producer_note: Option<ProducerNote>,
     pub withholding_tax_ids: Option<Vec<Uuid>>,
+    pub withholding_reason: Option<String>,
     pub installments: Option<Vec<InstallmentInput>>,
     pub confirm_negative_balance: bool,
     pub retry: Option<RequestKey>,
+    /// Whether the company is a farm, which withholds nothing.
+    pub farm: bool,
 }
 
 impl RegisterPurchaseRequest {
-    /// The taxes it names: without the producer's note, none, even when it names no list.
+    /// The taxes it names: none in a farm, whatever it names; without the producer's note, none,
+    /// even when it names no list.
     fn taxes(&self) -> Option<&[Uuid]> {
+        if self.farm {
+            return Some(&[]);
+        }
         match (&self.withholding_tax_ids, self.producer_note) {
             (None, Some(ProducerNote::WithoutNote)) => Some(&[]),
             (ids, _) => ids.as_deref(),
@@ -212,6 +221,12 @@ impl RegisterPurchaseUseCase {
             ));
         }
         require_partner(&self.ports, actor.company_id(), request.producer_id).await?;
+        period_lock::check_stock_month(
+            &self.repositories,
+            actor.company_id(),
+            request.purchased_on,
+        )
+        .await?;
         let product = find_product(&self.ports, actor.company_id(), request.product_id).await?;
         if !product.is_grain() {
             return Err(rule("product_not_grain", PRODUCT_NOT_GRAIN));
@@ -252,8 +267,19 @@ impl RegisterPurchaseUseCase {
                 "O produtor não tem essa quantidade nesta safra. Se lançar assim, o saldo dele fica negativo.",
             ));
         }
-        if let Some(note) = request.producer_note {
-            purchase.answer_note(note)?;
+        match request.producer_note {
+            Some(note) => purchase.answer_note(note)?,
+            None if !request.farm
+                && self
+                    .withholds(actor.company_id(), request.producer_id)
+                    .await? =>
+            {
+                return Err(invalid(
+                    "producer_note",
+                    "Diga se a compra tem nota do produtor.",
+                ));
+            }
+            None => {}
         }
         let taxes = choose_taxes(
             &self.repositories,
@@ -263,6 +289,23 @@ impl RegisterPurchaseUseCase {
         )
         .await?;
         purchase.withhold(&taxes)?;
+        let usual = if request.withholding_tax_ids.is_some() && !request.farm {
+            choose_taxes(
+                &self.repositories,
+                actor.company_id(),
+                request.producer_id,
+                None,
+            )
+            .await?
+        } else {
+            Vec::new()
+        };
+        let notice = explain_left_out(
+            actor,
+            &mut purchase,
+            &named(&usual),
+            request.withholding_reason.as_deref(),
+        )?;
         let contract = price_purchase(
             &self.repositories,
             &mut purchase,
@@ -340,6 +383,15 @@ impl RegisterPurchaseUseCase {
         let mut changes = Changes::audited(action);
         changes.idempotency = attempt.map(|attempt| (attempt.clone(), purchase.id()));
         changes.monthly_withholdings = months;
+        changes.withholding_notices.extend(notice);
+        changes.periods.extend(PeriodTouch::stock(
+            actor.company_id(),
+            purchase.purchased_on(),
+        ));
+        changes.periods.push(PeriodTouch::month(
+            actor.company_id(),
+            purchase.competence().month(),
+        ));
         changes.events.push(EventEnvelope::new(
             actor,
             &PurchaseRegistered {
@@ -360,10 +412,21 @@ impl RegisterPurchaseUseCase {
             changes.touched_contracts.push(contract);
         }
         write_books(&books, &mut changes);
-        self.repositories.unit_of_work.commit(changes).await?;
+        period_lock::commit(&self.repositories, changes).await?;
 
         self.respond(actor, purchase, negative_balances, false)
             .await
+    }
+
+    /// Whether the company has an active tax to withhold.
+    async fn withholds(&self, company_id: Uuid, producer_id: Uuid) -> Result<bool, UseCaseError> {
+        Ok(self
+            .repositories
+            .withholding_taxes
+            .of_producer(company_id, producer_id)
+            .await?
+            .iter()
+            .any(|producer_tax| producer_tax.tax.is_active()))
     }
 
     async fn respond(
@@ -407,6 +470,7 @@ mod tests {
 
     fn request(kit: &Kit, sacks_count: i64, purchased_on: &str) -> RegisterPurchaseRequest {
         RegisterPurchaseRequest {
+            farm: false,
             retry: None,
             producer_id: kit.producer,
             product_id: kit.soybean.id,
@@ -416,8 +480,9 @@ mod tests {
             purchased_at: None,
             spot_price: None,
             contract: None,
-            producer_note: None,
+            producer_note: Some(ProducerNote::WithNote),
             withholding_tax_ids: None,
+            withholding_reason: None,
             installments: None,
             confirm_negative_balance: false,
         }
@@ -1662,6 +1727,7 @@ mod tests {
                 UpdatePurchaseRequest {
                     id: second.id(),
                     withholding_tax_ids: Some(Vec::new()),
+                    withholding_reason: Some("Produtor isento por liminar".to_string()),
                     ..UpdatePurchaseRequest::default()
                 },
             )
@@ -1833,21 +1899,21 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn with_the_producers_note_or_no_answer_the_producers_setting_decides() {
+    async fn with_the_producers_note_here_or_to_come_the_producers_setting_decides() {
         let kit = withholding_kit();
         let funrural = kit.withholding_tax("Funrural", 163, true);
 
-        for producer_note in [Some(ProducerNote::WithNote), None] {
+        for note in [ProducerNote::WithNote, ProducerNote::NoteToCome] {
             let purchase = register(
                 &kit,
                 RegisterPurchaseRequest {
-                    producer_note,
+                    producer_note: Some(note),
                     ..at_60(&kit, 100, "2026-03-10")
                 },
             )
             .await;
 
-            assert_eq!(purchase.producer_note(), producer_note);
+            assert_eq!(purchase.producer_note(), Some(note));
             assert_eq!(amounts(&purchase), [("Funrural".to_string(), Some(9_780))]);
             assert_eq!(kit.payable_of(purchase.id()).amount(), 590_220);
         }
@@ -1865,6 +1931,125 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_farm_withholds_nothing_and_answers_neither_about_the_note_nor_why() {
+        let kit = withholding_kit();
+        let funrural = kit.withholding_tax("Funrural", 163, true);
+
+        for withholding_tax_ids in [None, Some(vec![]), Some(vec![funrural.id()])] {
+            let purchase = register(
+                &kit,
+                RegisterPurchaseRequest {
+                    farm: true,
+                    producer_note: None,
+                    withholding_tax_ids,
+                    ..at_60(&kit, 100, "2026-03-10")
+                },
+            )
+            .await;
+
+            assert!(purchase.withholdings().is_empty());
+            assert_eq!(kit.payable_of(purchase.id()).amount(), 600_000);
+        }
+        assert!(kit.month_payables().is_empty());
+        assert!(kit.store.state().withholding_notices.is_empty());
+    }
+
+    #[tokio::test]
+    async fn only_a_company_that_withholds_must_answer_about_the_note() {
+        let kit = withholding_kit();
+        let unanswered = |withholding_tax_ids| RegisterPurchaseRequest {
+            producer_note: None,
+            withholding_tax_ids,
+            ..at_60(&kit, 100, "2026-03-10")
+        };
+        let without_taxes = register(&kit, unanswered(None)).await;
+        let mut funrural = kit.withholding_tax("Funrural", 163, true);
+
+        for withholding_tax_ids in [None, Some(vec![]), Some(vec![funrural.id()])] {
+            let refused = RegisterPurchaseUseCase::new(kit.repositories.clone(), kit.ports.clone())
+                .handle(&kit.owner(), unanswered(withholding_tax_ids))
+                .await;
+
+            assert!(matches!(
+                refused,
+                Err(UseCaseError::Domain(DomainError::Invalid {
+                    field: "producer_note",
+                    ..
+                }))
+            ));
+        }
+        assert_eq!(kit.store.state().purchases.len(), 1);
+        funrural.set_active(false);
+        kit.store_tax(&funrural);
+        let inactive = register(&kit, unanswered(None)).await;
+
+        assert_eq!(without_taxes.producer_note(), None);
+        assert_eq!(inactive.producer_note(), None);
+    }
+
+    #[tokio::test]
+    async fn a_usual_tax_left_out_needs_a_reason_which_stays_on_the_purchase_and_tells_the_owner() {
+        let kit = withholding_kit();
+        let funrural = kit.withholding_tax("Funrural", 163, true);
+        let senar = kit.withholding_tax("Senar", 20, true);
+        let left_out = |reason: Option<&str>| RegisterPurchaseRequest {
+            withholding_tax_ids: Some(vec![senar.id()]),
+            withholding_reason: reason.map(str::to_string),
+            ..at_60(&kit, 500, "2026-03-10")
+        };
+        let usecase = RegisterPurchaseUseCase::new(kit.repositories.clone(), kit.ports.clone());
+
+        for reason in [None, Some("  "), Some("curto")] {
+            assert!(matches!(
+                usecase.handle(&kit.owner(), left_out(reason)).await,
+                Err(UseCaseError::Domain(DomainError::Invalid {
+                    field: "withholding_reason",
+                    ..
+                }))
+            ));
+        }
+        assert!(kit.store.state().purchases.is_empty());
+        let actor = kit.member(&["purchase:create"]);
+        let purchase = usecase
+            .handle(&actor, left_out(Some(" Produtor isento por liminar ")))
+            .await
+            .unwrap()
+            .data;
+
+        assert_eq!(
+            purchase.withholding_reason(),
+            Some("Produtor isento por liminar")
+        );
+        let notices = kit.store.state().withholding_notices.clone();
+        assert_eq!(notices.len(), 1);
+        assert_eq!(notices[0].tax_name, funrural.name());
+        assert_eq!(notices[0].changed_by, actor.user_id());
+        assert_eq!(notices[0].change.kind(), "tax_removed");
+        assert_typed_text_is_personal(
+            &kit.store.actions()[0],
+            &["Funrural", "Produtor isento por liminar"],
+        );
+    }
+
+    #[tokio::test]
+    async fn a_tax_the_producer_never_has_or_a_purchase_without_note_needs_no_reason() {
+        let kit = withholding_kit();
+        let funrural = kit.withholding_tax("Funrural", 163, true);
+        let nothing = |producer_note| RegisterPurchaseRequest {
+            producer_note: Some(producer_note),
+            withholding_tax_ids: Some(vec![]),
+            ..at_60(&kit, 100, "2026-03-10")
+        };
+
+        register(&kit, nothing(ProducerNote::WithoutNote)).await;
+        kit.producer_setting(&funrural, false);
+        let payroll = register(&kit, nothing(ProducerNote::WithNote)).await;
+
+        assert_eq!(payroll.withholding_reason(), None);
+        assert!(kit.store.state().withholding_notices.is_empty());
+    }
+
+    #[tokio::test]
     async fn an_empty_list_withholds_nothing() {
         let kit = withholding_kit();
         kit.withholding_tax("Funrural", 163, true);
@@ -1874,6 +2059,7 @@ mod tests {
             RegisterPurchaseRequest {
                 retry: None,
                 withholding_tax_ids: Some(vec![]),
+                withholding_reason: Some("Produtor isento por liminar".to_string()),
                 ..at_60(&kit, 500, "2026-03-10")
             },
         )
@@ -2471,5 +2657,33 @@ mod tests {
             assert!(action.subject_ids.contains(&kit.broker));
             assert!(action.subject_ids.contains(&kit.producer));
         }
+    }
+
+    #[tokio::test]
+    async fn a_purchase_dated_in_a_closed_month_is_refused_and_writes_nothing() {
+        let kit = Kit::new();
+        with_stock(&kit, 1_000);
+        kit.store.close_month(kit.company_id, date("2026-02-01"));
+        kit.store.close_month(Uuid::now_v7(), date("2026-03-01"));
+        let usecase = RegisterPurchaseUseCase::new(kit.repositories.clone(), kit.ports.clone());
+        let on = |day: &str| {
+            let mut request = request(&kit, 100, "2026-03-10");
+            request.purchased_on = date(day);
+            request
+        };
+
+        let refused = usecase.handle(&kit.owner(), on("2026-02-28")).await;
+
+        assert!(matches!(
+            refused,
+            Err(UseCaseError::PeriodClosed { month, .. }) if month == date("2026-02-01")
+        ));
+        assert_eq!(kit.store.commits(), 0);
+        assert!(kit.store.events().is_empty());
+        usecase
+            .handle(&kit.owner(), on("2026-03-01"))
+            .await
+            .unwrap();
+        assert_eq!(kit.store.commits(), 1);
     }
 }

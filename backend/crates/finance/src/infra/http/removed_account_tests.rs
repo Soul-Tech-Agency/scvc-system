@@ -102,7 +102,7 @@ async fn a_restore_refuses_a_name_in_use_and_an_old_version(pool: PgPool) {
     );
 }
 
-const MONTH_CLOSED: &str = "O mês 03/2026 está fechado no financeiro. Para lançar ou corrigir nesse mês, o dono precisa reabrir o mês.";
+const MONTH_CLOSED: &str = "O mês 03/2026 está fechado no financeiro. Para fazer esta alteração, o dono precisa reabrir o mês.";
 
 async fn close_march(api: &Api, pool: &PgPool) {
     sqlx::query(

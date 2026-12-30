@@ -24,13 +24,15 @@ import { notify } from "@/lib/notify";
 import { useReturnFocus } from "@/lib/use-return-focus";
 
 import { useCoveringExits, useMarkDoNotPost, type CoveringExit, type CoveringExits } from "../api/do-not-post";
-import { useRevertTicket, type Ticket } from "../api/tickets";
+import { useRevertTicket, useTicketLinks, type Ticket } from "../api/tickets";
 import { detailOf, differenceText, exitKey } from "../lib/do-not-post";
 import { hasCode, isForbidden } from "../lib/page-errors";
 import {
   DO_NOT_POST_MESSAGES,
   markDoNotPostSchema,
+  undoDoNotPostSchema,
   type MarkDoNotPostValues,
+  type UndoDoNotPostValues,
 } from "../schemas/do-not-post-schema";
 import {
   ConfirmTick,
@@ -46,6 +48,7 @@ import {
   type Problem,
 } from "./do-not-post-parts";
 import { OUTBOUND_FINANCE, kilos } from "./stock-dialogs";
+import { UndoLinks, undoLabel } from "./undo-links";
 
 export const DO_NOT_POST_LABEL = "Não lançar";
 export const CHOOSE_EXIT_LEGEND = "Em qual saída esta carga já saiu?";
@@ -411,8 +414,15 @@ function UndoToMarkContent({
   onRefresh: () => void;
   onSaved?: (ticket: Ticket) => void;
 }) {
+  const id = useId();
   const box = useRef<HTMLDivElement>(null);
   const exits = useCoveringExits(ticket.id);
+  const links = useTicketLinks(ticket.id, true);
+  const form = useForm<UndoDoNotPostValues>({
+    resolver: zodResolver(undoDoNotPostSchema),
+    mode: "onTouched",
+    defaultValues: { reason: "" },
+  });
   const [problem, setProblem] = useState<Problem | null>(null);
   const [forbidden, setForbidden] = useState(false);
   const pending = revert.isPending;
@@ -428,18 +438,20 @@ function UndoToMarkContent({
     onRefresh();
   };
 
-  const confirm = async () => {
+  const confirm = async ({ reason }: UndoDoNotPostValues) => {
     if (pending) return;
     setProblem(null);
     try {
-      const next = await revert.mutateAsync(ticket.id);
+      const next = await revert.mutateAsync({ id: ticket.id, reason });
       notify.success("Desfazendo o lançamento no estoque.");
       onSaved?.(next);
       onClose();
     } catch (error) {
       const found = problemOf(error);
       if (found === "forbidden") setForbidden(true);
-      else setProblem(found);
+      else if (found !== null && isReasonRefused(error)) {
+        form.setError("reason", { type: "invalid", message: found.message });
+      } else setProblem(found);
     }
   };
 
@@ -468,6 +480,13 @@ function UndoToMarkContent({
             </div>
             <p>{OUTBOUND_FINANCE}</p>
             <p>Se o grão já saiu do estoque, o estoque pode recusar.</p>
+            <UndoLinks links={links} />
+            <DoNotPostReason
+              id={`${id}-reason`}
+              registered={form.register("reason")}
+              error={form.formState.errors.reason}
+              pending={pending}
+            />
           </>
         )}
       </div>
@@ -486,10 +505,10 @@ function UndoToMarkContent({
             variant="destructive"
             pending={pending}
             pendingLabel="Desfazendo…"
-            disabled={!exits.isSuccess || (problem !== null && problem.refresh !== null)}
-            onClick={() => void confirm()}
+            disabled={!exits.isSuccess || !links.isSuccess || (problem !== null && problem.refresh !== null)}
+            onClick={() => void form.handleSubmit(confirm)()}
           >
-            Desfazer lançamento
+            {undoLabel(links)}
           </PendingButton>
         )}
       </DialogFooter>

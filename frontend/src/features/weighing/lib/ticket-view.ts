@@ -1,6 +1,7 @@
 import { GRAIN_CATEGORY } from "@/lib/product-categories";
 import { kgDecimalToGrams } from "@/lib/units";
 
+import { MONTH_REOPENED } from "./closed-month";
 import { isManualTicket } from "./manual-ticket";
 import type { Ticket, TicketParticipant } from "../api/tickets";
 import { IN_STOCK_STATUSES, type PartnerType } from "./labels";
@@ -40,6 +41,11 @@ const REJECTIONS: Readonly<Record<string, Omit<RejectionCause, "code">>> = {
     short: "a safra escolhida para o ticket não existe mais.",
     fix: null,
   },
+  period_closed: {
+    text: MONTH_REOPENED,
+    short: "o mês estava fechado no financeiro.",
+    fix: null,
+  },
   invalid: {
     text: "O estoque não aceitou a quantidade deste ticket. Confira o peso líquido, corrija o ticket e relance.",
     short: "o estoque não aceitou a quantidade deste ticket.",
@@ -53,11 +59,6 @@ const REJECTIONS: Readonly<Record<string, Omit<RejectionCause, "code">>> = {
   possible_duplicate: {
     text: "Possível duplicado de outro ticket. Confira antes de lançar.",
     short: "possível duplicado de outro ticket.",
-    fix: null,
-  },
-  period_closed: {
-    text: "O mês deste ticket está fechado no financeiro. Peça a um dono para reabrir o mês e relance o ticket.",
-    short: "o mês estava fechado no financeiro.",
     fix: null,
   },
 };

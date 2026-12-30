@@ -10,7 +10,7 @@ use uuid::Uuid;
 
 use super::{
     TicketAliasMap, TicketLabels, TicketSources, ensure_covers_no_ticket, ensure_harvest_open,
-    personal_fields, stock_requested, ticket_json,
+    ensure_old_one_reviewed, personal_fields, stock_requested, ticket_json,
 };
 use crate::application::repositories::traits::ticket_repository::{
     ManualChoices, TicketAliases, TicketRepository,
@@ -98,6 +98,9 @@ impl UpdateTicketUseCase {
             .await?
             .ok_or(UseCaseError::NotFound("ticket"))?;
         ensure_covers_no_ticket(self.ticket_repository.as_ref(), &ticket).await?;
+        if ticket.awaits_open_month() {
+            ensure_old_one_reviewed(self.ticket_repository.as_ref(), &ticket).await?;
+        }
         let reason = Reason::new(&request.reason)?;
         let previous = ticket.clone();
         let moves_stock = if ticket.manual().is_some() {

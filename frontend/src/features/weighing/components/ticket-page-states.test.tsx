@@ -19,7 +19,7 @@ import {
   aTicketParticipant,
   aTicketProduct,
 } from "../test/factories";
-import { renderPage, serveTicket, serveTickets } from "../test/helpers";
+import { confirmUndo, renderPage, serveTicket, serveTickets } from "../test/helpers";
 import { TicketPage } from "./ticket-page";
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
@@ -854,7 +854,7 @@ describe("TicketPage dialogs", () => {
 
     await userEvent.click(within(await findStatus("No estoque")).getByRole("button", { name: "Desfazer lançamento" }));
     const dialog = await screen.findByRole("alertdialog");
-    await userEvent.click(within(dialog).getByRole("button", { name: "Desfazer lançamento" }));
+    await confirmUndo(dialog);
 
     expect(await within(dialog).findByRole("button", { name: "Desfazendo…" })).toBeDisabled();
     expect(within(dialog).getByRole("button", { name: "Cancelar" })).toBeDisabled();
@@ -874,7 +874,7 @@ describe("TicketPage dialogs", () => {
     renderPage(<TicketPage id={TICKET_ID} />);
 
     await userEvent.click(within(await findStatus("No estoque")).getByRole("button", { name: "Desfazer lançamento" }));
-    await userEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Desfazer lançamento" }));
+    await confirmUndo(await screen.findByRole("alertdialog"));
 
     await waitFor(() => expect(success).toHaveBeenCalledWith("Desfazendo o lançamento no estoque."));
   });
@@ -889,7 +889,7 @@ describe("TicketPage dialogs", () => {
 
     await userEvent.click(within(await findStatus("No estoque")).getByRole("button", { name: "Desfazer lançamento" }));
     const dialog = await screen.findByRole("alertdialog");
-    await userEvent.click(within(dialog).getByRole("button", { name: "Desfazer lançamento" }));
+    await confirmUndo(dialog);
 
     expect(await within(dialog).findByText("O registro foi alterado ao mesmo tempo.")).toBeInTheDocument();
     expect(within(dialog).getByRole("button", { name: "Atualizar" })).toBeInTheDocument();
@@ -959,7 +959,7 @@ describe("TicketPage dialogs", () => {
     renderPage(<TicketPage id={TICKET_ID} />);
 
     await userEvent.click(within(await findStatus("No estoque")).getByRole("button", { name: "Desfazer lançamento" }));
-    await userEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Desfazer lançamento" }));
+    await confirmUndo(await screen.findByRole("alertdialog"));
 
     const heading = await screen.findByRole("heading", { level: 2, name: "Situação no estoque: Desfazendo no estoque" });
     await waitFor(() => expect(heading).toHaveFocus());
@@ -1085,16 +1085,14 @@ describe("TicketPage relaunch dialog", () => {
     release();
   });
 
-  it("shows the API's refusal inside the dialog with a refresh, and disables the confirm", async () => {
+  it.each([
+    ["ticket_not_repostable", "Só um ticket recusado pelo estoque ou com o lançamento desfeito pode ser relançado."],
+    ["old_ticket_in_review", "Este ticket pode ser o refeito do ticket 900. Revise o ticket 900 antes de relançar."],
+  ])("shows the API's refusal %s inside the dialog with a refresh, and disables the confirm", async (code, message) => {
     show(aTicket({ stock_status: "reverted" }), { membership: restrictedTo("ticket:read", "ticket:update") });
     server.use(
       http.post("/tickets/{id}/repost", ({ response }) =>
-        response(422).json(
-          errorBody(
-            "ticket_not_repostable",
-            "Só um ticket recusado pelo estoque ou com o lançamento desfeito pode ser relançado.",
-          ),
-        ),
+        response(422).json(errorBody(code, message)),
       ),
     );
 
@@ -1102,9 +1100,7 @@ describe("TicketPage relaunch dialog", () => {
     const dialog = await screen.findByRole("dialog");
     await userEvent.click(within(dialog).getByRole("button", { name: "Relançar no estoque" }));
 
-    expect(
-      await within(dialog).findByText("Só um ticket recusado pelo estoque ou com o lançamento desfeito pode ser relançado."),
-    ).toBeInTheDocument();
+    expect(await within(dialog).findByText(message)).toBeInTheDocument();
     expect(within(dialog).getByRole("button", { name: "Atualizar" })).toBeInTheDocument();
     expect(within(dialog).getByRole("button", { name: "Relançar no estoque" })).toBeDisabled();
   });

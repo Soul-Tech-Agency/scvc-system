@@ -56,7 +56,7 @@ import {
   titleHref,
 } from "../lib/paths";
 import { producerNoteLabel } from "../lib/producer-note";
-import { WITHHOLDING_TEXTS, monthText, monthWithholdingsPath, withholdingLabel } from "../lib/withholdings";
+import { WITHHOLDING_REASON_TEXTS, WITHHOLDING_TEXTS, monthText, monthWithholdingsPath, withholdingLabel } from "../lib/withholdings";
 import { TitleSkeleton } from "./detail-parts";
 import { CommercialStatusBadge, WithholdingStatusBadge, commercialStatusLabel } from "./finance-badges";
 import {
@@ -89,7 +89,7 @@ export const PURCHASE_TEXTS = {
   refused: "O estoque recusou esta compra.",
   canceledText: "Esta compra foi cancelada e não gera conta a pagar.",
   undoneText:
-    "O estoque desfez o movimento desta compra. A conta a pagar foi removida e o grão voltou ao saldo do produtor.",
+    "O estoque desfez o movimento desta compra. A conta a pagar foi desfeita e o grão voltou ao saldo do produtor.",
   revertedText:
     "O estoque desfez o movimento desta compra, mas a conta a pagar já tinha baixa e foi mantida. Estorne as baixas da conta para fechá-la.",
   register: "Registrar compra",
@@ -107,7 +107,7 @@ export const PURCHASE_TEXTS = {
   fix: "Como corrigir",
   fixPending: "Defina o preço para gerar a conta a pagar. Se a compra foi registrada por engano, estorne.",
   fixPriced:
-    "Se esta compra foi registrada por engano, você pode estornar. O estoque volta ao que era e a conta a pagar é removida. Para mudar o preço ou a quantidade, estorne e registre a compra de novo. Para mudar só os impostos retidos, use «Mudar os impostos retidos» enquanto a conta a pagar não tem baixa.",
+    "Se esta compra foi registrada por engano, você pode estornar. O estoque volta ao que era e a conta a pagar fica como Estornada. Para mudar o preço ou a quantidade, estorne e registre a compra de novo. Para mudar só os impostos retidos, use «Mudar os impostos retidos» enquanto a conta a pagar não tem baixa.",
   fixSettled:
     "A conta a pagar desta compra tem baixa. Estorne a baixa antes: com baixa, a compra não é desfeita.",
   fixCanceled: "Nada a corrigir: esta compra não vale. Registre outra, se for o caso.",
@@ -704,6 +704,9 @@ function PurchaseView({
               </time>
             } />
           <ProducerNoteRow purchase={purchase} />
+          {purchase.withholding_reason ? (
+            <LabeledValue label={WITHHOLDING_REASON_TEXTS.shown} value={purchase.withholding_reason} />
+          ) : null}
           {purchase.contract_id ? <LabeledValue label="Contrato" value={<ContractValue purchase={purchase} />} /> : null}
           {purchase.commission ? (
             <LabeledValue

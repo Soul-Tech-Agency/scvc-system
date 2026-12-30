@@ -32,7 +32,7 @@ const UNNAMED_HARVEST: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000b9";
 const API_MESSAGE: &str =
     "O produtor não tem essa quantidade nesta safra. Se lançar assim, o saldo dele fica negativo.";
 const WITHOUT_NOTE: &str = "Sem nota do produtor: o Funrural não será retido desta compra.";
-const NOTE_UNANSWERED: &str = "Nota do produtor não informada: os impostos seguem como em uma compra com nota. O produtor tem nota, emitida ou a emitir?";
+const NOTE_UNANSWERED: &str = "Nota do produtor não informada: se a empresa retém imposto, a compra só é lançada com a resposta. O produtor tem nota, emitida ou a emitir?";
 const TAXES_KEPT: &str = "Os impostos desta compra não mudam.";
 const NOTE_MISSING: &str = "Nota do produtor não informada.";
 const NOTE_BACK: &str = "Nota do produtor passa a \"com nota\": os impostos dele voltam a valer; se houver imposto retido, o valor a pagar diminui.";
@@ -742,6 +742,16 @@ async fn a_purchases_preview_says_when_funrural_is_not_withheld_or_the_note_is_u
     for (item, expected) in [
         (register("without_note"), vec![WITHOUT_NOTE]),
         (register("with_note"), vec![]),
+        (register("note_to_come"), vec![]),
+        (
+            register_with(
+                sc(10),
+                Some(HARVEST),
+                PRODUCT,
+                json!({ "withholding_tax_ids": [] }),
+            ),
+            vec![NOTE_UNANSWERED],
+        ),
         (
             update(STORED, json!({ "producer_note": "without_note" })),
             vec![WITHOUT_NOTE],
@@ -763,6 +773,10 @@ async fn a_purchases_preview_says_when_funrural_is_not_withheld_or_the_note_is_u
         ),
         (
             update(CONTRACT, json!({ "producer_note": "with_note" })),
+            vec![NOTE_BACK],
+        ),
+        (
+            update(CONTRACT, json!({ "producer_note": "note_to_come" })),
             vec![NOTE_BACK],
         ),
         (

@@ -15,11 +15,12 @@ use crate::enterprise::value_objects::salary_stops::SalaryStops;
 /// The codes finance refuses a launch with (ADR 0015, Decision 10; Erratum 2 E2-1: a
 /// payment that already exists, canceled or not, is answered `Registered`, never refused).
 #[cfg(test)]
-pub const REJECTION_CODES: [&str; 5] = [
+pub const REJECTION_CODES: [&str; 6] = [
     "partner_not_employee",
     "not_found",
     "category_kind_mismatch",
     "invalid",
+    "period_closed",
     "salary_deductions_exceed",
 ];
 
@@ -37,6 +38,9 @@ pub fn failure_message(code: &str) -> &'static str {
         }
         "invalid" => {
             "O financeiro recusou o valor ou a data do salário. Confira o salário no cadastro do funcionário."
+        }
+        "period_closed" => {
+            "O mês deste salário está fechado no financeiro. Depois que o dono reabrir o mês, ele é lançado na próxima rotina diária."
         }
         "salary_deductions_exceed" => {
             "Os descontos de todo mês deste funcionário passam do salário deste mês. Ajuste-os; o salário é lançado de novo na próxima rotina diária."

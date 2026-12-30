@@ -79,6 +79,7 @@ pub const NEVER_GRANTED: &[&str] = &[
     "payroll:",
     "payroll_guide:",
     "shareholder_account:",
+    "fiscal_profile:",
     "printable_form:",
     "printable_form_template:",
     "price:",

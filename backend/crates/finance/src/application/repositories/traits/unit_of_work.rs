@@ -44,6 +44,7 @@ use crate::enterprise::entities::sharing_link::SharingLink;
 use crate::enterprise::entities::title::Title;
 use crate::enterprise::entities::transaction::Transaction;
 use crate::enterprise::entities::withdrawal::Withdrawal;
+use crate::enterprise::entities::withholding_notice::WithholdingNotice;
 use crate::enterprise::entities::withholding_tax::WithholdingTax;
 use crate::enterprise::value_objects::employee_payment_kind::EmployeePaymentKind;
 use crate::enterprise::value_objects::period_touch::{ClosedPeriod, PeriodTouch};
@@ -402,6 +403,7 @@ pub struct Changes {
     /// The stored copies of the `Changed` taxes the use case read: the unit of work locks each
     /// row `FOR UPDATE` and refuses the commit as a conflict when it differs from its copy.
     pub withholding_taxes_read: Vec<WithholdingTax>,
+    pub withholding_notices: Vec<WithholdingNotice>,
     pub producer_withholdings: Vec<ProducerWithholding>,
     pub cleared_producer_withholdings: Vec<ProducerWithholding>,
     pub monthly_withholdings: Vec<MonthlyWithholdingChange>,

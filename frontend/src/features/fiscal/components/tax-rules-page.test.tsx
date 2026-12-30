@@ -206,8 +206,104 @@ describe("TaxRulesPage", () => {
   });
 });
 
+async function pick(name: string, option: RegExp) {
+  await userEvent.click(screen.getByRole("combobox", { name }));
+  await userEvent.click(await screen.findByRole("option", { name: option }));
+}
+
+const CODE_ONLY = /a nota sai só com o código 51 do ICMS/;
+
+describe("the taxes of a rule", () => {
+  it("registers a rule with the taxes the accountant typed", async () => {
+    const success = vi.spyOn(notify, "success");
+    let body: unknown = null;
+    serveRules([]);
+    server.use(
+      http.post("/tax-rules", async ({ request, response }) => {
+        body = await request.json();
+        return response(201).json({ data: ruralIn });
+      }),
+    );
+    renderPage(<TaxRuleCreatePage operation="sale" profile={ruralProducer.id} destination="in_state" />);
+
+    await waitFor(() =>
+      expect(screen.getByRole("textbox", { name: "Nome da regra" })).toHaveValue("Venda a produtor rural dentro do estado"),
+    );
+    await userEvent.type(screen.getByRole("textbox", { name: "Natureza da operação" }), "Venda de produção");
+    await userEvent.type(screen.getByRole("textbox", { name: "CFOP" }), "5101");
+    await pick("CST do ICMS", /^51 · /);
+    expect(screen.getByText(CODE_ONLY)).toBeInTheDocument();
+    await pick("Origem da mercadoria", /^0 · /);
+    await pick("Modalidade da base de cálculo do ICMS (opcional)", /^3 · /);
+    expect(screen.queryByText(CODE_ONLY)).toBeNull();
+    await userEvent.type(screen.getByRole("textbox", { name: "Alíquota do ICMS" }), "12");
+    await userEvent.type(screen.getByRole("textbox", { name: "Diferimento do ICMS" }), "100");
+    await pick("CST do PIS", /^01 · /);
+    await userEvent.type(screen.getByRole("textbox", { name: "Alíquota do PIS" }), "1.65");
+    expect(screen.getByRole("textbox", { name: "Alíquota do PIS" })).toHaveValue("1,65");
+    await pick("CST da COFINS", /^06 · /);
+    expect(screen.queryByRole("textbox", { name: "Alíquota da COFINS" })).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Cadastrar regra" }));
+
+    await waitFor(() => expect(success).toHaveBeenCalledWith("Regra cadastrada."));
+    expect(body).toEqual({
+      operation: "sale",
+      profile_id: ruralProducer.id,
+      destination: "in_state",
+      ncm: null,
+      name: "Venda a produtor rural dentro do estado",
+      nature: "Venda de produção",
+      cfop: "5101",
+      additional_info: null,
+      taxes: {
+      icms: { cst: "51", origin: "0", base_mode: "3", rate: "12", deferral: "100" },
+      pis: { cst: "01", rate: "1.65" },
+      cofins: { cst: "06" },
+    },
+    });
+    expect(router.push).toHaveBeenCalledWith("/fiscal/regras");
+  });
+
+  it("warns that a saved rule with ICMS 90 and no base goes out with the code only", async () => {
+    const rule = aTaxRule({ taxes: { icms: { cst: "90", origin: "0" } } as never });
+    serveRules([rule]);
+    server.use(http.get("/tax-rules/{id}", ({ response }) => response(200).json({ data: rule })));
+    renderPage(<TaxRuleEditPage id={rule.id} />, { membership: restrictedTo("tax_rule:read") });
+
+    expect(await screen.findByText(/^Sem a base e a alíquota, a nota sai só com o código 90 do ICMS/)).toBeInTheDocument();
+  });
+
+  it("says in the grid and on the rule which taxes are missing", async () => {
+    const rule = aTaxRule({
+      current_version: {
+        id: "v1",
+        rule_id: ruralIn.id,
+        valid_from: null,
+        nature: ruralIn.nature ?? "Venda de produção rural",
+        cfop: ruralIn.cfop ?? "5101",
+        additional_info: null,
+        taxes: {},
+        pending_taxes: ["taxes.icms.cst", "taxes.pis.cst"],
+        created_at: "2026-10-02T12:00:00Z",
+      },
+    });
+    serveRules([rule]);
+    const { unmount } = renderPage(<TaxRulesPage />);
+    expect(await screen.findByText("Faltam os tributos. Abra a regra para preencher.")).toBeInTheDocument();
+    unmount();
+
+    server.use(http.get("/tax-rules/{id}", ({ response }) => response(200).json({ data: rule })));
+    renderPage(<TaxRuleEditPage id={rule.id} />);
+    expect(
+      await screen.findByText(
+        "As notas desta regra não são emitidas enquanto faltar: CST do ICMS, CST do PIS. Preencha em Tributos.",
+      ),
+    ).toBeInTheDocument();
+  });
+});
+
 describe("TaxRuleCreatePage", () => {
-  it("fills the scope from a cell and suggests the name, but does not save without the taxes", async () => {
+  it("fills the scope from a cell, suggests the name, and suggests no tax", async () => {
     serveRules();
     renderPage(<TaxRuleCreatePage operation="sale" profile={ruralProducer.id} destination="out_of_state" />);
 
@@ -217,9 +313,10 @@ describe("TaxRuleCreatePage", () => {
       expect(screen.getByRole("textbox", { name: "Nome da regra" })).toHaveValue("Venda a produtor rural fora do estado"),
     );
     await waitFor(() => expect(screen.getByRole("textbox", { name: "Natureza da operação" })).toHaveFocus());
-    expect(screen.getByText("Tributos")).toBeInTheDocument();
-    expect(screen.getByText("ICMS (com diferimento)")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Cadastrar regra" })).toBeDisabled();
+    for (const name of ["CST do ICMS", "Origem da mercadoria", "CST do PIS", "CST da COFINS"]) {
+      expect(screen.getByRole("combobox", { name })).toHaveTextContent("Escolha");
+    }
+    expect(screen.getByRole("button", { name: "Cadastrar regra" })).toBeEnabled();
 
     await userEvent.click(screen.getByRole("button", { name: "Trocar" }));
     expect(screen.getByRole("combobox", { name: "Tipo de cliente" })).toHaveTextContent("Produtor rural");
@@ -291,7 +388,7 @@ describe("TaxRuleEditPage", () => {
     expect(within(output).getByRole("textbox", { name: "CFOP" })).toHaveValue(ruralIn.cfop);
     const taxes = screen.getByRole("region", { name: "Tributos" });
     expect(taxes).toHaveTextContent("Preencha com os dados do seu contador.");
-    expect(within(taxes).getByText("ICMS (com diferimento)")).toBeInTheDocument();
+    expect(within(taxes).getByRole("combobox", { name: "CST do ICMS" })).toHaveTextContent("Escolha");
     expect(screen.queryByText(/Etapa \d de \d/)).toBeNull();
     expect(screen.queryByRole("button", { name: "Continuar" })).toBeNull();
 

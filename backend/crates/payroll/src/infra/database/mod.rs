@@ -6,6 +6,7 @@ pub mod document_repository;
 pub mod export;
 pub mod guide_repository;
 pub mod import_repository;
+mod open_month;
 pub mod provision_opening_repository;
 pub mod purge_repository;
 pub mod revenue_code_repository;

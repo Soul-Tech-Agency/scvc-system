@@ -161,6 +161,42 @@ async fn a_salary_with_a_settlement_never_changes() {
 }
 
 #[tokio::test]
+async fn a_closed_month_refuses_the_lines_and_keeps_its_salary() {
+    let kit = Kit::new();
+    let jose = kit.employee("José");
+    let (_, id) = launch(&kit, jose).await;
+    let november = date("2026-11-01");
+    kit.store.close_month(kit.company_id, november);
+    let plan = || vec![fixed("Plano", "deduct", 5_000)];
+
+    for first_month in ["2026-10", "2026-11"] {
+        let refused = set(&kit, &WRITER, jose, (0, first_month), plan()).await;
+        assert!(matches!(
+            refused,
+            Err(UseCaseError::PeriodClosed { month, .. }) if month == november
+        ));
+    }
+    let other = kit.employee("Maria");
+    let without_salary = set(&kit, &WRITER, other, (0, "2026-11"), plan()).await;
+    assert!(matches!(
+        without_salary,
+        Err(UseCaseError::PeriodClosed { .. })
+    ));
+    assert!(kit.store.state().repeating_salary_lines.is_empty());
+
+    set(&kit, &WRITER, jose, (0, "2026-12"), plan())
+        .await
+        .unwrap();
+    assert_eq!(salary(&kit, id), (300_000, 300_000, 300_000));
+
+    kit.store.seed(|state| state.month_closes.clear());
+    set(&kit, &WRITER, jose, (1, "2026-11"), plan())
+        .await
+        .unwrap();
+    assert_eq!(salary(&kit, id), (295_000, 300_000, 295_000));
+}
+
+#[tokio::test]
 async fn lines_above_a_launched_salary_are_refused_with_its_month_and_nothing_is_saved() {
     let kit = Kit::new();
     let jose = kit.employee("José");

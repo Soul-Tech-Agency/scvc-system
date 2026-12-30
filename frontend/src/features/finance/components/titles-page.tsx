@@ -612,7 +612,7 @@ function TitlesList({ kind, onSettle }: { kind: TitleKind; onSettle: (title: Tit
   const statusOptions = [
     { value: "overdue", label: "Vencidas" },
     { value: "settled", label: kindTexts.settledPlural },
-    ...(kind === "receivable" ? [{ value: "reversed", label: "Estornadas" }] : []),
+    { value: "reversed", label: "Estornadas" },
     { value: "todas", label: "Todas" },
   ];
   const originOptions = ORIGINS[kind].map((origin) => ({ value: origin, label: titleOriginLabel(origin) }));

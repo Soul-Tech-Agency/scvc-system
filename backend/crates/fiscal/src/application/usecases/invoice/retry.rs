@@ -11,6 +11,7 @@ use super::issuing::{
     preview_document, priced_sale, read_fingerprint, ready_profile, sale_conflict, sale_unchanged,
     same_as_preview, sign_and_send_detached, today,
 };
+use crate::application::usecases::number_voiding::already_voided;
 use crate::application::usecases::rule;
 use crate::enterprise::entities::invoice::Invoice;
 use crate::enterprise::value_objects::invoice::{InvoiceOperation, IssueStatus};
@@ -76,6 +77,14 @@ pub(super) async fn rejected_note(
         .series()
         .and_then(|series| series.parse().ok())
         .ok_or_else(not_rejected)?;
+    if let Some(range) = invoice.number_range()
+        && let Some(voiding) = deps
+            .invoices
+            .overlapping_voiding(company_id, &range)
+            .await?
+    {
+        return Err(already_voided(&voiding.range, &range));
+    }
     let (environment, stored_info) = invoice
         .issue()
         .map(|issue| (issue.environment, issue.additional_info.clone()))

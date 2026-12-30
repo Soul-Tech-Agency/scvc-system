@@ -19,6 +19,7 @@ use crate::application::usecases::scale::set_auto_reversal::{
 use crate::application::usecases::ticket::apply_stock_result::{
     ApplyStockResultRequest, ApplyStockResultUseCase, StockResult,
 };
+use crate::application::usecases::ticket::month_of;
 use crate::application::usecases::ticket::report_presence::{
     ReportScalePresenceRequest, ReportScalePresenceUseCase,
 };
@@ -37,6 +38,9 @@ use crate::enterprise::value_objects::ticket_link::{TicketLink, TicketLinkDetail
 use crate::infra::database::scale_repository::PgScaleRepository;
 use crate::infra::database::testing::{PgWorld, actions, published};
 use shared_kernel::events::{ScaleAutoReversalsSummarized, TicketScaleRemovalToReview};
+
+const MONTH_CLOSED_DOWN: &str =
+    include_str!("../../../migrations/20270118100200_document_month_closed_review.down.sql");
 
 struct Bench {
     pg: PgWorld,
@@ -89,7 +93,7 @@ impl Bench {
         self.left_open(ticket).await;
         let mut stored = self.pg.stored(ticket).await;
         stored
-            .resolve_scale_removal(Vec::new(), None, Utc::now())
+            .resolve_scale_removal(Vec::new(), &[], Utc::now())
             .unwrap();
         let removal = stored.pending_scale_removal().unwrap().clone();
         self.pg
@@ -121,9 +125,13 @@ impl Bench {
         request.external_id = external_id.to_string();
         let ticket = self.pg.import(request).await;
         self.pg.link().await;
-        crate::infra::jobs::request_ticket_stock(self.pg.pool.clone(), None)
-            .await
-            .unwrap();
+        crate::infra::jobs::request_ticket_stock(
+            self.pg.pool.clone(),
+            crate::infra::database::testing::open_months(),
+            None,
+        )
+        .await
+        .unwrap();
         assert_eq!(
             self.pg.stored(ticket.id()).await.stock().status(),
             StockStatus::Requested
@@ -436,7 +444,7 @@ async fn a_reversal_saved_over_the_cap_is_refused_inside_the_locked_transaction(
     bench.left_open(late.id()).await;
     let mut resolved = bench.pg.stored(late.id()).await;
     resolved
-        .resolve_scale_removal(Vec::new(), None, Utc::now())
+        .resolve_scale_removal(Vec::new(), &[], Utc::now())
         .unwrap();
     let removal = resolved.pending_scale_removal().unwrap().clone();
     let cap = |limit| {
@@ -512,4 +520,174 @@ async fn a_deletion_after_a_return_is_stored_in_the_history_of_the_same_review(p
             .len(),
         2
     );
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_redo_of_a_ticket_in_review_waits_for_the_persons_decision(pool: PgPool) {
+    let bench = Bench::new(pool.clone()).await;
+    let old = bench.posted("900").await;
+    let new = bench.posted("901").await;
+    let refused = "UPDATE weighing.ticket_stock
+                   SET stock_status = 'rejected', stock_rejection = 'period_closed',
+                       stock_movement_id = NULL
+                   WHERE ticket_id = $1";
+    sqlx::query(refused)
+        .bind(new.id())
+        .execute(&pool)
+        .await
+        .unwrap();
+    let month = (bench.pg.company_id(), month_of(new.second_weighing_at()));
+    let free = async || {
+        let tickets = bench.pg.tickets();
+        let months = tickets.months_awaited().await.unwrap();
+        let keys = tickets.awaiting_months(&[month], None, 10).await.unwrap();
+        assert_eq!(months.is_empty(), keys.is_empty());
+        keys.iter().map(|key| key.id).collect::<Vec<Uuid>>()
+    };
+    assert_eq!(free().await, [new.id()]);
+
+    bench.report("900", false, 30).await;
+    assert!(free().await.is_empty());
+    let summary = bench
+        .pg
+        .tickets()
+        .scale_review_summary(bench.pg.company_id())
+        .await
+        .unwrap();
+    assert_eq!((summary.removals, summary.months_closed), (1, 1));
+    sqlx::query("UPDATE weighing.tickets SET scale_code = 'S-900' WHERE id = $1")
+        .bind(old.id())
+        .execute(&pool)
+        .await
+        .unwrap();
+    let tickets = bench.pg.tickets();
+    let ids = [old.id(), new.id()];
+    assert_eq!(
+        tickets
+            .old_ones_in_review(bench.pg.company_id(), &ids)
+            .await
+            .unwrap(),
+        [(new.id(), "S-900".to_string())]
+    );
+    assert!(
+        tickets
+            .old_ones_in_review(Uuid::now_v7(), &ids)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+
+    let mark = |status: &'static str, marked: bool| {
+        sqlx::query(
+            "UPDATE weighing.ticket_stock
+             SET stock_status = $2, stock_rejection = CASE WHEN $3 THEN NULL ELSE 'period_closed' END,
+                 not_posted_at = CASE WHEN $3 THEN now() END,
+                 not_posted_by_user_id = CASE WHEN $3 THEN gen_random_uuid() END,
+                 not_posted_reason = CASE WHEN $3 THEN 'Venda digitada' END,
+                 covered_by = CASE WHEN $3 THEN 'movement' END,
+                 covered_by_id = CASE WHEN $3 THEN gen_random_uuid() END
+             WHERE ticket_id = $1",
+        )
+        .bind(new.id())
+        .bind(status)
+        .bind(marked)
+        .execute(&pool)
+    };
+    mark("skipped", true).await.unwrap();
+    assert!(free().await.is_empty());
+    assert_eq!(
+        tickets
+            .old_ones_in_review(bench.pg.company_id(), &ids)
+            .await
+            .unwrap(),
+        [(new.id(), "S-900".to_string())]
+    );
+    mark("rejected", false).await.unwrap();
+
+    let pair = "INSERT INTO weighing.ticket_scale_redos
+                  (id, old_ticket_id, new_ticket_id, status, suggested_at)
+                VALUES ($1, $2, $3, 'suggested', now())";
+    sqlx::query(pair)
+        .bind(Uuid::now_v7())
+        .bind(old.id())
+        .bind(new.id())
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert!(free().await.is_empty());
+
+    sqlx::raw_sql(
+        "UPDATE weighing.ticket_scale_redos SET status = 'rejected', resolved_at = now()",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    assert_eq!(free().await, [new.id()]);
+    assert!(
+        tickets
+            .old_ones_in_review(bench.pg.company_id(), &ids)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+
+    sqlx::raw_sql("DELETE FROM weighing.ticket_scale_redos")
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert!(free().await.is_empty());
+    sqlx::query(
+        "UPDATE weighing.ticket_stock SET stock_status = 'reverted', stock_movement_id = NULL
+         WHERE ticket_id = $1",
+    )
+    .bind(old.id())
+    .execute(&pool)
+    .await
+    .unwrap();
+    assert_eq!(free().await, [new.id()]);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_deletion_in_a_closed_month_stays_in_review_even_after_the_version_goes_back(
+    pool: PgPool,
+) {
+    let bench = Bench::new(pool.clone()).await;
+    bench.turn_on().await;
+    let ticket = bench.posted("900").await;
+    bench.report("900", false, 30).await;
+    bench.left_open(ticket.id()).await;
+    let month = month_of(ticket.second_weighing_at());
+    bench.pg.closed_months.close(bench.pg.company_id(), month);
+    let in_review = || async {
+        bench
+            .pg
+            .tickets()
+            .scale_review_summary(bench.pg.company_id())
+            .await
+            .unwrap()
+            .removals
+    };
+
+    bench.resolve().await;
+
+    let reasons = |ticket: Ticket| ticket.pending_scale_removal().unwrap().reasons().to_vec();
+    let stored = bench.pg.stored(ticket.id()).await;
+    assert_eq!(stored.stock().status(), StockStatus::Posted);
+    assert_eq!(
+        reasons(stored),
+        [ReviewReason::AutoOff, ReviewReason::MonthClosed]
+    );
+    assert_eq!(in_review().await, 1);
+
+    sqlx::raw_sql(MONTH_CLOSED_DOWN)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let stored = bench.pg.stored(ticket.id()).await;
+    assert_eq!(
+        reasons(stored),
+        [ReviewReason::AutoOff, ReviewReason::StockRejected]
+    );
+    assert_eq!(in_review().await, 1);
 }

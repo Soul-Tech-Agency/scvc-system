@@ -21,7 +21,7 @@ An application (aplicação) records products from the farm's own stock used on 
 - **`cancel`**: a `Posted` application becomes `ReversalRequested` and publishes `FieldApplicationReversalRequested`; `inventory` reverses its exits, which return each product with the cost it left with. A `Rejected` one becomes `Canceled` at once, with no event. While `Requested` or `ReversalRequested`, `application_awaiting_stock`; a `Canceled` one, `application_canceled`.
 - An application never changes otherwise: a mistake is canceled and registered again, and the canceled one stays listed, with its items and their costs as history.
 - Only `Posted` applications count in a plantio's costs (see `docs/costs-and-yield.md`).
-- **Closed month (#129 slice 2b, decided, not built):** exits whose `occurred_at` falls in a month closed in the financeiro are refused by `inventory` with `period_closed`: the application ends `Rejected` and is sent again after the owner reopens the month (`crates/inventory/docs/period-close.md`).
+- **Closed month (#129 slice 2b):** exits whose `occurred_at` falls in a month closed in the financeiro are refused by `inventory` with `period_closed`: the application ends `Rejected` and is sent again after the owner reopens the month (`crates/inventory/docs/period-close.md`).
 
 ## Entities
 
@@ -105,7 +105,7 @@ Example (their sheet): Talhão A in Soja 2025/26 with 100 alqueires paulistas (2
 
 The screen shows a `Rejected` application's code in words: `insufficient_stock` "Saldo insuficiente de {produto} no estoque.", `product_not_found` "O produto {produto} não está mais no estoque.", `product_is_grain` "Grão não entra em aplicação.", `harvest_not_found` "A safra do plantio foi removida.", `invalid` "O estoque recusou a quantidade.", and any other code "O estoque recusou a aplicação. Código: {código}".
 
-A cancellation `inventory` refused (`FieldApplicationReversalRejected`) puts the application back in `Posted`, with the code in `stock_rejection`; the screen says why, in words: `movement_not_found` "O estoque não encontrou as saídas desta aplicação. O cancelamento não foi feito.", `invalid` "O estoque não conseguiu devolver os produtos desta aplicação. O cancelamento não foi feito.", and any other code "O estoque recusou o cancelamento. Código: {código}". These are the only codes `ReverseFieldApplicationStockUseCase` answers (see Field applications in `crates/inventory/docs/tickets-and-purchases.md`); the cancel can be tried again.
+A cancellation `inventory` refused (`FieldApplicationReversalRejected`) puts the application back in `Posted`, with the code in `stock_rejection`; the screen says why, in words: `period_closed` "O mês desta aplicação está fechado no financeiro. Depois que um dono reabrir o mês, cancele de novo." (*proposed*; the cancellation takes the date of the application), `movement_not_found` "O estoque não encontrou as saídas desta aplicação. O cancelamento não foi feito.", `invalid` "O estoque não conseguiu devolver os produtos desta aplicação. O cancelamento não foi feito.", and any other code "O estoque recusou o cancelamento. Código: {código}". These are the only codes `ReverseFieldApplicationStockUseCase` answers (see Field applications in `crates/inventory/docs/tickets-and-purchases.md`); the cancel can be tried again.
 
 ## Tables
 

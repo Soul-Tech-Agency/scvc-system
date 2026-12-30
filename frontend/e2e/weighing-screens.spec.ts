@@ -78,6 +78,7 @@ function weighing(extra: Handlers = {}): Handlers {
         ? { status: 200, body: { data: ticket } }
         : { status: 404, body: errorBody("not_found", "Registro não encontrado.") };
     },
+    "GET /tickets/*/links": () => ({ status: 200, body: { data: [] } }),
     "GET /participant-aliases": () => ({ status: 200, body: pageOf([magno], 20) }),
     "GET /participant-aliases/*": () => ({ status: 200, body: { data: magno } }),
     "GET /product-aliases": () => ({ status: 200, body: pageOf([milho], 20) }),

@@ -11,7 +11,7 @@ import { titleHref } from "../lib/paths";
 import { TextLink } from "@/components/shared/text-link";
 
 export const REMOVE_FREIGHT_TEXTS = {
-  paid: "Ele sai da lista de fretes e a conta a pagar dele também é removida. Só é possível enquanto a conta não tem baixa. Esta ação não pode ser desfeita.",
+  paid: "Ele sai da lista de fretes e a conta a pagar dele fica no histórico como Estornada. Só é possível enquanto a conta não tem baixa. Esta ação não pode ser desfeita.",
   notPaid: "Ele sai da lista de fretes. Esta ação não pode ser desfeita.",
   settledHint: "Estorne a baixa da conta a pagar do frete e tente de novo.",
   removed: "Frete removido.",

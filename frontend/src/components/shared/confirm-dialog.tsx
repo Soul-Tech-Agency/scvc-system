@@ -41,7 +41,7 @@ export type ConfirmDialogProps = {
   confirmText?: string;
   confirmTextLabel?: string;
   ignoreAccents?: boolean;
-  reason?: { label: string; required: string };
+  reason?: { label: string; required: string; field?: string };
   onConfirm: (reason: string) => unknown;
   codes?: readonly string[];
   codeHints?: Partial<Record<string, ReactNode | ((error: unknown) => ReactNode)>>;
@@ -151,7 +151,7 @@ export function ConfirmDialog({
       onOpenChange(false);
     } catch (failure) {
       setPending(false);
-      if (reason && isApiError(failure) && failure.code === "invalid" && failure.field === "reason") {
+      if (reason && isApiError(failure) && failure.code === "invalid" && failure.field === (reason.field ?? "reason")) {
         refuseReason(failure.message);
         return;
       }

@@ -103,7 +103,7 @@ type DialogBase = {
 export const REOPEN_TEXTS = {
   menu: "Reabrir contrato",
   title: "Reabrir o contrato?",
-  text: "O contrato volta a receber entregas, fixações e ligações. A cobrança da diferença feita no encerramento, se ainda não foi paga, é retirada.",
+  text: "O contrato volta a receber entregas, fixações e ligações. A cobrança da diferença feita no encerramento, se ainda não foi paga, fica no histórico como Estornada.",
   confirm: "Reabrir contrato",
   pending: "Reabrindo…",
   reason: "Motivo da reabertura",

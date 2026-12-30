@@ -1096,6 +1096,7 @@ pub async fn load_labels(
                     .push(NotChargedOfTitles {
                         offset: entry.offset.clone(),
                         settlements,
+                        commission_reversed: entry.commission_reversed,
                     });
             }
         }

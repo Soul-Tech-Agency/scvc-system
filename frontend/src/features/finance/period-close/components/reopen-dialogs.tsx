@@ -28,6 +28,7 @@ export type ReopenAccountDialogProps = {
   closedAt: string | null;
   closedByName: string | null;
   preview: ReopenedMonths | null;
+  stockLocked: boolean;
   ownerCount: number;
   onReopened: () => void;
   onRefresh: () => void;
@@ -43,6 +44,7 @@ export function ReopenAccountDialog({
   closedAt,
   closedByName,
   preview,
+  stockLocked,
   ownerCount,
   onReopened,
   onRefresh,
@@ -50,7 +52,7 @@ export function ReopenAccountDialog({
 }: ReopenAccountDialogProps) {
   const reopen = useReopenAccount(useCompanyWhileOpen(open) ?? undefined);
   const headingId = useId();
-  const items = alsoReopens({ accountName, month, preview });
+  const items = alsoReopens({ accountName, month, preview, stockLocked });
 
   return (
     <ReasonDialog

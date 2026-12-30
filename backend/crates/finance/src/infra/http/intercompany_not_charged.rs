@@ -317,6 +317,7 @@ pub async fn preview(
             settled_on,
             reason,
             version,
+            reverse_commission: false,
         },
     )
     .await
@@ -386,6 +387,7 @@ pub async fn register(
                 settled_on,
                 reason,
                 version,
+                reverse_commission: false,
             },
             preview_token,
             retry,

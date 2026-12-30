@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { CheckCircle2, FileDiff, Hourglass, Info, MoreHorizontal, SearchX } from "lucide-react";
+import { CheckCircle2, FileDiff, Hourglass, Info, Lock, MoreHorizontal, SearchX } from "lucide-react";
 import Link from "next/link";
 import { parseAsString, parseAsStringLiteral, useQueryStates } from "nuqs";
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -40,6 +40,7 @@ import { changeOf } from "../api/scale-changes";
 import { removalOf, useScaleReviewSummary, type ScaleReviewSummary } from "../api/scale-removals";
 import { useScales } from "../api/scales";
 import { ticketQueryOptions, useTickets, type Ticket, type TicketListParams } from "../api/tickets";
+import { MONTH_REOPENED, REMOVED_IN_CLOSED_MONTH } from "../lib/closed-month";
 import { ticketHref } from "../lib/labels";
 import { CHANGE_IN_REVIEW, changeLines, changedLine } from "../lib/scale-change";
 import {
@@ -61,6 +62,7 @@ import {
 import { participantOf } from "../lib/ticket-view";
 import { isForbidden } from "../lib/page-errors";
 import { ChangeLines } from "./change-history";
+import { HeldChangeNotice, WaitingForMonth } from "./closed-month-notice";
 import { RedoSection } from "./redo-section";
 import { ScaleChangeDialog, type ChangeMode } from "./scale-change-parts";
 import { DirectionBadge } from "./ticket-badges";
@@ -73,7 +75,7 @@ import { LinkedRecords, LinksNotRead, RemovalReasonLine, ReviewReasons, ScaleRem
 
 export const REVIEW_TITLE = "Balança: para revisar";
 const PER_PAGE = 20;
-const TABS = ["exclusoes", "alteracoes"] as const;
+const TABS = ["exclusoes", "alteracoes", "mes-fechado"] as const;
 const SHOW = ["revisar", "sem-motivo"] as const;
 type Tab = (typeof TABS)[number];
 
@@ -217,7 +219,9 @@ function ReviewItem({
             <span className="text-sm text-muted-foreground">{ticket.scale_name}</span>
           ) : null}
         </div>
-        {tab === "alteracoes" ? (
+        {tab === "mes-fechado" ? (
+          <StatusBadge variant="warning" icon={Lock} label="Mês fechado" />
+        ) : tab === "alteracoes" ? (
           <StatusBadge
             variant={processing ? "info" : "warning"}
             icon={processing ? Hourglass : FileDiff}
@@ -263,13 +267,22 @@ function ReviewItem({
             {inReview && removal.reasons.length > 0 ? (
               <>
                 <h3 className="text-sm font-semibold">Por que está aqui</h3>
-                <ReviewReasons removal={removal} stockRejection={ticket.stock_rejection} />
+                <ReviewReasons
+                  removal={removal}
+                  stockRejection={ticket.stock_rejection}
+                  monthClosed={REMOVED_IN_CLOSED_MONTH}
+                />
               </>
             ) : null}
             {inReview && showsLinkedReason(removal.reasons) ? null : <LinkedRecords links={removal.links} />}
             {linksNotRead(removal) ? <LinksNotRead /> : null}
             <RemovalReasonLine removal={removal} ticketCode={code} onOpen={() => onReason(ticket)} />
             <RedoSection ticket={ticket} onRefresh={onRefresh} roles="old" />
+          </div>
+        ) : null}
+        {tab === "mes-fechado" ? (
+          <div className="flex flex-col gap-2 text-sm">
+            {ticket.closed_month ? <WaitingForMonth month={ticket.closed_month} /> : <p>{MONTH_REOPENED}</p>}
           </div>
         ) : null}
         {tab === "alteracoes" && change ? (
@@ -281,7 +294,11 @@ function ReviewItem({
             {change.reasons.length > 0 ? (
               <>
                 <h3 className="text-sm font-semibold">Por que está aqui</h3>
-                <ReviewReasons removal={change} stockRejection={ticket.stock_rejection} />
+                <ReviewReasons
+                  removal={change}
+                  stockRejection={ticket.stock_rejection}
+                  monthClosed={<HeldChangeNotice ticket={ticket} />}
+                />
               </>
             ) : null}
           </div>
@@ -312,15 +329,17 @@ function ReviewItem({
         ) : null}
         {tab === "alteracoes" && canUpdate && change?.status === "in_review" ? (
           <>
-            <Button
-              type="button"
-              variant="outline"
-              className="max-md:w-full"
-              aria-label={`${ACCEPT_LABEL}: ticket ${code}`}
-              onClick={() => onChange(ticket, "apply")}
-            >
-              {ACCEPT_LABEL}
-            </Button>
+            {change.closed_month ? null : (
+              <Button
+                type="button"
+                variant="outline"
+                className="max-md:w-full"
+                aria-label={`${ACCEPT_LABEL}: ticket ${code}`}
+                onClick={() => onChange(ticket, "apply")}
+              >
+                {ACCEPT_LABEL}
+              </Button>
+            )}
             <Button
               type="button"
               variant="outline"
@@ -375,7 +394,14 @@ function ReviewQueue() {
 
   const tab = filters.aba;
   const show = filters.mostrar;
-  const scaleReview = tab === "alteracoes" ? "change" : show === "sem-motivo" ? "reason_pending" : "removal";
+  const scaleReview =
+    tab === "mes-fechado"
+      ? "month_closed"
+      : tab === "alteracoes"
+        ? "change"
+        : show === "sem-motivo"
+          ? "reason_pending"
+          : "removal";
   const params: TicketListParams = {
     scale_review: scaleReview,
     page: pagination.page,
@@ -480,6 +506,14 @@ function ReviewQueue() {
         }
       />
     );
+  } else if (tab === "mes-fechado") {
+    empty = (
+      <EmptyState
+        icon={CheckCircle2}
+        title="Nenhum ticket esperando um mês fechado."
+        description="Quando um ticket cair num mês fechado no financeiro, ele aparece aqui e entra sozinho quando o mês for reaberto."
+      />
+    );
   } else if (show === "sem-motivo") {
     empty = (
       <EmptyState
@@ -504,7 +538,7 @@ function ReviewQueue() {
       <PageHeader
         title={REVIEW_TITLE}
         className="pb-0"
-        description="Tickets que a balança excluiu ou alterou e que esperam a sua decisão."
+        description="Tickets que a balança excluiu ou alterou e que esperam a sua decisão, e tickets que esperam um mês fechado."
       />
       {!canUpdate ? (
         <Alert variant="info">
@@ -517,8 +551,8 @@ function ReviewQueue() {
       <p role="status" className="sr-only">
         {status}
       </p>
-      <Tabs value={tab} onValueChange={(next) => change({ aba: next === "alteracoes" ? "alteracoes" : "exclusoes" })}>
-        <TabsList ref={tabsRef} className="max-md:grid max-md:h-auto max-md:w-full max-md:grid-cols-2">
+      <Tabs value={tab} onValueChange={(next) => change({ aba: TABS.find((each) => each === next) ?? "exclusoes" })}>
+        <TabsList ref={tabsRef} className="max-md:grid max-md:h-auto max-md:w-full max-md:grid-cols-3">
           <TabsTrigger
             value="exclusoes"
             className="max-md:h-11"
@@ -532,6 +566,13 @@ function ReviewQueue() {
             aria-label={counts ? `Alterações, ${counts.changes} para revisar` : "Alterações"}
           >
             {tabName("Alterações", counts?.changes)}
+          </TabsTrigger>
+          <TabsTrigger
+            value="mes-fechado"
+            className="max-md:h-11"
+            aria-label={counts ? `Mês fechado, ${counts.months_closed} esperando` : "Mês fechado"}
+          >
+            {tabName("Mês fechado", counts?.months_closed)}
           </TabsTrigger>
         </TabsList>
         <TabsContent value={tab} className="flex flex-col gap-4">

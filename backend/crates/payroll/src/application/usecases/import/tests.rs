@@ -12,7 +12,7 @@ use super::validate::{ValidateImportRequest, ValidateImportUseCase};
 use crate::application::ports::clock::FixedClock;
 use crate::application::repositories::fakes::store::AttachFailure;
 use crate::application::usecases::fixtures::{
-    World, conflict_code, folha, forbidden, interrupted, member, rule_code,
+    World, closed_month, conflict_code, folha, forbidden, interrupted, member, rule_code,
 };
 use crate::application::usecases::run::ReportedTotalsInput;
 use crate::enterprise::entities::rubric::farm_october_2026;
@@ -467,4 +467,33 @@ async fn an_interrupted_import_leaves_only_a_file_with_a_record() {
         assert_eq!(setup.world.store.imports.lock().unwrap().len(), recorded);
         assert_eq!(setup.storage.keys().len(), recorded);
     }
+}
+
+#[tokio::test]
+async fn an_import_of_a_closed_month_records_nothing_until_it_reopens() {
+    let setup = setup();
+    let actor = folha(setup.world.company_id);
+    let month = "2026-10-01".parse().unwrap();
+    let store = &setup.world.store;
+    store.closed_months.close(setup.world.company_id, month);
+    let validated = validate(&setup, NOW)
+        .handle(&actor, request(october_csv().into_bytes()))
+        .await
+        .unwrap();
+
+    let refused = commit(&setup, NOW)
+        .handle(&actor, commit_request(validated.data.id()))
+        .await;
+    assert_eq!(
+        closed_month(refused.map(|response| matches!(response.data, CommitOutcome::Recorded(_)))),
+        "2026-10-01"
+    );
+    assert!(store.runs.lock().unwrap().is_empty());
+
+    store.closed_months.reopen(setup.world.company_id, month);
+    commit(&setup, NOW)
+        .handle(&actor, commit_request(validated.data.id()))
+        .await
+        .unwrap();
+    assert_eq!(store.versions.lock().unwrap().len(), 1);
 }

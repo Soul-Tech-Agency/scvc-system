@@ -6,6 +6,7 @@ use shared_kernel::{Actor, RepositoryError, UseCaseError};
 use uuid::Uuid;
 
 use super::commercial::{GeneratedTitle, generated, title_of};
+use super::period_lock::due_months;
 use super::{Ports, Repositories, invalid, product_name, require_partner, rule, system_category};
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::enterprise::entities::brokerage::{Brokerage, BrokerageTerms, describe};
@@ -252,6 +253,7 @@ fn reversal_json(reversal: &CommissionReversal) -> serde_json::Value {
         "reason": reversal.reason(),
         "reversed_on": reversal.reversed_on(),
         "created_by": reversal.created_by(),
+        "offset_id": reversal.offset_id(),
     })
 }
 
@@ -284,6 +286,7 @@ enum State {
 pub struct Book {
     contract: Contract,
     brokerage: Brokerage,
+    broker_before: Uuid,
     state: State,
     commissions: Vec<Commission>,
     stored: HashSet<Uuid>,
@@ -306,6 +309,7 @@ impl Book {
         let brokerage = Brokerage::new(contract.company_id(), contract.id(), terms);
         let mut book = Self {
             contract: contract.clone(),
+            broker_before: brokerage.broker_id(),
             brokerage,
             state: State::New,
             commissions: Vec::new(),
@@ -355,6 +359,7 @@ impl Book {
             contract: contract.clone(),
             stored: commissions.iter().map(Commission::id).collect(),
             commissions,
+            broker_before: brokerage.broker_id(),
             brokerage,
             state: State::Unchanged,
             changed: HashSet::new(),
@@ -379,6 +384,15 @@ impl Book {
 
     pub fn contract_id(&self) -> Uuid {
         self.contract.id()
+    }
+
+    pub fn commissions(&self) -> &[Commission] {
+        &self.commissions
+    }
+
+    /// What the commissions reversed now propose to take back from the broker.
+    pub fn proposed_debit(&self) -> i64 {
+        self.proposals.iter().map(BrokerDebitProposal::amount).sum()
     }
 
     pub fn is_live(&self) -> bool {
@@ -820,6 +834,33 @@ impl Book {
             || self.payable_changed()
     }
 
+    /// The months of the commissions these changes add, value again, delete or give to another
+    /// broker, and of the due dates of his bill, old and new, when it changes.
+    pub fn touched_months(&self) -> Vec<PeriodTouch> {
+        let new_broker = self.broker_id() != self.broker_before;
+        let mut months: Vec<PeriodTouch> = self
+            .commissions
+            .iter()
+            .filter(|commission| {
+                self.changed.contains(&commission.id())
+                    || (new_broker && commission.status().is_active())
+            })
+            .chain(&self.deleted)
+            .map(|commission| {
+                PeriodTouch::month(self.contract.company_id(), commission.earned_on())
+            })
+            .collect();
+        if self.payable_changed() {
+            months.extend(
+                self.payable_before
+                    .iter()
+                    .chain(&self.payable)
+                    .flat_map(due_months),
+            );
+        }
+        months
+    }
+
     pub fn payable(&self) -> Option<&Title> {
         self.payable.as_ref()
     }
@@ -1015,6 +1056,10 @@ async fn contract_deliveries(
     })
 }
 
+/// The contract's deliveries another brokerage doesn't cover. A delivery still active whose own
+/// commission was reversed had it taken back by a "Não cobrar", for good: it earns no other. The
+/// commission of a load older than its parts is under the load, so there only a "Não cobrar"
+/// counts: a load split again has the one of the load reversed too, and owes its part's.
 async fn uncovered_deliveries(
     repositories: &Repositories,
     contract: &Contract,
@@ -1025,22 +1070,42 @@ async fn uncovered_deliveries(
         .brokerages
         .of_contract(company_id, contract.id())
         .await?;
-    let others: Vec<&Brokerage> = brokerages
-        .iter()
-        .filter(|other| other.id() != brokerage_id)
-        .collect();
-    let commissions = if others.is_empty() {
+    let ids: Vec<Uuid> = brokerages.iter().map(Brokerage::id).collect();
+    let commissions = if ids.is_empty() {
         Vec::new()
     } else {
-        let ids: Vec<Uuid> = others.iter().map(|other| other.id()).collect();
         repositories
             .commissions
             .of_brokerages(company_id, &ids)
             .await?
     };
+    let reversed: HashSet<CommissionOrigin> = commissions
+        .iter()
+        .filter(|commission| commission.status() == CommissionStatus::Reversed)
+        .map(Commission::origin)
+        .collect();
+    let not_charged: HashSet<CommissionOrigin> = if reversed.is_empty() {
+        HashSet::new()
+    } else {
+        let taken_back = repositories
+            .commissions
+            .not_charged(company_id, &ids)
+            .await?;
+        commissions
+            .iter()
+            .filter(|commission| taken_back.contains(&commission.id()))
+            .map(Commission::origin)
+            .collect()
+    };
+    let others: Vec<&Brokerage> = brokerages
+        .iter()
+        .filter(|other| other.id() != brokerage_id)
+        .collect();
     let active: Vec<&Commission> = commissions
         .iter()
-        .filter(|commission| commission.status().is_active())
+        .filter(|commission| {
+            commission.brokerage_id() != brokerage_id && commission.status().is_active()
+        })
         .collect();
     let covered: HashSet<CommissionOrigin> = active
         .iter()
@@ -1064,9 +1129,10 @@ async fn uncovered_deliveries(
             *stands
                 && fixed_until.is_none_or(|until| delivery.date > until)
                 && !covered.contains(&delivery.origin)
-                && delivery
-                    .alternate
-                    .is_none_or(|origin| !covered.contains(&origin))
+                && !reversed.contains(&delivery.origin)
+                && delivery.alternate.is_none_or(|origin| {
+                    !covered.contains(&origin) && !not_charged.contains(&origin)
+                })
         })
         .map(|(delivery, _)| delivery)
         .collect())
@@ -1099,7 +1165,7 @@ pub async fn earn(
     Ok(book.earn(delivery)?.map(|_| book))
 }
 
-async fn books_of_deliveries(
+pub async fn books_of_deliveries(
     repositories: &Repositories,
     company_id: Uuid,
     origins: &[CommissionOrigin],
@@ -1197,6 +1263,34 @@ pub async fn undo(
     move_deliveries(repositories, company_id, origins, cause, &[]).await
 }
 
+/// Takes the commissions of the deliveries `ended` back in their books.
+pub async fn take_back(
+    repositories: &Repositories,
+    company_id: Uuid,
+    books: &mut [Book],
+    ended: &[CommissionOrigin],
+    cause: Option<ReversalCause>,
+) -> Result<(), UseCaseError> {
+    for book in books {
+        let forgiven = match book.payable() {
+            Some(payable) if cause.is_some() && payable.settled() > 0 => {
+                repositories
+                    .settlements
+                    .live_not_charged_amount(company_id, payable.id())
+                    .await?
+            }
+            _ => 0,
+        };
+        for origin in ended {
+            match cause {
+                Some(cause) => book.reverse(*origin, cause, forgiven)?,
+                None => book.undo(*origin),
+            }
+        }
+    }
+    Ok(())
+}
+
 /// [`undo`] for `ended`, and the commissions `earned` on each contract, in the same books.
 pub async fn move_deliveries(
     repositories: &Repositories,
@@ -1211,23 +1305,7 @@ pub async fn move_deliveries(
         .filter(|origin| origin.id().is_some())
         .collect();
     let mut books = books_of_deliveries(repositories, company_id, &ended).await?;
-    for book in &mut books {
-        let forgiven = match book.payable() {
-            Some(payable) if cause.is_some() && payable.settled() > 0 => {
-                repositories
-                    .settlements
-                    .live_not_charged_amount(company_id, payable.id())
-                    .await?
-            }
-            _ => 0,
-        };
-        for origin in &ended {
-            match cause {
-                Some(cause) => book.reverse(*origin, cause, forgiven)?,
-                None => book.undo(*origin),
-            }
-        }
-    }
+    take_back(repositories, company_id, &mut books, &ended, cause).await?;
     for (contract, delivery) in earned {
         let Some(brokerage) = repositories
             .brokerages

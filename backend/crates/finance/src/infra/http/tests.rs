@@ -170,6 +170,18 @@ async fn api(pool: &PgPool) -> Api {
             ),
             Arc::new(FakeFiscalNoteDirectory::default()),
         )
+        .merge(super::withholdings_router(
+            pool.clone(),
+            partners.clone(),
+            products.clone(),
+            harvests.clone(),
+            tickets.clone(),
+            stock.clone(),
+            members.clone(),
+            plantings.clone(),
+            purchase_requests.clone(),
+            storage.clone(),
+        ))
         .merge(sharing_router(
             pool.clone(),
             Arc::new(FakeOwnerDirectory::default()),
@@ -249,6 +261,7 @@ impl Api {
             .unwrap();
         let extensions = request.extensions_mut();
         extensions.insert(Caller::new(None, CallerKind::User(self.user_id)));
+        extensions.insert(shared_kernel::value_objects::CompanyKind::GrainMerchant);
         extensions.insert(Actor::user(
             None,
             self.user_id,
@@ -1114,6 +1127,54 @@ async fn a_purchase_contract_closes_short_with_its_charge_through_the_route(pool
 }
 
 #[sqlx::test(migrations = false)]
+async fn reopening_a_contract_keeps_its_unpaid_charge_as_reversed_and_a_new_closing_charges_again(
+    pool: PgPool,
+) {
+    let api = api(&pool).await;
+    let contract = api
+        .contract(
+            "purchase",
+            300,
+            json!({ "pricing": "fixed", "price_per_sack": 11_000, "payment_modality": "on_delivery" }),
+        )
+        .await;
+    let uri = format!("/contracts/{}", id(&contract));
+    let due_on = crate::enterprise::value_objects::calendar::today().to_string();
+    let charge = |amount: i64| json!({ "charge": { "amount": amount, "due_on": due_on } });
+    let first = api
+        .ok(Method::POST, &format!("{uri}/close"), Some(charge(450_000)))
+        .await["data"]["shortfall"]["title_id"]
+        .clone();
+
+    let reopened = api
+        .ok(
+            Method::POST,
+            &format!("{uri}/reopen"),
+            Some(json!({ "reason": "Encerrado por engano." })),
+        )
+        .await;
+    let kept = api
+        .ok(
+            Method::GET,
+            &format!("/titles/{}", first.as_str().unwrap()),
+            None,
+        )
+        .await;
+    let second = api
+        .ok(Method::POST, &format!("{uri}/close"), Some(charge(300_000)))
+        .await["data"]["shortfall"]["title_id"]
+        .clone();
+
+    assert_eq!(reopened["data"]["status"], "open");
+    assert_eq!(reopened["data"]["shortfall"], Value::Null);
+    assert_eq!(kept["data"]["status"], "reversed");
+    assert_eq!(kept["data"]["open_amount"], 0);
+    assert_eq!(kept["data"]["reversed_amount"], 450_000);
+    assert!(second.is_string());
+    assert_ne!(second, first);
+}
+
+#[sqlx::test(migrations = false)]
 async fn a_purchase_fixation_takes_the_lousa_of_its_moment_and_keeps_it(pool: PgPool) {
     let api = api(&pool).await;
     api.stock.set(
@@ -1477,7 +1538,17 @@ async fn the_answer_about_the_producers_note_is_saved_changed_and_read(pool: PgP
         body
     };
 
-    let unanswered = api.created("/purchases", body(json!({}))).await;
+    let (status, unanswered) = api
+        .owner(Method::POST, "/purchases", Some(body(json!({}))))
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{unanswered}");
+    assert_eq!(unanswered["error"]["field"], "producer_note");
+    let to_come = api
+        .created(
+            "/purchases",
+            body(json!({ "producer_note": "note_to_come" })),
+        )
+        .await;
     let without = api
         .created(
             "/purchases",
@@ -1485,11 +1556,8 @@ async fn the_answer_about_the_producers_note_is_saved_changed_and_read(pool: PgP
         )
         .await;
 
-    assert_eq!(
-        unanswered.as_object().unwrap().get("producer_note"),
-        Some(&Value::Null)
-    );
-    assert_eq!(unanswered["net_value"], 590_220);
+    assert_eq!(to_come["producer_note"], "note_to_come");
+    assert_eq!(to_come["net_value"], 590_220);
     assert_eq!(without["producer_note"], "without_note");
     assert_eq!(without["net_value"], 600_000);
     assert_eq!(without["title_amount"], 600_000);
@@ -1644,6 +1712,248 @@ async fn a_rejected_purchase_is_canceled_with_its_code(pool: PgPool) {
         .await;
     assert_eq!(rejected["data"]["status"], "canceled");
     assert_eq!(rejected["data"]["rejection_code"], "invalid");
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_bill_of_an_undone_purchase_ends_reversed_at_once_or_with_its_last_payment(
+    pool: PgPool,
+) {
+    let api = api(&pool).await;
+    api.stock.set(
+        api.company_id,
+        api.soybean,
+        Some(api.producer),
+        None,
+        20 * SACK,
+    );
+    api.created(
+        "/board-prices",
+        json!({ "product_id": api.soybean, "effective_at": "2026-03-10T08:00:00-03:00", "price_per_sack": 12_000 }),
+    )
+    .await;
+    let cash = api
+        .created(
+            "/accounts",
+            json!({ "name": "Caixa", "kind": "cash", "opening_balance": 0, "opening_on": "2026-01-01" }),
+        )
+        .await;
+
+    for paid in [false, true] {
+        let purchase = api
+            .created(
+                "/purchases",
+                json!({
+                    "producer_id": api.producer, "product_id": api.soybean,
+                    "quantity": 10 * SACK, "purchased_on": "2026-03-10", "spot_price": {}
+                }),
+            )
+            .await;
+        let bills = format!("/titles?origin=purchase&origin_id={}", id(&purchase));
+        let bill = api.ok(Method::GET, &bills, None).await["data"][0].clone();
+        let mut payment = None;
+        if paid {
+            payment = Some(
+                api.created(
+                    "/settlements",
+                    json!({
+                        "title_id": bill["id"], "installment_number": 1,
+                        "account_id": cash["id"], "amount": bill["amount"],
+                        "settled_on": "2026-03-12"
+                    }),
+                )
+                .await,
+            );
+        }
+
+        api.deliver(&PurchaseRejected {
+            purchase_id: Uuid::parse_str(&id(&purchase)).unwrap(),
+            company_id: api.company_id,
+            code: "insufficient_stock".to_string(),
+        })
+        .await;
+        if let Some(payment) = &payment {
+            let kept = api.ok(Method::GET, &bills, None).await["data"][0].clone();
+            assert_eq!(kept["status"], "settled");
+            api.ok(
+                Method::DELETE,
+                &format!("/settlements/{}", id(payment)),
+                reversal(),
+            )
+            .await;
+        }
+
+        let ended = api.ok(Method::GET, &bills, None).await["data"][0].clone();
+        assert_eq!(ended["id"], bill["id"]);
+        assert_eq!(ended["status"], "reversed");
+        assert_eq!(ended["open_amount"], 0);
+        assert_eq!(ended["reversed_amount"], bill["amount"]);
+        assert_eq!(ended["settled_amount"], 0);
+        let open = api
+            .ok(Method::GET, &format!("{bills}&status=open"), None)
+            .await;
+        assert_eq!(open["meta"]["total"], 0);
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_payment_reversed_at_the_moment_of_the_undo_leaves_no_open_bill(pool: PgPool) {
+    let api = api(&pool).await;
+    api.stock.set(
+        api.company_id,
+        api.soybean,
+        Some(api.producer),
+        None,
+        10 * SACK,
+    );
+    api.created(
+        "/board-prices",
+        json!({ "product_id": api.soybean, "effective_at": "2026-03-10T08:00:00-03:00", "price_per_sack": 12_000 }),
+    )
+    .await;
+    let cash = api
+        .created(
+            "/accounts",
+            json!({ "name": "Caixa", "kind": "cash", "opening_balance": 0, "opening_on": "2026-01-01" }),
+        )
+        .await;
+    let purchase = api
+        .created(
+            "/purchases",
+            json!({
+                "producer_id": api.producer, "product_id": api.soybean,
+                "quantity": 10 * SACK, "purchased_on": "2026-03-10", "spot_price": {}
+            }),
+        )
+        .await;
+    let bills = format!("/titles?origin=purchase&origin_id={}", id(&purchase));
+    let bill = api.ok(Method::GET, &bills, None).await["data"][0].clone();
+    let payment = api
+        .created(
+            "/settlements",
+            json!({
+                "title_id": bill["id"], "installment_number": 1, "account_id": cash["id"],
+                "amount": bill["amount"], "settled_on": "2026-03-12"
+            }),
+        )
+        .await;
+    let path = format!("/settlements/{}", id(&payment));
+    let undo = EventEnvelope::new(
+        &Caller::system(None),
+        &PurchaseRejected {
+            purchase_id: Uuid::parse_str(&id(&purchase)).unwrap(),
+            company_id: api.company_id,
+            code: "insufficient_stock".to_string(),
+        },
+    );
+    let subscriber = api
+        .events
+        .iter()
+        .find(|subscriber| subscriber.event_type() == "PurchaseRejected")
+        .unwrap();
+    let mut held = pool.begin().await.unwrap();
+    sqlx::query("SELECT id FROM finance.titles WHERE id = $1 FOR UPDATE")
+        .bind(Uuid::parse_str(&id(&bill)).unwrap())
+        .execute(&mut *held)
+        .await
+        .unwrap();
+
+    let (undone, (status, body), ()) = tokio::join!(
+        subscriber.handle(&undo),
+        api.owner(Method::DELETE, &path, reversal()),
+        async {
+            both_wait_on_a_lock(&pool).await;
+            held.commit().await.unwrap();
+        }
+    );
+
+    if undone.is_ok() {
+        assert_eq!(status, StatusCode::CONFLICT, "{body}");
+        api.ok(Method::DELETE, &path, reversal()).await;
+    } else {
+        assert_eq!(status, StatusCode::OK, "{body}");
+        subscriber.handle(&undo).await.unwrap();
+    }
+    let ended = api.ok(Method::GET, &bills, None).await["data"][0].clone();
+    assert_eq!(ended["id"], bill["id"]);
+    assert_eq!(ended["status"], "reversed");
+    assert_eq!(ended["open_amount"], 0);
+    assert_eq!(ended["reversed_amount"], bill["amount"]);
+}
+
+/// Each one read what it needed before its commit stopped, so both decided on the paid bill.
+async fn both_wait_on_a_lock(pool: &PgPool) {
+    for _ in 0..500 {
+        let waiting: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM pg_stat_activity
+             WHERE datname = current_database() AND wait_event_type = 'Lock'",
+        )
+        .fetch_one(pool)
+        .await
+        .unwrap();
+        if waiting == 2 {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    panic!("the two commits never waited together");
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_paid_freight_of_an_undone_input_purchase_goes_with_its_last_payment(pool: PgPool) {
+    let api = api(&pool).await;
+    let cash = api
+        .created(
+            "/accounts",
+            json!({ "name": "Caixa", "kind": "cash", "opening_balance": 0, "opening_on": "2026-01-01" }),
+        )
+        .await;
+    let fuel = api.category("Combustível").await;
+    let purchase = api
+        .created(
+            "/input-purchases",
+            json!({
+                "supplier_id": api.supplier, "purchased_on": "2026-03-10", "category_id": fuel,
+                "items": [{ "product_id": api.diesel, "quantity": 1_000, "cost": 600_000 }],
+                "installments": [{ "due_on": "2026-04-10", "amount": 600_000 }],
+                "freight": { "value": 10_000, "carrier_id": api.carrier, "due_on": "2026-04-10" }
+            }),
+        )
+        .await;
+    let bills = "/titles?origin=freight";
+    let bill = api.ok(Method::GET, bills, None).await["data"][0].clone();
+    let payment = api
+        .created(
+            "/settlements",
+            json!({
+                "title_id": bill["id"], "installment_number": 1, "account_id": cash["id"],
+                "amount": 10_000, "settled_on": "2026-03-12"
+            }),
+        )
+        .await;
+    api.deliver(&MovementRegistered {
+        category: "fuel".to_string(),
+        product_id: api.diesel,
+        input_purchase_id: Some(Uuid::parse_str(&id(&purchase)).unwrap()),
+        ..api.movement(MovementKind::Reversal, None, vec![])
+    })
+    .await;
+    let freight = format!("/freights/{}", bill["origin_id"].as_str().unwrap());
+    api.ok(Method::GET, &freight, None).await;
+
+    api.ok(
+        Method::DELETE,
+        &format!("/settlements/{}", id(&payment)),
+        reversal(),
+    )
+    .await;
+
+    let ended = api
+        .ok(Method::GET, &format!("/titles/{}", id(&bill)), None)
+        .await;
+    assert_eq!(ended["data"]["status"], "reversed");
+    assert_eq!(ended["data"]["open_amount"], 0);
+    let (status, _) = api.owner(Method::GET, &freight, None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
 }
 
 #[sqlx::test(migrations = false)]
@@ -1855,6 +2165,117 @@ async fn the_sale_summary_shows_a_reversed_priced_sale_as_canceled_though_fully_
     api.deliver(&api.reversal(&exit)).await;
 
     assert_eq!(api.summary(&sale).await, ("canceled".to_string(), true));
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_sale_not_charged_takes_the_commission_back_for_good(pool: PgPool) {
+    use crate::application::usecases::fixtures::{Kit, owner};
+    use crate::application::usecases::not_charged::NotChargedInput;
+    use crate::application::usecases::not_charged::preview::PreviewNotChargedUseCase;
+    use crate::application::usecases::not_charged::register::{
+        RegisterNotChargedRequest, RegisterNotChargedUseCase,
+    };
+    use crate::application::usecases::not_charged::reverse::{
+        ReverseOffsetRequest, ReverseOffsetUseCase,
+    };
+
+    let api = api(&pool).await;
+    let broker = Uuid::now_v7();
+    api.partners.set(api.company_id, broker, "Corretor Exemplo");
+    let contract = api
+        .contract(
+            "sale",
+            1_000,
+            json!({
+                "pricing": "fixed", "price_per_sack": 12_000, "payment_modality": "on_delivery",
+                "brokerage": {
+                    "broker_id": broker, "rate": { "kind": "per_sack", "value": 10 },
+                    "due_on": "2026-06-30"
+                }
+            }),
+        )
+        .await;
+    api.deliver_exit(100, &contract).await;
+    let bill = api
+        .ok(Method::GET, "/titles?origin=sale_allocation", None)
+        .await["data"][0]
+        .clone();
+    let title_id = Uuid::parse_str(&id(&bill)).unwrap();
+    let repositories = crate::infra::database::repositories(&pool);
+    let ports = Kit::new().ports.clone();
+    let key = || NotChargedPreviewKey::new(&[7u8; 32]).unwrap();
+    let actor = owner(api.company_id);
+    let input = || NotChargedInput {
+        title_id,
+        amount: 1_200_000,
+        settled_on: crate::enterprise::value_objects::calendar::today(),
+        reason: "Combinado com o dono: não será cobrado.".to_string(),
+        version: bill["version"].as_i64().unwrap(),
+        reverse_commission: true,
+    };
+    let preview_token = PreviewNotChargedUseCase::new(repositories.clone(), ports.clone(), key())
+        .handle(&actor, input())
+        .await
+        .unwrap()
+        .data
+        .preview_token
+        .unwrap();
+
+    let registered = RegisterNotChargedUseCase::new(repositories.clone(), ports.clone(), key())
+        .handle(
+            &actor,
+            RegisterNotChargedRequest {
+                input: input(),
+                preview_token,
+                retry: None,
+            },
+        )
+        .await
+        .unwrap()
+        .data
+        .title;
+
+    let written: Vec<(String, String, i64, Uuid)> = sqlx::query_as(
+        "SELECT r.reason_code, r.reason, r.amount, o.id
+         FROM finance.commission_reversals r
+         JOIN finance.commissions c ON c.id = r.commission_id AND c.status = 'reversed'
+         JOIN finance.offsets o ON o.id = r.offset_id AND o.purpose = 'not_charged'
+         WHERE r.company_id = $1",
+    )
+    .bind(api.company_id)
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    let [(code, reason, amount, offset_id)] = written.as_slice() else {
+        panic!("one reversal: {written:?}");
+    };
+    assert_eq!(
+        (code.as_str(), reason.as_str(), *amount),
+        ("not_charged", "Não cobrado", 1_000)
+    );
+    let payables = api.ok(Method::GET, "/titles?origin=brokerage", None).await;
+    assert_eq!(payables["meta"]["total"], 0);
+
+    ReverseOffsetUseCase::new(repositories, ports)
+        .handle(
+            &actor,
+            ReverseOffsetRequest {
+                id: *offset_id,
+                reason: "Lançado na conta errada.".to_string(),
+                version: registered.version(),
+            },
+        )
+        .await
+        .unwrap();
+
+    let title = api
+        .ok(Method::GET, &format!("/titles/{title_id}"), None)
+        .await["data"]
+        .clone();
+    assert_eq!(title["open_amount"], 1_200_000);
+    assert_eq!(title["not_charged"][0]["commission_reversed"], true);
+    let totals = api.ok(Method::GET, "/commissions", None).await["meta"]["totals"].clone();
+    assert_eq!(totals["earned"], 0);
 }
 
 #[sqlx::test(migrations = false)]
@@ -2189,8 +2610,10 @@ async fn a_freight_paid_by_the_company_has_its_payable(pool: PgPool) {
 
     api.ok(Method::DELETE, &format!("/freights/{}", id(&freight)), None)
         .await;
-    let titles = api.ok(Method::GET, "/titles", None).await;
-    assert_eq!(titles["meta"]["total"], 0);
+    let open = api.ok(Method::GET, "/titles?status=open", None).await;
+    assert_eq!(open["meta"]["total"], 0);
+    let reversed = api.ok(Method::GET, "/titles?status=reversed", None).await;
+    assert_eq!(reversed["meta"]["total"], 1);
 }
 
 #[sqlx::test(migrations = false)]
@@ -3225,7 +3648,7 @@ async fn each_route_asks_for_its_own_permission_and_the_owner_only_ones_for_the_
 ) {
     let api = api(&pool).await;
     let routes = routes();
-    assert_eq!(routes.len(), 107);
+    assert_eq!(routes.len(), 108);
 
     for route in &routes {
         let context = format!("{} {}", route.method, route.uri);
@@ -3375,7 +3798,8 @@ async fn a_record_of_another_company_is_not_found_on_every_route_and_stays_untou
             "/purchases",
             json!({
                 "producer_id": api.producer, "product_id": api.soybean, "harvest_id": api.harvest,
-                "quantity": 10 * SACK, "purchased_on": "2026-03-10", "spot_price": {}
+                "quantity": 10 * SACK, "purchased_on": "2026-03-10", "spot_price": {},
+                "producer_note": "with_note"
             }),
         )
         .await;
@@ -3554,13 +3978,16 @@ async fn a_record_of_another_company_is_not_found_on_every_route_and_stays_untou
         (
             Method::PATCH,
             a("withholding-taxes", &tax),
-            Some(json!({ "rate": "2" })),
+            Some(json!({ "rate": "2", "rate_reason": "Nova lei do Funrural" })),
         ),
         (Method::DELETE, a("withholding-taxes", &tax), None),
         (
             Method::PATCH,
             format!("/producer-withholdings/{}", api.producer),
-            Some(json!({ "taxes": [{ "tax_id": tax["id"], "withheld": false }] })),
+            Some(json!({
+                "taxes": [{ "tax_id": tax["id"], "withheld": false }],
+                "withholding_reason": "Produtor paga na folha"
+            })),
         ),
         (
             Method::GET,
@@ -3570,7 +3997,9 @@ async fn a_record_of_another_company_is_not_found_on_every_route_and_stays_untou
         (
             Method::PATCH,
             a("purchases", &purchase),
-            Some(json!({ "withholding_tax_ids": [] })),
+            Some(json!({
+                "withholding_tax_ids": [], "withholding_reason": "Produtor isento por liminar"
+            })),
         ),
         (
             Method::POST,
@@ -3704,7 +4133,8 @@ async fn a_tax_is_registered_withheld_on_purchases_and_listed_with_its_month_pay
             "/purchases",
             json!({
                 "producer_id": api.producer, "product_id": api.soybean, "harvest_id": api.harvest,
-                "quantity": 500 * SACK, "purchased_on": "2026-03-10", "spot_price": {}
+                "quantity": 500 * SACK, "purchased_on": "2026-03-10", "spot_price": {},
+                "producer_note": "with_note"
             }),
         )
         .await;
@@ -3758,13 +4188,13 @@ async fn a_tax_is_registered_withheld_on_purchases_and_listed_with_its_month_pay
     assert_eq!(month["next_due_on"], "2026-04-20");
 
     let uri = format!("/producer-withholdings/{}", api.producer);
-    let payroll = api
-        .ok(
-            Method::PATCH,
-            &uri,
-            Some(json!({ "taxes": [{ "tax_id": funrural["id"], "withheld": false }] })),
-        )
-        .await;
+    let mut off = json!({ "taxes": [{ "tax_id": funrural["id"], "withheld": false }] });
+    let (status, refused) = api.owner(Method::PATCH, &uri, Some(off.clone())).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
+    assert_eq!(refused["error"]["field"], "withholding_reason");
+    assert!(api.ok(Method::GET, &uri, None).await["data"]["taxes"][0]["setting"].is_null());
+    off["withholding_reason"] = json!("Produtor paga na folha");
+    let payroll = api.ok(Method::PATCH, &uri, Some(off.clone())).await;
     assert_eq!(payroll["data"]["producer_name"], "João da Silva");
     assert_eq!(payroll["data"]["taxes"][0]["setting"], false);
     assert_eq!(payroll["data"]["taxes"][0]["withheld"], false);
@@ -3773,7 +4203,8 @@ async fn a_tax_is_registered_withheld_on_purchases_and_listed_with_its_month_pay
             "/purchases",
             json!({
                 "producer_id": api.producer, "product_id": api.soybean, "harvest_id": api.harvest,
-                "quantity": 500 * SACK, "purchased_on": "2026-03-25", "spot_price": {}
+                "quantity": 500 * SACK, "purchased_on": "2026-03-25", "spot_price": {},
+                "producer_note": "with_note"
             }),
         )
         .await;
@@ -3810,10 +4241,69 @@ async fn a_tax_is_registered_withheld_on_purchases_and_listed_with_its_month_pay
         true
     );
 
+    let next_uri = format!("/purchases/{}", id(&next));
+    let (status, refused) = api
+        .owner(
+            Method::PATCH,
+            &next_uri,
+            Some(json!({ "withholding_tax_ids": [] })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
+    assert_eq!(refused["error"]["field"], "withholding_reason");
+    let clerk = Api {
+        company_id: api.company_id,
+        ..api.another_company()
+    };
+    let explained = clerk
+        .ok(
+            Method::PATCH,
+            &next_uri,
+            Some(json!({
+                "withholding_tax_ids": [], "withholding_reason": "Produtor isento por liminar"
+            })),
+        )
+        .await;
+    assert_eq!(
+        explained["data"]["withholding_reason"],
+        "Produtor isento por liminar"
+    );
+    let own = clerk.ok(Method::GET, "/withholding-notices", None).await;
+    assert_eq!(own["data"], json!([]));
+    let told = api.ok(Method::GET, "/withholding-notices", None).await;
+    let notice = &told["data"][0];
+    assert_eq!(told["data"].as_array().unwrap().len(), 1);
+    assert_eq!(notice["kind"], "tax_removed");
+    assert_eq!(notice["purchase_id"], next["id"]);
+    assert_eq!(notice["tax_name"], "Funrural");
+    assert_eq!(notice["reason"], "Produtor isento por liminar");
+    assert!(notice["month"].is_null());
+    clerk.ok(Method::PATCH, &uri, Some(off)).await;
+    let tax_uri = format!("/withholding-taxes/{}", id(&funrural));
+    let (status, refused) = clerk
+        .owner(Method::PATCH, &tax_uri, Some(json!({ "active": false })))
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
+    assert_eq!(refused["error"]["field"], "withholding_reason");
+    clerk
+        .ok(
+            Method::PATCH,
+            &tax_uri,
+            Some(json!({ "active": false, "withholding_reason": "Lei nova dispensou" })),
+        )
+        .await;
+    let told = api.ok(Method::GET, "/withholding-notices", None).await;
+    assert_eq!(told["data"].as_array().unwrap().len(), 3);
+    assert_eq!(told["data"][0]["kind"], "tax_stopped");
+    assert_eq!(told["data"][0]["reason"], "Lei nova dispensou");
+    assert_eq!(told["data"][1]["kind"], "producer_stopped");
+    assert_eq!(told["data"][1]["producer_id"], json!(api.producer));
+    assert_eq!(told["data"][1]["producer_name"], "João da Silva");
+
     let (status, code) = api
         .error(
             Method::PATCH,
-            &format!("/purchases/{}", id(&next)),
+            &next_uri,
             Some(json!({ "withholding_tax_ids": [], "unknown": 1 })),
         )
         .await;
@@ -3835,6 +4325,8 @@ async fn a_tax_is_registered_withheld_on_purchases_and_listed_with_its_month_pay
         .await;
     assert_eq!(foreign["data"], json!([]));
     assert_eq!(foreign["meta"]["totals"], json!([]));
+    let foreign = stranger.ok(Method::GET, "/withholding-notices", None).await;
+    assert_eq!(foreign["data"], json!([]));
 }
 
 #[sqlx::test(migrations = false)]
@@ -3875,7 +4367,8 @@ async fn an_inactive_tax_is_never_withheld_for_a_producer_and_the_withheld_list_
     let purchase = |purchased_on: &str| {
         json!({
             "producer_id": api.producer, "product_id": api.soybean, "harvest_id": api.harvest,
-            "quantity": 500 * SACK, "purchased_on": purchased_on, "spot_price": {}
+            "quantity": 500 * SACK, "purchased_on": purchased_on, "spot_price": {},
+            "producer_note": "with_note"
         })
     };
     let first = api.created("/purchases", purchase("2026-03-10")).await;
@@ -3893,7 +4386,7 @@ async fn an_inactive_tax_is_never_withheld_for_a_producer_and_the_withheld_list_
         .ok(
             Method::PATCH,
             &format!("/withholding-taxes/{}", id(&funrural)),
-            Some(json!({ "active": false })),
+            Some(json!({ "active": false, "withholding_reason": "Lei nova dispensou" })),
         )
         .await;
     assert_eq!(deactivated["data"]["active"], false);
@@ -6367,11 +6860,13 @@ async fn a_harvest_closes_records_its_sobra_and_reopens_through_the_routes(pool:
             quantity_grams: 15_000_000,
             customer_id: Some(api.buyer),
             second_weighing_at: "2026-04-22T10:00:00Z".parse().unwrap(),
+            old_one_in_review: false,
         },
     );
     let preview_path = format!("/harvest-closings/preview?harvest_id={}", api.harvest);
 
     let preview = api.ok(Method::GET, &preview_path, None).await;
+    assert_eq!(preview["data"]["tickets_in_review"], 0);
     let product = &preview["data"]["products"][0];
     assert_eq!(product["surplus_quantity"], 15_000_000);
     assert_eq!(product["price_per_sack"], Value::Null);
@@ -10257,82 +10752,4 @@ async fn a_whole_load_past_its_contract_answers_the_excess_and_is_saved_with_the
         .await;
     assert_eq!(saved["data"]["contract_id"], contract["id"]);
     assert_eq!(saved["data"]["allocations"][0]["over_contract"], true);
-}
-
-#[sqlx::test(migrations = false)]
-async fn a_note_still_to_come_is_shown_and_never_saved_by_this_release(pool: PgPool) {
-    let api = api(&pool).await;
-    api.stock.set(
-        api.company_id,
-        api.soybean,
-        Some(api.producer),
-        Some(api.harvest),
-        500 * SACK,
-    );
-    let body = json!({
-        "producer_id": api.producer, "product_id": api.soybean, "harvest_id": api.harvest,
-        "quantity": 100 * SACK, "purchased_on": "2026-03-10"
-    });
-    let mut to_come = body.clone();
-    to_come["producer_note"] = json!("note_to_come");
-
-    let (status, refused) = api.owner(Method::POST, "/purchases", Some(to_come)).await;
-    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
-    assert_eq!(refused["error"]["field"], "producer_note");
-    assert_eq!(
-        api.ok(Method::GET, "/purchases", None).await["meta"]["total"],
-        0
-    );
-
-    let purchase = api.created("/purchases", body).await;
-    let uri = format!("/purchases/{}", id(&purchase));
-    let (status, refused) = api
-        .owner(
-            Method::PATCH,
-            &uri,
-            Some(json!({ "producer_note": "note_to_come" })),
-        )
-        .await;
-    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
-    assert_eq!(refused["error"]["field"], "producer_note");
-    assert!(api.ok(Method::GET, &uri, None).await["data"]["producer_note"].is_null());
-
-    sqlx::query("UPDATE finance.purchases SET producer_note = 'note_to_come'")
-        .execute(&pool)
-        .await
-        .unwrap();
-    assert_eq!(
-        api.ok(Method::GET, &uri, None).await["data"]["producer_note"],
-        "note_to_come"
-    );
-}
-
-#[sqlx::test(migrations = false)]
-async fn the_bell_answers_a_notice_the_next_release_writes_only_to_its_company(pool: PgPool) {
-    let api = api(&pool).await;
-    sqlx::query(
-        "INSERT INTO finance.withholding_notices
-           (id, company_id, kind, tax_name, reason, created_at, producer_id)
-         VALUES (gen_random_uuid(), $1, 'producer_stopped', 'Funrural',
-                 'Produtor paga na folha', now(), $2)",
-    )
-    .bind(api.company_id)
-    .bind(api.producer)
-    .execute(&pool)
-    .await
-    .unwrap();
-
-    let told = api.ok(Method::GET, "/withholding-notices", None).await;
-
-    let notice = &told["data"][0];
-    assert_eq!(told["data"].as_array().unwrap().len(), 1);
-    assert_eq!(notice["kind"], "producer_stopped");
-    assert_eq!(notice["producer_id"], json!(api.producer));
-    assert_eq!(notice["producer_name"], "João da Silva");
-    assert_eq!(notice["reason"], "Produtor paga na folha");
-    let foreign = api
-        .another_company()
-        .ok(Method::GET, "/withholding-notices", None)
-        .await;
-    assert_eq!(foreign["data"], json!([]));
 }

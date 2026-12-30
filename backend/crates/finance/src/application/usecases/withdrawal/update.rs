@@ -7,11 +7,13 @@ use uuid::Uuid;
 use super::{label_ids, of_the_same_ticket, withdrawal_json};
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::commercial::{title_of, withdrawal_title};
+use crate::application::usecases::period_lock::due_months;
 use crate::application::usecases::{
     Labels, Ports, Repositories, load_labels, product_name, system_category,
 };
 use crate::enterprise::entities::title::{InstallmentDraft, title_has_settlements};
 use crate::enterprise::entities::withdrawal::Withdrawal;
+use crate::enterprise::value_objects::period_touch::PeriodTouch;
 use crate::enterprise::value_objects::system_category::SystemCategory;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
 
@@ -83,7 +85,14 @@ impl UpdateWithdrawalUseCase {
             return self.respond(actor, withdrawal).await;
         }
 
-        let mut changes = Changes::default();
+        let mut changes = Changes {
+            periods: title.iter().flat_map(due_months).collect(),
+            ..Changes::default()
+        };
+        changes.periods.push(PeriodTouch::month(
+            withdrawal.company_id(),
+            withdrawal.withdrawn_on(),
+        ));
         let value = withdrawal.charge().map_or(0, |charge| charge.value());
         let title_id = match title {
             Some(mut title) if value > 0 => {
@@ -160,7 +169,7 @@ mod tests {
     use shared_kernel::DomainError;
 
     use super::*;
-    use crate::application::usecases::fixtures::Kit;
+    use crate::application::usecases::fixtures::{Kit, date};
     use crate::enterprise::value_objects::commercial_status::CommercialStatus;
 
     fn request(id: Uuid, fee: i64) -> UpdateWithdrawalRequest {
@@ -224,6 +233,21 @@ mod tests {
                 ..
             }))
         ));
+    }
+
+    #[tokio::test]
+    async fn the_fee_of_a_withdrawal_of_a_closed_month_does_not_change() {
+        let kit = Kit::new();
+        let withdrawal = kit.withdrawal(300, "2026-03-10T15:00:00Z");
+        kit.store.close_month(kit.company_id, date("2026-03-01"));
+
+        assert!(matches!(
+            UpdateWithdrawalUseCase::new(kit.repositories.clone(), kit.ports.clone())
+                .handle(&kit.owner(), request(withdrawal.id(), 350))
+                .await,
+            Err(UseCaseError::PeriodClosed { month, .. }) if month == date("2026-03-01")
+        ));
+        assert!(kit.store.live_titles().is_empty());
     }
 
     #[tokio::test]

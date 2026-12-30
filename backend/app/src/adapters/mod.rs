@@ -3,6 +3,7 @@ mod audit_stock_changes;
 mod audit_tax_rule_history;
 mod auth_integration_key_directory;
 mod closed_harvests;
+mod closed_months;
 mod dashboard_catalog_options;
 mod dashboard_company_data;
 mod dashboard_evaluation_sources;
@@ -76,6 +77,7 @@ pub use audit_stock_changes::AuditStockChanges;
 pub use audit_tax_rule_history::AuditTaxRuleHistory;
 pub use auth_integration_key_directory::AuthIntegrationKeyDirectory;
 pub use closed_harvests::InventoryFinanceClosedHarvests;
+pub use closed_months::FinanceClosedMonths;
 pub use dashboard_catalog_options::DashboardCatalogOptions;
 pub use dashboard_company_data::DashboardCompanyData;
 pub use dashboard_evaluation_sources::DashboardEvaluationSources;
@@ -154,6 +156,7 @@ pub fn fiscal_ports(pool: &PgPool) -> fiscal::FiscalPorts {
         documents: Arc::new(FinanceDocumentDirectory::new(pool.clone())),
         members: Arc::new(PartyMemberDirectory::new(pool.clone())),
         keys: Arc::new(AuthIntegrationKeyDirectory::new(pool.clone())),
+        closed_months: Arc::new(FinanceClosedMonths::apart(pool)),
     }
 }
 

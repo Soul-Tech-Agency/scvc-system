@@ -85,6 +85,7 @@ pub mod testing {
             settled_on: today(),
             reason: "Combinado com o dono: não será cobrado.".to_string(),
             version: title.version(),
+            reverse_commission: false,
         };
         let preview_token =
             PreviewNotChargedUseCase::new(kit.repositories.clone(), kit.ports.clone(), key())

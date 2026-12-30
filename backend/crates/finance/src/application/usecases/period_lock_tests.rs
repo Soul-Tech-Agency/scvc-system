@@ -1163,7 +1163,7 @@ async fn a_closed_month_refuses_only_the_restored_account() {
 
     assert_eq!(
         message,
-        "O mês 10/2026 está fechado no financeiro. Para lançar ou corrigir nesse mês, o dono precisa reabrir o mês."
+        "O mês 10/2026 está fechado no financeiro. Para fazer esta alteração, o dono precisa reabrir o mês."
     );
     assert_eq!(
         (scope, month, account_id),

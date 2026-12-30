@@ -22,7 +22,7 @@ import {
   aTicketProduct,
   anOwnExitTicket,
 } from "../test/factories";
-import { renderPage, serveTicket } from "../test/helpers";
+import { confirmUndo, renderPage, serveTicket } from "../test/helpers";
 import { MANUAL_TICKET_ID, aManualTicket } from "../test/manual";
 import { TicketCorrectionPage } from "./ticket-correction-page";
 import { TicketPage } from "./ticket-page";
@@ -517,7 +517,7 @@ describe("a ticket in the stock (AC-2)", () => {
     await userEvent.click(within(await findStatus("No estoque")).getByRole("button", { name: "Não lançar" }));
     const dialog = await screen.findByRole("dialog", { name: "Desfazer o lançamento para não lançar?" });
     expect(await within(dialog).findByText("14/10/2026 · Cooperativa Sul")).toBeInTheDocument();
-    await userEvent.click(within(dialog).getByRole("button", { name: "Desfazer lançamento" }));
+    await confirmUndo(dialog);
   }
 
   it("shows the exits, undoes the launch, waits, and then opens the marking", async () => {
@@ -975,7 +975,7 @@ describe("a manual ticket that covers another (AC-10)", () => {
     const block = await findStatus("No estoque");
     await userEvent.click(within(block).getByRole("button", { name: "Desfazer lançamento" }));
     const dialog = await screen.findByRole("alertdialog");
-    await userEvent.click(within(dialog).getByRole("button", { name: "Desfazer lançamento" }));
+    await confirmUndo(dialog);
     expect(await within(dialog).findByRole("link", { name: "Ver o ticket 1234" })).toHaveAttribute(
       "href",
       `/balanca/tickets/${OTHER_ID}`,

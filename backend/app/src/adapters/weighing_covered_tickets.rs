@@ -37,9 +37,9 @@ pub(super) mod tests {
     use super::*;
     use crate::adapters::testing::product_of;
     use crate::adapters::{
-        AuditStockChanges, FinanceGrainDebtDirectory, FinanceHarvestClosingDirectory,
-        FinanceUndoGuard, PartyCompanyDirectory, PartyMemberDirectory, PartyMembershipDirectory,
-        PartyPartnerDirectory,
+        AuditStockChanges, FinanceClosedMonths, FinanceGrainDebtDirectory,
+        FinanceHarvestClosingDirectory, FinanceUndoGuard, PartyCompanyDirectory,
+        PartyMemberDirectory, PartyMembershipDirectory, PartyPartnerDirectory,
     };
 
     fn inventory_router(pool: &PgPool) -> Router {
@@ -52,6 +52,7 @@ pub(super) mod tests {
             Arc::new(FinanceHarvestClosingDirectory::new(pool.clone())),
             Arc::new(WeighingCoveredTickets),
             Arc::new(FinanceUndoGuard::new(pool.clone())),
+            Arc::new(FinanceClosedMonths::apart(pool)),
             inventory::BatchLimits::default(),
             inventory::GrainDebtDirectories {
                 shareholders: finance.clone(),

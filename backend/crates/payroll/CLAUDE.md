@@ -52,6 +52,7 @@ payroll:create  payroll:read  payroll:update  payroll_guide:manage  payroll_summ
 | `PartnerDirectory` | `find_by_documents(company_id, cpfs)` → id, document, name; `names(ids)`; `company_names(ids)`, only partners with a CNPJ | `party` partners |
 | `FarmingDirectory` | `find_field(company_id, field_id)` → id, name | `farming` fields |
 | `FinanceDirectory` | `titles_by_ids` (total, `is_payroll` category, payee, due date, removed); `employee_payments(partners, months)` (kind, reference month, amount, paid, canceled, adjustment origin); `unlinked_payroll_titles(partners, window)`; `payroll_payables(window)`, the bills a guide can be, never an employee's pay | `finance` titles and employee payments (partner ids, never staff ids) |
+| `ClosedMonths` | `closed(company_id, months)`, which of these months are closed in the financeiro; asked inside the write's transaction | `finance` month closes, on connections of its own |
 | `FileStorage` | the kernel's storage, keys `payroll/<company_id>/<document_id>` | `app`'s storage |
 | `StagedUploads` | the kernel's staging area: `claim`, `settle`, `release` (passed to `router_with_uploads`) | `app`'s upload sessions (ADR 0029 S1-A) |
 
@@ -70,7 +71,7 @@ payroll:create  payroll:read  payroll:update  payroll_guide:manage  payroll_summ
 | `docs/import-template.md` | the CSV template, detection, limits, mapping and problems | changing the import |
 | `docs/run-documents.md` | the accountant's PDF: the single request, the file sent in parts, the same bytes twice | changing `POST /payroll/runs/{id}/documents` or its precheck |
 | `docs/data-export.md` | the `folha/` files of the company export | changing a table or the export |
-| `docs/period-close.md` | what a month closed in the financeiro (#129, decided, not built) locks here | recording or importing a run or a version, a guide, or an allocation of a past competência |
+| `docs/period-close.md` | what a month closed in the financeiro (#129) locks here | recording or importing a run or a version, a guide, or an allocation of a past competência |
 
 ## Pending (do not implement until defined)
 

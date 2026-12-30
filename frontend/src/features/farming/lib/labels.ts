@@ -85,6 +85,8 @@ export function rejectionText(code: string, productName: string | null): string 
       return "Grão não entra em aplicação.";
     case "harvest_not_found":
       return "A safra do plantio foi removida.";
+    case "period_closed":
+      return "Mês fechado no financeiro. Depois que um dono reabrir o mês, lance de novo.";
     case "invalid":
       return "O estoque recusou a quantidade.";
     default:
@@ -96,6 +98,8 @@ export function cancelRejectionText(code: string): string {
   switch (code) {
     case "movement_not_found":
       return "O estoque não encontrou as saídas desta aplicação. O cancelamento não foi feito.";
+    case "period_closed":
+      return "O mês desta aplicação está fechado no financeiro. Depois que um dono reabrir o mês, cancele de novo.";
     case "invalid":
       return "O estoque não conseguiu devolver os produtos desta aplicação. O cancelamento não foi feito.";
     default:

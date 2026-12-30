@@ -5,6 +5,7 @@ use uuid::Uuid;
 
 use crate::enterprise::entities::certificate::Certificate;
 use crate::enterprise::value_objects::nfe_environment::NfeEnvironment;
+use crate::enterprise::value_objects::payment_means::PaymentMeans;
 use crate::enterprise::value_objects::state_registration::StateRegistration;
 use crate::enterprise::value_objects::tax_regime::TaxRegime;
 use crate::enterprise::value_objects::text::{LEGAL_NAME, TRADE_NAME};
@@ -35,6 +36,7 @@ pub struct ProfileData {
     pub series: Option<i32>,
     pub next_number: Option<i64>,
     pub next_production_number: Option<i64>,
+    pub payment_means: Option<PaymentMeans>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -49,6 +51,7 @@ pub struct FiscalProfile {
     series: Option<i32>,
     next_number: Option<i64>,
     next_production_number: Option<i64>,
+    payment_means: Option<PaymentMeans>,
     certificate: Option<Certificate>,
     updated_at: DateTime<Utc>,
 }
@@ -149,6 +152,7 @@ impl FiscalProfile {
             series: data.series,
             next_number: data.next_number,
             next_production_number: data.next_production_number,
+            payment_means: data.payment_means,
             certificate: None,
             updated_at: shared_kernel::now(),
         })
@@ -167,6 +171,7 @@ impl FiscalProfile {
             series: data.series,
             next_number: data.next_number,
             next_production_number: data.next_production_number,
+            payment_means: data.payment_means,
             certificate: record.certificate,
             updated_at: record.updated_at,
         })
@@ -217,6 +222,10 @@ impl FiscalProfile {
         self.next_production_number
     }
 
+    pub fn payment_means(&self) -> Option<PaymentMeans> {
+        self.payment_means
+    }
+
     pub fn next_number_for(&self, environment: NfeEnvironment) -> Option<i64> {
         match environment {
             NfeEnvironment::Homologation => self.next_number,
@@ -262,6 +271,7 @@ impl FiscalProfile {
             series: self.series,
             next_number: self.next_number,
             next_production_number: self.next_production_number,
+            payment_means: self.payment_means,
         }
     }
 
@@ -275,6 +285,7 @@ impl FiscalProfile {
         self.series = data.series;
         self.next_number = data.next_number;
         self.next_production_number = data.next_production_number;
+        self.payment_means = data.payment_means;
         self.updated_at = Utc::now();
         Ok(())
     }
@@ -360,6 +371,7 @@ mod tests {
             series: Some(1),
             next_number: Some(1),
             next_production_number: None,
+            payment_means: None,
         }
     }
 
@@ -389,6 +401,21 @@ mod tests {
         assert_eq!(profile.environment(), NfeEnvironment::Homologation);
         assert!(profile.certificate().is_none());
         assert_eq!(profile.state_registration(), "9012345678");
+    }
+
+    #[test]
+    fn the_payment_means_starts_empty_and_a_change_fills_it() {
+        let mut profile = FiscalProfile::new(Uuid::now_v7(), data()).unwrap();
+        assert_eq!(profile.payment_means(), None);
+
+        profile
+            .change(ProfileData {
+                payment_means: Some(PaymentMeans::BankSlip),
+                ..profile.data()
+            })
+            .unwrap();
+
+        assert_eq!(profile.payment_means(), Some(PaymentMeans::BankSlip));
     }
 
     #[test]

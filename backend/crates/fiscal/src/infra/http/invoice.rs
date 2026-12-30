@@ -20,6 +20,9 @@ use crate::application::usecases::invoice::attach::{
 use crate::application::usecases::invoice::cancel::{
     CANCEL_STATUS_UNKNOWN, CANCEL_STATUS_UNKNOWN_MESSAGE, CancelInvoiceRequest, is_status_unknown,
 };
+use crate::application::usecases::invoice::correct::CorrectInvoiceRequest;
+use crate::application::usecases::invoice::correction_file::DownloadCorrectionRequest;
+use crate::application::usecases::invoice::correction_preview::PreviewCorrectionRequest;
 use crate::application::usecases::invoice::detail::{InvoiceDetail, TitleView};
 use crate::application::usecases::invoice::download::{DownloadFormat, DownloadInvoiceRequest};
 use crate::application::usecases::invoice::get::GetInvoiceRequest;
@@ -35,6 +38,7 @@ use crate::application::usecases::invoice::purge::PurgeInvoiceRequest;
 use crate::application::usecases::invoice::remove::RemoveInvoiceRequest;
 use crate::application::usecases::invoice::retry::RetryInvoiceRequest;
 use crate::application::usecases::invoice::update::UpdateInvoiceRequest;
+use crate::enterprise::entities::correction::InvoiceCorrection;
 use crate::enterprise::entities::invoice::Invoice;
 
 #[derive(Debug, ToSchema)]
@@ -319,6 +323,9 @@ pub struct InvoiceData {
     signature: Option<String>,
     #[schema(required = true, example = "recipient")]
     company_role: Option<String>,
+    /// Set on a received note recorded after its month was closed
+    #[schema(required = true)]
+    late_remark: Option<String>,
     #[schema(required = true)]
     retained_until: Option<NaiveDate>,
     #[schema(required = true)]
@@ -390,6 +397,7 @@ impl InvoiceData {
             source: labels.source(invoice).map(str::to_string),
             signature: labels.signature(invoice).map(str::to_string),
             company_role: labels.company_role(invoice).map(str::to_string),
+            late_remark: labels.late_remark(invoice).map(str::to_string),
             retained_until: labels.retained_until(invoice),
             retention_ended: labels.retention_ended(invoice),
             created_at: invoice.created_at(),
@@ -444,10 +452,121 @@ pub struct LinkSuggestionData {
     date: NaiveDate,
 }
 
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CorrectInvoiceBody {
+    #[schema(
+        min_length = 15,
+        max_length = 1000,
+        example = "A transportadora correta é a Boa Viagem"
+    )]
+    text: String,
+    #[schema(minimum = 1, maximum = 20, example = 1)]
+    expected_sequence: i16,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CorrectionPreviewRequestBody {
+    #[schema(
+        min_length = 15,
+        max_length = 1000,
+        example = "A transportadora correta é a Boa Viagem"
+    )]
+    text: String,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct InvoiceCorrectionData {
+    id: Uuid,
+    #[schema(example = 1)]
+    sequence: i16,
+    #[schema(example = "registered")]
+    status: String,
+    #[schema(example = "A transportadora correta é a Boa Viagem")]
+    text: String,
+    #[schema(required = true)]
+    sent_by: Option<Uuid>,
+    sent_at: DateTime<Utc>,
+    #[schema(required = true, example = "141260000000088")]
+    protocol: Option<String>,
+    #[schema(required = true)]
+    registered_at: Option<DateTime<Utc>>,
+    #[schema(required = true, example = "135")]
+    code: Option<String>,
+    #[schema(required = true, example = "Evento registrado e vinculado a NF-e")]
+    message: Option<String>,
+}
+
+impl InvoiceCorrectionData {
+    fn new(letter: InvoiceCorrection) -> Self {
+        let (protocol, registered_at) = letter
+            .protocol
+            .map(|protocol| (protocol.number, protocol.registered_at))
+            .unzip();
+        Self {
+            id: letter.id,
+            sequence: letter.sequence,
+            status: letter.status.as_str().to_string(),
+            text: letter.text,
+            sent_by: letter.sent_by,
+            sent_at: letter.sent_at,
+            protocol,
+            registered_at,
+            code: letter.code,
+            message: letter.message,
+        }
+    }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct InvoiceCorrectionBody {
+    data: InvoiceCorrectionData,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct InvoiceCorrectionItemData {
+    #[serde(flatten)]
+    letter: InvoiceCorrectionData,
+    in_force: bool,
+    late: bool,
+    #[schema(required = true, example = "Ana Souza")]
+    sent_by_name: Option<String>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct CorrectionPreviewData {
+    invoice_id: Uuid,
+    #[schema(example = "homologation")]
+    environment: String,
+    number: String,
+    #[schema(required = true)]
+    series: Option<String>,
+    #[schema(required = true)]
+    access_key: Option<String>,
+    #[schema(required = true, example = "João da Silva")]
+    recipient_name: Option<String>,
+    issued_on: NaiveDate,
+    #[schema(example = 6_500_000)]
+    total: i64,
+    #[schema(required = true)]
+    in_force: Option<InvoiceCorrectionData>,
+    #[schema(example = "A transportadora correta é a Boa Viagem")]
+    text: String,
+    #[schema(example = 1)]
+    expected_sequence: i16,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct CorrectionPreviewBody {
+    data: CorrectionPreviewData,
+}
+
 #[derive(Debug, Serialize, ToSchema)]
 pub struct InvoiceDetailData {
     #[serde(flatten)]
     note: InvoiceData,
+    corrections: Vec<InvoiceCorrectionItemData>,
     #[schema(required = true, example = "digest_mismatch")]
     signature_problem: Option<String>,
     #[schema(required = true)]
@@ -471,6 +590,16 @@ impl InvoiceDetailData {
     fn new(invoice: &Invoice, labels: &InvoiceLabels, detail: InvoiceDetail) -> Self {
         Self {
             note: InvoiceData::new(invoice, labels),
+            corrections: detail
+                .corrections
+                .into_iter()
+                .map(|view| InvoiceCorrectionItemData {
+                    in_force: view.in_force,
+                    late: view.letter.is_late(Utc::now()),
+                    letter: InvoiceCorrectionData::new(view.letter),
+                    sent_by_name: view.sent_by_name,
+                })
+                .collect(),
             signature_problem: detail.signature_problem,
             signature_kept_by: detail.signature_kept_by,
             signature_kept_by_name: detail.signature_kept_by_name,
@@ -712,7 +841,7 @@ pub async fn attach(
         (status = 403, description = "Missing `invoice:create` (`forbidden`); for the assistant, also an issue without `document_sha256`", body = ErrorBody),
         (status = 404, description = "No such sale, product, or profile in the company (`not_found`)", body = ErrorBody),
         (status = 409, description = "Another note took the number at the same time, three times (`conflict`), the note changed after its preview (`invoice_preview_changed`; no number is taken), or the sale changed while its note was built (`sale_changed`; no number is taken; a sale that changes after the numbering answers 201 with the note `rejected`, never sent, its answer `sale_changed`, to be sent again with the same number)", body = ErrorBody),
-        (status = 422, description = "`fiscal_profile_incomplete`, `sale_not_priced`, `sale_already_invoiced`, `recipient_incomplete` (also a recipient without CPF/CNPJ), `carrier_incomplete` (the freight's carrier without CPF/CNPJ), `product_without_ncm`, `tax_rule_missing`, `nfe_data_pending` (one sentence per missing item: the profile's series, the counter of the note's environment, checked right after `fiscal_profile_incomplete`, or the accountant's data not defined yet), `nfe_not_buildable` (a text over its NF-e limit, a plate that is not 7 letters and digits, more than 5 trailers, or data the engine can't build), `vehicle_uf_missing` (field `vehicles`: a plate of the ticket without its UF), `series_exhausted`, or invalid data (`invalid`, with `field`, also a `document_sha256` that is not 64 lowercase hex characters, or a UF that is not one of the 27 states, field `vehicles`); no number is taken", body = ErrorBody),
+        (status = 422, description = "`fiscal_profile_incomplete`, `sale_not_priced`, `sale_already_invoiced`, `recipient_incomplete` (also a recipient without CPF/CNPJ), `carrier_incomplete` (the freight's carrier without CPF/CNPJ), `product_without_ncm`, `tax_rule_missing`, `nfe_data_pending` (one sentence per missing item: the profile's series, the counter of the note's environment, checked right after `fiscal_profile_incomplete`, or the taxes of the rule and the profile's payment means), `production_issuing_closed` (the note is of the production environment, not open yet), `nfe_not_buildable` (a text over its NF-e limit, a plate that is not 7 letters and digits, more than 5 trailers, or data the engine can't build), `vehicle_uf_missing` (field `vehicles`: a plate of the ticket without its UF), `series_exhausted`, or invalid data (`invalid`, with `field`, also a `document_sha256` that is not 64 lowercase hex characters, or a UF that is not one of the 27 states, field `vehicles`); no number is taken", body = ErrorBody),
         (status = 502, description = "finance, party, inventory, or weighing could not be read, or the note could not be signed (`gateway_error`); a note already numbered stays `processing` and is signed again by the 5-minute check", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
@@ -737,7 +866,7 @@ pub async fn issue(
     Ok((StatusCode::CREATED, Json(InvoiceBody::new(&response.data))))
 }
 
-const PREVIEW_422: &str = "The check that fails first, in the issue's order, with the issue's code and message: `fiscal_profile_incomplete`, `sale_not_priced`, `sale_already_invoiced`, `recipient_incomplete` (also a recipient without CPF/CNPJ), `carrier_incomplete` (the freight's carrier without CPF/CNPJ), `product_without_ncm`, `tax_rule_missing`, `nfe_data_pending` (for an issue preview also the profile's empty series or counter of the note's environment, checked right after `fiscal_profile_incomplete`), `nfe_not_buildable`, `series_exhausted`, or invalid data (`invalid`, with `field`)";
+const PREVIEW_422: &str = "The check that fails first, in the issue's order, with the issue's code and message: `fiscal_profile_incomplete`, `sale_not_priced`, `sale_already_invoiced`, `recipient_incomplete` (also a recipient without CPF/CNPJ), `carrier_incomplete` (the freight's carrier without CPF/CNPJ), `product_without_ncm`, `tax_rule_missing`, `nfe_data_pending` (for an issue preview also the profile's empty series or counter of the note's environment, checked right after `fiscal_profile_incomplete`), `production_issuing_closed`, `nfe_not_buildable`, `series_exhausted`, or invalid data (`invalid`, with `field`)";
 
 #[utoipa::path(
     post,
@@ -796,7 +925,7 @@ pub async fn issue_preview(
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `invoice:create` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such note, sale, product, or profile in the company (`not_found`)", body = ErrorBody),
-        (status = 422, description = "Not a rejected note (`invoice_not_rejected`), the codes of the retry (`fiscal_profile_incomplete`, `sale_not_priced`, `sale_already_invoiced`, `recipient_incomplete` (also a recipient without CPF/CNPJ), `carrier_incomplete` (the freight's carrier without CPF/CNPJ), `product_without_ncm`, `tax_rule_missing`, `nfe_data_pending`, `nfe_not_buildable`), or invalid data (`invalid`, with `field`)", body = ErrorBody),
+        (status = 422, description = "Not a rejected note (`invoice_not_rejected`), the codes of the retry (`fiscal_profile_incomplete`, `sale_not_priced`, `sale_already_invoiced`, `recipient_incomplete` (also a recipient without CPF/CNPJ), `carrier_incomplete` (the freight's carrier without CPF/CNPJ), `product_without_ncm`, `tax_rule_missing`, `nfe_data_pending`, `production_issuing_closed`, `nfe_not_buildable`), or invalid data (`invalid`, with `field`)", body = ErrorBody),
         (status = 502, description = "Another module could not be read (`gateway_error`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
@@ -886,7 +1015,7 @@ pub async fn list(
     security(("session" = []), ("integration_key" = [])),
     params(("id" = Uuid, Path, description = "The note's id")),
     responses(
-        (status = 200, description = "The note, an issued one with its answers and cancellation; a received one with its signature, protocol, duplicatas, title and link suggestion", body = InvoiceDetailBody),
+        (status = 200, description = "The note, an issued one with its answers, cancellation, and correction letters (`corrections`, newest first: `status` sending, registered or rejected; `in_force` on the latest registered one); a received one with its signature, protocol, duplicatas, title and link suggestion", body = InvoiceDetailBody),
         (status = 400, description = "Malformed id (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `invoice:read` (`forbidden`)", body = ErrorBody),
@@ -1011,7 +1140,7 @@ pub async fn remove(
         (status = 403, description = "Missing `invoice:create` (`forbidden`); for the assistant, also a retry without `document_sha256`", body = ErrorBody),
         (status = 404, description = "No such note, sale, product, or profile in the company (`not_found`)", body = ErrorBody),
         (status = 409, description = "Changed at the same time (`conflict`), the note changed after its preview (`invoice_preview_changed`; nothing is sent), or the sale changed while its note was built (`sale_changed`; nothing is sent; a change just before the sending answers 200 with the note still `rejected`, its last answer `sale_changed`)", body = ErrorBody),
-        (status = 422, description = "Not a rejected note (`invoice_not_rejected`), the codes of the issue (`fiscal_profile_incomplete`, `sale_not_priced`, `sale_already_invoiced`, `recipient_incomplete` (also a recipient without CPF/CNPJ), `carrier_incomplete` (the freight's carrier without CPF/CNPJ), `product_without_ncm`, `tax_rule_missing`, `nfe_data_pending`, `nfe_not_buildable`), or invalid data (`invalid`, with `field`)", body = ErrorBody),
+        (status = 422, description = "Not a rejected note (`invoice_not_rejected`), the codes of the issue (`fiscal_profile_incomplete`, `sale_not_priced`, `sale_already_invoiced`, `recipient_incomplete` (also a recipient without CPF/CNPJ), `carrier_incomplete` (the freight's carrier without CPF/CNPJ), `product_without_ncm`, `tax_rule_missing`, `nfe_data_pending`, `production_issuing_closed`, `nfe_not_buildable`), or invalid data (`invalid`, with `field`)", body = ErrorBody),
         (status = 502, description = "Another module could not be read, or the note could not be signed (`gateway_error`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
@@ -1096,6 +1225,142 @@ pub async fn cancel(
 
 #[utoipa::path(
     post,
+    path = "/invoices/{id}/corrections",
+    operation_id = "fiscal_invoice_correct",
+    tag = "fiscal",
+    security(("session" = []), ("integration_key" = [])),
+    params(("id" = Uuid, Path, description = "The note's id")),
+    request_body(
+        content = CorrectInvoiceBody,
+        description = "Sends a correction letter (CC-e) of an authorized note to SEFAZ, in the note's own environment. `text` has 15 to 1,000 characters in one line, only those of the event's official schema (from the space to `ÿ`), and replaces every earlier letter. `expected_sequence` is the one the preview answered: the letter is sent only if it is still the note's next sequence"
+    ),
+    responses(
+        (status = 201, description = "The letter registered at SEFAZ, with its protocol", body = InvoiceCorrectionBody),
+        (status = 400, description = "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `invoice:update` (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "No such note in the company (`not_found`)", body = ErrorBody),
+        (status = 409, description = "The earlier letter has no answer yet (`correction_pending`), or the note changed after the preview: it is not authorized any more, has an unanswered cancellation, or has another next sequence (`correction_preview_changed`); nothing is sent", body = ErrorBody),
+        (status = 422, description = "A text outside the limits or with a character SEFAZ does not accept (`invalid` on `text`), 20 numbers already taken (`correction_limit_reached`), no valid certificate (`fiscal_profile_incomplete`), or SEFAZ refused it (`correction_rejected`, with SEFAZ's message; the letter is kept as refused)", body = ErrorBody),
+        (status = 502, description = "SEFAZ could not be reached (`gateway_error`): the letter stays `sending` and the 5-minute check settles it", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn correct(
+    State(usecases): FiscalState,
+    actor: Actor,
+    ApiPath(id): ApiPath<Uuid>,
+    ApiJson(body): ApiJson<CorrectInvoiceBody>,
+) -> Result<(StatusCode, Json<InvoiceCorrectionBody>), UseCaseError> {
+    let response = usecases
+        .correct_invoice
+        .handle(
+            &actor,
+            CorrectInvoiceRequest {
+                id,
+                text: body.text,
+                expected_sequence: body.expected_sequence,
+            },
+        )
+        .await?;
+    Ok((
+        StatusCode::CREATED,
+        Json(InvoiceCorrectionBody {
+            data: InvoiceCorrectionData::new(response.data),
+        }),
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/invoices/{id}/corrections/preview",
+    operation_id = "fiscal_invoice_correct_preview",
+    tag = "fiscal",
+    security(("session" = []), ("integration_key" = [])),
+    params(("id" = Uuid, Path, description = "The note's id")),
+    request_body(
+        content = CorrectionPreviewRequestBody,
+        description = "Runs every check of the correction letter without saving, signing, or calling SEFAZ"
+    ),
+    responses(
+        (status = 200, description = "The note, the letter in force that this one would replace, the text as it would be sent, and `expected_sequence`, to send with the letter", body = CorrectionPreviewBody),
+        (status = 400, description = "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `invoice:update` (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "No such note in the company (`not_found`)", body = ErrorBody),
+        (status = 409, description = "The earlier letter has no answer yet (`correction_pending`)", body = ErrorBody),
+        (status = 422, description = "The letter's own codes: `invoice_not_correctable`, `invalid` on `text`, `correction_limit_reached`, `fiscal_profile_incomplete`", body = ErrorBody),
+        (status = 502, description = "finance or party could not be read (`gateway_error`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn correct_preview(
+    State(usecases): FiscalState,
+    actor: Actor,
+    ApiPath(id): ApiPath<Uuid>,
+    ApiJson(body): ApiJson<CorrectionPreviewRequestBody>,
+) -> Result<Json<CorrectionPreviewBody>, UseCaseError> {
+    let response = usecases
+        .preview_correction
+        .handle(
+            &actor,
+            PreviewCorrectionRequest {
+                id,
+                text: body.text,
+            },
+        )
+        .await?;
+    let invoice = &response.invoice;
+    Ok(Json(CorrectionPreviewBody {
+        data: CorrectionPreviewData {
+            invoice_id: invoice.id(),
+            environment: response.environment.as_str().to_string(),
+            number: invoice.number().to_string(),
+            series: invoice.series().map(str::to_string),
+            access_key: invoice.access_key().map(|key| key.as_str().to_string()),
+            recipient_name: response.recipient_name,
+            issued_on: invoice.issued_on(),
+            total: invoice.total(),
+            in_force: response.in_force.map(InvoiceCorrectionData::new),
+            text: response.text,
+            expected_sequence: response.expected_sequence,
+        },
+    }))
+}
+
+#[utoipa::path(
+    get,
+    path = "/invoices/{id}/corrections/{sequence}/xml",
+    operation_id = "fiscal_invoice_correction_download",
+    tag = "fiscal",
+    security(("session" = []), ("integration_key" = [])),
+    params(
+        ("id" = Uuid, Path, description = "The note's id"),
+        ("sequence" = i16, Path, description = "The letter's sequence in the note, 1 to 20")
+    ),
+    responses(
+        (status = 200, description = "The registered letter's event XML (`procEventoNFe`), named `<access_key>-cce-<sequence>.xml`", content_type = "application/xml", body = String),
+        (status = 400, description = "Malformed id or sequence (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `invoice:read` (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "No such note in the company, or no registered letter with this sequence (`not_found`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn correction_xml(
+    State(usecases): FiscalState,
+    actor: Actor,
+    ApiPath((id, sequence)): ApiPath<(Uuid, i16)>,
+) -> Result<Response, UseCaseError> {
+    let file = usecases
+        .download_correction
+        .handle(&actor, DownloadCorrectionRequest { id, sequence })
+        .await?;
+    Ok(attachment(&file.file_name, "application/xml", file.data))
+}
+
+#[utoipa::path(
+    post,
     path = "/invoices/{id}/purge",
     operation_id = "fiscal_invoice_purge",
     tag = "fiscal",
@@ -1135,19 +1400,26 @@ async fn download(
         .download_invoice
         .handle(&actor, DownloadInvoiceRequest { id, format })
         .await?;
-    let disposition =
-        HeaderValue::from_str(&format!("attachment; filename=\"{}\"", response.file_name))
-            .unwrap_or_else(|_| HeaderValue::from_static("attachment"));
-    let content_type = HeaderValue::from_str(&response.data.info.content_type)
+    Ok(attachment(
+        &response.file_name,
+        &response.data.info.content_type,
+        response.data.bytes,
+    ))
+}
+
+pub(super) fn attachment(file_name: &str, content_type: &str, bytes: Vec<u8>) -> Response {
+    let disposition = HeaderValue::from_str(&format!("attachment; filename=\"{file_name}\""))
+        .unwrap_or_else(|_| HeaderValue::from_static("attachment"));
+    let content_type = HeaderValue::from_str(content_type)
         .unwrap_or_else(|_| HeaderValue::from_static("application/octet-stream"));
-    Ok((
+    (
         [
             (header::CONTENT_TYPE, content_type),
             (header::CONTENT_DISPOSITION, disposition),
         ],
-        response.data.bytes,
+        bytes,
     )
-        .into_response())
+        .into_response()
 }
 
 #[utoipa::path(

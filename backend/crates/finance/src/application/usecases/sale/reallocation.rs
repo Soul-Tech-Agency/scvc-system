@@ -17,6 +17,7 @@ use crate::application::usecases::commercial::{
     describe, generated, sale_contract_fit, sale_title_origins,
 };
 use crate::application::usecases::not_charged::origin_guard::settled_refusal;
+use crate::application::usecases::period_lock::refuse_closed;
 use crate::application::usecases::reversal::{asked_by, number_reissue, reverse_title};
 use crate::application::usecases::{Ports, Repositories, product_name, system_category};
 use crate::enterprise::entities::commission::Delivery;
@@ -25,6 +26,7 @@ use crate::enterprise::entities::sale::{RemainderPricing, Sale};
 use crate::enterprise::entities::title::{InstallmentDraft, Title, title_has_settlements};
 use crate::enterprise::value_objects::allocation::{Allocation, AllocationChange, AllocationLine};
 use crate::enterprise::value_objects::commission_origin::CommissionOrigin;
+use crate::enterprise::value_objects::period_touch::PeriodTouch;
 use crate::enterprise::value_objects::pricing::Pricing;
 use crate::enterprise::value_objects::reversal_reason::ReversalReason;
 use crate::enterprise::value_objects::system_category::SystemCategory;
@@ -337,6 +339,8 @@ pub async fn reallocate(
     if sale == *stored {
         return Ok(None);
     }
+    let month = PeriodTouch::month(company_id, stored.sold_on());
+    refuse_closed(repositories, &[month]).await?;
     let cause = asked_by(
         actor,
         if buyer_changed {
@@ -394,6 +398,7 @@ pub async fn reallocate(
     }
 
     let mut changes = Changes::default();
+    changes.periods.push(month);
     changes
         .touched_contracts
         .extend(contracts.values().cloned());
@@ -425,7 +430,7 @@ pub async fn reallocate(
             } else {
                 cause
             };
-            reverse_title(title, reason, stored.id(), None, &mut changes)?;
+            reverse_title(title, reason, Some(stored.id()), None, &mut changes)?;
         }
     }
 

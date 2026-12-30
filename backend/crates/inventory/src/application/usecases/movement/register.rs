@@ -10,7 +10,7 @@ use uuid::Uuid;
 
 use super::{
     INSUFFICIENT_STOCK, NEGATIVE_BALANCE_UNCONFIRMED, balance_overflow, movement_action,
-    movement_batch_action, movement_labels, movement_registered, registered, single,
+    movement_batch_action, movement_labels, movement_registered, period_closed, registered, single,
 };
 use crate::application::ports::company_directory::CompanyDirectory;
 use crate::application::ports::membership_directory::MembershipDirectory;
@@ -440,13 +440,12 @@ impl RegisterMovementUseCase {
         }
         .map_err(|error| partner_debt(error, false))?;
         let (saved, negative_balances) = match registration {
-            Registration::NegativeUnconfirmed(_) | Registration::InsufficientStock(_) => {
-                return Err(refusal(
-                    actor,
-                    std::slice::from_ref(&product),
-                    registration,
-                    false,
-                ));
+            Registration::NegativeUnconfirmed(_)
+            | Registration::InsufficientStock(_)
+            | Registration::PeriodClosed(_) => {
+                return Err(self
+                    .refused(actor, std::slice::from_ref(&product), registration, false)
+                    .await);
             }
             other => registered(other).map_err(|error| own_stock_message(error, own_stock))?,
         };
@@ -513,7 +512,7 @@ impl RegisterMovementUseCase {
             .map_err(contention)?;
         let (saved, negatives) = match registration {
             Registration::Registered(saved, negatives) => (saved, negatives),
-            refused => return Err(refusal(actor, &products, refused, true)),
+            refused => return Err(self.refused(actor, &products, refused, true).await),
         };
         let labels = movement_labels(
             self.product_repository.as_ref(),
@@ -610,7 +609,34 @@ impl RegisterMovementUseCase {
                 balance_checked: false,
                 balances: Vec::new(),
             }),
-            Checked::Refused(refused) => Err(refusal(actor, &products, refused, true)),
+            Checked::Refused(refused) => Err(self.refused(actor, &products, refused, true).await),
+        }
+    }
+
+    /// `refusal`, naming the other company of a transfer when its month is the closed one.
+    async fn refused(
+        &self,
+        actor: &Actor,
+        products: &[Product],
+        registration: Registration,
+        batch: bool,
+    ) -> UseCaseError {
+        let Registration::PeriodClosed(closed) = registration else {
+            return refusal(actor, products, registration, batch);
+        };
+        let error = if closed.company_id == actor.company_id() {
+            period_closed(closed, None)
+        } else {
+            match self.company_directory.name(closed.company_id).await {
+                Ok(Some(name)) => period_closed(closed, Some(&name)),
+                Ok(None) => UseCaseError::NotFound("company"),
+                Err(error) => error,
+            }
+        };
+        if batch {
+            error.at_index(closed.index)
+        } else {
+            error
         }
     }
 
@@ -3335,6 +3361,20 @@ mod tests {
         > {
             self.0
                 .register_exit_reversal(company_id, exit_id, reversals, records, accounts)
+                .await
+        }
+
+        async fn register_accepted(
+            &self,
+            accepted: crate::application::repositories::traits::movement_repository::AcceptedByFinance,
+            movements: &[Movement],
+            inbox: &shared_kernel::events::InboxEntry,
+            records: crate::application::repositories::traits::movement_repository::RecordMovements<
+                '_,
+            >,
+        ) -> Result<Registration, shared_kernel::RepositoryError> {
+            self.0
+                .register_accepted(accepted, movements, inbox, records)
                 .await
         }
 

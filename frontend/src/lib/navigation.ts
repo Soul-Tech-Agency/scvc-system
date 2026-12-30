@@ -69,7 +69,6 @@ const EVERY_KIND: readonly CompanyKind[] = ["farm", "grain_merchant"];
 export const WEIGHING_KINDS: readonly CompanyKind[] = ["grain_merchant"];
 export const FARMING_KINDS: readonly CompanyKind[] = ["farm"];
 
-export const OWNER_ONLY = "owner";
 export const EMPLOYEE_ONLY = "employee";
 
 export const SUMMARY_HREF = "/painel";
@@ -507,7 +506,7 @@ export const NAV_ITEMS: readonly NavItem[] = [
     href: "/fiscal/perfil",
     icon: Stamp,
     kinds: EVERY_KIND,
-    requires: OWNER_ONLY,
+    requires: "fiscal_profile:read",
   },
   {
     group: "tasks",
@@ -707,7 +706,6 @@ export function isNavItemVisible(
   if (item.hiddenWith && hasPermission(membership, item.hiddenWith)) return false;
   if (item.alsoRequires && !hasPermission(membership, item.alsoRequires)) return false;
   if (!item.requires) return true;
-  if (item.requires === OWNER_ONLY) return membership.role === "owner";
   if (item.requires === EMPLOYEE_ONLY) return isEmployee;
   const anyOf = typeof item.requires === "string" ? [item.requires] : item.requires;
   return anyOf.some((permission) => hasPermission(membership, permission));

@@ -57,8 +57,8 @@ Desktop, a purchase priced by a contract a fixar (the example of AC-4):
 |                                                                              |
 | Como corrigir                                                                |
 |   Se esta compra foi registrada por engano, você pode estornar. O estoque    |
-|   volta ao que era e a conta a pagar é removida. Para mudar o preço ou a     |
-|   quantidade, estorne e registre a compra de novo.   [ Estornar compra ]     |
+|   volta ao que era e a conta a pagar fica como Estornada. Para mudar o       |
+|   preço ou a quantidade, estorne e registre de novo. [ Estornar compra ]     |
 |                                                                              |
 | Ver o histórico desta compra                                                 |
 +------------------------------------------------------------------------------+
@@ -115,7 +115,7 @@ One block, always first. Its title is the situation's word, with the hidden pref
 | Precificada | "A compra está registrada: {valor} a pagar a {produtor}." and the link "Ver a conta a pagar" (with `title:read`). **With taxes withheld** the value is the net and the sentence goes on: "A compra está registrada: R$ 29.511,00 a pagar a Pedro (R$ 30.000,00 menos R$ 489,00 de impostos retidos)." | none |
 | Cancelada, with `rejection_code` | "O estoque recusou esta compra." + the cause (table below) | "Registrar compra" (`outline` link to `/comercial/compras/nova?produtor=…&produto=…&safra=…`, with `purchase:create`; a purchase that had no harvest sends `safra=sem`, which opens the form on "Sem safra") |
 | Cancelada, without a cause, the grain never moved | "Esta compra foi cancelada e não gera conta a pagar." | none |
-| Cancelada, the movement was undone | "O estoque desfez o movimento desta compra. A conta a pagar foi removida e o grão voltou ao saldo do produtor." | none |
+| Cancelada, the movement was undone | "O estoque desfez o movimento desta compra. A conta a pagar foi desfeita e o grão voltou ao saldo do produtor." | none |
 | Desfeita | `warning`: "O estoque desfez o movimento desta compra, mas a conta a pagar já tinha baixa e foi mantida. Estorne as baixas da conta para fechá-la." and the link "Ver a conta a pagar" | none |
 
 **Waiting for the stock** (6.13): while the purchase is Sem preço or Precificada and has no movement, the block adds the line "Aguardando o estoque: o grão ainda não passou para a companhia. Costuma levar poucos segundos." and the page asks for it every 3 seconds, up to 40 times, paused while the tab is hidden. When the movement appears, a polite status says "O estoque registrou a compra." (no second toast); when the stock refuses, the badge becomes Cancelada and the block turns into the refusal, as an `Alert` with `role="alert"` only if the person was on the page when it happened. After 2 minutes: "O estoque ainda não respondeu. Isso pode levar alguns minutos." and the `outline` `sm` button "Atualizar".
@@ -144,7 +144,8 @@ One block, always first. Its title is the situation's word, with the hidden pref
 | Safra | the name as a link to `/estoque/safras/{harvest_id}` (with `harvest:read`), "Sem safra" (`harvest_id` is `null`), or "Safra removida" (`harvest_id` is set and `harvest_name` is `null`) | `harvest_id`, `harvest_name` |
 | Quantidade | `Quantity` in sacas with the kilos beside it | `quantity` |
 | Data | `purchased_on`, with the hour of `purchased_at` when known | `purchased_on`, `purchased_at` |
-| Nota do produtor | "Tem nota", "Não tem nota", or "Não informado" (a purchase registered before the question existed: it is a neutral text, with no warning). Beside it, with `purchase:update` and `withholding_tax:read` and while the producer was not paid (Sem preço, or a conta with no baixa), the link "Informar se há nota" (no answer yet) or "Mudar a resposta", to `purchase-withholding-form.md` | `producer_note` (`with_note`, `without_note`, `null`) |
+| Nota do produtor | "Tem nota", "A nota ainda vai chegar", "Não tem nota", or "Não informado" (a purchase registered before the question existed: it is a neutral text, with no warning). Beside it, with `purchase:update` and `withholding_tax:read` and while the producer was not paid (Sem preço, or a conta with no baixa), the link "Informar se há nota" (no answer yet) or "Mudar a resposta", to `purchase-withholding-form.md` | `producer_note` (`with_note`, `note_to_come`, `without_note`, `null`) |
+| Motivo do imposto tirado | the text typed when a tax was taken off; absent without one | `withholding_reason` |
 | Contrato | the full name of `contract.md`, "How a contract is named" ("Contrato de compra 004/2026 · {produtor}"; "Contrato de compra · {produtor}" without a number) with the quantity and the price ("500,00 sc, a fixar"), as a link to `/comercial/contratos/{contract_id}` (with `contract:read`); absent without a contract (`contract_id` is `null`) | `contract_id`, `contract_number`, `contract_partner_name`, `contract_quantity`, `contract_pricing` (`fixed`, `to_be_fixed`), `contract_price_per_sack`, `contract_premium`, `contract_payment_modality` |
 | Comissão do corretor | shown only when `commission` is not `null`. The API sends it **only to a caller with `commission:read`** and `null` to anyone else, exactly as for a purchase that has none (Q121, decided), so the screen has no permission check of its own and **the row is simply absent in both cases**: nothing says that a commission exists to a member who may not see it. When present: "{valor} · {situação}" ("R$ 50,00 · Ganha"; "Aguardando o preço" while the value is `null`), with the link "Ver as comissões deste contrato" (to `/financeiro/comissoes?contrato={contract_id}&periodo=todos`). The situations are those of `commissions.md` (Aguardando preço, Ganha, Cancelada, Revertida) | `commission` (`id`, `value`, `status`) |
 
@@ -200,7 +201,7 @@ The block `OperationInvoices` (`components/shared`, specified in `screens/fiscal
 | Situation | Text | Action |
 |---|---|---|
 | Sem preço | "Defina o preço para gerar a conta a pagar. Se a compra foi registrada por engano, estorne." | "Definir preço" (`outline`: the primary one is in the status block), "Estornar compra" (`outline`, `text-destructive`) |
-| Precificada | "Se esta compra foi registrada por engano, você pode estornar. O estoque volta ao que era e a conta a pagar é removida. Para mudar o preço ou a quantidade, estorne e registre a compra de novo. Para mudar só os impostos retidos, use «Mudar os impostos retidos» enquanto a conta a pagar não tem baixa." | "Estornar compra" |
+| Precificada | "Se esta compra foi registrada por engano, você pode estornar. O estoque volta ao que era e a conta a pagar fica como Estornada. Para mudar o preço ou a quantidade, estorne e registre a compra de novo. Para mudar só os impostos retidos, use «Mudar os impostos retidos» enquanto a conta a pagar não tem baixa." | "Estornar compra" |
 | Precificada, and the conta has a baixa | the text above and, in an `Alert` (warning): "A conta a pagar desta compra tem baixa. Estorne a baixa antes: com baixa, a compra não é desfeita." and the link "Ver a conta a pagar" | "Estornar compra" stays available |
 | Cancelada | "Nada a corrigir: esta compra não vale. Registre outra, se for o caso." | "Registrar compra" (`outline` link, as in the status block) |
 | Desfeita | "Estorne as baixas da conta a pagar." | "Ver a conta a pagar" |

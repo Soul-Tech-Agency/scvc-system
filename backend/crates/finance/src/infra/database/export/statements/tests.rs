@@ -13,8 +13,6 @@ const LINES_HEADER: &str = "Id;Id do extrato;Posição;Data;Valor;Identificador 
 const MATCHES_HEADER: &str = "Id da conciliação;Id do extrato;Id da conta;Mês;Lado;Id da linha ou do lançamento;Conciliada por;Conciliada em";
 const ACCOUNT_CLOSES_HEADER: &str = "Id;Id da conta;Mês;Fechada por;Fechada em;Saldo do sistema;Saldo comparado;Origem do saldo comparado;Id do extrato;SHA-256 do extrato;Linhas conciliadas;Reaberta por;Reaberta em;Motivo da reabertura;Causa da reabertura";
 const MONTH_CLOSES_HEADER: &str = "Id;Mês;Fechado por;Fechado em;Causa do fechamento;Reaberto por;Reaberto em;Motivo da reabertura;Causa da reabertura";
-const MONTH_MARKS_HEADER: &str =
-    "Id;Id do fechamento;Mês;Id da nota;Número da nota;Cancelada na SEFAZ em";
 
 fn day(text: &str) -> NaiveDate {
     text.parse().unwrap()
@@ -318,44 +316,6 @@ async fn exports_the_month_closes_with_their_reopen_reasons(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = false)]
-async fn exports_the_notes_canceled_after_a_month_close(pool: PgPool) {
-    migrate(&pool).await;
-    let company = company(&pool).await;
-    let (close, mark, invoice) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
-    sqlx::query(
-        "WITH closed AS (
-           INSERT INTO finance.month_closes (id, company_id, month, closed_by, closed_at, close_cause)
-           VALUES ($1, $2, DATE '2026-08-01', $3, TIMESTAMPTZ '2026-09-04 12:00:00Z', 'manual')
-           RETURNING id)
-         INSERT INTO finance.month_close_marks
-           (id, company_id, month_close_id, month, kind, invoice_id, invoice_number, occurred_at)
-         SELECT $4, $2, id, DATE '2026-08-01', 'sefaz_cancellation', $5, 12,
-                TIMESTAMPTZ '2026-09-05 12:00:00Z'
-         FROM closed",
-    )
-    .bind(close)
-    .bind(company.id)
-    .bind(company.owner)
-    .bind(mark)
-    .bind(invoice)
-    .execute(&pool)
-    .await
-    .unwrap();
-
-    let files = export_company(&pool, company.id).await.unwrap();
-
-    assert_eq!(
-        text(&files, "financeiro/alteracoes_apos_o_fechamento.csv"),
-        csv(
-            MONTH_MARKS_HEADER,
-            &[format!(
-                "{mark};{close};08/2026;{invoice};12;05/09/2026 09:00"
-            )]
-        )
-    );
-}
-
-#[sqlx::test(migrations = false)]
 async fn exports_none_of_another_companys_statements_lines_or_closes(pool: PgPool) {
     migrate(&pool).await;
     let ours = company(&pool).await;
@@ -384,10 +344,6 @@ async fn exports_none_of_another_companys_statements_lines_or_closes(pool: PgPoo
             ACCOUNT_CLOSES_HEADER,
         ),
         ("financeiro/fechamentos_dos_meses.csv", MONTH_CLOSES_HEADER),
-        (
-            "financeiro/alteracoes_apos_o_fechamento.csv",
-            MONTH_MARKS_HEADER,
-        ),
     ] {
         assert_eq!(text(&files, path), csv(header, &[]), "{path}");
     }

@@ -265,6 +265,7 @@ export function ReverseNotChargedDialog({
                     {texts.summary(target.description, target.entry.settled_on, target.entry.amount)}
                   </span>
                   <span>{texts.effect(target.entry.amount, target.company ?? OTHER_COMPANY)}</span>
+                  {target.entry.commission_reversed ? <span>{NOT_CHARGED_TEXTS.commissionStays}</span> : null}
                 </>
               ) : null}
             </div>

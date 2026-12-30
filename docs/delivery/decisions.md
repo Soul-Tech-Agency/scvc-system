@@ -1687,10 +1687,11 @@ The whole request, with rules and acceptance examples, is in [improvement-round-
 - **Notices in a bell (user, 2026-12-26).** The full-width bands of the scale and of the digital certificate leave the top of the screens; a bell in the header, left of the user menu, lists them with the same texts, permissions, and actions, and shows how many there are. Only two bands remain: no connection, and a company scheduled to be erased. Design: `app-shell.md` 3.3 and 3.4.
 - **Sound of the notices (user, 2026-12-26).** In the user's words: "nessas notificações e alertas, tente usar efeitos sonoros, por favor". Two short sounds, only for something new, with the switch "Som dos avisos" inside the bell, on by default. Design: `app-shell.md` 3.3.
 - **Bell with categories (user, 2026-12-27).** Of four looks the user chose the one with a color per category (Balança green, Tickets yellow, Notas fiscais blue) and a filter above. The two lines of the strip "Tickets que precisam de você" (waiting for a link, refused by the stock) leave the Tickets page and become two notices of the bell; the bell counts notices, not tickets. Red is only for what is urgent, in any category. Design: `app-shell.md` 3.3 and `scale-review-banner.md`.
-- **Toast of the bell (2026-12-29).** Warnings live only inside the system, with toast and sound. A new review of the scale, a ticket waiting for a link, or a refused one shows one grouped toast, in one tab, that opens the bell on its card. The bell still asks the server every 60 seconds. Design: `app-shell.md` 3.3.
+- **Toast of the bell (2026-12-29).** Warnings live only inside the system, with toast and sound. A new review of the scale, a ticket waiting for a link or for its month, or a refused one shows one grouped toast, in one tab, that opens the bell on its card. The bell still asks the server every 60 seconds. Design: `app-shell.md` 3.3.
 - **Two more notices in the bell (2026-12-29).** "Possíveis tickets repetidos" and "Saldos negativos" (without the closed harvests), from lists the server already answers, read every 5 minutes. "Som dos avisos" controls only the sound; the notices still show. WhatsApp and e-mail go on as before until the bell covers everything. Design: `app-shell.md` 3.3.
 - **"Estou ciente" on the negative balances (2026-12-29).** It hides the balances seen for that person only, until another goes below zero or a hidden one gets at least twice as negative (delivery decision, left to us by the user); the balances do not change. A new table keeps who hid what and when. Rules: `backend/crates/inventory/docs/stock-balances.md`.
 - **Certificate in the bell (user, 2026-12-27).** In its last 7 days the certificate comes right under the urgent notices, in bold and with the date, with no new color. Design: `certificate-expiry-notice.md`.
+- **Closed month in the bell (user, 2026-12-27).** The tickets that wait for a closed month have a card of their own, "Esperando o mês reabrir" / "3 tickets entram sozinhos depois", and leave the count of the refused ones, which need correction. Design: `scale-review-banner.md`.
 - **The sound also plays in a hidden tab (user, 2026-12-27).** In the user's words: "não, quero que toque". With "Som dos avisos" on, the summary of the bell is read every 60 seconds in a hidden tab too, and one tab plays. No push notification and no new permission: that would be a separate decision. What the browser does not let us guarantee is in `app-shell.md` 3.3.
 
 ## 2026-12-29: an expense that may count twice in a talhão (FAZ-29, FAZ-P5)
@@ -1746,6 +1747,28 @@ The whole request, with rules and acceptance examples, is in [improvement-round-
 - **Impurity mark (EST E12a).** A discount code of the scale can be marked "É impureza", never together with "É umidade". No ticket changes, and the mark moves no stock yet: the residue entry waits for the answer about undoing a ticket whose residue was already sold.
 - **The owner's own assistant, on a connection with full access,** may register a correction between a partner and the company, with a reason, after the preview and the owner's confirmation. This is our reading of EST-P8, not yet confirmed by the user. On a limited connection it may not, nor may a member's assistant or an integration key.
 - Canonical docs: `backend/crates/weighing/docs/linking.md` and `backend/crates/inventory/docs/movements.md` (Who registers what).
+
+## 2026-12-29: a closed month locks the stock (user)
+
+- **Rule.** Nothing dated in a closed month enters the stock; the server refuses it, and only the owner reopens the month.
+- **An undo takes the original day,** not today, so it is refused while that month is closed. Example: a ticket of 05/03 undone on 10/04 goes back on 05/03; with March closed it is refused until the owner reopens March. Replaces "dated now" of 2026-12-26. Undos already made keep their date.
+- **A load is never lost.** A ticket of a closed month waits in "Mês fechado", in sight, and enters by itself when the month is reopened.
+- **What still went through in a closed month** (the price of a grain purchase, Funrural, offsets of the barter for inputs and notas fiscais) is locked since the same day: see the next section.
+- **Undoing a ticket** asks for a reason, lists what is linked and asks "Eu concordo" (BAL-29, BAL-30, BAL-P2; `backend/crates/weighing/docs/stock.md`).
+- **Not built yet:** undoing a ticket whose money was received, with the proof that it went back.
+- Canonical docs: `backend/crates/inventory/docs/period-close.md` and `backend/crates/weighing/docs/stock.md`.
+
+## 2026-12-29: a closed month locks everything of its finance (user)
+
+- **Rule.** "Quando um mês fica fechado, tudo relacionado ao financeiro daquele mês precisa ficar travado." Each write is refused by its own month: purchases, sales, lousa, fixations, freights, service statements, bills without a payment, commissions, notas fiscais, Funrural and payroll.
+- **What comes by itself waits, in sight:** a Funrural move is held ("Mês fechado") and a load stays without a price until the owner reopens the month.
+- **A late nota fiscal** enters in the current month with a remark; that month locks it from then on.
+- **Paying a salary** is not locked by its competência: the account's own close holds the money. A new salary of the month, or a change in one, is: typed by a person it is refused, asked by the automatic salary it waits for the reopen.
+- **Also locked:** the due date of a bill made by an operation, a withdrawal's fee and its cancellation, removing a contract with a commission of the month, the broker's bill, the charge of a contract's difference, repeating salary lines, paying a grain debt with other grain, and the bill made from a nota fiscal.
+- **A purchase undone in the instant its month closes** keeps its Funrural there, in sight ("Compra desfeita"), until the owner reopens the month and asks for the recompute. When the guide was already paid, the forced recompute keeps it there as "Revertido".
+- **Open with the user (FEC-Q1):** the month of the Funrural of a late nota fiscal. Until the answer, nothing moves.
+- Canonical doc: `backend/crates/finance/docs/period-close.md`.
+
 ## 2026-12-29: the farm's machines (FAZ-32, user)
 
 - **A register** in "Lavoura", with the name, the type, an optional plate or serial number, and active or not. A machine is deactivated, never deleted.

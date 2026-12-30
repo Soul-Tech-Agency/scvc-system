@@ -100,6 +100,7 @@ pub fn statements_router(
             post(period_close::reopen),
         )
         .route("/period-closes/reopened", get(period_month::reopened))
+        .route("/period-closes/changed", get(period_month::changed))
         .route("/period-closes/months", get(period_month::list))
         .route("/period-closes/months/{month}", get(period_month::get))
         .route(

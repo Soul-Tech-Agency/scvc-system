@@ -1,4 +1,5 @@
 pub mod closed_harvests;
+pub mod closed_months;
 pub mod harvest_catalog;
 pub mod membership_directory;
 pub mod partner_directory;

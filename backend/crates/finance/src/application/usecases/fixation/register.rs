@@ -19,6 +19,7 @@ use crate::application::usecases::{
 };
 use crate::enterprise::entities::fixation::Fixation;
 use crate::enterprise::value_objects::contract_kind::ContractKind;
+use crate::enterprise::value_objects::period_touch::PeriodTouch;
 use crate::enterprise::value_objects::system_category::SystemCategory;
 
 pub struct RegisterFixationRequest {
@@ -160,6 +161,9 @@ impl RegisterFixationUseCase {
                     .after(sale_json(&sale))
                     .subject_ids(sale.buyer_id()),
             );
+            changes
+                .periods
+                .push(PeriodTouch::month(sale.company_id(), sale.sold_on()));
             priced.push(sale.id());
             deliveries.push(contract_sale_delivery(&sale, contract.id()));
             changes.sales.push(Stored::Changed(sale));
@@ -186,6 +190,9 @@ impl RegisterFixationUseCase {
             .subject_ids(std::iter::once(contract.partner_id()).chain(brokers(&books))),
         );
         changes.idempotency = attempt.map(|attempt| (attempt.clone(), fixation.id()));
+        changes
+            .periods
+            .push(PeriodTouch::month(actor.company_id(), fixation.fixed_on()));
         changes.fixations.push(fixation.clone());
         changes.touched_contracts.push(contract);
         write_books(&books, &mut changes);
@@ -265,6 +272,33 @@ mod tests {
             )
             .await
             .unwrap();
+    }
+
+    #[tokio::test]
+    async fn neither_a_fixation_of_a_closed_month_nor_one_pricing_its_sales_is_registered() {
+        for closed in ["2026-03-01", "2026-02-01"] {
+            let kit = Kit::new();
+            let contract = kit.contract(
+                ContractKind::Sale,
+                2_000,
+                Pricing::ToBeFixed,
+                PaymentModality::Term,
+                Some(30),
+                None,
+            );
+            let delivered = kit.sale(kit.buyer, 600, "2026-02-05T15:00:00Z");
+            allocate(&kit, delivered.id(), contract.id()).await;
+            kit.store.close_month(kit.company_id, date(closed));
+
+            assert!(matches!(
+                RegisterFixationUseCase::new(kit.repositories.clone(), kit.ports.clone())
+                    .handle(&kit.owner(), request(contract.id(), 1_000))
+                    .await,
+                Err(UseCaseError::PeriodClosed { month, .. }) if month == date(closed)
+            ));
+            assert!(kit.store.state().fixations.is_empty());
+            assert!(kit.store.titles().is_empty());
+        }
     }
 
     #[tokio::test]

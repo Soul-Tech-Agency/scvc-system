@@ -125,6 +125,28 @@ async fn a_stop_from_a_month_on_cancels_the_unpaid_ones_and_keeps_the_employee_a
 }
 
 #[tokio::test]
+async fn a_stop_undone_while_a_closed_month_waits_keeps_the_launch() {
+    let (kit, carlos) = launched().await;
+    let launch_id = kit.launch("2026-12").id();
+    stop(&kit, &carlos, "2026-11", false).await.unwrap();
+    kit.answer(LedgerCommand::CancelRefused {
+        launch_id,
+        code: "period_closed".to_string(),
+    })
+    .await;
+
+    resume(&kit, "2026-11-11", &carlos, "2026-11")
+        .await
+        .unwrap();
+
+    let kept = kit.launch("2026-12");
+    assert_eq!((kept.id(), kept.status()), (launch_id, Launched));
+    assert_eq!(kept.cancel_reason(), None);
+    assert_eq!(kit.job("2026-11-12").await.retried, 0);
+    assert_eq!(kit.count("EmployeeSalaryLaunchWithdrawn"), 1);
+}
+
+#[tokio::test]
 async fn a_month_with_a_payment_stays_in_contas_a_pagar() {
     let (kit, carlos) = launched().await;
     let finance = kit.world.finance().salary_payment(

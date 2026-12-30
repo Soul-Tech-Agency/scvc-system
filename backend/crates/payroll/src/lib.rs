@@ -9,6 +9,7 @@ mod farm_2026_10;
 use shared_kernel::value_objects::CompanyKind;
 use sqlx::{Acquire, Postgres};
 
+pub use application::ports::closed_months::ClosedMonths;
 pub use application::ports::company_directory::CompanyDirectory;
 pub use application::ports::employee_directory::{DirectoryEmployee, EmployeeDirectory};
 pub use application::ports::farming_directory::{DirectoryField, FarmingDirectory};
@@ -108,7 +109,7 @@ pub async fn net_pay(
     purpose: NetPayPurpose,
 ) -> Result<NetPay, shared_kernel::UseCaseError> {
     NetPayQuery::new(
-        std::sync::Arc::new(PgRunRepository::new(pool.clone())),
+        std::sync::Arc::new(PgRunRepository::read_only(pool.clone())),
         std::sync::Arc::new(PgRubricRepository::new(pool.clone())),
     )
     .net_pay(actor, partner_id, run_employee_id, purpose)

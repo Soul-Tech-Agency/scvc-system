@@ -36,6 +36,8 @@ function input(overrides: Partial<PurchaseFormInput> = {}): PurchaseFormInput {
     payment: "single",
     installments: [{ due_on: TODAY, amount: null }],
     withholdings: null,
+    usualTaxes: [],
+    withholdingReason: "",
     ...overrides,
   };
 }

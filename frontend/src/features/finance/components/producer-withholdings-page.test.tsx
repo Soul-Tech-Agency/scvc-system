@@ -89,14 +89,26 @@ describe("ProducerWithholdingsPage", () => {
     renderPage(<ProducerWithholdingsPage partnerId={PRODUCER_ID} />);
     const groups = await screen.findAllByRole("group", { name: TAX });
     await userEvent.click(within(groups[0]).getByRole("radio", { name: "Na folha" }));
+    await userEvent.type(screen.getByRole("textbox", { name: "Por que este produtor fica sem o imposto?" }), "Paga na folha de pagamento");
     screen.getByRole("button", { name: "Salvar" }).focus();
     await userEvent.keyboard("{Enter}");
     await waitFor(() => expect(success).toHaveBeenCalledWith("Alterações salvas."));
-    expect(bodies).toEqual([{ taxes: [{ tax_id: FUNRURAL_ID, withheld: false }] }]);
+    expect(bodies).toEqual([{ taxes: [{ tax_id: FUNRURAL_ID, withheld: false }], withholding_reason: "Paga na folha de pagamento" }]);
     expect(router.push).not.toHaveBeenCalled();
     expect(within(screen.getAllByRole("group", { name: TAX })[0]).getByRole("radio", { name: "Na folha" })).toBeChecked();
     expect(screen.getAllByRole("status").some((status) => status.textContent === "Alterações salvas.")).toBe(true);
     await waitFor(() => expect(screen.getByRole("button", { name: "Salvar" })).toHaveFocus());
+  });
+
+  it("asks why before leaving the producer without the tax, and sends nothing until then", async () => {
+    const { bodies } = setup();
+    renderPage(<ProducerWithholdingsPage partnerId={PRODUCER_ID} />);
+    const groups = await screen.findAllByRole("group", { name: TAX });
+    expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+    await userEvent.click(within(groups[0]).getByRole("radio", { name: "Na folha" }));
+    await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
+    expect(await screen.findByText("Diga por que este produtor fica sem o imposto.")).toBeInTheDocument();
+    expect(bodies).toEqual([]);
   });
 
   it("moves between the choices with the arrow keys and checks the focused one (AC-3)", async () => {
@@ -155,6 +167,7 @@ describe("ProducerWithholdingsPage", () => {
     const groups = await screen.findAllByRole("group", { name: TAX });
     const choice = within(groups[0]).getByRole("radio", { name: "Na folha" });
     await userEvent.click(choice);
+    await userEvent.type(screen.getByRole("textbox", { name: "Por que este produtor fica sem o imposto?" }), "Paga na folha de pagamento");
     await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
     const alert = await screen.findByRole("alert");
     server.use(
@@ -174,6 +187,7 @@ describe("ProducerWithholdingsPage", () => {
     renderPage(<ProducerWithholdingsPage partnerId={PRODUCER_ID} />);
     const groups = await screen.findAllByRole("group", { name: TAX });
     await userEvent.click(within(groups[0]).getByRole("radio", { name: "Na folha" }));
+    await userEvent.type(screen.getByRole("textbox", { name: "Por que este produtor fica sem o imposto?" }), "Paga na folha de pagamento");
     const before = reads.queries.length;
     await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Registro não encontrado.");

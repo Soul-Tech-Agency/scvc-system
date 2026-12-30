@@ -1,5 +1,6 @@
 import { configure, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { HttpResponse } from "msw";
 import { describe, expect, it, vi } from "vitest";
 
 import { notify } from "@/lib/notify";
@@ -20,12 +21,12 @@ configure({ asyncUtilTimeout: 5_000 });
 const FEE = /^Taxa de secagem e limpeza por saca/;
 const MARKUP = /^Acréscimo na compra para retirada por saca/;
 
-function capturePatch(reply = someSettings({ withdrawal_markup_per_sack: 1_200 })) {
+function capturePatch(reply = someSettings({ withdrawal_markup_per_sack: 1_200 }), inClosedMonths = 0) {
   const bodies: unknown[] = [];
   server.use(
     http.patch("/finance/settings", async ({ request, response }) => {
       bodies.push(await request.json());
-      return response(200).json({ data: reply });
+      return response(200).json({ data: reply, meta: { withdrawals_in_closed_months: inClosedMonths } });
     }),
   );
   return bodies;
@@ -118,6 +119,35 @@ describe("FinanceSettingsPage", () => {
     await waitFor(() => expect(success).toHaveBeenCalledWith("Alterações salvas."));
     expect(bodies).toEqual([{ drying_cleaning_fee_per_sack: 300 }]);
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+  });
+
+  it("says how many retiradas stayed with no fee in a closed month", async () => {
+    serveSettings(someSettings({ drying_cleaning_fee_per_sack: null }), 0);
+    capturePatch(someSettings(), 2);
+    const info = vi.spyOn(notify, "info");
+    renderPage(<FinanceSettingsPage />);
+    await userEvent.type(await screen.findByRole("textbox", { name: FEE }), "300");
+    await userEvent.click(screen.getByRole("button", { name: "Salvar retirada" }));
+    await waitFor(() =>
+      expect(info).toHaveBeenCalledWith(
+        "2 retiradas continuam sem taxa (mês fechado: reabra para calcular). Depois de reabrir, use Definir taxa em cada retirada.",
+        { duration: 10_000 },
+      ),
+    );
+  });
+
+  it("saves when the answer has no count of closed months yet", async () => {
+    serveSettings(someSettings());
+    server.use(
+      http.patch("/finance/settings", ({ response }) => response.untyped(HttpResponse.json({ data: someSettings() }))),
+    );
+    const success = vi.spyOn(notify, "success");
+    const info = vi.spyOn(notify, "info");
+    renderPage(<FinanceSettingsPage />);
+    await userEvent.type(await screen.findByRole("textbox", { name: MARKUP }), "0");
+    await userEvent.click(screen.getByRole("button", { name: "Salvar retirada" }));
+    await waitFor(() => expect(success).toHaveBeenCalledWith("Alterações salvas."));
+    expect(info).not.toHaveBeenCalled();
   });
 
   it("says nothing about waiting retiradas when none waits", async () => {

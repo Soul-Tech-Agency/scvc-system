@@ -9,6 +9,8 @@ use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::{Labels, Repositories};
 use crate::enterprise::entities::employee_payment::EmployeePayment;
 use crate::enterprise::entities::title::title_has_settlements;
+use crate::enterprise::value_objects::employee_payment_kind::EmployeePaymentKind;
+use crate::enterprise::value_objects::period_touch::PeriodTouch;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
 
 pub struct CancelEmployeePaymentRequest {
@@ -72,6 +74,12 @@ impl CancelEmployeePaymentUseCase {
             title.remove();
             changes.titles.push(Stored::Changed(title));
         }
+        if payment.kind() == EmployeePaymentKind::Salary {
+            changes.periods.push(PeriodTouch::month(
+                payment.company_id(),
+                payment.reference_month(),
+            ));
+        }
         self.give_back(actor, &mut payment, &mut changes).await?;
         changes
             .employee_payments
@@ -113,6 +121,10 @@ impl CancelEmployeePaymentUseCase {
         let Some(title) = open_title(&self.repositories, salary).await? else {
             return Ok(());
         };
+        changes.periods.push(PeriodTouch::month(
+            actor.company_id(),
+            salary.reference_month(),
+        ));
         advance.undo_deduction();
         let mut others = deducted_from(&month, salary.id());
         others.retain(|other| other.id() != advance.id());

@@ -1143,6 +1143,7 @@ struct PurchaseRow {
     competence_source: String,
     competence_pending: Option<NaiveDate>,
     producer_note: Option<String>,
+    withholding_reason: Option<String>,
 }
 
 async fn purchases(
@@ -1169,6 +1170,7 @@ async fn purchases(
         "Competência pendente",
         "Hora da compra",
         "Nota do produtor",
+        "Motivo do imposto tirado",
     ]);
     each_row(
         conn,
@@ -1183,7 +1185,7 @@ async fn purchases(
                 COALESCE(p.competence, date_trunc('month', p.purchased_on::timestamp)::date)
                   AS competence,
                 COALESCE(p.competence_source, 'purchased_on') AS competence_source,
-                p.competence_pending, p.producer_note
+                p.competence_pending, p.producer_note, p.withholding_reason
          FROM finance.purchases p
          LEFT JOIN finance.purchase_spot_prices s ON s.purchase_id = p.id
          LEFT JOIN finance.purchase_lousa_references r ON r.purchase_id = p.id
@@ -1230,6 +1232,10 @@ async fn purchases(
                     .map(|moment| CsvField::text(format_time(moment)))
                     .unwrap_or_default(),
                 note.map(|note| CsvField::text(labels::producer_note(note)))
+                    .unwrap_or_default(),
+                row.withholding_reason
+                    .as_deref()
+                    .map(CsvField::text)
                     .unwrap_or_default(),
             ]);
             Ok(())
