@@ -179,13 +179,15 @@ fn own_stock_message(error: UseCaseError, own_stock: bool) -> UseCaseError {
 /// ADR 0031 D2: on this route an integration key (L-2, pending the user,
 /// written on "refuse") and an assistant connection (Ferrolho S1 M-1: its
 /// preview shows no balance line) cannot confirm a negative balance on a
-/// `Correction` transfer or a decrease adjustment; a manual exit keeps
-/// today's confirmation.
-fn may_confirm(actor: &Actor, kind: MovementKind) -> bool {
+/// `Correction` transfer, a decrease adjustment or anything taken from the
+/// company's own stock; a partner's manual exit keeps today's confirmation.
+fn may_confirm(actor: &Actor, kind: MovementKind, own_stock: bool) -> bool {
     let caller = actor.caller();
     let restricted = matches!(caller.kind(), CallerKind::Integration(_))
         || caller.assistant_connection_id().is_some();
-    !(restricted && matches!(kind, MovementKind::Transfer | MovementKind::Adjustment))
+    let on_screen_only =
+        own_stock || matches!(kind, MovementKind::Transfer | MovementKind::Adjustment);
+    !(restricted && on_screen_only)
 }
 
 pub const MAX_BATCH: usize = 50;
@@ -274,7 +276,9 @@ pub(super) fn refusal(
                     actor,
                     products.get(shortfall.index),
                     NEGATIVE_BALANCE_UNCONFIRMED,
-                    if grain {
+                    if shortfall.owner_id.is_none() {
+                        "O estoque da companhia não tem essa quantidade nesse saldo. Se lançar assim, ele fica negativo."
+                    } else if grain {
                         "O produtor não tem essa quantidade nesta safra. Se lançar assim, o saldo dele fica negativo."
                     } else {
                         "O produtor não tem essa quantidade deste produto no estoque. Se lançar assim, o saldo dele fica negativo."
@@ -412,7 +416,12 @@ impl RegisterMovementUseCase {
         request: RegisterMovementRequest,
         attempt: Option<&Attempt>,
     ) -> Result<RegisterMovementResponse, UseCaseError> {
-        let confirm = request.confirm_negative_balance && may_confirm(actor, request.kind);
+        let own_stock = request
+            .lines
+            .first()
+            .is_some_and(|line| line.owner_id.is_none());
+        let may_confirm = may_confirm(actor, request.kind, own_stock);
+        let confirm = request.confirm_negative_balance && may_confirm;
         let (movement, product) = self.prepare(actor, request, confirm).await?;
         let category = product.category().category();
         let records = |saved: &[Movement], negatives: &[NegativeBalance]| MovementRecords {
@@ -425,7 +434,6 @@ impl RegisterMovementUseCase {
                 .map(|movement| movement_registered(actor, movement, category, None))
                 .collect(),
         };
-        let own_stock = movement.first_line().owner_id().is_none();
         let registration = match attempt {
             Some(attempt) => {
                 self.movement_repository
@@ -439,6 +447,12 @@ impl RegisterMovementUseCase {
             }
         }
         .map_err(|error| partner_debt(error, false))?;
+        let registration = match registration {
+            Registration::NegativeUnconfirmed(shortfall) if own_stock && !may_confirm => {
+                Registration::InsufficientStock(shortfall)
+            }
+            other => other,
+        };
         let (saved, negative_balances) = match registration {
             Registration::NegativeUnconfirmed(_)
             | Registration::InsufficientStock(_)
@@ -1772,6 +1786,43 @@ mod tests {
 
         assert!(response.negative_balances.is_empty());
         assert_eq!(world.movements.balance(joao_soybean(&world)), (0, 0));
+    }
+
+    #[tokio::test]
+    async fn an_own_withdrawal_past_the_stock_is_refused_until_the_next_release_asks_a_person() {
+        let world = world();
+        let own_exit = |confirm| RegisterMovementRequest {
+            confirm_negative_balance: confirm,
+            ..request(MovementKind::Exit, vec![line(&world.soybean, 10)])
+        };
+        let refused = (
+            "insufficient_stock",
+            "Saldo insuficiente no estoque da companhia.".to_string(),
+        );
+        assert_eq!(rule_of(register(&world, own_exit(true)).await), refused);
+
+        let _next_release = crate::enterprise::stock_policy::company_negative::switch_on();
+        assert_eq!(
+            rule_of(register(&world, own_exit(false)).await),
+            (
+                "negative_balance_unconfirmed",
+                "O estoque da companhia não tem essa quantidade nesse saldo. Se lançar assim, ele fica negativo."
+                    .to_string()
+            )
+        );
+        let key = integration(world.company_id, &["movement:create"]);
+        for confirm in [false, true] {
+            let answer = world.usecase.handle(&key, own_exit(confirm)).await;
+            assert_eq!(rule_of(answer.map(|response| response.data)), refused);
+        }
+
+        let response = world
+            .usecase
+            .handle(&world.actor, own_exit(true))
+            .await
+            .unwrap();
+        assert_eq!(response.negative_balances[0].owner_id, None);
+        assert_eq!(response.negative_balances[0].quantity, -10);
     }
 
     #[tokio::test]

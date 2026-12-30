@@ -6,6 +6,20 @@
 
 Labels: **[confirmed]** the user said it · **[proposal]** my recommendation · **[assumption]** unchecked · **[blocker]** stops marking the slice ready.
 
+## Amendment 2026-12-30: the company's own stock may also go below zero (EST-10)
+
+**[confirmed]** (user, 2026-12-29 and 2026-12-30). The company's own stock of **grain** may go below zero, a load on the scale included; it is corrected with a transfer. Inputs never do. A loss and a field application never take anyone below zero. A residue goes below zero only when the ticket it came from is undone after the residue was sold. It overrides AC-4b, "keep the company's own stock as is" and the texts of AC-19 and AC-20 (see [the screen spec](../../../frontend/docs/design/screens/inventory/negative-balance.md)).
+
+It comes in two releases, so that going back one release always finds a version that reads what was written:
+
+1. **Read (built):** the database accepts such a balance; the list, its filter, the notice, the dashboard's count, sums and charts and the export show it with its sign. Nothing writes one yet.
+2. **Write (not built):** `COMPANY_NEGATIVE_ACTIVE` in `inventory` is turned on, with the warnings on the ticket, the confirmation texts for the company's stock, the assistant and the harvest closing.
+
+- **AC-E1.** Given an own balance of grain below zero, when a member opens the stock balances, then the row shows its minus sign and "Saldo negativo", the notice counts it, and "Ver saldos negativos" lists it.
+- **AC-E2.** Given release 1, when an own load or a manual exit asks for more than there is, then it is refused as before, also when a balance is already below zero.
+- **AC-E3.** Given an own balance below zero, when a `Correction` brings grain from another harvest or from a partner, then the balance rises by that quantity and the warning goes away at 0.
+- **AC-E4.** Given any other product of the company, then the database itself refuses a balance below zero.
+
 ## Problem
 
 A producer drives out more grain than his balance holds (the scale measured it; the grain has left). Today `inventory` refuses the exit (`insufficient_stock`), the ticket waits in `weighing` as "Recusado pelo estoque", and the clerk must register a sale to the producer and relaunch the ticket. The user prefers that **the producer's balance goes negative** and the system **warns** that a transfer is needed.

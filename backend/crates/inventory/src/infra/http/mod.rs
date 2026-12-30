@@ -739,6 +739,50 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
+    async fn the_companys_stock_below_zero_is_listed_only_to_the_company_and_takes_no_exit(
+        pool: PgPool,
+    ) {
+        let other = api(&pool).await;
+        let api = api(&pool).await;
+        let corn = api
+            .created("/products", json!({ "name": "Milho", "category": "grain", "subcategory": "corn", "unit": "kilogram" }))
+            .await;
+        let corn_id: Uuid = corn["id"].as_str().unwrap().parse().unwrap();
+        sqlx::query(
+            "INSERT INTO inventory.stock_balances
+               (company_id, product_id, owner_id, harvest_id, quantity, value)
+             VALUES ($1, $2, NULL, NULL, -700, 0)",
+        )
+        .bind(api.company_id)
+        .bind(corn_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        let path = "/stock-balances?negative=true&company_stock=true";
+        let (status, own) = api.owner(Method::GET, path, None).await;
+        let (_, elsewhere) = other.owner(Method::GET, path, None).await;
+        let (refused, body) = api
+            .owner(
+                Method::POST,
+                "/movements",
+                Some(json!({ "kind": "exit", "confirm_negative_balance": true, "lines": [{ "product_id": corn_id, "quantity": 1 }] })),
+            )
+            .await;
+
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(own["meta"]["total"], 1);
+        assert_eq!(own["data"][0]["owner_id"], json!(null));
+        assert_eq!(own["data"][0]["quantity"], -700);
+        assert_eq!(own["data"][0]["negative"], true);
+        assert_eq!(own["data"][0]["value"], 0);
+        assert_eq!(own["data"][0]["average_cost"], json!(null));
+        assert_eq!(elsewhere["meta"]["total"], 0);
+        assert_eq!(refused, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(body["error"]["code"], "insufficient_stock");
+    }
+
+    #[sqlx::test(migrations = false)]
     async fn a_confirmed_withdrawal_leaves_the_producer_negative_and_only_his_company_sees_it(
         pool: PgPool,
     ) {

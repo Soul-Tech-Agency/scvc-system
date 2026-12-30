@@ -291,7 +291,7 @@ impl PostTicketStockUseCase {
             .stock_balance_repository
             .quantities_by_harvest(company_id, product.id(), request.owner_id)
             .await?;
-        let may_go_negative = stock_policy::balance_may_go_negative(request.owner_id);
+        let may_go_negative = stock_policy::grain_ticket_may_go_negative(request.owner_id);
         let has_enough = |harvest_id: Option<Uuid>| {
             balances.get(&harvest_id).copied().unwrap_or_default() >= request.quantity_grams
         };
