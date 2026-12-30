@@ -46,16 +46,16 @@ describe("payment sentences", () => {
   it("tells a purchase contract a fixar with the adicional", () => {
     const toBeFixed = terms({ pricing: "to_be_fixed", premium: 100 });
     expect(sentence({ ...toBeFixed, modality: "on_fixation", days: 10 })).toBe(
-      "Cada fixação é uma compra, ao preço da lousa do momento mais R$ 1,00 por saca, paga 10 dias depois dela.",
+      "Cada fixação é uma compra, ao preço da última lousa lançada mais R$ 1,00 por saca, paga 10 dias depois dela.",
     );
     expect(sentence({ ...toBeFixed, modality: "on_delivery" })).toBe(
-      "Cada compra é feita ao preço da lousa do momento mais R$ 1,00 por saca e paga no dia dela.",
+      "Cada compra é feita ao preço da última lousa lançada mais R$ 1,00 por saca e paga no dia dela.",
     );
     expect(sentence({ ...toBeFixed, days: 15 })).toBe(
-      "Cada compra é feita ao preço da lousa do momento mais R$ 1,00 por saca e paga 15 dias depois dela.",
+      "Cada compra é feita ao preço da última lousa lançada mais R$ 1,00 por saca e paga 15 dias depois dela.",
     );
     expect(sentence({ ...toBeFixed, days: null, dueOn: "2026-05-10" })).toBe(
-      "Cada compra é feita ao preço da lousa do momento mais R$ 1,00 por saca e paga em 10/05/2026.",
+      "Cada compra é feita ao preço da última lousa lançada mais R$ 1,00 por saca e paga em 10/05/2026.",
     );
   });
 
