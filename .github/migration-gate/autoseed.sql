@@ -150,7 +150,7 @@ BEGIN
   IF tbl = 'finance.employee_payments' AND col ~ '^(gross_amount|deducted_)' THEN out := '{}'; END IF;
   IF out IS NULL THEN out := '{}'; END IF;
   SELECT coalesce(array_agg('(' || x || ')::' || col_type ORDER BY o), '{}') INTO out FROM unnest(out) WITH ORDINALITY AS u(x, o);
-  IF NOT a.attnotnull THEN out := out || 'NULL'::text; END IF;
+  IF NOT a.attnotnull THEN out := out || ('NULL::' || col_type); END IF;
   FOR chk IN
     SELECT regexp_replace(regexp_replace(pg_get_constraintdef(con.oid), '^CHECK ', ''), ' NOT VALID$', '') AS expr
     FROM pg_constraint con
