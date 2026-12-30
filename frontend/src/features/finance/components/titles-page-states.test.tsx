@@ -60,6 +60,7 @@ describe("TitlesPage: the filters", () => {
       "Em aberto",
       "Vencidas",
       "Pagas",
+      "Estornadas",
       "Todas",
     ]);
     await userEvent.click(screen.getByRole("option", { name: "Pagas" }));

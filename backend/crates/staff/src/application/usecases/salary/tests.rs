@@ -445,16 +445,27 @@ async fn a_withdrawal_refused_by_a_closed_month_is_asked_again_daily_until_the_r
 
 #[tokio::test]
 async fn a_termination_undone_while_a_closed_month_waits_keeps_the_edited_launch() {
+    use crate::application::repositories::traits::salary_ledger_repository::SalaryLedgerRepository;
+
     let kit = Kit::new();
     let carlos = kit.carlos("2026-11-04").await;
     kit.register_all().await;
     let launch_id = kit.launch("2026-12").id();
-    kit.answer(LedgerCommand::EditAmount {
-        launch_id,
-        amount: 270_000,
-        reason: "Hora extra".to_string(),
-    })
-    .await;
+    kit.world
+        .store
+        .apply(
+            kit.world.company_id,
+            carlos.id(),
+            &LedgerCommand::EditAmount {
+                launch_id,
+                amount: 270_000,
+                reason: "Hora extra".to_string(),
+            },
+            &kit.actor(),
+            moment("2026-11-05"),
+        )
+        .await
+        .unwrap();
     let change_id = kit.launch("2026-12").amount_change_id().unwrap();
     kit.answer(LedgerCommand::AmountChanged {
         launch_id,
