@@ -28,7 +28,7 @@ jobs:
       - name: Rehearsal
         run: |
           git cat-file -e 45d17c58356c5c79a694e949a4ab463b868482f2; git cat-file -e 832fdfae243a7bde885e4627ef5ae999f860baf7
-          git cat-file -e fc0bba2c8af5aa69f4cdab3959562a5ee70e2599
+          git cat-file -e b8385230978e81e8bdd5e3a5b0d6ea60dcbbab43
           mkdir "$RUNNER_TEMP/scripts" && cp rehearsal/*.py "$RUNNER_TEMP/scripts/"
           python3 "$RUNNER_TEMP/scripts/ensaio_publicacao-r3.py" --pasta "$RUNNER_TEMP/trabalho"
       - name: Report

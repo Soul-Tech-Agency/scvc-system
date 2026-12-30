@@ -20,7 +20,7 @@ EstadoR1 = r2b.Estado.__base__  # a r2b troca r1.Estado pela dela; aqui precisa 
 
 r1.ANTIGA = "45d17c58356c5c79a694e949a4ab463b868482f2"
 r1.NOVA = "832fdfae243a7bde885e4627ef5ae999f860baf7"
-r1.VOLTA = "fc0bba2c8af5aa69f4cdab3959562a5ee70e2599"
+r1.VOLTA = "b8385230978e81e8bdd5e3a5b0d6ea60dcbbab43"
 r1.QUANTAS = 6
 r1.INDICES = ("titles_origin_active_key", "commissions_origin_active_key")
 r1.RETIRADO = "commissions_origin_key"
@@ -88,16 +88,31 @@ class Estado(r2b.Estado):
     # ---------- o que muda de uma versao para a outra sem ser dado ----------
 
     def sem_o_explicado(self, rota, corpo):
-        """A resposta da nova como a volta a deve dar: so estes dois campos mudam de proposito."""
+        """A resposta da nova como a volta a deve dar: so estes campos mudam de proposito (LEIA-r3.md)."""
         if not isinstance(corpo, dict) or not isinstance(corpo.get("data"), dict):
             return corpo
         corpo = json.loads(json.dumps(corpo))
         data = corpo["data"]
-        if rota == "/titles/{id}" and data.get("can_settle_both_sides"):
-            data["can_settle_both_sides"] = False
+        if rota == "/permissions":
+            # A permissao nasce na r3; na volta o perfil fiscal e so do dono (profile/get.rs:42).
+            corpo["data"] = [p for p in data if p != "fiscal_profile:read"]
+        elif rota == "/titles/{id}":
+            if data.get("can_settle_both_sides"):
+                data["can_settle_both_sides"] = False
+            # A volta nao deixa Nao cobrar conta de venda com comissao viva; a r3 deixa (decidindo a comissao).
+            if data.get("can_not_charge") and data.get("id") in self.contas_com_comissao():
+                data["can_not_charge"] = False
         elif rota == "/period-closes/months/{month}" and data.get("locks"):
             data["locks"]["stock"] = False
         return corpo
+
+    def contas_com_comissao(self):
+        return {conta for conta, in self.sql(
+            "SELECT t.id FROM finance.titles t JOIN finance.commissions c ON c.status IN ('pending', 'earned') "
+            "AND (c.origin_id = t.origin_id "
+            "OR c.origin_id IN (SELECT id FROM finance.sale_allocations WHERE sale_id = t.origin_id) "
+            "OR c.origin_id IN (SELECT sale_id FROM finance.sale_allocations WHERE id = t.origin_id)) "
+            "WHERE t.origin IN ('sale', 'sale_allocation')")}
 
     def respostas(self):
         respostas = super().respostas()
@@ -139,6 +154,7 @@ class Estado(r2b.Estado):
         e = self.empresas[0]
         a, (produto, safra) = self.alvos[e], self.produto2[e]
         dia = self.meio_dia()
+        produtor = self.sql(f"SELECT partner_id FROM finance.contracts WHERE id = '{a['compra_c']}'")[0][0]
         self.vez += 1  # a lousa de cada rodada tem hora propria: repetida, seria recusada por outro motivo
         return (
             ("movimento de estoque", lambda: self.pede(e, "POST", "/movements", {
@@ -150,7 +166,7 @@ class Estado(r2b.Estado):
             ("fixação", lambda: self.pede(e, "POST", "/fixations", {
                 "contract_id": a["a_fixar"], "quantity": T, "price_per_sack": 13_500, "fixed_on": dia})),
             ("compra", lambda: self.pede(e, "POST", "/purchases", {
-                "producer_id": self.produtor, "product_id": produto, "harvest_id": safra, "quantity": 600_000,
+                "producer_id": produtor, "product_id": produto, "harvest_id": safra, "quantity": 600_000,
                 "purchased_on": dia, "confirm_negative_balance": True, "contract": {"contract_id": a["compra_c"]}})),
             ("conta digitada", lambda: self.pede(e, "POST", "/titles", {
                 "kind": "payable", "partner_id": a["comprador"], "category_id": a["despesa"],
@@ -176,7 +192,6 @@ class Estado(r2b.Estado):
     def grava_na_nova(self):
         self.vez = 0
         self.prazo = self.alvos[self.empresas[0]]["comum"]["delivery_until"]
-        self.produtor = self.pessoa_nova("Produtor Inventado R3", "producer", self.empresas[0])
         self.corretor = self.pessoa_nova("Corretor Inventado R3", "broker", self.empresas[0])
         self.tenta([RECUSA_MES], self.recusa_no_mes)
         self.tenta([NAO_COBRADA], self.grava_nao_cobrada)
@@ -262,14 +277,19 @@ class Estado(r2b.Estado):
         if codigo != 200:
             erros.append(f"reabrir a conta respondeu {codigo} {json.dumps(corpo)[:160]}")
         erros += self.recusado("desfazer sem motivo", "", desfaz(""))
+        movimento = self.sql("SELECT id FROM finance.transactions WHERE origin = 'settlement' "
+                             f"AND origin_id = '{baixa}' AND deleted_at IS NULL")[0][0]
         codigo, corpo = desfaz(MOTIVO)()
         if not 200 <= codigo < 300:
             erros.append(f"desfazer com motivo respondeu {codigo} {json.dumps(corpo)[:160]}")
-        # A baixa desfeita deixou de existir: sai do que o ensaio relê.
+        if self.sql(f"SELECT deleted_at IS NOT NULL FROM finance.transactions WHERE id = '{movimento}'") != [["t"]]:
+            erros.append("o movimento da conta não saiu com a baixa")
+        self.nota(f"baixa {baixa} e o movimento de conta {movimento} desfeitos pelo próprio ensaio")
+        # Os dois deixaram de existir: saem do que o ensaio relê.
         self.caminhos = [c for c in self.caminhos if c[1] != f"/settlements/{baixa}"]
         for ids in self.ids.values():
-            ids[:] = [i for i in ids if i != baixa]
-        for chave in [c for c in self.na_antiga if baixa in c[1]]:
+            ids[:] = [i for i in ids if i not in (baixa, movimento)]
+        for chave in [c for c in self.na_antiga if baixa in c[1] or movimento in c[1]]:
             del self.na_antiga[chave]
         self.anota(REABRE, not erros, "; ".join(erros) or "o dono reabriu; motivo exigido para reabrir e para desfazer (quem não é dono não foi medido)")
 
@@ -412,6 +432,11 @@ class Estado(r2b.Estado):
     def prepara_expurgo(self):
         self.terceira = self.sql(
             "SELECT company_id FROM party.company_purge_requests WHERE status = 'scheduled'")[0][0]
+        # Inutilizar exige o perfil fiscal (number_voiding/check.rs:75): a companhia expurgada tem um.
+        self.sql("INSERT INTO fiscal.profiles (company_id, legal_name, state_registration, tax_regime, street, "
+                 "number, district, city, city_code, state, zip, updated_at) VALUES "
+                 f"('{self.terceira}', 'Cerealista Inventada Ltda', '123456789', 'normal', 'Rua Inventada', '1', "
+                 "'Centro', 'Cidade Inventada', '3550308', 'SP', '01001000', now())")
         for empresa in (self.terceira, self.empresas[0]):
             self.sql("INSERT INTO fiscal.number_voidings (id, company_id, environment, series, first_number, "
                      "last_number, year, reason, status, sent_at, code, message) VALUES (gen_random_uuid(), "
@@ -441,7 +466,21 @@ class Estado(r2b.Estado):
     def prova_expurgo(self):
         self.sql("UPDATE party.company_purge_requests SET purge_at = now() - interval '1 minute' "
                  f"WHERE company_id = '{self.terceira}' AND status = 'scheduled'")
-        self.espera(300, "o expurgo apagar as inutilizações", lambda: self.inutilizacoes(self.terceira) == "0")
+        def onde_parou():
+            return self.sql(
+                f"SELECT (SELECT count(*) FROM party.companies WHERE id = '{self.terceira}'), "
+                f"(SELECT string_agg(status, ',') FROM party.company_purge_requests WHERE company_id = '{self.terceira}'), "
+                f"(SELECT string_agg(status, ',') FROM data_export.company_exports WHERE company_id = '{self.terceira}'), "
+                f"(SELECT count(*) FROM fiscal.profiles WHERE company_id = '{self.terceira}'), "
+                f"(SELECT count(*) FROM fiscal.number_voidings WHERE company_id = '{self.terceira}')")[0]
+
+        try:
+            self.espera(420, "a companhia e as inutilizações dela apagadas",
+                        lambda: onde_parou()[0] == "0" and onde_parou()[3:] == ["0", "0"])
+        except Parada as erro:
+            self.docker("logs", self.conteiner("api"), aceita_erro=True, registro="expurgo-api.txt")
+            raise Parada(f"{erro}; companhia, pedido, arquivo, perfil, inutilizações: {onde_parou()} "
+                         "(logs/expurgo-api.txt)")
         ficam = self.inutilizacoes(self.empresas[0])
         self.anota(EXPURGO, ficam == "1", f"apagadas as da companhia expurgada; da outra ficam {ficam}")
 
