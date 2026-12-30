@@ -1,6 +1,6 @@
 use serde_json::json;
 use shared_kernel::events::ActionPerformed;
-use shared_kernel::{Actor, UseCaseError};
+use shared_kernel::{Actor, DomainError, UseCaseError};
 use uuid::Uuid;
 
 use super::settlement_json;
@@ -14,7 +14,7 @@ use crate::application::usecases::not_charged::reverse::offset_is_intercompany;
 use crate::application::usecases::paid_by_other::{check_reversal, settlement_paid_by_other};
 use crate::application::usecases::period_lock;
 use crate::application::usecases::refund_proof::{self, REFUND_PROOF_ACTIVE, asks_proof};
-use crate::application::usecases::reversal::retire_undone;
+use crate::application::usecases::reversal::{retire_undone, waits_only_for_its_payments};
 use crate::application::usecases::{Labels, Ports, Repositories, rule};
 use crate::enterprise::entities::offset::reversal_is_final;
 use crate::enterprise::entities::settlement::{
@@ -24,6 +24,10 @@ use crate::enterprise::value_objects::offset_purpose::OffsetPurpose;
 
 pub const OFFSET_REASON_REQUIRED: &str =
     "Esta baixa é um Não cobrado: estorne pela conta, com o motivo do estorno.";
+
+pub const CORRECTION_OF_UNDONE: &str = "A operação desta conta foi desfeita, então a baixa não pode ser corrigida: depois do estorno a conta não aceitaria outra. Nada foi estornado.";
+
+pub const RELOAD_TO_REVERSE: &str = "A operação desta conta foi desfeita. Recarregue a página e estorne a baixa de novo. Nada foi estornado.";
 
 pub struct RemoveSettlementRequest {
     pub id: Uuid,
@@ -40,6 +44,7 @@ pub struct RemoveSettlementUseCase {
     ports: Ports,
     refund_proof: bool,
     refund_amount_confirmed: bool,
+    to_correct: Option<bool>,
 }
 
 impl RemoveSettlementUseCase {
@@ -49,12 +54,20 @@ impl RemoveSettlementUseCase {
             ports,
             refund_proof: REFUND_PROOF_ACTIVE,
             refund_amount_confirmed: false,
+            to_correct: None,
         }
     }
 
     /// The person saw that the proof's amount is not the payment's and reverses anyway.
     pub fn confirming_refund_amount(mut self, confirmed: bool) -> Self {
         self.refund_amount_confirmed = confirmed;
+        self
+    }
+
+    /// Whether another payment comes next, on the same bill ("Corrigir"). The bill of an undone
+    /// operation needs the answer; any other one does without it.
+    pub fn to_correct(mut self, to_correct: Option<bool>) -> Self {
+        self.to_correct = to_correct;
         self
     }
 
@@ -135,6 +148,17 @@ impl RemoveSettlementUseCase {
             .await?
             .ok_or(UseCaseError::NotFound("settlement"))?;
         check_reversal(&self.repositories, &self.ports, actor, &title, &stored).await?;
+        if self.to_correct != Some(false)
+            && waits_only_for_its_payments(&self.repositories, &title).await?
+        {
+            return Err(match self.to_correct {
+                Some(_) => rule("correction_of_undone_operation", CORRECTION_OF_UNDONE),
+                None => UseCaseError::Domain(DomainError::Invalid {
+                    field: "to_correct",
+                    message: RELOAD_TO_REVERSE.to_string(),
+                }),
+            });
+        }
         title.unsettle(stored.installment_number(), stored.amount())?;
         let transaction = self
             .repositories
@@ -228,21 +252,29 @@ impl RemoveSettlementUseCase {
 
 #[cfg(test)]
 mod tests {
-    use shared_kernel::DomainError;
-
     use super::*;
-    use crate::application::usecases::fixtures::{Kit, assert_text_is_absent, date};
+    use crate::application::usecases::fixtures::{Kit, assert_text_is_absent, date, sacks};
     use crate::application::usecases::settlement::register::{
         RegisterSettlementRequest, RegisterSettlementUseCase,
     };
     use crate::enterprise::entities::input_purchase::{
         InputPurchase, InputPurchaseDraft, InputPurchaseItem,
     };
+    use crate::enterprise::entities::purchase::{Purchase, PurchaseDraft};
     use crate::enterprise::entities::title::{InstallmentDraft, Title, TitleDraft};
     use crate::enterprise::value_objects::installment_status::InstallmentStatus;
     use crate::enterprise::value_objects::reversal_reason::ReversalReason;
     use crate::enterprise::value_objects::title_kind::TitleKind;
     use crate::enterprise::value_objects::title_origin::TitleOrigin;
+
+    fn asks_to_reload(result: Result<(), UseCaseError>) {
+        match result {
+            Err(UseCaseError::Domain(DomainError::Invalid { field, message })) => {
+                assert_eq!((field, message.as_str()), ("to_correct", RELOAD_TO_REVERSE));
+            }
+            other => panic!("expected the request to state to_correct, got {other:?}"),
+        }
+    }
 
     #[tokio::test]
     async fn the_estorno_reopens_the_installment_and_removes_the_transaction() {
@@ -341,6 +373,7 @@ mod tests {
         kit.store.seed(|state| state.withdrawals[0].undo(true));
         let remove = async |id: Uuid| {
             RemoveSettlementUseCase::new(kit.repositories.clone(), kit.ports.clone())
+                .to_correct(Some(false))
                 .handle(
                     &kit.owner(),
                     RemoveSettlementRequest {
@@ -417,6 +450,7 @@ mod tests {
                     .data;
 
             RemoveSettlementUseCase::new(kit.repositories.clone(), kit.ports.clone())
+                .to_correct(Some(false))
                 .handle(
                     &kit.owner(),
                     RemoveSettlementRequest {
@@ -550,5 +584,220 @@ mod tests {
         );
         assert_eq!(action.subject_ids, [kit.buyer]);
         assert_text_is_absent(action, &["Conta manual"]);
+    }
+
+    #[tokio::test]
+    async fn a_payment_of_a_bill_that_closes_with_its_reversal_is_never_corrected() {
+        for (bought, undone) in [(true, true), (false, true), (true, false), (false, false)] {
+            let kit = Kit::new();
+            let account = kit.account("Caixa", 0);
+            let purchase = Purchase::new(PurchaseDraft {
+                company_id: kit.company_id,
+                producer_id: kit.producer,
+                product_id: kit.soybean.id,
+                quantity: sacks(10),
+                purchased_on: date("2026-03-10"),
+                purchased_at: None,
+                harvest_id: Some(kit.harvest.id),
+            })
+            .unwrap();
+            let sale = kit.sale(kit.buyer, 10, "2026-03-10T15:00:00Z");
+            let (kind, partner_id, origin) = if bought {
+                (
+                    TitleKind::Payable,
+                    kit.producer,
+                    TitleOrigin::Purchase(purchase.id()),
+                )
+            } else {
+                (
+                    TitleKind::Receivable,
+                    kit.buyer,
+                    TitleOrigin::Sale(sale.id()),
+                )
+            };
+            let title = Title::new(TitleDraft {
+                company_id: kit.company_id,
+                kind,
+                partner_id: Some(partner_id),
+                description: "Soja",
+                category_id: kit.income().id(),
+                origin,
+                installments: vec![InstallmentDraft {
+                    due_on: date("2026-03-10"),
+                    amount: 10_000,
+                }],
+            })
+            .unwrap();
+            kit.store_title(&title);
+            let payment =
+                RegisterSettlementUseCase::new(kit.repositories.clone(), kit.ports.clone())
+                    .handle(
+                        &kit.owner(),
+                        RegisterSettlementRequest {
+                            card_id: None,
+                            installments: None,
+                            retry: None,
+                            title_id: title.id(),
+                            version: None,
+                            installment_number: 1,
+                            account_id: account.id(),
+                            amount: 4_000,
+                            interest: 0,
+                            discount: 0,
+                            settled_on: date("2026-04-10"),
+                        },
+                    )
+                    .await
+                    .unwrap()
+                    .data;
+            kit.store.seed(|state| {
+                state.purchases.push(purchase);
+                if undone {
+                    state.purchases[0].undo(true, None);
+                    state.sales[0].undo(true);
+                }
+            });
+            let closes = undone && bought;
+            let commits = kit.store.commits();
+            let reverse = async |to_correct| {
+                RemoveSettlementUseCase::new(kit.repositories.clone(), kit.ports.clone())
+                    .to_correct(to_correct)
+                    .handle(
+                        &kit.owner(),
+                        RemoveSettlementRequest {
+                            id: payment.id(),
+                            reason: "Conta errada.".to_string(),
+                        },
+                    )
+                    .await
+                    .map(|_| ())
+            };
+
+            if closes {
+                asks_to_reload(reverse(None).await);
+            }
+            let corrected = reverse(Some(true)).await;
+
+            if closes {
+                assert!(
+                    matches!(
+                        corrected,
+                        Err(UseCaseError::Domain(DomainError::Rule {
+                            code: "correction_of_undone_operation",
+                            ..
+                        }))
+                    ),
+                    "{corrected:?}"
+                );
+                assert_eq!(kit.store.commits(), commits);
+                assert!(!kit.store.state().settlements[0].is_removed());
+                assert!(!kit.store.state().transactions[0].is_removed());
+                reverse(Some(false)).await.unwrap();
+            } else {
+                corrected.unwrap();
+            }
+            let stored = kit.store.titles()[0].clone();
+            assert_eq!(stored.is_reversed(), closes);
+            assert_eq!(stored.open_amount(), if closes { 0 } else { 10_000 });
+        }
+    }
+
+    #[tokio::test]
+    async fn each_payment_of_an_undone_input_purchase_and_its_freight_must_say_what_comes_next() {
+        let kit = Kit::new();
+        let account = kit.account("Caixa", 0);
+        let freight = kit.freight(true);
+        let mut purchase = InputPurchase::new(InputPurchaseDraft {
+            company_id: kit.company_id,
+            supplier_id: kit.supplier,
+            invoice_number: None,
+            purchased_on: date("2026-03-10"),
+            category_id: kit.expense().id(),
+            items: vec![InputPurchaseItem::new(kit.diesel.id, 1, 80_000).unwrap()],
+        })
+        .unwrap();
+        purchase.add_freight(80_000).unwrap();
+        purchase.link_freight(freight.id());
+        purchase.undo(true);
+        let of_freight = kit.store.live_titles()[0].clone();
+        let of_purchase = Title::new(TitleDraft {
+            company_id: kit.company_id,
+            kind: TitleKind::Payable,
+            partner_id: Some(kit.supplier),
+            description: "Diesel",
+            category_id: kit.expense().id(),
+            origin: TitleOrigin::InputPurchase(purchase.id()),
+            installments: vec![InstallmentDraft {
+                due_on: date("2026-04-10"),
+                amount: 80_000,
+            }],
+        })
+        .unwrap();
+        kit.store_title(&of_purchase);
+        let mut payments = Vec::new();
+        for title in [&of_freight, &of_purchase] {
+            for amount in [30_000, 50_000] {
+                payments.push(
+                    RegisterSettlementUseCase::new(kit.repositories.clone(), kit.ports.clone())
+                        .handle(
+                            &kit.owner(),
+                            RegisterSettlementRequest {
+                                card_id: None,
+                                installments: None,
+                                retry: None,
+                                title_id: title.id(),
+                                version: None,
+                                installment_number: 1,
+                                account_id: account.id(),
+                                amount,
+                                interest: 0,
+                                discount: 0,
+                                settled_on: date("2026-04-10"),
+                            },
+                        )
+                        .await
+                        .unwrap()
+                        .data,
+                );
+            }
+        }
+        kit.store
+            .seed(|state| state.input_purchases.push(purchase.clone()));
+        let commits = kit.store.commits();
+        let reverse = async |payment: &Settlement, to_correct| {
+            RemoveSettlementUseCase::new(kit.repositories.clone(), kit.ports.clone())
+                .to_correct(to_correct)
+                .handle(
+                    &kit.owner(),
+                    RemoveSettlementRequest {
+                        id: payment.id(),
+                        reason: "Conta errada.".to_string(),
+                    },
+                )
+                .await
+                .map(|_| ())
+        };
+
+        for payment in &payments {
+            asks_to_reload(reverse(payment, None).await);
+            assert!(matches!(
+                reverse(payment, Some(true)).await,
+                Err(UseCaseError::Domain(DomainError::Rule {
+                    code: "correction_of_undone_operation",
+                    ..
+                }))
+            ));
+        }
+        assert_eq!(kit.store.commits(), commits);
+
+        for (at, payment) in payments.iter().enumerate() {
+            reverse(payment, Some(false)).await.unwrap();
+            let titles = kit.store.titles();
+            let bill = titles
+                .iter()
+                .find(|title| title.id() == payment.title_id())
+                .unwrap();
+            assert_eq!(bill.is_reversed(), at % 2 == 1);
+        }
     }
 }

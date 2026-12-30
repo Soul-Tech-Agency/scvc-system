@@ -254,6 +254,11 @@ fn reversal() -> Option<Value> {
     Some(json!({ "reason": "Lançada em duplicidade." }))
 }
 
+/// On the bill of an undone operation the request says whether another payment comes next.
+fn stated_reversal(to_correct: bool) -> Option<Value> {
+    Some(json!({ "reason": "Lançada em duplicidade.", "to_correct": to_correct }))
+}
+
 fn id(value: &Value) -> String {
     value["id"].as_str().unwrap().to_string()
 }
@@ -1787,12 +1792,29 @@ async fn the_bill_of_an_undone_purchase_ends_reversed_at_once_or_with_its_last_p
         if let Some(payment) = &payment {
             let kept = api.ok(Method::GET, &bills, None).await["data"][0].clone();
             assert_eq!(kept["status"], "settled");
-            api.ok(
-                Method::DELETE,
-                &format!("/settlements/{}", id(payment)),
-                reversal(),
-            )
-            .await;
+            let path = format!("/settlements/{}", id(payment));
+            let (status, unstated) = api.owner(Method::DELETE, &path, reversal()).await;
+            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+            assert_eq!(unstated["error"]["field"], "to_correct");
+            assert_eq!(
+                unstated["error"]["message"],
+                "A operação desta conta foi desfeita. Recarregue a página e estorne a baixa de novo. Nada foi estornado."
+            );
+            for (method, body) in [
+                (Method::DELETE, stated_reversal(true)),
+                (Method::PATCH, Some(json!({}))),
+            ] {
+                assert_eq!(
+                    api.error(method, &path, body).await,
+                    (
+                        StatusCode::UNPROCESSABLE_ENTITY,
+                        "correction_of_undone_operation".to_string()
+                    )
+                );
+            }
+            let untouched = api.ok(Method::GET, &path, None).await;
+            assert_eq!(untouched["data"]["deleted_at"], Value::Null);
+            api.ok(Method::DELETE, &path, stated_reversal(false)).await;
         }
 
         let ended = api.ok(Method::GET, &bills, None).await["data"][0].clone();
@@ -1872,7 +1894,7 @@ async fn a_payment_reversed_at_the_moment_of_the_undo_leaves_no_open_bill(pool: 
 
     let (undone, (status, body), ()) = tokio::join!(
         subscriber.handle(&undo),
-        api.owner(Method::DELETE, &path, reversal()),
+        api.owner(Method::DELETE, &path, stated_reversal(false)),
         async {
             both_wait_on_a_lock(&pool).await;
             held.commit().await.unwrap();
@@ -1881,7 +1903,7 @@ async fn a_payment_reversed_at_the_moment_of_the_undo_leaves_no_open_bill(pool: 
 
     if undone.is_ok() {
         assert_eq!(status, StatusCode::CONFLICT, "{body}");
-        api.ok(Method::DELETE, &path, reversal()).await;
+        api.ok(Method::DELETE, &path, stated_reversal(false)).await;
     } else {
         assert_eq!(status, StatusCode::OK, "{body}");
         subscriber.handle(&undo).await.unwrap();
@@ -1956,7 +1978,7 @@ async fn the_paid_freight_of_an_undone_input_purchase_goes_with_its_last_payment
     api.ok(
         Method::DELETE,
         &format!("/settlements/{}", id(&payment)),
-        reversal(),
+        stated_reversal(false),
     )
     .await;
 
