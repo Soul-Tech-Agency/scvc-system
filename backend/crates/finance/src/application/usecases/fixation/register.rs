@@ -267,7 +267,7 @@ mod tests {
                     due_on: None,
                     version: None,
                     confirm_end_allocations: None,
-                    confirm_over_contract: None,
+                    confirm_over_contract: Some(true),
                 },
             )
             .await

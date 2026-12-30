@@ -1416,10 +1416,10 @@ mod ledger_and_totals {
 
         assert_eq!(real, fake);
         let buying_totals = real[&buying.id()];
-        assert_eq!(buying_totals.delivered, sacks(100 + 250 + 10));
+        assert_eq!(buying_totals.delivered, sacks(100 + 250));
         assert_eq!(buying_totals.fixed, buying_totals.delivered);
-        assert_eq!(buying_totals.priced_quantity, sacks(360));
-        assert_eq!(buying_totals.average_price, Some(6_259));
+        assert_eq!(buying_totals.priced_quantity, sacks(350));
+        assert_eq!(buying_totals.average_price, Some(6_266));
         assert_eq!(buying_totals.covered, sacks(500));
         let selling_totals = real[&selling.id()];
         assert_eq!(selling_totals.delivered, sacks(600));

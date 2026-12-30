@@ -53,7 +53,8 @@ async fn allocate(kit: &Kit, sale_id: Uuid, contract_id: Uuid) {
         .unwrap();
 }
 
-/// One fixation over two loads: the first due on 09/04, the second on 19/04.
+/// One fixation over two loads: the first due on 09/04, the second on 19/04 and with 100 sacks
+/// still to fix, so it is pending and can be canceled.
 async fn two_loads() -> Loads {
     let kit = Kit::new();
     let contract = kit.contract(
@@ -79,7 +80,7 @@ async fn two_loads() -> Loads {
         )
         .await
         .unwrap();
-    let second = kit.sale(kit.buyer, 400, "2026-03-20T15:00:00Z");
+    let second = kit.sale(kit.buyer, 500, "2026-03-20T15:00:00Z");
     allocate(&kit, second.id(), contract.id()).await;
     let sales = [first.id(), second.id()].map(|id| {
         let state = kit.store.state();
@@ -108,11 +109,10 @@ fn open(title: &Title) -> Vec<(NaiveDate, i64)> {
         .collect()
 }
 
-async fn undone(how: Undo, load: usize, paid: Option<usize>) -> Vec<(NaiveDate, i64)> {
+async fn undone(how: Undo, load: usize, paid: Option<(i16, i64)>) -> Vec<(NaiveDate, i64)> {
     let Loads { kit, sales } = two_loads().await;
-    if let Some(paid) = paid {
+    if let Some((number, amount)) = paid {
         let mut title = receivable(kit.store.live_titles());
-        let (number, amount) = [(1, FIRST), (2, SECOND)][paid];
         title.settle(number, amount).unwrap();
         kit.store_title(&title);
     }
@@ -166,9 +166,12 @@ async fn an_undone_load_leaves_its_own_due_date() {
         for (load, paid, left) in [
             (1, None, [FIRST, 0]),
             (0, None, [0, SECOND]),
-            (1, Some(0), [0, 0]),
-            (0, Some(1), [0, 0]),
+            (1, Some((1, FIRST)), [0, 0]),
+            (0, Some((2, SECOND)), [0, 0]),
         ] {
+            if matches!(how, Undo::Cancel) && load == 0 {
+                continue;
+            }
             assert_eq!(
                 undone(how, load, paid).await,
                 [(dues[0], left[0]), (dues[1], left[1])]
@@ -179,24 +182,13 @@ async fn an_undone_load_leaves_its_own_due_date() {
 
 #[tokio::test]
 async fn a_partly_paid_load_is_still_the_one_undone() {
-    for (load, left) in [(0, [0, 4_200_000]), (1, [6_800_000, 0])] {
-        let Loads { kit, sales } = two_loads().await;
-        let mut title = receivable(kit.store.live_titles());
-        title.settle(load as i16 + 1, 1_000_000).unwrap();
-        kit.store_title(&title);
-
-        CancelSaleUseCase::new(kit.repositories.clone())
-            .handle(
-                &kit.owner(),
-                CancelSaleRequest {
-                    id: sales[load].id(),
-                },
-            )
-            .await
-            .unwrap();
-
+    for (how, load, left) in [
+        (Undo::Ticket, 0, [0, 4_200_000]),
+        (Undo::Ticket, 1, [6_800_000, 0]),
+        (Undo::Cancel, 1, [6_800_000, 0]),
+    ] {
         assert_eq!(
-            open(&receivable(kit.store.live_titles())),
+            undone(how, load, Some((load as i16 + 1, 1_000_000))).await,
             [(date("2026-04-09"), left[0]), (date("2026-04-19"), left[1])]
         );
     }

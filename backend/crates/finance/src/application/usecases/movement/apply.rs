@@ -2180,7 +2180,10 @@ mod tests {
         apply(&kit, reversal_of(&sold)).await.unwrap();
 
         assert!(kit.store.state().sales[0].is_undone());
-        assert!(kit.store.live_titles().is_empty());
+        let titles = kit.store.live_titles();
+        assert_eq!(titles.len(), 1);
+        assert!(titles[0].is_reversed());
+        assert_eq!(titles[0].open_amount(), 0);
     }
 
     fn charge(kit: &Kit, price: Option<i64>, due_on: Option<&str>) -> MovementRegistered {
