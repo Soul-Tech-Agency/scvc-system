@@ -1896,7 +1896,9 @@ const CONTRACT_QUALITY_ITEMS_HEADER: &str =
     "Id do contrato;Posição;Item;Tipo;Valor máximo;Unidade;Permitido;Texto";
 const EMPLOYEE_PAYMENTS_HEADER: &str = "Id;Id do funcionário;Tipo;Mês de referência;Valor;Dias;\
                                         Vencimento;Id da categoria;Observações;Situação;Criado em;\
-                                        Lançado automaticamente;Id do lançamento";
+                                        Lançado automaticamente;Id do lançamento;Valor bruto;\
+                                        Descontado do salário;Id do salário do desconto;\
+                                        Acréscimos e descontos";
 const HARVEST_CLOSINGS_HEADER: &str = "Id do fechamento;Id da safra;Id do produto;Comprado (kg);\
                                        Comprado sem preço (kg);Preço médio de compra por saca;\
                                        Vendido (kg);Vendido sem preço (kg);\
@@ -2432,11 +2434,11 @@ fn expected(s: &Ids) -> Vec<(String, String)> {
         vec![
             format!(
                 "{};{};Diária;09/2026;450,00;4,5;05/10/2026;{};Colheita;Registrado;\
-                 01/10/2026 09:00;Não;",
+                 01/10/2026 09:00;Não;;;;",
                 s.daily_wage, s.employee, s.energy
             ),
             format!(
-                "{};{};Salário;09/2026;2500,00;;05/10/2026;{};;Cancelado;01/10/2026 09:00;Sim;{}",
+                "{};{};Salário;09/2026;2500,00;;05/10/2026;{};;Cancelado;01/10/2026 09:00;Sim;{};;;",
                 s.canceled_salary, s.employee, s.energy, s.canceled_salary
             ),
         ],

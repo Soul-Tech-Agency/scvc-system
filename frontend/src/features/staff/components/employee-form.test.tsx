@@ -96,7 +96,7 @@ describe("EmployeeCreatePage", () => {
     await user.type(await screen.findByLabelText("Função"), "Operador de secador");
     expect(screen.getByLabelText("Admissão")).toHaveValue("16/10/2026");
     await user.click(screen.getByRole("button", { name: "Continuar" }));
-    await user.type(await screen.findByLabelText("Salário mensal"), "250000");
+    await user.type(await screen.findByLabelText("Salário mensal bruto"), "250000");
     await user.click(await screen.findByRole("combobox", { name: /Categoria do salário/ }));
     await user.click(await screen.findByRole("option", { name: "Salários" }));
     await user.click(screen.getByRole("button", { name: "Cadastrar funcionário" }));
@@ -141,7 +141,7 @@ describe("EmployeeCreatePage", () => {
     await user.click(screen.getByRole("button", { name: "Continuar" }));
     await user.type(await screen.findByLabelText("Função"), "Operador de secador");
     await user.click(screen.getByRole("button", { name: "Continuar" }));
-    await user.type(await screen.findByLabelText("Salário mensal"), "250000");
+    await user.type(await screen.findByLabelText("Salário mensal bruto"), "250000");
     await user.click(await screen.findByRole("combobox", { name: /Categoria do salário/ }));
     await user.click(await screen.findByRole("option", { name: "Salários" }));
     await user.click(screen.getByRole("button", { name: "Cadastrar funcionário" }));
@@ -214,13 +214,13 @@ describe("EmployeeCreatePage", () => {
     await fillPerson(user);
     await user.type(await screen.findByLabelText("Função"), "Operador de secador");
     await user.click(screen.getByRole("button", { name: "Continuar" }));
-    await user.type(await screen.findByLabelText("Salário mensal"), "250000");
+    await user.type(await screen.findByLabelText("Salário mensal bruto"), "250000");
     await user.click(await screen.findByRole("combobox", { name: /Categoria do salário/ }));
     await user.click(await screen.findByRole("option", { name: "Salários" }));
     await user.click(screen.getByRole("button", { name: "Cadastrar funcionário" }));
 
     expect(await screen.findByRole("link", { name: "Ver os funcionários" })).toBeInTheDocument();
-    expect(screen.getByLabelText("Salário mensal")).toBeInTheDocument();
+    expect(screen.getByLabelText("Salário mensal bruto")).toBeInTheDocument();
   });
 
   it("validates the person's step", async () => {
@@ -251,7 +251,7 @@ describe("EmployeeCreatePage", () => {
     expect(screen.queryByText(/Já existe um cadastro com este CPF/)).toBeNull();
     await user.type(await screen.findByLabelText("Função"), "Operador de secador");
     await user.click(screen.getByRole("button", { name: "Continuar" }));
-    await user.type(await screen.findByLabelText("Salário mensal"), "250000");
+    await user.type(await screen.findByLabelText("Salário mensal bruto"), "250000");
     await user.click(await screen.findByRole("combobox", { name: /Categoria do salário/ }));
     await user.click(await screen.findByRole("option", { name: "Salários" }));
     await user.click(screen.getByRole("button", { name: "Cadastrar funcionário" }));

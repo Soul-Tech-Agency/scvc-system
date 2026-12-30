@@ -42,6 +42,14 @@ pub const SALARY_EDIT_REASON: TextRules = TextRules {
     min_length: 3,
 };
 
+pub const SALARY_STOP_REASON: TextRules = TextRules {
+    field: "reason",
+    missing: "Informe o motivo da parada.",
+    invalid: "O motivo tem caracteres inválidos.",
+    too_long: "O motivo deve ter no máximo 200 caracteres.",
+    min_length: 3,
+};
+
 pub const REOPEN_REASON: TextRules = TextRules {
     field: "reason",
     missing: "Informe o motivo da reabertura.",

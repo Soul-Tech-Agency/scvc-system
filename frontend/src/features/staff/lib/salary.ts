@@ -99,6 +99,7 @@ function cancelReasonText(launch: SalaryLaunch): string | null {
   if (launch.cancel_reason === "replaced_by_manual") return REPLACED_BY_MANUAL_TEXT;
   if (launch.cancel_reason === "removed") return "Cancelada: funcionário removido";
   if (launch.cancel_reason === "terminated") return "Cancelada: funcionário desligado";
+  if (launch.cancel_reason === "stopped") return "Cancelada: salário parado";
   return null;
 }
 

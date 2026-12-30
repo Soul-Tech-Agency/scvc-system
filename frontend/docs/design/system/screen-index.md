@@ -239,6 +239,7 @@ Employees, the time clock, and employee pay (backlog #34, #36, #37), both compan
 | Fechar e reabrir o mês (dialogs) | none | `screens/staff/time-sheet-closing-dialogs.md` |
 | Folha de ponto (the A4 page to print, 6.23) | `/funcionarios/{id}/ponto/{yyyy-MM}/folha` | `screens/staff/time-sheet-print.md` |
 | Pagamentos a funcionários | `/financeiro/pagamentos-a-funcionarios` | `screens/finance/employee-payments.md` |
+| Salários do mês | `/financeiro/pagamentos-a-funcionarios/salarios` | `screens/finance/month-salaries.md` |
 | Resumo dos pagamentos a funcionários | `/financeiro/pagamentos-a-funcionarios/resumo` | `screens/finance/employee-payments-summary.md` |
 | Registrar (in steps) pagamento a funcionário | `/financeiro/pagamentos-a-funcionarios/novo` | `screens/finance/employee-payment-form.md` |
 | Um pagamento a funcionário (with the cancel) | `/financeiro/pagamentos-a-funcionarios/{id}` | `screens/finance/employee-payment.md` |

@@ -13,6 +13,8 @@ export type SalaryPreview = components["schemas"]["SalaryPreviewData"];
 
 export type SalaryLaunch = components["schemas"]["SalaryLaunchData"];
 
+export type SalaryStop = components["schemas"]["SalaryStopData"];
+
 export const SALARY_LAUNCHES_PAGE_SIZE = 12;
 
 export async function fetchSalaryPreview(params: SalaryPreviewParams, companyId?: string, signal?: AbortSignal) {

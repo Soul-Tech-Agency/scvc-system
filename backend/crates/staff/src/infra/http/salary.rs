@@ -13,9 +13,13 @@ use crate::application::ports::finance_directory::DirectorySalaryPayment;
 use crate::application::usecases::salary::edit_amount::EditSalaryLaunchAmountRequest;
 use crate::application::usecases::salary::launches::{ListSalaryLaunchesRequest, failure_message};
 use crate::application::usecases::salary::preview::SalaryPreviewRequest;
+use crate::application::usecases::salary::resume::ResumeSalaryLaunchesRequest;
+use crate::application::usecases::salary::stop::StopSalaryLaunchesRequest;
 use crate::enterprise::entities::salary_launch::{SalaryLaunch, SalaryLaunchStatus};
 use crate::enterprise::services::salary_raise::PaidAtOldAmount;
+use crate::enterprise::value_objects::month::Month;
 use crate::enterprise::value_objects::salary::{SalaryDueRule, partial_days, worked_days};
+use crate::enterprise::value_objects::salary_stops::SalaryStops;
 
 #[derive(Debug, Clone, Copy, Serialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
@@ -146,7 +150,7 @@ pub struct SalaryLaunchData {
     failure_code: Option<String>,
     #[schema(required = true)]
     failure_message: Option<String>,
-    /// `terminated` or `removed` once a withdrawal was asked; `replaced_by_manual` when
+    /// `terminated`, `removed` or `stopped` once a withdrawal was asked; `replaced_by_manual` when
     /// finance canceled the launch because a manual Salário of that month was registered.
     #[schema(required = true, example = "terminated")]
     cancel_reason: Option<String>,
@@ -187,7 +191,7 @@ impl SalaryLaunchData {
         let failure_code = launch
             .rejection_code()
             .filter(|_| launch.status() == SalaryLaunchStatus::Rejected);
-        // The employee is visible (not removed), so a withdrawal came from a termination;
+        // The employee is visible (not removed), so a withdrawal came from a termination or a stop;
         // a `withdrawn` row nobody asked to withdraw was replaced by a manual Salário (S1b).
         let cancel_reason = launch.cancel_reason().map(str::to_string);
         Self {
@@ -220,8 +224,34 @@ impl SalaryLaunchData {
 }
 
 #[derive(Debug, Serialize, ToSchema)]
+pub struct SalaryStopData {
+    /// The first reference month not launched.
+    #[schema(example = "2026-11")]
+    first_month: String,
+    /// The last one; `null` until the launches are resumed.
+    #[schema(required = true, example = "2026-12")]
+    last_month: Option<String>,
+    #[schema(example = "Afastado")]
+    reason: String,
+}
+
+fn stops_data(stops: &SalaryStops) -> Vec<SalaryStopData> {
+    stops
+        .rows()
+        .iter()
+        .map(|stop| SalaryStopData {
+            first_month: stop.first.label(),
+            last_month: stop.last.map(Month::label),
+            reason: stop.reason.clone(),
+        })
+        .collect()
+}
+
+#[derive(Debug, Serialize, ToSchema)]
 pub struct SalaryLaunchListBody {
     data: Vec<SalaryLaunchData>,
+    /// The months a member stopped launching, oldest first.
+    stops: Vec<SalaryStopData>,
     meta: PageMeta,
 }
 
@@ -274,6 +304,7 @@ pub async fn launches(
             .iter()
             .map(|launch| SalaryLaunchData::new(launch, response.payments.get(&launch.id())))
             .collect(),
+        stops: stops_data(&response.stops),
         meta: response.meta,
     }))
 }
@@ -336,6 +367,136 @@ pub async fn edit_amount(
         .await?;
     Ok(Json(SalaryLaunchBody {
         data: SalaryLaunchData::new(&response.data, response.payment.as_ref()),
+    }))
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct StopSalaryLaunchesBody {
+    /// The reference month, `yyyy-mm`.
+    #[schema(example = "2026-11")]
+    month: Option<String>,
+    /// `true` stops only `month`; absent or `false`, from it on until resumed.
+    #[serde(default)]
+    only_this_month: bool,
+    /// At least 3 characters.
+    #[schema(example = "Afastado")]
+    reason: Option<String>,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ResumeSalaryLaunchesBody {
+    /// The first reference month launched again, `yyyy-mm`.
+    #[schema(example = "2027-01")]
+    month: Option<String>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct SalaryStopsData {
+    stops: Vec<SalaryStopData>,
+    /// The reference months a stop takes off Contas a pagar.
+    canceled_months: Vec<String>,
+    /// The reference months a resume launches now.
+    launched_months: Vec<String>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct SalaryStopsBody {
+    data: SalaryStopsData,
+}
+
+fn labels(months: Vec<Month>) -> Vec<String> {
+    months.into_iter().map(Month::label).collect()
+}
+
+#[utoipa::path(
+    post,
+    path = "/employees/{id}/salary-launches/stop",
+    operation_id = "staff_employee_salary_launches_stop",
+    tag = "staff",
+    security(("session" = []), ("integration_key" = [])),
+    params(("id" = Uuid, Path, description = "The employee's id")),
+    request_body = StopSalaryLaunchesBody,
+    responses(
+        (status = 200, description = "The stopped months; the ones already launched with no payment are being canceled in finance, the ones with a payment stay", body = SalaryStopsBody),
+        (status = 400, description = "Malformed request (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `employee:read`, `employee_payment:read` or `employee_payment:create` (`forbidden`; a missing `employee_payment:*` adds `reason: salary_permission`)", body = ErrorBody),
+        (status = 404, description = "No such employee in the company (`not_found`)", body = ErrorBody),
+        (status = 409, description = "The employee changed at the same time (`conflict`)", body = ErrorBody),
+        (status = 422, description = "The employee has no salary (`salary_not_set`), the month is already stopped (`salary_already_stopped`), or invalid data (`invalid`, with `field`: `month`, `reason`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn stop(
+    State(usecases): StaffState,
+    actor: Actor,
+    ApiPath(employee_id): ApiPath<Uuid>,
+    ApiJson(body): ApiJson<StopSalaryLaunchesBody>,
+) -> Result<Json<SalaryStopsBody>, StaffError> {
+    let response = usecases
+        .stop_salary_launches
+        .handle(
+            &actor,
+            StopSalaryLaunchesRequest {
+                employee_id,
+                month: body.month,
+                only_this_month: body.only_this_month,
+                reason: body.reason,
+            },
+        )
+        .await?;
+    Ok(Json(SalaryStopsBody {
+        data: SalaryStopsData {
+            stops: stops_data(&response.data),
+            canceled_months: labels(response.canceled_months),
+            launched_months: Vec::new(),
+        },
+    }))
+}
+
+#[utoipa::path(
+    post,
+    path = "/employees/{id}/salary-launches/resume",
+    operation_id = "staff_employee_salary_launches_resume",
+    tag = "staff",
+    security(("session" = []), ("integration_key" = [])),
+    params(("id" = Uuid, Path, description = "The employee's id")),
+    request_body = ResumeSalaryLaunchesBody,
+    responses(
+        (status = 200, description = "The months still stopped, all before the one resumed, and the months launched now", body = SalaryStopsBody),
+        (status = 400, description = "Malformed request (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `employee:read`, `employee_payment:read` or `employee_payment:create` (`forbidden`; a missing `employee_payment:*` adds `reason: salary_permission`)", body = ErrorBody),
+        (status = 404, description = "No such employee in the company (`not_found`)", body = ErrorBody),
+        (status = 409, description = "The employee changed at the same time (`conflict`)", body = ErrorBody),
+        (status = 422, description = "No month from this one on is stopped (`salary_not_stopped`), or invalid data (`invalid`, with `field`: `month`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn resume(
+    State(usecases): StaffState,
+    actor: Actor,
+    ApiPath(employee_id): ApiPath<Uuid>,
+    ApiJson(body): ApiJson<ResumeSalaryLaunchesBody>,
+) -> Result<Json<SalaryStopsBody>, StaffError> {
+    let response = usecases
+        .resume_salary_launches
+        .handle(
+            &actor,
+            ResumeSalaryLaunchesRequest {
+                employee_id,
+                month: body.month,
+            },
+        )
+        .await?;
+    Ok(Json(SalaryStopsBody {
+        data: SalaryStopsData {
+            stops: stops_data(&response.data),
+            canceled_months: Vec::new(),
+            launched_months: labels(response.launched_months),
+        },
     }))
 }
 

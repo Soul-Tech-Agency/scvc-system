@@ -186,6 +186,7 @@ impl RegisterEmployeeUseCase {
                     today,
                     retry_rejected: false,
                     paid,
+                    with_payment: Default::default(),
                     raise: None,
                 },
                 actor,

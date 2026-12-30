@@ -31,10 +31,16 @@ pub struct GuidePayables {
     pub partners: Arc<dyn PartnerDirectory>,
 }
 
+/// Whether the actor sees every bill of the list: a payroll bill may be a person's, so the bills
+/// (`title:read`) alone don't show it, only with the payroll.
+pub fn reads_bills(actor: &Actor) -> bool {
+    actor.has(TITLE_READ) && actor.has(PAYROLL_READ)
+}
+
 impl GuidePayables {
     /// The bills a guide of `competence` may be linked to: of a payroll category, due from the
-    /// competência on, linked to no guide, and never an employee's pay. Who can't read the bills
-    /// (`title:read`) gets only the ones of a payee with a CNPJ, so no bill shows a person.
+    /// competência on, linked to no guide, and never an employee's pay. Without
+    /// `reads_bills`, only the ones of a payee with a CNPJ, so no bill shows a person.
     pub async fn offered(
         &self,
         actor: &Actor,
@@ -70,8 +76,8 @@ impl GuidePayables {
             .iter()
             .filter_map(|title| title.payee_partner_id)
             .collect();
-        let reads_titles = actor.has(TITLE_READ);
-        let names = if reads_titles {
+        let reads_bills = reads_bills(actor);
+        let names = if reads_bills {
             self.partners.names(company_id, &payees).await?
         } else {
             self.partners.company_names(company_id, &payees).await?
@@ -86,7 +92,7 @@ impl GuidePayables {
                 due_on: title.due_on,
                 total: title.total,
             })
-            .filter(|payable| reads_titles || payable.payee_name.is_some())
+            .filter(|payable| reads_bills || payable.payee_name.is_some())
             .collect();
         payables.sort_by_key(|payable| (payable.due_on, payable.id));
         Ok(payables)

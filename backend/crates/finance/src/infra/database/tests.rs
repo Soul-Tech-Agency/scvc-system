@@ -6338,6 +6338,9 @@ mod employee_payments {
                     status: draft.status(),
                     version: 0,
                     created_at: draft.created_at(),
+                    gross_amount: None,
+                    deduction: None,
+                    lines: Vec::new(),
                 },
             )
             .unwrap();

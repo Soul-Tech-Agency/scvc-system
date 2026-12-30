@@ -209,6 +209,8 @@ mod tests {
             status: payment.status(),
             version: payment.version(),
             created_at: payment.created_at(),
+            gross_amount: None,
+            deduction: None,
         })
         .unwrap()
     }

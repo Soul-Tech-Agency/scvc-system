@@ -195,9 +195,11 @@ finance_document_version_file              closed     -        -
 finance_document_versions                  closed     -        -
 finance_document_xml_preview               closed     -        -
 finance_employee_payment_cancel            closed     soft     Cancelar pagamento de funcionário
+finance_employee_payment_deduct_advances   closed     -        Descontar vale do salário do mês
 finance_employee_payment_get               closed     -        Consultar pagamento de funcionário
 finance_employee_payment_list              closed     -        Listar pagamentos de funcionários
 finance_employee_payment_register          closed     -        Cadastrar pagamento de funcionário
+finance_employee_payment_set_salary_lines  closed     -        Acréscimos e descontos do salário do mês
 finance_employee_payment_summary           closed     -        Resumo dos pagamentos de funcionários
 finance_expense_report_get                 read       -        Relatório de gastos
 finance_fixation_get                       read       -        Consultar fixação
@@ -569,6 +571,8 @@ staff_employee_register                    closed     -        Cadastrar funcion
 staff_employee_remove                      closed     soft     Remover funcionário
 staff_employee_salary_launch_edit_amount   closed     -        Alterar valor do salário do mês
 staff_employee_salary_launches             closed     -        -
+staff_employee_salary_launches_resume      closed     -        Voltar a lançar salário
+staff_employee_salary_launches_stop        closed     -        Parar de lançar salário
 staff_employee_salary_preview              closed     -        -
 staff_employee_terminate                   closed     -        Desligar funcionário
 staff_employee_update                      closed     -        Atualizar funcionário

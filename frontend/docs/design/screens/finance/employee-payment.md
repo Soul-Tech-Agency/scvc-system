@@ -85,10 +85,14 @@ The due date and the overdue mark come from the conta (`title_next_due_on`, `tit
 | Dias pagos (Diária only) | "4,5 dias" ("1 dia", "0,5 dia") | `days` |
 | Valor de um dia (Diária only) | `Money` per day, display only | derived |
 | Mês de referência | `mm/aaaa` | `reference_month` |
+| Salário bruto, the salary lines (each by its name, a discount as a negative), Vale | the automatic salary before the vales and what they took off, as a negative; only when something was deducted. The same two lines are on the conta a pagar (`title.md`), above "Total", for who has `employee_payment:read` | `gross_amount`, `amount` |
 | Valor | `Money` | `amount` |
+| Descontado do salário | on a vale that came off the salary | `deducted_amount` |
 | Categoria | the category's name | `category_id`, `category_name` |
 | Observações | the text, or "—" | `notes` |
 | Registrado em | `DateTime` (date only) | `created_at` |
+
+An alert above it: "Há vale deste mês não descontado: R$ 500,00." with the button "Descontar" (`POST /employee-payments/{id}/deduct-advances`, `employee_payment:create`), or, when the salary has a payment, the amount to settle by hand and no button. On a vale that passed the salary: "R$ 500,01 deste vale passaram do salário do mês e não foram descontados. Decida com o funcionário como acertar."
 
 ### A conta a pagar
 

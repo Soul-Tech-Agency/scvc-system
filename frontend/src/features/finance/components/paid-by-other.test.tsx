@@ -13,6 +13,7 @@ import { restrictedTo } from "@/test/render";
 import { canOfferNotCharged } from "../api/not-charged";
 import { paidByOtherSchema } from "../schemas/paid-by-other-schema";
 import { SETTLEMENT_ID, TITLE_ID, aSettlement, aTitle, anAccount, anInstallment } from "../test/factories";
+import { anEmployeePayment, serveEmployeePayment } from "../test/employee-payments";
 import { giveReason, renderPage, serveAccounts, serveCards, serveCategories, servePartners, serveTitle, servePayables } from "../test/helpers";
 import { AccountsPage } from "./accounts-page";
 import { TitlePage } from "./title-page";
@@ -302,6 +303,7 @@ describe("a bill someone else paid", () => {
 
   it("takes only the answer no for a payroll bill", async () => {
     title = aTitle({ origin: "employee_payment", origin_id: PERSON_ID, payroll: true });
+    serveEmployeePayment(() => anEmployeePayment());
     renderPage(<TitlePage id={TITLE_ID} kind="payable" />);
     const dialog = await openDialog();
     expect(within(dialog).getByRole("radio", { name: "Sim, reembolsar" })).toBeDisabled();

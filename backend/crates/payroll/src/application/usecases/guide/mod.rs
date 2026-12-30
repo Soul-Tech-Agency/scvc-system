@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 use shared_kernel::{Actor, DomainError, UseCaseError};
 use uuid::Uuid;
 
-use self::payables::GuidePayables;
+use self::payables::{GuidePayables, reads_bills};
 use crate::application::repositories::traits::guide_repository::TITLE_LINKED;
 use crate::application::repositories::traits::revenue_code_repository::RevenueCodeRepository;
 use crate::application::usecases::{
@@ -60,7 +60,7 @@ pub fn parse_lines(lines: &[LineRequest]) -> Vec<LineInput> {
 /// The amounts typed on the lines, for the audit.
 const PERSONAL_FIELDS: [&str; 1] = ["/lines"];
 
-/// `kept`: the titles already on the guide. Who can't read the bills links only the ones the
+/// `kept`: the titles already on the guide. Without `reads_bills` he links only the ones the
 /// list offers him; any other id answers as one that doesn't exist.
 pub async fn check_titles(
     actor: &Actor,
@@ -75,7 +75,7 @@ pub async fn check_titles(
     if !(actor.has(TITLE_READ) || actor.has(PAYROLL_GUIDE_MANAGE)) {
         return require_any(actor, &[TITLE_READ]);
     }
-    if !actor.has(TITLE_READ) {
+    if !reads_bills(actor) {
         let offered = payables.offered(actor, competence).await?;
         let known = |id: Uuid| kept.contains(&id) || offered.iter().any(|title| title.id == id);
         if !titles.iter().all(|title| known(title.title_id)) {
