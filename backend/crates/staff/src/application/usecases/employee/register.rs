@@ -209,7 +209,7 @@ impl RegisterEmployeeUseCase {
         Ok(RegisterEmployeeResponse {
             data: employee,
             labels,
-            launched: effects.inserted,
+            launched: effects.launched(),
         })
     }
 }

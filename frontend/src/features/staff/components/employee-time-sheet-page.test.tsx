@@ -129,6 +129,18 @@ describe("EmployeeTimeSheetPage", () => {
     await waitFor(() => expect(closes).toEqual([expect.objectContaining({ confirm_roles_to_check: true })]));
   });
 
+  it("lists the days to check and offers no confirmation when the server refuses them", async () => {
+    const [first, ...others] = OCT_16_PAIRS;
+    const picked = { ...first, entrada: { ...first.entrada, to_check: true } };
+    serveSheet(aSheet({ roles_to_check_refuse: true, days: [aDay("2026-10-16", [picked, ...others])] }), NOVEMBER);
+    renderPage(<EmployeeTimeSheetPage id={EMPLOYEE_ID} />, { searchParams: "?mes=2026-10" });
+    const dialog = await openClosing(userEvent.setup());
+    expect(within(dialog).getByText("Falta conferir a Entrada ou Saída escolhida nestes dias. Confira e feche o mês de novo:")).toBeInTheDocument();
+    expect(within(dialog).getAllByRole("listitem").map((item) => item.textContent)).toEqual(["16/10/2026"]);
+    expect(within(dialog).queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(within(dialog).queryByRole("button", { name: "Fechar mês" })).not.toBeInTheDocument();
+  });
+
   it("lists the days with a missing punch instead of closing the month", async () => {
     serveSheet(october, NOVEMBER);
     renderPage(<EmployeeTimeSheetPage id={EMPLOYEE_ID} />, { searchParams: "?mes=2026-10" });

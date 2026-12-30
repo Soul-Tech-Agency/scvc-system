@@ -42,10 +42,15 @@ pub struct CloseTimeSheetUseCase {
 
 /// Whether a role the employee picked and nobody checked refuses the closing, confirmed or not
 /// (question open with the user; `false` only asks for the confirmation).
-const ROLES_TO_CHECK_REFUSE: bool = false;
+pub const ROLES_TO_CHECK_REFUSE: bool = false;
 
-fn check_roles(pending: usize, name: &str, confirmed: bool) -> Result<(), UseCaseError> {
-    if pending == 0 || (confirmed && !ROLES_TO_CHECK_REFUSE) {
+fn check_roles(
+    pending: usize,
+    name: &str,
+    confirmed: bool,
+    refuse: bool,
+) -> Result<(), UseCaseError> {
+    if pending == 0 || (confirmed && !refuse) {
         return Ok(());
     }
     let punches = if pending == 1 {
@@ -53,11 +58,15 @@ fn check_roles(pending: usize, name: &str, confirmed: bool) -> Result<(), UseCas
     } else {
         format!("{pending} marcações")
     };
+    let next = if refuse {
+        "Confira antes de fechar o mês."
+    } else {
+        "Confira ou confirme para fechar o mês."
+    };
     Err(rule(
         "roles_to_check_unconfirmed",
         &format!(
-            "{name} tem {punches} com Entrada ou Saída escolhida no ponto e ainda sem conferir. \
-             Confira ou confirme para fechar o mês."
+            "{name} tem {punches} com Entrada ou Saída escolhida no ponto e ainda sem conferir. {next}"
         ),
     ))
 }
@@ -188,6 +197,7 @@ impl CloseTimeSheetUseCase {
                 .as_deref()
                 .unwrap_or("uma pessoa removida"),
             request.confirm_roles_to_check,
+            ROLES_TO_CHECK_REFUSE,
         )?;
 
         let mut after = closing_json(&closing);
@@ -335,6 +345,18 @@ mod tests {
         assert!(closed.is_ok());
         let action = &world.store.actions()[0];
         assert_eq!(action.after.as_ref().unwrap()["roles_to_check"], 1);
+    }
+
+    #[test]
+    fn a_refusal_is_not_lifted_by_the_confirmation_nor_offers_one() {
+        let refused = message(check_roles(2, "José", true, true));
+
+        assert!(
+            refused.ends_with("Confira antes de fechar o mês."),
+            "{refused}"
+        );
+        assert!(check_roles(0, "José", false, true).is_ok());
+        assert!(check_roles(2, "José", true, false).is_ok());
     }
 
     #[tokio::test]

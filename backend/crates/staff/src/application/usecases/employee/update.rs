@@ -398,7 +398,7 @@ impl UpdateEmployeeUseCase {
         Ok(UpdateEmployeeResponse {
             data: employee,
             labels,
-            launched: effects.inserted,
+            launched: effects.launched(),
             amount_changed_months: raise.map(|_| effects.amount_changed_months),
             paid_at_old_amount,
         })

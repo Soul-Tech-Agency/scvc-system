@@ -113424,7 +113424,7 @@
               "string",
               "null"
             ],
-            "description": "While `failed`: `partner_not_employee`, `not_found`, `category_kind_mismatch`, `invalid`, `salary_deductions_exceed`, `another_salary_paid`."
+            "description": "While `failed`: `partner_not_employee`, `not_found`, `category_kind_mismatch`, `invalid`, `salary_deductions_exceed`, `another_salary_paid`, `waiting_cancellation`."
           },
           "failure_message": {
             "type": [
@@ -120843,6 +120843,7 @@
           "days",
           "total_minutes",
           "days_with_punches",
+          "roles_to_check_refuse",
           "closing"
         ],
         "properties": {
@@ -120908,6 +120909,10 @@
           "month": {
             "type": "string",
             "example": "2026-10"
+          },
+          "roles_to_check_refuse": {
+            "type": "boolean",
+            "description": "Whether a picked role nobody checked refuses the closing; `false`: it only asks for `confirm_roles_to_check`."
           },
           "total_minutes": {
             "type": "integer",

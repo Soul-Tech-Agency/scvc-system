@@ -384,6 +384,7 @@ function SheetView({ id }: { id: string }) {
             employeeName={data.employee_name ?? "o funcionário"}
             month={month}
             days={data.days}
+            rolesToCheckRefuse={data.roles_to_check_refuse}
             open={closingDialog === "close"}
             onOpenChange={(open) => {
               if (!open) setClosingDialog(null);

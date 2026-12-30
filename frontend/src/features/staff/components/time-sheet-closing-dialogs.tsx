@@ -61,14 +61,26 @@ function Frame({ open, onOpenChange, children }: { open: boolean; onOpenChange: 
 
 const RELOAD_CODES = ["month_already_closed", "month_incomplete", "long_nights_unconfirmed", "long_days_unconfirmed", "roles_to_check_unconfirmed"];
 
-function MissingPunches({ month, dates, onOpenChange }: { month: string; dates: string[]; onOpenChange: (open: boolean) => void }) {
+function DaysToFix({
+  month,
+  description,
+  message,
+  dates,
+  onOpenChange,
+}: {
+  month: string;
+  description: string;
+  message: string;
+  dates: string[];
+  onOpenChange: (open: boolean) => void;
+}) {
   return (
     <div className="flex flex-col gap-6">
       <DialogHeader>
         <DialogTitle>{`Fechar o mês de ${spokenMonth(month)}`}</DialogTitle>
-        <DialogDescription>O mês só fecha com todas as entradas e saídas marcadas.</DialogDescription>
+        <DialogDescription>{description}</DialogDescription>
       </DialogHeader>
-      <ProblemAlert problem={{ variant: "warning", message: "Falta marcação nestes dias. Corrija o ponto e feche o mês de novo:" }}>
+      <ProblemAlert problem={{ variant: "warning", message }}>
         <ul className="flex flex-col gap-1">
           {dates.map((date) => (
             <li key={date}>{formatCalendarDate(date)}</li>
@@ -326,13 +338,35 @@ function ReopenForm({ employeeId, month, closing, onOpenChange, onReload }: Omit
   );
 }
 
-function ClosingContent({ days, ...props }: Omit<DialogProps, "open"> & { days: readonly SheetDay[] }) {
+type SheetProps = { days: readonly SheetDay[]; rolesToCheckRefuse: boolean };
+
+function ClosingContent({ days, rolesToCheckRefuse, ...props }: Omit<DialogProps, "open"> & SheetProps) {
   const [draft, setDraft] = useState<ClosingDraft>({ problem: null, alreadyClosed: false, typed: null });
   const checks = closingChecks(days);
   const checked = [...checks.longDays, ...checks.longNights.map(({ pair }) => pair.entrada.punch_id)].concat(String(checks.rolesToCheck)).join();
-  return checks.missing.length > 0 ? (
-    <MissingPunches month={props.month} dates={checks.missing} onOpenChange={props.onOpenChange} />
-  ) : (
+  if (checks.missing.length > 0) {
+    return (
+      <DaysToFix
+        month={props.month}
+        description="O mês só fecha com todas as entradas e saídas marcadas."
+        message="Falta marcação nestes dias. Corrija o ponto e feche o mês de novo:"
+        dates={checks.missing}
+        onOpenChange={props.onOpenChange}
+      />
+    );
+  }
+  if (rolesToCheckRefuse && checks.roleDays.length > 0) {
+    return (
+      <DaysToFix
+        month={props.month}
+        description="O mês só fecha depois de conferir as escolhas do funcionário."
+        message="Falta conferir a Entrada ou Saída escolhida nestes dias. Confira e feche o mês de novo:"
+        dates={checks.roleDays}
+        onOpenChange={props.onOpenChange}
+      />
+    );
+  }
+  return (
     <CloseForm
       key={checked}
       {...props}
@@ -343,7 +377,7 @@ function ClosingContent({ days, ...props }: Omit<DialogProps, "open"> & { days: 
   );
 }
 
-export function CloseTimeSheetDialog({ open, ...props }: DialogProps & { days: readonly SheetDay[] }) {
+export function CloseTimeSheetDialog({ open, ...props }: DialogProps & SheetProps) {
   return (
     <Frame open={open} onOpenChange={props.onOpenChange}>
       <ClosingContent {...props} />

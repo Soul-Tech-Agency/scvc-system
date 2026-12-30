@@ -181,7 +181,7 @@ Adding, changing, disregarding, closing, and reopening are never the employee's 
 | `month_incomplete` | 422 | Falta marcação de {nome} em: {dias}. Corrija antes de fechar o mês. | `close` of a month with an Entrada without Saída |
 | `long_nights_unconfirmed` | 422 | Jornada de {nome} com mais de 12 horas que passa da meia-noite em: {dias}. Corrija ou confirme cada uma com o motivo. | `close` with such a pair and no reason for it |
 | `long_days_unconfirmed` | 422 | Jornada de {nome} com mais de 12 horas em: {dias}. Confira e confirme para fechar o mês. | `close` with such a pair and without `confirm_long_days` |
-| `roles_to_check_unconfirmed` | 422 | {nome} tem {n} marcações com Entrada ou Saída escolhida no ponto e ainda sem conferir. Confira ou confirme para fechar o mês. | `close` with a picked role not checked and without `confirm_roles_to_check` |
+| `roles_to_check_unconfirmed` | 422 | {nome} tem {n} marcações com Entrada ou Saída escolhida no ponto e ainda sem conferir. Confira ou confirme para fechar o mês. | `close` with a picked role not checked and without `confirm_roles_to_check`. When the server refuses it even confirmed (`ROLES_TO_CHECK_REFUSE`, `roles_to_check_refuse` in the sheet) the message ends in "Confira antes de fechar o mês." |
 | `invalid` (`reason`) | 422 | Informe o motivo da jornada. | `close` with a reason in `long_nights` empty or under 3 characters |
 | `month_already_closed` | 409 | Este mês já foi fechado. | `close` of a month already closed and not reopened |
 | `role_not_to_check` | 422 | Esta marcação não tem escolha para conferir. | `check_role` of a punch without a picked role, or already checked |

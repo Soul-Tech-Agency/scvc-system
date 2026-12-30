@@ -876,6 +876,7 @@ async fn the_employee_punches_and_reads_his_punches_and_sheet(pool: PgPool) {
     assert_eq!(sheet["data"]["company_name"], "Cerealista Magno");
     assert_eq!(sheet["data"]["employee_document"], "52998224725");
     assert_eq!(sheet["data"]["days_with_punches"], 1);
+    assert_eq!(sheet["data"]["roles_to_check_refuse"], json!(false));
     assert_eq!(manager_status, StatusCode::UNPROCESSABLE_ENTITY);
     assert_eq!(forbidden, StatusCode::NOT_FOUND);
     assert_eq!(actions(&pool, "staff.time_punch.register").await.len(), 2);

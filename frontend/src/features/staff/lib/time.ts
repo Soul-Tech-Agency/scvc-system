@@ -142,7 +142,7 @@ export function closedMonthText(month: string): string {
 
 export type DatedPair = { date: string; pair: Pair };
 
-export type ClosingChecks = { missing: string[]; longDays: string[]; longNights: DatedPair[]; rolesToCheck: number };
+export type ClosingChecks = { missing: string[]; longDays: string[]; longNights: DatedPair[]; rolesToCheck: number; roleDays: string[] };
 
 function crossesMidnight(pair: Pair): boolean {
   return pair.saida !== null && instantDate(pair.saida.at) !== instantDate(pair.entrada.at);
@@ -156,6 +156,7 @@ export function closingChecks(days: readonly SheetDay[]): ClosingChecks {
     longDays: datesOf(pairs.filter(({ pair }) => pair.long && !crossesMidnight(pair))),
     longNights: pairs.filter(({ pair }) => pair.long && crossesMidnight(pair)),
     rolesToCheck: pairs.flatMap(({ pair }) => [pair.entrada, pair.saida]).filter((mark) => mark?.to_check).length,
+    roleDays: datesOf(pairs.filter(({ pair }) => pair.entrada.to_check || pair.saida?.to_check)),
   };
 }
 

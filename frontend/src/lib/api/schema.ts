@@ -19710,7 +19710,7 @@ export interface components {
             due_on: string;
             /** Format: uuid */
             employee_payment_id: string | null;
-            /** @description While `failed`: `partner_not_employee`, `not_found`, `category_kind_mismatch`, `invalid`, `salary_deductions_exceed`, `another_salary_paid`. */
+            /** @description While `failed`: `partner_not_employee`, `not_found`, `category_kind_mismatch`, `invalid`, `salary_deductions_exceed`, `another_salary_paid`, `waiting_cancellation`. */
             failure_code: string | null;
             failure_message: string | null;
             /** Format: uuid */
@@ -22134,6 +22134,8 @@ export interface components {
             job_title: string;
             /** @example 2026-10 */
             month: string;
+            /** @description Whether a picked role nobody checked refuses the closing; `false`: it only asks for `confirm_roles_to_check`. */
+            roles_to_check_refuse: boolean;
             /** Format: int64 */
             total_minutes: number;
         };

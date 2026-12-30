@@ -80,7 +80,7 @@ One row per launched month, `id` = the `launch_id` finance keeps as its `origin_
 |---|---|---|
 | `requested` | asked to finance, no answer yet (`withdrawal_requested_at` set: a withdrawal waits for the answer) | `pending` |
 | `launched` | finance registered the payment and payable | `launched` |
-| `rejected` | finance refused (`rejection_code`: `partner_not_employee`, `not_found`, `category_kind_mismatch`, `invalid`) | `failed` |
+| `rejected` | finance refused (`rejection_code`: `partner_not_employee`, `not_found`, `category_kind_mismatch`, `invalid`), or it was not asked because of another record of the person (`waiting_cancellation`, `another_salary_paid`) | `failed` |
 | `withdrawing` | asked finance to cancel | `canceling` |
 | `withdrawn` | canceled, or never launched | `canceled` |
 | `kept` | finance refused the cancellation (the payable has settlements, AC-16) | `kept` |
@@ -91,7 +91,8 @@ The decisions are the pure domain service `enterprise/services/salary_ledger.rs:
 |---|---|
 | register, update, terminate (`Reconcile`) | withdraw the months after `last_due_month`; keep a `requested` month a termination undone brings back; on a terms change ask again the `rejected` months with the new terms; launch the missing months of the window |
 | remove (`Remove`) | withdraw every month (reason `removed`) |
-| daily job (`Job`) | re-send the `requested` months stuck 24 hours (same launch, `attempts + 1`, E1-L4) of **every** employee, removed or long terminated included, so a waiting withdrawal always ends; ask again, while the employee has terms, the `rejected` months last asked 12 hours ago inside the schedule (the month that pays the termination month included, after the month turn too); launch the missing months |
+| another record of the person (same partner) holds the reference month | the month is written without asking finance: `rejected` with `waiting_cancellation` while that record's cancellation has no confirmation (`withdrawing`, or `requested` with a withdrawal waiting; a refusal with `period_closed` is no answer), or with `another_salary_paid` when it is `kept`. Every answer about one record runs `AskWaiting` on the person's others: confirmed, the month is asked; kept, it is never asked. The daily job does the same for an answer that was missed. The screen shows "Aguardando" with the reason |
+| daily job (`Job`) | send again the withdrawals of `withdrawing` months without an answer for 12 hours; re-send the `requested` months stuck 24 hours (same launch, `attempts + 1`, E1-L4) of **every** employee, removed or long terminated included, so a waiting withdrawal always ends; ask again, while the employee has terms, the `rejected` months last asked 12 hours ago inside the schedule (the month that pays the termination month included, after the month turn too); launch the missing months |
 | `ScheduledSalaryRegistered` | `requested` → `launched` (audit `staff.employee.salary_launch`), or `withdrawing` and `EmployeeSalaryLaunchWithdrawn` when a withdrawal waited |
 | `ScheduledSalaryRejected` | `requested` → `rejected`, or `withdrawn` when a withdrawal waited; ignored when answered before the row was last asked (a late copy of an earlier attempt, CR L1). `another_salary_paid` stays `rejected`, shown as failed with its message; the job asks again, so it is launched if that payment is reversed |
 | `ScheduledSalaryRejected` with `code = paid_by_hand` | `requested` → `withdrawn` for good, `withdrawal_requested_at` cleared (finance found a registered manual Salário of the month); the job never retries it, and S1's guard keeps the month skipped while that payment stays registered |

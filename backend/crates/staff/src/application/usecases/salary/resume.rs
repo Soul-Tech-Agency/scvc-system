@@ -74,12 +74,12 @@ impl ResumeSalaryLaunchesUseCase {
             )
             .await?;
         Ok(ResumeSalaryLaunchesResponse {
-            data: effects.stops.unwrap_or_default(),
             launched_months: effects
-                .inserted
+                .launched()
                 .iter()
                 .map(SalaryLaunch::reference_month)
                 .collect(),
+            data: effects.stops.unwrap_or_default(),
         })
     }
 }

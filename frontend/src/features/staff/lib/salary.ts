@@ -79,6 +79,7 @@ export function amountCanChange(launch: SalaryLaunch): boolean {
 
 export type LaunchSituation =
   | { kind: "pending" }
+  | { kind: "waiting"; message: string }
   | { kind: "failed"; message: string }
   | { kind: "open" }
   | { kind: "overdue" }
@@ -109,7 +110,10 @@ export function situationOf(launch: SalaryLaunch, today: string): LaunchSituatio
   }
   if (launch.status === "pending") return { kind: "pending" };
   if (launch.status === "failed") {
-    return { kind: "failed", message: launch.failure_message ?? "Não foi possível lançar este mês." };
+    return {
+      kind: launch.failure_code === "waiting_cancellation" ? "waiting" : "failed",
+      message: launch.failure_message ?? "Não foi possível lançar este mês.",
+    };
   }
   if (launch.title_status === "settled") return { kind: "paid" };
   if (launch.title_status === "partial") return { kind: "partial" };
