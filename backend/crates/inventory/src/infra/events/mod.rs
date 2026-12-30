@@ -466,6 +466,35 @@ mod tests {
         }
 
         #[sqlx::test(migrations = false)]
+        async fn two_withdrawals_at_once_never_count_the_same_grain_as_covered_twice(pool: PgPool) {
+            let world = world(pool).await;
+            world
+                .deliver(&world.ticket(TicketStockKind::Entry, 1_000))
+                .await;
+            let [one, other] = [(); 2].map(|()| {
+                EventEnvelope::new(
+                    &Caller::system(None),
+                    &world.ticket(TicketStockKind::Exit, 800),
+                )
+            });
+
+            tokio::join!(world.deliver_envelope(&one), world.deliver_envelope(&other),);
+
+            let mut covered: Vec<_> = world
+                .published::<MovementRegistered>()
+                .await
+                .iter()
+                .map(|event| event.covered_quantity)
+                .collect();
+            covered.sort();
+            assert_eq!(covered, [None, Some(200), Some(800)]);
+            assert_eq!(
+                world.balance(&world.soybean, Some(world.joao)).await,
+                (-600, 0)
+            );
+        }
+
+        #[sqlx::test(migrations = false)]
         async fn an_own_load_past_the_stock_is_refused_until_the_next_release_posts_it_whole(
             pool: PgPool,
         ) {

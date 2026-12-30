@@ -11,7 +11,7 @@ use uuid::Uuid;
 use super::{
     APPLICATION_REQUIRED, HARVEST_NOT_FOUND, INSUFFICIENT_STOCK, INVALID, OWNER_NOT_FOUND, Outcome,
     PERIOD_CLOSED, PRODUCT_NOT_FOUND, PRODUCT_UNIT_NOT_KILOGRAM, brasilia_date, movement_action,
-    movement_registered, not_after_now, unavailable_code, unexpected,
+    movement_registered_with_coverage, not_after_now, unavailable_code, unexpected,
 };
 use crate::application::ports::company_directory::CompanyDirectory;
 use crate::application::ports::partner_directory::PartnerDirectory;
@@ -212,7 +212,9 @@ impl PostTicketStockUseCase {
                 .collect(),
             events: saved
                 .iter()
-                .map(|movement| movement_registered(actor, movement, category, None))
+                .map(|movement| {
+                    movement_registered_with_coverage(actor, movement, category, negatives)
+                })
                 .chain(saved.last().map(|movement| {
                     EventEnvelope::new(
                         actor,
@@ -1318,6 +1320,64 @@ mod tests {
 
         assert_eq!(harvest_of(&outcome), None);
         assert_eq!(posted(&scale).negative_balance.unwrap().quantity, -1_000);
+    }
+
+    fn covered(scale: &Scale) -> Vec<Option<i64>> {
+        scale
+            .movements
+            .events()
+            .iter()
+            .filter(|event| event.event_type == "MovementRegistered")
+            .map(|event| decode::<MovementRegistered>(event).covered_quantity)
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn a_partners_exit_says_how_much_of_it_his_balance_covered() {
+        for (balance, covered_part) in [
+            (30_000, 30_000),
+            (24_000, 24_000),
+            (0, 0),
+            (-6_000, 0),
+            (90_000, 30_000),
+        ] {
+            let scale = scale(&[(Some("current"), balance)]);
+
+            post(&scale, exit(&scale, 30_000)).await;
+
+            assert_eq!(covered(&scale), [Some(covered_part)], "balance {balance}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_ticket_split_over_harvests_counts_each_covered_part_once() {
+        let scale = scale_with(
+            &[(Some("old"), 100), (Some("current"), 50)],
+            OutboundHarvest::OldestFirst,
+        );
+
+        post(&scale, exit(&scale, 200)).await;
+
+        assert_eq!(covered(&scale), [Some(100), Some(50)]);
+    }
+
+    #[tokio::test]
+    async fn an_entry_and_an_own_exit_carry_no_covered_quantity() {
+        let partner = scale(&[]);
+        let company = with_own_stock(0, 500);
+
+        post(
+            &partner,
+            PostTicketStockRequest {
+                kind: TicketStockKind::Entry,
+                ..exit(&partner, 200)
+            },
+        )
+        .await;
+        post(&company, own(&company, 200)).await;
+
+        assert_eq!(covered(&partner), [None]);
+        assert_eq!(covered(&company), [None]);
     }
 
     #[tokio::test]

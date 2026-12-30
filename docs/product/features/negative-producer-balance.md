@@ -23,6 +23,20 @@ It comes in two releases, so that going back one release always finds a version 
 - **AC-E5.** Given release 2 and an own balance of 20 kg of grain, when a person registers a loss or a sale by transfer of 25 kg, or undoes a purchase of 100 kg, then the system first says the balance goes below zero; without the confirmation nothing is written, and with it the balance is −5 kg or −80 kg. An integration key or the assistant is refused, and so is a closed month. Undoing the loss or the sale brings the quantity back.
 - **AC-E4.** Given any other product of the company, then the database itself refuses a balance below zero.
 
+## Amendment 2026-12-30: no withdrawal fee on the grain the partner did not have (EST-18, EST-P4)
+
+**[confirmed]** (user, 2026-12-29 and 2026-12-30). A partner who withdraws more than his balance pays the withdrawal fee only on the grain that was his. The rest is a grain debt: he has to buy it, and it pays no fee. Withdrawals already stored do not change.
+
+`inventory` says in `MovementRegistered.covered_quantity` how much of the exit the balance covered (built). `finance` charges on it (not built: until then the fee is still on the whole quantity).
+
+- **AC-T1.** Given a balance of 400 sc and a fee of R$ 2,00, when he withdraws 500 sc, then the receivable is R$ 800,00 and 100 sc are left as a grain debt.
+- **AC-T2.** Given a balance at or below zero, when he withdraws, then no fee is charged and the whole quantity is a grain debt.
+- **AC-T3.** Given a load split over harvests, then each covered part is charged once, and only the last part can be uncovered.
+- **AC-T4.** Given a service contract that waives the fee, then its waiver is used only by the covered sacks.
+- **AC-T5.** Given an event written before the field, then the whole quantity is charged, as before.
+
+**[pending, the user]** When a later delivery covers the grain debt, is the fee charged then? Until he answers, it is not charged and the quantity is shown.
+
 ## Problem
 
 A producer drives out more grain than his balance holds (the scale measured it; the grain has left). Today `inventory` refuses the exit (`insufficient_stock`), the ticket waits in `weighing` as "Recusado pelo estoque", and the clerk must register a sale to the producer and relaunch the ticket. The user prefers that **the producer's balance goes negative** and the system **warns** that a transfer is needed.
