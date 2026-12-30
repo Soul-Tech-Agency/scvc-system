@@ -863,9 +863,12 @@ async fn the_ticket_of_the_grain_merchant_is_kept_changed_and_cleared(pool: PgPo
     };
     let linked = async |company_id: Uuid| {
         records
-            .linked_tickets(company_id, &[ticket.id, Uuid::now_v7()])
+            .linked_to_tickets(company_id, &[ticket.id, Uuid::now_v7()])
             .await
             .unwrap()
+            .into_iter()
+            .map(|found| found.id())
+            .collect::<Vec<_>>()
     };
 
     let mut kept = stored().await;
@@ -882,7 +885,7 @@ async fn the_ticket_of_the_grain_merchant_is_kept_changed_and_cleared(pool: PgPo
         .unwrap();
 
     assert_eq!(repeated.map(|found| found.id()), Some(record.id()));
-    assert_eq!(own, [ticket.id]);
+    assert_eq!(own, [record.id()]);
     assert!(elsewhere.is_empty());
     assert_eq!(stored().await.ticket(), None);
     assert!(linked(s.company_id).await.is_empty());
@@ -1188,4 +1191,61 @@ async fn the_planting_yields_leave_out_a_field_without_a_colheita(pool: PgPool) 
         }]
     );
     assert!(elsewhere.is_empty());
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_down_migrations_refuse_to_erase_a_saved_machine_or_ticket(pool: PgPool) {
+    migrate(&pool).await;
+    let s = seed(&pool).await;
+    let records = PgHarvestRecordRepository::new(pool.clone());
+    let mut record = harvest_record(&s, 1_000, 900);
+    record.link_ticket(Some(LinkedTicket {
+        company_id: Uuid::now_v7(),
+        id: Uuid::now_v7(),
+        code: "4521".to_string(),
+        weighed_on: "2026-03-09".parse().unwrap(),
+        net_grams: 30_000,
+        final_grams: 29_000,
+    }));
+    records
+        .register(&record, &action(s.company_id, record.id()), None)
+        .await
+        .unwrap();
+    let ticket =
+        include_str!("../../../migrations/20270202110000_add_harvest_record_ticket.down.sql");
+    let machine =
+        include_str!("../../../migrations/20270202100000_add_application_machine.down.sql");
+    let undo = async |down: &'static str| sqlx::raw_sql(down).execute(&pool).await;
+
+    assert!(undo(ticket).await.is_err());
+    sqlx::query("UPDATE farming.harvest_records SET deleted_at = now()")
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert!(undo(ticket).await.is_err());
+    sqlx::query("DELETE FROM farming.harvest_records")
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert!(undo(ticket).await.is_ok());
+
+    sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
+        "INSERT INTO farming.machines (id, company_id, name, kind, active, version, created_at)
+         VALUES ('{0}', '{0}', 'Trator azul', 'tractor', true, 0, now());
+         INSERT INTO farming.applications
+           (id, company_id, planting_id, started_on, applied_area_m2, stock_status, created_at,
+            machine_id)
+         VALUES ('{0}', '{0}', '{1}', '2026-01-10', 10000, 'posted', now(), '{0}');",
+        s.company_id,
+        s.planting.id()
+    )))
+    .execute(&pool)
+    .await
+    .unwrap();
+    assert!(undo(machine).await.is_err());
+    sqlx::query("UPDATE farming.applications SET machine_id = NULL")
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert!(undo(machine).await.is_ok());
 }

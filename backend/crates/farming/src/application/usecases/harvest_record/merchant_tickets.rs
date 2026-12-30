@@ -1,10 +1,10 @@
-use std::collections::HashSet;
+use std::collections::HashMap;
 
 use chrono::NaiveDate;
 use shared_kernel::{Actor, DomainError, UseCaseError};
 use uuid::Uuid;
 
-use super::{HarvestRecordDeps, TICKET_READ, person};
+use super::{HarvestRecordDeps, HarvestRecordDetails, TICKET_READ, person};
 use crate::application::ports::grain_merchant_tickets::{LinkedMerchant, MerchantTicket};
 
 const MAX_TICKETS: u8 = 100;
@@ -28,6 +28,8 @@ pub struct OfferedTicket {
     pub ticket: MerchantTicket,
     /// Already chosen in a colheita of the farm not removed.
     pub used: bool,
+    /// Those colheitas, oldest first; empty for who has no `field_harvest:read`.
+    pub uses: Vec<HarvestRecordDetails>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -96,21 +98,30 @@ impl ListMerchantTicketsUseCase {
             let more = found.len() > usize::from(MAX_TICKETS);
             found.truncate(usize::from(MAX_TICKETS));
             let ids: Vec<Uuid> = found.iter().map(|ticket| ticket.id).collect();
-            let used: HashSet<Uuid> = self
+            let linked = self
                 .deps
                 .harvest_records
-                .linked_tickets(actor.company_id(), &ids)
-                .await?
-                .into_iter()
-                .collect();
+                .linked_to_tickets(actor.company_id(), &ids)
+                .await?;
+            let mut uses: HashMap<Uuid, Vec<HarvestRecordDetails>> = HashMap::new();
+            for details in self.deps.details(actor, linked).await? {
+                if let Some(ticket_id) = details.record.ticket().map(|ticket| ticket.id) {
+                    uses.entry(ticket_id).or_default().push(details);
+                }
+            }
+            let reads = actor.has("field_harvest:read");
             data.push(MerchantTickets {
                 merchant,
                 access,
                 tickets: found
                     .into_iter()
-                    .map(|ticket| OfferedTicket {
-                        used: used.contains(&ticket.id),
-                        ticket,
+                    .map(|ticket| {
+                        let uses = uses.remove(&ticket.id).unwrap_or_default();
+                        OfferedTicket {
+                            used: !uses.is_empty(),
+                            uses: if reads { uses } else { Vec::new() },
+                            ticket,
+                        }
                     })
                     .collect(),
                 more,
@@ -122,6 +133,8 @@ impl ListMerchantTicketsUseCase {
 
 #[cfg(test)]
 mod tests {
+    use super::super::TicketChoice;
+    use super::super::register::{RegisterHarvestRecordRequest, RegisterHarvestRecordUseCase};
     use super::*;
     use crate::application::usecases::fixtures::World;
 
@@ -171,6 +184,54 @@ mod tests {
         assert_eq!(found[1].merchant, closed);
         assert_eq!(found[1].access, MerchantAccess::Forbidden);
         assert!(found[1].tickets.is_empty());
+    }
+
+    #[tokio::test]
+    async fn says_what_each_colheita_already_took_only_to_who_reads_the_colheitas() {
+        let world = World::new();
+        let planting = world.planting(&world.field(None, "Talhão A", 10_000), &world.soybean());
+        let merchant = world.tickets.link(world.company_id, "Cerealista A", true);
+        let at = "2026-03-10T12:00:00Z";
+        let id = world.tickets.ticket(&merchant, "4521", at, 30_000_000);
+        let register = RegisterHarvestRecordUseCase::new(world.harvest_record_deps());
+        for (net_grams, final_grams) in [(10_000_000, 9_000_000), (5_000_000, 4_000_000)] {
+            let request = RegisterHarvestRecordRequest {
+                retry: None,
+                planting_id: planting.id(),
+                harvested_on: "2026-03-10".parse().unwrap(),
+                net_grams,
+                final_grams,
+                destination_id: None,
+                ticket_code: Some("4521".to_string()),
+                ticket: Some(TicketChoice {
+                    grain_merchant_id: merchant.company_id,
+                    id,
+                }),
+                notes: None,
+                weight_confirmed: false,
+                ticket_code_confirmed: true,
+            };
+            register.handle(&world.owner(), request).await.unwrap();
+        }
+        let usecase = ListMerchantTicketsUseCase::new(world.harvest_record_deps());
+        let offered = async |actor: Actor| {
+            let mut found = usecase.handle(&actor, march()).await.unwrap().data;
+            found.remove(0).tickets.remove(0)
+        };
+
+        let read = offered(world.owner()).await;
+        let blind = offered(world.member(&["field_harvest:create"])).await;
+
+        let weights: Vec<(i64, i64)> = read
+            .uses
+            .iter()
+            .map(|details| (details.record.net_grams(), details.record.final_grams()))
+            .collect();
+        assert!(read.used);
+        assert_eq!(weights, [(10_000_000, 9_000_000), (5_000_000, 4_000_000)]);
+        assert_eq!(read.uses[0].field_name.as_deref(), Some("Talhão A"));
+        assert!(blind.used);
+        assert!(blind.uses.is_empty());
     }
 
     #[tokio::test]

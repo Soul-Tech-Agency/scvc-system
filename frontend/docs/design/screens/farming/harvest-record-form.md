@@ -84,7 +84,15 @@ Phone (360 px): one column; the two weights stacked, each with its unit, 44 px; 
 
 ## The ticket dialog
 
-`Dialog` "Escolher ticket da cerealista", with the text "São os tickets de entrada da fazenda na cerealista vinculada. Escolher um preenche a data, o código e os pesos. Nada é salvo antes de você confirmar." Two `DateInput`s, "Pesado de" and "até" (the last 30 days), and one section per linked cerealista, with one button per ticket: "Ticket {código} · {data} · {produto}", "Líquido {peso} · Final {peso}", and "Já está em outra colheita" when it is used. Choosing one closes the dialog, returns focus to the button, and a polite status says "Ticket escolhido. A data, o código e os pesos foram preenchidos." The weights may be changed after: one ticket may be split between talhões.
+`Dialog` "Escolher ticket da cerealista", with the text "São os tickets de entrada da fazenda na cerealista vinculada. Escolher um preenche a data, o código e o peso que falta dele. Nada é salvo antes de você confirmar." Two `DateInput`s, "Pesado de" and "até" (the last 30 days), and one section per linked cerealista, with one button per ticket: "Ticket {código} · {data} · {produto}", "Líquido {peso} · Final {peso}", and, per other colheita that took of it, "Já usado: líquido {peso} · final {peso} · colheita de {data} · {talhão} · {safra}" ("Já está em outra colheita" for who has no `field_harvest:read`). Choosing one closes the dialog, returns focus to the button, and a polite status says "Ticket escolhido. A data, o código e os pesos foram preenchidos." The weights may be changed after: one ticket may be split between talhões.
+
+The weights filled are what the other colheitas left of the ticket (the colheita being edited doesn't count). An `Alert` warning under the linked ticket, with the same "Já usado" lines, says which case it is; the polite status repeats its first sentence:
+
+| Case | Weights | Text |
+|---|---|---|
+| Part is used | what is left | "Parte deste ticket já está em outra colheita. Preenchemos só o peso que falta." |
+| Nothing is left | empty | "Todo o peso deste ticket já está em outra colheita. Confira antes de digitar o peso." |
+| Used, and the person has no `field_harvest:read` | empty | "Este ticket já está em outra colheita. Digite só o peso desta carga." |
 
 | State | Text |
 |---|---|

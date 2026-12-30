@@ -24,13 +24,15 @@ import { useReturnFocus } from "@/lib/use-return-focus";
 import { isCalendarDate } from "@/lib/validators";
 
 import { useGrainMerchantTickets, type GrainMerchantTicket, type GrainMerchantTickets } from "../api/harvest-records";
+import { ticketRemainder, type TicketRemainder } from "../lib/ticket-remainder";
 import type { ChosenTicket } from "../schemas/harvest-record-schema";
+import { harvestFieldName, harvestSeasonName } from "./harvest-record-parts";
 
 export const TICKET_DIALOG_TEXTS = {
   open: "Escolher ticket da cerealista",
   title: "Escolher ticket da cerealista",
   description:
-    "São os tickets de entrada da fazenda na cerealista vinculada. Escolher um preenche a data, o código e os pesos. Nada é salvo antes de você confirmar.",
+    "São os tickets de entrada da fazenda na cerealista vinculada. Escolher um preenche a data, o código e o peso que falta dele. Nada é salvo antes de você confirmar.",
   from: "Pesado de",
   until: "até",
   loading: "Carregando os tickets…",
@@ -44,11 +46,23 @@ export const TICKET_DIALOG_TEXTS = {
 
 const DEFAULT_DAYS = 30;
 
+export function ticketUseText(use: GrainMerchantTicket["uses"][number]): string {
+  return [
+    `Já usado: líquido ${formatQuantity(use.net_grams, "kg")}`,
+    `final ${formatQuantity(use.final_grams, "kg")}`,
+    `colheita de ${formatCalendarDate(use.harvested_on)}`,
+    harvestFieldName(use),
+    harvestSeasonName(use),
+  ].join(" · ");
+}
+
 function MerchantSection({
   merchant,
+  recordId,
   onChoose,
 }: {
   merchant: GrainMerchantTickets;
+  recordId?: string;
   onChoose: (ticket: GrainMerchantTicket) => void;
 }) {
   const headingId = useId();
@@ -86,7 +100,12 @@ function MerchantSection({
                 <span className="text-sm font-normal">
                   {`Líquido ${formatQuantity(ticket.net_grams, "kg")} · Final ${formatQuantity(ticket.final_grams, "kg")}`}
                 </span>
-                {ticket.used ? (
+                {ticketRemainder(ticket, recordId).uses.map((use) => (
+                  <span key={use.harvest_record_id} className="text-sm font-normal wrap-anywhere text-warning">
+                    {ticketUseText(use)}
+                  </span>
+                ))}
+                {ticket.used && ticket.uses.length === 0 ? (
                   <span className="text-sm font-normal text-warning">{TICKET_DIALOG_TEXTS.used}</span>
                 ) : null}
               </Button>
@@ -98,7 +117,9 @@ function MerchantSection({
   );
 }
 
-function TicketPicker({ onChoose }: { onChoose: (ticket: ChosenTicket) => void }) {
+type Choose = (ticket: ChosenTicket, remainder: TicketRemainder) => void;
+
+function TicketPicker({ recordId, onChoose }: { recordId?: string; onChoose: Choose }) {
   const id = useId();
   const [until, setUntil] = useState(() => todayInBrasilia());
   const [from, setFrom] = useState(() => addDays(until, -DEFAULT_DAYS));
@@ -142,16 +163,20 @@ function TicketPicker({ onChoose }: { onChoose: (ticket: ChosenTicket) => void }
           <MerchantSection
             key={merchant.grain_merchant_id}
             merchant={merchant}
-            onChoose={({ id: ticketId, code, weighed_on, net_grams, final_grams }) =>
-              onChoose({
-                grain_merchant_id: merchant.grain_merchant_id,
-                grain_merchant_name: merchant.grain_merchant_name,
-                id: ticketId,
-                code,
-                weighed_on,
-                net_grams,
-                final_grams,
-              })
+            recordId={recordId}
+            onChoose={(ticket) =>
+              onChoose(
+                {
+                  grain_merchant_id: merchant.grain_merchant_id,
+                  grain_merchant_name: merchant.grain_merchant_name,
+                  id: ticket.id,
+                  code: ticket.code,
+                  weighed_on: ticket.weighed_on,
+                  net_grams: ticket.net_grams,
+                  final_grams: ticket.final_grams,
+                },
+                ticketRemainder(ticket, recordId),
+              )
             }
           />
         ))
@@ -162,12 +187,14 @@ function TicketPicker({ onChoose }: { onChoose: (ticket: ChosenTicket) => void }
 
 export function GrainMerchantTicketDialog({
   open,
+  recordId,
   onOpenChange,
   onChoose,
 }: {
   open: boolean;
+  recordId?: string;
   onOpenChange: (open: boolean) => void;
-  onChoose: (ticket: ChosenTicket) => void;
+  onChoose: Choose;
 }) {
   const returnFocus = useReturnFocus();
   return (
@@ -183,8 +210,9 @@ export function GrainMerchantTicketDialog({
         </DialogHeader>
         {open ? (
           <TicketPicker
-            onChoose={(ticket) => {
-              onChoose(ticket);
+            recordId={recordId}
+            onChoose={(ticket, remainder) => {
+              onChoose(ticket, remainder);
               onOpenChange(false);
             }}
           />

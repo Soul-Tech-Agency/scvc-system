@@ -18,7 +18,8 @@ use super::{INBOX, corrupt};
 use crate::application::ports::undo_check::UndoAccounts;
 use crate::application::repositories::traits::movement_repository::{
     BatchLimits, Checked, Confirmation, ExitReversal, LineBalance, MovementFilter,
-    MovementRepository, NegativeBalance, RecordMovements, Registration, Shortfall, UsedItem,
+    MovementRepository, NegativeBalance, PARTNER_DEBT, RecordMovements, Registration, Shortfall,
+    UsedItem,
 };
 use crate::enterprise::entities::movement::{Movement, MovementLine, MovementRecord};
 use crate::enterprise::stock_policy::{self, NegativePolicy};
@@ -600,6 +601,30 @@ async fn shortfall(
 
 type Applied = (Vec<Vec<i64>>, Vec<NegativeBalance>, Vec<LineBalance>);
 
+/// Whether the balance just increased by `added` was below zero before. The increase holds the
+/// row's lock until the commit, so what is read here cannot change under it.
+async fn was_below_zero(
+    conn: &mut PgConnection,
+    (company_id, product_id, owner_id, harvest_id): Key,
+    added: i64,
+) -> Result<bool, RepositoryError> {
+    let Some(owner_id) = owner_id else {
+        return Ok(false);
+    };
+    let quantity: i64 = sqlx::query_scalar(
+        "SELECT quantity FROM inventory.stock_balances
+         WHERE company_id = $1 AND product_id = $2 AND owner_id = $3
+           AND harvest_id IS NOT DISTINCT FROM $4",
+    )
+    .bind(company_id)
+    .bind(product_id)
+    .bind(owner_id)
+    .bind(harvest_id)
+    .fetch_one(conn)
+    .await?;
+    Ok(quantity < added)
+}
+
 async fn apply_lines(
     conn: &mut PgConnection,
     movements: &[Movement],
@@ -716,6 +741,9 @@ async fn apply_lines(
             .await?
             {
                 return Ok(Err(Registration::Overflow(index, number)));
+            }
+            if movement.keeps_partner_debt() && was_below_zero(conn, key, line.quantity()).await? {
+                return Err(RepositoryError::Conflict(format!("{PARTNER_DEBT}{index}")));
             }
             costs[index][number] = added;
         }
@@ -1225,6 +1253,67 @@ mod tests {
             .fetch_one(pool)
             .await
             .unwrap()
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_delivery_committed_while_a_members_entry_waits_refuses_it(pool: PgPool) {
+        migrate(&pool).await;
+        let soy = soybean(Uuid::now_v7());
+        stored(&pool, &[&soy]).await;
+        let repository = PgMovementRepository::new(pool.clone());
+        let ana = Uuid::now_v7();
+        let entry_of = |quantity| {
+            movement(
+                MovementKind::Entry,
+                MovementOrigin::Manual,
+                vec![line(&soy, Some(ana), quantity, LineCost::Known(0))],
+            )
+        };
+        register(&repository, &entry_of(1_000)).await;
+        let mut delivery = pool.begin().await.unwrap();
+        sqlx::query("UPDATE inventory.stock_balances SET quantity = -500 WHERE owner_id = $1")
+            .bind(ana)
+            .execute(&mut *delivery)
+            .await
+            .unwrap();
+        let member = entry_of(100).keeping_partner_debt(true);
+        let waiting = {
+            let repository = PgMovementRepository::new(pool.clone());
+            tokio::spawn(async move {
+                repository
+                    .register(std::slice::from_ref(&member), None, &records)
+                    .await
+            })
+        };
+        loop {
+            let blocked: i64 = sqlx::query_scalar(
+                "SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock'
+                   AND datname = current_database()",
+            )
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+            if blocked > 0 {
+                break;
+            }
+            tokio::task::yield_now().await;
+        }
+        delivery.commit().await.unwrap();
+
+        let refused = waiting.await.unwrap();
+        let by_owner = register(&repository, &entry_of(100)).await;
+
+        assert!(
+            matches!(refused, Err(RepositoryError::Conflict(code)) if code == "partner_debt:0")
+        );
+        assert!(matches!(by_owner, Registration::Registered(..)));
+        let quantity: i64 =
+            sqlx::query_scalar("SELECT quantity FROM inventory.stock_balances WHERE owner_id = $1")
+                .bind(ana)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(quantity, -400);
     }
 
     #[sqlx::test(migrations = false)]

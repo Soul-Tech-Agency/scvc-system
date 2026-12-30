@@ -1,11 +1,13 @@
 use std::sync::Arc;
 
+use chrono::Utc;
 use shared_kernel::{Actor, PageMeta, PageRequest, UseCaseError};
 use uuid::Uuid;
 
 use crate::application::repositories::traits::open_ticket_repository::{
     OpenTicketEntry, OpenTicketRepository,
 };
+use crate::enterprise::value_objects::open_ticket::OPEN_TICKET_KEPT_FOR;
 
 pub struct ListOpenTicketsRequest {
     pub scale_id: Option<Uuid>,
@@ -39,7 +41,12 @@ impl ListOpenTicketsUseCase {
 
         let entries = self
             .open_ticket_repository
-            .list(actor.company_id(), request.scale_id, &page)
+            .list(
+                actor.company_id(),
+                request.scale_id,
+                Utc::now() - OPEN_TICKET_KEPT_FOR,
+                &page,
+            )
             .await?;
         Ok(ListOpenTicketsResponse {
             data: entries.items,
@@ -50,7 +57,7 @@ impl ListOpenTicketsUseCase {
 
 #[cfg(test)]
 mod tests {
-    use chrono::Utc;
+    use chrono::TimeDelta;
 
     use super::*;
     use crate::application::usecases::fixtures::{World, member, moment, owner};
@@ -107,6 +114,30 @@ mod tests {
             .collect();
         assert_eq!(ids, ["early", "late", "no-time"]);
         assert_eq!(listed.meta.total, 3);
+    }
+
+    #[tokio::test]
+    async fn hides_a_list_the_scale_has_not_reported_for_two_days() {
+        for (age, shown) in [(TimeDelta::hours(47), 1), (TimeDelta::hours(49), 0)] {
+            let world = World::new();
+            world
+                .store
+                .replace(
+                    world.company_id,
+                    world.scale.id(),
+                    &[open("1", None)],
+                    Utc::now() - age,
+                )
+                .await
+                .unwrap();
+
+            let listed = ListOpenTicketsUseCase::new(world.store.clone())
+                .handle(&owner(world.company_id), all())
+                .await
+                .unwrap();
+
+            assert_eq!(listed.data.len(), shown);
+        }
     }
 
     #[tokio::test]

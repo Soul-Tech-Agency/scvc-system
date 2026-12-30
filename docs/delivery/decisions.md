@@ -1758,7 +1758,7 @@ The whole request, with rules and acceptance examples, is in [improvement-round-
 
 - In "Registrar colheita", a farm linked to a cerealista can pick one of its own tickets there: it fills the date, the code, and the weights, and nothing is saved before the person confirms.
 - The person needs access to both companies (`ticket:read` in the cerealista). Integration keys and the assistant are refused. Only the farm's own tickets are read, without other producers, prices, or drivers.
-- A ticket already in another colheita asks for a confirmation, and its weight may be split between talhões. A ticket corrected later only marks the colheita.
+- A ticket already in another colheita asks for a confirmation, and its weight may be split between talhões: the screen fills only what is left of the ticket and shows the colheitas that took the rest. A ticket corrected later only marks the colheita.
 - Canonical doc: `backend/crates/farming/docs/harvest-records.md`.
 
 ## 2026-12-29: "Abater com o saldo" is the owner's decision (SOC-P5, user)

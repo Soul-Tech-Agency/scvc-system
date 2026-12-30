@@ -13122,6 +13122,8 @@ export interface components {
             product_name: string | null;
             /** @description Already linked to a colheita of the farm */
             used: boolean;
+            /** @description Those colheitas, oldest first; empty for who has no `field_harvest:read` */
+            uses: components["schemas"]["GrainMerchantTicketUseData"][];
             /**
              * Format: date
              * @example 2026-03-10
@@ -13130,6 +13132,30 @@ export interface components {
         };
         GrainMerchantTicketListBody: {
             data: components["schemas"]["GrainMerchantTicketsData"][];
+        };
+        /** @description What a colheita of the farm took of the ticket */
+        GrainMerchantTicketUseData: {
+            /** @example Talhão A */
+            field_name: string | null;
+            /**
+             * Format: int64
+             * @example 14250000
+             */
+            final_grams: number;
+            /** @example Soja 2025/26 */
+            harvest_name: string | null;
+            /** Format: uuid */
+            harvest_record_id: string;
+            /**
+             * Format: date
+             * @example 2026-03-10
+             */
+            harvested_on: string;
+            /**
+             * Format: int64
+             * @example 15000000
+             */
+            net_grams: number;
         };
         GrainMerchantTicketsData: {
             access: components["schemas"]["GrainMerchantAccessData"];
@@ -50762,7 +50788,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Missing `stock_entry_exit:create` here or in the destination company, an adjustment, a loss or a correction without `movement:create`, a correction between a partner and the company by someone who is not the owner, a destination company that does not exist, a transfer between companies by an integration key, or `price_per_sack` without `sale:update` (`forbidden`) */
+            /** @description Missing `stock_entry_exit:create` here or in the destination company, an adjustment, a loss or a correction without `movement:create`, a correction between a partner and the company by someone who is not the owner, a destination company that does not exist, a transfer between companies by an integration key, `price_per_sack` without `sale:update`, or a movement other than a sale that adds to a partner's balance below zero by someone who is not the owner (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -52310,7 +52336,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The tickets the company's scales have not finished, as last reported (`reported_at`), without the ones already registered as tickets; the oldest first weighing first. Empty for a scale whose program does not report them */
+            /** @description The tickets the company's scales have not finished, as last reported (`reported_at`), without the ones already registered as tickets and the lists not reported for 2 days; the oldest first weighing first. Empty for a scale whose program does not report them */
             200: {
                 headers: {
                     [name: string]: unknown;

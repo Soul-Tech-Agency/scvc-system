@@ -25,12 +25,13 @@ pub trait OpenTicketRepository: Send + Sync {
         reported_at: DateTime<Utc>,
     ) -> Result<bool, RepositoryError>;
 
-    /// Without the ones already registered as tickets and those of removed scales, the first to
-    /// weigh first.
+    /// The ones reported after `reported_after`, without those already registered as tickets and
+    /// those of removed scales, the first to weigh first.
     async fn list(
         &self,
         company_id: Uuid,
         scale_id: Option<Uuid>,
+        reported_after: DateTime<Utc>,
         page: &PageRequest,
     ) -> Result<Page<OpenTicketEntry>, RepositoryError>;
 }

@@ -38,6 +38,7 @@ impl OpenTicketRepository for FakeStore {
         &self,
         company_id: Uuid,
         scale_id: Option<Uuid>,
+        reported_after: DateTime<Utc>,
         page: &PageRequest,
     ) -> Result<Page<OpenTicketEntry>, RepositoryError> {
         let registered = self.tickets();
@@ -50,6 +51,7 @@ impl OpenTicketRepository for FakeStore {
                 self.scale(entry.scale_id)
                     .is_some_and(|scale| scale.company_id() == company_id && !scale.is_removed())
                     && scale_id.is_none_or(|id| id == entry.scale_id)
+                    && entry.reported_at > reported_after
                     && !registered.iter().any(|ticket| {
                         ticket.scale_id() == entry.scale_id
                             && ticket.external_id() == entry.ticket.external_id

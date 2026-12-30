@@ -252,6 +252,12 @@ impl ScaleRepository for FakeStore {
         };
         scales[index] = scale.clone();
         drop(scales);
+        if scale.is_removed() {
+            self.open_tickets
+                .lock()
+                .unwrap()
+                .retain(|entry| entry.scale_id != scale.id());
+        }
         self.record(action, &[]);
         Ok(())
     }
