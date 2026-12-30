@@ -1454,6 +1454,7 @@ pub struct StatementsApiDoc;
         purchase::SpotPriceData,
         purchase::PurchaseWithholdingData,
         purchase::PurchaseItemData,
+        purchase::PurchaseOverContractData,
         purchase::PurchaseData,
         purchase::PurchaseBody,
         purchase::PurchaseListBody,

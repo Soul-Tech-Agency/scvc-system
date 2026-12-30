@@ -1626,6 +1626,25 @@ async fn write_purchase_parts(
         .await
         .map_err(write_error)?;
     }
+    sqlx::query("DELETE FROM finance.purchase_over_contracts WHERE purchase_id = $1")
+        .bind(purchase.id())
+        .execute(&mut *conn)
+        .await?;
+    if let Some(over) = purchase.over_contract() {
+        sqlx::query(
+            "INSERT INTO finance.purchase_over_contracts
+               (purchase_id, contract_price_per_sack, quantity, price_per_sack, value)
+             VALUES ($1, $2, $3, $4, $5)",
+        )
+        .bind(purchase.id())
+        .bind(over.contract_price_per_sack)
+        .bind(over.quantity)
+        .bind(over.price_per_sack)
+        .bind(over.value)
+        .execute(&mut *conn)
+        .await
+        .map_err(write_error)?;
+    }
     sqlx::query("DELETE FROM finance.purchase_spot_prices WHERE purchase_id = $1")
         .bind(purchase.id())
         .execute(&mut *conn)

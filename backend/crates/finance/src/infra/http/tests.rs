@@ -1204,6 +1204,50 @@ async fn reopening_a_contract_keeps_its_unpaid_charge_as_reversed_and_a_new_clos
 }
 
 #[sqlx::test(migrations = false)]
+async fn a_purchase_above_a_fixed_price_contract_answers_its_two_prices(pool: PgPool) {
+    let api = api(&pool).await;
+    api.stock.set(
+        api.company_id,
+        api.soybean,
+        Some(api.producer),
+        Some(api.harvest),
+        800 * SACK,
+    );
+    let contract = api
+        .contract(
+            "purchase",
+            300,
+            json!({ "pricing": "fixed", "price_per_sack": 11_000, "payment_modality": "on_delivery" }),
+        )
+        .await;
+    let body = |sacks: i64, price: Value| {
+        json!({
+            "producer_id": api.producer, "product_id": api.soybean, "harvest_id": api.harvest,
+            "quantity": sacks * SACK, "purchased_on": "2026-03-10", "price_per_sack": price,
+            "contract": { "contract_id": contract["id"] }, "confirm_over_contract": true
+        })
+    };
+
+    let one_price = api.created("/purchases", body(100, Value::Null)).await;
+    let split = api.created("/purchases", body(300, json!(12_000))).await;
+    let read = api
+        .ok(Method::GET, &format!("/purchases/{}", id(&split)), None)
+        .await;
+
+    assert!(one_price.get("over_contract").is_none());
+    assert_eq!(
+        split["over_contract"],
+        json!({
+            "contract_price_per_sack": 11_000, "quantity": 100 * SACK, "price_per_sack": 12_000,
+            "value": 1_200_000
+        })
+    );
+    assert_eq!(split["value"], 2_200_000 + 1_200_000);
+    assert_eq!(read["data"]["over_contract"], split["over_contract"]);
+    assert_eq!(read["data"]["title_amount"], 3_400_000);
+}
+
+#[sqlx::test(migrations = false)]
 async fn a_purchase_fixation_takes_the_lousa_of_its_moment_and_keeps_it(pool: PgPool) {
     let api = api(&pool).await;
     api.stock.set(

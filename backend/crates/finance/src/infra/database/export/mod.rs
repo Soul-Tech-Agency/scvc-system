@@ -1285,11 +1285,19 @@ async fn purchase_items(
     ]);
     each_row(
         conn,
-        "SELECT i.purchase_id, i.line, i.quantity, i.price_per_sack, i.board_price_id, i.value
+        "SELECT i.purchase_id, part.line, part.quantity, part.price_per_sack, part.board_price_id,
+                part.value
          FROM finance.purchase_items i
          JOIN finance.purchases p ON p.id = i.purchase_id
-         WHERE p.company_id = $1 AND (i.purchase_id, i.line) > ($2, $3)
-         ORDER BY i.purchase_id, i.line
+         LEFT JOIN finance.purchase_over_contracts o ON o.purchase_id = i.purchase_id
+         CROSS JOIN LATERAL (VALUES
+           (i.line, i.quantity - COALESCE(o.quantity, 0),
+            COALESCE(o.contract_price_per_sack, i.price_per_sack), i.board_price_id,
+            i.value - COALESCE(o.value, 0)),
+           (2::smallint, o.quantity, o.price_per_sack, NULL, o.value)
+         ) AS part (line, quantity, price_per_sack, board_price_id, value)
+         WHERE p.company_id = $1 AND (i.purchase_id, part.line) > ($2, $3) AND part.quantity > 0
+         ORDER BY i.purchase_id, part.line
          LIMIT $4",
         company_id,
         FIRST_LINE,

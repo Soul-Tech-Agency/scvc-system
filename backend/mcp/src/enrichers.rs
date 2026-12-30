@@ -553,6 +553,24 @@ pub fn over_contract_line(number: Option<&str>, excess: i64) -> String {
     )
 }
 
+/// CVR-08: the two parts of a purchase above a fixed-price contract, with the price typed for the
+/// sacks that pass it, and their sum.
+pub fn two_prices_line(contract_price: i64, typed: i64, quantity: i64, excess: i64) -> String {
+    let above = excess.min(quantity);
+    let inside = quantity - above;
+    let total =
+        brl(shortfall_value(inside, contract_price).saturating_add(shortfall_value(above, typed)));
+    let (above, typed) = (sacks(above), brl(typed));
+    if inside == 0 {
+        return format!("As {above} sc ficam a {typed}: total {total}.");
+    }
+    format!(
+        "Ficam {} sc a {} (preço do contrato) e {above} sc a {typed}: total {total}.",
+        sacks(inside),
+        brl(contract_price)
+    )
+}
+
 /// AC-3b: the line when the balance cannot be read; the write carries no
 /// confirmation.
 pub fn unread_balance_line(producer: Option<&str>) -> String {
@@ -1589,8 +1607,15 @@ impl Assistant {
         }
         sent[OVER_CONTRACT_FLAG] = Value::Bool(true);
         let number = shown_name(&contract["number"]).map_or_else(String::new, |n| format!(" {n}"));
+        let prices = contract["price_per_sack"]
+            .as_i64()
+            .zip(sent["price_per_sack"].as_i64())
+            .filter(|(agreed, typed)| contract["pricing"] == "fixed" && agreed != typed)
+            .map_or_else(String::new, |(agreed, typed)| {
+                format!(" {}", two_prices_line(agreed, typed, quantity, excess))
+            });
         Some(format!(
-            "Acima do contrato{number}: esta compra passa a quantidade em {} sc. Ao confirmar, a compra é lançada mesmo assim.",
+            "Acima do contrato{number}: esta compra passa a quantidade em {} sc.{prices} Ao confirmar, a compra é lançada mesmo assim.",
             sacks(excess)
         ))
     }
@@ -2297,6 +2322,14 @@ mod tests {
         assert!(carrier.contains("transportador"), "{carrier}");
         assert!(!carrier.contains("cliente"), "{carrier}");
         assert!(hint("recipient_incomplete").unwrap().contains("cliente"));
+    }
+
+    #[test]
+    fn a_contract_already_passed_leaves_only_the_typed_price() {
+        assert_eq!(
+            two_prices_line(11_000, 12_000, 6_000_000, 9_000_000),
+            "As 100,00 sc ficam a R$ 120,00: total R$ 12.000,00."
+        );
     }
 
     #[test]

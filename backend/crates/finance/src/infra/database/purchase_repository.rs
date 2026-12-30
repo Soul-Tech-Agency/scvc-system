@@ -11,7 +11,8 @@ use crate::application::repositories::traits::purchase_repository::{
     PurchaseFilter, PurchaseRepository,
 };
 use crate::enterprise::entities::purchase::{
-    LousaReference, Purchase, PurchaseItem, PurchaseRecord, PurchaseWithholding, SpotPrice,
+    LousaReference, OverContract, Purchase, PurchaseItem, PurchaseRecord, PurchaseWithholding,
+    SpotPrice,
 };
 use crate::enterprise::value_objects::commercial_status::CommercialStatus;
 use crate::enterprise::value_objects::producer_note::ProducerNote;
@@ -31,12 +32,15 @@ macro_rules! select_purchases {
                 sp.board_price_id AS spot_board_price_id, sp.board_price AS spot_board_price,
                 sp.premium AS spot_premium,
                 lr.board_price_id AS lousa_board_price_id, lr.board_price AS lousa_board_price,
+                oc.contract_price_per_sack AS over_contract_price, oc.quantity AS over_quantity,
+                oc.price_per_sack AS over_price_per_sack, oc.value AS over_value,
                 i.quantity AS item_quantity, i.price_per_sack AS item_price_per_sack,
                 i.board_price_id AS item_board_price_id, i.value AS item_value
          FROM finance.purchases p
          JOIN finance.purchase_items i ON i.purchase_id = p.id AND i.line = 1
          LEFT JOIN finance.purchase_spot_prices sp ON sp.purchase_id = p.id
-         LEFT JOIN finance.purchase_lousa_references lr ON lr.purchase_id = p.id"
+         LEFT JOIN finance.purchase_lousa_references lr ON lr.purchase_id = p.id
+         LEFT JOIN finance.purchase_over_contracts oc ON oc.purchase_id = p.id"
     };
 }
 
@@ -81,6 +85,10 @@ struct PurchaseRow {
     spot_premium: Option<i64>,
     lousa_board_price_id: Option<Uuid>,
     lousa_board_price: Option<i64>,
+    over_contract_price: Option<i64>,
+    over_quantity: Option<i64>,
+    over_price_per_sack: Option<i64>,
+    over_value: Option<i64>,
     item_quantity: i64,
     item_price_per_sack: Option<i64>,
     item_board_price_id: Option<Uuid>,
@@ -152,6 +160,22 @@ impl PurchaseRow {
                 board_price,
             },
         );
+        let over_contract = match (
+            self.over_contract_price,
+            self.over_quantity,
+            self.over_price_per_sack,
+            self.over_value,
+        ) {
+            (Some(contract_price_per_sack), Some(quantity), Some(price_per_sack), Some(value)) => {
+                Some(OverContract {
+                    contract_price_per_sack,
+                    quantity,
+                    price_per_sack,
+                    value,
+                })
+            }
+            _ => None,
+        };
         Purchase::restore(PurchaseRecord {
             id: self.id,
             company_id: self.company_id,
@@ -190,7 +214,11 @@ impl PurchaseRow {
             version: self.version,
             created_at: self.created_at,
         })
-        .map(|purchase| purchase.with_lousa_reference(lousa_reference))
+        .map(|purchase| {
+            purchase
+                .with_lousa_reference(lousa_reference)
+                .with_over_contract(over_contract)
+        })
         .map_err(corrupt)
     }
 }
