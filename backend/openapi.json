@@ -30712,7 +30712,7 @@
             }
           },
           "403": {
-            "description": "Without `settlement:create` and `account:read` in both companies, or an integration key (`forbidden`)",
+            "description": "Missing `settlement:create` and `account:read` in both companies, or an integration key (`forbidden`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -30836,7 +30836,7 @@
             }
           },
           "403": {
-            "description": "Without `settlement:create` and `account:read` in both companies, or an integration key (`forbidden`)",
+            "description": "Missing `settlement:create` and `account:read` in both companies, or an integration key (`forbidden`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -30959,7 +30959,7 @@
             }
           },
           "403": {
-            "description": "Without `settlement:delete` in either company, or an integration key (`forbidden`)",
+            "description": "Missing `settlement:delete` in either company, or an integration key (`forbidden`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -31062,7 +31062,7 @@
             }
           },
           "403": {
-            "description": "Without `title:read`, or an integration key (`forbidden`)",
+            "description": "Missing `title:read`, or an integration key (`forbidden`)",
             "content": {
               "application/json": {
                 "schema": {

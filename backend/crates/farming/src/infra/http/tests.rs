@@ -579,7 +579,7 @@ fn every_operation_has_its_own_id_and_the_farming_tag() {
     ids.sort();
     ids.dedup();
     assert_eq!(ids.len(), count);
-    assert_eq!(count, 31);
+    assert_eq!(count, 35);
 }
 
 #[sqlx::test(migrations = false)]
