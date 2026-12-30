@@ -559,7 +559,7 @@ async fn a_replayed_transfer_hides_the_ids_of_the_other_company(pool: PgPool) {
     http.router = router_of(
         &pool,
         FakePartnerDirectory::default().with(farm, maria, "Maria Souza"),
-        FakeMembershipDirectory::default().allowing(farm, sender, "movement:create"),
+        FakeMembershipDirectory::default().allowing(farm, sender, "stock_entry_exit:create"),
         FakeCompanyDirectory::default()
             .with(http.company_id, "11222333000181")
             .with(farm, "11222333000262")
