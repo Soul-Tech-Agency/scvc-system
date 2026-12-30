@@ -319,6 +319,7 @@ mod tests {
             state.offsets[0].reason_code(),
             Some(ReversalReason::WithdrawalUndone)
         );
+        drop(state);
         assert_eq!(
             kit.store.action_names().last().map(String::as_str),
             Some("finance.title.reverse")
