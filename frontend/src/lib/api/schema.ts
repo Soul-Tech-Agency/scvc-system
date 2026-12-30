@@ -11063,7 +11063,6 @@ export interface components {
              * @example 2000000
              */
             advance_balance?: number | null;
-            /** @description Only in one contract, not in the list; absent without `title:read` */
             advances?: components["schemas"]["ContractAdvancesData"] | null;
             /**
              * Format: int64
@@ -25695,10 +25694,6 @@ export interface components {
             /** @example Números pulados na troca de sistema */
             reason: string;
         };
-        /**
-         * @description Grams: the linked tickets' measured final weight, what the client's withdrawals took with the
-         *     waiver, and the difference (signed: below 0 when more was waived than is measured now)
-         */
         WaiveGrainDebtBody: {
             /**
              * Format: int64
@@ -25719,6 +25714,10 @@ export interface components {
             /** @example Sobra pequena, acertada com o produtor */
             reason: string;
         };
+        /**
+         * @description Grams: the linked tickets' measured final weight, what the client's withdrawals took with the
+         *     waiver, and the difference (signed: below 0 when more was waived than is measured now)
+         */
         WaiverBalanceData: {
             /**
              * Format: int64
@@ -59606,63 +59605,6 @@ export interface operations {
             503: components["responses"]["Timeout"];
         };
     };
-    party_payment_account_change_count: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The companies the user owns that have payment accounts added or changed in the last 30 days, and how many in each. Takes no active company. Not paged */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PaymentAccountChangeCountBody"];
-                };
-            };
-            /** @description Not logged in (`unauthenticated`) */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            /** @description The caller is not a user, signed in (`forbidden`) */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            /** @description Unexpected error (`internal`) */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            /** @description The audit could not be read (`gateway_error`) */
-            502: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            503: components["responses"]["Timeout"];
-        };
-    };
     party_payment_account_change_list: {
         parameters: {
             query?: never;
@@ -59703,6 +59645,63 @@ export interface operations {
                 };
             };
             /** @description Only an owner, signed in (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The audit could not be read (`gateway_error`) */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    party_payment_account_change_count: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The companies the user owns that have payment accounts added or changed in the last 30 days, and how many in each. Takes no active company. Not paged */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaymentAccountChangeCountBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The caller is not a user, signed in (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;

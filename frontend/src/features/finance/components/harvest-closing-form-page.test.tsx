@@ -60,7 +60,7 @@ describe("HarvestClosingFormPage", () => {
     expect(within(loads).getByRole("checkbox", { name: "Incluir todas as cargas de Soja" })).toBeChecked();
     expect(screen.getByText("2 de 2 cargas incluídas. As que você tirar continuam recusadas pelo estoque.")).toBeInTheDocument();
     expect(text(screen.getByText("Saiu além do estoque", { selector: "dt" }).parentElement)).toBe("Saiu além do estoque346,65 sc (20.799 kg)");
-    const choices = screen.getByRole("radiogroup", { name: "O que fazer com o grão de Soja que saiu além do estoque?" });
+    const choices = screen.getByRole("group", { name: "O que fazer com o grão de Soja que saiu além do estoque?" });
     for (const option of within(choices).getAllByRole("radio")) expect(option).not.toBeChecked();
     expect(screen.queryByLabelText("Preço da sobra")).not.toBeInTheDocument();
     expect(text(screen.getByRole("heading", { name: "Resultado total" }).parentElement)).toBe(
@@ -290,7 +290,7 @@ describe("HarvestClosingFormPage", () => {
     const both = "Falta escolher o que fazer com o grão que saiu além do estoque, de Soja e Milho.";
     expect(await screen.findByText(both)).toBeInTheDocument();
     const surplusOf = (name: string) =>
-      within(screen.getByRole("radiogroup", { name: `O que fazer com o grão de ${name} que saiu além do estoque?` })).getByRole("radio", {
+      within(screen.getByRole("group", { name: `O que fazer com o grão de ${name} que saiu além do estoque?` })).getByRole("radio", {
         name: "Sobra técnica",
       });
     await user.click(surplusOf("Soja"));

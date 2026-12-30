@@ -428,7 +428,7 @@ inventory_grain_debt_list                  read       -        Listar dívidas d
 inventory_grain_debt_offset                closed     -        Abater dívida de grão
 inventory_grain_debt_summary               read       -        Consultar resumo das dívidas de grão
 inventory_grain_debt_waive                 closed     -        Não cobrar dívida de grão
-inventory_grain_debt_waive_reverse         closed     -        Estornar o Não cobrar da dívida de grão
+inventory_grain_debt_waive_reverse         closed     soft     Estornar o Não cobrar da dívida de grão
 inventory_harvest_costs                    read       -        Consultar custos da safra
 inventory_harvest_get                      read       -        Consultar safra
 inventory_harvest_list                     read       -        Listar safras

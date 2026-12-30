@@ -68,7 +68,7 @@ describe.each(cases)("insufficient_stock refusal: $name", ({ overrides, text, sh
 
     await userEvent.click(within(block).getByRole("button", { name: "Relançar no estoque" }));
     const dialog = await screen.findByRole("dialog");
-    expect(within(dialog).getByRole("status")).toHaveTextContent(`O estoque recusou este ticket antes: ${short}`);
+    expect(within(dialog).getAllByRole("status")[0]).toHaveTextContent(`O estoque recusou este ticket antes: ${short}`);
   });
 
   it("shows its text on the correction page inside a status region", async () => {

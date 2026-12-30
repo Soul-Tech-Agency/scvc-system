@@ -33,7 +33,7 @@ import { PARTNER_TYPES, partnerQueryOptions } from "@/lib/records/partners";
 import { productQueryOptions } from "@/lib/records/products";
 
 import { participantAliasQueryOptions, productAliasQueryOptions } from "../api/aliases";
-import { isManualTicket, manualOf } from "../lib/manual-ticket";
+import { MANUAL_APPROVAL_OFFERED, isManualTicket, manualOf } from "../lib/manual-ticket";
 import { useScales } from "../api/scales";
 import {
   useTicketCount,
@@ -140,7 +140,9 @@ const SHEET_KEYS = ["situacao", "sentido", "balanca_status", "origem", "balanca"
 
 const periodKeys = { periodo: parseAsString, de: parseAsString, ate: parseAsString };
 
-const SITUATION_OPTIONS = SITUATIONS.map((value) => ({ value, label: SITUATION_LABELS[value] }));
+const SITUATION_OPTIONS = SITUATIONS.filter(
+  (value) => MANUAL_APPROVAL_OFFERED || (value !== "esperando_aprovacao" && value !== "aprovacao_recusada"),
+).map((value) => ({ value, label: SITUATION_LABELS[value] }));
 const DIRECTION_OPTIONS = DIRECTIONS.map((value) => ({ value, label: DIRECTION_LABELS[value] }));
 const ORIGIN_OPTIONS = ORIGINS.map((value) => ({ value, label: ORIGIN_LABELS[value] }));
 const ROLE_OPTIONS = ROLE_FILTER_ORDER.map((value) => ({ value, label: PARTNER_TYPE_LABELS[value] }));

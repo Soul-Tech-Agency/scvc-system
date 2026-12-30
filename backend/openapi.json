@@ -26898,6 +26898,9 @@
         "operationId": "inventory_grain_debt_waive_reverse",
         "parameters": [
           {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
             "name": "action_id",
             "in": "path",
             "description": "The waiver's `action_id` in the history",
@@ -26906,9 +26909,6 @@
               "type": "string",
               "format": "uuid"
             }
-          },
-          {
-            "$ref": "#/components/parameters/XCompanyId"
           }
         ],
         "requestBody": {

@@ -43,7 +43,7 @@ BEGIN
          = OLD.company_id::text || ':' || OLD.owner_id::text || ':' || txid_current()::text
      AND NEW.reason = forgotten
      AND NEW.reversal_reason IS NOT DISTINCT FROM
-         CASE WHEN OLD.reversal_reason IS NOT NULL THEN forgotten END
+         (CASE WHEN OLD.reversal_reason IS NOT NULL THEN forgotten END)
      AND to_jsonb(NEW) - reasons = to_jsonb(OLD) - reasons THEN
     RETURN NEW;
   END IF;
