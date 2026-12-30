@@ -44,6 +44,7 @@ impl EventSubscriber for TicketStockReversalRequestedSubscriber {
                 ReverseTicketStockRequest {
                     ticket_id: payload.ticket_id,
                     movement_id: payload.movement_id,
+                    residue_movement_id: payload.residue_movement_id,
                     inbox: InboxEntry {
                         event_id: event.id,
                         subscriber: self.name(),

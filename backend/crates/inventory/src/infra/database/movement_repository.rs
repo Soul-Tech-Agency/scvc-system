@@ -242,13 +242,14 @@ async fn decrease(
 
 /// Lowers a balance that may end below zero. Returns the quantity left and the
 /// cost taken out, or `None` on overflow. While the balance covers the exit the
-/// cost is the average cost; when the exit crosses zero it is all the value
-/// that remained, and `value` ends at 0 (a negative row must carry no value,
-/// see `stock_balances_quantity_check`).
+/// cost is `fixed_cost` or the average cost; when the exit crosses zero it is all
+/// the value that remained, and `value` ends at 0 (a negative row must carry no
+/// value, see `stock_balances_quantity_check`).
 async fn decrease_below_zero(
     conn: &mut PgConnection,
     key: Key,
     moved: i64,
+    fixed_cost: Option<i64>,
 ) -> Result<Option<(i64, i64)>, RepositoryError> {
     // The row must exist so the next statement can lock it and read the value
     // it takes the cost from, even when another transaction creates it now.
@@ -275,7 +276,8 @@ async fn decrease_below_zero(
          UPDATE inventory.stock_balances b
          SET quantity = b.quantity - $5,
              value = CASE WHEN b.quantity > $5
-                          THEN b.value - round(b.value::numeric * $5 / b.quantity)::bigint
+                          THEN b.value - COALESCE($6::bigint,
+                                                  round(b.value::numeric * $5 / b.quantity)::bigint)
                           ELSE 0 END
          FROM current c
          WHERE b.company_id = c.company_id AND b.product_id = c.product_id
@@ -289,6 +291,7 @@ async fn decrease_below_zero(
     .bind(key.2)
     .bind(key.3)
     .bind(moved)
+    .bind(fixed_cost)
     .fetch_optional(&mut *conn)
     .await?)
 }
@@ -683,7 +686,11 @@ async fn apply_lines(
         let below_zero = policy == NegativePolicy::Always
             || (policy == NegativePolicy::OnConfirmation && confirmed);
         if below_zero {
-            let Some((left, taken)) = decrease_below_zero(conn, key, -line.quantity()).await?
+            // The residue entered at no cost, so undoing it leaves the value of the rest alone.
+            let fixed =
+                (movement.reversed_origin() == Some(OriginKind::TicketResidue)).then_some(0);
+            let Some((left, taken)) =
+                decrease_below_zero(conn, key, -line.quantity(), fixed).await?
             else {
                 return Ok(Err(Registration::Overflow(index, number)));
             };

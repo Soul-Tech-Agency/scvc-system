@@ -70,7 +70,7 @@ Who has it: the owner (a stock that can't be trusted, debts never charged), the 
 | S2 | **Grain debts: list and charge** at a typed price | AC-6 to AC-11 | the charge (G2) after R2 (R4-Q1) | ready; the list first, the charge after R2 |
 | S3 | **Waive a grain debt** | AC-12, AC-13 | S2; the general "Não cobrar" (`agent/po-waive`) for its record and screen | ready, aligned with the waive spec before design |
 | S4 | **Pay a debt with a delivery** | AC-14, AC-15 | S2; #128 for the sócio | ready |
-| S5 | **Residue from cleaning** | AC-16 to AC-23a | the Architect (C-10) | ready |
+| S5 | **Residue from cleaning** | AC-16 to AC-23a | the Architect (C-10) | AC-16 to AC-23 built, except the screen of AC-17's choice; the residue is switched off (`weighing`'s `RESIDUE_ACTIVE`) |
 | S6 | **Service price table and a charge per inbound ticket** (exit only when the contract says so) | AC-26 to AC-29 (with AC-26a, AC-27a) | the Architect ("Receber do cliente" and the per-ticket mode) | ready (G-18 decided 2026-12-15: charged at entry) |
 | S7 | **A payment spread over open charges, oldest first** | AC-30, AC-31 | S6 | ready, after S6 |
 | — | Split loads and over-delivery | AC-24, AC-25 | #121 (part 2), #130 | referenced (Q-14 decided 2026-12-14, Q-15 2026-12-11, Q-29 (estoque) 2026-12-15) |
@@ -110,7 +110,9 @@ A grain debt is a partner's balance below zero (owner × product × harvest). It
 
 Rules: [Residue from cleaning](../../../backend/crates/inventory/docs/tickets-and-purchases.md#residue-from-cleaning-resíduo-da-limpeza-quirera).
 
-Built: `weighing`'s half of AC-17 to AC-21 (sends the impurity, keeps and shows the answer, sends the residue back on a reversal), switched off by `RESIDUE_ACTIVE` until `inventory` posts and reverses both movements ([weighing, stock](../../../backend/crates/weighing/docs/stock.md)).
+Built, both halves of AC-17 to AC-21 and AC-23, switched off by `weighing`'s `RESIDUE_ACTIVE`: `weighing` sends the impurity, keeps and shows the answer, and sends the residue back on a reversal ([weighing, stock](../../../backend/crates/weighing/docs/stock.md)); `inventory` posts and reverses the residue with the grain (the rules above). It is turned on only in a release after the one with both halves, once the owner has chosen the residue products; from the first residue on, production never goes back past that release.
+
+Open with the user: whether an impurity discount zeroed on the ticket still leaves residue (built as no: without the discount the grain stayed whole with its owner), and whether a ticket from before the switch, undone and posted again, leaves it (built as yes, as any new load; the physical count corrects it).
 
 - **AC-16** [decided Q-9] Given a discount code of a scale, when a member with `discount_alias:update` marks it "Impureza", then it is kept on the `DiscountAlias` beside the `moisture` mark ([weighing, linking](../../../backend/crates/weighing/docs/linking.md#discountalias), `impurity`); a code is never both.
 - **AC-17** [decided Q-11 (a)] Given a grain product (Milho, Soja), then its residue product is chosen once per company in its settings ("Produto do resíduo da limpeza": an existing product measured in kg); a grain product with no residue product generates no residue, and the ticket screen says "Resíduo não lançado: defina o produto do resíduo de {produto}." In production the configuration points to the two existing products, creating none (user 2026-12-15 night 2): "Resíduo de Milho" (category `animal_feed`, subcategory `cracked_corn`, kg) and "Resíduo de Soja" (`animal_feed`, `soybean_meal`, kg); neither is `grain`, so their balances have no harvest. Residue is recognized by this configuration (or category `animal_feed`), never by category `grain`.

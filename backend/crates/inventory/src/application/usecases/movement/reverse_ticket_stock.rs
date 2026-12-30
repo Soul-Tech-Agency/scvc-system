@@ -23,6 +23,7 @@ use crate::enterprise::value_objects::movement::origin::MovementOrigin;
 pub struct ReverseTicketStockRequest {
     pub ticket_id: Uuid,
     pub movement_id: Uuid,
+    pub residue_movement_id: Option<Uuid>,
     pub inbox: InboxEntry,
 }
 
@@ -68,8 +69,17 @@ impl ReverseTicketStockUseCase {
         }) else {
             return self.reject(actor, &request, MOVEMENT_NOT_FOUND, None).await;
         };
+        // ADR 0046 R2.10: found by the ticket, so one that `weighing` lost track of leaves too.
+        let residues = self
+            .movement_repository
+            .find_by_origin(company_id, MovementOrigin::TicketResidue(request.ticket_id))
+            .await?;
         if let Some(reversal_id) = movement.reversed_by_id() {
-            let event = self.reversed(actor, &request, reversal_id);
+            let residue_reversal_id = residues
+                .iter()
+                .find(|residue| Some(residue.id()) == request.residue_movement_id)
+                .and_then(Movement::reversed_by_id);
+            let event = self.reversed(actor, &request, reversal_id, residue_reversal_id);
             let answered = self
                 .movement_repository
                 .answer(&request.inbox, &[event])
@@ -102,7 +112,24 @@ impl ReverseTicketStockUseCase {
                     && posted.created_at() == movement.created_at()
                     && posted.reversed_by_id().is_none()
             });
-        let posting: Vec<Movement> = std::iter::once(movement.clone()).chain(siblings).collect();
+        let residues: Vec<Movement> = residues
+            .into_iter()
+            .filter(|residue| residue.reversed_by_id().is_none())
+            .collect();
+        let residue_products = self
+            .product_repository
+            .find_many(
+                company_id,
+                &residues
+                    .iter()
+                    .map(|residue| residue.first_line().product_id())
+                    .collect::<Vec<_>>(),
+            )
+            .await?;
+        let posting: Vec<Movement> = std::iter::once(movement.clone())
+            .chain(siblings)
+            .chain(residues)
+            .collect();
         let Ok(reversals) = posting
             .iter()
             .map(|posted| Movement::reversal(posted, posted.occurred_at()))
@@ -110,7 +137,14 @@ impl ReverseTicketStockUseCase {
         else {
             return self.reject(actor, &request, INVALID, None).await;
         };
-        let category = product.category().category();
+        let category = |posted: &Movement| {
+            residue_products
+                .iter()
+                .find(|cleaned| cleaned.id() == posted.first_line().product_id())
+                .unwrap_or(&product)
+                .category()
+                .category()
+        };
         let records = |saved: &[Movement], negatives: &[NegativeBalance]| MovementRecords {
             actions: saved
                 .iter()
@@ -120,13 +154,18 @@ impl ReverseTicketStockUseCase {
                 .iter()
                 .zip(&posting)
                 .map(|(reversal, posted)| {
-                    movement_registered(actor, reversal, category, Some(posted))
+                    movement_registered(actor, reversal, category(posted), Some(posted))
                 })
-                .chain(
-                    saved
-                        .first()
-                        .map(|reversal| self.reversed(actor, &request, reversal.id())),
-                )
+                .chain(saved.first().map(|reversal| {
+                    let residue_reversal_id = saved
+                        .iter()
+                        .zip(&posting)
+                        .rfind(|(_, posted)| {
+                            matches!(posted.origin(), MovementOrigin::TicketResidue(_))
+                        })
+                        .map(|(reversal, _)| reversal.id());
+                    self.reversed(actor, &request, reversal.id(), residue_reversal_id)
+                }))
                 .collect(),
         };
         let accounts = match self
@@ -177,11 +216,12 @@ impl ReverseTicketStockUseCase {
         actor: &Actor,
         request: &ReverseTicketStockRequest,
         reversal_id: Uuid,
+        residue_reversal_id: Option<Uuid>,
     ) -> EventEnvelope {
         EventEnvelope::new(
             actor,
             &TicketStockReversed {
-                residue_reversal_id: None,
+                residue_reversal_id,
                 ticket_id: request.ticket_id,
                 company_id: actor.company_id(),
                 movement_id: reversal_id,
@@ -229,7 +269,9 @@ mod tests {
     use crate::application::ports::undo_check::UndoAccounts;
     use crate::application::repositories::fakes::movement_repository::FakeMovementRepository;
     use crate::application::repositories::fakes::product_repository::FakeProductRepository;
-    use crate::application::usecases::fixtures::{decode, entry, inbox, member, soybean, system};
+    use crate::application::usecases::fixtures::{
+        decode, entry, inbox, member, soybean, soybean_residue, system,
+    };
     use crate::enterprise::entities::movement::{MovementDraft, MovementLine};
     use crate::enterprise::entities::product::Product;
     use crate::enterprise::value_objects::movement::line_cost::LineCost;
@@ -269,6 +311,7 @@ mod tests {
         ReverseTicketStockRequest {
             ticket_id,
             movement_id,
+            residue_movement_id: None,
             inbox: inbox("inventory.TicketStockReversalRequested"),
         }
     }
@@ -958,5 +1001,175 @@ mod tests {
         .unwrap();
 
         assert_eq!(movements.held(), [UndoAccounts::from([(account, 3)])]);
+    }
+
+    fn residue_entry(residue: &Product, ticket_id: Uuid, quantity: i64) -> Movement {
+        Movement::new(MovementDraft {
+            origin: MovementOrigin::TicketResidue(ticket_id),
+            lines: entry(residue, None, None, quantity, 0).lines().to_vec(),
+            ..draft_of_ticket(residue, ticket_id)
+        })
+        .unwrap()
+    }
+
+    #[tokio::test]
+    async fn undoing_a_ticket_takes_its_residue_back_with_the_grain_even_when_it_was_sold() {
+        let (ticket_id, product, posted, _) = posted_ticket();
+        let company_id = product.company_id();
+        let mut residue = soybean_residue(company_id);
+        residue.remove();
+        let entered = residue_entry(&residue, ticket_id, 600);
+        let grain = (company_id, product.id(), None, None);
+        let own = (company_id, residue.id(), None, None);
+        let movements = Arc::new(
+            FakeMovementRepository::default()
+                .with_movement(posted.clone())
+                .with_movement(entered.clone())
+                .with_balance(grain, 1_000, 0)
+                .with_balance(own, 150, 0),
+        );
+        let usecase = ReverseTicketStockUseCase::new(
+            movements.clone(),
+            Arc::new(FakeProductRepository::with(vec![product, residue])),
+            Arc::new(FakeUndoCheck::default()),
+        );
+        let undo = || ReverseTicketStockRequest {
+            residue_movement_id: Some(entered.id()),
+            ..request(ticket_id, posted.id())
+        };
+
+        let outcome = usecase
+            .handle(&system(company_id), undo())
+            .await
+            .unwrap()
+            .data;
+
+        let Outcome::Registered(reversals) = &outcome else {
+            panic!("expected the reversals, got {outcome:?}")
+        };
+        assert_eq!(
+            reversals.iter().map(Movement::origin).collect::<Vec<_>>(),
+            [
+                MovementOrigin::Reversal(posted.id()),
+                MovementOrigin::Reversal(entered.id()),
+            ]
+        );
+        assert_eq!(reversals[1].occurred_at(), entered.occurred_at());
+        assert_eq!(movements.balance(grain), (0, 0));
+        assert_eq!(movements.balance(own), (-450, 0));
+        let events = movements.events();
+        assert_eq!(events.len(), 3);
+        let sent: MovementRegistered = decode(&events[1]);
+        assert_eq!(sent.category, "animal_feed");
+        assert_eq!(sent.reverses_id, Some(entered.id()));
+        assert_eq!(
+            (sent.source_ticket_id, sent.residue_of_ticket_id),
+            (None, Some(ticket_id))
+        );
+        let reversed: TicketStockReversed = decode(&events[2]);
+        assert_eq!(reversed.movement_id, reversals[0].id());
+        assert_eq!(reversed.residue_reversal_id, Some(reversals[1].id()));
+
+        let again = usecase
+            .handle(&system(company_id), undo())
+            .await
+            .unwrap()
+            .data;
+
+        assert_eq!(again, Outcome::AlreadyReversed(reversals[0].id()));
+        let answer: TicketStockReversed = decode(movements.events().last().unwrap());
+        assert_eq!(answer, reversed);
+        assert_eq!(movements.balance(own), (-450, 0));
+    }
+
+    #[tokio::test]
+    async fn an_undo_takes_every_residue_the_ticket_still_has_and_none_of_another_one() {
+        let (ticket_id, product, posted, _) = posted_ticket();
+        let company_id = product.company_id();
+        let residue = soybean_residue(company_id);
+        let forgotten = residue_entry(&residue, ticket_id, 500);
+        let entered = residue_entry(&residue, ticket_id, 600);
+        let of_another_ticket = residue_entry(&residue, Uuid::now_v7(), 70);
+        let of_another_company = residue_entry(&soybean_residue(Uuid::now_v7()), ticket_id, 80);
+        let own = (company_id, residue.id(), None, None);
+        let mut movements = FakeMovementRepository::default()
+            .with_balance((company_id, product.id(), None, None), 1_000, 0)
+            .with_balance(own, 1_170, 0);
+        for movement in [
+            &posted,
+            &forgotten,
+            &entered,
+            &of_another_ticket,
+            &of_another_company,
+        ] {
+            movements = movements.with_movement(movement.clone());
+        }
+        let movements = Arc::new(movements);
+
+        ReverseTicketStockUseCase::new(
+            movements.clone(),
+            Arc::new(FakeProductRepository::with(vec![product, residue])),
+            Arc::new(FakeUndoCheck::default()),
+        )
+        .handle(
+            &system(company_id),
+            ReverseTicketStockRequest {
+                residue_movement_id: Some(of_another_ticket.id()),
+                ..request(ticket_id, posted.id())
+            },
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(movements.balance(own), (70, 0));
+        let stored = movements.stored();
+        let reversal_of = |original: &Movement| {
+            stored
+                .iter()
+                .find(|movement| movement.id() == original.id())
+                .and_then(Movement::reversed_by_id)
+        };
+        assert!(reversal_of(&forgotten).is_some());
+        assert_eq!(reversal_of(&of_another_ticket), None);
+        assert_eq!(reversal_of(&of_another_company), None);
+        let reversed: TicketStockReversed = decode(movements.events().last().unwrap());
+        assert!(reversed.residue_reversal_id.is_some());
+        assert_eq!(reversed.residue_reversal_id, reversal_of(&entered));
+    }
+
+    #[tokio::test]
+    async fn a_refused_undo_leaves_the_residue_in_the_stock() {
+        let (ticket_id, product, posted, _) = posted_ticket();
+        let company_id = product.company_id();
+        let residue = soybean_residue(company_id);
+        let entered = residue_entry(&residue, ticket_id, 600);
+        let own = (company_id, residue.id(), None, None);
+        let movements = Arc::new(
+            FakeMovementRepository::default()
+                .with_movement(posted.clone())
+                .with_movement(entered.clone())
+                .with_balance((company_id, product.id(), None, None), 999, 0)
+                .with_balance(own, 600, 0),
+        );
+
+        let outcome = ReverseTicketStockUseCase::new(
+            movements.clone(),
+            Arc::new(FakeProductRepository::with(vec![product, residue])),
+            Arc::new(FakeUndoCheck::default()),
+        )
+        .handle(
+            &system(company_id),
+            ReverseTicketStockRequest {
+                residue_movement_id: Some(entered.id()),
+                ..request(ticket_id, posted.id())
+            },
+        )
+        .await
+        .unwrap()
+        .data;
+
+        assert_eq!(outcome, Outcome::Rejected("insufficient_stock"));
+        assert_eq!(movements.stored().len(), 2);
+        assert_eq!(movements.balance(own), (600, 0));
     }
 }

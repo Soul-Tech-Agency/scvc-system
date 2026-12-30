@@ -289,7 +289,7 @@ function HowToFix({ movement }: { movement: Movement }) {
     const href = originHref(movement, links);
     if (href) actions.push({ label: "Ver o fechamento", href });
     if (canRegister) actions.push({ label: "Registrar ajuste", href: `${LIST_PATH}/novo?tipo=adjustment` });
-  } else if (movement.origin === "ticket") {
+  } else if (movement.origin === "ticket" || movement.origin === "ticket_residue") {
     text =
       "Este movimento veio de um ticket da balança. Para desfazer, desfaça o lançamento no ticket.";
     const href = originHref(movement, links);
