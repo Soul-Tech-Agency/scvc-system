@@ -44,7 +44,7 @@ A semantic list with a heading, one item per ticket, in the order of the answer.
 - **Reported and empty**: the title without a count and "Nenhum ticket em andamento."
 - **Empty and old** (`last_reported_at` more than 10 minutes ago): "Atualizado pela balança em {dd/mm/aaaa HH:mm}" in its place, because an old answer does not say the yard is empty now. With several scales it is the latest report of any of them.
 - **More than 100** (`meta.total`): the last line says "Mostrando 100 de {n}."
-- **Error** on the first read: "Não foi possível carregar os tickets em andamento." and "Tentar de novo"; the tickets list works as before. On a later read: the last answer stays, with "Não foi possível atualizar." and "Tentar de novo".
+- **Error** on the first read: nothing appears, because the screen cannot tell whether a scale ever reported; the next read, 30 seconds later, recovers by itself, and the tickets list works as before. On a later read: the last answer stays, with "Não foi possível atualizar." and "Tentar de novo".
 - **No permission** (403): the block is not drawn.
 
 ## Accessibility

@@ -49,7 +49,7 @@ fn open_ticket(read: &SourceRead) -> Option<Value> {
         ("customer_name", details.customer_name.as_deref()),
         ("tractor_plate", details.tractor_plate.as_deref()),
     ] {
-        if let Some(value) = value {
+        if let Some(value) = value.filter(|value| accepted(value)) {
             ticket.insert(name.into(), json!(value));
         }
     }
@@ -65,6 +65,11 @@ fn open_ticket(read: &SourceRead) -> Option<Value> {
         ticket.insert("first_weighing_at".into(), json!(presence::format_time(at)));
     }
     Some(Value::Object(ticket))
+}
+
+/// One text the server refuses would stop the whole list, so it is left out.
+fn accepted(text: &str) -> bool {
+    text.chars().count() <= 200 && !text.chars().any(char::is_control)
 }
 
 /// How long the list waits after an answer that did not take it. A server without the route, or

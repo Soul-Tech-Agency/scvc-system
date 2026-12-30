@@ -54,6 +54,28 @@ fn ids(list: &Value) -> Vec<&str> {
 }
 
 #[test]
+fn a_text_the_server_refuses_is_left_out_and_the_ticket_stays() {
+    let odd = SourceRead::Open {
+        external_id: "5".into(),
+        closing_since: None,
+        details: Some(scale_core::OpenDetails {
+            product_name: Some("Milho\u{7}".into()),
+            producer_name: Some("a".repeat(201)),
+            customer_name: Some("b".repeat(200)),
+            ..Default::default()
+        }),
+    };
+    assert_eq!(
+        open_list::body(&[odd]),
+        json!({ "tickets": [{
+            "external_id": "5",
+            "situation": "weighing",
+            "customer_name": "b".repeat(200),
+        }] })
+    );
+}
+
+#[test]
 fn the_body_says_only_what_the_scale_knows() {
     let waiting = SourceRead::Open {
         external_id: "2".into(),

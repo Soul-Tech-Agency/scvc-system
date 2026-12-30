@@ -16,7 +16,6 @@ import { DirectionBadge } from "./ticket-badges";
 export const IN_PROGRESS_TITLE = "Em andamento na balança";
 export const IN_PROGRESS_DESCRIPTION = "Ainda não terminaram a pesagem e não entram no estoque.";
 export const NONE_TEXT = "Nenhum ticket em andamento.";
-export const LOAD_FAILED_TEXT = "Não foi possível carregar os tickets em andamento.";
 export const REFRESH_FAILED_TEXT = "Não foi possível atualizar.";
 const OLD_REPORT_AFTER = 10 * 60_000;
 const SHOWN_ON_PHONE = 3;
@@ -84,14 +83,14 @@ export function TicketsInProgress({ showScale }: { showScale: boolean }) {
   const [showsAll, setShowsAll] = useState(false);
 
   if (isForbidden(error)) return null;
-  if (data ? !data.last_reported_at : errorUpdatedAt === 0) return null;
+  if (!data?.last_reported_at) return null;
 
-  const total = data?.meta.total ?? 0;
-  const received = data?.data ?? [];
+  const total = data.meta.total;
+  const received = data.data;
   const folds = isPhone && received.length > SHOWN_ON_PHONE;
   const shown = folds && !showsAll ? received.slice(0, SHOWN_ON_PHONE) : received;
   const readAt = Math.max(dataUpdatedAt, errorUpdatedAt);
-  const lastReport = data?.last_reported_at;
+  const lastReport = data.last_reported_at;
   const retry = () => void refetch();
 
   return (
@@ -99,16 +98,15 @@ export function TicketsInProgress({ showScale }: { showScale: boolean }) {
       <h2 id={HEADING_ID} className="font-semibold">
         {total > 0 ? `${IN_PROGRESS_TITLE} (${formatCount(total)})` : IN_PROGRESS_TITLE}
       </h2>
-      {data ? null : <ErrorAlert message={LOAD_FAILED_TEXT} onRetry={retry} />}
       {total > 0 ? <p className="text-sm text-muted-foreground">{IN_PROGRESS_DESCRIPTION}</p> : null}
-      {total === 0 && lastReport ? (
+      {total === 0 ? (
         isOldReport(lastReport, readAt) ? (
           <OldReport reportedAt={lastReport} />
         ) : (
           <p className="text-sm text-muted-foreground">{NONE_TEXT}</p>
         )
       ) : null}
-      {data && error ? <ErrorAlert message={REFRESH_FAILED_TEXT} onRetry={retry} /> : null}
+      {error ? <ErrorAlert message={REFRESH_FAILED_TEXT} onRetry={retry} /> : null}
       {shown.length > 0 ? (
         <ul id={LIST_ID} className="divide-y">
           {shown.map((ticket) => (

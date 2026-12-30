@@ -15,7 +15,6 @@ import { aScale, aTicket, anOpenTicket } from "../test/factories";
 import { renderPage, serveScales, serveTickets } from "../test/helpers";
 import {
   IN_PROGRESS_DESCRIPTION,
-  LOAD_FAILED_TEXT,
   NONE_TEXT,
   REFRESH_FAILED_TEXT,
   TicketsInProgress,
@@ -205,18 +204,15 @@ describe("TicketsInProgress", () => {
     expect(screen.queryByRole("button")).not.toBeInTheDocument();
   });
 
-  it("shows a failure to load with a retry that recovers", async () => {
+  it("draws nothing when the first read fails, and appears when a later one works", async () => {
     failOpenTickets();
     renderPage(<TicketsInProgress showScale={false} />);
-
-    expect(await screen.findByText(LOAD_FAILED_TEXT)).toBeInTheDocument();
-    expect(screen.queryByText(NONE_TEXT)).not.toBeInTheDocument();
+    await expect(screen.findByRole("region", undefined, { timeout: 300 })).rejects.toThrow();
 
     serveOpenTickets([anOpenTicket()]);
-    await userEvent.click(screen.getByRole("button", { name: "Tentar de novo" }));
+    returnToTheWindow();
 
     expect(await screen.findByRole("listitem")).toBeInTheDocument();
-    expect(screen.queryByText(LOAD_FAILED_TEXT)).not.toBeInTheDocument();
   });
 
   it("reads again on returning to the window, and keeps the last answer when that fails", async () => {
@@ -256,8 +252,8 @@ describe("TicketsPage with the tickets in progress", () => {
     serveTickets(() => [aTicket()]);
     renderPage(<TicketsPage />);
 
-    expect(await screen.findByText(LOAD_FAILED_TEXT)).toBeInTheDocument();
     expect(await screen.findByRole("table", { name: "Lista de tickets da balança" })).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: /Em andamento/ })).not.toBeInTheDocument();
   });
 
   it("does not ask for them without ticket:read", async () => {
