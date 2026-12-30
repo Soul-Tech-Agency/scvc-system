@@ -454,7 +454,24 @@ impl Sale {
         )
     }
 
+    /// Shared between contracts, or partly in one: this version would lose the parts on writing.
+    pub fn check_not_split(&self) -> Result<(), DomainError> {
+        if self.allocations.active().is_empty() || self.whole_allocation().is_some() {
+            return Ok(());
+        }
+        Err(DomainError::Rule {
+            code: "sale_split_locked",
+            message: "Há uma venda dividida entre contratos envolvida, e nesta versão do sistema ela não pode ser alterada."
+                .to_string(),
+        })
+    }
+
+    pub fn is_split(&self) -> bool {
+        self.check_not_split().is_err()
+    }
+
     pub fn check_pending(&self) -> Result<(), DomainError> {
+        self.check_not_split()?;
         if self.status == CommercialStatus::Pending {
             return Ok(());
         }
@@ -587,6 +604,7 @@ impl Sale {
         price_per_sack: i64,
         available: i64,
     ) -> Result<Option<SaleItem>, DomainError> {
+        self.check_not_split()?;
         let Some(index) = self.items.iter().position(|item| !item.is_priced()) else {
             return Ok(None);
         };
@@ -657,6 +675,29 @@ mod tests {
         assert_eq!(sale.sold_on(), "2026-03-10".parse::<NaiveDate>().unwrap());
         assert_eq!(sale.unpriced_quantity(), 30_000_000);
         assert_eq!(sale.value(), None);
+    }
+
+    #[test]
+    fn a_split_sale_is_neither_priced_nor_changed() {
+        let mut split = sale(MovementKind::Exit, None, 1_000);
+        split
+            .allocations
+            .replace(
+                &[AllocationLine {
+                    target_id: Uuid::now_v7(),
+                    quantity: 400,
+                }],
+                1_000,
+                AllocationChange::replaced(None),
+            )
+            .unwrap();
+
+        assert!(split.check_pending().is_err());
+        assert!(
+            split
+                .take_from_fixation(Uuid::now_v7(), 6_000, 400)
+                .is_err()
+        );
     }
 
     #[test]

@@ -188,6 +188,8 @@ pub struct Book {
     payable: Option<Title>,
     payable_before: Option<Title>,
     removed_payable: Option<Title>,
+    /// What the payable keeps above its live commissions: the settled part of reversed ones.
+    carried: i64,
 }
 
 impl Book {
@@ -204,6 +206,7 @@ impl Book {
             payable: None,
             payable_before: None,
             removed_payable: None,
+            carried: 0,
         };
         if let Some(fixed) = Commission::fixed(&book.brokerage) {
             book.add(fixed);
@@ -227,6 +230,15 @@ impl Book {
             TitleOrigin::Brokerage(brokerage.id()),
         )
         .await?;
+        let earned: i64 = commissions.iter().map(Commission::counted).sum();
+        let carried = payable
+            .as_ref()
+            .filter(|_| {
+                commissions
+                    .iter()
+                    .any(|commission| commission.status() == CommissionStatus::Reversed)
+            })
+            .map_or(0, |payable| (payable.amount() - earned).max(0));
         Ok(Self {
             contract: contract.clone(),
             stored: commissions.iter().map(Commission::id).collect(),
@@ -238,6 +250,7 @@ impl Book {
             payable_before: payable.clone(),
             payable,
             removed_payable: None,
+            carried,
         })
     }
 
@@ -320,7 +333,7 @@ impl Book {
         if value <= 0 {
             return true;
         }
-        let after = self.total() - value;
+        let after = self.total() + self.carried - value;
         match payable.settled() {
             0 => after >= 0,
             paid => after >= paid,
@@ -346,13 +359,22 @@ impl Book {
     }
 
     pub fn remove(&mut self) {
-        self.state = State::Deleted;
-        let stored = std::mem::take(&mut self.commissions);
-        self.deleted = stored
-            .into_iter()
-            .filter(|commission| self.stored.contains(&commission.id()))
-            .collect();
-        self.changed.clear();
+        if self
+            .commissions
+            .iter()
+            .any(|commission| commission.status() == CommissionStatus::Reversed)
+        {
+            self.drop_live();
+            self.end();
+        } else {
+            self.state = State::Deleted;
+            let stored = std::mem::take(&mut self.commissions);
+            self.deleted = stored
+                .into_iter()
+                .filter(|commission| self.stored.contains(&commission.id()))
+                .collect();
+            self.changed.clear();
+        }
         if let Some(mut payable) = self.payable.take() {
             payable.remove();
             self.removed_payable = Some(payable);
@@ -388,6 +410,19 @@ impl Book {
         let rate = terms.rate;
         if old == rate {
             return Ok(());
+        }
+        if !(old.is_fixed() && rate.is_fixed())
+            && repositories
+                .sales
+                .of_contract(self.contract.company_id(), self.contract.id())
+                .await?
+                .iter()
+                .any(|sale| sale.status() != CommercialStatus::Canceled && sale.is_split())
+        {
+            return Err(rule(
+                "brokerage_split_locked",
+                "Este contrato tem venda dividida entre contratos, e nesta versão do sistema a comissão por entrega não pode ser mudada.",
+            ));
         }
         if old.is_fixed() != rate.is_fixed() {
             self.drop_live();
@@ -445,7 +480,7 @@ impl Book {
         if self.state == State::Deleted {
             return Ok(None);
         }
-        let target = self.total();
+        let target = self.total() + self.carried;
         let broker_id = self.brokerage.broker_id();
         match (self.brokerage.due_on(), self.payable.take()) {
             (Some(due_on), Some(mut payable)) => {

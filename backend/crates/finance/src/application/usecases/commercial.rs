@@ -375,6 +375,7 @@ pub async fn undo_sale(
     mut sale: Sale,
     changes: &mut Changes,
 ) -> Result<Sale, UseCaseError> {
+    sale.check_not_split()?;
     let company_id = actor.company_id();
     if sale.is_priced_by_fixations() {
         let titles = fixation_titles(repositories, company_id, &sale).await?;
