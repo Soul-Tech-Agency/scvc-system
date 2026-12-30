@@ -14,7 +14,7 @@ use crate::enterprise::value_objects::salary_stops::SalaryStops;
 
 /// The codes finance refuses a launch with (ADR 0015, Decision 10; Erratum 2 E2-1: a
 /// payment that already exists, canceled or not, is answered `Registered`, never refused), and
-/// `waiting_cancellation` and `other_record_salary`, the ledger's own.
+/// `waiting_cancellation`, the ledger's own; `other_record_salary` comes from both.
 #[cfg(test)]
 pub const REJECTION_CODES: &[&str] = &[
     "partner_not_employee",

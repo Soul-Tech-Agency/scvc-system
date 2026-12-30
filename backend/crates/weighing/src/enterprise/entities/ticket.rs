@@ -2139,7 +2139,7 @@ impl Ticket {
 
     /// A version that moves the stock waits for a person when the ticket was ever posted or
     /// corrected by hand, when another change is waiting, or when it marks or unmarks "pesagem
-    /// avulsa".
+    /// avulsa". While an accepted change is being reversed every version waits.
     pub fn resend_at(
         &mut self,
         fingerprint: &str,
@@ -2151,7 +2151,11 @@ impl Ticket {
             matches!(change.field.as_str(), "tractor_plate" | "trailer_plates")
                 && self.keeps_plate(&change.field)
         });
+        let reverting = self
+            .pending_scale_change()
+            .is_some_and(|change| change.status() == ScaleChangeStatus::Reverting);
         if kept_plate
+            || reverting
             || edited.moves
                 && (self.was_ever_posted()
                     || self.corrected_by_hand()

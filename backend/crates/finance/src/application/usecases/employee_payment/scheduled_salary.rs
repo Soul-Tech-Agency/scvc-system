@@ -36,9 +36,9 @@ use crate::enterprise::value_objects::title_origin::TitleOrigin;
 
 /// The code of a business refusal, from the set ADR 0015 gives `staff`: `partner_not_employee`,
 /// `not_found` (the partner or the category, in the event's company), `category_kind_mismatch`,
-/// `invalid` (any field), and `paid_by_hand` (ADR 0015 C1-S1b), `period_closed` (ADR 0045) or
-/// `another_salary_paid`, all decided in `attempt`. Anything else (the database, a port that
-/// failed) is transient and
+/// `invalid` (any field), and `paid_by_hand` (ADR 0015 C1-S1b), `period_closed` (ADR 0045),
+/// `another_salary_paid` or `other_record_salary`, all decided in `attempt`. Anything else (the
+/// database, a port that failed) is transient and
 /// returned so the outbox redelivers.
 const PERIOD_CLOSED: &str = "period_closed";
 
@@ -167,10 +167,12 @@ impl RegisterScheduledSalaryUseCase {
                     Some("paid_by_hand")
                 } else if month_closed(&self.repositories, &payment).await? {
                     Some(PERIOD_CLOSED)
+                } else if guard.scheduled.is_empty() {
+                    None
                 } else if self.another_paid(company_id, &guard).await? {
                     Some("another_salary_paid")
                 } else {
-                    None
+                    Some("other_record_salary")
                 };
                 changes.salary_month = Some(guard);
                 if let Some(code) = refusal {
@@ -314,8 +316,8 @@ impl RegisterScheduledSalaryUseCase {
         Ok(outcome)
     }
 
-    /// Whether another automatic salary of the month has a payment: launching one more would pay
-    /// the month twice (a kind changed while the old record's salary was being paid).
+    /// Whether another automatic salary of the month has a payment. Paid or not, it refuses the
+    /// launch (two records of the person would be paid the same month twice); the code says which.
     async fn another_paid(
         &self,
         company_id: Uuid,
@@ -326,9 +328,6 @@ impl RegisterScheduledSalaryUseCase {
             .iter()
             .map(|(id, _)| TitleOrigin::EmployeePayment(*id))
             .collect();
-        if origins.is_empty() {
-            return Ok(false);
-        }
         let titles = self
             .repositories
             .titles

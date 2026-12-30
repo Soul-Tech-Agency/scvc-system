@@ -47428,7 +47428,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Without `settlement:create` and `account:read` in both companies, or an integration key (`forbidden`) */
+            /** @description Missing `settlement:create` and `account:read` in both companies, or an integration key (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -47521,7 +47521,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Without `settlement:create` and `account:read` in both companies, or an integration key (`forbidden`) */
+            /** @description Missing `settlement:create` and `account:read` in both companies, or an integration key (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -47615,7 +47615,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Without `settlement:delete` in either company, or an integration key (`forbidden`) */
+            /** @description Missing `settlement:delete` in either company, or an integration key (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -47702,7 +47702,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Without `title:read`, or an integration key (`forbidden`) */
+            /** @description Missing `title:read`, or an integration key (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;

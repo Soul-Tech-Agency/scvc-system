@@ -34,6 +34,8 @@ use crate::enterprise::entities::account::Account;
 use crate::enterprise::entities::category::Category;
 use crate::enterprise::value_objects::account_kind::AccountKind;
 
+mod two_launches;
+
 const MONTH: &str = "2026-10-01";
 const WAIT: Duration = Duration::from_secs(30);
 
@@ -435,8 +437,8 @@ async fn a_settlement_while_the_manual_registration_waits_turns_it_into_a_warnin
     assert!(!pg.title_removed(title_id).await);
 }
 
-/// The other automatic salary of the month is paid while a launch waits: the launch decides again
-/// and is refused.
+/// The other automatic salary of the month is paid while a launch waits: the launch is refused all
+/// the same.
 #[sqlx::test(migrations = false)]
 async fn a_settlement_while_another_launch_waits_refuses_the_launch(pool: PgPool) {
     let pg = Pg::new(&pool).await;
@@ -455,7 +457,7 @@ async fn a_settlement_while_another_launch_waits_refuses_the_launch(pool: PgPool
     assert_eq!(
         finish(second).await.unwrap(),
         RegisterScheduledSalaryOutcome::Rejected {
-            code: "another_salary_paid".to_string()
+            code: "other_record_salary".to_string()
         }
     );
     assert!(pg.unsettled_registered().await.is_empty());
