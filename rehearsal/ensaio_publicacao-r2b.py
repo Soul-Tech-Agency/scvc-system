@@ -40,9 +40,15 @@ ITENS = (
     "nova: baixa nos dois lados recusada",
     "volta: ticket dividido aparece e conta uma vez",
     "volta: conta estornada continua visível",
-    "volta: o que ela não lê se comporta como o documentado",
+    "volta: salário parado se comporta como o documentado",
+    "volta: corretagem sobre o líquido é recusada",
+    "volta: cotação guardada como referência não se apaga",
     "ida de novo: ticket dividido aparece e conta uma vez",
 )
+
+
+(NOS_DOIS, DIVIDIDO, ESTORNADA, SALARIO, LIQUIDO, COTACAO, DIVIDIDO_DE_NOVO) = ITENS
+REPETIDO = "volta: o mesmo pedido repetido não cria duas contas da venda"
 
 
 class Montagem(r1.Montagem):
@@ -61,16 +67,62 @@ class Montagem(r1.Montagem):
             raise Parada(f"DEFEITO DE LANÇAMENTO: a volta não leva as migrations da nova: {', '.join(fora[:5])}")
         return r1.VOLTA
 
+    def confere_imagens(self):
+        # O relatorio conta textos distintos: duas migrations com o mesmo texto contam uma vez.
+        for arvore in self.arvores:
+            textos = {}
+            for chave, (blob, _) in self.migs[arvore].items():
+                textos.setdefault(blob, []).append(f"{chave[0]} {chave[1]}")
+            iguais = [" = ".join(chaves) for chaves in textos.values() if len(chaves) > 1]
+            if iguais:
+                self.nota(f"árvore {arvore[:12]}: {len(self.migs[arvore])} migrations, {len(textos)} textos distintos; "
+                          f"texto idêntico em {'; '.join(iguais)}")
+        super().confere_imagens()
+
     def escreve(self, fim=None):
         super().escreve(fim)
-        if self.pasta and (relatorio := self.pasta / "relatorio.md").is_file():
-            texto = relatorio.read_text(encoding="utf-8")
-            relatorio.write_text(texto.replace("Volta = código de 0198102c com as migrations da nova.",
-                                               f"Volta = {r1.VOLTA[:9]}."), encoding="utf-8")
+        if not (self.pasta and (relatorio := self.pasta / "relatorio.md").is_file()):
+            return
+        texto = relatorio.read_text(encoding="utf-8").replace(
+            "Volta = código de 0198102c com as migrations da nova.", f"Volta = {r1.VOLTA[:9]}.")
+        # Os itens do banco ficam no estado, e nao aqui: sem esta tabela o relatorio nao os mostrava.
+        linhas = [f"| {nome} | {'SIM' if certo else 'NÃO'} | {detalhe.replace('|', '/').replace(chr(10), ' ')} |"
+                  for estado in self.estados for nome, (certo, detalhe) in estado.itens.items()]
+        if linhas:
+            texto += "\n".join(["", "## Itens do banco: ida, volta e ida de novo", "",
+                                "| Item | Resultado | Detalhe |", "|---|---|---|", *linhas, ""])
+        relatorio.write_text(texto, encoding="utf-8")
 
 
 class Estado(r1.Estado):
+    def anota(self, nome, certo, detalhe=""):
+        """Como marca, sem parar: um NÃO aqui não esconde as outras provas, e o resultado final continua NÃO."""
+        self.itens[self.item(nome)] = (bool(certo), self.esconde(detalhe))
+        self.diz(f"{'SIM' if certo else 'NÃO'}  {nome}{': ' + detalhe if detalhe else ''}")
+        self.escreve()
+
+    def marca(self, nome, certo, detalhe=""):
+        # Uma rota diferente na volta nao impede as provas seguintes: fica NÃO e o ensaio continua.
+        curto = nome.removeprefix(self.item(""))
+        if curto == "volta: toda rota de leitura que abria continua abrindo":
+            return self.anota(curto, certo, detalhe)
+        return super().marca(nome, certo, detalhe)
+
+    def tenta(self, nomes, passo):
+        """Roda um passo que só serve a estas provas; recusado, elas saem NÃO com a resposta."""
+        try:
+            passo()
+            return True
+        except Exception as erro:
+            if str(erro).startswith(("interrompido", "passou do limite", "parado")):
+                raise
+            for nome in nomes:
+                self.anota(nome, False, f"{type(erro).__name__}: {erro}")
+                self.recusadas.add(nome)
+            return False
+
     def prepara(self):
+        self.recusadas = set()
         super().prepara()
         for nome in ITENS:
             self.planeja(self.item(nome))
@@ -92,12 +144,19 @@ class Estado(r1.Estado):
     def funcionario_com_salario(self, empresa, nome):
         parceiro = self.api("POST", "/partners", {"name": nome, "types": ["employee"], "person_kind": "individual"},
                             empresa=empresa)["id"]
-        return self.api("POST", "/employees", {"partner_id": parceiro, "salary": 200_000, "pay_day": 5,
-                                               "admitted_on": self.hoje.isoformat()}, empresa=empresa)["id"]
+        # Registrado: paga no 5o dia util (sem pay_day) e exige funcao e categoria de despesa.
+        return self.api("POST", "/employees", {
+            "partner_id": parceiro, "kind": "registered", "job_title": "Ajudante", "salary": 200_000,
+            "salary_category_id": self.alvos[empresa]["despesa"], "admitted_on": self.hoje.isoformat()},
+            empresa=empresa)["id"]
 
     def cria_dados(self):
         mes = super().cria_dados()
-        self.parado = self.funcionario_com_salario(self.empresas[0], "Funcionário Inventado Um")
+
+        def funcionario():
+            self.parado = self.funcionario_com_salario(self.empresas[0], "Funcionário Inventado Um")
+
+        self.tenta([SALARIO], funcionario)
         return mes
 
     def venda_nova(self, placa, kg):
@@ -123,10 +182,16 @@ class Estado(r1.Estado):
 
     def grava_na_nova(self):
         """Uma linha, pela API da nova, de cada coisa que a volta precisa ler ou tem de recusar."""
-        e = self.empresas[0]
-        a, (produto, safra) = self.alvos[e], self.produto2[e]
+        self.tenta([DIVIDIDO, ESTORNADA, DIVIDIDO_DE_NOVO], self.grava_divisao)
+        self.tenta([NOS_DOIS], self.pede_nos_dois)
+        if SALARIO not in self.recusadas:
+            self.tenta([SALARIO], self.grava_salario)
+        self.tenta([LIQUIDO], self.grava_liquido)
+        self.tenta([COTACAO], self.grava_cotacao)
 
-        # Ticket dividido em dois contratos; ligar antes ao primeiro faz a divisao estornar a conta inteira.
+    def grava_divisao(self):
+        """Ticket dividido em dois contratos; ligar antes ao primeiro faz a divisao estornar a conta inteira."""
+        e = self.empresas[0]
         self.partes = {self.contrato(): 6_000_000, self.contrato(): 4_000_000}
         self.venda = self.venda_nova("MNO1P23", 10_000)
         self.api("PATCH", f"/sales/{self.venda}", {"contract_id": next(iter(self.partes))}, empresa=e)
@@ -139,8 +204,14 @@ class Estado(r1.Estado):
         if not estornadas:
             raise Parada("a divisão não estornou nenhuma conta: não há o que provar sobre contas estornadas")
         self.estornada = estornadas[0][0]
+        self.extras += [("/sales/{id}", f"/sales/{self.venda}"), ("/titles/{id}", f"/titles/{self.estornada}")]
+        for contrato in self.partes:
+            self.extras += [("/contracts/{id}", f"/contracts/{contrato}"),
+                            ("/sales?contract_id=", f"/sales?contract_id={contrato}")]
 
-        # Baixa nos dois lados: desligada de proposito.
+    def pede_nos_dois(self):
+        """Baixa nos dois lados: desligada de proposito."""
+        e = self.empresas[0]
         caixa = self.api("POST", "/accounts", {"name": "Caixa 2b", "kind": "cash", "opening_balance": 1_000_000,
                                                "opening_on": self.hoje.isoformat()}, empresa=e)["id"]
         outra = self.sql(f"SELECT id FROM finance.accounts WHERE company_id = '{self.empresas[1]}' LIMIT 1")[0][0]
@@ -149,45 +220,52 @@ class Estado(r1.Estado):
         codigo, corpo = self.pede(e, "POST", "/intercompany-settlements/both-sides", {
             "title_id": self.deve, "version": self.api("GET", f"/titles/{self.deve}", empresa=e)["version"],
             "account_id": caixa, "other_account_id": outra, "amount": 1_000, "settled_on": self.hoje.isoformat()})
-        self.marca(self.item("nova: baixa nos dois lados recusada"),
-                   400 <= codigo < 500 and "both_sides_payment_off" in json.dumps(corpo) and self.sql(baixas) == antes,
-                   f"respondeu {codigo}; baixas antes e depois iguais: {self.sql(baixas) == antes}")
+        iguais = self.sql(baixas) == antes
+        self.anota(NOS_DOIS, 400 <= codigo < 500 and "both_sides_payment_off" in json.dumps(corpo) and iguais,
+                   f"respondeu {codigo}: {json.dumps(corpo)[:200]}; baixas antes e depois iguais: {iguais}")
 
-        # Salario parado: o do funcionario da antiga e o de um que a volta vai apagar.
+    def grava_salario(self):
+        """Salario parado: o do funcionario da antiga e o de um que a volta vai apagar."""
+        e = self.empresas[0]
         self.apagado = self.funcionario_com_salario(e, "Funcionário Inventado Dois")
         for funcionario in (self.parado, self.apagado):
             self.api("POST", f"/employees/{funcionario}/salary-launches/stop",
                      {"month": self.hoje.strftime("%Y-%m"), "reason": "Parada inventada do ensaio."}, empresa=e)
+        self.lancamentos = self.salarios()
+        self.extras.append(("/employees/{id}/salary-launches", f"/employees/{self.parado}/salary-launches"))
 
-        # Corretagem sobre o liquido, que a volta nao calcula.
-        corretor = self.api("POST", "/partners", {"name": "Corretor Inventado", "types": ["broker"],
-                                                  "person_kind": "individual"}, empresa=e)["id"]
-        produtor = self.api("POST", "/partners", {"name": "Produtor Inventado", "types": ["producer"],
-                                                  "person_kind": "individual"}, empresa=e)["id"]
+    def pessoa_de_fora(self, nome, tipo):
+        return self.api("POST", "/partners", {"name": nome, "types": [tipo], "person_kind": "individual"},
+                        empresa=self.empresas[0])["id"]
+
+    def compra_solta(self, produtor):
+        produto, safra = self.produto2[self.empresas[0]]
+        return {"producer_id": produtor, "product_id": produto, "harvest_id": safra, "quantity": 600_000,
+                "purchased_on": self.hoje.isoformat(), "confirm_negative_balance": True}
+
+    def grava_liquido(self):
+        """Corretagem sobre o liquido, que a volta nao calcula."""
+        corretor = self.pessoa_de_fora("Corretor Inventado", "broker")
+        produtor = self.pessoa_de_fora("Produtor Inventado", "producer")
         self.liquido = self.contrato(kind="purchase", partner_id=produtor, brokerage={
             "broker_id": corretor, "rate": {"kind": "percentage", "value": "0.50"}, "on_net": True,
             "due_on": (self.hoje + dt.timedelta(days=60)).isoformat()})
-        self.compra = {"producer_id": produtor, "product_id": produto, "harvest_id": safra, "quantity": 600_000,
-                       "purchased_on": self.hoje.isoformat(), "confirm_negative_balance": True}
+        self.compra = self.compra_solta(produtor)
+        self.extras.append(("/contracts/{id}", f"/contracts/{self.liquido}"))
 
-        # Cotacao guardada como referencia de uma compra com preco digitado.
-        self.cotacao = self.api("POST", "/board-prices", {"product_id": produto, "price_per_sack": 12_700},
-                                empresa=e)["id"]
-        self.api("POST", "/purchases", {**self.compra, "price_per_sack": 12_000}, empresa=e)
+    def grava_cotacao(self):
+        """Cotacao guardada como referencia de uma compra com preco digitado (que vai junto de spot_price)."""
+        e = self.empresas[0]
+        produtor = self.pessoa_de_fora("Produtor Inventado Dois", "producer")
+        self.cotacao = self.api("POST", "/board-prices", {"product_id": self.produto2[e][0],
+                                                          "price_per_sack": 12_700}, empresa=e)["id"]
+        self.api("POST", "/purchases", {**self.compra_solta(produtor), "price_per_sack": 12_000, "spot_price": {}},
+                 empresa=e)
         referencias = self.sql("SELECT count(*) FROM finance.purchase_lousa_references "
                                f"WHERE board_price_id = '{self.cotacao}'")[0][0]
         if referencias != "1":
             raise Parada(f"a cotação ficou com {referencias} referência(s) de compra, e não 1")
-        self.lancamentos = self.salarios()
-
-        for modelo, endereco in (("/sales/{id}", f"/sales/{self.venda}"), ("/titles/{id}", f"/titles/{self.estornada}"),
-                                 ("/board-prices/{id}", f"/board-prices/{self.cotacao}"),
-                                 ("/contracts/{id}", f"/contracts/{self.liquido}"),
-                                 ("/employees/{id}/salary-launches", f"/employees/{self.parado}/salary-launches")):
-            self.extras.append((modelo, endereco))
-        for contrato in self.partes:
-            self.extras += [("/contracts/{id}", f"/contracts/{contrato}"),
-                            ("/sales?contract_id=", f"/sales?contract_id={contrato}")]
+        self.extras.append(("/board-prices/{id}", f"/board-prices/{self.cotacao}"))
 
     def salarios(self):
         return self.sql("SELECT count(*), count(*) FILTER (WHERE stopped) FROM staff.salary_launches "
@@ -211,39 +289,54 @@ class Estado(r1.Estado):
             "AND origin IN ('sale', 'sale_allocation') GROUP BY origin, origin_id HAVING count(*) > 1")
         if contas != str(len(self.partes)) or repetidas:
             erros.append(f"{contas} contas vivas para {len(self.partes)} partes; origens repetidas: {len(repetidas)}")
-        self.marca(self.item(f"{quando}: ticket dividido aparece e conta uma vez"), not erros,
+        self.anota(f"{quando}: ticket dividido aparece e conta uma vez", not erros,
                    "; ".join(erros) or f"{len(self.partes)} partes, {contas} contas vivas")
 
     def confere_volta(self):
-        e = self.empresas[0]
-        self.divisao("volta")
-        conta = self.api("GET", f"/titles/{self.estornada}", empresa=e)
-        self.marca(self.item("volta: conta estornada continua visível"),
-                   conta["status"] == "reversed" and conta["reversed_amount"] > 0,
+        for nome, prova in ((DIVIDIDO, lambda: self.divisao("volta")), (ESTORNADA, self.prova_estornada),
+                            (SALARIO, self.prova_salario), (LIQUIDO, self.prova_liquido),
+                            (COTACAO, self.prova_cotacao)):
+            if nome not in self.recusadas:
+                self.tenta([nome], prova)
+
+    def prova_estornada(self):
+        conta = self.api("GET", f"/titles/{self.estornada}", empresa=self.empresas[0])
+        self.anota(ESTORNADA, conta["status"] == "reversed" and conta["reversed_amount"] > 0,
                    f"situação {conta['status']}, estornado {conta['reversed_amount']}")
 
-        erros = []
+    def prova_salario(self):
+        e, erros = self.empresas[0], []
         if self.salarios() != self.lancamentos:
             erros.append(f"lançamentos do salário parado: {self.lancamentos} -> {self.salarios()}")
         paradas = f"SELECT count(*) FROM staff.salary_stops WHERE employee_id = '{self.apagado}'"
-        codigo = self.pede(e, "DELETE", f"/employees/{self.apagado}")[0]
-        if not 200 <= codigo < 300 or self.sql(paradas)[0][0] != "0":
-            erros.append(f"apagar o funcionário parado: {codigo}, sobram {self.sql(paradas)[0][0]} parada(s)")
+        codigo, corpo = self.pede(e, "DELETE", f"/employees/{self.apagado}")
+        sobram = self.sql(paradas)[0][0]
+        if not 200 <= codigo < 300 or sobram != "0":
+            erros.append(f"apagar o funcionário parado: {codigo} {json.dumps(corpo)[:200]}, sobram {sobram} parada(s)")
+        self.anota(SALARIO, not erros, "; ".join(erros) or f"lançamentos {self.lancamentos}; parada apagada junto")
+
+    def prova_liquido(self):
         compras = "SELECT count(*) FROM finance.purchases"
         antes = self.sql(compras)
-        codigo, corpo = self.pede(e, "POST", "/purchases", {**self.compra, "contract": {"contract_id": self.liquido}})
-        if not 400 <= codigo < 500 or "brokerage_on_net_unavailable" not in json.dumps(corpo) or self.sql(
-                compras) != antes:
-            erros.append(f"compra em contrato com corretagem sobre o líquido: {codigo}")
-        codigo = self.pede(e, "DELETE", f"/board-prices/{self.cotacao}")[0]
-        if not 400 <= codigo < 500 or self.pede(e, "GET", f"/board-prices/{self.cotacao}")[0] != 200:
-            erros.append(f"apagar a cotação usada como referência: {codigo}")
-        self.marca(self.item("volta: o que ela não lê se comporta como o documentado"), not erros,
-                   "; ".join(erros) or "salário parado, corretagem sobre o líquido e cotação em uso")
+        codigo, corpo = self.pede(self.empresas[0], "POST", "/purchases",
+                                  {**self.compra, "contract": {"contract_id": self.liquido}})
+        iguais = self.sql(compras) == antes
+        self.anota(LIQUIDO, 400 <= codigo < 500 and "brokerage_on_net_unavailable" in json.dumps(corpo) and iguais,
+                   f"respondeu {codigo}: {json.dumps(corpo)[:200]}; nada gravado: {iguais}")
+
+    def prova_cotacao(self):
+        e = self.empresas[0]
+        codigo, corpo = self.pede(e, "DELETE", f"/board-prices/{self.cotacao}")
+        ficou = self.pede(e, "GET", f"/board-prices/{self.cotacao}")[0]
+        self.anota(COTACAO, 400 <= codigo < 500 and ficou == 200,
+                   f"apagar respondeu {codigo}: {json.dumps(corpo)[:200]}; depois a leitura deu {ficou}")
 
     def duas_vezes(self):
         """Antes, o que a volta le; depois, o mesmo PATCH oito vezes juntas e mais uma."""
         self.confere_volta()
+        self.tenta([REPETIDO], self.repete)
+
+    def repete(self):
         e = self.empresas[0]
         casos = {"preço digitado": {"price_per_sack": 13_000},
                  "ligada a contrato de preço fixo": {"contract_id": self.contrato()}}
@@ -275,12 +368,13 @@ class Estado(r1.Estado):
                 erros.append(f"{nome}: {contas} contas")
             if len(codigos) != 9 or juntos != [200] + [409] * 7 or not 400 <= codigos[-1] < 500 or codigos[-1] == 429:
                 erros.append(f"{nome}: resposta fora do esperado")
-        self.marca(self.item("volta: o mesmo pedido repetido não cria duas contas da venda"), not erros,
+        self.anota(REPETIDO, not erros,
                    "; ".join(erros + vieram))
 
     def prova_recusa(self):
         # O ciclo chama isto com a nova no ar outra vez: e a hora de olhar a divisao de novo.
-        self.divisao("ida de novo")
+        if DIVIDIDO_DE_NOVO not in self.recusadas:
+            self.tenta([DIVIDIDO_DE_NOVO], lambda: self.divisao("ida de novo"))
         super().prova_recusa()
 
 
