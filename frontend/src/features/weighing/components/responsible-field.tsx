@@ -24,10 +24,10 @@ import { EX_MEMBER } from "../lib/labels";
 import type { ScaleFormInput, ScaleFormValues } from "../schemas/scale-schema";
 
 export const RESPONSIBLE_HELP =
-  "Recebe o aviso por WhatsApp quando tickets ficam mais de 24 horas esperando vínculo com o estoque. Precisa poder ver os tickets.";
+  "Os avisos de tickets esperando vínculo com o estoque aparecem no sininho do sistema. Para ver, a pessoa precisa poder ver os tickets.";
 export const RESPONSIBLE_NO_MEMBERS = "Só quem pode ver os membros escolhe outro responsável.";
 export const RESPONSIBLE_NOT_ALLOWED = "Você não pode escolher o responsável. Peça a um dono da companhia.";
-export const RESPONSIBLE_NOT_ELIGIBLE = "Escolha outro responsável: esta pessoa não recebe mais o aviso.";
+export const RESPONSIBLE_NOT_ELIGIBLE = "Escolha outro responsável: esta pessoa não vê mais os avisos.";
 export const NOT_SEEING_TICKETS = "(não vê mais os tickets)";
 export const COMBOBOX_FROM = 8;
 

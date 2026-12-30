@@ -116,6 +116,7 @@ describe("HarvestClosingFormPage", () => {
         {
           product_id: POSITION_PRODUCT_ID,
           beyond_stock: "technical_surplus",
+          beyond_stock_quantity: 15_000_000,
           surplus_price_per_sack: 12_000,
           excluded_ticket_ids: [TICKET_1202],
         },
@@ -157,7 +158,13 @@ describe("HarvestClosingFormPage", () => {
     expect(close.bodies[0]).toEqual({
       harvest_id: POSITION_HARVEST_ID,
       products: [
-        { product_id: POSITION_PRODUCT_ID, beyond_stock: "missing_entry", surplus_price_per_sack: null, excluded_ticket_ids: [] },
+        {
+          product_id: POSITION_PRODUCT_ID,
+          beyond_stock: "missing_entry",
+          beyond_stock_quantity: 14_799_000,
+          surplus_price_per_sack: null,
+          excluded_ticket_ids: [],
+        },
       ],
     });
   });
@@ -407,7 +414,15 @@ describe("HarvestClosingFormPage", () => {
     await waitFor(() => expect(close.bodies).toHaveLength(1));
     expect(close.bodies[0]).toEqual({
       harvest_id: POSITION_HARVEST_ID,
-      products: [{ product_id: POSITION_PRODUCT_ID, beyond_stock: sent, surplus_price_per_sack: price, excluded_ticket_ids: [] }],
+      products: [
+        {
+          product_id: POSITION_PRODUCT_ID,
+          beyond_stock: sent,
+          beyond_stock_quantity: 6_000_000,
+          surplus_price_per_sack: price,
+          excluded_ticket_ids: [],
+        },
+      ],
     });
   });
 
@@ -430,6 +445,33 @@ describe("HarvestClosingFormPage", () => {
     ).toBeInTheDocument();
     await user.click(within(dialog).getByRole("button", { name: "Cancelar" }));
     expect(await screen.findByRole("radio", { name: "Sobra técnica" })).not.toBeChecked();
+  });
+
+  it("shows the new quantity and asks again when a load was refused after the preview (AC-35)", async () => {
+    const user = userEvent.setup();
+    let reads = 0;
+    servePreview(() => {
+      reads += 1;
+      return aPreview({ products: [aPreviewProduct({ company_stock: reads === 1 ? 5_799_000 : 0 })] });
+    });
+    serveClosings(() => []);
+    const close = serveClose(() => ({ status: 422, body: errorBody("invalid", "Mudou.", "products.0.beyond_stock") }));
+    renderPage(<HarvestClosingFormPage />, { searchParams: SEARCH });
+    await chooseBeyondStock();
+    await user.click(screen.getByRole("button", { name: "Fechar safra" }));
+    const dialog = await screen.findByRole("alertdialog");
+    await user.click(within(dialog).getByRole("button", { name: "Fechar safra" }));
+
+    expect(
+      await within(dialog).findByText("O estoque da safra mudou. Os números foram atualizados: confira e feche de novo."),
+    ).toBeInTheDocument();
+    expect(close.bodies[0]).toMatchObject({ products: [{ beyond_stock_quantity: 15_000_000 }] });
+    expect(within(dialog).getByRole("button", { name: "Fechar safra" })).toBeDisabled();
+    await user.click(within(dialog).getByRole("button", { name: "Cancelar" }));
+    expect(text((await screen.findByText("Saiu além do estoque", { selector: "dt" })).parentElement)).toBe(
+      "Saiu além do estoque346,65 sc (20.799 kg)",
+    );
+    expect(screen.getByRole("radio", { name: "Sobra técnica" })).not.toBeChecked();
   });
 
   it("shows a conflict and a lost connection inside the confirmation (AC-13)", async () => {
@@ -516,6 +558,22 @@ describe("HarvestClosingFormPage", () => {
 
     expect(await screen.findByText(new RegExp(`^${words}`))).toBeInTheDocument();
     expect(screen.getByRole("link", { name: link })).toHaveAttribute("href", "/balanca/revisao?aba=mes-fechado");
+  });
+
+  it.each([
+    [1, "1 ticket manual desta safra espera aprovação", /Ver o ticket.*abre em outra aba/],
+    [3, "3 tickets manuais desta safra esperam aprovação", /Ver os tickets.*abre em outra aba/],
+  ])("says how many manual tickets wait for approval, without blocking (%i)", async (tickets_awaiting_approval, words, link) => {
+    servePreview(() => aPreview({ tickets_awaiting_approval }));
+    serveClosings(() => []);
+    renderPage(<HarvestClosingFormPage />, { searchParams: SEARCH });
+
+    expect(await screen.findByText(new RegExp(`^${words}`))).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: link })).toHaveAttribute(
+      "href",
+      "/balanca/tickets?situacao=esperando_aprovacao&periodo=todos",
+    );
+    expect(screen.getByRole("button", { name: "Fechar safra" })).toBeEnabled();
   });
 
   it("tells a harvest closed and reopened before, with its history", async () => {

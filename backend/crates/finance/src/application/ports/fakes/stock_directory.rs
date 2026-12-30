@@ -1,21 +1,45 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Mutex;
 
 use async_trait::async_trait;
+use chrono::{DateTime, Utc};
 use shared_kernel::UseCaseError;
 use uuid::Uuid;
 
-use crate::application::ports::stock_directory::{GrainBalance, StockDirectory};
+use crate::application::ports::stock_directory::{ClosedHarvest, GrainBalance, StockDirectory};
 
 type BalanceKey = (Uuid, Uuid, Option<Uuid>, Option<Uuid>);
+
+struct Moved {
+    company_id: Uuid,
+    harvest_id: Uuid,
+    recorded_at: DateTime<Utc>,
+    ticket_id: Option<Uuid>,
+}
 
 #[derive(Default)]
 pub struct FakeStockDirectory {
     balances: Mutex<HashMap<BalanceKey, i64>>,
     reversed: Mutex<Vec<(Uuid, Uuid)>>,
+    moved: Mutex<Vec<Moved>>,
 }
 
 impl FakeStockDirectory {
+    pub fn record(
+        &self,
+        company_id: Uuid,
+        harvest_id: Uuid,
+        recorded_at: DateTime<Utc>,
+        ticket_id: Option<Uuid>,
+    ) {
+        self.moved.lock().unwrap().push(Moved {
+            company_id,
+            harvest_id,
+            recorded_at,
+            ticket_id,
+        });
+    }
+
     pub fn reverse(&self, company_id: Uuid, movement_id: Uuid) {
         self.reversed
             .lock()
@@ -116,5 +140,27 @@ impl StockDirectory for FakeStockDirectory {
             .lock()
             .unwrap()
             .contains(&(company_id, movement_id)))
+    }
+
+    async fn harvests_moved_since(
+        &self,
+        company_id: Uuid,
+        closed: &[ClosedHarvest],
+    ) -> Result<HashSet<Uuid>, UseCaseError> {
+        let moved = self.moved.lock().unwrap();
+        Ok(closed
+            .iter()
+            .filter(|closed| {
+                moved.iter().any(|movement| {
+                    movement.company_id == company_id
+                        && movement.harvest_id == closed.harvest_id
+                        && movement.recorded_at > closed.closed_at
+                        && movement
+                            .ticket_id
+                            .is_none_or(|id| !closed.posted_ticket_ids.contains(&id))
+                })
+            })
+            .map(|closed| closed.harvest_id)
+            .collect())
     }
 }

@@ -77,6 +77,7 @@ use crate::enterprise::entities::ticket::{
 };
 use crate::enterprise::entities::ticket_change::FieldValue;
 use crate::enterprise::value_objects::deletion_reason::DeletionReason;
+use crate::enterprise::value_objects::direction::Direction;
 use crate::enterprise::value_objects::do_not_post::CoveringExitKind;
 use crate::enterprise::value_objects::manual_discount::ManualDiscount;
 use crate::enterprise::value_objects::manual_ticket::{
@@ -84,8 +85,13 @@ use crate::enterprise::value_objects::manual_ticket::{
 };
 use crate::enterprise::value_objects::participant_link::ParticipantLink;
 use crate::enterprise::value_objects::plate::Plate;
+use crate::enterprise::value_objects::residue::{ResidueAnswer, skipped_code};
 use crate::enterprise::value_objects::weights::kilograms;
 use shared_kernel::events::{ScaleReviewKind, TicketScaleRemovalToReview};
+
+/// Off until `inventory` posts the grain and its residue together and reverses both: while it is
+/// off no ticket says how much impurity it had.
+pub const RESIDUE_ACTIVE: bool = false;
 
 #[derive(Clone)]
 pub struct AliasReaders {
@@ -330,7 +336,25 @@ impl TicketAliasMap {
                 .product()
                 .and_then(|product| self.product(product.alias_id()))
                 .is_some_and(ProductAlias::no_stock),
+            impurity_grams: self.impurity_grams(ticket, RESIDUE_ACTIVE),
         }
+    }
+
+    /// The impurity discounted from a load that came in, which becomes the company's residue.
+    fn impurity_grams(&self, ticket: &Ticket, active: bool) -> Option<i64> {
+        if !active || ticket.direction() != Direction::Inbound {
+            return None;
+        }
+        let grams: i64 = ticket
+            .discounts()
+            .iter()
+            .filter(|discount| {
+                self.discount(discount.alias_id())
+                    .is_some_and(DiscountAlias::impurity)
+            })
+            .map(Discount::weight_grams)
+            .sum();
+        (grams > 0).then_some(grams)
     }
 
     pub fn partner_ids(&self, ticket: &Ticket) -> Vec<Uuid> {
@@ -377,7 +401,13 @@ impl TicketLabels {
             aliases
                 .products
                 .values()
-                .filter_map(ProductAlias::product_id),
+                .filter_map(ProductAlias::product_id)
+                .chain(
+                    tickets
+                        .iter()
+                        .filter_map(|ticket| ticket.stock().residue())
+                        .map(|residue| residue.product_id()),
+                ),
         );
         let partner_ids = unique(
             aliases
@@ -1009,7 +1039,7 @@ fn possible_duplicate_message(others: &[PossibleDuplicate]) -> String {
 
 pub fn stock_json(ticket: &Ticket) -> Value {
     let stock = ticket.stock();
-    json!({
+    let mut value = json!({
         "stock_status": stock.status().as_str(),
         "stock_movement_id": stock.movement_id(),
         "stock_rejection": stock.rejection(),
@@ -1021,7 +1051,21 @@ pub fn stock_json(ticket: &Ticket) -> Value {
         "negative_balance_harvest_id": stock
             .negative_balance()
             .and_then(|balance| balance.harvest_id()),
-    })
+    });
+    match stock.residue_answer() {
+        Some(ResidueAnswer::Recorded(residue)) => {
+            value["residue"] = json!({
+                "movement_id": residue.movement_id(),
+                "product_id": residue.product_id(),
+                "weight_kg": residue.kg().to_string(),
+            });
+        }
+        Some(ResidueAnswer::Skipped(skipped)) => {
+            value["residue_skipped"] = json!(skipped_code(skipped));
+        }
+        None => {}
+    }
+    value
 }
 
 pub const MARK_REASON: &str = "/do_not_post/reason";
@@ -1100,7 +1144,7 @@ pub fn stock_requested(actor: &Actor, ticket: &Ticket, request: StockRequest) ->
     EventEnvelope::new(
         actor,
         &TicketStockRequested {
-            impurity_grams: None,
+            impurity_grams: request.impurity_grams,
             without_harvest: ticket.stock().without_harvest(),
             ticket_id: ticket.id(),
             company_id: ticket.company_id(),
@@ -1143,6 +1187,37 @@ mod tests {
         for field in &fields {
             assert!(json.pointer(field).is_some(), "{field}");
         }
+    }
+
+    #[tokio::test]
+    async fn only_the_impurity_of_an_inbound_load_becomes_residue_and_only_when_switched_on() {
+        let world = World::new().linked();
+        let ticket = world.import(&owner(world.company_id)).await;
+        let mut aliases = TicketAliasMap::load(&world.aliases(), world.company_id, &[&ticket])
+            .await
+            .unwrap();
+        assert!(ticket.discount_weight_grams() > 0);
+        assert_eq!(aliases.impurity_grams(&ticket, true), None);
+
+        for alias in aliases.discounts.values_mut() {
+            alias.mark(true, false).unwrap();
+        }
+        assert_eq!(aliases.impurity_grams(&ticket, true), None);
+
+        for alias in aliases.discounts.values_mut() {
+            alias.mark(false, true).unwrap();
+        }
+        assert_eq!(
+            aliases.impurity_grams(&ticket, true),
+            Some(ticket.discount_weight_grams())
+        );
+        assert_eq!(aliases.impurity_grams(&ticket, false), None);
+
+        let mut request = world.request();
+        request.external_id = "9002".to_string();
+        request.direction = "outbound".to_string();
+        let outbound = world.import_request(request).await;
+        assert_eq!(aliases.impurity_grams(&outbound, true), None);
     }
 
     #[tokio::test]

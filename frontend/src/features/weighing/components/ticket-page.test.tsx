@@ -217,7 +217,6 @@ describe("TicketPage", () => {
     serveTicket(
       aTicket({
         stock_status: "awaiting_links",
-        alerted_at: "2026-10-15T13:00:00Z",
         product: aTicketProduct({ product_id: null, product_name: null }),
         participants: [aTicketParticipant({ name: null, partner_id: null, partner_name: null })],
       }),
@@ -227,8 +226,8 @@ describe("TicketPage", () => {
     const block = await findStatus("Aguardando vínculo");
     expect(within(block).getByRole("list")).toHaveTextContent("Vincular o produto «MILHO EM GRAO» (código 3)");
     expect(within(block).getByRole("list")).toHaveTextContent("Vincular o produtor do código 15");
-    expect(block).toHaveTextContent("para o responsável da balança, Ana Souza.");
-    expect(block).toHaveTextContent("Último aviso: 15/10/2026 10:00.");
+    expect(block).toHaveTextContent("o ticket aparece no sininho do sistema, para quem pode ver os tickets.");
+    expect(block).not.toHaveTextContent("WhatsApp");
     expect(within(block).getByRole("button", { name: "Vincular produto MILHO EM GRAO" })).toBeInTheDocument();
     expect(within(block).getByRole("button", { name: "Vincular produtor código 15" })).toBeInTheDocument();
   });
@@ -237,7 +236,6 @@ describe("TicketPage", () => {
     serveTicket(
       aTicket({
         stock_status: "awaiting_links",
-        scale_responsible_name: null,
         participants: [aTicketParticipant({ partner_id: null, partner_name: null })],
       }),
     );
@@ -245,7 +243,6 @@ describe("TicketPage", () => {
 
     const block = await findStatus("Aguardando vínculo");
     expect(block).toHaveTextContent("Peça a quem cuida dos códigos da balança para vincular.");
-    expect(block).toHaveTextContent("geram um aviso por WhatsApp para o responsável da balança.");
     expect(within(block).queryByRole("button")).not.toBeInTheDocument();
   });
 

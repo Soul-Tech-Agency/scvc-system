@@ -75,6 +75,25 @@ impl finance::TicketDirectory for WeighingTicketDirectory {
         .collect())
     }
 
+    async fn manual_tickets_awaiting_approval(
+        &self,
+        company_id: Uuid,
+        product_ids: &[Uuid],
+        harvest_id: Uuid,
+        from: DateTime<Utc>,
+        to: DateTime<Utc>,
+    ) -> Result<i64, UseCaseError> {
+        Ok(weighing::count_manual_tickets_awaiting_approval(
+            &self.pool,
+            company_id,
+            product_ids,
+            harvest_id,
+            from,
+            to,
+        )
+        .await?)
+    }
+
     async fn service_tickets(
         &self,
         company_id: Uuid,

@@ -9,8 +9,15 @@ import { restrictedTo } from "@/test/render";
 
 import { aScale, aTicket } from "../test/factories";
 import { renderPage, serveScales, serveTickets } from "../test/helpers";
+import { aManualTicket } from "../test/manual";
 import { TicketsPage } from "./tickets-page";
-import { LEAVE_WITHOUT_HARVEST, NOTHING_TO_CHANGE, SELECT_TICKETS_HELP, UNDO_WITHOUT_HARVEST } from "./without-harvest";
+import {
+  ASKS_APPROVAL_AGAIN,
+  LEAVE_WITHOUT_HARVEST,
+  NOTHING_TO_CHANGE,
+  SELECT_TICKETS_HELP,
+  UNDO_WITHOUT_HARVEST,
+} from "./without-harvest";
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
 const flag = vi.hoisted(() => ({ active: true }));
@@ -70,6 +77,23 @@ describe("tickets left without a harvest", () => {
     expect(bodies).toEqual([{ ticket_ids: ["t1", "t2"], without_harvest: true }]);
     expect(screen.getByText("1 ticket marcado")).toBeInTheDocument();
     await waitFor(() => expect(screen.getByRole("region", { name: "Tickets marcados" })).toHaveFocus());
+  });
+
+  it("says that a manual ticket already approved waits for approval again", async () => {
+    serveTickets(() => [waiting, aManualTicket({ id: "t5", stock_status: "reverted" })]);
+    renderPage(<TicketsPage />);
+
+    await mark("48211");
+    await userEvent.click(screen.getByRole("button", { name: LEAVE_WITHOUT_HARVEST }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Deixar 1 ticket sem safra?" });
+    expect(dialog).not.toHaveTextContent(ASKS_APPROVAL_AGAIN);
+    await userEvent.click(within(dialog).getByRole("button", { name: "Cancelar" }));
+
+    await mark("M-12");
+    await userEvent.click(screen.getByRole("button", { name: LEAVE_WITHOUT_HARVEST }));
+    expect(await screen.findByRole("alertdialog", { name: "Deixar 2 tickets sem safra?" })).toHaveTextContent(
+      ASKS_APPROVAL_AGAIN,
+    );
   });
 
   it("keeps the title while the list reloads after saving", async () => {

@@ -10354,6 +10354,11 @@ export interface components {
         ClosingProductBody: {
             /** @example missing_entry */
             beyond_stock?: string | null;
+            /**
+             * Format: int64
+             * @example 20799000
+             */
+            beyond_stock_quantity?: number | null;
             excluded_ticket_ids?: string[];
             /** Format: uuid */
             product_id: string;
@@ -13443,8 +13448,8 @@ export interface components {
             /** @example Fazenda Exemplo */
             farm_name: string;
             /**
-             * @description `other_cpf`: no sócio has its CPF; `several_partners` or `partners_not_informed`: a sócio
-             *     has it, and the farm's own Settings name more than one sócio, or none
+             * @description `other_cpf`: no sócio has its CPF; `several_partners` or `other_partner`: a sócio has it, and
+             *     the farm's own Settings name more than one sócio, or one with another CPF
              * @example other_cpf
              */
             reason: string;
@@ -14101,6 +14106,8 @@ export interface components {
             harvest_starts_on: string | null;
             /** Format: uuid */
             id: string;
+            /** @description Something entered or left the harvest's stock after this closing in force */
+            outdated: boolean;
             partial: boolean;
             products: components["schemas"]["ClosingProductData"][];
             reopen_reason: string | null;
@@ -14136,6 +14143,12 @@ export interface components {
             harvest_starts_on: string | null;
             partial: boolean;
             products: components["schemas"]["PreviewProductData"][];
+            /**
+             * Format: int64
+             * @description The harvest's tickets typed by hand that wait for approval: a closing goes without them
+             * @example 0
+             */
+            tickets_awaiting_approval: number;
             /**
              * @description The refused tickets left out: each may redo one deleted at the scale and not reviewed yet
              * @example 0
@@ -20526,6 +20539,8 @@ export interface components {
         ResidueSettingListBody: {
             data: components["schemas"]["ResidueSettingData"][];
         };
+        /** @enum {string} */
+        ResidueSkippedData: "no_residue_product" | "residue_product_unavailable";
         ResponsibleData: {
             access: boolean;
             /** Format: uuid */
@@ -23320,6 +23335,10 @@ export interface components {
             product: components["schemas"]["TicketProductData"] | null;
             /** @description Why and by whom the ticket was removed; absent on a ticket that was not removed */
             removal?: components["schemas"]["TicketRemovalData"];
+            /** @description The impurity of the load, in the company's own stock of the residue product while the ticket is in the stock; absent without one */
+            residue?: components["schemas"]["TicketResidueData"];
+            /** @description Why the impurity of the load made no residue; absent otherwise */
+            residue_skipped?: components["schemas"]["ResidueSkippedData"];
             scale_change: components["schemas"]["ScaleChangeData"] | null;
             scale_changes?: components["schemas"]["ScaleChangeData"][];
             /** @example 48213 */
@@ -23562,6 +23581,16 @@ export interface components {
             /** @example Ana Souza */
             user_name: string | null;
         };
+        TicketResidueData: {
+            /** Format: uuid */
+            movement_id: string;
+            /** Format: uuid */
+            product_id: string;
+            /** @example Resíduo de Milho */
+            product_name: string | null;
+            /** @example 600 */
+            weight_kg: string;
+        };
         TicketSingleDiscountApprovalData: {
             /** Format: date-time */
             approved_at: string;
@@ -23803,6 +23832,8 @@ export interface components {
              * @description The bill it had paid
              */
             title_id: string;
+            /** @description The proofs of its undone returns, also without `transaction:read` */
+            undone_proof_ids: string[];
         };
         TitleCustomerCreditMoveData: {
             /** Format: int64 */
@@ -46023,7 +46054,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The closing kept: the harvest's figures at this moment, never recomputed, and its sobra técnica. `products` carries, for each product with grain beyond the stock (the preview's `missing_quantity`), of any kind of grain, `beyond_stock`: `technical_surplus`, the owner only, with its `surplus_price_per_sack`; or `missing_entry`, which records no sobra and leaves its loads refused, with `missing_quantity`. It also carries the proposed tickets left out (`excluded_ticket_ids`, which stay refused). A sobra above 0 is `requested` until the stock records it (`recorded`, with `surplus_movement_id`) or refuses it (`rejected`, with `surplus_rejection_code`). `status` `closed`; `total_result` adds the gross results and the sobras */
+            /** @description The closing kept: the harvest's figures at this moment, never recomputed, and its sobra técnica. `products` carries, for each product with grain beyond the stock (the preview's `missing_quantity`), of any kind of grain, `beyond_stock`: `technical_surplus`, the owner only, with its `surplus_price_per_sack`; or `missing_entry`, which records no sobra and leaves its loads refused, with `missing_quantity`. With it goes `beyond_stock_quantity`, the grams beyond the stock seen before closing, the loads left out not counted (absent, 0). It also carries the proposed tickets left out (`excluded_ticket_ids`, which stay refused). A sobra above 0 is `requested` until the stock records it (`recorded`, with `surplus_movement_id`) or refuses it (`rejected`, with `surplus_rejection_code`). `status` `closed`; `total_result` adds the gross results and the sobras */
             201: {
                 headers: {
                     [name: string]: unknown;
@@ -46077,7 +46108,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The harvest has a closing in force (`harvest_already_closed`); grain beyond the stock without `beyond_stock` or with another value (`invalid`, field `products.<index>.beyond_stock`, or `products` when the product wasn't sent); a sobra without a price above 0 (`invalid`, field `products.<index>.surplus_price_per_sack`); a left-out id that isn't a proposed ticket (`invalid`, field `products.<index>.excluded_ticket_ids`); a product given twice (`invalid`, field `products.<index>.product_id`); more than 100 products (`invalid`, field `products`); no `harvest_id` (`invalid`) */
+            /** @description The harvest has a closing in force (`harvest_already_closed`); grain beyond the stock without `beyond_stock` or with another value (`invalid`, field `products.<index>.beyond_stock`, or `products` when the product wasn't sent); a `beyond_stock_quantity` that isn't what the server computes now (`invalid`, field `products.<index>.beyond_stock`: read the preview again), nothing saved; a sobra without a price above 0 (`invalid`, field `products.<index>.surplus_price_per_sack`); a left-out id that isn't a proposed ticket (`invalid`, field `products.<index>.excluded_ticket_ids`); a product given twice (`invalid`, field `products.<index>.product_id`); more than 100 products (`invalid`, field `products`); no `harvest_id` (`invalid`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -46112,7 +46143,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description What a closing of the harvest would keep now, writing nothing: the position's figures per grain product (as `GET /finance/reports/harvest-position`), the company's own-stock exits the stock refused for lack of balance (`tickets`, weighed from the harvest's start to now, with their buyer; `tickets_in_review` counts the ones left out because the old ticket each may redo, deleted at the scale, wasn't reviewed), `missing_quantity` = the tickets' final weight minus the company's own balance, which adds when it is negative: grain that went out beyond the stock, for the closing to say if it is sobra técnica or lacks an entry. Until then `surplus_quantity` is 0 and `total_result` and `totals.total_result` are `null`. `board_price_id` and `price_per_sack` are the lousa in effect, the sobra's suggested price, both `null` without one. `partial` is true with unpriced purchases or sales. `owners` and their totals only for the owner or a member who also has `stock_balance:read`. Quantities in grams, prices and money in cents */
+            /** @description What a closing of the harvest would keep now, writing nothing: the position's figures per grain product, the company's own-stock exits the stock refused for lack of balance (`tickets`, weighed from the harvest's start to now, with their buyer; `tickets_in_review` counts the ones left out because the old ticket each may redo, deleted at the scale, wasn't reviewed), `missing_quantity` = the tickets' final weight minus the company's own balance, which adds when it is negative: grain that went out beyond the stock, sent to close as `beyond_stock_quantity`, less the tickets left out. `surplus_quantity` is 0 and `total_result` and `totals.total_result` are `null`. `board_price_id` and `price_per_sack` are the lousa in effect, the sobra's suggested price, or `null`. `partial` is true with unpriced purchases or sales. `owners` and their totals only for the owner or a member who also has `stock_balance:read`. Quantities in grams, money in cents */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -70840,7 +70871,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The purchase would leave the producer's balance of that harvest below zero and the body lacks `confirm_negative_balance: true` (`negative_balance_unconfirmed`), a product outside `Grain` (`product_not_grain`), a harvest of another crop (`harvest_crop_mismatch`), no lousa posted and no `price_per_sack` (`board_price_missing`), a named entry that is neither the last one nor in effect at `purchased_at` or, without it, that day (`board_price_not_in_effect`), a contract of another partner, product, or kind (`contract_mismatch`), of another harvest (`contract_harvest_mismatch`), or closed (`contract_closed`), an inactive or removed tax (`withholding_tax_inactive`), installments that don't add up to the net value (`installments_total_mismatch`), or invalid data (`invalid`, with `field`: a tax named twice or rates adding up to 100% or more, or any tax with `without_note`, on `withholding_tax_ids`; no answer in a company with an active withholding tax, on `producer_note`; a tax left out without a reason of at least 10 characters, on `withholding_reason`); the `Idempotency-Key` already saved a purchase with another body, or one whose price, taxes withheld or `producer_note` changed since for a caller without `purchase:read` (`idempotency_key_reused`), or that purchase was canceled or reversed since (`idempotency_record_removed`) */
+            /** @description The purchase would leave the producer's balance of that harvest below zero and the body lacks `confirm_negative_balance: true` (`negative_balance_unconfirmed`), a product outside `Grain` (`product_not_grain`), a harvest of another crop (`harvest_crop_mismatch`) or with a closing in force (`harvest_closing_in_force`, with `error.harvest_id`), no lousa posted and no `price_per_sack` (`board_price_missing`), a named entry that is neither the last one nor in effect at `purchased_at` or, without it, that day (`board_price_not_in_effect`), a contract of another partner, product, or kind (`contract_mismatch`), of another harvest (`contract_harvest_mismatch`), or closed (`contract_closed`), an inactive or removed tax (`withholding_tax_inactive`), installments that don't add up to the net value (`installments_total_mismatch`), or invalid data (`invalid`, with `field`: a tax named twice or rates adding up to 100% or more, or any tax with `without_note`, on `withholding_tax_ids`; no answer in a company with an active withholding tax, on `producer_note`; a tax left out without a reason of at least 10 characters, on `withholding_reason`); the `Idempotency-Key` already saved a purchase with another body, or one whose price, taxes withheld or `producer_note` changed since for a caller without `purchase:read` (`idempotency_key_reused`), or that purchase was canceled or reversed since (`idempotency_record_removed`) */
             422: {
                 headers: {
                     [name: string]: unknown;

@@ -6,6 +6,7 @@ use shared_kernel::events::ActionPerformed;
 use shared_kernel::{Actor, DomainError, RepositoryError, UseCaseError};
 use uuid::Uuid;
 
+use super::register_manual::MANUAL_APPROVAL_ACTIVE;
 use super::{
     MANUAL_TICKET_HARVEST_CLOSED, TicketAliasMap, TicketSources, ensure_harvest_open, rule,
 };
@@ -41,6 +42,7 @@ pub struct ChooseWithoutHarvestUseCase {
     ticket_repository: Arc<dyn TicketRepository>,
     sources: TicketSources,
     active: bool,
+    approval_active: bool,
 }
 
 fn choice_json(ticket: &Ticket) -> Value {
@@ -84,6 +86,7 @@ impl ChooseWithoutHarvestUseCase {
             ticket_repository,
             sources,
             active: WITHOUT_HARVEST_ACTIVE,
+            approval_active: MANUAL_APPROVAL_ACTIVE,
         }
     }
 
@@ -190,6 +193,7 @@ impl ChooseWithoutHarvestUseCase {
             )
             .await?;
         }
+        ticket.ask_approval_again(true, self.approval_active);
         let action = ActionPerformed::new(
             actor,
             "weighing.ticket.without_harvest",
@@ -238,12 +242,19 @@ impl ChooseWithoutHarvestUseCase {
 mod tests {
     use async_trait::async_trait;
     use chrono::NaiveDate;
+    use shared_kernel::value_objects::PartnerType;
 
     use super::*;
     use crate::application::ports::closed_harvests::{ClosedHarvests, HarvestRef};
     use crate::application::ports::fakes::closed_harvests::FakeClosedHarvests;
     use crate::application::repositories::fakes::store::FakeStore;
     use crate::application::usecases::fixtures::{World, integration, member, owner};
+    use crate::application::usecases::ticket::register_manual::{
+        RegisterManualTicketRequest, RegisterManualTicketUseCase,
+    };
+    use crate::enterprise::entities::ticket::TicketLinks;
+    use crate::enterprise::value_objects::manual_ticket::ManualApproval;
+    use crate::enterprise::value_objects::participant_link::ParticipantLink;
     use crate::enterprise::value_objects::stock_status::StockStatus;
 
     async fn choose(
@@ -272,6 +283,94 @@ mod tests {
             .iter()
             .map(|choice| choice.refusal.as_ref().map(|refusal| refusal.code))
             .collect()
+    }
+
+    #[tokio::test]
+    async fn marking_or_unmarking_an_approved_manual_ticket_asks_for_a_new_approval() {
+        for without_harvest in [true, false] {
+            let world = World::new();
+            let ticket = approved_and_undone(&world, !without_harvest).await;
+
+            let choices = choose(
+                &world,
+                world.sources(),
+                &owner(world.company_id),
+                vec![ticket.id()],
+                without_harvest,
+            )
+            .await
+            .unwrap();
+
+            assert_eq!(codes(&choices), [None]);
+            let stored = world.store.ticket(ticket.id()).unwrap();
+            assert_eq!(stored.manual().unwrap().approval, ManualApproval::Waiting);
+            assert_eq!(stored.stock().status(), StockStatus::Reverted);
+            assert_eq!(stored.stock().without_harvest(), without_harvest);
+        }
+    }
+
+    #[tokio::test]
+    async fn choosing_what_the_ticket_already_has_keeps_its_approval() {
+        let world = World::new();
+        let ticket = approved_and_undone(&world, true).await;
+
+        choose(
+            &world,
+            world.sources(),
+            &owner(world.company_id),
+            vec![ticket.id()],
+            true,
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(world.store.ticket(ticket.id()), Some(ticket));
+    }
+
+    async fn approved_and_undone(world: &World, without_harvest: bool) -> Ticket {
+        let ticket = RegisterManualTicketUseCase::new(world.store.clone(), world.sources())
+            .with_approval()
+            .handle(
+                &owner(world.company_id),
+                RegisterManualTicketRequest {
+                    retry: None,
+                    direction: "inbound".to_string(),
+                    product_id: world.soybean,
+                    partners: vec![(PartnerType::Producer, world.magno)],
+                    own_stock: false,
+                    gross_weight_kg: 45_000,
+                    tare_weight_kg: 15_000,
+                    discounts: Vec::new(),
+                    first_weighing_at: None,
+                    second_weighing_at: "2026-10-13T09:20:00-03:00".parse().unwrap(),
+                    tractor_plate: Some("ABC1D23".to_string()),
+                    trailer_plates: Vec::new(),
+                    harvest_id: None,
+                    reason: Some("paper_ticket".to_string()),
+                    reason_text: None,
+                    source_document: None,
+                    weight_confirmed: false,
+                },
+            )
+            .await
+            .unwrap()
+            .data;
+        world.store.update_ticket(ticket.id(), |ticket| {
+            let links = TicketLinks {
+                product_id: Some(world.soybean),
+                producer: ParticipantLink::Partner(world.magno),
+                ..TicketLinks::default()
+            };
+            ticket.choose_without_harvest(without_harvest).unwrap();
+            ticket
+                .approve_manual(Uuid::now_v7(), chrono::Utc::now(), &links)
+                .unwrap();
+            ticket.record_posted(Uuid::now_v7(), None);
+            ticket.revert().unwrap();
+            ticket.record_reversed();
+        });
+        world.store.forget_writes();
+        world.store.ticket(ticket.id()).unwrap()
     }
 
     /// A second ticket of the same truck codes, refused by the stock.

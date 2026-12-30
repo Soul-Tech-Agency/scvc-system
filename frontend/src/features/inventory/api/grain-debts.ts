@@ -260,3 +260,18 @@ export function useReverseGrainDebtOffset() {
     onSuccess: () => refreshAfterCharge(queryClient),
   });
 }
+
+export function useReverseGrainDebtCharge() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ movementId, reason }: { movementId: string; reason: string }) =>
+      dataOf(
+        await api.POST("/movements/{id}/reverse", {
+          params: { path: { id: movementId } },
+          body: { reason },
+        }),
+      ),
+    onError: (error) => refreshPermissionsOnForbidden(queryClient, error),
+    onSuccess: () => refreshAfterCharge(queryClient),
+  });
+}

@@ -2190,6 +2190,98 @@ mod tests {
         assert_eq!(reversed_by, Some(user));
     }
 
+    async fn charged(pool: &PgPool, stock: &Stock, owner_id: Uuid) -> Movement {
+        let harvest = Some(stock.harvest.id());
+        for (owner, sacks) in [(None, 500), (Some(owner_id), -100)] {
+            balance(
+                pool,
+                stock.company_id,
+                stock.soybean.id(),
+                owner,
+                harvest,
+                sacks * SACK,
+            )
+            .await;
+        }
+        let (action, movement) = charge_of(stock, owner_id, 100 * SACK);
+        let outcome = PgGrainDebtRepository::with_open_months(pool.clone())
+            .charge(&action, &movement, 100 * SACK, None, &charge_records)
+            .await
+            .unwrap();
+        let ChargeOutcome::Charged(movement, _) = outcome else {
+            panic!("unexpected {outcome:?}");
+        };
+        movement
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn undos_of_one_charge_at_once_return_the_debt_once_and_erase_nothing(pool: PgPool) {
+        let stock = stock(&pool).await;
+        let ana = Uuid::now_v7();
+        let charge = charged(&pool, &stock, ana).await;
+        assert_eq!(quantity(&pool, &stock, Some(ana)).await, 0);
+        let attempts: Vec<_> = (0..4)
+            .map(|_| {
+                let pool = pool.clone();
+                let reversal = Movement::reversal(&charge, charge.occurred_at())
+                    .unwrap()
+                    .reversing_as(Some(Uuid::now_v7()));
+                tokio::spawn(async move {
+                    PgMovementRepository::with_open_months(pool)
+                        .register_reversal(
+                            std::slice::from_ref(&reversal),
+                            None,
+                            &records,
+                            &UndoAccounts::default(),
+                        )
+                        .await
+                })
+            })
+            .collect();
+
+        let mut undone = 0;
+        for attempt in attempts {
+            match attempt.await.unwrap() {
+                Ok(Registration::Registered(..)) => undone += 1,
+                Err(RepositoryError::Conflict(_)) => {}
+                other => panic!("unexpected {:?}", other.map(|_| ())),
+            }
+        }
+
+        assert_eq!(undone, 1);
+        assert_eq!(quantity(&pool, &stock, Some(ana)).await, -100 * SACK);
+        assert_eq!(quantity(&pool, &stock, None).await, 500 * SACK);
+        assert_eq!(written(&pool).await, (1, 2));
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_undo_of_a_charge_of_a_closed_month_is_refused_and_writes_nothing(pool: PgPool) {
+        let stock = stock(&pool).await;
+        let ana = Uuid::now_v7();
+        let charge = charged(&pool, &stock, ana).await;
+        let months = Arc::new(FakeClosedMonths::default());
+        for (company_id, month) in charge.periods() {
+            months.close(company_id, month);
+        }
+        let reversal = Movement::reversal(&charge, charge.occurred_at())
+            .unwrap()
+            .reversing_as(Some(Uuid::now_v7()));
+
+        let outcome = PgMovementRepository::new(pool.clone(), months)
+            .register_reversal(
+                std::slice::from_ref(&reversal),
+                None,
+                &records,
+                &UndoAccounts::default(),
+            )
+            .await
+            .unwrap();
+
+        assert!(matches!(outcome, Registration::PeriodClosed(_)));
+        assert_eq!(quantity(&pool, &stock, Some(ana)).await, 0);
+        assert_eq!(written(&pool).await, (1, 1));
+    }
+
     #[sqlx::test(migrations = false)]
     async fn a_delivery_committed_while_the_charge_waits_makes_it_a_conflict(pool: PgPool) {
         let stock = stock(&pool).await;

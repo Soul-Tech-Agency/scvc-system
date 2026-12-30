@@ -1806,4 +1806,20 @@ The whole request, with rules and acceptance examples, is in [improvement-round-
 
 - Allowed for any grain, soybean included, only when the closing's own maths shows that more went out than there was, and only with the owner's confirmation. Otherwise "Cobrir com entrada". Nothing is preselected.
 - Replaces "Soja não tem sobra técnica" (2026-12-29) and the setting per product, which is not built.
+- Departs from Q-13 (a) of 2026-12-19 ("refused loads keep becoming a sale at the closing, and the stock keeps the same negative"): with "Cobrir com entrada" the loads stay refused and without a sale. The company's own stock can't be taken below zero yet, so that answer can't be followed today. Open with the user: once it can, does "Cobrir com entrada" post the loads as sales and leave the negative balance, or do they wait for the entry?
+- The closing only takes the quantity beyond the stock that whoever closes saw; another one is shown first (AC-35).
 - Canonical doc: `backend/crates/finance/docs/harvest-position.md` (The sobra técnica).
+
+## 2026-12-30: the sócio's farm by CPF with no sócio in its Settings (coordinator; the user confirms)
+
+- The user's answer was "pelo CPF" (SOC-P7). A farm with a sócio's CPF is linked to him when its own Settings name no sócio, or only one with that same CPF; more than one, or one with another CPF, is not linked and says why.
+- Why: no farm can fill in that list on a screen, so asking for it linked no farm at all.
+- Risk: a farm of several sócios with an empty list shows whole to the one whose CPF it has. It is outside every total and only for who reads bills in both companies.
+- Open with the user: "o dono liga o sócio à fazenda em Configurações" (another answer of the same day) may replace the link by CPF.
+
+## 2026-12-30: a closed harvest refuses the purchase typed by hand (EST-P6, user, 2026-12-29)
+
+- Built: the `finance` half of "Recusar compra e retirada à mão e deixar o ticket da balança entrar com aviso", and the notice "Desatualizado" for what still enters the harvest after its closing.
+- A fixação of a purchase contract is a purchase, so it is refused too.
+- "Desatualizado" is read from the stock at each request; nothing is stored.
+- Canonical docs: `backend/crates/finance/docs/harvest-position.md` (The closing), `backend/crates/finance/docs/stock-and-pricing.md` (Registering a purchase).

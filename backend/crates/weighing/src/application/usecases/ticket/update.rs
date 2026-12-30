@@ -10,6 +10,7 @@ use shared_kernel::{Actor, DomainError, UseCaseError};
 use uuid::Uuid;
 
 use super::check_weight::weight_check_json;
+use super::register_manual::MANUAL_APPROVAL_ACTIVE;
 use super::{
     TicketAliasMap, TicketLabels, TicketSources, ensure_covers_no_ticket, ensure_harvest_open,
     ensure_old_one_reviewed, manual_ticket_discounts, personal_fields, stock_requested,
@@ -82,6 +83,7 @@ pub struct UpdateTicketResponse {
 pub struct UpdateTicketUseCase {
     ticket_repository: Arc<dyn TicketRepository>,
     sources: TicketSources,
+    approval_active: bool,
 }
 
 impl UpdateTicketUseCase {
@@ -89,6 +91,7 @@ impl UpdateTicketUseCase {
         Self {
             ticket_repository,
             sources,
+            approval_active: MANUAL_APPROVAL_ACTIVE,
         }
     }
 
@@ -115,7 +118,13 @@ impl UpdateTicketUseCase {
             let (changes, source_document) = self
                 .manual_changes(actor, user_id, &ticket, request)
                 .await?;
-            ticket.correct_manual(user_id, reason, changes, source_document)?
+            ticket.correct_manual(
+                user_id,
+                reason,
+                changes,
+                source_document,
+                self.approval_active,
+            )?
         } else {
             refuse_manual_fields(&request)?;
             let gross = request
@@ -652,6 +661,14 @@ fn manual_producer(
             "partners.producer",
             "Escolha o produtor ou o estoque da companhia.",
         )),
+    }
+}
+
+#[cfg(test)]
+impl UpdateTicketUseCase {
+    pub fn with_approval(mut self) -> Self {
+        self.approval_active = true;
+        self
     }
 }
 
@@ -2848,6 +2865,50 @@ mod manual_tests {
             )
             .await;
         assert!(reposted.is_ok(), "{:?}", reposted.err());
+    }
+
+    #[tokio::test]
+    async fn with_the_rule_on_an_old_ticket_undone_corrected_and_relaunched_waits_for_approval() {
+        for (corrected, waits) in [(true, true), (false, false)] {
+            let s = setup();
+            let ticket = s.manual(45_000).await;
+            s.world.store.update_ticket(ticket.id(), |ticket| {
+                ticket.record_posted(Uuid::now_v7(), None);
+                ticket.revert().unwrap();
+                ticket.record_reversed();
+            });
+            s.world.store.forget_writes();
+            let actor = member(s.world.company_id, &["ticket:update"]);
+            if corrected {
+                UpdateTicketUseCase::new(s.world.store.clone(), s.sources())
+                    .with_approval()
+                    .handle(
+                        &actor,
+                        UpdateTicketRequest {
+                            gross_weight_kg: Some(44_000),
+                            ..UpdateTicketRequest::new(ticket.id(), "Peso digitado errado")
+                        },
+                    )
+                    .await
+                    .unwrap();
+            }
+
+            let sent = RepostTicketUseCase::new(s.world.store.clone(), s.sources())
+                .handle(
+                    &actor,
+                    RepostTicketRequest {
+                        id: ticket.id(),
+                        harvest_id: None,
+                        post_anyway: false,
+                    },
+                )
+                .await
+                .unwrap()
+                .data;
+
+            assert_eq!(sent.waits_for_approval(), waits);
+            assert_eq!(s.world.store.events().is_empty(), waits);
+        }
     }
 
     #[tokio::test]

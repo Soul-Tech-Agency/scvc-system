@@ -102,7 +102,7 @@ describe("Fechar safra (QA)", () => {
     await waitFor(() => expect(close.bodies).toHaveLength(1));
     expect(close.bodies[0]).toEqual({
       harvest_id: POSITION_HARVEST_ID,
-      products: [{ product_id: POSITION_PRODUCT_ID, beyond_stock: null, surplus_price_per_sack: null, excluded_ticket_ids: [] }],
+      products: [{ product_id: POSITION_PRODUCT_ID, beyond_stock: null, beyond_stock_quantity: 0, surplus_price_per_sack: null, excluded_ticket_ids: [] }],
     });
   });
 
@@ -130,6 +130,7 @@ describe("Fechar safra (QA)", () => {
         {
           product_id: POSITION_PRODUCT_ID,
           beyond_stock: null,
+          beyond_stock_quantity: 0,
           surplus_price_per_sack: null,
           excluded_ticket_ids: [TICKET_1201, TICKET_1202],
         },

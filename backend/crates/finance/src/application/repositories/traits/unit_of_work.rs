@@ -122,6 +122,10 @@ pub const TITLE_HAS_CARD_HISTORY: &str = "finance.title_has_card_history";
 /// another live expense already names it.
 pub const PURCHASE_REQUEST_HAS_EXPENSE: &str = "finance.purchase_request_has_expense";
 
+/// The conflict a commit answers when, under the harvest's lock, a new purchase names a harvest
+/// with a closing in force.
+pub const HARVEST_CLOSED: &str = "finance.harvest_closed";
+
 /// ADR 0045 D3: inside the unit of work, a refused period travels as this conflict, followed by
 /// the trigger's detail (`:account:<account id>:<yyyy-mm>` or `:month:<yyyy-mm>`). `commit` turns
 /// it into `RepositoryError::PeriodClosed` before answering.
@@ -528,6 +532,22 @@ impl Changes {
         named.sort();
         named.dedup();
         named
+    }
+
+    /// The (company, harvest) pairs of the new purchases, sorted: the unit of work refuses the
+    /// commit (`HARVEST_CLOSED`) when one has a closing in force.
+    pub fn harvests_bought(&self) -> Vec<(Uuid, Uuid)> {
+        let mut bought: Vec<(Uuid, Uuid)> = self
+            .purchases
+            .iter()
+            .filter_map(|change| match change {
+                Stored::New(purchase) => Some((purchase.company_id(), purchase.harvest_id()?)),
+                Stored::Changed(_) => None,
+            })
+            .collect();
+        bought.sort();
+        bought.dedup();
+        bought
     }
 
     /// The companies whose rows this commit writes or whose periods it touches, sorted.

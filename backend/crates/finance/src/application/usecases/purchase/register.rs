@@ -5,11 +5,12 @@ use serde_json::json;
 use shared_kernel::events::{ActionPerformed, EventEnvelope, PurchaseRegistered};
 use shared_kernel::idempotency::{Attempt, Outcome, RequestKey, key_reused, once};
 use shared_kernel::value_objects::capped_money;
-use shared_kernel::{Actor, UseCaseError};
+use shared_kernel::{Actor, RepositoryError, UseCaseError};
 use uuid::Uuid;
 
 use super::{ContractInput, SpotPriceInput, label_ids, purchase_json};
-use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
+use crate::application::ports::harvest_catalog::HarvestInfo;
+use crate::application::repositories::traits::unit_of_work::{Changes, HARVEST_CLOSED, Stored};
 use crate::application::usecases::board_price::register::PRODUCT_NOT_GRAIN;
 use crate::application::usecases::brokerage::{
     books_json, brokers, earn, purchase_delivery, settle_books, write_books,
@@ -52,6 +53,19 @@ pub struct RegisterPurchaseRequest {
     pub retry: Option<RequestKey>,
     /// Whether the company is a farm, which withholds nothing.
     pub farm: bool,
+}
+
+/// Every purchase is typed by a person: a scale ticket only moves the stock.
+fn closed_harvest(harvest: &HarvestInfo) -> UseCaseError {
+    UseCaseError::Refused {
+        code: "harvest_closing_in_force",
+        message: format!(
+            "A safra {} está fechada. Reabra o fechamento da safra antes de registrar esta compra.",
+            harvest.name
+        ),
+        reason: None,
+        harvest_id: Some(harvest.id),
+    }
 }
 
 impl RegisterPurchaseRequest {
@@ -231,14 +245,27 @@ impl RegisterPurchaseUseCase {
         if !product.is_grain() {
             return Err(rule("product_not_grain", PRODUCT_NOT_GRAIN));
         }
-        if let Some(harvest_id) = request.harvest_id {
-            check_harvest(
-                &self.ports,
-                actor.company_id(),
-                harvest_id,
-                product.subcategory.as_deref(),
-            )
-            .await?;
+        let harvest = match request.harvest_id {
+            Some(harvest_id) => Some(
+                check_harvest(
+                    &self.ports,
+                    actor.company_id(),
+                    harvest_id,
+                    product.subcategory.as_deref(),
+                )
+                .await?,
+            ),
+            None => None,
+        };
+        if let Some(harvest) = &harvest
+            && self
+                .repositories
+                .harvest_closings
+                .in_force(actor.company_id(), harvest.id)
+                .await?
+                .is_some()
+        {
+            return Err(closed_harvest(harvest));
         }
         let balance = self
             .ports
@@ -412,7 +439,16 @@ impl RegisterPurchaseUseCase {
             changes.touched_contracts.push(contract);
         }
         write_books(&books, &mut changes);
-        period_lock::commit(&self.repositories, changes).await?;
+        period_lock::commit(&self.repositories, changes)
+            .await
+            .map_err(|error| match (&harvest, &error) {
+                (Some(harvest), UseCaseError::Repository(RepositoryError::Conflict(code)))
+                    if code == HARVEST_CLOSED =>
+                {
+                    closed_harvest(harvest)
+                }
+                _ => error,
+            })?;
 
         self.respond(actor, purchase, negative_balances, false)
             .await
@@ -459,6 +495,12 @@ mod tests {
     use crate::application::usecases::fixtures::{
         Kit, assert_typed_text_is_personal, date, decode, moment, sacks,
     };
+    use crate::application::usecases::harvest_closing::close::{
+        CloseHarvestRequest, CloseHarvestUseCase,
+    };
+    use crate::application::usecases::harvest_closing::reopen::{
+        ReopenHarvestClosingRequest, ReopenHarvestClosingUseCase,
+    };
     use crate::enterprise::entities::board_price::BoardPrice;
     use crate::enterprise::value_objects::commercial_status::CommercialStatus;
     use crate::enterprise::value_objects::contract_kind::ContractKind;
@@ -496,6 +538,72 @@ mod tests {
             Some(kit.harvest.id),
             sacks(sacks_count),
         );
+    }
+
+    #[tokio::test]
+    async fn a_closed_harvest_refuses_the_purchase_until_it_is_reopened() {
+        let kit = Kit::new();
+        with_stock(&kit, 1_000);
+        let register = async |request: RegisterPurchaseRequest| {
+            RegisterPurchaseUseCase::new(kit.repositories.clone(), kit.ports.clone())
+                .handle(&kit.owner(), request)
+                .await
+        };
+        let closing = CloseHarvestUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(
+                &kit.owner(),
+                CloseHarvestRequest {
+                    harvest_id: Some(kit.harvest.id),
+                    products: Vec::new(),
+                },
+            )
+            .await
+            .unwrap()
+            .data
+            .closing;
+
+        let refused = register(request(&kit, 100, "2026-03-10")).await;
+
+        match refused {
+            Err(UseCaseError::Refused {
+                code,
+                message,
+                harvest_id,
+                ..
+            }) => {
+                assert_eq!(code, "harvest_closing_in_force");
+                assert_eq!(
+                    message,
+                    "A safra Soja 2025/26 está fechada. Reabra o fechamento da safra antes de \
+                     registrar esta compra."
+                );
+                assert_eq!(harvest_id, Some(kit.harvest.id));
+            }
+            other => panic!("expected the refusal, got {:?}", other.err()),
+        }
+        assert!(kit.store.state().purchases.is_empty());
+        for harvest_id in [None, Some(kit.old_harvest.id)] {
+            register(RegisterPurchaseRequest {
+                harvest_id,
+                confirm_negative_balance: true,
+                ..request(&kit, 100, "2026-03-10")
+            })
+            .await
+            .unwrap();
+        }
+
+        ReopenHarvestClosingUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(
+                &kit.owner(),
+                ReopenHarvestClosingRequest {
+                    id: closing.id(),
+                    reason: "Compra registrada depois".to_string(),
+                },
+            )
+            .await
+            .unwrap();
+        register(request(&kit, 100, "2026-03-10")).await.unwrap();
+        assert_eq!(kit.store.state().purchases.len(), 3);
     }
 
     #[tokio::test]

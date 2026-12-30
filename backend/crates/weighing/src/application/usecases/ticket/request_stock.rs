@@ -108,6 +108,10 @@ mod tests {
 
     use super::*;
     use crate::application::usecases::fixtures::{World, decimal, moment, owner, system_caller};
+    use crate::application::usecases::ticket::register_manual::{
+        RegisterManualTicketRequest, RegisterManualTicketUseCase,
+    };
+    use crate::enterprise::entities::ticket::TicketLinks;
     use crate::enterprise::value_objects::participant_link::ParticipantLink;
     use crate::enterprise::value_objects::stock_status::StockStatus;
 
@@ -195,6 +199,69 @@ mod tests {
         let action = &world.store.actions()[0];
         assert!(action.before.as_ref().unwrap()["stock_weight_kg"].is_null());
         assert_eq!(action.after.as_ref().unwrap()["stock_weight_kg"], "33442.5");
+    }
+
+    #[tokio::test]
+    async fn a_manual_ticket_nobody_approved_leaves_the_links_queue_to_wait_and_asks_for_no_stock()
+    {
+        let world = World::new();
+        let ticket = RegisterManualTicketUseCase::new(world.store.clone(), world.sources())
+            .with_approval()
+            .handle(
+                &owner(world.company_id),
+                RegisterManualTicketRequest {
+                    retry: None,
+                    direction: "inbound".to_string(),
+                    product_id: world.soybean,
+                    partners: vec![(PartnerType::Producer, world.magno)],
+                    own_stock: false,
+                    gross_weight_kg: 45_000,
+                    tare_weight_kg: 15_000,
+                    discounts: Vec::new(),
+                    first_weighing_at: None,
+                    second_weighing_at: moment("2026-10-13T09:20:00-03:00"),
+                    tractor_plate: None,
+                    trailer_plates: Vec::new(),
+                    harvest_id: None,
+                    reason: Some("paper_ticket".to_string()),
+                    reason_text: None,
+                    source_document: None,
+                    weight_confirmed: false,
+                },
+            )
+            .await
+            .unwrap()
+            .data;
+        world.store.update_ticket(ticket.id(), |ticket| {
+            ticket
+                .approve_manual(Uuid::now_v7(), chrono::Utc::now(), &TicketLinks::default())
+                .unwrap();
+            ticket.ask_approval_again(true, true);
+        });
+        assert_eq!(
+            world.store.ticket(ticket.id()).unwrap().stock().status(),
+            StockStatus::AwaitingLinks
+        );
+        world.store.forget_writes();
+
+        for left in [1, 0] {
+            let answered = usecase(&world)
+                .handle(&system_caller(), RequestTicketStockRequest)
+                .await
+                .unwrap()
+                .data;
+            assert_eq!(answered.len(), left);
+        }
+
+        let stored = world.store.ticket(ticket.id()).unwrap();
+        assert!(stored.waits_for_approval());
+        assert!(world.store.events().is_empty());
+        let actions = world.store.actions();
+        assert_eq!(actions.len(), 1);
+        assert_eq!(
+            actions[0].after.as_ref().unwrap()["stock_rejection"],
+            "awaiting_approval"
+        );
     }
 
     #[tokio::test]

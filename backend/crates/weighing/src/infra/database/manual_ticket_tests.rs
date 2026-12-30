@@ -54,7 +54,8 @@ use crate::infra::database::export::export_company;
 use crate::infra::database::participant_alias_repository::PgParticipantAliasRepository;
 use crate::infra::database::product_alias_repository::PgProductAliasRepository;
 use crate::infra::database::queries::{
-    find_inbound_totals, find_refused_own_stock_exits, find_service_tickets, find_tickets,
+    count_manual_tickets_awaiting_approval, find_inbound_totals, find_refused_own_stock_exits,
+    find_service_tickets, find_tickets, find_weighed_by_month,
 };
 use crate::infra::database::scale_repository::PgScaleRepository;
 use crate::infra::database::testing::{PgWorld, action, migrate, published};
@@ -182,7 +183,8 @@ const SNAPSHOT: [&str; 10] = [
     "SELECT to_jsonb(r)::text FROM weighing.ticket_discounts r ORDER BY ticket_id, alias_id",
     "SELECT (to_jsonb(r) - 'not_posted_at' - 'not_posted_by_user_id' - 'not_posted_reason'
              - 'covered_by' - 'covered_by_id' - 'covered_quantity_grams'
-             - 'posted_anyway_for' - 'ever_posted' - 'stock_rejection_title_id' - 'without_harvest')::text
+             - 'posted_anyway_for' - 'ever_posted' - 'stock_rejection_title_id' - 'without_harvest' - 'residue_movement_id' - 'residue_product_id'
+                         - 'residue_grams' - 'residue_skipped')::text
      FROM weighing.ticket_stock r ORDER BY ticket_id",
     "SELECT to_jsonb(r)::text FROM weighing.ticket_corrections r ORDER BY ticket_id",
     "SELECT to_jsonb(a)::text FROM weighing.participant_aliases a ORDER BY id",
@@ -2056,6 +2058,130 @@ async fn a_waiting_ticket_is_stored_counted_listed_and_only_the_approval_asks_fo
     assert_eq!(pg.stored(waiting.id()).await, approved);
     assert_eq!(approved.stock().status(), StockStatus::Requested);
     assert_eq!(requests(&pool).await, 2);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_ticket_nobody_approved_is_not_grain_received_or_sent_until_it_is_approved(pool: PgPool) {
+    let pg = PgWorld::new(pool.clone()).await;
+    let sent = RegisterManualTicketRequest {
+        direction: "outbound".to_string(),
+        ..manual(&pg)
+    };
+    create(&pg, manual(&pg)).await;
+    let waiting = create_waiting(&pg, manual(&pg)).await;
+    let waiting_exit = create_waiting(&pg, sent).await;
+    let refused = create_waiting(&pg, manual(&pg)).await;
+    let reason = "Peso não confere".to_string();
+    decide(&pg, &refused, ManualTicketDecision::Refuse { reason }).await;
+    let day = |text: &str| text.parse::<NaiveDate>().unwrap();
+    let read = || async {
+        let mut conn = pool.acquire().await.unwrap();
+        let (company, product) = (pg.company_id(), pg.world.soybean);
+        let totals = find_inbound_totals(&pool, company, day("2026-10-13"), day("2026-10-13"))
+            .await
+            .unwrap();
+        let months = find_weighed_by_month(
+            &mut conn,
+            company,
+            product,
+            day("2026-10-01"),
+            day("2026-11-01"),
+        )
+        .await
+        .unwrap();
+        assert_eq!((totals.len(), months.len()), (1, 1));
+        (
+            totals[0].final_kg,
+            months[0].inbound_grams,
+            months[0].outbound_grams,
+        )
+    };
+
+    assert_eq!(read().await, (30_000, 30_000_000, 0));
+
+    decide(&pg, &waiting, ManualTicketDecision::Approve).await;
+    decide(&pg, &waiting_exit, ManualTicketDecision::Approve).await;
+
+    assert_eq!(read().await, (60_000, 60_000_000, 30_000_000));
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_harvest_counts_the_manual_tickets_waiting_for_approval_that_belong_to_it(pool: PgPool) {
+    let pg = PgWorld::new(pool.clone()).await;
+    let in_harvest = |at_text: &str| RegisterManualTicketRequest {
+        harvest_id: Some(pg.world.harvest),
+        second_weighing_at: at(at_text),
+        ..manual(&pg)
+    };
+    let by_date = create_waiting(&pg, manual(&pg)).await;
+    create_waiting(&pg, in_harvest("2025-02-01T09:00:00-03:00")).await;
+    create_waiting(
+        &pg,
+        RegisterManualTicketRequest {
+            second_weighing_at: at("2025-02-01T09:00:00-03:00"),
+            ..manual(&pg)
+        },
+    )
+    .await;
+    create(&pg, manual(&pg)).await;
+    let refused = create_waiting(&pg, manual(&pg)).await;
+    let reason = "Peso não confere".to_string();
+    decide(&pg, &refused, ManualTicketDecision::Refuse { reason }).await;
+    let count = |company: Uuid, product: Uuid, harvest: Uuid| {
+        let pool = pool.clone();
+        async move {
+            count_manual_tickets_awaiting_approval(
+                &pool,
+                company,
+                &[product],
+                harvest,
+                at("2026-10-01T00:00:00-03:00"),
+                at("2026-10-31T23:59:59-03:00"),
+            )
+            .await
+            .unwrap()
+        }
+    };
+    let (company, soybean, harvest) = (pg.company_id(), pg.world.soybean, pg.world.harvest);
+
+    assert_eq!(count(company, soybean, harvest).await, 2);
+    assert_eq!(count(company, Uuid::now_v7(), harvest).await, 1);
+    assert_eq!(count(company, soybean, Uuid::now_v7()).await, 1);
+    assert_eq!(count(Uuid::now_v7(), soybean, harvest).await, 0);
+
+    decide(&pg, &by_date, ManualTicketDecision::Approve).await;
+    assert_eq!(count(company, soybean, harvest).await, 1);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_ticket_typed_before_the_rule_is_stored_waiting_once_a_correction_moves_the_stock(
+    pool: PgPool,
+) {
+    let pg = PgWorld::new(pool.clone()).await;
+    let ticket = create(&pg, skipped(&pg)).await;
+
+    crate::application::usecases::ticket::update::UpdateTicketUseCase::new(
+        pg.tickets(),
+        pg.sources(),
+    )
+    .with_approval()
+    .handle(
+        &member(pg.company_id(), &["ticket:update"]),
+        crate::application::usecases::ticket::update::UpdateTicketRequest {
+            gross_weight_kg: Some(16_000),
+            ..crate::application::usecases::ticket::update::UpdateTicketRequest::new(
+                ticket.id(),
+                "Peso digitado errado",
+            )
+        },
+    )
+    .await
+    .unwrap();
+
+    let stored = pg.stored(ticket.id()).await;
+    assert_eq!(stored.manual().unwrap().approval, ManualApproval::Waiting);
+    assert!(stored.waits_for_approval());
+    assert_eq!(requests(&pool).await, 0);
 }
 
 async fn requests(pool: &PgPool) -> usize {

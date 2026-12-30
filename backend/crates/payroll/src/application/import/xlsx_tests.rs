@@ -21,13 +21,16 @@ const PERCENT: usize = 3;
 const WHOLE: usize = 4;
 const CUSTOM_MONEY: usize = 5;
 const CPF: usize = 6;
+const HOURS: usize = 7;
+pub(crate) const CODE: usize = 8;
+const THOUSANDTHS: usize = 9;
 
-struct Book {
-    workbook: String,
+pub(crate) struct Book {
+    pub(crate) workbook: String,
     relations: String,
     styles: String,
     strings: String,
-    sheet: String,
+    pub(crate) sheet: String,
     content_type: &'static str,
 }
 
@@ -40,8 +43,7 @@ impl Book {
             workbook: format!(
                 "<workbook xmlns=\"{MAIN}\" xmlns:r=\"{RELATIONS}\" xmlns:a=\"urn:a\" xmlns:b=\"urn:b\" xmlns:c=\"urn:c\" xmlns:d=\"urn:d\"><workbookPr/><sheets>\
                  <sheet name=\"Antiga\" sheetId=\"1\" state=\"hidden\" r:id=\"rId9\"/>\
-                 <sheet name=\"Folha\" sheetId=\"2\" r:id=\"rId1\"/>\
-                 <sheet name=\"Outra\" sheetId=\"3\" r:id=\"rId8\"/></sheets></workbook>"
+                 <sheet name=\"Folha\" sheetId=\"2\" r:id=\"rId1\"/></sheets></workbook>"
             ),
             relations: format!(
                 "<Relationships xmlns=\"{PACKAGE}\">{}{}{}</Relationships>",
@@ -50,13 +52,17 @@ impl Book {
                 relation("rId3", "sharedStrings", "sharedStrings.xml"),
             ),
             styles: format!(
-                "<styleSheet xmlns=\"{MAIN}\"><numFmts count=\"3\">\
+                "<styleSheet xmlns=\"{MAIN}\"><numFmts count=\"6\">\
                  <numFmt numFmtId=\"164\" formatCode=\"[$-416]mmm/yy;@\"/>\
                  <numFmt numFmtId=\"165\" formatCode=\"_-&quot;R$ dy&quot;\\ * #,##0.00_-;-0\"/>\
-                 <numFmt numFmtId=\"166\" formatCode=\"000\\.000\\.000\\-00\"/></numFmts>\
+                 <numFmt numFmtId=\"166\" formatCode=\"000\\.000\\.000\\-00\"/>\
+                 <numFmt numFmtId=\"167\" formatCode=\"[h]:mm\"/>\
+                 <numFmt numFmtId=\"168\" formatCode=\"0000\"/>\
+                 <numFmt numFmtId=\"169\" formatCode=\"0.000\"/></numFmts>\
                  <cellStyleXfs><xf numFmtId=\"14\"/></cellStyleXfs><cellXfs>\
                  <xf numFmtId=\"0\"/><xf numFmtId=\"164\"/><xf numFmtId=\"4\"/><xf numFmtId=\"9\"/>\
-                 <xf numFmtId=\"1\"/><xf numFmtId=\"165\"/><xf numFmtId=\"166\"/></cellXfs></styleSheet>"
+                 <xf numFmtId=\"1\"/><xf numFmtId=\"165\"/><xf numFmtId=\"166\"/>\
+                 <xf numFmtId=\"167\"/><xf numFmtId=\"168\"/><xf numFmtId=\"169\"/></cellXfs></styleSheet>"
             ),
             strings: format!(
                 "<sst xmlns=\"{MAIN}\"><si><t>cpf</t></si>\
@@ -67,7 +73,7 @@ impl Book {
         }
     }
 
-    fn file(&self) -> Vec<u8> {
+    pub(crate) fn file(&self) -> Vec<u8> {
         let types = format!(
             "<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"><Override PartName=\"/xl/workbook.xml\" ContentType=\"{}\"/></Types>",
             self.content_type
@@ -90,7 +96,7 @@ impl Book {
     }
 }
 
-fn number(value: &str, style: usize) -> String {
+pub(crate) fn number(value: &str, style: usize) -> String {
     format!("<c s=\"{style}\"><v>{value}</v></c>")
 }
 
@@ -99,7 +105,7 @@ fn text(value: &str) -> String {
 }
 
 /// The template's CSV as Excel would keep it: the month a date, and CPF, code and money numbers.
-pub(crate) fn from_csv(content: &str) -> Vec<u8> {
+pub(crate) fn book_from_csv(content: &str) -> Book {
     let table = csv::parse(content.as_bytes()).unwrap();
     let mut rows = format!(
         "<row>{}</row>",
@@ -130,7 +136,11 @@ pub(crate) fn from_csv(content: &str) -> Vec<u8> {
             .collect();
         rows.push_str(&format!("<row>{cells}</row>"));
     }
-    Book::new(&rows).file()
+    Book::new(&rows)
+}
+
+pub(crate) fn from_csv(content: &str) -> Vec<u8> {
+    book_from_csv(content).file()
 }
 
 fn first_row(cells: &str) -> Result<Vec<String>, Problem> {
@@ -158,6 +168,9 @@ fn numbers_come_with_a_decimal_comma_and_without_binary_noise() {
         ("1.005", MONEY, "1,01"),
         ("-1.005", CUSTOM_MONEY, "-1,01"),
         ("2900.5", WHOLE, "2900,5"),
+        ("296.6696", WHOLE, "296,6696"),
+        ("30.12549", THOUSANDTHS, "30,125"),
+        ("180", THOUSANDTHS, "180"),
         ("52998224725", CPF, "52998224725"),
         ("0.3", PERCENT, "30%"),
     ] {
@@ -216,13 +229,132 @@ fn a_formula_without_result_and_an_excel_error_point_to_their_cell() {
 }
 
 #[test]
-fn empty_cells_and_rows_are_skipped_and_the_places_kept() {
+fn a_formula_whose_saved_result_may_be_old_is_refused() {
+    let read = |calculation: &str, cell: &str| {
+        let mut book = Book::new(&format!("<row>{}</row><row>{cell}</row>", text("a")));
+        book.workbook = book.workbook.replace(
+            "</workbook>",
+            &format!("<calcPr calcId=\"1\"{calculation}/></workbook>"),
+        );
+        parse(&book.file())
+    };
+    let formula = "<c r=\"A2\"><f>SUM(B1:B9)</f><v>0</v></c>";
+
+    for calculation in [
+        " fullCalcOnLoad=\"1\"",
+        " fullCalcOnLoad=\"true\"",
+        " calcMode=\"manual\"",
+        " calcCompleted=\"0\"",
+    ] {
+        let problem = read(calculation, formula).unwrap_err();
+        assert_eq!(
+            (problem.code.as_str(), problem.row),
+            ("formula_outdated", Some(2)),
+            "{calculation}"
+        );
+        assert!(problem.message.starts_with("Célula A2: "));
+        assert!(read(calculation, "<c><v>7</v></c>").is_ok());
+    }
+    for calculation in ["", " calcMode=\"auto\" fullCalcOnLoad=\"0\""] {
+        assert!(read(calculation, formula).is_ok(), "{calculation}");
+    }
+}
+
+#[test]
+fn a_time_cell_is_refused_and_never_read_as_days() {
+    let problem = first_row(&number("7.5", HOURS)).unwrap_err();
+    assert_eq!((problem.code.as_str(), problem.row), ("time_cell", Some(4)));
+    assert!(problem.message.starts_with("Célula A4: "));
+    assert_eq!(
+        first_row(&format!("<c s=\"{HOURS}\"/>{}", text("x"))).unwrap()[1],
+        "x"
+    );
+
+    for code in [
+        "[h]:mm",
+        "[hh]:mm:ss",
+        "[m]",
+        "[ss]",
+        "h:mm",
+        "h:mm AM/PM",
+        "mm:ss.0",
+        "0;[h]:mm",
+    ] {
+        assert_eq!(format_of(code), Format::Time, "{code}");
+    }
+    for id in [18, 19, 20, 21, 45, 46, 47] {
+        assert_eq!(built_in_format(id), Format::Time, "{id}");
+    }
+    for code in ["dd/mm/yyyy hh:mm", "mmm/yy", "mmmm"] {
+        assert_eq!(format_of(code), Format::Date, "{code}");
+    }
+    for code in [
+        "#,##0.00\" hs\"",
+        "[Red]#,##0.00",
+        "[$R$-416] #,##0.00;[Red]-0.00",
+    ] {
+        assert!(
+            matches!(format_of(code), Format::Number { decimals: 2, .. }),
+            "{code}"
+        );
+    }
+    assert_eq!(format_of("General"), Format::General);
+}
+
+#[test]
+fn a_number_that_the_cell_shows_with_leading_zeros_is_marked() {
     let rows = format!(
-        "<row r=\"2\"><c r=\"A2\" t=\"s\"><v>0</v></c><c r=\"C2\" t=\"inlineStr\"><is><t> valor </t></is></c></row>\
-         <row r=\"3\"><c r=\"A3\" s=\"2\"/></row>\
-         <row r=\"7\"><c r=\"C7\"><v>5</v></c><c r=\"ZZ7\" s=\"2\"/></row>"
+        "<row>{}</row><row>{}{}{}{}</row>",
+        text("a"),
+        number("12", CODE),
+        number("1234", CODE),
+        number("12", WHOLE),
+        text("0012")
     );
     let table = parse(&Book::new(&rows).file()).unwrap();
+
+    assert_eq!(table.rows[0].1, ["12", "1234", "12", "0012"]);
+    assert_eq!(table.lost_zeros, HashSet::from([(2, 0)]));
+}
+
+#[test]
+fn hidden_rows_and_other_visible_sheets_are_told() {
+    let rows = "<row hidden=\"1\"><c><v>1</v></c></row><row hidden=\"1\"><c><v>2</v></c></row>\
+                <row hidden=\"true\"><c><v>3</v></c></row><row hidden=\"1\"><c/></row><row><c><v>4</v></c></row>";
+    let mut book = Book::new(rows);
+    assert_eq!(
+        parse(&Book::new("<row><c><v>1</v></c></row>").file())
+            .unwrap()
+            .warnings,
+        []
+    );
+    book.workbook = book.workbook.replace(
+        "</sheets>",
+        "<sheet name=\"Outra\" sheetId=\"3\" r:id=\"rId8\"/></sheets>",
+    );
+
+    let table = parse(&book.file()).unwrap();
+
+    assert_eq!(table.rows.len(), 3);
+    let told: Vec<(&str, bool)> = table
+        .warnings
+        .iter()
+        .map(|warning| (warning.code.as_str(), warning.is_error()))
+        .collect();
+    assert_eq!(
+        told,
+        [("other_sheets_ignored", false), ("hidden_rows_read", false)]
+    );
+    assert!(table.warnings[0].message.ends_with("de fora: 1."));
+    assert!(table.warnings[1].message.contains("lidas: 2."));
+}
+
+#[test]
+fn empty_cells_and_rows_are_skipped_and_the_places_kept() {
+    let rows = "<row r=\"2\"><c r=\"A2\" t=\"s\"><v>0</v></c><c r=\"C2\" t=\"inlineStr\"><is><t> valor </t></is></c></row>\
+        <row r=\"3\"><c r=\"A3\" s=\"2\"/></row>\
+        <row r=\"7\"><c r=\"C7\"><v>5</v></c><c r=\"ZZ7\" s=\"2\"/></row>";
+    let table = parse(&Book::new(rows).file()).unwrap();
 
     assert_eq!(table.header, ["cpf", "", "valor"]);
     assert_eq!(
@@ -260,6 +392,13 @@ fn a_sheet_that_expands_past_its_limits_or_is_malformed_is_unreadable() {
     bomb.sheet.push_str(&" ".repeat(MAX_PART_BYTES as usize));
     assert!(bomb.file().len() < 1024 * 1024);
     assert_eq!(code(bomb), "file_unreadable");
+
+    for filler in ["<!---->", "<?a?>"] {
+        let mut nodes = Book::new("<row><c><v>1</v></c></row>");
+        nodes.sheet.push_str(&filler.repeat(MAX_NODES as usize));
+        assert!(nodes.sheet.len() < MAX_PART_BYTES as usize);
+        assert_eq!(code(nodes), "file_unreadable");
+    }
 
     for repeated in ["x", " "] {
         let mut shared = Book::new(&format!("<row>{}</row>", cell.repeat(6)));

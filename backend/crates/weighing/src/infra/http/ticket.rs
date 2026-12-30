@@ -7,6 +7,7 @@ use axum::response::{IntoResponse, Response};
 use chrono::{DateTime, NaiveDate, Utc};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
+use shared_kernel::events::ResidueSkipped;
 use shared_kernel::http::{ApiJson, ApiPath, ApiQuery, ErrorBody, error_response};
 use shared_kernel::value_objects::PartnerType;
 use shared_kernel::{Actor, CallerKind, PageMeta, UseCaseError};
@@ -65,6 +66,7 @@ use crate::enterprise::value_objects::manual_ticket::{
     ManualApproval, ManualReason, ManualTicketData,
 };
 use crate::enterprise::value_objects::plate::Plate;
+use crate::enterprise::value_objects::residue::ResidueAnswer;
 use crate::enterprise::value_objects::scale_review::{
     EventActor, EventActorKind, RemovalEventKind, RemovalOrigin, RemovalOutcome, ReviewReason,
     ScaleRemovalStatus,
@@ -858,6 +860,32 @@ pub struct ScaleRedoCandidateData {
 }
 
 #[derive(Debug, Serialize, ToSchema)]
+pub struct TicketResidueData {
+    #[schema(example = "600")]
+    weight_kg: String,
+    product_id: Uuid,
+    #[schema(required = true, example = "Resíduo de Milho")]
+    product_name: Option<String>,
+    movement_id: Uuid,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ResidueSkippedData {
+    NoResidueProduct,
+    ResidueProductUnavailable,
+}
+
+impl From<ResidueSkipped> for ResidueSkippedData {
+    fn from(skipped: ResidueSkipped) -> Self {
+        match skipped {
+            ResidueSkipped::NoResidueProduct => Self::NoResidueProduct,
+            ResidueSkipped::ResidueProductUnavailable => Self::ResidueProductUnavailable,
+        }
+    }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
 pub struct TicketNegativeBalanceData {
     #[schema(required = true)]
     harvest_id: Option<Uuid>,
@@ -1437,6 +1465,14 @@ pub struct TicketData {
     without_harvest: bool,
     #[schema(required = true)]
     stock_negative_balance: Option<TicketNegativeBalanceData>,
+    /// The impurity of the load, in the company's own stock of the residue product while the ticket is in the stock; absent without one
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    residue: Option<TicketResidueData>,
+    /// Why the impurity of the load made no residue; absent otherwise
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    residue_skipped: Option<ResidueSkippedData>,
     #[schema(required = true)]
     do_not_post: Option<TicketDoNotPostData>,
     #[schema(required = true)]
@@ -1617,6 +1653,18 @@ impl TicketData {
                     quantity_kg: quantity_visible.then(|| balance.kg().to_string()),
                 }
             }),
+            residue: stock.residue().map(|residue| TicketResidueData {
+                weight_kg: residue.kg().to_string(),
+                product_id: residue.product_id(),
+                product_name: labels
+                    .product_name(residue.product_id())
+                    .map(str::to_string),
+                movement_id: residue.movement_id(),
+            }),
+            residue_skipped: match stock.residue_answer() {
+                Some(ResidueAnswer::Skipped(skipped)) => Some(skipped.into()),
+                _ => None,
+            },
             do_not_post: stock
                 .mark()
                 .map(|mark| TicketDoNotPostData::new(ticket, mark, labels, actor)),

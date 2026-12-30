@@ -48,6 +48,7 @@ import {
   harvestText,
   ownerText,
 } from "../lib/labels";
+import { GRAIN_DEBT_CHARGE_REVERSAL_ACTIVE } from "../lib/grain-debt-charge-reversal";
 import { isBetweenCompanies, movementTitle, primaryLine } from "../lib/movement-view";
 import { isForbidden, isNotFound } from "../lib/page-errors";
 import { ManualReverseDialog } from "./manual-reverse-dialog";
@@ -247,13 +248,22 @@ function MovementFacts({ movement, companyId }: { movement: Movement; companyId:
   );
 }
 
+function isGrainDebtCharge(movement: Movement): boolean {
+  return movement.origin === "grain_debt" && movement.transfer_purpose === "sale";
+}
+
 function HowToFix({ movement }: { movement: Movement }) {
   const canRegister = useCan("movement:create");
   const links = useOriginLinks();
   let text: string;
   let actions: { label: string; href: string }[] = [];
   const manual = manualReversal(movement);
-  if (reversibleRecord(movement) || manual) {
+  if (isGrainDebtCharge(movement)) {
+    text = GRAIN_DEBT_CHARGE_REVERSAL_ACTIVE
+      ? "Só o dono estorna esta cobrança, em Dívidas de grão, na aba Histórico."
+      : "Por enquanto a cobrança de uma dívida de grão não pode ser estornada.";
+    actions = [{ label: "Ver o histórico das dívidas", href: "/estoque/dividas-de-grao?aba=historico" }];
+  } else if (reversibleRecord(movement) || manual) {
     const harvest = manual && manual !== "adjustment" ? movement.used_in_harvest_name : null;
     const restored = harvest
       ? `O estoque volta ao que era, o custo sai da safra ${harvest} e o movimento original continua no histórico.`
@@ -361,7 +371,7 @@ function MovementDetail({ id }: { id: string }) {
 
   const data = movement.data;
   const title = movementTitle(data, companyId);
-  const record = reversibleRecord(data);
+  const record = isGrainDebtCharge(data) ? null : reversibleRecord(data);
   const manual = manualReversal(data);
   const main = primaryLine(data, companyId);
   const reverseButton =

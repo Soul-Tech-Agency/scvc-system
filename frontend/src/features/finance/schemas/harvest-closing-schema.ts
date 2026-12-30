@@ -115,9 +115,11 @@ export function harvestClosingSchema(preview: HarvestClosingPreview) {
           .map((product) => {
             const input = values.products[product.product_id] ?? NO_INPUT;
             const price = surplusOf(product, input) > 0 && typeof input.price === "number" ? input.price : null;
+            const beyond = beyondStock(product, input.included);
             return {
               product_id: product.product_id,
-              beyond_stock: beyondStock(product, input.included) > 0 ? input.choice : null,
+              beyond_stock: beyond > 0 ? input.choice : null,
+              beyond_stock_quantity: beyond,
               surplus_price_per_sack: price,
               excluded_ticket_ids: product.tickets
                 .filter((ticket) => !input.included.includes(ticket.ticket_id))

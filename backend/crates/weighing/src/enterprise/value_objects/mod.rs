@@ -49,6 +49,7 @@ pub mod period;
 pub mod plate;
 pub mod presence;
 pub mod reason;
+pub mod residue;
 pub mod scale_program;
 pub mod scale_review;
 pub mod single_discount;

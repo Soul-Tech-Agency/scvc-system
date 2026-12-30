@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use async_trait::async_trait;
 use shared_kernel::UseCaseError;
 use sqlx::PgPool;
@@ -88,6 +90,40 @@ impl finance::StockDirectory for InventoryStockDirectory {
         .map_err(shared_kernel::RepositoryError::from)?;
         Ok(reversed)
     }
+
+    async fn harvests_moved_since(
+        &self,
+        company_id: Uuid,
+        closed: &[finance::ClosedHarvest],
+    ) -> Result<HashSet<Uuid>, UseCaseError> {
+        let harvest_ids: Vec<Uuid> = closed.iter().map(|closed| closed.harvest_id).collect();
+        let closed_at: Vec<_> = closed.iter().map(|closed| closed.closed_at).collect();
+        let ticket_ids: Vec<Uuid> = closed
+            .iter()
+            .flat_map(|closed| closed.posted_ticket_ids.iter().copied())
+            .collect();
+        let moved: Vec<Uuid> = sqlx::query_scalar(
+            "SELECT closed.harvest_id
+             FROM unnest($2::uuid[], $3::timestamptz[]) AS closed (harvest_id, closed_at)
+             WHERE EXISTS (
+               SELECT 1
+               FROM inventory.movement_lines l
+               JOIN inventory.movements m ON m.id = l.movement_id
+               WHERE l.company_id = $1
+                 AND l.harvest_id = closed.harvest_id
+                 AND m.created_at > closed.closed_at
+                 AND m.origin <> 'harvest_closing'
+                 AND NOT (m.origin = 'ticket' AND m.origin_id = ANY($4)))",
+        )
+        .bind(company_id)
+        .bind(harvest_ids)
+        .bind(closed_at)
+        .bind(ticket_ids)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(shared_kernel::RepositoryError::from)?;
+        Ok(moved.into_iter().collect())
+    }
 }
 
 #[async_trait]
@@ -160,8 +196,9 @@ mod tests {
         let id = Uuid::now_v7();
         sqlx::query(
             "INSERT INTO inventory.movements
-               (id, company_id, kind, origin, origin_id, occurred_at, created_at)
-             VALUES ($1, $2, $3, $4, $5, now(), now())",
+               (id, company_id, kind, origin, origin_id, reason, occurred_at, created_at)
+             VALUES ($1, $2, $3, $4, $5,
+                     CASE WHEN $3 = 'adjustment' THEN 'Sobra técnica' END, now(), now())",
         )
         .bind(id)
         .bind(company_id)
@@ -195,6 +232,71 @@ mod tests {
         );
         // A movement may carry another company's lines: that company asking still sees it.
         assert!(directory.is_reversed(Uuid::now_v7(), exit).await.unwrap());
+    }
+
+    async fn line(pool: &PgPool, company_id: Uuid, movement_id: Uuid, harvest_id: Uuid) {
+        sqlx::query(
+            "INSERT INTO inventory.movement_lines
+               (movement_id, line, company_id, product_id, harvest_id, quantity, cost)
+             VALUES ($1, 1, $2, $3, $4, -60000, 0)",
+        )
+        .bind(movement_id)
+        .bind(company_id)
+        .bind(Uuid::now_v7())
+        .bind(harvest_id)
+        .execute(pool)
+        .await
+        .unwrap();
+    }
+
+    #[sqlx::test]
+    async fn a_harvest_moved_after_its_closing_but_not_by_the_closing_itself(pool: PgPool) {
+        inventory::migrate(&pool).await.unwrap();
+        let company_id = Uuid::now_v7();
+        let (moved, own, before, foreign) = (
+            Uuid::now_v7(),
+            Uuid::now_v7(),
+            Uuid::now_v7(),
+            Uuid::now_v7(),
+        );
+        let (posted, other) = (Uuid::now_v7(), Uuid::now_v7());
+        for (company, kind, origin, origin_id, harvest) in [
+            (company_id, "exit", "ticket", other, moved),
+            (company_id, "exit", "ticket", posted, own),
+            (company_id, "adjustment", "harvest_closing", other, own),
+            (company_id, "exit", "ticket", Uuid::now_v7(), before),
+            (Uuid::now_v7(), "exit", "ticket", Uuid::now_v7(), foreign),
+        ] {
+            let id = movement(&pool, company, kind, origin, Some(origin_id)).await;
+            line(&pool, company, id, harvest).await;
+        }
+        let now = chrono::Utc::now();
+        let closed = |harvest_id, minutes| finance::ClosedHarvest {
+            harvest_id,
+            closed_at: now + chrono::Duration::minutes(minutes),
+            posted_ticket_ids: vec![posted],
+        };
+        let directory = InventoryStockDirectory::new(pool.clone());
+        let all = [
+            closed(moved, -5),
+            closed(own, -5),
+            closed(before, 5),
+            closed(foreign, -5),
+        ];
+
+        let found = directory
+            .harvests_moved_since(company_id, &all)
+            .await
+            .unwrap();
+        assert_eq!(found, HashSet::from([moved]));
+
+        let undone = movement(&pool, company_id, "reversal", "reversal", Some(posted)).await;
+        line(&pool, company_id, undone, own).await;
+        let found = directory
+            .harvests_moved_since(company_id, &all)
+            .await
+            .unwrap();
+        assert_eq!(found, HashSet::from([moved, own]));
     }
 
     #[sqlx::test]

@@ -25,8 +25,8 @@ use crate::application::repositories::traits::shareholder_repository::{
 use crate::application::repositories::traits::sharing_repository::OFFER_TARGET_GONE;
 use crate::application::repositories::traits::unit_of_work::{
     ACCOUNT_NAME_IN_USE, CARD_ACCOUNT_CHANGED, CARD_ACCOUNT_GONE, CARD_GONE, Changes,
-    PURCHASE_REQUEST_HAS_EXPENSE, RepeatingLinesGuard, SALARY_MONTH_CHANGED, SalaryMonthGuard,
-    Stored, TITLE_HAS_OFFSET_HISTORY, UnitOfWork, launches_salary,
+    HARVEST_CLOSED, PURCHASE_REQUEST_HAS_EXPENSE, RepeatingLinesGuard, SALARY_MONTH_CHANGED,
+    SalaryMonthGuard, Stored, TITLE_HAS_OFFSET_HISTORY, UnitOfWork, launches_salary,
 };
 use crate::application::usecases::employee_payment::salary_settled::{
     SettledPayable, settled_event, settled_payables,
@@ -899,8 +899,26 @@ fn check_purchase_requests(state: &State, changes: &Changes) -> Result<(), Repos
     Ok(())
 }
 
+fn check_harvests_bought(state: &State, changes: &Changes) -> Result<(), RepositoryError> {
+    let closed = changes
+        .harvests_bought()
+        .into_iter()
+        .any(|(company_id, harvest_id)| {
+            state.harvest_closings.iter().any(|closing| {
+                closing.company_id() == company_id
+                    && closing.harvest_id() == harvest_id
+                    && closing.reopened_at().is_none()
+            })
+        });
+    if closed {
+        return Err(RepositoryError::Conflict(HARVEST_CLOSED.to_string()));
+    }
+    Ok(())
+}
+
 fn check(state: &State, changes: &Changes) -> Result<(), RepositoryError> {
     check_purchase_requests(state, changes)?;
+    check_harvests_bought(state, changes)?;
     check_intercompany(state, changes)?;
     check_sharing(state, changes)?;
     check_cards(state, changes)?;

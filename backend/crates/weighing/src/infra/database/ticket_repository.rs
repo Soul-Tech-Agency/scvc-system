@@ -52,6 +52,9 @@ use crate::enterprise::value_objects::manual_ticket::MANUAL_GROSS_CONFIRM_FROM_K
 use crate::enterprise::value_objects::manual_ticket::{ManualTicketData, TicketOrigin};
 use crate::enterprise::value_objects::negative_balance::NegativeBalance;
 use crate::enterprise::value_objects::plate::Plate;
+use crate::enterprise::value_objects::residue::{
+    ResidueAnswer, TicketResidue, parse_skipped, skipped_code,
+};
 use crate::enterprise::value_objects::scale_review::{
     EventActor, EventActorKind, RedoMatch, RedoStatus, RemovalEventKind, RemovalOrigin,
     RemovalOutcome, ReviewReason, ScaleChangeStatus, ScaleRemovalStatus,
@@ -110,6 +113,7 @@ macro_rules! select_tickets {
                 k.posted_harvest_known, k.not_posted_at, k.not_posted_by_user_id,
                 k.not_posted_reason, k.covered_by, k.covered_by_id,
                 k.covered_quantity_grams, k.posted_anyway_for, k.ever_posted, k.without_harvest,
+                k.residue_movement_id, k.residue_product_id, k.residue_grams, k.residue_skipped,
                 t.warns_single_discount, t.warns_no_discount, t.single_discount_approved_at,
                 t.single_discount_approved_by_user_id, t.single_discount_reason,
                 t.warns_heavy_weight, t.weight_checked_at, t.weight_checked_by_user_id,
@@ -318,6 +322,10 @@ struct TicketRow {
     posted_anyway_for: Option<String>,
     ever_posted: Option<bool>,
     without_harvest: bool,
+    residue_movement_id: Option<Uuid>,
+    residue_product_id: Option<Uuid>,
+    residue_grams: Option<i64>,
+    residue_skipped: Option<String>,
     warns_single_discount: bool,
     warns_no_discount: bool,
     single_discount_approved_at: Option<DateTime<Utc>>,
@@ -744,6 +752,22 @@ impl TicketRow {
             }
             _ => None,
         };
+        let residue = match (
+            self.residue_movement_id,
+            self.residue_product_id,
+            self.residue_grams,
+        ) {
+            (Some(movement_id), Some(product_id), Some(grams)) => Some(ResidueAnswer::Recorded(
+                TicketResidue::new(movement_id, product_id, grams).map_err(corrupt)?,
+            )),
+            _ => self
+                .residue_skipped
+                .as_deref()
+                .map(parse_skipped)
+                .transpose()
+                .map_err(corrupt)?
+                .map(ResidueAnswer::Skipped),
+        };
         Ticket::restore(TicketRecord {
             id: self.id,
             company_id: self.company_id,
@@ -800,7 +824,8 @@ impl TicketRow {
             .with_posted_anyway_for(self.posted_anyway_for)
             .with_ever_posted(self.ever_posted)
             .with_rejection_title(self.stock_rejection_title_id)
-            .with_without_harvest(self.without_harvest),
+            .with_without_harvest(self.without_harvest)
+            .with_residue(residue),
             scale_removals: children.scale_removals.remove(&self.id).unwrap_or_default(),
             scale_changes: children.scale_changes.remove(&self.id).unwrap_or_default(),
             last_presence_observed_at: self.last_presence_observed_at,
@@ -1706,6 +1731,7 @@ async fn update_ticket(
     }
     let stock = ticket.stock();
     let mark = stock.mark();
+    let residue = stock.residue();
     let sent_now = stock.status() == StockStatus::Requested
         && sqlx::query_scalar::<_, bool>(
             "SELECT stock_status <> 'requested' FROM weighing.ticket_stock WHERE ticket_id = $1",
@@ -1721,7 +1747,9 @@ async fn update_ticket(
              posted_harvest_known = $12, posted_anyway_for = $13, not_posted_at = $14,
              not_posted_by_user_id = $15, not_posted_reason = $16, covered_by = $17,
              covered_by_id = $18, covered_quantity_grams = $19, ever_posted = $20,
-             stock_rejection_title_id = $21, without_harvest = $22
+             stock_rejection_title_id = $21, without_harvest = $22,
+             residue_movement_id = $23, residue_product_id = $24, residue_grams = $25,
+             residue_skipped = $26
          WHERE ticket_id = $1",
     )
     .bind(ticket.id())
@@ -1750,6 +1778,13 @@ async fn update_ticket(
     .bind(stock.ever_posted())
     .bind(stock.rejection_title_id())
     .bind(stock.without_harvest())
+    .bind(residue.map(|residue| residue.movement_id()))
+    .bind(residue.map(|residue| residue.product_id()))
+    .bind(residue.map(|residue| residue.grams()))
+    .bind(match stock.residue_answer() {
+        Some(ResidueAnswer::Skipped(skipped)) => Some(skipped_code(skipped)),
+        _ => None,
+    })
     .execute(&mut *conn)
     .await?;
     manual_tickets::update_manual(conn, ticket).await?;

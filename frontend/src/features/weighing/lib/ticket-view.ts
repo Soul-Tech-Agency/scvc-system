@@ -64,7 +64,7 @@ const REJECTIONS: Readonly<Record<string, Omit<RejectionCause, "code">>> = {
 };
 
 const OWN_STOCK_REFUSAL: Omit<RejectionCause, "code"> = {
-  text: "O estoque da companhia não tem essa quantidade. Se o grão saiu mesmo, o ticket entra na sobra técnica no fechamento da safra.",
+  text: "O estoque da companhia não tem essa quantidade. Se o grão saiu mesmo, o dono escolhe no fechamento da safra: sobra técnica ou a entrada que faltou lançar.",
   short: "o estoque da companhia não tem essa quantidade.",
   fix: null,
 };

@@ -10,8 +10,9 @@ import { restrictedTo } from "@/test/render";
 
 import type { ManualInfo } from "../lib/manual-ticket";
 import { renderPage, serveTicket } from "../test/helpers";
-import { MANUAL_TICKET_ID, aManualTicket } from "../test/manual";
-import { APPROVE_LABEL, ASK_APPROVER, REFUSE_LABEL, WAITING_TEXT } from "./manual-approval";
+import { MANUAL_TICKET_ID, aManualTicket, pick, safra, serveRecords } from "../test/manual";
+import { APPROVE_LABEL, ASK_APPROVER, REFUSE_LABEL, RELAUNCH_TO_APPROVE, WAITING_TEXT } from "./manual-approval";
+import { HARVEST_ASKS_APPROVAL } from "./repost-ticket-dialog";
 import { TicketPage } from "./ticket-page";
 import { STATUS_HEADING_ID } from "./ticket-status-block";
 
@@ -123,6 +124,47 @@ describe("a manual ticket that waits for approval", () => {
     expect(within(dialog).queryByRole("button", { name: APPROVE_LABEL })).not.toBeInTheDocument();
     await userEvent.click(within(dialog).getByRole("button", { name: "Fechar" }));
     expect(await screen.findByText(/^Ana Souza, /)).toBeInTheDocument();
+  });
+
+  it("says that an undone and corrected ticket still has to be relaunched before anyone can approve it", async () => {
+    serveTicket(
+      ticketWith({ stock_status: "reverted", stock_rejection: null }, { status: "waiting", version: 6, ...NOBODY }),
+    );
+    renderPage(<TicketPage id={MANUAL_TICKET_ID} />);
+
+    expect(await screen.findByText(RELAUNCH_TO_APPROVE)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Relançar no estoque" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: APPROVE_LABEL })).not.toBeInTheDocument();
+  });
+
+  it("warns that relaunching an approved ticket with another harvest asks for a new approval", async () => {
+    let current = ticketWith(
+      { stock_status: "reverted", stock_rejection: null },
+      { status: "approved", version: 6, ...ANA },
+    );
+    const bodies: unknown[] = [];
+    serveRecords();
+    serveTicket(() => current);
+    server.use(
+      http.post("/tickets/{id}/repost", async ({ request, response }) => {
+        bodies.push(await request.json());
+        current = waiting;
+        return response(200).json({ data: waiting });
+      }),
+    );
+    renderPage(<TicketPage id={MANUAL_TICKET_ID} />);
+
+    expect(await screen.findByRole("button", { name: "Relançar no estoque" })).toBeInTheDocument();
+    expect(screen.queryByText(RELAUNCH_TO_APPROVE)).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Relançar no estoque" }));
+    const dialog = await screen.findByRole("dialog", { name: "Relançar o ticket M-12 no estoque?" });
+    expect(within(dialog).queryByText(HARVEST_ASKS_APPROVAL)).not.toBeInTheDocument();
+    await pick("Safra (opcional)", /Soja 2026\/27/);
+    expect(await within(dialog).findByText(HARVEST_ASKS_APPROVAL)).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Relançar no estoque" }));
+
+    expect(await screen.findByText(WAITING_TEXT)).toBeInTheDocument();
+    expect(bodies).toEqual([{ harvest_id: safra.id }]);
   });
 
   it("tells who cannot decide whom to ask", async () => {

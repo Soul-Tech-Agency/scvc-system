@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use crate::enterprise::entities::import::{MAX_IMPORT_ROWS, Problem};
 
 pub const MAX_FIELDS: usize = 64;
@@ -31,6 +33,10 @@ pub struct Table {
     pub separator: Option<char>,
     pub header: Vec<String>,
     pub rows: Vec<(u32, Vec<String>)>,
+    /// What the person must know about an Excel sheet, besides its cells.
+    pub warnings: Vec<Problem>,
+    /// The number and column of each cell Excel shows with leading zeros its number doesn't have.
+    pub lost_zeros: HashSet<(u32, usize)>,
 }
 
 impl Table {
@@ -56,6 +62,8 @@ impl Table {
                 .map(|name| name.trim().to_string())
                 .collect(),
             rows: rows.collect(),
+            warnings: Vec::new(),
+            lost_zeros: HashSet::new(),
         })
     }
 }

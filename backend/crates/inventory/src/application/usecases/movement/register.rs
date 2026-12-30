@@ -11,7 +11,7 @@ use uuid::Uuid;
 use super::reverse::honours_confirmation;
 use super::{
     INSUFFICIENT_STOCK, NEGATIVE_BALANCE_UNCONFIRMED, balance_overflow, movement_action,
-    movement_batch_action, movement_labels, movement_registered, period_closed,
+    movement_batch_action, movement_labels, movement_registered_with_coverage, period_closed,
     refuse_a_closed_harvest, registered, single,
 };
 use crate::application::ports::company_directory::CompanyDirectory;
@@ -428,7 +428,9 @@ impl RegisterMovementUseCase {
                 .collect(),
             events: saved
                 .iter()
-                .map(|movement| movement_registered(actor, movement, category, None))
+                .map(|movement| {
+                    movement_registered_with_coverage(actor, movement, category, negatives)
+                })
                 .collect(),
         };
         let own_stock = movement.first_line().owner_id().is_none();
@@ -508,7 +510,9 @@ impl RegisterMovementUseCase {
             events: saved
                 .iter()
                 .zip(&categories)
-                .map(|(movement, category)| movement_registered(actor, movement, category, None))
+                .map(|(movement, category)| {
+                    movement_registered_with_coverage(actor, movement, category, negatives)
+                })
                 .collect(),
         };
         let registration = self
@@ -572,7 +576,9 @@ impl RegisterMovementUseCase {
             events: saved
                 .iter()
                 .zip(&categories)
-                .map(|(movement, category)| movement_registered(actor, movement, category, None))
+                .map(|(movement, category)| {
+                    movement_registered_with_coverage(actor, movement, category, negatives)
+                })
                 .collect(),
         };
         let checked = self
@@ -1756,6 +1762,33 @@ mod tests {
             after["negative_balances"][0]["owner_id"],
             world.joao.to_string()
         );
+    }
+
+    #[tokio::test]
+    async fn a_withdrawal_by_hand_says_how_much_of_it_the_balance_covered_alone_and_in_a_batch() {
+        let world = world();
+        stock_joao(&world, 1_000).await;
+
+        register(&world, joao_exit(&world, 600, false))
+            .await
+            .unwrap();
+        world
+            .usecase
+            .handle_batch(
+                &world.actor,
+                vec![joao_exit(&world, 600, true), joao_exit(&world, 600, true)],
+                None,
+            )
+            .await
+            .unwrap();
+
+        let covered: Vec<_> = world
+            .movements
+            .events()
+            .iter()
+            .map(|event| decode::<MovementRegistered>(event).covered_quantity)
+            .collect();
+        assert_eq!(covered, [None, Some(600), Some(400), Some(0)]);
     }
 
     #[tokio::test]

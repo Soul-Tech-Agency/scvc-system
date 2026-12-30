@@ -1803,7 +1803,8 @@ async fn the_scale_changes_columns_are_additive_and_leave_every_ticket_and_corre
     let stock = "SELECT (to_jsonb(k) - 'posted_harvest_id' - 'posted_harvest_known'
                          - 'not_posted_at' - 'not_posted_by_user_id' - 'not_posted_reason'
                          - 'covered_by' - 'covered_by_id' - 'covered_quantity_grams'
-                         - 'posted_anyway_for' - 'ever_posted' - 'stock_rejection_title_id' - 'without_harvest')::text
+                         - 'posted_anyway_for' - 'ever_posted' - 'stock_rejection_title_id' - 'without_harvest' - 'residue_movement_id' - 'residue_product_id'
+                         - 'residue_grams' - 'residue_skipped')::text
                  FROM weighing.ticket_stock k ORDER BY ticket_id";
     let tickets = "SELECT (to_jsonb(t) - 'removal_reason' - 'removed_by_user_id' - ARRAY['warns_single_discount',
                            'single_discount_approved_at', 'single_discount_approved_by_user_id',
@@ -2039,7 +2040,9 @@ async fn the_sem_safra_column_is_additive_and_no_older_ticket_has_the_choice(poo
 
     let pg = PgWorld::new(pool.clone()).await;
     let ticket = pg.import(pg.request()).await;
-    let stock = "SELECT (to_jsonb(k) - 'without_harvest')::text
+    let stock =
+        "SELECT (to_jsonb(k) - 'without_harvest' - 'residue_movement_id' - 'residue_product_id'
+                         - 'residue_grams' - 'residue_skipped')::text
                  FROM weighing.ticket_stock k ORDER BY ticket_id";
     let before = rows(&pool, stock).await;
 
@@ -2052,6 +2055,55 @@ async fn the_sem_safra_column_is_additive_and_no_older_ticket_has_the_choice(poo
 
     assert_eq!(rows(&pool, stock).await, before);
     assert!(!pg.stored(ticket.id()).await.stock().without_harvest());
+}
+
+const RESIDUE_VERSION: i64 = 20270301100000;
+
+#[sqlx::test(migrations = false)]
+async fn the_residue_columns_are_additive_and_the_checks_refuse_half_a_residue(pool: PgPool) {
+    use crate::infra::database::testing::PgWorld;
+
+    let pg = PgWorld::new(pool.clone()).await;
+    let ticket = pg.import(pg.request()).await;
+    let stock = "SELECT (to_jsonb(k) - 'residue_movement_id' - 'residue_product_id'
+                         - 'residue_grams' - 'residue_skipped')::text
+                 FROM weighing.ticket_stock k ORDER BY ticket_id";
+    let before = rows(&pool, stock).await;
+
+    sqlx::migrate!()
+        .undo(&pool, RESIDUE_VERSION - 1)
+        .await
+        .unwrap();
+    assert_eq!(rows(&pool, stock).await, before);
+    crate::migrate(&pool).await.unwrap();
+    assert_eq!(rows(&pool, stock).await, before);
+    assert_eq!(pg.stored(ticket.id()).await.stock().residue_answer(), None);
+
+    let posted = "stock_status = 'posted', stock_movement_id = gen_random_uuid()";
+    let residue = "residue_movement_id = gen_random_uuid(), residue_product_id = gen_random_uuid()";
+    for refused in [
+        format!("{posted}, {residue}"),
+        format!("{posted}, {residue}, residue_grams = 0"),
+        format!("{residue}, residue_grams = 1"),
+        "residue_skipped = 'no_residue_product'".to_string(),
+        format!("{posted}, residue_skipped = 'other'"),
+        format!("{posted}, {residue}, residue_grams = 1, residue_skipped = 'no_residue_product'"),
+    ] {
+        let update = format!("UPDATE weighing.ticket_stock SET {refused}");
+        assert!(
+            sqlx::query(sqlx::AssertSqlSafe(update))
+                .execute(&pool)
+                .await
+                .is_err(),
+            "{refused}"
+        );
+    }
+    let accepted =
+        format!("UPDATE weighing.ticket_stock SET {posted}, {residue}, residue_grams = 1");
+    sqlx::query(sqlx::AssertSqlSafe(accepted))
+        .execute(&pool)
+        .await
+        .unwrap();
 }
 
 const WEIGHT_CHECK_VERSION: i64 = 20270217110000;
