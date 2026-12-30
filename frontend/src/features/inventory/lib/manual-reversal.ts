@@ -17,7 +17,7 @@ export const MANUAL_REVERSE_TEXTS = {
   increase:
     "O ajuste tinha aumentado o saldo: ao estornar, essa quantidade sai do estoque. O movimento original continua no histórico e um movimento de estorno é criado.",
   withdrawal:
-    "O financeiro cancela a retirada e a conta a receber da taxa dela. Se a conta já tem baixa, ela é mantida e a retirada fica como «Desfeita».",
+    "O financeiro cancela a retirada e a conta a receber da taxa dela. Se a conta já tem baixa, o estorno é recusado: estorne antes as baixas da conta.",
   summary: "O que é desfeito",
   reason: "Motivo do estorno",
   reasonHint: "Fica registrado no estorno e no histórico do movimento.",

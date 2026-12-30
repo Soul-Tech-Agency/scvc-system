@@ -9,6 +9,7 @@ use shared_kernel::{Page, PageRequest, RepositoryError};
 use uuid::Uuid;
 
 use super::paginate;
+use crate::application::ports::undo_check::UndoAccounts;
 use crate::application::repositories::traits::movement_repository::{
     BatchLimits, Checked, Confirmation, ExitReversal, LineBalance, MovementFilter,
     MovementRepository, NegativeBalance, RecordMovements, Registration, Shortfall, UsedItem,
@@ -42,6 +43,7 @@ pub struct FakeMovementRepository {
     events: Mutex<Vec<EventEnvelope>>,
     attempts: Mutex<Vec<(Attempt, Uuid)>>,
     covering: Mutex<HashMap<(Uuid, Uuid), (Uuid, String)>>,
+    held: Mutex<Vec<UndoAccounts>>,
 }
 
 fn average_cost(value: i64, moved: i64, quantity: i64) -> i64 {
@@ -118,6 +120,11 @@ impl FakeMovementRepository {
 
     pub fn actions(&self) -> Vec<ActionPerformed> {
         self.actions.lock().unwrap().clone()
+    }
+
+    /// The accounts each reversal written held, in order.
+    pub fn held(&self) -> Vec<UndoAccounts> {
+        self.held.lock().unwrap().clone()
     }
 
     pub fn events(&self) -> Vec<EventEnvelope> {
@@ -507,12 +514,27 @@ impl MovementRepository for FakeMovementRepository {
         Ok(Registration::Registered(settled, negatives))
     }
 
+    async fn register_reversal(
+        &self,
+        reversals: &[Movement],
+        inbox: Option<&InboxEntry>,
+        records: RecordMovements<'_>,
+        accounts: &UndoAccounts,
+    ) -> Result<Registration, RepositoryError> {
+        let registration = self.register(reversals, inbox, records).await?;
+        if matches!(registration, Registration::Registered(..)) {
+            self.held.lock().unwrap().push(accounts.clone());
+        }
+        Ok(registration)
+    }
+
     async fn register_exit_reversal(
         &self,
         company_id: Uuid,
         exit_id: Uuid,
         reversals: &[Movement],
         records: RecordMovements<'_>,
+        accounts: &UndoAccounts,
     ) -> Result<ExitReversal, RepositoryError> {
         let covered = self
             .covering
@@ -523,7 +545,8 @@ impl MovementRepository for FakeMovementRepository {
         match covered {
             Some((id, code)) => Ok(ExitReversal::CoversTicket { id, code }),
             None => Ok(ExitReversal::Answered(
-                self.register(reversals, None, records).await?,
+                self.register_reversal(reversals, None, records, accounts)
+                    .await?,
             )),
         }
     }

@@ -125,7 +125,7 @@ for (const dataset of DATASETS) {
       await open(page, `/comercial/compras/${id(17)}`, dataset);
       await expect(
         page.getByText(
-          "A conta a pagar desta compra tem baixa. Estorne a baixa antes, para a conta sair junto: senão a compra fica como «Desfeita» e a conta é mantida.",
+          "A conta a pagar desta compra tem baixa. Estorne a baixa antes: com baixa, a compra não é desfeita.",
         ),
       ).toBeVisible();
       await page.getByRole("button", { name: "Estornar compra" }).click();

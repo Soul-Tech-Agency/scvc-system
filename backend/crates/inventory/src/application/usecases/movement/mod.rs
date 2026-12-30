@@ -20,6 +20,7 @@ use shared_kernel::{Actor, DomainError, RepositoryError, UseCaseError};
 use uuid::Uuid;
 
 use crate::application::ports::partner_directory::PartnerDirectory;
+use crate::application::ports::undo_check::UndoneOperations;
 use crate::application::repositories::traits::harvest_repository::HarvestRepository;
 use crate::application::repositories::traits::movement_repository::{
     NegativeBalance, Registration,
@@ -45,6 +46,24 @@ pub enum Outcome {
     Rejected(&'static str),
     AlreadyReversed(Uuid),
     Duplicate,
+}
+
+/// The purchase of a transfer or of the entries of an input purchase goes by its own id: finance
+/// finds only the sales and the withdrawals by the movement.
+fn undone_operations(originals: &[Movement]) -> UndoneOperations {
+    let mut operations = UndoneOperations {
+        movement_ids: originals.iter().map(Movement::id).collect(),
+        ..UndoneOperations::default()
+    };
+    for original in originals {
+        match original.origin() {
+            MovementOrigin::Purchase(id) => operations.purchase_ids.push(id),
+            MovementOrigin::InputPurchase(id) => operations.input_purchase_ids.push(id),
+            _ => {}
+        }
+    }
+    operations.input_purchase_ids.dedup();
+    operations
 }
 
 pub(super) fn movement_json(movement: &Movement) -> serde_json::Value {

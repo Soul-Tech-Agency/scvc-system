@@ -10,8 +10,9 @@ use uuid::Uuid;
 
 use super::{
     INSUFFICIENT_STOCK, INVALID, MOVEMENT_NOT_FOUND, Outcome, PRODUCT_NOT_FOUND, movement_action,
-    movement_registered,
+    movement_registered, undone_operations,
 };
+use crate::application::ports::undo_check::UndoCheck;
 use crate::application::repositories::traits::movement_repository::{
     MovementRecords, MovementRepository, NegativeBalance, Registration,
 };
@@ -33,16 +34,19 @@ pub struct ReverseTicketStockResponse {
 pub struct ReverseTicketStockUseCase {
     movement_repository: Arc<dyn MovementRepository>,
     product_repository: Arc<dyn ProductRepository>,
+    undo_check: Arc<dyn UndoCheck>,
 }
 
 impl ReverseTicketStockUseCase {
     pub fn new(
         movement_repository: Arc<dyn MovementRepository>,
         product_repository: Arc<dyn ProductRepository>,
+        undo_check: Arc<dyn UndoCheck>,
     ) -> Self {
         Self {
             movement_repository,
             product_repository,
+            undo_check,
         }
     }
 
@@ -127,9 +131,20 @@ impl ReverseTicketStockUseCase {
                 )
                 .collect(),
         };
+        let accounts = match self
+            .undo_check
+            .check(actor, &undone_operations(&posting))
+            .await
+        {
+            Ok(accounts) => accounts,
+            Err(UseCaseError::Detailed(refusal)) => {
+                return self.reject(actor, &request, refusal.code).await;
+            }
+            Err(error) => return Err(error),
+        };
         match self
             .movement_repository
-            .register(&reversals, Some(&request.inbox), &records)
+            .register_reversal(&reversals, Some(&request.inbox), &records, &accounts)
             .await?
         {
             Registration::Registered(saved, _) => Ok(ReverseTicketStockResponse {
@@ -196,6 +211,8 @@ mod tests {
     use shared_kernel::events::MovementRegistered;
 
     use super::*;
+    use crate::application::ports::fakes::undo_check::FakeUndoCheck;
+    use crate::application::ports::undo_check::UndoAccounts;
     use crate::application::repositories::fakes::movement_repository::FakeMovementRepository;
     use crate::application::repositories::fakes::product_repository::FakeProductRepository;
     use crate::application::usecases::fixtures::{decode, entry, inbox, member, soybean, system};
@@ -288,6 +305,7 @@ mod tests {
         let usecase = ReverseTicketStockUseCase::new(
             movements.clone(),
             Arc::new(FakeProductRepository::with(vec![product.clone()])),
+            Arc::new(FakeUndoCheck::default()),
         );
 
         let outcome = usecase
@@ -343,6 +361,7 @@ mod tests {
         let outcome = ReverseTicketStockUseCase::new(
             movements.clone(),
             Arc::new(FakeProductRepository::with(vec![product.clone()])),
+            Arc::new(FakeUndoCheck::default()),
         )
         .handle(&system(company_id), request(ticket_id, posted.id()))
         .await
@@ -392,6 +411,7 @@ mod tests {
         ReverseTicketStockUseCase::new(
             movements.clone(),
             Arc::new(FakeProductRepository::with(vec![product.clone()])),
+            Arc::new(FakeUndoCheck::default()),
         )
         .handle(&system(company_id), request(ticket_id, posted.id()))
         .await
@@ -419,6 +439,7 @@ mod tests {
         let outcome = ReverseTicketStockUseCase::new(
             movements.clone(),
             Arc::new(FakeProductRepository::default()),
+            Arc::new(FakeUndoCheck::default()),
         )
         .handle(&system(company_id), request(ticket_id, posted.id()))
         .await
@@ -445,6 +466,7 @@ mod tests {
         let usecase = ReverseTicketStockUseCase::new(
             movements.clone(),
             Arc::new(FakeProductRepository::with(vec![product])),
+            Arc::new(FakeUndoCheck::default()),
         );
 
         for movement_id in [posted.id(), manual.id(), Uuid::now_v7()] {
@@ -479,6 +501,7 @@ mod tests {
         let usecase = ReverseTicketStockUseCase::new(
             movements.clone(),
             Arc::new(FakeProductRepository::with(vec![product, removed])),
+            Arc::new(FakeUndoCheck::default()),
         );
 
         assert_eq!(
@@ -507,7 +530,8 @@ mod tests {
         assert!(matches!(
             ReverseTicketStockUseCase::new(
                 Arc::new(FakeMovementRepository::default()),
-                Arc::new(FakeProductRepository::default())
+                Arc::new(FakeProductRepository::default()),
+                Arc::new(FakeUndoCheck::default()),
             )
             .handle(
                 &member(company_id, &["movement:create"]),
@@ -563,6 +587,7 @@ mod tests {
         let outcome = ReverseTicketStockUseCase::new(
             movements.clone(),
             Arc::new(FakeProductRepository::with(vec![product.clone()])),
+            Arc::new(FakeUndoCheck::default()),
         )
         .handle(&system(company_id), request(ticket_id, posted.id()))
         .await
@@ -603,6 +628,7 @@ mod tests {
         let outcome = ReverseTicketStockUseCase::new(
             movements.clone(),
             Arc::new(FakeProductRepository::with(vec![product.clone()])),
+            Arc::new(FakeUndoCheck::default()),
         )
         .handle(&system(company_id), request)
         .await
@@ -635,6 +661,7 @@ mod tests {
         let outcome = ReverseTicketStockUseCase::new(
             movements.clone(),
             Arc::new(FakeProductRepository::with(vec![product.clone()])),
+            Arc::new(FakeUndoCheck::default()),
         )
         .handle(&system(company_id), request)
         .await
@@ -663,6 +690,7 @@ mod tests {
         let usecase = ReverseTicketStockUseCase::new(
             movements.clone(),
             Arc::new(FakeProductRepository::with(vec![product.clone()])),
+            Arc::new(FakeUndoCheck::default()),
         );
         let first = request(ticket_id, posted.id());
         let again = ReverseTicketStockRequest {
@@ -700,6 +728,7 @@ mod tests {
         let usecase = ReverseTicketStockUseCase::new(
             movements.clone(),
             Arc::new(FakeProductRepository::with(vec![product])),
+            Arc::new(FakeUndoCheck::default()),
         );
         let first = request(ticket_id, spent.id());
         let again = ReverseTicketStockRequest {
@@ -741,6 +770,7 @@ mod tests {
         let outcome = ReverseTicketStockUseCase::new(
             movements.clone(),
             Arc::new(FakeProductRepository::with(vec![product])),
+            Arc::new(FakeUndoCheck::default()),
         )
         .handle(&system(company_id), request(Uuid::now_v7(), posted.id()))
         .await
@@ -790,6 +820,7 @@ mod tests {
             let outcome = ReverseTicketStockUseCase::new(
                 movements.clone(),
                 Arc::new(FakeProductRepository::with(vec![product.clone()])),
+                Arc::new(FakeUndoCheck::default()),
             )
             .handle(&system(company_id), request)
             .await
@@ -822,6 +853,7 @@ mod tests {
         let outcome = ReverseTicketStockUseCase::new(
             movements.clone(),
             Arc::new(FakeProductRepository::with(vec![product])),
+            Arc::new(FakeUndoCheck::default()),
         )
         .handle(&system(Uuid::now_v7()), request(ticket_id, posted.id()))
         .await
@@ -829,5 +861,62 @@ mod tests {
         .data;
 
         assert_eq!(outcome, Outcome::Rejected("movement_not_found"));
+    }
+
+    fn posted_ticket() -> (Uuid, Product, Movement, Arc<FakeMovementRepository>) {
+        let ticket_id = Uuid::now_v7();
+        let product = soybean(Uuid::now_v7());
+        let posted = ticket_entry(&product, ticket_id, 1_000);
+        let movements = FakeMovementRepository::default()
+            .with_movement(posted.clone())
+            .with_balance((product.company_id(), product.id(), None, None), 1_000, 0);
+        (ticket_id, product, posted, Arc::new(movements))
+    }
+
+    #[tokio::test]
+    async fn a_ticket_whose_account_has_money_is_answered_once_and_stays_in_the_stock() {
+        let (ticket_id, product, posted, movements) = posted_ticket();
+        let undo_check = Arc::new(FakeUndoCheck::paid(Uuid::now_v7()));
+
+        let outcome = ReverseTicketStockUseCase::new(
+            movements.clone(),
+            Arc::new(FakeProductRepository::with(vec![product.clone()])),
+            undo_check.clone(),
+        )
+        .handle(
+            &system(product.company_id()),
+            request(ticket_id, posted.id()),
+        )
+        .await
+        .unwrap()
+        .data;
+
+        assert_eq!(outcome, Outcome::Rejected("title_has_settlements"));
+        assert_eq!(undo_check.asked()[0].movement_ids, [posted.id()]);
+        assert_eq!(movements.stored().len(), 1);
+        let events = movements.events();
+        assert_eq!(events.len(), 1);
+        let rejected: TicketStockReversalRejected = decode(&events[0]);
+        assert_eq!(rejected.code, "title_has_settlements");
+    }
+
+    #[tokio::test]
+    async fn the_reversal_of_a_ticket_holds_the_unpaid_account_it_undoes() {
+        let (ticket_id, product, posted, movements) = posted_ticket();
+        let account = Uuid::now_v7();
+
+        ReverseTicketStockUseCase::new(
+            movements.clone(),
+            Arc::new(FakeProductRepository::with(vec![product.clone()])),
+            Arc::new(FakeUndoCheck::default().with_account(account, 3)),
+        )
+        .handle(
+            &system(product.company_id()),
+            request(ticket_id, posted.id()),
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(movements.held(), [UndoAccounts::from([(account, 3)])]);
     }
 }

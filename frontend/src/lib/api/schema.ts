@@ -48665,7 +48665,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The movement was reversed at the same time (`conflict`); nothing was written */
+            /** @description The movement was reversed at the same time, or an account of what it undoes changed since it was checked (`conflict`); nothing was written, ask again */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -48674,7 +48674,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `grain_debt_charge_reversal_unavailable` for a grain-debt charge (not reversible yet, nothing written); `movement_not_reversible` with `error.reason` (`already_reversed`, `is_reversal` or `not_reversible`); `harvest_closing_in_force` with `error.harvest_id` (manual reversals only: a closing in force, partial included, on the original's `used_in_harvest_id` or a line's `harvest_id`); `exit_covers_ticket`, with `ticket_id` and `scale_code` in `error.details` (a manual exit that covers a ticket marked "Não lançar"; undo the mark first); `negative_balance_unconfirmed` with `error.balance` (a manual reversal taking a partner's balance below zero without `confirm_negative_balance`); `insufficient_stock` (with `error.balance` on a manual reversal of the company's own stock, flag or not; as today on the other reversals); `invalid` on `reason`, or with `field` `lines.<index>.quantity` when a balance would pass the largest quantity or value it holds */
+            /** @description `grain_debt_charge_reversal_unavailable` for a grain-debt charge (not reversible yet, nothing written); `movement_not_reversible` with `error.reason` (`already_reversed`, `is_reversal` or `not_reversible`); `harvest_closing_in_force` with `error.harvest_id` (manual reversals only: a closing in force, partial included, on the original's `used_in_harvest_id` or a line's `harvest_id`); `exit_covers_ticket`, with `ticket_id` and `scale_code` in `error.details` (a manual exit that covers a ticket marked "Não lançar"; undo the mark first); `title_has_settlements` when the purchase, input purchase, sale or withdrawal it undoes still has a payment, receipt or other baixa (reverse it first), with the account's name in the message and `title_id` and `title_kind` (`payable` or `receivable`) in `error.details` for who has `title:read`; `negative_balance_unconfirmed` with `error.balance` (a manual reversal taking a partner's balance below zero without `confirm_negative_balance`); `insufficient_stock` (with `error.balance` on a manual reversal of the company's own stock, flag or not; as today on the other reversals); `invalid` on `reason`, or with `field` `lines.<index>.quantity` when a balance would pass the largest quantity or value it holds */
             422: {
                 headers: {
                     [name: string]: unknown;

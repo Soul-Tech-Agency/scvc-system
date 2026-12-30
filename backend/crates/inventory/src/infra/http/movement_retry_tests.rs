@@ -17,6 +17,7 @@ use crate::application::ports::fakes::membership_directory::FakeMembershipDirect
 use crate::application::ports::fakes::partner_directory::FakePartnerDirectory;
 use crate::application::ports::fakes::sale_directory::FakeSaleDirectory;
 use crate::application::ports::fakes::shareholder_directory::FakeShareholderDirectory;
+use crate::application::ports::fakes::undo_check::FakeUndoCheck;
 use crate::application::ports::fakes::user_directory::FakeUserDirectory;
 use crate::application::usecases::company_stock::purge::{
     PurgeCompanyStockRequest, PurgeCompanyStockUseCase,
@@ -54,6 +55,7 @@ pub(super) fn router_of(
         Arc::new(companies),
         Arc::new(FakeHarvestClosingDirectory::default()),
         Arc::new(FakeCoveredTickets::default()),
+        Arc::new(FakeUndoCheck::default()),
         BatchLimits::default(),
         GrainDebtDirectories {
             shareholders: Arc::new(FakeShareholderDirectory::default()),

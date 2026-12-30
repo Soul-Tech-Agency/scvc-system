@@ -109,7 +109,7 @@ export const PURCHASE_TEXTS = {
   fixPriced:
     "Se esta compra foi registrada por engano, você pode estornar. O estoque volta ao que era e a conta a pagar é removida. Para mudar o preço ou a quantidade, estorne e registre a compra de novo. Para mudar só os impostos retidos, use «Mudar os impostos retidos» enquanto a conta a pagar não tem baixa.",
   fixSettled:
-    "A conta a pagar desta compra tem baixa. Estorne a baixa antes, para a conta sair junto: senão a compra fica como «Desfeita» e a conta é mantida.",
+    "A conta a pagar desta compra tem baixa. Estorne a baixa antes: com baixa, a compra não é desfeita.",
   fixCanceled: "Nada a corrigir: esta compra não vale. Registre outra, se for o caso.",
   fixReverted: "Estorne as baixas da conta a pagar.",
   reverse: "Estornar compra",

@@ -527,6 +527,32 @@ describe("MovementPage, estorno of a manual movement", () => {
     expect(within(dialog).queryByRole("button", { name: "Estornar" })).toBeNull();
   });
 
+  it("names the conta that still has a baixa, links to it, and leaves only Fechar", async () => {
+    const message = "Conta \"Retirada\": A conta já tem baixas. Estorne as baixas antes.";
+    serveMovement();
+    serveReverse(() =>
+      refusal(422, {
+        code: "title_has_settlements",
+        message,
+        details: [
+          { path: "title_id", message: "c1" },
+          { path: "title_kind", message: "receivable" },
+        ],
+      }),
+    );
+    renderPage(<MovementPage id="m1" />);
+
+    const dialog = await openDialog("Estornar a saída de Score Flexi?");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Estornar" }));
+
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(message);
+    expect(within(dialog).getByRole("link", { name: "Ver a conta a receber" })).toHaveAttribute(
+      "href",
+      "/financeiro/contas-a-receber/c1",
+    );
+    expect(within(dialog).queryByRole("button", { name: "Estornar" })).toBeNull();
+  });
+
   it("keeps the reason on a lost connection and lets the person try again", async () => {
     serveMovement();
     serveReverse(() => HttpResponse.error());

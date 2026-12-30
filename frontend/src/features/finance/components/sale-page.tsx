@@ -124,7 +124,7 @@ export const SALE_TEXTS = {
   fixManual:
     "Esta saída foi registrada à mão e não pode ser estornada. O preço de uma venda já precificada também não muda. Para corrigir o estoque, registre um ajuste ou uma transferência de correção.",
   fixSettled:
-    "A conta a receber desta venda tem baixa. Estorne a baixa antes, para a conta sair junto: senão a venda fica como «Desfeita» e a conta é mantida.",
+    "A conta a receber desta venda tem baixa. Estorne a baixa antes: com baixa, a venda não é desfeita.",
   fixCanceled: "Nada a corrigir: esta venda não vale.",
   fixReverted: "Estorne as baixas da conta a receber.",
   seeTicket: "Ver o ticket",

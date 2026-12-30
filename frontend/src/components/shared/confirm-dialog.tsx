@@ -44,7 +44,7 @@ export type ConfirmDialogProps = {
   reason?: { label: string; required: string };
   onConfirm: (reason: string) => unknown;
   codes?: readonly string[];
-  codeHints?: Partial<Record<string, ReactNode>>;
+  codeHints?: Partial<Record<string, ReactNode | ((error: unknown) => ReactNode)>>;
   blockingCodes?: Partial<Record<string, ReactNode>>;
   notice?: ReactNode;
   confirmDisabled?: boolean;
@@ -162,7 +162,8 @@ export function ConfirmDialog({
         setBlocked({ hint: blockingCodes[failure.code] });
       } else if (isApiError(failure) && codes.includes(failure.code)) {
         setError(failure.message);
-        setHint(codeHints?.[failure.code] ?? null);
+        const hint = codeHints?.[failure.code];
+        setHint((typeof hint === "function" ? hint(failure) : hint) ?? null);
       } else if (!isHandledByTheShell(failure)) {
         notify.error(errorMessage(failure));
       }

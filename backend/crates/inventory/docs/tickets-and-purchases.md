@@ -17,7 +17,7 @@ The movements other modules ask for: `weighing`'s tickets, `finance`'s grain pur
 `ReverseTicketStockUseCase`:
 1. It checks that the movement is an `Entry` or `Exit` with origin `Ticket` of that ticket in the company, and answers `TicketStockReversalRejected` with `movement_not_found` otherwise.
 2. If that movement was already reversed, it answers `TicketStockReversed` with that reversal's id and does nothing else.
-3. It checks that the movement's product isn't removed, and answers `TicketStockReversalRejected` with `product_not_found` otherwise. A reversal that can't be built from the stored lines answers `invalid`.
+3. It checks that the movement's product isn't removed, and answers `TicketStockReversalRejected` with `product_not_found` otherwise. A reversal that can't be built from the stored lines answers `invalid`. While the sale or the withdrawal of the ticket still has money, it answers `title_has_settlements` (see Money in `docs/transfers-and-reversals.md`).
 4. Otherwise, it registers the `Reversal` (origin `Reversal(movement_id)`; `occurred_at` = now) and answers `TicketStockReversed` with the reversal's id, in the same transaction. When the ticket was posted as several exits (ADR 0055), every exit of that posting not yet reversed (same ticket, kind, and `created_at`) is reversed with it, or none is; the answer carries the reversal of the movement asked for. Reversing an `Entry` takes the quantity back out of the owner's balance: if it hits `insufficient_stock`, nothing is written, and it answers `TicketStockReversalRejected` with that code.
 
 An answer without a movement changes no data: it writes only the inbox entry and the event, with `outbox::enqueue_events` and no `ActionPerformed`. `weighing` records the result on the ticket.

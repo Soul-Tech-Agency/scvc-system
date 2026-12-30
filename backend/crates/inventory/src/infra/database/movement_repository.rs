@@ -12,8 +12,10 @@ use uuid::Uuid;
 
 use super::covered_tickets::CoveredTickets;
 use super::queries::lock_manual_exit;
+use super::undo_guard::UndoGuard;
 use super::write_idempotency::{self, WRITE_IDEMPOTENCY};
 use super::{INBOX, corrupt};
+use crate::application::ports::undo_check::UndoAccounts;
 use crate::application::repositories::traits::movement_repository::{
     BatchLimits, Checked, Confirmation, ExitReversal, LineBalance, MovementFilter,
     MovementRepository, NegativeBalance, RecordMovements, Registration, Shortfall, UsedItem,
@@ -113,6 +115,7 @@ type Key = (Uuid, Uuid, Option<Uuid>, Option<Uuid>);
 pub struct PgMovementRepository {
     pool: PgPool,
     covered_tickets: Option<Arc<dyn CoveredTickets>>,
+    undo_guard: Option<Arc<dyn UndoGuard>>,
 }
 
 impl PgMovementRepository {
@@ -120,6 +123,7 @@ impl PgMovementRepository {
         Self {
             pool,
             covered_tickets: None,
+            undo_guard: None,
         }
     }
 
@@ -127,6 +131,29 @@ impl PgMovementRepository {
     pub fn with_covered_tickets(mut self, covered_tickets: Arc<dyn CoveredTickets>) -> Self {
         self.covered_tickets = Some(covered_tickets);
         self
+    }
+
+    /// What a reversal of operations with accounts asks before its commit; without it, that reversal
+    /// fails.
+    pub fn with_undo_guard(mut self, undo_guard: Arc<dyn UndoGuard>) -> Self {
+        self.undo_guard = Some(undo_guard);
+        self
+    }
+
+    /// The last step before the commit, after every lock on the stock.
+    async fn hold(
+        &self,
+        conn: &mut PgConnection,
+        company_id: Uuid,
+        accounts: &UndoAccounts,
+    ) -> Result<(), RepositoryError> {
+        if accounts.is_empty() {
+            return Ok(());
+        }
+        let undo_guard = self.undo_guard.as_ref().ok_or_else(|| {
+            RepositoryError::Unexpected("inventory was not given the undo guard".into())
+        })?;
+        undo_guard.hold(conn, company_id, accounts).await
     }
 
     async fn with_lines(&self, rows: Vec<MovementRow>) -> Result<Vec<Movement>, RepositoryError> {
@@ -883,6 +910,17 @@ impl MovementRepository for PgMovementRepository {
         inbox: Option<&InboxEntry>,
         records: RecordMovements<'_>,
     ) -> Result<Registration, RepositoryError> {
+        self.register_reversal(movements, inbox, records, &UndoAccounts::new())
+            .await
+    }
+
+    async fn register_reversal(
+        &self,
+        reversals: &[Movement],
+        inbox: Option<&InboxEntry>,
+        records: RecordMovements<'_>,
+        accounts: &UndoAccounts,
+    ) -> Result<Registration, RepositoryError> {
         let mut tx = self.pool.begin().await?;
         if let Some(entry) = inbox
             && !inbox::record(&mut tx, INBOX, entry).await?
@@ -890,10 +928,13 @@ impl MovementRepository for PgMovementRepository {
             return Ok(Registration::AlreadyProcessed);
         }
         let (settled, negatives, _) =
-            match stage(&mut tx, movements, records, Confirmation::AsSent).await? {
+            match stage(&mut tx, reversals, records, Confirmation::AsSent).await? {
                 Ok(staged) => staged,
                 Err(refused) => return Ok(refused),
             };
+        if let Some(first) = reversals.first() {
+            self.hold(&mut tx, first.company_id(), accounts).await?;
+        }
         tx.commit().await?;
         Ok(Registration::Registered(settled, negatives))
     }
@@ -904,6 +945,7 @@ impl MovementRepository for PgMovementRepository {
         exit_id: Uuid,
         reversals: &[Movement],
         records: RecordMovements<'_>,
+        accounts: &UndoAccounts,
     ) -> Result<ExitReversal, RepositoryError> {
         let covered_tickets = self.covered_tickets.as_ref().ok_or_else(|| {
             RepositoryError::Unexpected("inventory was not given the covered tickets".into())
@@ -921,6 +963,7 @@ impl MovementRepository for PgMovementRepository {
                 Ok(staged) => staged,
                 Err(refused) => return Ok(ExitReversal::Answered(refused)),
             };
+        self.hold(&mut tx, company_id, accounts).await?;
         tx.commit().await?;
         Ok(ExitReversal::Answered(Registration::Registered(
             settled, negatives,
@@ -1020,6 +1063,7 @@ mod tests {
     use shared_kernel::value_objects::MovementKind;
 
     use super::*;
+    use crate::application::ports::fakes::undo_check::FakeUndoCheck;
     use crate::application::repositories::traits::harvest_repository::HarvestRepository;
     use crate::application::repositories::traits::movement_repository::MovementRecords;
     use crate::application::repositories::traits::product_repository::ProductRepository;
@@ -2152,7 +2196,13 @@ mod tests {
         let reverse = async |exit: &Movement| {
             let reversal = Movement::reversal(exit, shared_kernel::now()).unwrap();
             repository
-                .register_exit_reversal(diesel.company_id(), exit.id(), &[reversal], &records)
+                .register_exit_reversal(
+                    diesel.company_id(),
+                    exit.id(),
+                    &[reversal],
+                    &records,
+                    &UndoAccounts::new(),
+                )
                 .await
                 .unwrap()
         };
@@ -2170,6 +2220,45 @@ mod tests {
             ExitReversal::Answered(Registration::Registered(..))
         ));
         assert_eq!(balance(&pool, &diesel, None).await, (90, 45));
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_reversal_whose_account_changed_since_the_check_writes_nothing(pool: PgPool) {
+        migrate(&pool).await;
+        let diesel = diesel(Uuid::now_v7());
+        stored(&pool, &[&diesel]).await;
+        let account = Uuid::now_v7();
+        let repository = PgMovementRepository::new(pool.clone())
+            .with_undo_guard(Arc::new(FakeUndoCheck::default().with_account(account, 2)))
+            .with_covered_tickets(Arc::new(FakeCoveredTickets::default()));
+        register(&repository, &entry_of(&diesel, None, 100, 50)).await;
+        let exit = settled(&repository, &exit_of(&diesel, 10)).await;
+        let reversals = [Movement::reversal(&exit, shared_kernel::now()).unwrap()];
+        let read = |version| UndoAccounts::from([(account, version)]);
+
+        let plain = repository
+            .register_reversal(&reversals, None, &records, &read(1))
+            .await;
+        let of_exit = repository
+            .register_exit_reversal(
+                diesel.company_id(),
+                exit.id(),
+                &reversals,
+                &records,
+                &read(1),
+            )
+            .await;
+
+        assert!(matches!(plain, Err(RepositoryError::Conflict(_))));
+        assert!(matches!(of_exit, Err(RepositoryError::Conflict(_))));
+        assert_eq!(balance(&pool, &diesel, None).await, (90, 45));
+        assert_eq!(count(&pool, "inventory.movements").await, 2);
+
+        repository
+            .register_reversal(&reversals, None, &records, &read(2))
+            .await
+            .unwrap();
+        assert_eq!(balance(&pool, &diesel, None).await, (100, 50));
     }
 
     #[sqlx::test(migrations = false)]

@@ -28,7 +28,7 @@ use tracing_subscriber::EnvFilter;
 use uuid::Uuid;
 
 use crate::adapters::{
-    FarmingPlantingDirectory, FinanceSalaryDirectory, InventoryHarvestCatalog,
+    FarmingPlantingDirectory, FinanceSalaryDirectory, FinanceUndoGuard, InventoryHarvestCatalog,
     InventoryProductCatalog, InventoryStockDirectory, PartyCompanyDirectory, PartyMemberDirectory,
     PartyPartnerDirectory, PartyRecipientDirectory, ProcurementPurchaseRequestDirectory,
     WeighingTicketDirectory,
@@ -279,6 +279,7 @@ fn subscribers(
         pool.clone(),
         Arc::new(PartyPartnerDirectory::new(pool.clone())),
         Arc::new(PartyCompanyDirectory::new(pool.clone())),
+        Arc::new(FinanceUndoGuard::new(pool.clone())),
     ));
     subscribers.extend(weighing::subscribers(pool.clone()));
     subscribers.extend(finance::subscribers(

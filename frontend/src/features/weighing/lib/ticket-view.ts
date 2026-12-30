@@ -94,6 +94,8 @@ const REVERSAL_REJECTIONS: Readonly<Record<string, string>> = {
     "O estoque já não tem a quantidade deste ticket. Por exemplo, o grão já foi vendido. Registre o que falta no estoque e tente de novo.",
   product_not_found: "O produto deste ticket não existe mais no estoque.",
   movement_not_found: "O estoque não achou o movimento deste ticket. Avise quem cuida do sistema.",
+  title_has_settlements:
+    "A conta da venda ou da retirada deste ticket tem baixa. Estorne a baixa na conta e desfaça o lançamento de novo.",
   invalid: "O estoque não conseguiu desfazer este lançamento. Avise quem cuida do sistema.",
 };
 

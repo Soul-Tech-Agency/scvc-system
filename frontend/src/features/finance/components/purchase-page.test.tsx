@@ -323,7 +323,7 @@ describe("PurchasePage", () => {
     renderPage(<PurchasePage id={PURCHASE_ID} />);
     expect(
       await screen.findByText(
-        "A conta a pagar desta compra tem baixa. Estorne a baixa antes, para a conta sair junto: senão a compra fica como «Desfeita» e a conta é mantida.",
+        "A conta a pagar desta compra tem baixa. Estorne a baixa antes: com baixa, a compra não é desfeita.",
       ),
     ).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Estornar compra" }));

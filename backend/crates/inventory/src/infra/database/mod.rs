@@ -11,6 +11,7 @@ pub mod product_repository;
 pub mod queries;
 pub mod residue_setting_repository;
 pub mod stock_balance_repository;
+pub mod undo_guard;
 pub mod write_idempotency;
 
 use shared_kernel::{DomainError, RepositoryError};

@@ -6,6 +6,7 @@ use shared_kernel::{Page, PageRequest, RepositoryError};
 use uuid::Uuid;
 
 use super::scope::{HarvestScope, OwnerScope};
+use crate::application::ports::undo_check::UndoAccounts;
 use crate::enterprise::entities::movement::Movement;
 use crate::enterprise::value_objects::movement::origin::{MovementOrigin, OriginKind};
 use crate::enterprise::value_objects::period::Period;
@@ -171,7 +172,17 @@ pub trait MovementRepository: Send + Sync {
         records: RecordMovements<'_>,
     ) -> Result<Registration, RepositoryError>;
 
-    /// `register` of the reversal of the manual exit `exit_id`, refused while the
+    /// `register` of reversals that undo what the finance has in `accounts`, held at the end of the
+    /// same transaction: `Conflict`, with nothing written, when one changed since it was checked.
+    async fn register_reversal(
+        &self,
+        reversals: &[Movement],
+        inbox: Option<&InboxEntry>,
+        records: RecordMovements<'_>,
+        accounts: &UndoAccounts,
+    ) -> Result<Registration, RepositoryError>;
+
+    /// `register_reversal` of the manual exit `exit_id`, refused while the
     /// exit covers a ticket marked "Não lançar". Under the lock of the exit, so a
     /// mark saved at the same moment is seen.
     async fn register_exit_reversal(
@@ -180,6 +191,7 @@ pub trait MovementRepository: Send + Sync {
         exit_id: Uuid,
         reversals: &[Movement],
         records: RecordMovements<'_>,
+        accounts: &UndoAccounts,
     ) -> Result<ExitReversal, RepositoryError>;
 
     /// `register` of one movement, claiming the attempt first.

@@ -923,7 +923,6 @@ fn reverses_an_exit_or_a_sale(own: &[&BalanceChange]) -> bool {
 #[cfg(test)]
 mod tests {
     use chrono::Utc;
-    use shared_kernel::DomainError;
 
     use super::*;
     use crate::application::usecases::fixtures::{Kit, date, inbox, moment, sacks};
@@ -1022,11 +1021,10 @@ mod tests {
             ..UndoTargets::default()
         };
         match check_undo(&kit.repositories, &kit.owner(), &targets).await {
-            Ok(()) => true,
-            Err(UseCaseError::Domain(DomainError::Rule {
-                code: "title_has_settlements",
-                ..
-            })) => false,
+            Ok(_) => true,
+            Err(UseCaseError::Detailed(refusal)) if refusal.code == "title_has_settlements" => {
+                false
+            }
             Err(other) => panic!("unexpected {other:?}"),
         }
     }

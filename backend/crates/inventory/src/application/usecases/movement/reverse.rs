@@ -7,9 +7,10 @@ use shared_kernel::{Actor, CallerKind, Detailed, DetailedStatus, PathMessage, Us
 use uuid::Uuid;
 
 use super::register::refusal;
-use super::{movement_action, movement_labels, movement_registered, registered};
+use super::{movement_action, movement_labels, movement_registered, registered, undone_operations};
 use crate::application::ports::harvest_closing_directory::HarvestClosingDirectory;
 use crate::application::ports::partner_directory::PartnerDirectory;
+use crate::application::ports::undo_check::UndoCheck;
 use crate::application::repositories::traits::harvest_repository::HarvestRepository;
 use crate::application::repositories::traits::movement_repository::{
     ExitReversal, MovementRecords, MovementRepository, NegativeBalance, Registration,
@@ -47,6 +48,7 @@ pub struct ReverseMovementUseCase {
     harvest_repository: Arc<dyn HarvestRepository>,
     partner_directory: Arc<dyn PartnerDirectory>,
     harvest_closings: Arc<dyn HarvestClosingDirectory>,
+    undo_check: Arc<dyn UndoCheck>,
 }
 
 fn not_reversible(why: NotReversible) -> UseCaseError {
@@ -86,6 +88,7 @@ impl ReverseMovementUseCase {
         harvest_repository: Arc<dyn HarvestRepository>,
         partner_directory: Arc<dyn PartnerDirectory>,
         harvest_closings: Arc<dyn HarvestClosingDirectory>,
+        undo_check: Arc<dyn UndoCheck>,
     ) -> Self {
         Self {
             movement_repository,
@@ -93,6 +96,7 @@ impl ReverseMovementUseCase {
             harvest_repository,
             partner_directory,
             harvest_closings,
+            undo_check,
         }
     }
 
@@ -167,10 +171,14 @@ impl ReverseMovementUseCase {
         if manual {
             self.refuse_a_closed_harvest(company_id, &movement).await?;
         }
+        let accounts = self
+            .undo_check
+            .check(actor, &undone_operations(&originals))
+            .await?;
         let registration = if manual && movement.kind() == MovementKind::Exit {
             match self
                 .movement_repository
-                .register_exit_reversal(company_id, movement.id(), &reversals, &records)
+                .register_exit_reversal(company_id, movement.id(), &reversals, &records, &accounts)
                 .await?
             {
                 ExitReversal::Answered(registration) => registration,
@@ -178,7 +186,7 @@ impl ReverseMovementUseCase {
             }
         } else {
             self.movement_repository
-                .register(&reversals, None, &records)
+                .register_reversal(&reversals, None, &records, &accounts)
                 .await?
         };
         let (saved, negative_balances) = match registration {
@@ -278,6 +286,8 @@ mod tests {
     use super::*;
     use crate::application::ports::fakes::harvest_closing_directory::FakeHarvestClosingDirectory;
     use crate::application::ports::fakes::partner_directory::FakePartnerDirectory;
+    use crate::application::ports::fakes::undo_check::FakeUndoCheck;
+    use crate::application::ports::undo_check::{UndoAccounts, UndoneOperations};
     use crate::application::repositories::fakes::harvest_repository::FakeHarvestRepository;
     use crate::application::repositories::fakes::movement_repository::FakeMovementRepository;
     use crate::application::repositories::fakes::product_repository::FakeProductRepository;
@@ -306,6 +316,22 @@ mod tests {
             Arc::new(FakeHarvestRepository::default()),
             Arc::new(FakePartnerDirectory::default()),
             Arc::new(closings),
+            Arc::new(FakeUndoCheck::default()),
+        )
+    }
+
+    fn checking(
+        movements: Arc<FakeMovementRepository>,
+        product: &Product,
+        undo_check: Arc<FakeUndoCheck>,
+    ) -> ReverseMovementUseCase {
+        ReverseMovementUseCase::new(
+            movements,
+            Arc::new(FakeProductRepository::with(vec![product.clone()])),
+            Arc::new(FakeHarvestRepository::default()),
+            Arc::new(FakePartnerDirectory::default()),
+            Arc::new(FakeHarvestClosingDirectory::default()),
+            undo_check,
         )
     }
 
@@ -1226,6 +1252,7 @@ mod tests {
                 Arc::new(FakeHarvestRepository::with(vec![closed.clone()])),
                 Arc::new(FakePartnerDirectory::default()),
                 Arc::new(FakeHarvestClosingDirectory::default().closed(company_id, closed.id())),
+                Arc::new(FakeUndoCheck::default()),
             );
 
             match usecase
@@ -1339,6 +1366,7 @@ mod tests {
             Arc::new(FakeHarvestRepository::default()),
             Arc::new(FakePartnerDirectory::default()),
             closings.clone(),
+            Arc::new(FakeUndoCheck::default()),
         );
 
         let result = usecase
@@ -1365,5 +1393,122 @@ mod tests {
         );
         assert!(closings.asked().is_empty());
         assert_eq!(movements.stored().len(), 1);
+    }
+
+    fn purchased(product: &Product, purchase_id: Uuid) -> Movement {
+        let company_id = product.company_id();
+        let line = |owner_id, quantity| {
+            MovementLine::new(
+                company_id,
+                product.id(),
+                owner_id,
+                None,
+                quantity,
+                LineCost::Known(0),
+            )
+        };
+        Movement::new(MovementDraft {
+            company_id,
+            kind: MovementKind::Transfer,
+            origin: MovementOrigin::Purchase(purchase_id),
+            transfer_purpose: Some(TransferPurpose::Purchase),
+            reason: None,
+            counterparty_id: None,
+            used_in_harvest_id: None,
+            occurred_at: Utc::now(),
+            lines: vec![line(Some(Uuid::now_v7()), -600), line(None, 600)],
+        })
+        .unwrap()
+    }
+
+    #[tokio::test]
+    async fn an_operation_that_still_has_money_is_not_undone_and_writes_nothing() {
+        let company_id = Uuid::now_v7();
+        let product = soybean(company_id);
+        let movement = purchased(&product, Uuid::now_v7());
+        let movements = Arc::new(FakeMovementRepository::default().with_movement(movement.clone()));
+        let account = Uuid::now_v7();
+
+        let refused = checking(
+            movements.clone(),
+            &product,
+            Arc::new(FakeUndoCheck::paid(account)),
+        )
+        .handle(
+            &member(company_id, &["movement:create"]),
+            request(movement.id()),
+        )
+        .await;
+
+        match refused {
+            Err(UseCaseError::Detailed(refusal)) => {
+                assert_eq!(refusal.code, "title_has_settlements");
+                assert_eq!(
+                    refusal.details,
+                    [PathMessage::new("title_id", account.to_string())]
+                );
+            }
+            other => panic!("expected the refusal, got {:?}", other.err()),
+        }
+        assert_eq!(movements.stored().len(), 1);
+        assert!(movements.actions().is_empty());
+        assert!(movements.events().is_empty());
+    }
+
+    #[tokio::test]
+    async fn asks_for_a_purchase_by_its_own_id_and_holds_its_account() {
+        let company_id = Uuid::now_v7();
+        let product = soybean(company_id);
+        let input = diesel(company_id);
+        let (purchase_id, input_purchase_id) = (Uuid::now_v7(), Uuid::now_v7());
+        let account = Uuid::now_v7();
+        let entries = [
+            input_entry(&input, input_purchase_id, 40, 0),
+            input_entry(&input, input_purchase_id, 60, 0),
+        ];
+        let purchase = purchased(&product, purchase_id);
+
+        for (product, originals, asked) in [
+            (
+                &product,
+                vec![purchase.clone()],
+                UndoneOperations {
+                    purchase_ids: vec![purchase_id],
+                    movement_ids: vec![purchase.id()],
+                    ..UndoneOperations::default()
+                },
+            ),
+            (
+                &input,
+                entries.to_vec(),
+                UndoneOperations {
+                    input_purchase_ids: vec![input_purchase_id],
+                    movement_ids: entries.iter().map(Movement::id).collect(),
+                    ..UndoneOperations::default()
+                },
+            ),
+        ] {
+            let mut movements = FakeMovementRepository::default().with_balance(
+                (company_id, product.id(), None, None),
+                1_000,
+                0,
+            );
+            for original in &originals {
+                movements = movements.with_movement(original.clone());
+            }
+            let movements = Arc::new(movements);
+            let undo_check = Arc::new(FakeUndoCheck::default().with_account(account, 2));
+
+            checking(movements.clone(), product, undo_check.clone())
+                .handle(
+                    &member(company_id, &["movement:create"]),
+                    request(originals[0].id()),
+                )
+                .await
+                .unwrap();
+
+            assert_eq!(undo_check.asked(), [asked]);
+            assert_eq!(movements.held(), [UndoAccounts::from([(account, 2)])]);
+        }
     }
 }

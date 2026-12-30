@@ -4,6 +4,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
+import { RefusedTitleLink, TITLE_HAS_SETTLEMENTS } from "@/components/shared/settled-title-notice";
 import { isApiError } from "@/lib/api/api-error";
 import { notify } from "@/lib/notify";
 import {
@@ -31,11 +32,11 @@ const INSUFFICIENT_STOCK_HINTS: Record<ReversibleRecord, string> = {
 
 const FINANCE_SENTENCE: Record<ReversibleRecord, string> = {
   purchase:
-    "O financeiro cancela a compra e remove a conta a pagar dela. Se a conta já tem baixa, ela é mantida e a compra fica como «Desfeita»: estorne antes as baixas da conta, para ela sair junto.",
+    "O financeiro cancela a compra e remove a conta a pagar dela. Se a conta já tem baixa, o estorno é recusado: estorne antes as baixas da conta.",
   sale:
-    "O financeiro cancela a venda e remove a conta a receber dela. Se a venda foi precificada por fixações de um contrato, a quantidade volta a ficar livre nas fixações e o valor sai da conta a receber de cada uma. Se a conta já tem baixa, ela é mantida e a venda fica como «Desfeita»: estorne antes as baixas da conta, para ela sair junto.",
+    "O financeiro cancela a venda e remove a conta a receber dela. Se a venda foi precificada por fixações de um contrato, a quantidade volta a ficar livre nas fixações e o valor sai da conta a receber de cada uma. Se a conta já tem baixa, o estorno é recusado: estorne antes as baixas da conta.",
   input_purchase:
-    "Todas as entradas desta compra de insumos são estornadas juntas. O financeiro cancela a compra e remove a conta a pagar dela. Se a conta já tem baixa, ela é mantida e a compra fica como «Desfeita»: estorne antes as baixas da conta, para ela sair junto.",
+    "Todas as entradas desta compra de insumos são estornadas juntas. O financeiro cancela a compra e remove a conta a pagar dela. Se a conta já tem baixa, o estorno é recusado: estorne antes as baixas da conta.",
 };
 
 const SUCCESS_MESSAGE: Record<ReversibleRecord, string> = {
@@ -104,8 +105,11 @@ export function ReverseMovementDialog({
         notify.success(SUCCESS_MESSAGE[record]);
         onReversed?.(movement);
       }}
-      codes={["insufficient_stock", "movement_not_reversible"]}
-      codeHints={{ insufficient_stock: INSUFFICIENT_STOCK_HINTS[record] }}
+      codes={["insufficient_stock", "movement_not_reversible", TITLE_HAS_SETTLEMENTS]}
+      codeHints={{
+        insufficient_stock: INSUFFICIENT_STOCK_HINTS[record],
+        [TITLE_HAS_SETTLEMENTS]: (error) => RefusedTitleLink({ error }),
+      }}
       notice={notice}
       onError={(error) => {
         if (isApiError(error) && REREAD_CODES.includes(error.code)) {

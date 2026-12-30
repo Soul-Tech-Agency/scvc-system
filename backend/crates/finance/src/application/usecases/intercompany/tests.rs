@@ -252,20 +252,37 @@ async fn the_description_of_a_payment_is_read_in_both_audits_only_by_who_reads_t
 
     for (title, readers) in [(parts, "title:read"), (salary, "payroll:read")] {
         kit.store.seed(|state| state.actions.clear());
-        kit.register(&kit.owner_in(kit.grain), kit.request(title.id(), kit.card))
+        let owner = kit.owner_in(kit.grain);
+        let view = kit
+            .register(&owner, kit.request(title.id(), kit.card))
+            .await
+            .unwrap();
+        RemoveIntercompanyPaymentUseCase::new(kit.sharing.clone())
+            .handle(
+                &owner,
+                RemoveIntercompanyPaymentRequest {
+                    id: view.id,
+                    reason: "Paguei a conta errada.".to_string(),
+                },
+            )
             .await
             .unwrap();
 
         let state = kit.store.state();
-        let copies: Vec<_> = state
-            .actions
-            .iter()
-            .filter(|action| action.action == "finance.intercompany_payment.create")
-            .collect();
-        assert_eq!(copies.len(), 2);
-        for copy in copies {
-            assert_eq!(copy.read_permission.as_deref(), Some(readers));
-            assert!(copy.personal_fields.contains(&"/description".to_string()));
+        for (name, personal) in [
+            ("finance.intercompany_payment.create", "/description"),
+            ("finance.intercompany_payment.remove", "/reversal_reason"),
+        ] {
+            let copies: Vec<_> = state
+                .actions
+                .iter()
+                .filter(|action| action.action == name)
+                .collect();
+            assert_eq!(copies.len(), 2);
+            for copy in copies {
+                assert_eq!(copy.read_permission.as_deref(), Some(readers));
+                assert!(copy.personal_fields.contains(&personal.to_string()));
+            }
         }
     }
 }

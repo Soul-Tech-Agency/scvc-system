@@ -1,7 +1,9 @@
 //! An operation that still has money isn't undone (user, 2026-12-29). The grain moves in
 //! `inventory`, which asks here first; it is refused exactly when `movement::apply` would keep the
 //! account and mark the operation `Reverted`.
-use shared_kernel::{Actor, DomainError, UseCaseError};
+use std::collections::BTreeMap;
+
+use shared_kernel::{Actor, Detailed, DetailedStatus, DomainError, PathMessage, UseCaseError};
 use uuid::Uuid;
 
 use super::barter;
@@ -23,12 +25,16 @@ pub struct UndoTargets {
     pub movement_ids: Vec<Uuid>,
 }
 
-/// 422 `title_has_settlements`, with the account's name for who may read it.
+/// The accounts of the operations, by id, as the check read them. A change since then is money that
+/// may have entered, so the stock's transaction holds them at these versions before it commits.
+pub type UndoAccounts = BTreeMap<Uuid, i64>;
+
+/// 422 `title_has_settlements`, with the account's name, id and kind for who may read it.
 pub async fn check_undo(
     repositories: &Repositories,
     actor: &Actor,
     targets: &UndoTargets,
-) -> Result<(), UseCaseError> {
+) -> Result<UndoAccounts, UseCaseError> {
     let company_id = actor.company_id();
     let mut origins: Vec<TitleOrigin> = targets
         .purchase_ids
@@ -54,25 +60,38 @@ pub async fn check_undo(
                 .map(TitleOrigin::Freight),
         );
     }
+    let mut accounts = UndoAccounts::new();
     if !origins.is_empty() {
         let titles = repositories.titles.by_origins(company_id, &origins).await?;
         if let Some(title) = titles.iter().find(|title| title.has_settlements()) {
             return Err(refusal(repositories, actor, title).await);
         }
+        accounts.extend(versions(&titles));
     }
     for movement_id in &targets.movement_ids {
-        if let Some(title) = held_by_movement(repositories, actor, *movement_id).await? {
-            return Err(refusal(repositories, actor, &title).await);
+        match of_movement(repositories, actor, *movement_id).await? {
+            Ok(free) => accounts.extend(free),
+            Err(title) => return Err(refusal(repositories, actor, &title).await),
         }
     }
-    Ok(())
+    Ok(accounts)
 }
 
-async fn held_by_movement(
+fn versions<'a>(titles: impl IntoIterator<Item = &'a Title>) -> UndoAccounts {
+    titles
+        .into_iter()
+        .map(|title| (title.id(), title.version()))
+        .collect()
+}
+
+/// The accounts free to go, or the one that still has money.
+type Accounts = Result<UndoAccounts, Box<Title>>;
+
+async fn of_movement(
     repositories: &Repositories,
     actor: &Actor,
     movement_id: Uuid,
-) -> Result<Option<Title>, UseCaseError> {
+) -> Result<Accounts, UseCaseError> {
     let company_id = actor.company_id();
     if let Some(sale) = repositories
         .sales
@@ -80,8 +99,8 @@ async fn held_by_movement(
         .await?
     {
         return match sale.is_undone() {
-            true => Ok(None),
-            false => held_by_sale(repositories, actor, &sale).await,
+            true => Ok(Ok(UndoAccounts::new())),
+            false => of_sale(repositories, actor, &sale).await,
         };
     }
     let withdrawal = repositories
@@ -90,42 +109,55 @@ async fn held_by_movement(
         .await?
         .filter(|withdrawal| !withdrawal.is_undone());
     let Some(withdrawal) = withdrawal else {
-        return Ok(None);
+        return Ok(Ok(UndoAccounts::new()));
     };
-    Ok(title_of(
+    let title = title_of(
         repositories,
         company_id,
         TitleOrigin::Withdrawal(withdrawal.id()),
     )
-    .await?
-    .filter(|title| title.has_settlements()))
+    .await?;
+    Ok(match title {
+        Some(title) if title.has_settlements() => Err(Box::new(title)),
+        title => Ok(versions(&title)),
+    })
 }
 
 /// The barter goes back with the sale, so it is undone on a copy before looking for money.
-async fn held_by_sale(
+async fn of_sale(
     repositories: &Repositories,
     actor: &Actor,
     sale: &Sale,
-) -> Result<Option<Title>, UseCaseError> {
+) -> Result<Accounts, UseCaseError> {
     let company_id = actor.company_id();
     if sale.is_priced_by_fixations() {
         let titles = fixation_titles(repositories, company_id, sale).await?;
         return Ok(match release_fixation_items(sale, &titles) {
-            Ok(_) => None,
-            Err(blocking) => titles
-                .into_values()
+            Ok(_) => Ok(versions(titles.values().map(|(title, _)| title))),
+            Err(blocking) => match titles
+                .values()
                 .map(|(title, _)| title)
-                .find(|title| title.id() == blocking),
+                .find(|title| title.id() == blocking)
+            {
+                Some(title) => Err(Box::new(title.clone())),
+                None => Ok(versions(titles.values().map(|(title, _)| title))),
+            },
         });
     }
     let mut titles = repositories
         .titles
         .by_origins(company_id, &sale_title_origins(sale))
         .await?;
+    let accounts = versions(&titles);
     if let Some(title) = titles.first_mut() {
         barter::undo_offsets(repositories, actor, sale, title, &mut Changes::default()).await?;
     }
-    Ok(titles.into_iter().find(|title| title.has_settlements()))
+    Ok(
+        match titles.into_iter().find(|title| title.has_settlements()) {
+            Some(title) => Err(Box::new(title)),
+            None => Ok(accounts),
+        },
+    )
 }
 
 async fn refusal(repositories: &Repositories, actor: &Actor, title: &Title) -> UseCaseError {
@@ -137,11 +169,18 @@ async fn refusal(repositories: &Repositories, actor: &Actor, title: &Title) -> U
     )
     .await
     {
-        UseCaseError::Domain(DomainError::Rule { code, message }) if actor.has("title:read") => {
-            UseCaseError::Domain(DomainError::Rule {
-                code,
-                message: format!("Conta \"{}\": {message}", title.description()),
-            })
+        UseCaseError::Domain(DomainError::Rule { code, message }) => {
+            let status = DetailedStatus::UnprocessableEntity;
+            if !actor.has("title:read") {
+                return Detailed::new(status, code, message).into();
+            }
+            let message = format!("Conta \"{}\": {message}", title.description());
+            Detailed::new(status, code, message)
+                .with_details(vec![
+                    PathMessage::new("title_id", title.id().to_string()),
+                    PathMessage::new("title_kind", title.kind().as_str()),
+                ])
+                .into()
         }
         other => other,
     }
@@ -173,29 +212,39 @@ mod tests {
         title
     }
 
-    fn message(result: Result<(), UseCaseError>) -> String {
+    fn refused(result: Result<UndoAccounts, UseCaseError>) -> (String, Vec<PathMessage>) {
         match result {
-            Err(UseCaseError::Domain(DomainError::Rule { code, message })) => {
-                assert_eq!(code, "title_has_settlements");
-                message
+            Err(UseCaseError::Detailed(refusal)) => {
+                assert_eq!(refusal.code, "title_has_settlements");
+                (refusal.message.clone(), refusal.details.clone())
             }
             other => panic!("expected the refusal, got {other:?}"),
         }
     }
 
     async fn refused_only_while_paid(kit: &Kit, title: &Title, targets: UndoTargets) {
-        check_undo(&kit.repositories, &kit.owner(), &targets)
-            .await
-            .unwrap();
+        assert_eq!(
+            check_undo(&kit.repositories, &kit.owner(), &targets)
+                .await
+                .unwrap(),
+            UndoAccounts::from([(title.id(), title.version())])
+        );
 
         kit.pay(title, 1_000);
 
         assert_eq!(
-            message(check_undo(&kit.repositories, &kit.owner(), &targets).await),
-            "Conta \"Conta da operação\": A conta já tem baixas. Estorne as baixas antes."
+            refused(check_undo(&kit.repositories, &kit.owner(), &targets).await),
+            (
+                "Conta \"Conta da operação\": A conta já tem baixas. Estorne as baixas antes."
+                    .to_string(),
+                vec![
+                    PathMessage::new("title_id", title.id().to_string()),
+                    PathMessage::new("title_kind", title.kind().as_str()),
+                ]
+            )
         );
         assert_eq!(
-            message(
+            refused(
                 check_undo(
                     &kit.repositories,
                     &kit.member(&["movement:create"]),
@@ -203,11 +252,17 @@ mod tests {
                 )
                 .await
             ),
-            "A conta já tem baixas. Estorne as baixas antes."
+            (
+                "A conta já tem baixas. Estorne as baixas antes.".to_string(),
+                Vec::new()
+            )
         );
-        check_undo(&kit.repositories, &owner(Uuid::now_v7()), &targets)
-            .await
-            .unwrap();
+        assert!(
+            check_undo(&kit.repositories, &owner(Uuid::now_v7()), &targets)
+                .await
+                .unwrap()
+                .is_empty()
+        );
 
         kit.store_title(title);
 

@@ -55,7 +55,7 @@ pub use application::queries::ticket_link::{
 };
 pub use application::usecases::bank_statement::retention::StatementsPurgeReport;
 pub use application::usecases::document::purge::PurgeReport as DocumentsPurgeReport;
-pub use application::usecases::undo_check::UndoTargets;
+pub use application::usecases::undo_check::{UndoAccounts, UndoTargets};
 pub use enterprise::value_objects::ticket_direction::TicketDirection;
 pub use infra::database::contract_print::{find_contract_for_print, search_contracts_for_print};
 pub use infra::database::export::{
@@ -83,6 +83,7 @@ pub use infra::database::queries::{
     find_shareholder_ids, find_title_partner_id,
 };
 pub use infra::database::ticket_links::ticket_commercial_links;
+pub use infra::database::undo_hold::hold_undo;
 pub use infra::events::{fiscal_note_subscriber, subscribers, withholding_competence_subscriber};
 pub use infra::http::title_from_fiscal_note::{FiscalNoteTitlesApiDoc, fiscal_note_titles_router};
 pub use infra::http::{
@@ -93,12 +94,13 @@ pub use infra::http::{
 };
 
 /// Asked before the stock undoes an operation: 422 `title_has_settlements` while one of the targets
-/// still has money (user, 2026-12-29). It reads as `actor` and writes nothing.
+/// still has money (user, 2026-12-29). It reads as `actor` and writes nothing. The answer goes to
+/// `hold_undo`, inside the stock's transaction.
 pub async fn check_undo(
     pool: &sqlx::PgPool,
     actor: &shared_kernel::Actor,
     targets: &UndoTargets,
-) -> Result<(), shared_kernel::UseCaseError> {
+) -> Result<UndoAccounts, shared_kernel::UseCaseError> {
     application::usecases::undo_check::check_undo(
         &infra::database::repositories(pool),
         actor,

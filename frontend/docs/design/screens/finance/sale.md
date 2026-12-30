@@ -180,7 +180,7 @@ The block `OperationInvoices` (`components/shared`, specified in `screens/fiscal
 | Precificada, from a ticket | "Esta venda veio de um ticket da balança. Para desfazer, desfaça o lançamento no ticket: o financeiro cancela a venda e remove a conta a receber." | the link "Ver o ticket" (with `ticket:read`; without it the text stays and there is no link) |
 | Precificada, from a sale transfer | "Se esta venda foi registrada por engano, você pode estornar. O estoque volta ao que era e a conta a receber é removida." | "Estornar venda" |
 | Precificada, from a manual exit | "Esta saída foi registrada à mão e não pode ser estornada. O preço de uma venda já precificada também não muda. Para corrigir o estoque, registre um ajuste ou uma transferência de correção." | the links "Registrar ajuste" and "Registrar transferência" (with `movement:create`) |
-| Precificada, and a conta has a baixa | the text above and an `Alert` (warning): "A conta a receber desta venda tem baixa. Estorne a baixa antes, para a conta sair junto: senão a venda fica como «Desfeita» e a conta é mantida." | the same action stays available |
+| Precificada, and a conta has a baixa | the text above and an `Alert` (warning): "A conta a receber desta venda tem baixa. Estorne a baixa antes: com baixa, a venda não é desfeita." | the same action stays available |
 | Cancelada | "Nada a corrigir: esta venda não vale." | none |
 | Desfeita | "Estorne as baixas da conta a receber." | the link "Ver a conta a receber" |
 
