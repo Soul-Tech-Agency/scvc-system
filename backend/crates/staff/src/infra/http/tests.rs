@@ -15,8 +15,9 @@ use crate::application::ports::finance_directory::{
     DirectoryCategory, DirectorySalaryPayment, FinanceDirectory,
 };
 use crate::application::usecases::fixtures::{World, at, date, days_ago};
-use crate::enterprise::entities::time_punch::{TimePunch, TimePunchRecord};
+use crate::enterprise::entities::time_punch::{RoleChoice, TimePunch, TimePunchRecord};
 use crate::enterprise::value_objects::month::Month;
+use crate::enterprise::value_objects::pairing::PunchRole;
 use crate::enterprise::value_objects::punch_origin::PunchOrigin;
 use crate::infra::database::testing::{action, actions, migrate};
 
@@ -185,6 +186,15 @@ impl Api {
     }
 
     async fn store_punch(&self, employee_id: Uuid, moment: chrono::DateTime<Utc>) -> Uuid {
+        self.store_punch_choosing(employee_id, moment, None).await
+    }
+
+    async fn store_punch_choosing(
+        &self,
+        employee_id: Uuid,
+        moment: chrono::DateTime<Utc>,
+        role: Option<PunchRole>,
+    ) -> Uuid {
         let punch = TimePunch::restore(TimePunchRecord {
             id: Uuid::now_v7(),
             company_id: self.world.company_id,
@@ -192,7 +202,7 @@ impl Api {
             punched_at: moment,
             origin: PunchOrigin::Employee,
             disregarded: false,
-            choice: None,
+            choice: role.map(|role| RoleChoice { role, check: None }),
             version: 1,
             created_at: moment,
         })
@@ -885,6 +895,60 @@ async fn the_employee_punches_and_reads_his_punches_and_sheet(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = false)]
+async fn a_picked_role_holds_the_month_until_it_is_checked_even_of_a_former_employee(pool: PgPool) {
+    let api = api(&pool).await;
+    let day = last_month().first_day() + Duration::days(9);
+    let (jose, maria) = (api.world.jose.id(), api.world.maria.id());
+    let (left, former) = api
+        .owner(
+            Method::POST,
+            &format!("/employees/{maria}/terminate"),
+            Some(json!({ "terminated_on": day })),
+        )
+        .await;
+    assert_eq!(left, StatusCode::OK, "{former}");
+
+    for (closed_before, employee) in [jose, maria].into_iter().enumerate() {
+        let picked = api
+            .store_punch_choosing(employee, at(day, "07:00"), Some(PunchRole::Entrada))
+            .await;
+        api.store_punch(employee, at(day, "11:00")).await;
+        let uri = format!(
+            "/employees/{employee}/time-sheets/{}/close",
+            last_month().label()
+        );
+        let close = async || {
+            api.call(
+                As::Member(&["time_punch:update"]),
+                Method::POST,
+                &uri,
+                Some(json!({ "signed_on": days_ago(0), "confirm_roles_to_check": true })),
+            )
+            .await
+        };
+
+        let (refused, error) = close().await;
+        let closings = actions(&pool, "staff.time_sheet_closing.register").await;
+        let (checked, punch) = api
+            .call(
+                As::Member(&["time_punch:update"]),
+                Method::POST,
+                &format!("/time-punches/{picked}/check-role"),
+                Some(json!({ "accept": true })),
+            )
+            .await;
+        let (closed, closing) = close().await;
+
+        assert_eq!(refused, StatusCode::UNPROCESSABLE_ENTITY, "{error}");
+        assert_eq!(error["error"]["code"], "roles_to_check_unconfirmed");
+        assert_eq!(closings.len(), closed_before);
+        assert_eq!(checked, StatusCode::OK, "{punch}");
+        assert_eq!(closed, StatusCode::OK, "{closing}");
+        assert_eq!(closing["data"]["month"], last_month().label());
+    }
+}
+
+#[sqlx::test(migrations = false)]
 async fn the_manager_fixes_a_forgotten_saida_and_closes_the_month(pool: PgPool) {
     let api = api(&pool).await;
     let month = last_month();
@@ -1327,6 +1391,11 @@ async fn the_employee_never_adjusts_closes_or_reopens_not_even_his_own(pool: PgP
             Method::POST,
             format!("/time-punches/{punch}/disregard"),
             json!({ "reason": "Duplicada" }),
+        ),
+        (
+            Method::POST,
+            format!("/time-punches/{punch}/check-role"),
+            json!({ "accept": true }),
         ),
         (
             Method::POST,

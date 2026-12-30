@@ -42,15 +42,18 @@ function employeeName(row: { employee_name: string | null }): string {
   return row.employee_name ?? REMOVED_PERSON;
 }
 
+const CHECK_TEXTS: Readonly<Record<DayToCheck["reasons"][number], { reason: string; hint: string | null }>> = {
+  long_pair: { reason: "jornada com mais de 12 horas", hint: "Confira se faltou uma Saída" },
+  incomplete: { reason: "marcação incompleta", hint: null },
+  chosen_role: { reason: "o funcionário escolheu Entrada ou Saída", hint: "Aceite a escolha ou volte à ordem do sistema" },
+};
+
 export function checkText(item: DayToCheck): { first: string; second: string | null } {
-  const head = `${employeeName(item)} · ${formatCalendarDate(item.date)}`;
-  if (item.reasons.includes("long_pair")) {
-    return { first: `${head} · jornada com mais de 12 horas`, second: "Confira se faltou uma Saída" };
-  }
-  if (item.reasons.includes("chosen_role")) {
-    return { first: `${head} · o funcionário escolheu Entrada ou Saída`, second: "Aceite a escolha ou volte à ordem do sistema" };
-  }
-  return { first: `${head} · marcação incompleta`, second: null };
+  const texts = item.reasons.flatMap((reason) => CHECK_TEXTS[reason] ?? []);
+  return {
+    first: [employeeName(item), formatCalendarDate(item.date), ...texts.map((text) => text.reason)].join(" · "),
+    second: texts.flatMap((text) => text.hint ?? []).join(" · ") || null,
+  };
 }
 
 export function summaryText(rows: readonly DayEmployee[], isToday: boolean): string {

@@ -105,6 +105,20 @@ describe("TimeClockDayPage", () => {
     await waitFor(() => expect(dates.at(-1)).toBe("2026-10-13"));
   });
 
+  it("says every reason a day is to check", async () => {
+    serveDay({
+      days_to_check: [
+        { employee_id: jose.employee_id, employee_name: "José da Silva", date: "2026-10-13", reasons: ["long_pair", "chosen_role"] },
+      ],
+    });
+    renderPage(<TimeClockDayPage />);
+
+    expect(
+      await screen.findByText("José da Silva · 13/10/2026 · jornada com mais de 12 horas · o funcionário escolheu Entrada ou Saída"),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Confira se faltou uma Saída · Aceite a escolha ou volte à ordem do sistema")).toBeInTheDocument();
+  });
+
   it("shows a diarista who must punch as absent, out of the group of who did not come", async () => {
     serveDay({ employees: [aDayEmployee({ employee_id: "e8", employee_name: "Luís Diarista", kind: "day_laborer", pairs: [] })] });
     serveEmployees([

@@ -525,7 +525,7 @@ pub async fn get_own(
     security(("session" = []), ("integration_key" = [])),
     params(TimeSheetDayQuery),
     responses(
-        (status = 200, description = "The manager's day (Brasília's today when `date` is absent): each employee current on it, by name, with the day's pairs and minutes (who punched always; without a punch, by `expected_to_punch`, or only registered employees when it is `null`), and the days of the last 30 days, in months not closed, with a pair over 12 hours or incomplete, newest first; not paginated", body = TimeSheetDayBody),
+        (status = 200, description = "The manager's day (Brasília's today when `date` is absent): each employee current on it, by name, with the day's pairs and minutes (who punched always; without a punch, by `expected_to_punch`, or only registered employees when it is `null`), and the days to check, newest first: of the last 30 days, in months not closed, with a pair over 12 hours or incomplete, and of any date with a picked role not checked; not paginated", body = TimeSheetDayBody),
         (status = 400, description = "Malformed date (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `time_punch:read` (`forbidden`)", body = ErrorBody),
