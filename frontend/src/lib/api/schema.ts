@@ -4277,6 +4277,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/payroll/guides/payables": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["payroll_guide_payables"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/payroll/guides/{id}": {
         parameters: {
             query?: never;
@@ -7024,6 +7040,22 @@ export interface paths {
             cookie?: never;
         };
         get: operations["staff_time_sheet_day"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/time-sheets/notices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["staff_time_sheet_notices"];
         put?: never;
         post?: never;
         delete?: never;
@@ -12594,6 +12626,22 @@ export interface components {
             /** Format: uuid */
             revenue_code_id: string;
         };
+        GuidePayableData: {
+            /** Format: date */
+            due_on: string;
+            /** Format: uuid */
+            id: string;
+            /** @description Null for a bill with no payee. */
+            payee_name: string | null;
+            /**
+             * Format: int64
+             * @example 40903
+             */
+            total: number;
+        };
+        GuidePayableListBody: {
+            data: components["schemas"]["GuidePayableData"][];
+        };
         GuideTitleBody: {
             /** @example personnel */
             role: string;
@@ -12920,6 +12968,14 @@ export interface components {
             name?: string | null;
             /** @example producer */
             partner_type: string;
+        };
+        IncompleteDayData: {
+            /** Format: date */
+            date: string;
+            /** Format: uuid */
+            employee_id: string;
+            /** @example José da Silva */
+            employee_name: string | null;
         };
         InputPurchaseBody: {
             data: components["schemas"]["InputPurchaseData"];
@@ -14549,6 +14605,36 @@ export interface components {
             paid: number;
             /** Format: int64 */
             previous_paid: number;
+        };
+        OwnAdjustmentData: {
+            /** Format: date-time */
+            adjusted_at: string;
+            /**
+             * Format: date-time
+             * @description The time after; `null` when the punch was disregarded
+             */
+            after: string | null;
+            /**
+             * Format: date-time
+             * @description The time before; the time disregarded; `null` when the punch was added
+             */
+            before: string | null;
+            /** Format: uuid */
+            id: string;
+            kind: components["schemas"]["AdjustmentKindData"];
+            reason: string;
+            /** @example José da Silva */
+            user_name: string | null;
+        };
+        OwnClosingData: {
+            /** Format: date-time */
+            closed_at: string;
+            /** Format: uuid */
+            id: string;
+            /** @example 2026-10 */
+            month: string;
+            /** @example José da Silva */
+            user_name: string | null;
         };
         OwnSheetMeta: {
             /**
@@ -21010,6 +21096,14 @@ export interface components {
             date: string;
             days_to_check: components["schemas"]["DayToCheckData"][];
             employees: components["schemas"]["DayEmployeeData"][];
+        };
+        TimeSheetNoticesBody: {
+            data: components["schemas"]["TimeSheetNoticesData"];
+        };
+        TimeSheetNoticesData: {
+            incomplete: components["schemas"]["IncompleteDayData"][];
+            own_adjustments: components["schemas"]["OwnAdjustmentData"][];
+            own_closings: components["schemas"]["OwnClosingData"][];
         };
         TimelineAttachmentData: {
             /** Format: uuid */
@@ -38362,7 +38456,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The employee was changed at the same time (`conflict`) */
+            /** @description The employee was changed at the same time (`conflict`), or a termination in the admission month while that month is still being launched (`salary_launch_pending`) */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -53984,7 +54078,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Missing `payroll_summary:read` and `payroll:read` (`forbidden`) */
+            /** @description Missing `payroll_summary:read`, `payroll:read` and `payroll_guide:manage` (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -54461,7 +54555,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Missing `payroll:create` or `payroll:read`, or `title:read` when it links titles (`forbidden`) */
+            /** @description Missing `payroll_guide:manage`, or `payroll:create` and `payroll:read`, with `title:read` when it links titles (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -54470,7 +54564,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description A title or revenue code of another company or missing (`not_found`) */
+            /** @description A title or revenue code of another company or missing, or a title the member's list doesn't offer (`not_found`) */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -54489,6 +54583,78 @@ export interface operations {
                 };
             };
             /** @description A personnel title outside a payroll category (`guide_category_not_payroll`), a Funrural/other title in one (`guide_category_payroll`), or invalid data (`invalid`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    payroll_guide_payables: {
+        parameters: {
+            query: {
+                /** @example 2026-10-01 */
+                competence: string;
+            };
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The bills a guide of the competência can be linked to, by due date: of a payroll category, due up to 4 months after its first day, not linked to another guide, never an employee's pay. Without `title:read`, only the ones of a payee with a CNPJ */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GuidePayableListBody"];
+                };
+            };
+            /** @description Malformed request (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `payroll_guide:manage`, or `payroll:read` and `title:read` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Invalid competência (`invalid`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -54550,7 +54716,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Missing `payroll:update` or `payroll:read` (`forbidden`) */
+            /** @description Missing `payroll_guide:manage`, or `payroll:update` and `payroll:read` (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -54634,7 +54800,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Missing `payroll:update` or `payroll:read`, or `title:read` when it links titles (`forbidden`) */
+            /** @description Missing `payroll_guide:manage`, or `payroll:update` and `payroll:read`, with `title:read` when it links titles (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -54643,7 +54809,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description No such guide, title or code (`not_found`) */
+            /** @description No such guide or code, or a title that is missing or that the member's list doesn't offer (`not_found`) */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -55517,7 +55683,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Missing `payroll:read` (`forbidden`) */
+            /** @description Missing `payroll:read` and `payroll_guide:manage` (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -55581,7 +55747,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Missing `payroll:create` or `payroll:read` (`forbidden`) */
+            /** @description Missing `payroll_guide:manage`, or `payroll:create` and `payroll:read` (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -75420,6 +75586,66 @@ export interface operations {
                 };
             };
             /** @description Missing `time_punch:read` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    staff_time_sheet_notices: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What the bell tells who edits the Ponto: the incomplete days of the last 30 days in months not closed (an Entrada open for more than 24 hours), one per employee and day; and the adjustments and month closings that someone made on his own punches in the last 7 days, newest first, at most 100 of each, without the caller's own; not paginated */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TimeSheetNoticesBody"];
+                };
+            };
+            /** @description No active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `time_punch:update` or `time_punch:read` (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;

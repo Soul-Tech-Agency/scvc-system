@@ -50,6 +50,9 @@ export const handlers = [
     response(200).json({ data: [], meta: { page: 1, per_page: 1, total: 0 } }),
   ),
   http.get("/contracts/notices", ({ response }) => response(200).json({ data: [] })),
+  http.get("/time-sheets/notices", ({ response }) =>
+    response(200).json({ data: { incomplete: [], own_adjustments: [], own_closings: [] } }),
+  ),
   http.get("/period-closes/reopened", ({ response }) => response(200).json({ data: [] })),
   http.get("/tickets", ({ response }) =>
     response(200).json({ data: [], meta: { page: 1, per_page: 20, total: 0 } }),

@@ -44,6 +44,7 @@ use crate::application::usecases::time_sheet::close::CloseTimeSheetUseCase;
 use crate::application::usecases::time_sheet::day::GetTimeSheetDayUseCase;
 use crate::application::usecases::time_sheet::get::GetTimeSheetUseCase;
 use crate::application::usecases::time_sheet::get_own::GetOwnTimeSheetUseCase;
+use crate::application::usecases::time_sheet::notices::ListTimeSheetNoticesUseCase;
 use crate::application::usecases::time_sheet::reopen::ReopenTimeSheetUseCase;
 use crate::infra::clock::SystemClock;
 use crate::infra::database::employee_repository::PgEmployeeRepository;
@@ -72,6 +73,7 @@ struct UseCases {
     get_time_sheet: GetTimeSheetUseCase,
     get_own_time_sheet: GetOwnTimeSheetUseCase,
     get_time_sheet_day: GetTimeSheetDayUseCase,
+    list_time_sheet_notices: ListTimeSheetNoticesUseCase,
     close_time_sheet: CloseTimeSheetUseCase,
     reopen_time_sheet: ReopenTimeSheetUseCase,
 }
@@ -205,6 +207,10 @@ pub fn router_with_finance(
         get_time_sheet: GetTimeSheetUseCase::new(employees.clone(), sources.clone()),
         get_own_time_sheet: GetOwnTimeSheetUseCase::new(employees.clone(), sources.clone()),
         get_time_sheet_day: GetTimeSheetDayUseCase::new(employees.clone(), sources.clone()),
+        list_time_sheet_notices: ListTimeSheetNoticesUseCase::new(
+            employees.clone(),
+            sources.clone(),
+        ),
         close_time_sheet: CloseTimeSheetUseCase::new(employees.clone(), sources),
         reopen_time_sheet: ReopenTimeSheetUseCase::new(employees, closings, memberships),
     };
@@ -251,6 +257,7 @@ pub fn router_with_finance(
         )
         .route("/time-punches/{id}/disregard", post(time_punch::disregard))
         .route("/time-sheets/day", get(time_sheet::day))
+        .route("/time-sheets/notices", get(time_sheet::notices))
         .with_state(Arc::new(usecases))
 }
 
@@ -277,6 +284,7 @@ pub fn router_with_finance(
         time_sheet::get,
         time_sheet::get_own,
         time_sheet::day,
+        time_sheet::notices,
         time_sheet::close,
         time_sheet::reopen,
     ),

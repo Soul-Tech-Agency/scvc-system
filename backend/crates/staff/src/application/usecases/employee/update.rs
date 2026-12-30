@@ -360,8 +360,18 @@ impl UpdateEmployeeUseCase {
         employee.mark_saved();
         let paid_at_old_amount = raise.zip(employee.salary()).and_then(|(raise, terms)| {
             paid_at_old_amount(&paid_salaries, raise.start, |month| {
-                let days = worked_days(month, employee.admitted_on());
-                proportional(terms.amount(), month, days)
+                let launched = effects.days_to_pay.get(&month).copied();
+                launched
+                    .unwrap_or_else(|| {
+                        Some(worked_days(
+                            month,
+                            employee.admitted_on(),
+                            employee.terminated_on(),
+                        ))
+                    })
+                    .map_or(terms.amount(), |days| {
+                        proportional(terms.amount(), month, days)
+                    })
             })
         });
 

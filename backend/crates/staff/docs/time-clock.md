@@ -128,6 +128,7 @@ Adding, changing, disregarding, closing, and reopening are never the employee's 
 | list | `GET /time-punches` |
 | time_sheet get, close, reopen | `GET /employees/{id}/time-sheets/{yyyy-mm}`; `POST /employees/{id}/time-sheets/{yyyy-mm}/close` with `signed_on`, and optional `confirm_long_days` and `long_nights` (`punch_id` of the pair's Entrada, `reason`); `POST /employees/{id}/time-sheets/{yyyy-mm}/reopen` with `reason` |
 | day | `GET /time-sheets/day?date=` (`yyyy-mm-dd`; Brasília's today when absent) |
+| notices | `GET /time-sheets/notices` |
 
 - `POST /time-punches` answers 201 with `{ "data": { "id", "punched_at", "role" } }`, `role` being `entrada` or `saida` (its place in the pairs right after it is saved). The screen shows "Ponto registrado às {HH:mm}.".
 - **The server's time:** the punch lists, the sheets, and the day view carry `meta.server_time`, the server's time when it answered (the sheet and the day view are single answers, `{ "data", "meta" }`, an exception to `backend/docs/http.md`, where only lists have `meta`). Every screen rule that depends on "now" uses it, never the phone's clock: the 5-minute confirmation, "Em andamento desde {HH:mm}", and "Folha parcial" (a sheet of a month not ended yet).
@@ -152,6 +153,14 @@ Adding, changing, disregarding, closing, and reopening are never the employee's 
 - **The day:** each employee current on that date (admitted on or before it, not terminated before it, not removed), with his name, kind, the day's pairs, its disregarded punches, and its minutes. Who punched that day always appears. Who didn't appears according to the choice made for the person (`expected_to_punch`, see `docs/employees.md`), so a missing one shows; without a choice, registered employees appear, and a PJ or a diarista doesn't, because a diarista who didn't come isn't missing. Ordered by name in pt-BR collation (case and accents ignored: "Álvaro" before "Bruno"), then by id.
 - **The days to check:** across the employees, every day of the last 30 days up to the server's today (Brasília) with a pair marked `long` or `incomplete`, as `{ employee_id, employee_name, date, reasons: ["long_pair" | "incomplete"] }`, newest first. Days in a closed month are left out: they can't be adjusted anymore.
 - Not paginated: a company's employees fit one answer. `meta.server_time` as above.
+
+## The notices
+
+`GET /time-sheets/notices` (`ListTimeSheetNoticesUseCase`, operation `staff_time_sheet_notices`) feeds the bell, inside the system only. It needs `time_punch:update` and `time_punch:read`, because it shows the punches and the reasons. Nothing is stored: each read computes it.
+
+- **`incomplete`:** the days to check above that are `incomplete`, one per employee and day. A day leaves by itself when it is corrected or its month closes.
+- **`own_adjustments` and `own_closings`:** what the user linked to an employee did to that employee's own punches or month in the last 7 days: who, before, after, and the reason. A disregarded punch has its time in `before`. The caller's own are left out, so with a single owner who adjusts his own punches nobody is told; the audit keeps it.
+- No amount is there, and the assistant can't read it (`closed`).
 
 ## Errors
 

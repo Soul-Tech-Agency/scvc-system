@@ -20737,7 +20737,7 @@
             }
           },
           "409": {
-            "description": "The employee was changed at the same time (`conflict`)",
+            "description": "The employee was changed at the same time (`conflict`), or a termination in the admission month while that month is still being launched (`salary_launch_pending`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -42343,7 +42343,7 @@
             }
           },
           "403": {
-            "description": "Missing `payroll_summary:read` and `payroll:read` (`forbidden`)",
+            "description": "Missing `payroll_summary:read`, `payroll:read` and `payroll_guide:manage` (`forbidden`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -42940,7 +42940,7 @@
             }
           },
           "403": {
-            "description": "Missing `payroll:create` or `payroll:read`, or `title:read` when it links titles (`forbidden`)",
+            "description": "Missing `payroll_guide:manage`, or `payroll:create` and `payroll:read`, with `title:read` when it links titles (`forbidden`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -42950,7 +42950,7 @@
             }
           },
           "404": {
-            "description": "A title or revenue code of another company or missing (`not_found`)",
+            "description": "A title or revenue code of another company or missing, or a title the member's list doesn't offer (`not_found`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -42971,6 +42971,99 @@
           },
           "422": {
             "description": "A personnel title outside a payroll category (`guide_category_not_payroll`), a Funrural/other title in one (`guide_category_payroll`), or invalid data (`invalid`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/payroll/guides/payables": {
+      "get": {
+        "tags": [
+          "payroll"
+        ],
+        "operationId": "payroll_guide_payables",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "competence",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "example": "2026-10-01"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The bills a guide of the competência can be linked to, by due date: of a payroll category, due up to 4 months after its first day, not linked to another guide, never an employee's pay. Without `title:read`, only the ones of a payee with a CNPJ",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GuidePayableListBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `payroll_guide:manage`, or `payroll:read` and `title:read` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid competência (`invalid`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -43054,7 +43147,7 @@
             }
           },
           "403": {
-            "description": "Missing `payroll:update` or `payroll:read` (`forbidden`)",
+            "description": "Missing `payroll_guide:manage`, or `payroll:update` and `payroll:read` (`forbidden`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -43164,7 +43257,7 @@
             }
           },
           "403": {
-            "description": "Missing `payroll:update` or `payroll:read`, or `title:read` when it links titles (`forbidden`)",
+            "description": "Missing `payroll_guide:manage`, or `payroll:update` and `payroll:read`, with `title:read` when it links titles (`forbidden`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -43174,7 +43267,7 @@
             }
           },
           "404": {
-            "description": "No such guide, title or code (`not_found`)",
+            "description": "No such guide or code, or a title that is missing or that the member's list doesn't offer (`not_found`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -44307,7 +44400,7 @@
             }
           },
           "403": {
-            "description": "Missing `payroll:read` (`forbidden`)",
+            "description": "Missing `payroll:read` and `payroll_guide:manage` (`forbidden`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -44388,7 +44481,7 @@
             }
           },
           "403": {
-            "description": "Missing `payroll:create` or `payroll:read` (`forbidden`)",
+            "description": "Missing `payroll_guide:manage`, or `payroll:create` and `payroll:read` (`forbidden`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -71724,6 +71817,82 @@
         ]
       }
     },
+    "/time-sheets/notices": {
+      "get": {
+        "tags": [
+          "staff"
+        ],
+        "operationId": "staff_time_sheet_notices",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "What the bell tells who edits the Ponto: the incomplete days of the last 30 days in months not closed (an Entrada open for more than 24 hours), one per employee and day; and the adjustments and month closings that someone made on his own punches in the last 7 days, newest first, at most 100 of each, without the caller's own; not paginated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TimeSheetNoticesBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "No active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `time_punch:update` or `time_punch:read` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      }
+    },
     "/titles": {
       "get": {
         "tags": [
@@ -91302,6 +91471,51 @@
           }
         }
       },
+      "GuidePayableData": {
+        "type": "object",
+        "required": [
+          "id",
+          "payee_name",
+          "due_on",
+          "total"
+        ],
+        "properties": {
+          "due_on": {
+            "type": "string",
+            "format": "date"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "payee_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Null for a bill with no payee."
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64",
+            "example": 40903
+          }
+        }
+      },
+      "GuidePayableListBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GuidePayableData"
+            }
+          }
+        }
+      },
       "GuideTitleBody": {
         "type": "object",
         "required": [
@@ -92376,6 +92590,31 @@
           "partner_type": {
             "type": "string",
             "example": "producer"
+          }
+        }
+      },
+      "IncompleteDayData": {
+        "type": "object",
+        "required": [
+          "employee_id",
+          "employee_name",
+          "date"
+        ],
+        "properties": {
+          "date": {
+            "type": "string",
+            "format": "date"
+          },
+          "employee_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "employee_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "José da Silva"
           }
         }
       },
@@ -97204,6 +97443,87 @@
           "previous_paid": {
             "type": "integer",
             "format": "int64"
+          }
+        }
+      },
+      "OwnAdjustmentData": {
+        "type": "object",
+        "required": [
+          "id",
+          "user_name",
+          "kind",
+          "before",
+          "after",
+          "reason",
+          "adjusted_at"
+        ],
+        "properties": {
+          "adjusted_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "after": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "The time after; `null` when the punch was disregarded"
+          },
+          "before": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "The time before; the time disregarded; `null` when the punch was added"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/AdjustmentKindData"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "user_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "José da Silva"
+          }
+        }
+      },
+      "OwnClosingData": {
+        "type": "object",
+        "required": [
+          "id",
+          "user_name",
+          "month",
+          "closed_at"
+        ],
+        "properties": {
+          "closed_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "month": {
+            "type": "string",
+            "example": "2026-10"
+          },
+          "user_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "José da Silva"
           }
         }
       },
@@ -116350,6 +116670,45 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/DayEmployeeData"
+            }
+          }
+        }
+      },
+      "TimeSheetNoticesBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/TimeSheetNoticesData"
+          }
+        }
+      },
+      "TimeSheetNoticesData": {
+        "type": "object",
+        "required": [
+          "incomplete",
+          "own_adjustments",
+          "own_closings"
+        ],
+        "properties": {
+          "incomplete": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/IncompleteDayData"
+            }
+          },
+          "own_adjustments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OwnAdjustmentData"
+            }
+          },
+          "own_closings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OwnClosingData"
             }
           }
         }

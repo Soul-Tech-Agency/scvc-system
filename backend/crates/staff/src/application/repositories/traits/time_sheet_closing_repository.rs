@@ -1,4 +1,5 @@
 use async_trait::async_trait;
+use chrono::{DateTime, Utc};
 use shared_kernel::RepositoryError;
 use shared_kernel::events::ActionPerformed;
 use uuid::Uuid;
@@ -28,6 +29,13 @@ pub trait TimeSheetClosingRepository: Send + Sync {
         employee_id: Uuid,
         month: Month,
     ) -> Result<Option<TimeSheetClosing>, RepositoryError>;
+
+    /// Those since `since` made by the user linked to the employee, reopened or not, newest first.
+    async fn own_closings(
+        &self,
+        company_id: Uuid,
+        since: DateTime<Utc>,
+    ) -> Result<Vec<TimeSheetClosing>, RepositoryError>;
 
     async fn punches_read(
         &self,

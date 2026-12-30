@@ -6,6 +6,7 @@ use uuid::Uuid;
 
 use crate::application::ports::fakes::FakeDirectories;
 use crate::application::repositories::fakes::store::FakeStore;
+use crate::application::usecases::guide::payables::GuidePayables;
 
 pub fn owner(company_id: Uuid) -> Actor {
     Actor::user(
@@ -65,6 +66,15 @@ impl World {
 
     pub fn directories(&self) -> Arc<FakeDirectories> {
         Arc::new(self.directories.clone())
+    }
+
+    pub fn payables(&self) -> GuidePayables {
+        GuidePayables {
+            guides: self.store.clone(),
+            finance: self.directories(),
+            employees: self.directories(),
+            partners: self.directories(),
+        }
     }
 }
 

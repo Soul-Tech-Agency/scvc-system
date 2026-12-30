@@ -24,4 +24,11 @@ pub trait PartnerDirectory: Send + Sync {
         company_id: Uuid,
         ids: &[Uuid],
     ) -> Result<HashMap<Uuid, String>, UseCaseError>;
+
+    /// The names of the partners, among `ids`, registered with a CNPJ.
+    async fn company_names(
+        &self,
+        company_id: Uuid,
+        ids: &[Uuid],
+    ) -> Result<HashMap<Uuid, String>, UseCaseError>;
 }

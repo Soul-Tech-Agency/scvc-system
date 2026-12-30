@@ -94,6 +94,7 @@ pub const PERMISSIONS: &[&str] = &[
     "payroll:create",
     PAYROLL_READ,
     "payroll:update",
+    "payroll_guide:manage",
     "payroll_summary:read",
 ];
 
@@ -134,6 +135,7 @@ mod tests {
                 "payroll:create",
                 "payroll:read",
                 "payroll:update",
+                "payroll_guide:manage",
                 "payroll_summary:read"
             ]
         );
@@ -143,6 +145,14 @@ mod tests {
                 "{permission}"
             );
         }
+    }
+
+    #[test]
+    fn only_an_owner_lets_a_member_manage_the_guides() {
+        assert!(
+            shared_kernel::value_objects::OWNER_GRANTED_PERMISSIONS
+                .contains(&application::usecases::PAYROLL_GUIDE_MANAGE)
+        );
     }
 
     #[test]

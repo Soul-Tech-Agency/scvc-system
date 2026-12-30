@@ -905,8 +905,24 @@ mod qa {
         );
         assert_eq!(pg.count("salary_launches").await, 2);
         let december = pg.launch(&jose, "2026-12").await;
-        assert_eq!(december.worked_days(), Some(30));
+        assert_eq!(
+            (december.worked_days(), december.pending_worked_days()),
+            (Some(21), Some(30))
+        );
         assert_eq!(december.pending_amount(), Some(180_000));
+
+        pg.deliver(&shared_kernel::events::ScheduledSalaryAmountChanged {
+            company_id: pg.world.company_id,
+            launch_id: december.id(),
+            change_id: december.amount_change_id().unwrap(),
+            amount: 180_000,
+        })
+        .await;
+        let december = pg.launch(&jose, "2026-12").await;
+        assert_eq!(
+            (december.worked_days(), december.pending_worked_days()),
+            (Some(30), None)
+        );
     }
 
     #[sqlx::test(migrations = false)]

@@ -1,14 +1,13 @@
-use std::sync::Arc;
-
 use chrono::Utc;
+use shared_kernel::Actor;
 use uuid::Uuid;
 
+use super::payables::{ListGuidePayablesRequest, ListGuidePayablesUseCase};
 use super::record::{RecordGuideRequest, RecordGuideUseCase};
 use super::remove::{RemoveGuideRequest, RemoveGuideUseCase};
 use super::update::{UpdateGuideRequest, UpdateGuideUseCase};
 use super::{LineRequest, TitleRequest};
-use crate::application::ports::fakes::FakeDirectories;
-use crate::application::ports::finance_directory::FinanceTitle;
+use crate::application::ports::finance_directory::{FinancePayment, FinanceTitle, PaymentKind};
 use crate::application::usecases::fixtures::{
     World, conflict_code, folha, forbidden, member, rule_code,
 };
@@ -74,12 +73,7 @@ fn setup() -> Setup {
 }
 
 fn record(setup: &Setup) -> RecordGuideUseCase {
-    let directories: Arc<FakeDirectories> = setup.world.directories();
-    RecordGuideUseCase::new(
-        setup.world.store.clone(),
-        setup.world.store.clone(),
-        directories,
-    )
+    RecordGuideUseCase::new(setup.world.store.clone(), setup.world.payables())
 }
 
 fn darf(setup: &Setup, titles: Vec<(Uuid, &str)>) -> RecordGuideRequest {
@@ -224,11 +218,7 @@ async fn an_update_bumps_the_version_and_removing_releases_the_titles() {
         .await
         .unwrap()
         .data;
-    let update = UpdateGuideUseCase::new(
-        setup.world.store.clone(),
-        setup.world.store.clone(),
-        setup.world.directories(),
-    );
+    let update = UpdateGuideUseCase::new(setup.world.store.clone(), setup.world.payables());
 
     let updated = update
         .handle(
@@ -280,4 +270,195 @@ async fn an_update_bumps_the_version_and_removing_releases_the_titles() {
         .handle(&actor, darf(&setup, vec![(setup.personnel, "personnel")]))
         .await
         .unwrap();
+}
+
+/// Bills of October's competência: the tax agency's and the ones the accountant must not see.
+struct Bills {
+    setup: Setup,
+    agency: Uuid,
+    without_payee: Uuid,
+    person: Uuid,
+}
+
+fn bills() -> Bills {
+    let mut setup = setup();
+    let company_id = setup.world.company_id;
+    let (agency, person, driver, hired) = (
+        Uuid::now_v7(),
+        Uuid::now_v7(),
+        Uuid::now_v7(),
+        Uuid::now_v7(),
+    );
+    let bill = |payee: Uuid, due_on: &str| FinanceTitle {
+        payee_partner_id: Some(payee),
+        due_on: due_on.parse().unwrap(),
+        ..title(Uuid::now_v7(), 40_903, true)
+    };
+    let (agency_bill, person_bill) = (bill(agency, "2026-11-20"), bill(person, "2026-11-21"));
+    let ids = (agency_bill.id, person_bill.id);
+    let mut directories = setup
+        .world
+        .directories
+        .clone()
+        .partner(company_id, agency, "11444777000161", "Receita Fictícia")
+        .partner(company_id, person, "39053344705", "Pessoa Fictícia")
+        .partner(company_id, driver, "11222333000181", "Prestador Fictício")
+        .partner(company_id, hired, "11222333000262", "PJ Fictício")
+        .employee(company_id, Uuid::now_v7(), hired)
+        .payment(
+            company_id,
+            FinancePayment {
+                id: Uuid::now_v7(),
+                partner_id: driver,
+                kind: PaymentKind::Salary,
+                reference_month: "2026-10-01".parse().unwrap(),
+                amount: 300_000,
+                paid: 0,
+                due_on: "2026-11-06".parse().unwrap(),
+                canceled: false,
+                adjustment_of: None,
+            },
+        );
+    for unseen in [
+        bill(driver, "2026-11-06"),
+        bill(hired, "2026-11-06"),
+        bill(agency, "2026-09-30"),
+        bill(agency, "2027-02-02"),
+    ] {
+        directories = directories.title(company_id, unseen);
+    }
+    setup.world.directories = directories
+        .title(company_id, agency_bill)
+        .title(company_id, person_bill);
+    Bills {
+        without_payee: setup.personnel,
+        agency: ids.0,
+        person: ids.1,
+        setup,
+    }
+}
+
+async fn offered(bills: &Bills, actor: &Actor) -> Vec<Uuid> {
+    ListGuidePayablesUseCase::new(bills.setup.world.payables())
+        .handle(
+            actor,
+            ListGuidePayablesRequest {
+                competence: "2026-10-01".parse().unwrap(),
+            },
+        )
+        .await
+        .unwrap()
+        .data
+        .into_iter()
+        .map(|payable| payable.id)
+        .collect()
+}
+
+/// FOL F13: the accountant sees only what a guide can be.
+#[tokio::test]
+async fn the_accountant_is_offered_only_the_bills_of_a_payee_with_a_cnpj() {
+    let bills = bills();
+    let company_id = bills.setup.world.company_id;
+
+    let accountant = offered(&bills, &member(company_id, &["payroll_guide:manage"])).await;
+    let mut reader = offered(&bills, &folha(company_id)).await;
+
+    assert_eq!(accountant, [bills.agency]);
+    reader.retain(|id| *id != bills.setup.wrong);
+    assert_eq!(reader.len(), 3);
+    for id in [bills.agency, bills.person, bills.without_payee] {
+        assert!(reader.contains(&id));
+    }
+}
+
+#[tokio::test]
+async fn the_bills_need_the_guide_permission_or_the_payroll_with_the_titles() {
+    let bills = bills();
+    let list = |granted: &'static [&'static str]| {
+        let usecase = ListGuidePayablesUseCase::new(bills.setup.world.payables());
+        let actor = member(bills.setup.world.company_id, granted);
+        async move {
+            usecase
+                .handle(
+                    &actor,
+                    ListGuidePayablesRequest {
+                        competence: "2026-10-01".parse().unwrap(),
+                    },
+                )
+                .await
+                .map(|response| response.data)
+        }
+    };
+
+    assert_eq!(forbidden(list(&["title:read"]).await), "payroll:read");
+    assert_eq!(forbidden(list(&["payroll:read"]).await), "title:read");
+}
+
+#[tokio::test]
+async fn the_accountant_records_edits_and_removes_a_guide_alone() {
+    let bills = bills();
+    let setup = &bills.setup;
+    let accountant = member(setup.world.company_id, &["payroll_guide:manage"]);
+
+    let guide = record(setup)
+        .handle(&accountant, darf(setup, vec![(bills.agency, "personnel")]))
+        .await
+        .unwrap()
+        .data;
+    assert!(
+        offered(&bills, &accountant).await.is_empty(),
+        "a linked bill leaves the list"
+    );
+    let updated = UpdateGuideUseCase::new(setup.world.store.clone(), setup.world.payables())
+        .handle(
+            &accountant,
+            UpdateGuideRequest {
+                id: guide.id(),
+                version: 1,
+                titles: Some(vec![TitleRequest {
+                    title_id: bills.agency,
+                    role: "personnel".to_string(),
+                }]),
+                lines: Some(vec![LineRequest {
+                    revenue_code_id: setup.terceiros,
+                    amount: 40_904,
+                }]),
+            },
+        )
+        .await
+        .unwrap()
+        .data;
+    RemoveGuideUseCase::new(setup.world.store.clone())
+        .handle(
+            &accountant,
+            RemoveGuideRequest {
+                id: guide.id(),
+                version: updated.version(),
+            },
+        )
+        .await
+        .unwrap();
+
+    let actions = setup.world.store.actions();
+    assert_eq!(actions.len(), 3);
+    for action in actions {
+        assert_eq!(action.read_permission.as_deref(), Some("payroll:read"));
+        assert_eq!(action.personal_fields, ["/lines"]);
+    }
+}
+
+#[tokio::test]
+async fn a_bill_the_accountant_is_not_offered_answers_as_a_missing_one() {
+    let bills = bills();
+    let accountant = member(bills.setup.world.company_id, &["payroll_guide:manage"]);
+
+    for title in [bills.person, bills.without_payee, Uuid::now_v7()] {
+        assert!(matches!(
+            record(&bills.setup)
+                .handle(&accountant, darf(&bills.setup, vec![(title, "personnel")]))
+                .await,
+            Err(shared_kernel::UseCaseError::NotFound("title"))
+        ));
+    }
+    assert!(bills.setup.world.store.action_names().is_empty());
 }

@@ -1,6 +1,6 @@
 # Encargos: estimado × guias pagas
 
-**Route:** `/folha/encargos` (`?competencia=yyyy-mm`) · **Layout:** App · **Users:** the owner, the manager with Folha, the clerk who pays the guides · **Permission to open:** owner or `payroll:read`; "Registrar guia" needs `payroll:create` and `title:create` (the guide is a conta a pagar) · **Company kinds:** farm and grain merchant · Desktop first, works at 360 px
+**Route:** `/folha/encargos` (`?competencia=yyyy-mm`) · **Layout:** App · **Users:** the owner, the manager with Folha, the clerk who pays the guides · **Permission to open:** owner, `payroll:read`, `payroll_summary:read` or `payroll_guide:manage`; "Registrar guia" needs `payroll_guide:manage` (the accountant, who sees nothing else of the payroll), or `payroll:create` with `title:read` · **Company kinds:** farm and grain merchant · Desktop first, works at 360 px
 
 Feature: `payroll.md` AC-12, AC-13, AC-14, AC-17, AC-25, AC-26, AC-28, AC-38, AC-39. Frame: `overview.md`. Rates: `charge-profile.md`. Patterns: 6.3, 6.4, 6.9, 6.16, 6.17, 6.18, 7.1, 8, 9. Model: `finance/category-report.md`.
 
@@ -59,6 +59,15 @@ Phone (360 px): each guide group is a block (title, "Estimado", "Guia paga", "Di
 The total row sums the columns and has its own badge. This screen shows its own `Alert` (`warning`, `role="status"`, 6.16) above the table when any group diverges: "A guia de {Previdência} está R$ 33,09 acima do estimado. Os relatórios usam o valor da guia." (once, names each group).
 
 **FGTS detail.** The row "FGTS" expands to the per-employee estimate: Funcionário, Base FGTS, FGTS estimado (rate in effect × the employee's FGTS base, rounded **per employee**, AC-12), FGTS do contador (the value the accountant reported for the employee) and Diferença. The sum of the estimated column is the group's "Estimado". The per-employee difference with the accountant's value is informative and does not enter the group's Situação, which compares only with the guide. (This drill-down shows individual values and needs `payroll:read` like the rest of the screen.)
+
+## Registrar guia (as built, FOL F13, user 2026-12-29)
+
+This section rules over the next one, which is the first plan. The dialog doesn't create a payable: it links bills that already exist (`GET /payroll/guides/payables`).
+
+- **Registrar guia**, under the guides; **Editar** and **Remover** (with a confirmation) on each guide of "Guias do mês".
+- Fields: "Guia" (FGTS Digital, DARF DCTFWeb, DARF IRRF, Outra guia; fixed after saving), "É a guia do 13º" (only a DARF of December), "Contas a pagar desta guia" (one or more, with payee, due date and value), "Códigos de receita" (code and value, typed as on the guide; nothing is suggested) and "Cadastrar código de receita" (code, description, what it pays).
+- An edit keeps the Funrural bills linked to the guide; linking a new one isn't offered here. The Funrural and other-tax codes never enter the personnel cost.
+- The alert and the badge "Diverge" appear only above R$ 1,00.
 
 ## Registrar guia (a conta a pagar)
 

@@ -5,7 +5,7 @@
 //! call [`decide`] on that locked state, and write what it returns in the same
 //! transaction (rows, events, audit). The fakes call the same function.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use chrono::{DateTime, NaiveDate, Utc};
 use serde_json::json;
@@ -151,6 +151,9 @@ pub struct LedgerEffects {
     pub amount_changed_months: Vec<Month>,
     /// Months launched by the ensure after a settled month (`Settled` and the job's AC-42).
     pub ensured_on_settlement: usize,
+    /// The days each launched reference month pays; `None` on one launched before they were
+    /// kept, which pays the full amount.
+    pub days_to_pay: BTreeMap<Month, Option<i16>>,
 }
 
 impl LedgerEffects {
@@ -248,6 +251,12 @@ pub fn decide(
 
 impl Working<'_> {
     fn finish(mut self) -> LedgerEffects {
+        self.effects.days_to_pay = self
+            .rows
+            .iter()
+            .filter(|(row, _)| row.holds_the_month())
+            .map(|(row, _)| (row.reference_month(), row.days_to_pay()))
+            .collect();
         self.effects.changed = self
             .rows
             .into_iter()
@@ -447,7 +456,7 @@ impl Working<'_> {
             let row_terms = self.terms_for(
                 terms,
                 self.rows[index].0.reference_month(),
-                self.rows[index].0.worked_days(),
+                self.rows[index].0.days_to_pay(),
             );
             if self.rows[index].0.request_again(&row_terms, due_on, now) {
                 self.rows[index].1 = true;
@@ -495,7 +504,11 @@ impl Working<'_> {
     }
 
     fn insert(&mut self, terms: &SalaryTerms, planned: PlannedMonth) {
-        let days = worked_days(planned.reference_month, self.employee.admitted_on());
+        let days = worked_days(
+            planned.reference_month,
+            self.employee.admitted_on(),
+            self.employee.terminated_on(),
+        );
         let row_terms = self.terms_for(terms, planned.reference_month, Some(days));
         let launch = SalaryLaunch::new(
             self.employee.company_id(),
@@ -601,8 +614,9 @@ impl Working<'_> {
         terms.with_amount(worked.map_or(amount, |days| proportional(amount, reference, days)))
     }
 
-    /// A corrected admission changes the days the launched months pay. Answers the rows it
-    /// changed; a month still `requested` refuses, as in a raise.
+    /// A corrected admission, or a termination in the admission month, changes the days the
+    /// launched months pay. Answers the rows to ask finance about; a month still `requested`
+    /// refuses, as in a raise.
     fn recount_days(&mut self) -> Result<Vec<usize>, DomainError> {
         let Some(terms) = self.terms() else {
             return Ok(Vec::new());
@@ -614,7 +628,11 @@ impl Working<'_> {
             if !row.holds_the_month() || row.due_month() < first {
                 continue;
             }
-            if !row.recount_days(worked_days(row.reference_month(), admitted_on)) {
+            if !row.recount_days(worked_days(
+                row.reference_month(),
+                admitted_on,
+                self.employee.terminated_on(),
+            )) {
                 continue;
             }
             if row.status() == SalaryLaunchStatus::Requested {
@@ -635,7 +653,7 @@ impl Working<'_> {
         for &index in recounted {
             let row = &self.rows[index].0;
             let amount = self
-                .terms_for(&terms, row.reference_month(), row.worked_days())
+                .terms_for(&terms, row.reference_month(), row.days_to_pay())
                 .amount();
             if row.pending_amount() != Some(amount) {
                 self.ask_amount(index, amount);
@@ -684,7 +702,7 @@ impl Working<'_> {
         let row = &self.rows[index].0;
         let before = row.amount();
         let scheduled = self
-            .terms_for(&terms, row.reference_month(), row.worked_days())
+            .terms_for(&terms, row.reference_month(), row.days_to_pay())
             .amount();
         let change_id = Uuid::now_v7();
         self.rows[index]
@@ -736,7 +754,7 @@ impl Working<'_> {
                 continue;
             }
             let amount = self
-                .terms_for(&terms, reference, self.rows[index].0.worked_days())
+                .terms_for(&terms, reference, self.rows[index].0.days_to_pay())
                 .amount();
             if self.ask_amount(index, amount) {
                 self.effects.amount_changed_months.push(reference);

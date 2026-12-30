@@ -136,26 +136,22 @@ async fn link_guide(farm: &mut Farm, kind: &str, total: i64, lines: Vec<(GuideCo
         });
         farm.world.store.put_revenue_code(code);
     }
-    RecordGuideUseCase::new(
-        farm.world.store.clone(),
-        farm.world.store.clone(),
-        farm.world.directories(),
-    )
-    .handle(
-        &folha(farm.world.company_id),
-        RecordGuideRequest {
-            competence: "2026-10-01".parse().unwrap(),
-            guide_kind: kind.to_string(),
-            period: None,
-            titles: vec![TitleRequest {
-                title_id,
-                role: "personnel".to_string(),
-            }],
-            lines: requests,
-        },
-    )
-    .await
-    .unwrap();
+    RecordGuideUseCase::new(farm.world.store.clone(), farm.world.payables())
+        .handle(
+            &folha(farm.world.company_id),
+            RecordGuideRequest {
+                competence: "2026-10-01".parse().unwrap(),
+                guide_kind: kind.to_string(),
+                period: None,
+                titles: vec![TitleRequest {
+                    title_id,
+                    role: "personnel".to_string(),
+                }],
+                lines: requests,
+            },
+        )
+        .await
+        .unwrap();
 }
 
 #[tokio::test]
@@ -182,6 +178,15 @@ async fn without_guides_the_october_charges_are_estimates_with_terceiros_409_04(
     );
     assert!(charges.social_security_thirteenth.is_none());
     assert!(charges.fgts_by_employee.is_none());
+    let accountant = GetChargesUseCase::new(charge_sources(&farm.world))
+        .handle(
+            &member(farm.world.company_id, &["payroll_guide:manage"]),
+            october_request(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(accountant.fgts, charges.fgts);
+    assert!(accountant.fgts_by_employee.is_none());
     assert!(!charges.profile_missing);
     assert!(
         charges
@@ -944,26 +949,22 @@ async fn december_guide(farm: &mut Farm, period: &str, total: i64) {
             removed: false,
         },
     );
-    RecordGuideUseCase::new(
-        farm.world.store.clone(),
-        farm.world.store.clone(),
-        farm.world.directories(),
-    )
-    .handle(
-        &folha(farm.world.company_id),
-        RecordGuideRequest {
-            competence: "2026-12-01".parse().unwrap(),
-            guide_kind: "dctfweb_darf".to_string(),
-            period: Some(period.to_string()),
-            titles: vec![TitleRequest {
-                title_id,
-                role: "personnel".to_string(),
-            }],
-            lines: vec![],
-        },
-    )
-    .await
-    .unwrap();
+    RecordGuideUseCase::new(farm.world.store.clone(), farm.world.payables())
+        .handle(
+            &folha(farm.world.company_id),
+            RecordGuideRequest {
+                competence: "2026-12-01".parse().unwrap(),
+                guide_kind: "dctfweb_darf".to_string(),
+                period: Some(period.to_string()),
+                titles: vec![TitleRequest {
+                    title_id,
+                    role: "personnel".to_string(),
+                }],
+                lines: vec![],
+            },
+        )
+        .await
+        .unwrap();
 }
 
 #[tokio::test]

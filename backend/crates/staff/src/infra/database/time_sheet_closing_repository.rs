@@ -6,6 +6,7 @@ use sqlx::{PgExecutor, PgPool};
 use uuid::Uuid;
 
 use super::{conflict, corrupt, lock_employee};
+use crate::application::repositories::traits::time_punch_repository::OWN_CHANGES_MAX;
 use crate::application::repositories::traits::time_sheet_closing_repository::{
     PunchesRead, TimeSheetClosingRepository,
 };
@@ -116,6 +117,30 @@ impl TimeSheetClosingRepository for PgTimeSheetClosingRepository {
         .await?
         .map(ClosingRow::into_closing)
         .transpose()
+    }
+
+    async fn own_closings(
+        &self,
+        company_id: Uuid,
+        since: DateTime<Utc>,
+    ) -> Result<Vec<TimeSheetClosing>, RepositoryError> {
+        sqlx::query_as::<_, ClosingRow>(concat!(
+            select_closings!(),
+            " WHERE company_id = $1 AND created_at >= $2
+                AND EXISTS (SELECT 1 FROM staff.employees e
+                            WHERE e.id = time_sheet_closings.employee_id AND e.company_id = $1
+                              AND e.user_id = time_sheet_closings.closed_by)
+              ORDER BY created_at DESC, id DESC
+              LIMIT $3"
+        ))
+        .bind(company_id)
+        .bind(since)
+        .bind(OWN_CHANGES_MAX as i64)
+        .fetch_all(&self.pool)
+        .await?
+        .into_iter()
+        .map(ClosingRow::into_closing)
+        .collect()
     }
 
     async fn punches_read(
@@ -329,6 +354,58 @@ mod tests {
             assert!(first.is_ok());
             assert!(matches!(second, Err(RepositoryError::Conflict(_))));
         }
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn own_closings_are_only_those_the_employees_own_user_made(pool: PgPool) {
+        migrate(&pool).await;
+        let world = World::new();
+        let repository = PgTimeSheetClosingRepository::new(pool.clone());
+        for (employee, by) in [
+            (&world.jose, world.jose_user),
+            (&world.maria, world.manager_user),
+        ] {
+            PgEmployeeRepository::new(pool.clone())
+                .register(employee, &action(employee.id()))
+                .await
+                .unwrap();
+            let closing = TimeSheetClosing::restore(TimeSheetClosingRecord {
+                id: Uuid::now_v7(),
+                company_id: world.company_id,
+                employee_id: employee.id(),
+                month: date("2026-10-01"),
+                signed_on: date("2026-11-03"),
+                closed_by: by,
+                created_at: at(date("2026-11-03"), "10:00"),
+                reopened_at: None,
+                reopened_by: None,
+                reopen_reason: None,
+            })
+            .unwrap();
+            repository
+                .register(&closing, NO_PUNCHES, &action(closing.id()))
+                .await
+                .unwrap();
+        }
+        let since = at(date("2026-11-03"), "09:00");
+
+        let own = repository
+            .own_closings(world.company_id, since)
+            .await
+            .unwrap();
+        let later = repository
+            .own_closings(world.company_id, at(date("2026-11-04"), "09:00"))
+            .await
+            .unwrap();
+        let elsewhere = repository
+            .own_closings(Uuid::now_v7(), since)
+            .await
+            .unwrap();
+
+        assert_eq!(own.len(), 1);
+        assert_eq!(own[0].employee_id(), world.jose.id());
+        assert!(later.is_empty());
+        assert!(elsewhere.is_empty());
     }
 
     #[sqlx::test(migrations = false)]

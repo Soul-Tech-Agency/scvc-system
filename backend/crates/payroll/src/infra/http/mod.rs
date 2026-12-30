@@ -75,6 +75,7 @@ use crate::application::usecases::document::detach::DetachRunDocumentUseCase;
 use crate::application::usecases::document::get_file::GetDocumentFileUseCase;
 use crate::application::usecases::document::precheck::RunDocumentPrecheck;
 use crate::application::usecases::employee_names::ResolveEmployeeNamesUseCase;
+use crate::application::usecases::guide::payables::{GuidePayables, ListGuidePayablesUseCase};
 use crate::application::usecases::guide::record::RecordGuideUseCase;
 use crate::application::usecases::guide::remove::RemoveGuideUseCase;
 use crate::application::usecases::guide::update::UpdateGuideUseCase;
@@ -160,6 +161,7 @@ pub(crate) struct UseCases {
     pub list_revenue_codes: ListRevenueCodesUseCase,
     pub register_revenue_code: RegisterRevenueCodeUseCase,
     pub update_revenue_code: UpdateRevenueCodeUseCase,
+    pub list_guide_payables: ListGuidePayablesUseCase,
     pub record_guide: RecordGuideUseCase,
     pub update_guide: UpdateGuideUseCase,
     pub remove_guide: RemoveGuideUseCase,
@@ -219,6 +221,12 @@ pub(crate) fn usecases(
         guides: guides.clone(),
         codes: codes.clone(),
         finance: ports.finance.clone(),
+    };
+    let payables = GuidePayables {
+        guides: guides.clone(),
+        finance: ports.finance.clone(),
+        employees: ports.employees.clone(),
+        partners: ports.partners.clone(),
     };
     UseCases {
         ensure_defaults: EnsurePayrollDefaultsUseCase::new(
@@ -290,8 +298,9 @@ pub(crate) fn usecases(
         list_revenue_codes: ListRevenueCodesUseCase::new(codes.clone()),
         register_revenue_code: RegisterRevenueCodeUseCase::new(codes.clone()),
         update_revenue_code: UpdateRevenueCodeUseCase::new(codes.clone()),
-        record_guide: RecordGuideUseCase::new(guides.clone(), codes.clone(), ports.finance.clone()),
-        update_guide: UpdateGuideUseCase::new(guides.clone(), codes.clone(), ports.finance.clone()),
+        list_guide_payables: ListGuidePayablesUseCase::new(payables.clone()),
+        record_guide: RecordGuideUseCase::new(codes.clone(), payables.clone()),
+        update_guide: UpdateGuideUseCase::new(codes.clone(), payables),
         remove_guide: RemoveGuideUseCase::new(guides.clone()),
         list_allocations: ListAllocationsUseCase::new(
             allocations.clone(),
@@ -406,6 +415,7 @@ pub(crate) fn routes(state: Arc<UseCases>) -> Router {
         )
         .route("/payroll/revenue-codes/{id}", patch(revenue_code::update))
         .route("/payroll/guides", post(guide::record))
+        .route("/payroll/guides/payables", get(guide::payables))
         .route(
             "/payroll/guides/{id}",
             patch(guide::update).delete(guide::remove),
@@ -463,6 +473,7 @@ pub(crate) fn routes(state: Arc<UseCases>) -> Router {
         revenue_code::list,
         revenue_code::register,
         revenue_code::update,
+        guide::payables,
         guide::record,
         guide::update,
         guide::remove,
@@ -545,6 +556,8 @@ pub(crate) fn routes(state: Arc<UseCases>) -> Router {
         guide::UpdateGuideBody,
         guide::GuideData,
         guide::GuideBody,
+        guide::GuidePayableData,
+        guide::GuidePayableListBody,
         figures::ChargeGroupData,
         figures::SocialSecurityData,
         figures::WithholdingData,

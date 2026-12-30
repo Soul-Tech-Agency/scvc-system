@@ -12,7 +12,7 @@ import { MemberAddPage } from "./member-form";
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
 
-const CATALOG = ["member:create", "member:read", "ticket:read", "manual_ticket:create"];
+const CATALOG = ["member:create", "member:read", "ticket:read", "manual_ticket:create", "payroll_guide:manage"];
 const LABEL = "Criar ticket manual";
 
 const record = {
@@ -54,6 +54,18 @@ describe("Criar ticket manual in the member form (ADR 0049 D5)", { timeout: 20_0
 
     await waitFor(() => expect(router.push).toHaveBeenCalledWith("/membros"));
     expect((sent() as { permissions: string[] }).permissions).toEqual(["ticket:read", "manual_ticket:create"]);
+  });
+
+  it("lets the owner grant the payroll guides to the accountant, alone", async () => {
+    vi.spyOn(notify, "success").mockImplementation(() => 1);
+    const sent = serve();
+    renderInCompany(<MemberAddPage />);
+
+    await userEvent.type(await screen.findByRole("textbox", { name: "E-mail ou celular da pessoa" }), "14999999999");
+    await userEvent.click(await screen.findByRole("checkbox", { name: "Registrar as guias de encargos da folha" }));
+    await userEvent.click(screen.getByRole("button", { name: "Adicionar membro" }));
+
+    await waitFor(() => expect((sent() as { permissions: string[] } | null)?.permissions).toEqual(["payroll_guide:manage"]));
   });
 
   it("is not shown to a member who is not an owner", async () => {

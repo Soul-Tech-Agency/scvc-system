@@ -1,0 +1,89 @@
+import { screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import type { Membership } from "@/lib/permissions";
+import type { TimeClockNotices } from "@/lib/records/time-clock-notices";
+import { aCompany } from "@/test/factories";
+import { http } from "@/test/msw/http";
+import { server } from "@/test/msw/server";
+import { resetNavigation } from "@/test/navigation";
+import { renderInCompany } from "@/test/render";
+
+import { NoticeBell } from "./notice-bell";
+
+vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
+
+const EDITOR: Membership = { role: "restricted", permissions: ["time_punch:read", "time_punch:update"] };
+
+function serve(data: Partial<TimeClockNotices["data"]>) {
+  let calls = 0;
+  server.use(
+    http.get("/time-sheets/notices", ({ response }) => {
+      calls += 1;
+      return response(200).json({ data: { incomplete: [], own_adjustments: [], own_closings: [], ...data } });
+    }),
+  );
+  return () => calls;
+}
+
+function renderBell(membership: Membership) {
+  return renderInCompany(<NoticeBell kind="farm" membership={membership} />, { company: aCompany({ kind: "farm" }) });
+}
+
+const day = (employee_name: string, date: string) => ({ employee_id: `e-${employee_name}`, employee_name, date });
+
+describe("the time clock in the bell", () => {
+  beforeEach(() => resetNavigation());
+
+  it("puts the incomplete days in one card, with the count and the first names", async () => {
+    serve({
+      incomplete: [
+        day("José", "2026-10-19"),
+        day("José", "2026-10-16"),
+        day("Maria", "2026-10-15"),
+        day("Antônio", "2026-10-14"),
+      ],
+    });
+    renderBell(EDITOR);
+
+    await userEvent.click(await screen.findByRole("button", { name: "Avisos: 1" }));
+
+    expect(screen.getByRole("link", { name: /Marcações incompletas/ })).toHaveAttribute("href", "/ponto");
+    expect(
+      screen.getByText("Falta a saída: José em 19/10/2026, José em 16/10/2026, Maria em 15/10/2026 e mais 1."),
+    ).toBeInTheDocument();
+  });
+
+  it("tells who changed his own punch or closed his own month, before, after and why", async () => {
+    const own = { user_name: "José", reason: "Esqueci de bater", adjusted_at: "2026-10-17T12:00:00Z" };
+    serve({
+      own_adjustments: [
+        { ...own, id: "a1", kind: "change", before: "2026-10-16T10:58:00Z", after: "2026-10-16T10:50:00Z" },
+        { ...own, id: "a2", kind: "add", before: null, after: "2026-10-16T20:30:00Z" },
+        { ...own, id: "a3", kind: "disregard", before: "2026-10-16T11:01:00Z", after: null },
+      ],
+      own_closings: [{ id: "c1", user_name: "José", month: "2026-10", closed_at: "2026-11-03T12:00:00Z" }],
+    });
+    renderBell(EDITOR);
+
+    await userEvent.click(await screen.findByRole("button", { name: "Avisos: 4" }));
+
+    expect(
+      screen.getByText("José mudou de 16/10/2026 às 07:58 para 16/10/2026 às 07:50. Motivo: Esqueci de bater"),
+    ).toBeInTheDocument();
+    expect(screen.getByText("José incluiu 16/10/2026 às 17:30. Motivo: Esqueci de bater")).toBeInTheDocument();
+    expect(screen.getByText("José desconsiderou 16/10/2026 às 08:01. Motivo: Esqueci de bater")).toBeInTheDocument();
+    expect(screen.getByText("José fechou 10/2026 em 03/11/2026 às 09:00.")).toBeInTheDocument();
+  });
+
+  it("asks for nothing to who does not edit the punches", async () => {
+    const calls = serve({ incomplete: [day("José", "2026-10-16")] });
+    renderBell({ role: "restricted", permissions: ["time_punch:read"] });
+
+    await userEvent.click(screen.getByRole("button", { name: "Avisos" }));
+
+    expect(await screen.findByText("Nenhum aviso.")).toBeInTheDocument();
+    expect(calls()).toBe(0);
+  });
+});

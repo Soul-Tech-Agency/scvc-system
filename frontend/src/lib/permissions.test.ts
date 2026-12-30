@@ -201,6 +201,14 @@ describe("Criar ticket manual", () => {
   });
 });
 
+describe("Registrar as guias de encargos da folha", () => {
+  it("is owner-granted, with its own label and line", () => {
+    expect(isOwnerGrantedPermission("payroll_guide:manage")).toBe(true);
+    expect(permissionLabel("payroll_guide:manage")).toBe("Registrar as guias de encargos da folha");
+    expect(permissionLines(["payroll_guide:manage"])).toEqual(["Registrar as guias de encargos da folha"]);
+  });
+});
+
 describe("permissionLines", () => {
   it("writes one line per resource, in the order given, with the actions in pt-BR", () => {
     expect(

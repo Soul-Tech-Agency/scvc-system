@@ -1,9 +1,11 @@
 use async_trait::async_trait;
+use chrono::{DateTime, Utc};
 use shared_kernel::RepositoryError;
 use shared_kernel::events::ActionPerformed;
 use uuid::Uuid;
 
 use super::store::{FakeStore, conflict};
+use crate::application::repositories::traits::time_punch_repository::OWN_CHANGES_MAX;
 use crate::application::repositories::traits::time_sheet_closing_repository::{
     PunchesRead, TimeSheetClosingRepository,
 };
@@ -39,6 +41,25 @@ impl TimeSheetClosingRepository for FakeStore {
             .await?
             .into_iter()
             .find(|closing| closing.month() == month))
+    }
+
+    async fn own_closings(
+        &self,
+        company_id: Uuid,
+        since: DateTime<Utc>,
+    ) -> Result<Vec<TimeSheetClosing>, RepositoryError> {
+        let mut own: Vec<TimeSheetClosing> = self
+            .closings()
+            .into_iter()
+            .filter(|closing| {
+                closing.company_id() == company_id
+                    && closing.created_at() >= since
+                    && self.is_user_of(closing.employee_id(), closing.closed_by())
+            })
+            .collect();
+        own.sort_by_key(|closing| std::cmp::Reverse((closing.created_at(), closing.id())));
+        own.truncate(OWN_CHANGES_MAX);
+        Ok(own)
     }
 
     async fn punches_read(

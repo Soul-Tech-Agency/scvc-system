@@ -17,7 +17,7 @@ const ACTIONS: [&str; 11] = [
 ];
 
 /// Permissions only an owner may grant to a member (ADR 0025 D1.2, ADR 0042 D8.1, ADR 0049 D5,
-/// ADR 0045 R4.3 Q-32).
+/// ADR 0045 R4.3 Q-32), and the accountant's guides (FOL F13).
 /// Integration keys never carry them. Removing one stays open to whoever may update the member,
 /// since it narrows access.
 pub const OWNER_GRANTED_PERMISSIONS: &[&str] = &[
@@ -27,6 +27,7 @@ pub const OWNER_GRANTED_PERMISSIONS: &[&str] = &[
     "manual_ticket:create",
     "bank_statement:create",
     "bank_statement:reconcile",
+    "payroll_guide:manage",
 ];
 
 const NO_CAMERAS: &str = "Chaves de integração não acessam câmeras nem gravações.";
