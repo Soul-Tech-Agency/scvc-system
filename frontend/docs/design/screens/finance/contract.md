@@ -233,7 +233,7 @@ One row per fixation, oldest first. Registered with `fixation-dialog.md`.
 | Conta a receber | the receivable's value as a link to `/financeiro/contas-a-receber/{receivable_id}` (with `title:read`), and its situation badge; "—" when the fixation has none yet | right | `receivable_id`, `receivable_amount`, `receivable_status` (`open`, `partial`, `settled`) |
 | (Ações) | "Remover" (`ghost`, `sm`; owner or `fixation:delete`): disabled with "Uma venda usa esta fixação." when `used_quantity` is above zero | right | — |
 
-**Remover a fixação (`simple`):** title "Remover a fixação de {quantidade} sc a {preço}?"; text "Ela sai do contrato, e a conta a receber dela também. Só é possível enquanto nenhuma venda usa esta fixação. Esta ação não pode ser desfeita."; buttons "Cancelar" and "Remover". Success: toast "Fixação removida." If the API refuses with `fixation_in_use`, its message shows in an `Alert` inside the dialog with the line "Uma venda já usa esta fixação. Para removê-la, desfaça antes essa venda." and the link "Ver as vendas deste contrato".
+**Remover a fixação (`simple`):** title "Remover a fixação de {quantidade} sc a {preço}?"; text "Ela sai do contrato, e a conta a receber dela também. Só é possível se nenhuma venda usou esta fixação. Esta ação não pode ser desfeita."; buttons "Cancelar" and "Remover". Success: toast "Fixação removida." If the API refuses with `fixation_in_use`, its message shows in an `Alert` inside the dialog with the line "Uma venda usa esta fixação. Mesmo se ela for desfeita, a fixação fica no contrato, porque o estorno fica no histórico da conta." and the link "Ver as vendas deste contrato".
 
 ### Fixações (purchase contract a fixar) and Entregas (the others)
 

@@ -482,6 +482,12 @@ impl Invoice {
         self
     }
 
+    /// The total of the sale the note is built from again.
+    pub fn with_total(mut self, total: i64) -> Self {
+        self.total = total;
+        self
+    }
+
     pub fn rule_revision(&self) -> Option<i64> {
         self.rule_revision
     }

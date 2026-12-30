@@ -62,7 +62,16 @@ impl RemoveFixationUseCase {
             TitleOrigin::Fixation(fixation.id()),
         )
         .await?;
-        if let Some(settled) = title.as_ref().filter(|title| title.has_settlements()) {
+        let title_ids: Vec<Uuid> = title.iter().map(|title| title.id()).collect();
+        let reversed: i64 = self
+            .repositories
+            .settlements
+            .not_charged_shares(actor.company_id(), &title_ids)
+            .await?
+            .iter()
+            .map(|share| share.reversed)
+            .sum();
+        if let Some(settled) = title.as_ref().filter(|title| title.settled() > reversed) {
             return Err(
                 crate::application::usecases::not_charged::origin_guard::settled_refusal(
                     &self.repositories,
@@ -197,6 +206,8 @@ mod tests {
                     buyer_id: None,
                     price_per_sack: None,
                     contract_id: Some(contract.id()),
+                    version: None,
+                    confirm_end_allocations: None,
                 },
             )
             .await

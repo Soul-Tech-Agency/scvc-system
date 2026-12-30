@@ -11,6 +11,7 @@ use crate::application::repositories::traits::commission_repository::{
 use crate::enterprise::entities::brokerage::Brokerage;
 use crate::enterprise::entities::commission::Commission;
 use crate::enterprise::value_objects::commission_origin::CommissionOrigin;
+use crate::enterprise::value_objects::commission_status::CommissionStatus;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
 
 fn settled_shares(state: &State, company_id: Uuid) -> HashMap<Uuid, i64> {
@@ -29,7 +30,21 @@ fn settled_shares(state: &State, company_id: Uuid) -> HashMap<Uuid, i64> {
     let mut paid: HashMap<Uuid, i64> = HashMap::new();
     for title in state.titles.iter().filter(|title| !title.is_removed()) {
         if let TitleOrigin::Brokerage(id) = title.origin() {
-            paid.insert(id, title.settled());
+            let of_payable = || {
+                state
+                    .commissions
+                    .iter()
+                    .filter(move |commission| commission.brokerage_id() == id)
+            };
+            let carried = if of_payable()
+                .any(|commission| commission.status() == CommissionStatus::Reversed)
+            {
+                let earned: i64 = of_payable().map(Commission::counted).sum();
+                (title.amount() - earned).max(0)
+            } else {
+                0
+            };
+            paid.insert(id, title.settled() - carried);
         }
     }
     let mut shares = HashMap::new();

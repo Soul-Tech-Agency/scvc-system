@@ -6,10 +6,10 @@ use uuid::Uuid;
 
 use super::invoice_json;
 use super::issuing::{
-    Fingerprinted, IssuingDeps, PrepareInput, PrepareMode, PreviewOperation, VehicleSource,
-    already_invoiced, changed_action, check_plates, note_vehicles, prepare, preview_document,
-    priced_sale, read_fingerprint, ready_profile, sale_conflict, same_as_preview,
-    sign_and_send_detached, today,
+    Fingerprinted, IssuingDeps, PrepareInput, PrepareMode, PreviewOperation, ReadSale,
+    VehicleSource, already_invoiced, changed_action, check_plates, note_vehicles, prepare,
+    preview_document, priced_sale, read_fingerprint, ready_profile, sale_conflict, sale_unchanged,
+    same_as_preview, sign_and_send_detached, today,
 };
 use crate::application::usecases::rule;
 use crate::enterprise::entities::invoice::Invoice;
@@ -107,7 +107,7 @@ impl RetryInvoiceUseCase {
         let company_id = actor.company_id();
 
         let RejectedNote {
-            mut invoice,
+            invoice,
             sale_id,
             number,
             series,
@@ -119,6 +119,7 @@ impl RetryInvoiceUseCase {
         let now = Utc::now();
         let profile = ready_profile(deps, company_id, now).await?;
         let sale = priced_sale(deps, company_id, sale_id).await?;
+        let sale_read = sale.clone();
         already_invoiced(deps, company_id, sale_id, Some(invoice.id())).await?;
         let prepared = prepare(
             deps,
@@ -152,8 +153,10 @@ impl RetryInvoiceUseCase {
             },
         )?;
 
+        sale_unchanged(deps, company_id, &sale_read).await?;
         let previous = invoice.status();
         let before = invoice_json(&invoice);
+        let mut invoice = invoice.with_total(sale_read.value);
         let version_id = prepared
             .rule
             .version()
@@ -178,6 +181,7 @@ impl RetryInvoiceUseCase {
             actor,
             "fiscal.invoice.retry",
             invoice,
+            ReadSale::from(&sale_read),
             prepared.profile,
             prepared.document,
         )
@@ -353,6 +357,69 @@ mod tests {
             }
         }
         assert!(resent > 0);
+    }
+
+    #[tokio::test]
+    async fn a_retry_whose_sale_changed_sends_nothing_and_leaves_the_note_rejected() {
+        for (reads, answers) in [(1, 1), (2, 2)] {
+            let world = world(ids(), |_| Options {
+                gateway: FakeNfeGateway::default()
+                    .transmitting(reply(IssueStatus::Rejected, "539", None))
+                    .transmitting(authorized()),
+                ..Options::default()
+            });
+            let rejected = issue(&world).await;
+            world.finance.change_sales_after(reads, 6_500_000);
+
+            let result = retry(&world, rejected.id()).await;
+
+            assert_eq!(
+                matches!(
+                    result,
+                    Err(UseCaseError::Conflict {
+                        code: "sale_changed",
+                        ..
+                    })
+                ),
+                reads == 1
+            );
+            let stored = world.invoices.stored(rejected.id()).unwrap();
+            assert_eq!(stored.status(), Some(IssueStatus::Rejected));
+            assert_eq!(stored.number(), rejected.number());
+            assert_eq!(stored.issue().unwrap().answers.len(), answers);
+            assert_eq!(calls_of(&world, |call| matches!(call, Call::Transmit)), 1);
+
+            let sent = retry(&world, rejected.id()).await.unwrap();
+            assert_eq!(sent.status(), Some(IssueStatus::Authorized));
+        }
+    }
+
+    #[tokio::test]
+    async fn a_second_retry_that_read_the_sale_before_the_first_was_sent_finds_its_note() {
+        let world = world(ids(), |_| Options {
+            gateway: FakeNfeGateway::default()
+                .transmitting(reply(IssueStatus::Rejected, "539", None))
+                .transmitting(authorized())
+                .yielding(),
+            ..Options::default()
+        });
+        let rejected = issue(&world).await;
+        let mut second = Box::pin(retry(&world, rejected.id()));
+        let mut context = std::task::Context::from_waker(std::task::Waker::noop());
+        assert!(second.as_mut().poll(&mut context).is_pending());
+
+        let first = retry(&world, rejected.id()).await.unwrap();
+        assert_eq!(first.status(), Some(IssueStatus::Authorized));
+
+        assert!(matches!(
+            second.await,
+            Err(UseCaseError::Domain(DomainError::Rule {
+                code: "sale_already_invoiced",
+                ..
+            }))
+        ));
+        assert_eq!(world.invoices.all().len(), 1);
+        assert_eq!(calls_of(&world, |call| matches!(call, Call::Transmit)), 2);
     }
 
     #[tokio::test]

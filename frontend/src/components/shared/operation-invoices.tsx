@@ -44,7 +44,9 @@ import {
   fetchInvoices,
   invoiceKeys,
   isHomologation,
+  isUnsentAfterSaleChange,
   issueStatusOf,
+  unsentNoteText,
   type Invoice,
   type InvoiceListParams,
   type InvoiceOperation,
@@ -343,7 +345,11 @@ export function OperationInvoices(props: OperationInvoicesProps) {
         <Alert variant="warning" role="status">
           <TriangleAlert aria-hidden="true" />
           <AlertDescription className="flex flex-col items-start gap-2">
-            <p>{`A nota ${rejected.number} foi rejeitada pela SEFAZ. Corrija o que ela apontou e reenvie a mesma nota.`}</p>
+            <p>
+              {isUnsentAfterSaleChange(rejected)
+                ? unsentNoteText(rejected.number)
+                : `A nota ${rejected.number} foi rejeitada pela SEFAZ. Corrija o que ela apontou e reenvie a mesma nota.`}
+            </p>
             <Button asChild variant="outline" size="sm" className="text-foreground max-md:h-11">
               <Link href={invoiceHref(rejected)}>{OPERATION_INVOICES_TEXTS.openNote}</Link>
             </Button>
