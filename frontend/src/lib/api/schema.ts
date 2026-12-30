@@ -58085,7 +58085,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Missing `settlement:delete` or `transaction:read`, or not a person on screen (`forbidden`) */
+            /** @description Missing `settlement:delete`, or not a person on screen (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;

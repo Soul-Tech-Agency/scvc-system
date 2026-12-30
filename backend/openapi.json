@@ -43305,7 +43305,7 @@
             }
           },
           "403": {
-            "description": "Missing `settlement:delete` or `transaction:read`, or not a person on screen (`forbidden`)",
+            "description": "Missing `settlement:delete`, or not a person on screen (`forbidden`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -43428,7 +43428,7 @@
             }
           },
           "403": {
-            "description": "Missing `settlement:delete`, or not a person on screen (`forbidden`)",
+            "description": "Missing `settlement:delete` or `transaction:read`, or not a person on screen (`forbidden`)",
             "content": {
               "application/json": {
                 "schema": {
