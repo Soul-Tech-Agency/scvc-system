@@ -30,15 +30,7 @@ impl CompanyDataRepository for PgCompanyDataRepository {
             applications,
             harvest_records,
             write_idempotency,
-        ): (
-            i64,
-            i64,
-            i64,
-            i64,
-            i64,
-            i64,
-            i64,
-        ) = sqlx::query_as(
+        ): (i64, i64, i64, i64, i64, i64, i64) = sqlx::query_as(
             "SELECT
                (SELECT count(*) FROM farming.properties WHERE company_id = $1),
                (SELECT count(*) FROM farming.fields WHERE company_id = $1),

@@ -1919,7 +1919,14 @@ async fn the_general_expenses_are_the_periods_own_without_a_plantio_payroll_or_i
     payable(grain, 1).await;
     entry(&pool, (company_id, bank), "in", 1, "2025-12-01", energy).await;
     transfer(&pool, company_id, bank, cash, 1, "2025-12-01").await;
-    title(&pool, company_id, "receivable", energy, &[("2026-01-10", 1, 0)]).await;
+    title(
+        &pool,
+        company_id,
+        "receivable",
+        energy,
+        &[("2026-01-10", 1, 0)],
+    )
+    .await;
     let (planted, removed, pay_slip) = (
         payable(energy, 1).await,
         payable(energy, 1).await,

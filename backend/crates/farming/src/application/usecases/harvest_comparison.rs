@@ -343,7 +343,10 @@ mod tests {
         }
         let after = compared().await;
 
-        assert_eq!((before.used_outside_fields, before.general_expenses), (0, 0));
+        assert_eq!(
+            (before.used_outside_fields, before.general_expenses),
+            (0, 0)
+        );
         assert_eq!(after.applications_total, 100_000);
         assert_eq!(after.used_outside_fields, 7_000);
         assert_eq!(after.general_expenses, 23_000);

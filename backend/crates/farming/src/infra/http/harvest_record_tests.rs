@@ -188,11 +188,9 @@ async fn the_comparison_lists_every_plantio_with_its_figures_and_the_safras_tota
         without["id"].as_str().unwrap().parse().unwrap(),
         100_000,
     );
-    farm.api.stock.use_outside_fields(
-        farm.api.company_id,
-        farm.harvest_id.parse().unwrap(),
-        7_000,
-    );
+    farm.api
+        .stock
+        .use_outside_fields(farm.api.company_id, farm.harvest_id.parse().unwrap(), 7_000);
     farm.api
         .finance
         .add_general(farm.api.company_id, "2025-12-01", 23_000);
