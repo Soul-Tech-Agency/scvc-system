@@ -351,12 +351,10 @@ fn hidden_rows_and_other_visible_sheets_are_told() {
 
 #[test]
 fn empty_cells_and_rows_are_skipped_and_the_places_kept() {
-    let rows = format!(
-        "<row r=\"2\"><c r=\"A2\" t=\"s\"><v>0</v></c><c r=\"C2\" t=\"inlineStr\"><is><t> valor </t></is></c></row>\
-         <row r=\"3\"><c r=\"A3\" s=\"2\"/></row>\
-         <row r=\"7\"><c r=\"C7\"><v>5</v></c><c r=\"ZZ7\" s=\"2\"/></row>"
-    );
-    let table = parse(&Book::new(&rows).file()).unwrap();
+    let rows = "<row r=\"2\"><c r=\"A2\" t=\"s\"><v>0</v></c><c r=\"C2\" t=\"inlineStr\"><is><t> valor </t></is></c></row>\
+        <row r=\"3\"><c r=\"A3\" s=\"2\"/></row>\
+        <row r=\"7\"><c r=\"C7\"><v>5</v></c><c r=\"ZZ7\" s=\"2\"/></row>";
+    let table = parse(&Book::new(rows).file()).unwrap();
 
     assert_eq!(table.header, ["cpf", "", "valor"]);
     assert_eq!(

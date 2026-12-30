@@ -480,6 +480,7 @@ async fn delivered(http: &Http, contract: &Value, sacks: i64) -> Uuid {
             residue_of_ticket_id: None,
             reverses_transfer_purpose: None,
             actor_user_id: None,
+            covered_quantity: None,
             movement_id,
             company_id: http.kit.company_id,
             product_id: http.kit.soybean.id,
