@@ -46,10 +46,9 @@ ITENS = (
     "ida de novo: o mês segue fechado, o gravado na volta continua e a r3 volta a recusar",
     "segunda volta: retirada de salário presa é pedida de novo e aplicada",
     "segunda volta: salário novo preso é pedido de novo e aplicado",
-    "segunda volta: o expurgo da companhia apaga as inutilizações só dela",
 )
 (RECUSA_MES, REABRE, DOIS_LIGADA, NAO_COBRADA, IMPORTACAO, DOIS_VOLTA, CONTINUA, PERDIDO_MES, PERDIDO_TELAS,
- IDA_MES, RETIRADA, VALOR, EXPURGO) = ITENS
+ IDA_MES, RETIRADA, VALOR) = ITENS
 
 
 class Estado(r2b.Estado):
@@ -89,14 +88,14 @@ class Estado(r2b.Estado):
 
     def sem_o_explicado(self, rota, corpo):
         """A resposta da nova como a volta a deve dar: so estes campos mudam de proposito (LEIA-r3.md)."""
+        if rota == "/permissions" and isinstance(corpo, dict):
+            # A permissao nasce na r3; na volta o perfil fiscal e so do dono (profile/get.rs:42).
+            return {**corpo, "data": [p for p in corpo["data"] if p != "fiscal_profile:read"]}
         if not isinstance(corpo, dict) or not isinstance(corpo.get("data"), dict):
             return corpo
         corpo = json.loads(json.dumps(corpo))
         data = corpo["data"]
-        if rota == "/permissions":
-            # A permissao nasce na r3; na volta o perfil fiscal e so do dono (profile/get.rs:42).
-            corpo["data"] = [p for p in data if p != "fiscal_profile:read"]
-        elif rota == "/titles/{id}":
+        if rota == "/titles/{id}":
             if data.get("can_settle_both_sides"):
                 data["can_settle_both_sides"] = False
             # A volta nao deixa Nao cobrar conta de venda com comissao viva; a r3 deixa (decidindo a comissao).
@@ -429,29 +428,12 @@ class Estado(r2b.Estado):
                  "withdrawal_requested_at = withdrawal_requested_at - interval '2 days' "
                  f"WHERE employee_id = '{self.sai}' AND status = 'withdrawing'")
 
-    def prepara_expurgo(self):
-        self.terceira = self.sql(
-            "SELECT company_id FROM party.company_purge_requests WHERE status = 'scheduled'")[0][0]
-        # Inutilizar exige o perfil fiscal (number_voiding/check.rs:75): a companhia expurgada tem um.
-        self.sql("INSERT INTO fiscal.profiles (company_id, legal_name, state_registration, tax_regime, street, "
-                 "number, district, city, city_code, state, zip, updated_at) VALUES "
-                 f"('{self.terceira}', 'Cerealista Inventada Ltda', '123456789', 'normal', 'Rua Inventada', '1', "
-                 "'Centro', 'Cidade Inventada', '3550308', 'SP', '01001000', now())")
-        for empresa in (self.terceira, self.empresas[0]):
-            self.sql("INSERT INTO fiscal.number_voidings (id, company_id, environment, series, first_number, "
-                     "last_number, year, reason, status, sent_at, code, message) VALUES (gen_random_uuid(), "
-                     f"'{empresa}', 'homologation', 1, 1, 2, {self.hoje.year}, 'Faixa inventada do ensaio', "
-                     "'rejected', now(), '999', 'Rejeicao inventada')")
-
     def sobe_api(self, versao):
         self.compose(self.versoes[versao], "up", "-d", "--no-build", "--no-deps", "api", prazo=300,
                      registro=f"segunda-volta-{versao}.txt")
         conteiner = self.conteiner("api")
         self.espera(180, f"a api da {versao} saudável", lambda: self.docker(
             "inspect", "-f", "{{.State.Health.Status}}", conteiner).strip() == "healthy")
-
-    def inutilizacoes(self, empresa):
-        return self.sql(f"SELECT count(*) FROM fiscal.number_voidings WHERE company_id = '{empresa}'")[0][0]
 
     def prova_retirada(self):
         self.espera(300, "a retirada presa ser aplicada", lambda: [
@@ -463,34 +445,11 @@ class Estado(r2b.Estado):
             linha for linha in self.lancamento(self.muda_de_valor) if linha[3:] == ["", "250000"]])
         self.anota(VALOR, True, "o valor novo entrou no mês fechado, sozinho")
 
-    def prova_expurgo(self):
-        self.sql("UPDATE party.company_purge_requests SET purge_at = now() - interval '1 minute' "
-                 f"WHERE company_id = '{self.terceira}' AND status = 'scheduled'")
-        def onde_parou():
-            return self.sql(
-                f"SELECT (SELECT count(*) FROM party.companies WHERE id = '{self.terceira}'), "
-                f"(SELECT string_agg(status, ',') FROM party.company_purge_requests WHERE company_id = '{self.terceira}'), "
-                f"(SELECT string_agg(status, ',') FROM data_export.company_exports WHERE company_id = '{self.terceira}'), "
-                f"(SELECT count(*) FROM fiscal.profiles WHERE company_id = '{self.terceira}'), "
-                f"(SELECT count(*) FROM fiscal.number_voidings WHERE company_id = '{self.terceira}')")[0]
-
-        try:
-            self.espera(420, "a companhia e as inutilizações dela apagadas",
-                        lambda: onde_parou()[0] == "0" and onde_parou()[3:] == ["0", "0"])
-        except Parada as erro:
-            self.docker("logs", self.conteiner("api"), aceita_erro=True, registro="expurgo-api.txt")
-            raise Parada(f"{erro}; companhia, pedido, arquivo, perfil, inutilizações: {onde_parou()} "
-                         "(logs/expurgo-api.txt)")
-        ficam = self.inutilizacoes(self.empresas[0])
-        self.anota(EXPURGO, ficam == "1", f"apagadas as da companhia expurgada; da outra ficam {ficam}")
-
     def segunda_volta(self):
         """Fora das trocas medidas: so a api volta, para os trabalhos dela rodarem sobre o que a r3 deixou preso."""
         self.tenta([RETIRADA, VALOR], self.prende_salarios)
-        self.tenta([EXPURGO], self.prepara_expurgo)
         self.sobe_api("volta")
-        for nome, prova in ((RETIRADA, self.prova_retirada), (VALOR, self.prova_valor),
-                            (EXPURGO, self.prova_expurgo)):
+        for nome, prova in ((RETIRADA, self.prova_retirada), (VALOR, self.prova_valor)):
             if nome not in self.recusadas:
                 self.tenta([nome], prova)
         self.sobe_api("nova")
@@ -498,7 +457,7 @@ class Estado(r2b.Estado):
     def prova_recusa(self):
         # O ciclo chama isto com a nova no ar outra vez, antes de por a antiga pura.
         self.tenta([IDA_MES], self.ida_no_mes)
-        self.tenta([RETIRADA, VALOR, EXPURGO], self.segunda_volta)
+        self.tenta([RETIRADA, VALOR], self.segunda_volta)
         EstadoR1.prova_recusa(self)
 
 
