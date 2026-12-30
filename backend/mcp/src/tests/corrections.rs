@@ -124,7 +124,7 @@ async fn a_register_names_the_payment_date_and_warns_on_the_due_date() {
 
 #[tokio::test]
 async fn a_register_shows_the_reason_before_it_is_confirmed() {
-    let (server, _, _) = server().await;
+    let (server, _) = server().await;
     let (error, answer) = preview(
         &server,
         json!([{

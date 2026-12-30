@@ -3,6 +3,8 @@ use super::*;
 use crate::enterprise::value_objects::card_number::{ACCOUNT_NAME_REFUSED, CARD_NAME_REFUSED};
 
 const NUMBER: &str = "4111 1111 1111 1111";
+const CARDS: &str = "SELECT count(*) FROM finance.cards WHERE company_id = $1";
+const MARKS: &str = "SELECT count(*) FROM finance.transaction_cards WHERE company_id = $1";
 
 impl Api {
     async fn bank(&self, name: &str) -> Value {
