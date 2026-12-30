@@ -878,6 +878,50 @@ async fn a_raise_applies_only_to_months_not_yet_launched() {
 }
 
 #[tokio::test]
+async fn the_choice_of_the_day_list_is_audited_and_changes_no_salary_nor_launch() {
+    let kit = Kit::new();
+    let carlos = kit.carlos("2026-11-04").await;
+    let launches = kit.world.store.launches();
+    let requested = kit.count("EmployeeSalaryLaunchRequested");
+
+    for choice in [Some(false), None] {
+        let launched = kit
+            .update(
+                "2026-11-04",
+                UpdateEmployeeRequest {
+                    expected_to_punch: Some(choice),
+                    ..UpdateEmployeeRequest::new(carlos.id())
+                },
+            )
+            .await
+            .unwrap();
+
+        assert!(launched.is_empty());
+        let saved = kit.world.store.employee(carlos.id()).unwrap();
+        assert_eq!(saved.expected_to_punch(), choice);
+        assert_eq!(saved.salary(), carlos.salary());
+        assert_eq!(kit.world.store.launches(), launches);
+        assert_eq!(kit.count("EmployeeSalaryLaunchRequested"), requested);
+    }
+
+    let history: Vec<_> = kit
+        .world
+        .store
+        .actions()
+        .into_iter()
+        .filter(|action| action.action == "staff.employee.update")
+        .map(|action| {
+            (
+                action.before.unwrap()["expected_to_punch"].clone(),
+                action.after.unwrap()["expected_to_punch"].clone(),
+            )
+        })
+        .collect();
+    let (empty, no) = (serde_json::Value::Null, serde_json::json!(false));
+    assert_eq!(history, [(empty.clone(), no.clone()), (no, empty)]);
+}
+
+#[tokio::test]
 async fn an_existing_employee_gets_a_salary_on_update_and_launches_from_that_month() {
     let kit = Kit::new();
     let maria = kit.world.maria.clone();
