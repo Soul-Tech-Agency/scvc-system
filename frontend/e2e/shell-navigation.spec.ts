@@ -100,6 +100,7 @@ test.describe("Menu and home by kind of company and permission", () => {
       "Fretes",
       "Impostos retidos",
       "Comissões",
+      "Encontros de contas",
       "Pagamentos a funcionários",
       "Categorias",
       "Configurações",

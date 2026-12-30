@@ -2,7 +2,7 @@
 //! settle each other, with no account and no transaction.
 use chrono::{DateTime, NaiveDate, Utc};
 use serde_json::json;
-use shared_kernel::events::{ActionPerformed, InboxEntry};
+use shared_kernel::events::ActionPerformed;
 use shared_kernel::idempotency::{Attempt, Outcome, RequestKey, once};
 use shared_kernel::value_objects::capped_money;
 use shared_kernel::{Actor, PageRequest, RepositoryError, UseCaseError};
@@ -18,7 +18,7 @@ use crate::application::usecases::paid_by_other::is_payroll;
 use crate::application::usecases::period_lock::{self, check_month};
 use crate::application::usecases::settlement::settlement_json;
 use crate::application::usecases::{
-    Ports, Repositories, attempt_of, invalid, record_removed, require_system, rule,
+    Ports, Repositories, attempt_of, invalid, record_removed, rule,
 };
 use crate::enterprise::entities::offset::{EncontroDraft, Offset};
 use crate::enterprise::entities::settlement::Settlement;
@@ -674,43 +674,18 @@ pub async fn title_encontros(
     Ok(encontros)
 }
 
-/// ADR 0048 D9.1: a partner who asks to be forgotten keeps his encontros, without the texts.
-pub struct ForgetEncontroReasonsUseCase {
-    repositories: Repositories,
-}
-
-impl ForgetEncontroReasonsUseCase {
-    pub fn new(repositories: Repositories) -> Self {
-        Self { repositories }
-    }
-
-    pub async fn handle(
-        &self,
-        actor: &Actor,
-        partner_id: Uuid,
-        inbox: InboxEntry,
-    ) -> Result<(), UseCaseError> {
-        require_system(actor)?;
-        let company_id = actor.company_id();
-        let action = ActionPerformed::new(actor, "finance.partner_purged", "partner", partner_id)
-            .subject_ids(Some(partner_id));
-        let mut changes = Changes::audited(action);
-        changes.inbox = Some(inbox);
-        changes.forgotten_encontros = Some((company_id, partner_id));
-        self.repositories.unit_of_work.commit(changes).await?;
-        Ok(())
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use chrono::Duration;
     use shared_kernel::{DomainError, PeriodScope};
 
+    use shared_kernel::events::InboxEntry;
+
     use super::*;
     use crate::application::usecases::fixtures::{
         Kit, assert_typed_text_sits_on_personal_paths, owner,
     };
+    use crate::application::usecases::forget_encontro_reasons::ForgetEncontroReasonsUseCase;
     use crate::application::usecases::not_charged::origin_guard::{ENCONTRO_LIVE, settled_refusal};
     use crate::application::usecases::not_charged::reverse::{
         ReverseOffsetRequest, ReverseOffsetUseCase,

@@ -1005,6 +1005,8 @@ async fn a_replayed_purchase_moves_the_grain_and_withholds_once(pool: PgPool) {
             *value = Value::Null;
         }
     }
+    expected["title_offset_only"] = json!(false);
+    expected["title_encontro_amount"] = json!(0);
     assert_eq!(record(&hidden), expected);
     assert!(shown["data"]["stock_movement_id"].is_string());
     assert_eq!(shown["data"]["competence"], "2026-04-01");

@@ -417,6 +417,9 @@ mod tests {
             "shared_account:use",
             "shareholder_account:read",
             "shareholder_account:post",
+            "withholding_tax:create",
+            "withholding_tax:update",
+            "withholding_tax:delete",
         ] {
             assert!(
                 OWNER_GRANTED_PERMISSIONS.contains(&permission),

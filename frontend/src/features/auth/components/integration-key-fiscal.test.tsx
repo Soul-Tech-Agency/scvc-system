@@ -20,6 +20,8 @@ const CATALOG = [
   "fiscal_profile:read",
   "product_tax:read",
   "product_tax:update",
+  "withholding_tax:read",
+  "withholding_tax:update",
 ];
 
 function serve() {
@@ -40,6 +42,8 @@ describe("The fiscal permissions a key never receives", { timeout: 20_000 }, () 
     expect(screen.queryByRole("checkbox", { name: "Ver Perfil fiscal" })).toBeNull();
     expect(screen.getByRole("checkbox", { name: "Ver Dados fiscais dos produtos" })).toBeInTheDocument();
     expect(screen.queryByRole("checkbox", { name: "Editar Dados fiscais dos produtos" })).toBeNull();
+    expect(screen.getByRole("checkbox", { name: "Ver Impostos retidos" })).toBeInTheDocument();
+    expect(screen.queryByRole("checkbox", { name: "Editar Impostos retidos" })).toBeNull();
   });
 
   it("shows the one an old key holds, so that it can be taken away", async () => {

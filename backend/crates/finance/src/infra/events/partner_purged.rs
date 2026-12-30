@@ -2,7 +2,7 @@ use async_trait::async_trait;
 use shared_kernel::Actor;
 use shared_kernel::events::{Event, EventEnvelope, EventSubscriber, InboxEntry, PartnerPurged};
 
-use crate::application::usecases::encontro::ForgetEncontroReasonsUseCase;
+use crate::application::usecases::forget_encontro_reasons::ForgetEncontroReasonsUseCase;
 
 pub struct PartnerPurgedSubscriber {
     usecase: ForgetEncontroReasonsUseCase,

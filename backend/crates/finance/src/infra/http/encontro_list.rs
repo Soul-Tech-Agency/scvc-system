@@ -43,20 +43,15 @@ pub struct EncontroListQuery {
     from: Option<NaiveDate>,
     to: Option<NaiveDate>,
     partner_id: Option<Uuid>,
-    /// Who recorded the encontro
     created_by: Option<Uuid>,
-    /// Who entered the payable
     payable_created_by: Option<Uuid>,
-    /// The payable's author against who recorded the encontro
+    /// vs. recorder
     #[param(inline)]
     payable_author: Option<PayableAuthorParam>,
-    /// Default `all`
     #[param(inline)]
     status: Option<EncontroStatusParam>,
-    /// Ignored by the CSV
     #[param(minimum = 1, example = 1)]
     page: Option<u32>,
-    /// Ignored by the CSV
     #[param(minimum = 1, maximum = 100, example = 20)]
     per_page: Option<u32>,
 }
@@ -230,7 +225,7 @@ pub async fn list(
     security(("session" = [])),
     params(EncontroListQuery),
     responses(
-        (status = 200, description = "The same list as a CSV file, cut at 10,000 lines with a last line `truncado`", body = String, content_type = "text/csv"),
+        (status = 200, description = "The same list, without paging, as a CSV file, cut at 10,000 lines with a last line `truncado`", body = String, content_type = "text/csv"),
         (status = 400, description = "Malformed parameter (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `settlement:read` or `title:read` (`forbidden`)", body = ErrorBody),

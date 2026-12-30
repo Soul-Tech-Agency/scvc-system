@@ -79,6 +79,9 @@ export const FISCAL_OWNER_GRANTED: readonly string[] = [
   "tax_profile:update",
   "tax_profile:delete",
   "partner_tax_profile:update",
+  "withholding_tax:create",
+  "withholding_tax:update",
+  "withholding_tax:delete",
 ];
 
 export const ACCOUNTANT_PERMISSIONS: readonly string[] = [

@@ -18,7 +18,7 @@ const ACTIONS: [&str; 11] = [
 
 /// Permissions only an owner may grant to a member (ADR 0025 D1.2, ADR 0042 D8.1, ADR 0049 D5,
 /// ADR 0045 R4.3 Q-32, the accountant's guides, FOL F13, and the fiscal ones,
-/// `accountant-tax-rules` AC-7 and AC-8).
+/// `accountant-tax-rules` AC-7 and AC-8, with the changes to the withheld taxes).
 /// Integration keys never carry them. Removing one stays open to whoever may update the member,
 /// since it narrows access.
 pub const OWNER_GRANTED_PERMISSIONS: &[&str] = &[
@@ -38,6 +38,9 @@ pub const OWNER_GRANTED_PERMISSIONS: &[&str] = &[
     "tax_profile:update",
     "tax_profile:delete",
     "partner_tax_profile:update",
+    "withholding_tax:create",
+    "withholding_tax:update",
+    "withholding_tax:delete",
 ];
 
 const NO_CAMERAS: &str = "Chaves de integração não acessam câmeras nem gravações.";
@@ -372,6 +375,9 @@ mod tests {
             "tax_profile:update",
             "tax_profile:delete",
             "partner_tax_profile:update",
+            "withholding_tax:create",
+            "withholding_tax:update",
+            "withholding_tax:delete",
         ] {
             assert!(
                 OWNER_GRANTED_PERMISSIONS.contains(&permission),
@@ -383,6 +389,7 @@ mod tests {
             "tax_profile:read",
             "product_tax:read",
             "partner_tax_profile:read",
+            "withholding_tax:read",
         ] {
             assert!(
                 !OWNER_GRANTED_PERMISSIONS.contains(&permission),

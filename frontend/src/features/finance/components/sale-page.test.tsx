@@ -141,7 +141,7 @@ describe("SalePage", () => {
 
   it("reads Compensada when only an encontro de contas closed the receivable", async () => {
     serveNoInvoices();
-    serveSale(() => ({ ...partly, title_status: "settled", title_offset_only: true, title_encontro_amount: 1_315_000 }));
+    serveSale(() => ({ ...transfer, title_status: "settled", title_offset_only: true, title_encontro_amount: 1_315_000 }));
     renderPage(<SalePage id={SALE_ID} />);
 
     expect(await screen.findByText("Compensada")).toBeInTheDocument();

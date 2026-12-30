@@ -31,7 +31,7 @@ use crate::application::usecases::employee_payment::scheduled_salary::{
     CancelScheduledSalaryUseCase, ChangeScheduledSalaryAmountUseCase,
     RegisterScheduledSalaryUseCase,
 };
-use crate::application::usecases::encontro::ForgetEncontroReasonsUseCase;
+use crate::application::usecases::forget_encontro_reasons::ForgetEncontroReasonsUseCase;
 use crate::application::usecases::harvest_closing::apply_surplus_result::ApplyHarvestSurplusResultUseCase;
 use crate::application::usecases::movement::apply::ApplyMovementUseCase;
 use crate::application::usecases::purchase::reject::RejectPurchaseUseCase;
