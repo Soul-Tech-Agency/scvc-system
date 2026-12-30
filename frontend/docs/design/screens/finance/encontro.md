@@ -13,6 +13,8 @@ Register and undo only (ADR 0048 E4a). The list of all encontros, its filters, t
 
 No account can be offered: "Nenhuma conta para o encontro".
 
+**A bill someone else paid.** The parcela is owed to that person: the title of the dialog names them, and the accounts offered are theirs. When the parcelas of the conta are owed to different people, choosing another one asks for its accounts again and clears the account and the amount, not the date and the reason; a person with none shows the reason in the place of the list. Who isn't an owner sees the row disabled with "Outra pessoa pagou esta conta e tem o valor a receber da companhia. Este encontro de contas precisa ser feito por um dono da companhia.".
+
 | Answer | Shown |
 | --- | --- |
 | `invalid`, `settlement_exceeds_installment` | on the field |

@@ -107,6 +107,84 @@ describe("HarvestClosingFormPage", () => {
     expect(success).toHaveBeenCalledWith("Safra fechada.");
   });
 
+  it("shows what lacks an entry for soybean, asks no price, and closes with the loads refused", async () => {
+    const user = userEvent.setup();
+    servePreview(() =>
+      aPreview({
+        products: [
+          aPreviewProduct({ company_stock: 6_000_000, missing_quantity: 14_799_000, surplus_quantity: 0, price_per_sack: null, board_price_id: null }),
+        ],
+      }),
+    );
+    serveClosings(() => []);
+    const close = serveClose(() => aClosing());
+    renderPage(<HarvestClosingFormPage />, { searchParams: SEARCH });
+
+    expect(await screen.findByRole("heading", { name: "Cargas recusadas de Soja" })).toBeInTheDocument();
+    expect(text(screen.getByText("Falta entrada", { selector: "dt" }).parentElement)).toBe("Falta entrada246,65 sc (14.799 kg)");
+    expect(screen.queryByText("Sobra técnica", { selector: "dt" })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Preço da sobra")).not.toBeInTheDocument();
+    expect(text(screen.getByRole("heading", { name: "Resultado total" }).parentElement)).toBe(
+      "Resultado totalR$ 19.000,00Resultado bruto R$ 19.000,00",
+    );
+    expect(await seriousAxeViolations(document.body)).toEqual([]);
+
+    await user.click(screen.getByRole("button", { name: "Fechar safra" }));
+    const dialog = await screen.findByRole("alertdialog");
+    expect(
+      within(dialog).getByText("Falta entrada de 246,65 sc de Soja: os tickets 1201 e 1202 continuam recusados, sem venda."),
+    ).toBeInTheDocument();
+    expect(within(dialog).queryByText(/sobra técnica/)).not.toBeInTheDocument();
+    await user.click(within(dialog).getByRole("button", { name: "Fechar safra" }));
+    await waitFor(() => expect(close.bodies).toHaveLength(1));
+    expect(close.bodies[0]).toEqual({
+      harvest_id: POSITION_HARVEST_ID,
+      products: [{ product_id: POSITION_PRODUCT_ID, surplus_price_per_sack: null, excluded_ticket_ids: [] }],
+    });
+  });
+
+  it("posts the soybean loads again once those left fit in the stock", async () => {
+    const user = userEvent.setup();
+    servePreview(() =>
+      aPreview({ products: [aPreviewProduct({ company_stock: 15_000_000, missing_quantity: 5_799_000, surplus_quantity: 0 })] }),
+    );
+    serveClosings(() => []);
+    renderPage(<HarvestClosingFormPage />, { searchParams: SEARCH });
+
+    await user.click(await screen.findByRole("checkbox", { name: "Incluir o ticket 1202" }));
+    expect(text(screen.getByText("Falta entrada", { selector: "dt" }).parentElement)).toBe("Falta entrada0,00 sc (0 kg)");
+    expect(screen.getByText("Deixadas de fora: continuam recusadas e sem venda.")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Fechar safra" }));
+    const dialog = await screen.findByRole("alertdialog");
+    expect(
+      within(dialog).getByText("O ticket 1201 é lançado de novo e vira venda: o estoque da companhia já cobre essa carga."),
+    ).toBeInTheDocument();
+    expect(
+      within(dialog).getByText("Deixado de fora, de Soja: o ticket 1202 continua recusado e sem venda."),
+    ).toBeInTheDocument();
+    expect(within(dialog).queryByText(/Falta entrada/)).not.toBeInTheDocument();
+  });
+
+  it("still says the soybean loads stay refused when every one is left out", async () => {
+    const user = userEvent.setup();
+    servePreview(() =>
+      aPreview({ products: [aPreviewProduct({ company_stock: 0, missing_quantity: 20_799_000, surplus_quantity: 0 })] }),
+    );
+    serveClosings(() => []);
+    renderPage(<HarvestClosingFormPage />, { searchParams: SEARCH });
+
+    await user.click(await screen.findByRole("checkbox", { name: "Incluir todas as cargas de Soja" }));
+
+    expect(screen.getByText("Deixadas de fora: continuam recusadas e sem venda.")).toBeInTheDocument();
+    expect(screen.queryByText(/registre a entrada que falta/)).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Fechar safra" }));
+    expect(
+      within(await screen.findByRole("alertdialog")).getByText(
+        "Deixados de fora, de Soja: os tickets 1201 e 1202 continuam recusados e sem venda.",
+      ),
+    ).toBeInTheDocument();
+  });
+
   it("asks for the sobra's price and asks before the harvest's end (AC-14, AC-16)", async () => {
     const user = userEvent.setup();
     servePreview(() =>

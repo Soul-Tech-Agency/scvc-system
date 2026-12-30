@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { components } from "@/lib/api/schema";
 import { todayInBrasilia } from "@/lib/period";
 import { aPartner, errorBody } from "@/test/factories";
+import { aDocument, documentsOf, serveDocuments } from "@/test/finance-documents/factories";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { restrictedTo } from "@/test/render";
@@ -407,7 +408,7 @@ describe("a bill to pay back", () => {
 
   it("undoes the mark, and shows why when the company already paid", async () => {
     const path = `DELETE /titles/${TITLE_ID}/paid-by-other/1`;
-    const message = "Esta parcela já teve pagamento depois do reembolso marcado. Estorne o pagamento antes.";
+    const message = "Esta parcela já teve pagamento ou encontro de contas depois do reembolso marcado. Estorne antes.";
     const sent = acceptWrites({ path, status: 422, code: "reimbursement_has_payment", message });
     renderPage(<TitlePage id={TITLE_ID} kind="payable" />);
     await userEvent.click(await screen.findByRole("button", { name: "Desfazer reembolso a pagar da parcela 1" }));
@@ -418,6 +419,39 @@ describe("a bill to pay back", () => {
     await confirm();
     await waitFor(() => expect(dialog).not.toBeInTheDocument());
     expect(sent.map((each) => each.path)).toEqual([path, path]);
+  });
+
+  it("does not offer the receipt on an account that already holds 10 documents", async () => {
+    serveDocuments(() =>
+      documentsOf({ own: Array.from({ length: 10 }, (_, index) => aDocument({ id: `document-${index}` })), settlements: [] }),
+    );
+    renderPage(<TitlePage id={TITLE_ID} kind="payable" />, { membership: restrictedTo("title:read", "title:update") });
+    expect(await screen.findByText("Esta conta já tem 10 documentos.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Anexar comprovante (opcional) da parcela 1" })).not.toBeInTheDocument();
+  });
+
+  it("offers the optional receipt, already named, and lets it be closed without a question", async () => {
+    renderPage(<TitlePage id={TITLE_ID} kind="payable" />, { membership: restrictedTo("title:read", "title:update") });
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Anexar comprovante (opcional) da parcela 1" }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText("Mostra que a outra pessoa pagou esta conta.")).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Cancelar" }));
+    await waitFor(() => expect(dialog).not.toBeInTheDocument());
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(screen.getByText("A reembolsar: Pessoa Exemplo")).toBeInTheDocument();
+  });
+
+  it("offers no receipt to who can't attach, nor when the bill's documents are restricted", async () => {
+    const view = renderPage(<TitlePage id={TITLE_ID} kind="payable" />, { membership: restrictedTo("title:read") });
+    await screen.findByText("A reembolsar: Pessoa Exemplo");
+    expect(screen.queryByRole("button", { name: /Anexar comprovante/ })).not.toBeInTheDocument();
+    view.unmount();
+    title = { ...title, documents_restricted: true };
+    renderPage(<TitlePage id={TITLE_ID} kind="payable" />);
+    await screen.findByText("A reembolsar: Pessoa Exemplo");
+    expect(screen.queryByRole("button", { name: /Anexar comprovante/ })).not.toBeInTheDocument();
   });
 
   it("keeps the mark in sight, without the undo, for who can't undo", async () => {

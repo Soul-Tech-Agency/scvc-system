@@ -29,7 +29,7 @@ macro_rules! filter_encontros {
         " WHERE o.company_id = $1 AND o.purpose = 'encontro'
             AND ($2::date IS NULL OR o.settled_on >= $2)
             AND ($3::date IS NULL OR o.settled_on <= $3)
-            AND ($4::uuid IS NULL OR p.partner_id = $4)
+            AND ($4::uuid IS NULL OR r.partner_id = $4)
             AND ($5::uuid IS NULL OR o.created_by = $5)
             AND ($6::uuid IS NULL OR p.created_by = $6)
             AND ($7::text IS NULL OR CASE $7::text
@@ -595,7 +595,7 @@ impl SettlementRepository for PgSettlementRepository {
         offset: i64,
     ) -> Result<Vec<EncontroLine>, RepositoryError> {
         let rows = sqlx::query_as::<_, EncontroRow>(concat!(
-            "SELECT o.id, o.settled_on, o.amount, o.reason, p.partner_id,
+            "SELECT o.id, o.settled_on, o.amount, o.reason, r.partner_id,
                     p.id AS payable_id, p.description AS payable_description,
                     ps.installment_number AS payable_installment,
                     r.id AS receivable_id, r.description AS receivable_description,

@@ -10135,6 +10135,12 @@ export interface components {
             house_total: number | null;
             /**
              * Format: int64
+             * @description Grams short of an entry; `null` for a grain with sobra técnica.
+             * @example 5799000
+             */
+            missing_quantity: number | null;
+            /**
+             * Format: int64
              * @example -3600000
              */
             owing_total: number | null;
@@ -10197,6 +10203,11 @@ export interface components {
              * @example 15000000
              */
             quantity: number;
+            /**
+             * @description `lacks_entry` or `left_out` (unticked); `null` when posted
+             * @example lacks_entry
+             */
+            refused: string | null;
             /** Format: date-time */
             second_weighing_at: string;
             /** Format: uuid */
@@ -12688,7 +12699,7 @@ export interface components {
             kind: string;
             /** Format: int64 */
             open_amount: number;
-            /** @description `own`, `unknown` or `integration` when only an owner may record the pair */
+            /** @description `own`, `unknown`, `integration` or `paid_by_other` when only an owner may record the pair */
             owner_reason: string | null;
             /** Format: uuid */
             title_id: string;
@@ -44858,7 +44869,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The closing kept: the harvest's figures at this moment, never recomputed, and its sobra técnica. `products` carries, for each product with a sobra, its `surplus_price_per_sack` and the proposed tickets the owner leaves out (`excluded_ticket_ids`, which stay refused). A sobra above 0 is `requested` until the stock records it (`recorded`, with `surplus_movement_id`) or refuses it (`rejected`, with `surplus_rejection_code`). `status` `closed`; `total_result` adds the gross results and the sobras */
+            /** @description The closing kept: the harvest's figures at this moment, never recomputed, and its sobra técnica. `products` carries, for each product with a sobra, its `surplus_price_per_sack` and the proposed tickets the owner leaves out (`excluded_ticket_ids`, which stay refused). A sobra above 0 is `requested` until the stock records it (`recorded`, with `surplus_movement_id`) or refuses it (`rejected`, with `surplus_rejection_code`). Soybean's loads stay refused while `missing_quantity` is above 0. `status` `closed`; `total_result` adds the gross results and the sobras */
             201: {
                 headers: {
                     [name: string]: unknown;
@@ -44947,7 +44958,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description What a closing of the harvest would keep now, writing nothing: the position's figures per grain product (as `GET /finance/reports/harvest-position`), the sobra técnica proposed from the company's own-stock exits the stock refused for lack of balance (`tickets`, weighed from the harvest's start to now, with their buyer; `tickets_in_review` counts the ones left out because the old ticket each may redo, deleted at the scale, wasn't reviewed), `surplus_quantity` = the tickets' final weight minus the company's own balance, valued at the lousa in effect (`board_price_id`, `price_per_sack`, both `null` without one), the sobra carried from reopened closings, and `total_result`. A sobra without a lousa has no value yet: its `surplus_value` is `null`, never 0, and so are `total_result` and `totals.total_result`; without a sobra, `surplus_value` is 0. `partial` is true with unpriced purchases or sales. `owners` and their totals only for the owner or a member who also has `stock_balance:read`. Quantities in grams, prices and money in cents */
+            /** @description What a closing of the harvest would keep now, writing nothing: the position's figures per grain product (as `GET /finance/reports/harvest-position`), the sobra técnica proposed from the company's own-stock exits the stock refused for lack of balance (`tickets`, weighed from the harvest's start to now, with their buyer; `tickets_in_review` counts the ones left out because the old ticket each may redo, deleted at the scale, wasn't reviewed), `surplus_quantity` = the tickets' final weight minus the company's own balance, valued at the lousa in effect (`board_price_id`, `price_per_sack`, both `null` without one), the sobra carried from reopened closings, and `total_result`. A sobra without a lousa has no value yet: its `surplus_value` is `null`, never 0, and so are `total_result` and `totals.total_result`; without a sobra, `surplus_value` is 0. Soybean has no sobra: `missing_quantity` is what lacks an entry. `partial` is true with unpriced purchases or sales. `owners` and their totals only for the owner or a member who also has `stock_balance:read`. Quantities in grams, prices and money in cents */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -54230,7 +54241,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Missing `settlement:create`, or an integration key; or, for who isn't an owner, a sócio's accounts, or a payable of his own, of an integration or of unknown author created at or after the receivable (`forbidden`) */
+            /** @description Missing `settlement:create`, or an integration key; or, for who isn't an owner, a sócio's accounts, or a payable of his own, of an integration or of unknown author created at or after the receivable, or a bill someone else paid (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -54257,7 +54268,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `invalid` (amount, date, reason); `encontro_title_kinds`, `encontro_title_excluded`, `offset_title_intercompany`, `encontro_partner_mismatch`, `encontro_partner_purged`, `encontro_shareholder_mark`, `title_has_reimbursement`, `settlement_exceeds_installment`, `period_closed`; `idempotency_key_reused` */
+            /** @description `invalid` (amount, date, reason); `encontro_title_kinds`, `encontro_title_excluded`, `offset_title_intercompany`, `encontro_partner_mismatch`, `encontro_partner_purged`, `encontro_shareholder_mark`, `settlement_exceeds_installment`, `period_closed`; `idempotency_key_reused` */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -81487,6 +81498,11 @@ export interface operations {
     finance_offset_encontro_candidates: {
         parameters: {
             query?: {
+                /**
+                 * @description The title's installment to offset: a bill someone else paid is owed to that person. Without it, the first one still open
+                 * @example 1
+                 */
+                installment_number?: number;
                 /** @example 1 */
                 page?: number;
                 /** @example 20 */
@@ -81540,7 +81556,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description No such title in the company, it was removed, or it is a payroll title the caller can't see (`not_found`) */
+            /** @description No such title or installment in the company, it was removed, or it is a payroll title the caller can't see (`not_found`) */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -81549,7 +81565,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The title can't be offset, or invalid page (`invalid`): `encontro_title_excluded`, `offset_title_intercompany`, `encontro_partner_mismatch` (no partner), `encontro_partner_purged`, `encontro_shareholder_mark`, `title_has_reimbursement` */
+            /** @description The title can't be offset, or invalid page (`invalid`): `encontro_title_excluded`, `offset_title_intercompany`, `encontro_partner_mismatch` (no partner), `encontro_partner_purged`, `encontro_shareholder_mark` */
             422: {
                 headers: {
                     [name: string]: unknown;

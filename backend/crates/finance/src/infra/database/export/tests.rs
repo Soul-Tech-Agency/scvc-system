@@ -1670,16 +1670,17 @@ async fn harvest_closings(pool: &PgPool, s: &Ids) {
                 sold_unpriced, average_sale_price, gain_per_sack, gross_result, to_deliver,
                 to_receive, company_stock, uncovered, carried_surplus_quantity,
                 carried_surplus_value, surplus_quantity, surplus_price_per_sack, surplus_value,
-                surplus_status, surplus_movement_id, surplus_rejection_code)
+                surplus_status, surplus_movement_id, surplus_rejection_code, missing_quantity)
              VALUES
                ($1, $3, 240000000, 0, 11550, 240000000, 0, 12025, 475, 1900000, 60000000,
-                30000000, 0, 30000000, 0, 0, 20799000, 12000, 4159800, 'recorded', $5, NULL),
+                30000000, 0, 30000000, 0, 0, 20799000, 12000, 4159800, 'recorded', $5, NULL,
+                NULL),
                ($1, $4, 6000000, 1500500, 6000, 0, 0, NULL, NULL, NULL, 0, 0, 4500000, 0, 0, 0,
-                600000, 5500, 55000, 'rejected', NULL, 'product_not_found'),
+                600000, 5500, 55000, 'rejected', NULL, 'product_not_found', NULL),
                ($2, $3, 252000000, 0, 11600, 260799000, 0, 12030, 430, -12345, 0, 0, 0, 0,
-                20799000, 4159800, 0, NULL, 0, NULL, NULL, NULL),
+                20799000, 4159800, 0, NULL, 0, NULL, NULL, NULL, 1500500),
                ($2, $4, 0, 0, NULL, 0, 0, NULL, NULL, NULL, 0, 0, 0, 0, 0, 0, 1000000, 5600,
-                93333, 'requested', NULL, NULL)",
+                93333, 'requested', NULL, NULL, NULL)",
         )
         .bind(s.first_closing)
         .bind(s.second_closing)
@@ -1710,14 +1711,24 @@ async fn harvest_closings(pool: &PgPool, s: &Ids) {
         sqlx::query(
             "INSERT INTO finance.harvest_closing_tickets
                (closing_id, ticket_id, product_id, quantity, second_weighing_at, customer_id)
-             VALUES ($1, $2, $4, 12000000, '2026-04-20T14:05:00Z', $5),
-                    ($1, $3, $4, 8799000, '2026-04-21T10:30:00Z', NULL)",
+             VALUES ($1, $2, $3, 12000000, '2026-04-20T14:05:00Z', $4)",
         )
         .bind(s.first_closing)
         .bind(s.sobra_ticket)
-        .bind(s.other_sobra_ticket)
         .bind(s.soy)
         .bind(s.buyer),
+    )
+    .await;
+    exec(
+        pool,
+        sqlx::query(
+            "INSERT INTO finance.harvest_closing_refused_tickets
+               (closing_id, ticket_id, product_id, quantity, second_weighing_at, left_out)
+             VALUES ($1, $2, $3, 8799000, '2026-04-21T10:30:00Z', true)",
+        )
+        .bind(s.first_closing)
+        .bind(s.other_sobra_ticket)
+        .bind(s.soy),
     )
     .await;
 }
@@ -1927,11 +1938,12 @@ const HARVEST_CLOSINGS_HEADER: &str = "Id do fechamento;Id da safra;Id do produt
                                        Preço da sobra por saca;Valor da sobra;Situação da sobra;\
                                        Id do movimento da sobra;Código da recusa da sobra;\
                                        Parcial;Fechado em;Fechado por;Reaberto em;Reaberto por;\
-                                       Motivo da reabertura";
+                                       Motivo da reabertura;Falta entrada (kg)";
 const HARVEST_CLOSING_OWNERS_HEADER: &str =
     "Id do fechamento;Id do produto;Id do dono;Quantidade (kg);Grupo";
 const HARVEST_CLOSING_TICKETS_HEADER: &str = "Id do fechamento;Id do ticket;Id do produto;\
-                                              Quantidade (kg);Data da 2ª pesagem;Id do comprador";
+                                              Quantidade (kg);Data da 2ª pesagem;\
+                                              Id do comprador;Continua recusada";
 const BARTER_PURCHASES_HEADER: &str = "Id do contrato;Id da compra de insumos;Criada em";
 const OFFSETS_HEADER: &str = "Id;Id do contrato;Id da venda;Valor;Data;Criada em;Estornada em;\
                               Finalidade;Motivo;Criada por;Estornada por;Motivo do estorno;Código do motivo;Id da conta a pagar;Conta a pagar;Parcela a pagar;Id da conta a receber;Conta a receber;Parcela a receber;Conta a pagar lançada por;Conta a pagar lançada em";
@@ -2484,23 +2496,23 @@ fn expected(s: &Ids) -> Vec<(String, String)> {
             format!(
                 "{};{};{};240000;0;115,50;240000;0;120,25;4,75;19000,00;60000;30000;0;30000;0;\
                  0,00;20799;120,00;41598,00;Lançada no estoque;{};;Não;30/04/2026 12:00;{};\
-                 15/05/2026 09:00;{};Compra de 200 sc registrada depois do fechamento",
+                 15/05/2026 09:00;{};Compra de 200 sc registrada depois do fechamento;",
                 s.first_closing, s.harvest, s.soy, s.sobra_movement, s.closer, s.closer
             ),
             format!(
                 "{};{};{};6000;1500,5;60,00;0;0;;;;0;0;4500;0;0;0,00;600;55,00;550,00;\
                  Recusada pelo estoque;;product_not_found;Não;30/04/2026 12:00;{};\
-                 15/05/2026 09:00;{};Compra de 200 sc registrada depois do fechamento",
+                 15/05/2026 09:00;{};Compra de 200 sc registrada depois do fechamento;",
                 s.first_closing, s.harvest, s.corn, s.closer, s.closer
             ),
             format!(
                 "{};{};{};252000;0;116,00;260799;0;120,30;4,30;-123,45;0;0;0;0;20799;41598,00;\
-                 0;;0,00;;;;Sim;16/05/2026 10:30;{};;;",
+                 0;;0,00;;;;Sim;16/05/2026 10:30;{};;;;1500,5",
                 s.second_closing, s.harvest, s.soy, s.closer
             ),
             format!(
                 "{};{};{};0;0;;0;0;;;;0;0;0;0;0;0,00;1000;56,00;933,33;Aguardando o estoque;;;\
-                 Sim;16/05/2026 10:30;{};;;",
+                 Sim;16/05/2026 10:30;{};;;;",
                 s.second_closing, s.harvest, s.corn, s.closer
             ),
         ],
@@ -2518,11 +2530,11 @@ fn expected(s: &Ids) -> Vec<(String, String)> {
         ],
         vec![
             format!(
-                "{};{};{};12000;20/04/2026 11:05;{}",
+                "{};{};{};12000;20/04/2026 11:05;{};Não",
                 s.first_closing, s.sobra_ticket, s.soy, s.buyer
             ),
             format!(
-                "{};{};{};8799;21/04/2026 07:30;",
+                "{};{};{};8799;21/04/2026 07:30;;Deixada de fora",
                 s.first_closing, s.other_sobra_ticket, s.soy
             ),
         ],

@@ -55,7 +55,9 @@ import { usePoliteText } from "../lib/use-polite-text";
 import {
   closingDefaults,
   harvestClosingSchema,
+  hasTechnicalSurplus,
   includedQuantity,
+  missingOf,
   priceIssue,
   surplusOf,
   type HarvestClosingFormInput,
@@ -73,6 +75,14 @@ export const HARVEST_CLOSING_FORM_TEXTS = {
     "O grão que saiu do silo da companhia além do que o estoque tinha: cargas do estoque da companhia que o estoque recusou por falta de saldo.",
   noLoads: "Nenhuma carga da companhia foi recusada por falta de saldo. Não há sobra técnica nesta safra.",
   noneIncluded: "Nenhuma carga incluída: não há sobra técnica.",
+  missingExplanation:
+    "Este grão não tem sobra técnica. As cargas abaixo saíram do estoque da companhia e o estoque recusou por falta de saldo. Se a entrada do grão ainda não está no sistema, registre-a antes de fechar. Se a carga é de outra safra ou foi pesada errado, tire-a da lista.",
+  noRefusedLoads: "Nenhuma carga da companhia foi recusada por falta de saldo.",
+  noneIncludedToRepost: "Nenhuma carga incluída.",
+  missing: "Falta entrada",
+  missingHelp:
+    "Você pode fechar assim: as cargas continuam recusadas e sem venda. Para elas virarem venda, registre a entrada que falta antes de fechar. Depois de fechar, registre a entrada e relance cada ticket; se a entrada ou a carga for um ticket manual, um dono precisa reabrir a safra antes.",
+  leftOut: "Deixadas de fora: continuam recusadas e sem venda.",
   included: "Cargas incluídas",
   minusStock: "Menos o estoque da companhia na safra",
   surplus: "Sobra técnica",
@@ -289,20 +299,22 @@ function SurplusSection({
   const included = useWatch({ control, name: `products.${id}.included` });
   const price = useWatch({ control, name: `products.${id}.price` });
   const surplus = surplusOf(product, included);
+  const missing = missingOf(product, included);
+  const withSurplus = hasTechnicalSurplus(product);
   const value = typeof price === "number" && price > 0 ? valueOf(surplus, price) : null;
-  const polite = usePoliteText(`Sobra de ${name}: ${sacks(surplus)}.`);
+  const polite = usePoliteText(withSurplus ? `Sobra de ${name}: ${sacks(surplus)}.` : `Falta entrada de ${name}: ${sacks(missing)}.`);
   const board = product.price_per_sack;
 
   return (
     <section aria-labelledby={`sobra-${id}`} className="flex flex-col gap-4">
-      <h3 id={`sobra-${id}`} className="font-semibold">{`Sobra técnica de ${name}`}</h3>
+      <h3 id={`sobra-${id}`} className="font-semibold">{withSurplus ? `Sobra técnica de ${name}` : `Cargas recusadas de ${name}`}</h3>
       <CarriedSurplus product={product} help={HARVEST_CLOSING_FORM_TEXTS.carriedHelp} />
       {product.tickets.length === 0 ? (
-        <p>{HARVEST_CLOSING_FORM_TEXTS.noLoads}</p>
+        <p>{withSurplus ? HARVEST_CLOSING_FORM_TEXTS.noLoads : HARVEST_CLOSING_FORM_TEXTS.noRefusedLoads}</p>
       ) : (
         <>
           <div className="flex flex-col gap-1">
-            <p>{HARVEST_CLOSING_FORM_TEXTS.surplusExplanation}</p>
+            <p>{withSurplus ? HARVEST_CLOSING_FORM_TEXTS.surplusExplanation : HARVEST_CLOSING_FORM_TEXTS.missingExplanation}</p>
             {harvestStart ? (
               <p className="text-sm text-muted-foreground">
                 {`Entram só cargas de saída do estoque da companhia, pesadas desde ${formatCalendarDate(harvestStart)} e recusadas por falta de saldo. Retiradas de produtores e de sócios, pesagens avulsas e tickets recusados por outro motivo não entram.`}
@@ -314,7 +326,7 @@ function SurplusSection({
             {[
               [HARVEST_CLOSING_FORM_TEXTS.included, includedQuantity(product, included)],
               [HARVEST_CLOSING_FORM_TEXTS.minusStock, product.company_stock],
-              [HARVEST_CLOSING_FORM_TEXTS.surplus, surplus],
+              withSurplus ? [HARVEST_CLOSING_FORM_TEXTS.surplus, surplus] : [HARVEST_CLOSING_FORM_TEXTS.missing, missing],
             ].map(([label, grams]) => (
               <div key={label} className="flex items-baseline justify-between gap-3 last:font-semibold">
                 <dt>{label}</dt>
@@ -327,7 +339,11 @@ function SurplusSection({
           <p role="status" className="sr-only">
             {polite}
           </p>
-          {included.length === 0 ? <p>{HARVEST_CLOSING_FORM_TEXTS.noneIncluded}</p> : null}
+          {included.length === 0 ? (
+            <p>{withSurplus ? HARVEST_CLOSING_FORM_TEXTS.noneIncluded : HARVEST_CLOSING_FORM_TEXTS.noneIncludedToRepost}</p>
+          ) : null}
+          {missing > 0 ? <p>{HARVEST_CLOSING_FORM_TEXTS.missingHelp}</p> : null}
+          {!withSurplus && included.length < product.tickets.length ? <p>{HARVEST_CLOSING_FORM_TEXTS.leftOut}</p> : null}
           {surplus > 0 ? (
             <div className="flex flex-col gap-2">
               <FormField
@@ -424,8 +440,15 @@ function confirmationLines(
       withSurplus = true;
       lines.push(`O estoque da companhia ganha ${sacks(surplus)} de ${name} (sobra técnica).`);
     }
+    const missing = missingOf(product, included);
     const codes = product.tickets.filter((ticket) => included.includes(ticket.ticket_id)).map((ticket) => codeOf(ticket.ticket_scale_code));
-    if (codes.length === 1) {
+    if (missing > 0) {
+      lines.push(
+        codes.length === 1
+          ? `Falta entrada de ${sacks(missing)} de ${name}: o ticket ${codes[0]} continua recusado, sem venda.`
+          : `Falta entrada de ${sacks(missing)} de ${name}: os tickets ${ticketCodes(codes)} continuam recusados, sem venda.`,
+      );
+    } else if (codes.length === 1) {
       lines.push(
         surplus > 0
           ? `O ticket ${codes[0]} volta para o estoque e vira venda para o comprador.`
@@ -436,6 +459,15 @@ function confirmationLines(
         surplus > 0
           ? `Os tickets ${ticketCodes(codes)} voltam para o estoque e viram vendas para os compradores.`
           : `Os tickets ${ticketCodes(codes)} são lançados de novo e viram vendas: o estoque da companhia já cobre essas cargas.`,
+      );
+    }
+    const leftOut = hasTechnicalSurplus(product) ? [] : product.tickets.filter((ticket) => !included.includes(ticket.ticket_id));
+    if (leftOut.length > 0) {
+      const left = ticketCodes(leftOut.map((ticket) => codeOf(ticket.ticket_scale_code)));
+      lines.push(
+        leftOut.length === 1
+          ? `Deixado de fora, de ${name}: o ticket ${left} continua recusado e sem venda.`
+          : `Deixados de fora, de ${name}: os tickets ${left} continuam recusados e sem venda.`,
       );
     }
     const named = preview.products.length > 1 ? name : null;

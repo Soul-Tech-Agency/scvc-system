@@ -133,9 +133,13 @@ type SubmitFlags = { confirmDuplicate?: boolean; linkExisting?: boolean; upgrade
 
 type Prompt = { kind: "duplicate"; hits: DuplicateHit[] } | { kind: "conflicting_content" | "verified_xml_available" | "conflict"; message: string } | null;
 
+/** What a new document starts with; the person can change it. */
+export type AttachPreset = { type: DocumentType; description: string };
+
 function Form({
   target,
   mode,
+  preset,
   existingCount,
   leaving,
   onClose,
@@ -145,6 +149,7 @@ function Form({
 }: {
   target: AttachTarget;
   mode: AttachMode;
+  preset?: AttachPreset;
   existingCount: number;
   leaving: boolean;
   onClose: () => void;
@@ -163,8 +168,8 @@ function Form({
   const [fileError, setFileError] = useState<string | null>(null);
   const [capturedAt, setCapturedAt] = useState<string | null>(null);
   const [preparing, setPreparing] = useState(false);
-  const [type, setType] = useState<DocumentType | null>(current?.type ?? null);
-  const [values, setValues] = useState<FieldValueMap>(() => (current ? valuesFromDocument(current.type, current.fields) : {}));
+  const [type, setType] = useState<DocumentType | null>(current?.type ?? preset?.type ?? null);
+  const [values, setValues] = useState<FieldValueMap>(() => (current ? valuesFromDocument(current.type, current.fields) : preset ? { ...emptyValues(preset.type), description: preset.description } : {}));
   const [initial] = useState<FieldValueMap>(values);
   const [errors, setErrors] = useState<FieldErrors>({});
   const [preview, setPreview] = useState<XmlPreview | null>(null);
@@ -203,7 +208,7 @@ function Form({
   const frozen = busy || isResumable(view);
   const [asking, setAsking] = useState(false);
   const fieldsChanged = current !== null && Object.keys(changedFields(current.type, initial, values, locked)).length > 0;
-  const dirty = editing ? fieldsChanged : preparing || (replacing ? file !== null || fieldsChanged : file !== null || Object.values(values).some((v) => v !== "" && v !== null && v !== undefined) || extra.length > 0);
+  const dirty = editing ? fieldsChanged : preparing || (replacing ? file !== null || fieldsChanged : file !== null || Object.entries(values).some(([name, v]) => v !== "" && v !== null && v !== undefined && v !== initial[name]) || extra.length > 0);
   const mergedHits = mergeHits(hits.file, hits.key, hits.tx);
   const link_kind = pickerKind(type);
 
@@ -744,6 +749,7 @@ export function AttachDocumentDialog({
   onOpenChange,
   target,
   description,
+  preset,
   mode = { kind: "attach" },
   existingCount = 0,
   onAttached,
@@ -753,6 +759,7 @@ export function AttachDocumentDialog({
   onOpenChange: (open: boolean) => void;
   target: AttachTarget;
   description?: string;
+  preset?: AttachPreset;
   mode?: AttachMode;
   existingCount?: number;
   onAttached?: (document: FinanceDocument | null) => void;
@@ -792,6 +799,7 @@ export function AttachDocumentDialog({
               key={round}
               target={target}
               mode={mode}
+              preset={preset}
               existingCount={existingCount}
               leaving={guard}
               onLeaveState={onLeaveState}

@@ -136,10 +136,10 @@ impl From<RegisterEncontroResponse> for EncontroBody {
         (status = 201, description = "The encontro: one offset (`encontro`) and one settlement on each of the two installments; no account and no transaction. Without `title:read` the descriptions, `created_by_name` and `partner_name` are `null`; `partner_name` also needs `partner:read`", body = EncontroBody),
         (status = 400, description = "Malformed request or `Idempotency-Key`, or an unknown field (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
-        (status = 403, description = "Missing `settlement:create`, or an integration key; or, for who isn't an owner, a sócio's accounts, or a payable of his own, of an integration or of unknown author created at or after the receivable (`forbidden`)", body = ErrorBody),
+        (status = 403, description = "Missing `settlement:create`, or an integration key; or, for who isn't an owner, a sócio's accounts, or a payable of his own, of an integration or of unknown author created at or after the receivable, or a bill someone else paid (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such title or installment in the company, the title was removed, or it is a payroll title the caller can't see (`not_found`)", body = ErrorBody),
         (status = 409, description = "A title changed since its `version` or at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "`invalid` (amount, date, reason); `encontro_title_kinds`, `encontro_title_excluded`, `offset_title_intercompany`, `encontro_partner_mismatch`, `encontro_partner_purged`, `encontro_shareholder_mark`, `title_has_reimbursement`, `settlement_exceeds_installment`, `period_closed`; `idempotency_key_reused`", body = ErrorBody),
+        (status = 422, description = "`invalid` (amount, date, reason); `encontro_title_kinds`, `encontro_title_excluded`, `offset_title_intercompany`, `encontro_partner_mismatch`, `encontro_partner_purged`, `encontro_shareholder_mark`, `settlement_exceeds_installment`, `period_closed`; `idempotency_key_reused`", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -194,7 +194,7 @@ pub struct EncontroCandidateData {
     version: i64,
     /// The earliest `settled_on` with this candidate
     earliest_on: NaiveDate,
-    /// `own`, `unknown` or `integration` when only an owner may record the pair
+    /// `own`, `unknown`, `integration` or `paid_by_other` when only an owner may record the pair
     #[schema(required = true)]
     owner_reason: Option<&'static str>,
 }
@@ -209,6 +209,10 @@ pub struct EncontroCandidateListBody {
 #[derive(Debug, Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
 pub struct EncontroCandidateQuery {
+    /// The title's installment to offset: a bill someone else paid is owed to that person. Without
+    /// it, the first one still open
+    #[param(minimum = 1, example = 1)]
+    installment_number: Option<i16>,
     #[param(minimum = 1, example = 1)]
     page: Option<u32>,
     #[param(minimum = 1, maximum = 100, example = 20)]
@@ -243,8 +247,8 @@ impl From<EncontroCandidate> for EncontroCandidateData {
         (status = 400, description = "Malformed id (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `settlement:create` or `title:read`, an integration key, or a sócio's title for who isn't an owner (`forbidden`)", body = ErrorBody),
-        (status = 404, description = "No such title in the company, it was removed, or it is a payroll title the caller can't see (`not_found`)", body = ErrorBody),
-        (status = 422, description = "The title can't be offset, or invalid page (`invalid`): `encontro_title_excluded`, `offset_title_intercompany`, `encontro_partner_mismatch` (no partner), `encontro_partner_purged`, `encontro_shareholder_mark`, `title_has_reimbursement`", body = ErrorBody),
+        (status = 404, description = "No such title or installment in the company, it was removed, or it is a payroll title the caller can't see (`not_found`)", body = ErrorBody),
+        (status = 422, description = "The title can't be offset, or invalid page (`invalid`): `encontro_title_excluded`, `offset_title_intercompany`, `encontro_partner_mismatch` (no partner), `encontro_partner_purged`, `encontro_shareholder_mark`", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -256,7 +260,7 @@ pub async fn candidates(
 ) -> Result<Json<EncontroCandidateListBody>, UseCaseError> {
     let request = PageRequest::new(query.page, query.per_page)?;
     let found = EncontroCandidatesUseCase::new(finance.repositories.clone(), finance.ports.clone())
-        .handle(&actor, id, request)
+        .handle(&actor, id, query.installment_number, request)
         .await?;
     Ok(Json(EncontroCandidateListBody {
         meta: PageMeta::new(&request, found.total),

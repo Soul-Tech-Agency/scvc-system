@@ -27,6 +27,7 @@ use crate::application::usecases::harvest_closing::reopen::{
 use crate::application::usecases::harvest_closing::{
     ClosingInput, ClosingOwnerView, ClosingProductView, ClosingTicketView, ClosingView,
 };
+use crate::enterprise::entities::harvest_closing::RefusedLoad;
 use crate::enterprise::value_objects::owner_group::OwnerGroup;
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -67,6 +68,9 @@ pub struct ClosingTicketData {
     customer_id: Option<Uuid>,
     #[schema(required = true, example = "Agro Comércio")]
     customer_name: Option<String>,
+    /// `lacks_entry` or `left_out` (unticked); `null` when posted
+    #[schema(required = true, example = "lacks_entry")]
+    refused: Option<&'static str>,
 }
 
 impl From<&ClosingTicketView> for ClosingTicketData {
@@ -79,6 +83,7 @@ impl From<&ClosingTicketView> for ClosingTicketData {
             second_weighing_at: view.ticket.second_weighing_at,
             customer_id: view.ticket.customer_id,
             customer_name: view.customer_name.clone(),
+            refused: view.ticket.refused.map(RefusedLoad::as_str),
         }
     }
 }
@@ -121,6 +126,9 @@ pub struct ClosingProductData {
     surplus_movement_id: Option<Uuid>,
     #[schema(required = true)]
     surplus_rejection_code: Option<String>,
+    /// Grams short of an entry; `null` for a grain with sobra técnica.
+    #[schema(required = true, example = 5_799_000)]
+    missing_quantity: Option<i64>,
     #[schema(required = true)]
     owners: Option<Vec<ClosingOwnerData>>,
     #[schema(required = true)]
@@ -199,6 +207,7 @@ impl ClosingProductData {
             surplus_status: surplus.status.map(|status| status.as_str().to_string()),
             surplus_movement_id: surplus.movement_id,
             surplus_rejection_code: surplus.rejection_code.clone(),
+            missing_quantity: product.missing_quantity,
             owners,
             house_total: total(Some(OwnerGroup::House), Sign::Positive),
             third_party_total: total(Some(OwnerGroup::ThirdParty), Sign::Positive),
@@ -402,7 +411,7 @@ pub struct ReopenHarvestClosingBody {
     security(("session" = []), ("integration_key" = [])),
     params(HarvestClosingPreviewQuery),
     responses(
-        (status = 200, description = "What a closing of the harvest would keep now, writing nothing: the position's figures per grain product (as `GET /finance/reports/harvest-position`), the sobra técnica proposed from the company's own-stock exits the stock refused for lack of balance (`tickets`, weighed from the harvest's start to now, with their buyer; `tickets_in_review` counts the ones left out because the old ticket each may redo, deleted at the scale, wasn't reviewed), `surplus_quantity` = the tickets' final weight minus the company's own balance, valued at the lousa in effect (`board_price_id`, `price_per_sack`, both `null` without one), the sobra carried from reopened closings, and `total_result`. A sobra without a lousa has no value yet: its `surplus_value` is `null`, never 0, and so are `total_result` and `totals.total_result`; without a sobra, `surplus_value` is 0. `partial` is true with unpriced purchases or sales. `owners` and their totals only for the owner or a member who also has `stock_balance:read`. Quantities in grams, prices and money in cents", body = HarvestClosingPreviewBody),
+        (status = 200, description = "What a closing of the harvest would keep now, writing nothing: the position's figures per grain product (as `GET /finance/reports/harvest-position`), the sobra técnica proposed from the company's own-stock exits the stock refused for lack of balance (`tickets`, weighed from the harvest's start to now, with their buyer; `tickets_in_review` counts the ones left out because the old ticket each may redo, deleted at the scale, wasn't reviewed), `surplus_quantity` = the tickets' final weight minus the company's own balance, valued at the lousa in effect (`board_price_id`, `price_per_sack`, both `null` without one), the sobra carried from reopened closings, and `total_result`. A sobra without a lousa has no value yet: its `surplus_value` is `null`, never 0, and so are `total_result` and `totals.total_result`; without a sobra, `surplus_value` is 0. Soybean has no sobra: `missing_quantity` is what lacks an entry. `partial` is true with unpriced purchases or sales. `owners` and their totals only for the owner or a member who also has `stock_balance:read`. Quantities in grams, prices and money in cents", body = HarvestClosingPreviewBody),
         (status = 400, description = "Malformed query (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `harvest_closing:create` (`forbidden`)", body = ErrorBody),
@@ -460,7 +469,7 @@ pub async fn preview(
     security(("session" = []), ("integration_key" = [])),
     request_body = CloseHarvestBody,
     responses(
-        (status = 201, description = "The closing kept: the harvest's figures at this moment, never recomputed, and its sobra técnica. `products` carries, for each product with a sobra, its `surplus_price_per_sack` and the proposed tickets the owner leaves out (`excluded_ticket_ids`, which stay refused). A sobra above 0 is `requested` until the stock records it (`recorded`, with `surplus_movement_id`) or refuses it (`rejected`, with `surplus_rejection_code`). `status` `closed`; `total_result` adds the gross results and the sobras", body = HarvestClosingBody),
+        (status = 201, description = "The closing kept: the harvest's figures at this moment, never recomputed, and its sobra técnica. `products` carries, for each product with a sobra, its `surplus_price_per_sack` and the proposed tickets the owner leaves out (`excluded_ticket_ids`, which stay refused). A sobra above 0 is `requested` until the stock records it (`recorded`, with `surplus_movement_id`) or refuses it (`rejected`, with `surplus_rejection_code`). Soybean's loads stay refused while `missing_quantity` is above 0. `status` `closed`; `total_result` adds the gross results and the sobras", body = HarvestClosingBody),
         (status = 400, description = "Malformed body (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `harvest_closing:create` (`forbidden`)", body = ErrorBody),

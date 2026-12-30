@@ -26,6 +26,7 @@ export function aClosingTicket(overrides: Partial<ClosingTicketData> = {}): Clos
     second_weighing_at: "2026-04-12T11:12:00Z",
     customer_id: "c1",
     customer_name: "Agro Comércio",
+    refused: null,
     ...overrides,
   };
 }
@@ -63,6 +64,7 @@ export function aClosingProduct(overrides: Partial<ClosingProductData> = {}): Cl
     surplus_status: "recorded",
     surplus_movement_id: MOVEMENT_ID,
     surplus_rejection_code: null,
+    missing_quantity: null,
     tickets: TWO_TICKETS,
     ...overrides,
   };

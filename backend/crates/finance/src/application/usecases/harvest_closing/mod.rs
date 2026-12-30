@@ -15,14 +15,16 @@ use shared_kernel::{Actor, DomainError, UseCaseError};
 use uuid::Uuid;
 
 use crate::application::ports::harvest_catalog::HarvestInfo;
-use crate::application::usecases::harvest_position::compute;
+use crate::application::ports::product_catalog::ProductInfo;
+use crate::application::usecases::harvest_position::{ProductPosition, compute};
 use crate::application::usecases::{Ports, Repositories, rule};
 use crate::enterprise::entities::board_price::BoardPrice;
 use crate::enterprise::entities::harvest_closing::{
     ClosingFigures, ClosingOwner, ClosingProduct, ClosingSurplus, ClosingTicket, HarvestClosing,
-    HarvestClosingDraft,
+    HarvestClosingDraft, RefusedLoad,
 };
 use crate::enterprise::value_objects::calendar::{date_of, format_date, start_of};
+use crate::enterprise::value_objects::harvest_position::HarvestPosition;
 use crate::enterprise::value_objects::surplus_status::SurplusStatus;
 
 pub const MAX_PRODUCTS: usize = 100;
@@ -149,6 +151,7 @@ pub fn closing_json(closing: &HarvestClosing) -> serde_json::Value {
                 "surplus_status": surplus.status.map(|status| status.as_str()),
                 "surplus_movement_id": surplus.movement_id,
                 "surplus_rejection_code": surplus.rejection_code,
+                "missing_quantity": product.missing_quantity,
             })
         }).collect::<Vec<_>>(),
         "owners": closing.owners().iter().map(|owner| json!({
@@ -163,6 +166,7 @@ pub fn closing_json(closing: &HarvestClosing) -> serde_json::Value {
             "quantity": ticket.quantity,
             "second_weighing_at": ticket.second_weighing_at,
             "customer_id": ticket.customer_id,
+            "refused": ticket.refused.map(RefusedLoad::as_str),
         })).collect::<Vec<_>>(),
     })
 }
@@ -244,16 +248,30 @@ pub async fn prepare(
             }
         }
         if !reopened.surplus_status(SurplusStatus::Rejected) {
-            already_taken.extend(reopened.tickets().iter().map(|ticket| ticket.ticket_id));
+            already_taken.extend(
+                reopened
+                    .tickets()
+                    .iter()
+                    .filter(|ticket| ticket.refused.is_none())
+                    .map(|ticket| ticket.ticket_id),
+            );
         }
     }
 
-    let position = compute(repositories, ports, company_id, harvest.clone(), true).await?;
-    let product_ids: Vec<Uuid> = position
+    let mut position = compute(repositories, ports, company_id, harvest.clone(), true).await?;
+    let mut product_ids: Vec<Uuid> = position
         .products
         .iter()
         .map(|line| line.product_id)
         .collect();
+    let without_figures: Vec<ProductInfo> = ports
+        .products
+        .grains_of_crop(company_id, &harvest.crop)
+        .await?
+        .into_iter()
+        .filter(|product| !product.has_technical_surplus() && !product_ids.contains(&product.id))
+        .collect();
+    product_ids.extend(without_figures.iter().map(|product| product.id));
     let refused = if product_ids.is_empty() {
         Vec::new()
     } else {
@@ -272,6 +290,18 @@ pub async fn prepare(
         .into_iter()
         .filter(|exit| !already_taken.contains(&exit.id))
         .partition(|exit| exit.old_one_in_review);
+    position.products.extend(
+        without_figures
+            .into_iter()
+            .filter(|product| proposed.iter().any(|exit| exit.product_id == product.id))
+            .map(|product| ProductPosition {
+                product_id: product.id,
+                has_technical_surplus: product.has_technical_surplus(),
+                product_name: Some(product.name),
+                position: HarvestPosition::default(),
+                balances: None,
+            }),
+    );
     if let Some(inputs) = inputs {
         for (index, input) in inputs.iter().enumerate() {
             let known = input.excluded_ticket_ids.iter().all(|id| {
@@ -302,14 +332,23 @@ pub async fn prepare(
                 .find(|(_, input)| input.product_id == product_id)
         });
         let excluded: &[Uuid] = input.map_or(&[], |(_, input)| &input.excluded_ticket_ids);
-        let taken: Vec<_> = proposed
+        let loads: Vec<_> = proposed
             .iter()
-            .filter(|exit| exit.product_id == product_id && !excluded.contains(&exit.id))
+            .filter(|exit| exit.product_id == product_id)
             .collect();
-        let tickets_quantity = taken.iter().fold(0_i64, |total, exit| {
-            total.saturating_add(exit.quantity_grams)
-        });
-        let quantity = ClosingSurplus::quantity_of(tickets_quantity, line.position.company_stock);
+        let tickets_quantity = loads
+            .iter()
+            .filter(|exit| !excluded.contains(&exit.id))
+            .fold(0_i64, |total, exit| {
+                total.saturating_add(exit.quantity_grams)
+            });
+        let beyond_stock =
+            ClosingSurplus::quantity_of(tickets_quantity, line.position.company_stock);
+        let (quantity, missing_quantity) = if line.has_technical_surplus {
+            (beyond_stock, None)
+        } else {
+            (0, Some(beyond_stock))
+        };
         let surplus = match inputs {
             Some(_) => ClosingSurplus::new(
                 quantity,
@@ -348,6 +387,7 @@ pub async fn prepare(
             carried_surplus_quantity: carried_quantity,
             carried_surplus_value: carried_value,
             surplus,
+            missing_quantity,
         });
         if let Some(balances) = &line.balances {
             owners.extend(balances.owners.iter().map(|owner| ClosingOwner {
@@ -357,13 +397,26 @@ pub async fn prepare(
                 group: owner.group,
             }));
         }
-        tickets.extend(taken.iter().map(|exit| ClosingTicket {
-            ticket_id: exit.id,
-            product_id,
-            quantity: exit.quantity_grams,
-            second_weighing_at: exit.second_weighing_at,
-            customer_id: exit.customer_id,
-        }));
+        for exit in loads {
+            let refused = if excluded.contains(&exit.id) {
+                if line.has_technical_surplus {
+                    continue;
+                }
+                Some(RefusedLoad::LeftOut)
+            } else if missing_quantity.is_some_and(|missing| missing > 0) {
+                Some(RefusedLoad::LacksEntry)
+            } else {
+                None
+            };
+            tickets.push(ClosingTicket {
+                ticket_id: exit.id,
+                product_id,
+                quantity: exit.quantity_grams,
+                second_weighing_at: exit.second_weighing_at,
+                customer_id: exit.customer_id,
+                refused,
+            });
+        }
     }
     let scale_codes = proposed
         .iter()

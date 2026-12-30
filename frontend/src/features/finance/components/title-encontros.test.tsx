@@ -233,6 +233,88 @@ describe("encontro de contas on a title", () => {
     expect(await screen.findByRole("radio", { name: /Venda de milho/ })).toBeDisabled();
   });
 
+  const PERSON_ID = "01960000-0000-7000-8000-0000000001e2";
+  const paidByOther = { partner_id: PERSON_ID, partner_name: "Pessoa Exemplo", paid_on: "2026-12-05" };
+
+  it("names who paid the bill, and why only an owner may offset it", async () => {
+    server.use(
+      http.get("/titles/{id}/encontro-candidates", ({ response }) =>
+        response(200).json(pageOf([{ ...aCandidate, owner_reason: "paid_by_other" }])),
+      ),
+    );
+    const user = userEvent.setup();
+    open(
+      { can_encontro: true, partner_name: "Loja Exemplo", installments: [anInstallment({ reimbursement: paidByOther })] },
+      restrictedTo("title:read", "settlement:create"),
+    );
+
+    await user.click(await screen.findByRole("button", { name: "Encontro de contas" }));
+
+    expect(await screen.findByRole("dialog", { name: "Encontro de contas com Pessoa Exemplo" })).toBeInTheDocument();
+    expect(await screen.findByText(/^Outra pessoa pagou esta conta/)).toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: /Venda de milho/ })).toBeDisabled();
+  });
+
+  it("asks again for the accounts when the installment is owed to someone else", async () => {
+    const asked: (string | null)[] = [];
+    server.use(
+      http.get("/titles/{id}/encontro-candidates", ({ request, response }) => {
+        const number = new URL(request.url).searchParams.get("installment_number");
+        asked.push(number);
+        return response(200).json(pageOf(number === "2" ? [aCandidate] : []));
+      }),
+    );
+    const user = userEvent.setup();
+    open({
+      can_encontro: true,
+      partner_name: "Loja Exemplo",
+      installments: [anInstallment({ number: 1 }), anInstallment({ number: 2, reimbursement: paidByOther })],
+    });
+    await user.click(await screen.findByRole("button", { name: "Encontro de contas" }));
+    const dialog = await screen.findByRole("dialog", { name: "Encontro de contas com Loja Exemplo" });
+    expect(await within(dialog).findByText(/^Loja Exemplo precisa ter uma conta a receber/)).toBeInTheDocument();
+    await user.type(within(dialog).getByLabelText(/^Motivo/), "Acordo");
+
+    await user.click(within(dialog).getByRole("combobox", { name: "Parcela desta conta" }));
+    await user.click(await screen.findByRole("option", { name: /^2 · / }));
+
+    expect(await within(dialog).findByRole("radio", { name: /Venda de milho/ })).not.toBeChecked();
+    expect(screen.getByRole("dialog", { name: "Encontro de contas com Pessoa Exemplo" })).toBeInTheDocument();
+    expect(within(dialog).getByLabelText(/^Motivo/)).toHaveValue("Acordo");
+    expect(asked).toEqual(["1", "2"]);
+  });
+
+  it("keeps what was typed when the accounts of another installment do not load", async () => {
+    let fails = true;
+    server.use(
+      http.get("/titles/{id}/encontro-candidates", ({ request, response }) => {
+        const number = new URL(request.url).searchParams.get("installment_number");
+        if (number === "2" && fails) return response(500).json(errorBody("internal", "Erro inesperado."));
+        return response(200).json(pageOf([aCandidate]));
+      }),
+    );
+    const user = userEvent.setup();
+    open({
+      can_encontro: true,
+      partner_name: "Loja Exemplo",
+      installments: [anInstallment({ number: 1 }), anInstallment({ number: 2, reimbursement: paidByOther })],
+    });
+    await user.click(await screen.findByRole("button", { name: "Encontro de contas" }));
+    const dialog = await screen.findByRole("dialog", { name: "Encontro de contas com Loja Exemplo" });
+    await user.type(await within(dialog).findByLabelText(/^Motivo/), "Acordo");
+
+    await user.click(within(dialog).getByRole("combobox", { name: "Parcela desta conta" }));
+    await user.click(await screen.findByRole("option", { name: /^2 · / }));
+
+    const retry = await within(dialog).findByRole("button", { name: "Tentar de novo" });
+    expect(within(dialog).getByLabelText(/^Motivo/)).toHaveValue("Acordo");
+    expect(within(dialog).queryByText(/precisa ter uma conta a receber/)).not.toBeInTheDocument();
+    fails = false;
+    await user.click(retry);
+    expect(await within(dialog).findByRole("radio", { name: /Venda de milho/ })).toBeInTheDocument();
+    expect(within(dialog).getByLabelText(/^Motivo/)).toHaveValue("Acordo");
+  });
+
   it("shows a reversed encontro as Estornado with the account open again", async () => {
     open({
       encontros: [{ ...anEncontro, reversed: { by_name: "Ana", at: "2026-12-11T12:00:00Z", reason: "Acordo desfeito" } }],

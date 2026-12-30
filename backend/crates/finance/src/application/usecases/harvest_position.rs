@@ -4,6 +4,7 @@ use shared_kernel::{Actor, PageRequest, UseCaseError};
 use uuid::Uuid;
 
 use crate::application::ports::harvest_catalog::HarvestInfo;
+use crate::application::ports::product_catalog::ProductInfo;
 use crate::application::repositories::traits::contract_repository::ContractFilter;
 use crate::application::repositories::traits::partner_contract_repository::PartnerContractFilter;
 use crate::application::repositories::traits::purchase_repository::PurchaseFilter;
@@ -46,6 +47,7 @@ pub struct OwnerBalances {
 pub struct ProductPosition {
     pub product_id: Uuid,
     pub product_name: Option<String>,
+    pub has_technical_surplus: bool,
     pub position: HarvestPosition,
     pub balances: Option<OwnerBalances>,
 }
@@ -411,6 +413,7 @@ pub async fn compute(
         lines.push(ProductPosition {
             product_id,
             product_name: product.map(|product| product.name.clone()),
+            has_technical_surplus: product.is_none_or(ProductInfo::has_technical_surplus),
             position,
             balances,
         });

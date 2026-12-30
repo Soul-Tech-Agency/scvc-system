@@ -40,7 +40,7 @@ struct World {
     token: String,
     company: String,
     account: String,
-    soy: String,
+    corn: String,
     diesel: String,
     harvest: String,
     producer: String,
@@ -58,7 +58,7 @@ impl World {
             token,
             company,
             account: String::new(),
-            soy: String::new(),
+            corn: String::new(),
             diesel: String::new(),
             harvest: String::new(),
             producer: String::new(),
@@ -78,10 +78,10 @@ impl World {
                 json!({ "statement_mode": "without_statement", "first_close_month": month_of(last_month()), "version": 0 }),
             )
             .await;
-        world.soy = world
+        world.corn = world
             .created(
                 "/products",
-                json!({ "name": "Soja", "category": "grain", "subcategory": "soybean", "unit": "kilogram" }),
+                json!({ "name": "Milho", "category": "grain", "subcategory": "corn", "unit": "kilogram" }),
             )
             .await;
         world.diesel = world
@@ -93,7 +93,7 @@ impl World {
         world.harvest = world
             .created(
                 "/harvests",
-                json!({ "name": "Soja atual", "crop": "soybean", "starts_on": last_month() - Days::new(30), "ends_on": today() + Days::new(200) }),
+                json!({ "name": "Milho atual", "crop": "corn", "starts_on": last_month() - Days::new(30), "ends_on": today() + Days::new(200) }),
             )
             .await;
         world.producer = world
@@ -154,7 +154,7 @@ impl World {
 
     fn purchase(&self) -> Value {
         json!({
-            "producer_id": self.producer, "product_id": self.soy, "harvest_id": self.harvest,
+            "producer_id": self.producer, "product_id": self.corn, "harvest_id": self.harvest,
             "quantity": 6_000_000, "purchased_on": last_day(), "confirm_negative_balance": true,
         })
     }
@@ -170,7 +170,7 @@ impl World {
     fn harvest_closing(&self) -> Value {
         json!({
             "harvest_id": self.harvest,
-            "products": [{ "product_id": self.soy, "surplus_price_per_sack": 12_000 }],
+            "products": [{ "product_id": self.corn, "surplus_price_per_sack": 12_000 }],
         })
     }
 
@@ -179,7 +179,7 @@ impl World {
     async fn refused_exit(&self) -> String {
         self.created(
             "/movements",
-            json!({ "kind": "entry", "lines": [{ "product_id": self.soy, "harvest_id": self.harvest, "quantity": 1_000_000 }] }),
+            json!({ "kind": "entry", "lines": [{ "product_id": self.corn, "harvest_id": self.harvest, "quantity": 1_000_000 }] }),
         )
         .await;
         let me = self.get("/me").await["data"]["id"].clone();
@@ -223,7 +223,7 @@ impl World {
             (
                 "product-aliases",
                 &ticket["product"]["alias_id"],
-                json!({ "product_id": self.soy }),
+                json!({ "product_id": self.corn }),
             ),
             (
                 "participant-aliases",
@@ -427,7 +427,7 @@ async fn a_paid_grain_purchase_enters_the_stock_once_and_keeps_its_payment(pool:
     world
         .created(
             "/board-prices",
-            json!({ "product_id": world.soy, "effective_at": noon_of(last_month()), "price_per_sack": 10_000 }),
+            json!({ "product_id": world.corn, "effective_at": noon_of(last_month()), "price_per_sack": 10_000 }),
         )
         .await;
     let mut body = world.purchase();

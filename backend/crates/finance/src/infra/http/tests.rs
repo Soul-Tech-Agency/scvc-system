@@ -50,6 +50,7 @@ struct Api {
     carrier: Uuid,
     soybean: Uuid,
     diesel: Uuid,
+    corn: Uuid,
     harvest: Uuid,
     old_harvest: Uuid,
     corn_harvest: Uuid,
@@ -83,7 +84,7 @@ async fn api(pool: &PgPool) -> Api {
         Uuid::now_v7(),
         Uuid::now_v7(),
     );
-    let (soybean, diesel) = (Uuid::now_v7(), Uuid::now_v7());
+    let (soybean, diesel, corn) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
     let (harvest, old_harvest, corn_harvest) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
     let ticket = Uuid::now_v7();
     let partners: Arc<FakePartnerDirectory> = Arc::new(
@@ -102,6 +103,10 @@ async fn api(pool: &PgPool) -> Api {
             .with(
                 company_id,
                 product(diesel, "Diesel S10", "fuel", "diesel_s10", "liter"),
+            )
+            .with(
+                company_id,
+                product(corn, "Milho", "grain", "corn", "kilogram"),
             ),
     );
     let harvests: Arc<FakeHarvestCatalog> = Arc::new(
@@ -236,6 +241,7 @@ async fn api(pool: &PgPool) -> Api {
         carrier,
         soybean,
         diesel,
+        corn,
         harvest,
         old_harvest,
         corn_harvest,
@@ -6990,9 +6996,9 @@ async fn a_harvest_closes_records_its_sobra_and_reopens_through_the_routes(pool:
     let api = api(&pool).await;
     api.stock.set(
         api.company_id,
-        api.soybean,
+        api.corn,
         Some(api.producer),
-        Some(api.harvest),
+        Some(api.corn_harvest),
         48_000_000,
     );
     api.members
@@ -7004,14 +7010,14 @@ async fn a_harvest_closes_records_its_sobra_and_reopens_through_the_routes(pool:
         RefusedExit {
             id: ticket_id,
             scale_code: "1201".to_string(),
-            product_id: api.soybean,
+            product_id: api.corn,
             quantity_grams: 15_000_000,
             customer_id: Some(api.buyer),
             second_weighing_at: "2026-04-22T10:00:00Z".parse().unwrap(),
             old_one_in_review: false,
         },
     );
-    let preview_path = format!("/harvest-closings/preview?harvest_id={}", api.harvest);
+    let preview_path = format!("/harvest-closings/preview?harvest_id={}", api.corn_harvest);
 
     let preview = api.ok(Method::GET, &preview_path, None).await;
     assert_eq!(preview["data"]["tickets_in_review"], 0);
@@ -7030,14 +7036,14 @@ async fn a_harvest_closes_records_its_sobra_and_reopens_through_the_routes(pool:
         product["tickets"][0]["customer_name"],
         "Cerealista Boa Safra"
     );
-    assert_eq!(preview["data"]["harvest_ends_on"], "2026-04-30");
+    assert_eq!(preview["data"]["harvest_ends_on"], "2026-08-31");
 
     let (status, body) = api
         .owner(
             Method::POST,
             "/harvest-closings",
-            Some(json!({ "harvest_id": api.harvest, "products": [
-                { "product_id": api.soybean, "surplus_price_per_sack": 0 }
+            Some(json!({ "harvest_id": api.corn_harvest, "products": [
+                { "product_id": api.corn, "surplus_price_per_sack": 0 }
             ] })),
         )
         .await;
@@ -7046,8 +7052,8 @@ async fn a_harvest_closes_records_its_sobra_and_reopens_through_the_routes(pool:
     let closing = api
         .created(
             "/harvest-closings",
-            json!({ "harvest_id": api.harvest, "products": [
-                { "product_id": api.soybean, "surplus_price_per_sack": 12_000 }
+            json!({ "harvest_id": api.corn_harvest, "products": [
+                { "product_id": api.corn, "surplus_price_per_sack": 12_000 }
             ] }),
         )
         .await;
@@ -7072,9 +7078,9 @@ async fn a_harvest_closes_records_its_sobra_and_reopens_through_the_routes(pool:
     api.deliver(&HarvestSurplusRecorded {
         closing_id: closing["id"].as_str().unwrap().parse().unwrap(),
         company_id: api.company_id,
-        harvest_id: api.harvest,
+        harvest_id: api.corn_harvest,
         movements: vec![HarvestSurplusMovement {
-            product_id: api.soybean,
+            product_id: api.corn,
             movement_id,
         }],
         ticket_ids: vec![ticket_id],
@@ -7095,7 +7101,7 @@ async fn a_harvest_closes_records_its_sobra_and_reopens_through_the_routes(pool:
             Method::GET,
             &format!(
                 "/finance/reports/harvest-position?harvest_id={}",
-                api.harvest
+                api.corn_harvest
             ),
             None,
         )
@@ -7136,7 +7142,7 @@ async fn a_harvest_closes_records_its_sobra_and_reopens_through_the_routes(pool:
             Method::GET,
             &format!(
                 "/harvest-closings?harvest_id={}&status=reopened",
-                api.harvest
+                api.corn_harvest
             ),
             None,
         )
@@ -7151,12 +7157,53 @@ async fn a_harvest_closes_records_its_sobra_and_reopens_through_the_routes(pool:
             Method::GET,
             &format!(
                 "/finance/reports/harvest-position?harvest_id={}",
-                api.harvest
+                api.corn_harvest
             ),
             None,
         )
         .await;
     assert_eq!(position["data"]["closing"], Value::Null);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_soybean_harvest_closes_naming_the_loads_without_an_entry_and_asks_no_price(
+    pool: PgPool,
+) {
+    use crate::application::ports::ticket_directory::RefusedExit;
+
+    let api = api(&pool).await;
+    api.tickets.refuse(
+        api.company_id,
+        Some(api.harvest),
+        RefusedExit {
+            id: Uuid::now_v7(),
+            scale_code: "1201".to_string(),
+            product_id: api.soybean,
+            quantity_grams: 15_000_000,
+            customer_id: Some(api.buyer),
+            second_weighing_at: "2026-04-22T10:00:00Z".parse().unwrap(),
+            old_one_in_review: false,
+        },
+    );
+
+    let closing = api
+        .created(
+            "/harvest-closings",
+            json!({ "harvest_id": api.harvest, "products": [] }),
+        )
+        .await;
+
+    let product = &closing["products"][0];
+    assert_eq!(product["missing_quantity"], 15_000_000);
+    assert_eq!(product["surplus_quantity"], 0);
+    assert_eq!(product["surplus_price_per_sack"], Value::Null);
+    assert_eq!(product["tickets"][0]["ticket_scale_code"], "1201");
+    assert_eq!(product["tickets"][0]["refused"], "lacks_entry");
+    assert!(
+        !outbox_types(&pool)
+            .await
+            .contains(&"HarvestClosed".to_string())
+    );
 }
 
 #[sqlx::test(migrations = false)]
@@ -11098,4 +11145,64 @@ async fn a_commission_offset_in_part_in_full_and_reversed_says_what_was_money(po
             .await;
         assert_eq!(status, StatusCode::FORBIDDEN, "{path}");
     }
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_candidates_of_an_encontro_are_read_by_installment(pool: PgPool) {
+    let api = api(&pool).await;
+    let title = async |kind: &str, partner: Uuid, amounts: &[i64]| {
+        let category = api
+            .created(
+                "/categories",
+                json!({
+                    "name": format!("Encontro {}", Uuid::now_v7()),
+                    "kind": if kind == "payable" { "expense" } else { "income" }
+                }),
+            )
+            .await;
+        let installments: Vec<Value> = amounts
+            .iter()
+            .enumerate()
+            .map(|(month, amount)| {
+                json!({ "due_on": format!("2999-0{}-10", month + 1), "amount": amount })
+            })
+            .collect();
+        api.created(
+            "/titles",
+            json!({
+                "kind": kind, "partner_id": partner, "description": "Conta de exemplo",
+                "category_id": category["id"], "installments": installments
+            }),
+        )
+        .await
+    };
+    let bill = title("payable", api.supplier, &[3_000, 4_000]).await;
+    let of_the_store = title("receivable", api.supplier, &[5_000]).await;
+    let debt = title("receivable", api.producer, &[20_000]).await;
+    let today = crate::enterprise::value_objects::calendar::today();
+    api.created(
+        &format!("/titles/{}/paid-by-other", id(&bill)),
+        json!({
+            "installment_number": 2, "paid_on": today, "reimburse": true,
+            "partner_id": api.producer
+        }),
+    )
+    .await;
+    let path = format!("/titles/{}/encontro-candidates", id(&bill));
+
+    let first = api
+        .ok(Method::GET, &format!("{path}?installment_number=1"), None)
+        .await;
+    let second = api
+        .ok(Method::GET, &format!("{path}?installment_number=2"), None)
+        .await;
+    let missing = api
+        .error(Method::GET, &format!("{path}?installment_number=9"), None)
+        .await;
+
+    assert_eq!(first["meta"]["total"], 1);
+    assert_eq!(first["data"][0]["title_id"], of_the_store["id"]);
+    assert_eq!(second["meta"]["total"], 1);
+    assert_eq!(second["data"][0]["title_id"], debt["id"]);
+    assert_eq!(missing, (StatusCode::NOT_FOUND, "not_found".to_string()));
 }

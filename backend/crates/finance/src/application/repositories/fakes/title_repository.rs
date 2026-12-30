@@ -213,7 +213,11 @@ impl TitleRepository for FakeFinance {
             .filter(|title| {
                 !filter.offsettable
                     || !(title.origin().is_intercompany()
-                        || title.is_reimbursed()
+                        || !title.installments().iter().any(|installment| {
+                            installment.open() > 0
+                                && filter.partner_id.is_some()
+                                && title.creditor_of(installment.number()) == filter.partner_id
+                        })
                         || matches!(
                             title.origin(),
                             TitleOrigin::EmployeePayment(_) | TitleOrigin::MonthlyWithholding(_)

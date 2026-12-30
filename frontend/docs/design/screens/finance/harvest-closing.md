@@ -80,6 +80,8 @@ stateDiagram-v2
 | `Rejected` | **Não lançada no estoque** (`destructive`, `XCircle`) | the cause and what to do, below |
 | none (no sobra) | no badge | "Sem sobra técnica nesta safra." (when the closing took loads and the company's balance covered them: "Sem sobra técnica: o estoque da companhia já cobria as cargas.") |
 
+**A grain without sobra** (soybean; `missing_quantity` not `null`): the block is titled "Cargas recusadas de {produto}" and has no badge. With something missing: "Falta entrada: {246,65 sc} ({14.799 kg})", "Quando a safra foi fechada, estas cargas estavam recusadas por falta de entrada e sem venda. Veja a situação de cada uma no ticket.", "Para virarem venda, registre a entrada que falta e relance cada ticket. Se a entrada ou a carga for um ticket manual, um dono precisa reabrir a safra antes: registre a entrada e feche de novo, e as cargas são lançadas no fechamento.", and the table of the loads with `refused` `lacks_entry` (hidden caption "Cargas que ficaram sem entrada, de {produto}"). The loads with `left_out` come after "Deixadas de fora: continuam recusadas e sem venda." in their own table (hidden caption "Cargas deixadas de fora, de {produto}"), with no entry asked. The loads posted again, beside any of these, come after "As outras cargas cabiam no estoque da companhia e foram lançadas de novo." in their own table. With no refused load kept, "O estoque da companhia já cobria as cargas." or, with no load, "Nenhuma carga ficou sem entrada.".
+
 **A rejected sobra** (AC-9): an `Alert` `destructive` (`role="status"`) inside the block with the title "A sobra não foi lançada no estoque" and, by `surplus_rejection_code`:
 
 | Code | Text |

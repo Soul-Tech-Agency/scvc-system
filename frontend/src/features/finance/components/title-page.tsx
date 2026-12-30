@@ -42,6 +42,7 @@ import {
 } from "../lib/paid-by-other";
 import {
   PAID_BY_OTHER_TEXTS,
+  attachProofName,
   paidToStoreText,
   paidWithLabelText,
   toReimburseText,
@@ -78,7 +79,10 @@ import {
   titleHref,
   titleListPath,
 } from "../lib/paths";
+import { useTitleDocuments } from "../documents/api/hooks";
 import { documentInfoOf } from "../documents/lib/info";
+import { MAX_DOCUMENTS } from "../documents/lib/labels";
+import { AttachDocumentDialog } from "../documents/components/attach-document-dialog";
 import { DocumentsSection } from "../documents/components/documents-section";
 import { RECEIPT_COLUMN, SettlementReceiptCell } from "../documents/components/settlement-receipt-cell";
 import { BlocksSkeleton, TitleSkeleton } from "./detail-parts";
@@ -380,10 +384,12 @@ function InstallmentReimbursement({
   installment,
   store,
   onUndo,
+  onAttachProof,
 }: {
   installment: Installment;
   store: string | null;
   onUndo: ((number: number) => void) | null;
+  onAttachProof: (() => void) | null;
 }) {
   const reimbursement = pendingReimbursementOf(installment);
   if (!reimbursement) return null;
@@ -391,6 +397,18 @@ function InstallmentReimbursement({
     <span className="flex flex-col items-start gap-1 text-sm whitespace-normal wrap-anywhere">
       <span className="font-medium">{toReimburseText(reimbursement.partner_name)}</span>
       <span className="text-muted-foreground">{paidToStoreText(store, reimbursement.paid_on)}</span>
+      {onAttachProof ? (
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          aria-label={attachProofName(installment.number)}
+          className="h-auto min-h-8 whitespace-normal max-md:min-h-11"
+          onClick={onAttachProof}
+        >
+          {PAID_BY_OTHER_TEXTS.attachProof}
+        </Button>
+      ) : null}
       {onUndo ? (
         <Button
           type="button"
@@ -415,6 +433,7 @@ function InstallmentsSection({
   headingRef,
   onSettle,
   onUndoReimbursement,
+  onAttachProof,
 }: {
   title: TitleDetail;
   kind: TitleKind;
@@ -423,6 +442,7 @@ function InstallmentsSection({
   headingRef: RefObject<HTMLHeadingElement | null>;
   onSettle: (number: number) => void;
   onUndoReimbursement: ((number: number) => void) | null;
+  onAttachProof: (() => void) | null;
 }) {
   const isDesktop = useMediaQuery("(min-width: 768px)", true);
   const showNotCharged = notChargedAmount > 0;
@@ -508,6 +528,7 @@ function InstallmentsSection({
                         installment={installment}
                         store={title.partner_name}
                         onUndo={onUndoReimbursement}
+                        onAttachProof={onAttachProof}
                       />
                     </span>
                   </TableCell>
@@ -552,6 +573,7 @@ function InstallmentsSection({
                 installment={installment}
                 store={title.partner_name}
                 onUndo={onUndoReimbursement}
+                onAttachProof={onAttachProof}
               />
               {settleButton(installment, true)}
             </li>
@@ -998,7 +1020,10 @@ function TitleView({
   const [markingOther, setMarkingOther] = useState(false);
   const [undoing, setUndoing] = useState<UndoTarget | null>(null);
   const [confirmingUndo, setConfirmingUndo] = useState(false);
+  const [attachingProof, setAttachingProof] = useState(false);
   const reimbursed = peopleToReimburse(title);
+  const documentsRestricted = documentInfoOf(title).documents_restricted;
+  const ownDocuments = useTitleDocuments(title.id, { enabled: !documentsRestricted }).data?.own.length ?? 0;
   const focusInstallments = (event: Event) => {
     if (!settled.current) return;
     settled.current = false;
@@ -1153,6 +1178,9 @@ function TitleView({
         headingRef={installmentsHeading}
         onSettle={(number) => setSettling({ number })}
         onUndoReimbursement={canReverse ? (number) => askUndo({ number, payment: null }) : null}
+        onAttachProof={
+          (canSettle || canUpdate) && !documentsRestricted && ownDocuments < MAX_DOCUMENTS ? () => setAttachingProof(true) : null
+        }
       />
       <SettlementsSection
         title={{ ...title, settlements: listedSettlements }}
@@ -1215,6 +1243,16 @@ function TitleView({
         }}
         onCloseAutoFocus={focusInstallments}
       />
+      {attachingProof ? (
+        <AttachDocumentDialog
+          open
+          onOpenChange={setAttachingProof}
+          target={{ kind: "title", id: title.id, label: title.description }}
+          description={PAID_BY_OTHER_TEXTS.proofHelp}
+          existingCount={ownDocuments}
+          preset={{ type: "outro", description: PAID_BY_OTHER_TEXTS.proofDescription }}
+        />
+      ) : null}
       <UndoPaidByOtherDialog
         target={undoing}
         titleId={title.id}

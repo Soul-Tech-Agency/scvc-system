@@ -12,9 +12,11 @@ use crate::application::usecases::reversal::retire_undone;
 use crate::application::usecases::title::{TitleView, check_version, label_ids};
 use crate::application::usecases::{Labels, Ports, Repositories, invalid, load_labels, rule};
 use crate::enterprise::entities::offset::{FORGOTTEN_REASON, reversal_is_final};
+use crate::enterprise::entities::title::Title;
 use crate::enterprise::value_objects::not_charged_reason::NotChargedReason;
 use crate::enterprise::value_objects::offset_purpose::OffsetPurpose;
 use crate::enterprise::value_objects::period_touch::PeriodTouch;
+use crate::enterprise::value_objects::title_kind::TitleKind;
 
 pub const OFFSET_IS_INTERCOMPANY: &str =
     "Este Não cobrado vale para as duas companhias. Estorne pelo acerto entre companhias.";
@@ -125,7 +127,14 @@ impl ReverseOffsetUseCase {
             .ok_or(UseCaseError::NotFound("title"))?;
         check_version(&titles[acting], Some(request.version))?;
         let before = titles[acting].clone();
-        let reason = match titles[acting].partner_id() {
+        // Both sides of an encontro are with the partner of the receivable: the payable may be a
+        // bill he paid for the company, still named after the store.
+        let partner_id = titles
+            .iter()
+            .find(|title| encontro && title.kind() == TitleKind::Receivable)
+            .unwrap_or(&titles[acting])
+            .partner_id();
+        let reason = match partner_id {
             Some(partner_id)
                 if encontro && !self.ports.partners.exists(company_id, partner_id).await? =>
             {
@@ -151,6 +160,9 @@ impl ReverseOffsetUseCase {
             ("finance.title.not_charged_reverse", "title", title.id())
         };
         let other = titles.iter().find(|other| other.id() != title.id());
+        let mut subjects: Vec<Uuid> = titles.iter().filter_map(Title::partner_id).collect();
+        subjects.sort_unstable();
+        subjects.dedup();
 
         let action = ActionPerformed::new(actor, action_name, entity, entity_id)
             .after(json!({
@@ -172,7 +184,7 @@ impl ReverseOffsetUseCase {
                 "/other_title/description",
             ])
             .read_permission(READ_PERMISSION)
-            .subject_ids(title.partner_id());
+            .subject_ids(subjects);
         let mut changes = Changes::audited(action);
         changes
             .periods

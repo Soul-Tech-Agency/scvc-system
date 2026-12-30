@@ -54,7 +54,7 @@ fn encontro_lines(state: &State, company_id: Uuid, filter: &EncontroFilter) -> V
                 settled_on: offset.settled_on(),
                 amount: offset.amount(),
                 reason: offset.reason().map(str::to_string),
-                partner_id: payable.partner_id(),
+                partner_id: receivable.partner_id(),
                 payable: EncontroLineSide {
                     title_id: payable.id(),
                     description: payable.description().to_string(),

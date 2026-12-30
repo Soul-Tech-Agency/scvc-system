@@ -40,6 +40,7 @@ import {
   newHarvestClosingPath,
   ticketPath,
 } from "../lib/paths";
+import { hasTechnicalSurplus } from "../schemas/harvest-closing-schema";
 import { CarriedSurplus, TotalResult } from "./harvest-closing-form-page";
 import { HarvestProductFigures } from "./harvest-product-figures";
 import { ReopenHarvestClosingDialog } from "./reopen-harvest-closing-dialog";
@@ -74,6 +75,14 @@ export const HARVEST_CLOSING_TEXTS = {
   viewAdjustment: "Ver o ajuste no estoque",
   noSurplus: "Sem sobra técnica nesta safra.",
   coveredSurplus: "Sem sobra técnica: o estoque da companhia já cobria as cargas.",
+  nothingMissing: "Nenhuma carga ficou sem entrada.",
+  coveredLoads: "O estoque da companhia já cobria as cargas.",
+  missingThen:
+    "Quando a safra foi fechada, estas cargas estavam recusadas por falta de entrada e sem venda. Veja a situação de cada uma no ticket.",
+  missingHelp:
+    "Para virarem venda, registre a entrada que falta e relance cada ticket. Se a entrada ou a carga for um ticket manual, um dono precisa reabrir a safra antes: registre a entrada e feche de novo, e as cargas são lançadas no fechamento.",
+  leftOut: "Deixadas de fora: continuam recusadas e sem venda.",
+  repostedLoads: "As outras cargas cabiam no estoque da companhia e foram lançadas de novo.",
   carriedHelp: "Vem de um fechamento reaberto.",
   lastLine: "Cargas recusadas depois do fechamento não entram aqui. Registre-as à mão: um ajuste de estoque e, depois, o relançamento do ticket.",
   lastLineOwner:
@@ -127,12 +136,12 @@ function SurplusBadge({ status }: { status: string | null }) {
   return null;
 }
 
-function LoadsTable({ product, name }: { product: ClosingProduct; name: string }) {
+function LoadsTable({ tickets, caption }: { tickets: ClosingProduct["tickets"]; caption: string }) {
   const canReadTickets = useCan("ticket:read");
   return (
     <div className="surface">
       <Table className="max-sm:block max-sm:[&_tbody]:block max-sm:[&_thead]:sr-only">
-        <caption className="sr-only">{`Cargas que formaram a sobra de ${name}`}</caption>
+        <caption className="sr-only">{caption}</caption>
         <TableHeader>
           <TableRow className="hover:bg-transparent">
             <TableHead scope="col" className="bg-muted px-3">
@@ -153,7 +162,7 @@ function LoadsTable({ product, name }: { product: ClosingProduct; name: string }
           </TableRow>
         </TableHeader>
         <TableBody>
-          {product.tickets.map((ticket) => {
+          {tickets.map((ticket) => {
             const code = ticket.ticket_scale_code ?? EMPTY_VALUE;
             return (
               <TableRow key={ticket.ticket_id} className="hover:bg-transparent max-sm:flex max-sm:flex-col max-sm:py-2">
@@ -184,6 +193,21 @@ function LoadsTable({ product, name }: { product: ClosingProduct; name: string }
   );
 }
 
+function MissingEntry({ product }: { product: ClosingProduct }) {
+  const missing = product.missing_quantity ?? 0;
+  if (missing === 0) {
+    if (product.tickets.some((ticket) => ticket.refused !== null)) return null;
+    return <p>{product.tickets.length > 0 ? HARVEST_CLOSING_TEXTS.coveredLoads : HARVEST_CLOSING_TEXTS.nothingMissing}</p>;
+  }
+  return (
+    <div className="flex flex-col gap-1">
+      <p className="font-medium tabular-nums">{`Falta entrada: ${sacks(missing)} (${formatQuantity(missing, "kg")})`}</p>
+      <p>{HARVEST_CLOSING_TEXTS.missingThen}</p>
+      <p>{HARVEST_CLOSING_TEXTS.missingHelp}</p>
+    </div>
+  );
+}
+
 function SurplusBlock({
   product,
   closing,
@@ -203,15 +227,21 @@ function SurplusBlock({
   const id = product.product_id;
   const status = product.surplus_status;
   const hasSurplus = product.surplus_quantity > 0;
+  const withSurplus = hasTechnicalSurplus(product);
+  const lacking = product.tickets.filter((ticket) => ticket.refused === "lacks_entry");
+  const leftOut = product.tickets.filter((ticket) => ticket.refused === "left_out");
+  const reposted = product.tickets.filter((ticket) => ticket.refused === null);
 
   return (
     <section aria-labelledby={`sobra-${id}`} className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-        <h3 id={`sobra-${id}`} className="font-semibold">{`Sobra técnica de ${name}`}</h3>
+        <h3 id={`sobra-${id}`} className="font-semibold">{withSurplus ? `Sobra técnica de ${name}` : `Cargas recusadas de ${name}`}</h3>
         <SurplusBadge status={status} />
       </div>
       <CarriedSurplus product={product} help={HARVEST_CLOSING_TEXTS.carriedHelp} />
-      {hasSurplus ? (
+      {!withSurplus ? (
+        <MissingEntry product={product} />
+      ) : hasSurplus ? (
         <p className="tabular-nums">
           {`${sacks(product.surplus_quantity)} (${formatQuantity(product.surplus_quantity, "kg")}) × ${
             product.surplus_price_per_sack === null ? EMPTY_VALUE : `${formatMoney(product.surplus_price_per_sack)} / sc`
@@ -255,7 +285,20 @@ function SurplusBlock({
           </AlertDescription>
         </Alert>
       ) : null}
-      {product.tickets.length > 0 ? <LoadsTable product={product} name={name} /> : null}
+      {lacking.length > 0 ? <LoadsTable tickets={lacking} caption={`Cargas que ficaram sem entrada, de ${name}`} /> : null}
+      {leftOut.length > 0 ? (
+        <>
+          <p>{HARVEST_CLOSING_TEXTS.leftOut}</p>
+          <LoadsTable tickets={leftOut} caption={`Cargas deixadas de fora, de ${name}`} />
+        </>
+      ) : null}
+      {lacking.length + leftOut.length > 0 && reposted.length > 0 ? <p>{HARVEST_CLOSING_TEXTS.repostedLoads}</p> : null}
+      {reposted.length > 0 ? (
+        <LoadsTable
+          tickets={reposted}
+          caption={withSurplus ? `Cargas que formaram a sobra de ${name}` : `Cargas lançadas de novo, de ${name}`}
+        />
+      ) : null}
       {status === RECORDED && product.tickets.length > 0 ? (
         <p className="text-sm text-muted-foreground">{HARVEST_CLOSING_TEXTS.loadsSentence}</p>
       ) : null}
