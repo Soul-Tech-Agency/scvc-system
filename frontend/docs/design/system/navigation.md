@@ -45,6 +45,7 @@ Entries defined by the stock and audit specs (backlog #4 and #5); both groups se
 | Estoque | Saldos | `/estoque/saldos` | `Boxes` | `stock_balance:read` |
 | Estoque | Movimentos | `/estoque/movimentos` | `ArrowLeftRight` | `movement:read` |
 | Estoque | Produtos | `/estoque/produtos` | `Package` | `product:read` |
+| Estoque | Resíduo da limpeza | `/estoque/residuo-da-limpeza` | `Recycle` | `product:read`; `grain_merchant` only (`screens/inventory/residue-settings.md`) |
 | Estoque | Safras | `/estoque/safras` | `Sprout` | `harvest:read`; on a `grain_merchant` also `finance_report:read` (the closings only) |
 | Auditoria | Alterações | `/auditoria/alteracoes` | `History` | `change_record:read` |
 | Auditoria | Requisições | `/auditoria/requisicoes` | `Activity` | `request_record:read` |

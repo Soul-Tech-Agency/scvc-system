@@ -191,6 +191,8 @@ No new stored data: the ticket already holds the `Customer` and `Carrier` partic
 
 ### D7.1 Settings
 
+**Older than the API; superseded by R7.6 and `backend/crates/inventory/docs/products-and-harvests.md` (Residue settings):** only the owner, in person, changes the settings, the compare-and-set is `expected_residue_product_id` (there is no `version`), and a residue product is never a `Grain` product.
+
 `inventory.products.residue_product_id UUID NULL`, FK `(company_id, residue_product_id)` → `products (company_id, id)`; CHECK `residue_product_id IS NULL OR residue_product_id <> id`. Rules (use case): only a `Grain` product has one; the residue product exists in the company, is not removed, is measured in kilograms (422 `product_not_in_kilograms`), is not the grain itself, and has no residue product of its own; if it is a `Grain` product it must be of the same crop (422 `residue_product_crop_mismatch`, so the entry can take the ticket's harvest). Removing a product that is some grain's residue product is refused (422 `product_is_residue_product`, "Este produto é o resíduo da limpeza de {grão}. Tire-o da configuração antes de remover.").
 Routes (company kind `GrainMerchant` only, the existing kind gate): `GET /residue-settings` (owner or `product:read`) → one row per grain product; `PUT /residue-settings` `[{ grain_product_id, residue_product_id | null, version }]` (owner or `product:update`, designer Q-R1 recommended), one transaction, all or nothing, each row versioned by the product's `version` (409 `conflict`). Changing it moves no stock (designer Q-R2: the old balance stays in the old product). Audit `inventory.residue_setting.update` per changed product.
 
