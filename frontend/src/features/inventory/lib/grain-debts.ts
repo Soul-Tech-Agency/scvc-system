@@ -67,7 +67,7 @@ export const OFFSET_TEXTS = {
   pending: "Abatendo...",
   undo: "Estornar",
   undoTitle: "Estornar o abatimento",
-  undoDone: "Abatimento estornado. O grão voltou ao saldo e a dívida reabriu.",
+  undoDone: "Abatimento estornado. O grão voltou ao saldo da outra safra.",
 };
 
 export const WAIVE_TEXTS = {
@@ -81,7 +81,7 @@ export const WAIVE_TEXTS = {
   undo: "Estornar",
   undoTitle: "Estornar o «Não cobrar»",
   undoReasonRequired: "Escreva o motivo do estorno (pelo menos 10 caracteres).",
-  undoDone: "«Não cobrar» estornado. A dívida reabriu.",
+  undoDone: "«Não cobrar» estornado. O produto voltou ao estoque da companhia.",
 };
 
 export const CHARGE_UNDO_TEXTS = {
