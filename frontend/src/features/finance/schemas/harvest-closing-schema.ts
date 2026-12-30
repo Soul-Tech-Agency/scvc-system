@@ -13,7 +13,7 @@ export const HARVEST_CLOSING_MESSAGES = {
 };
 
 export const REOPEN_REASON_MIN = 10;
-export const REOPEN_REASON_MAX = 500;
+export const REOPEN_REASON_MAX = 10_000;
 
 export type ClosingProductInput = { included: string[]; price: NumberFieldValue };
 

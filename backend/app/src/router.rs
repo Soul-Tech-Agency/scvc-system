@@ -19,9 +19,10 @@ use utoipa_scalar::{Scalar, Servable};
 use crate::adapters::{
     AuditStockChanges, AuditTaxRuleHistory, DashboardCatalogOptions, DashboardEvaluationSources,
     DashboardSavedCards, FarmingFieldDirectory, FarmingGrainMerchantTickets,
-    FarmingPlantingDirectory, FinanceCostDirectory, FinanceExpensePaymentDirectory,
-    FinanceGrainDebtDirectory, FinanceHarvestClosingDirectory, FinancePayrollDirectory,
-    FinancePlantingExpenses, FinanceSalaryDirectory, FinanceUndoGuard, FiscalNoteDirectory,
+    FarmingPlantingDirectory, FinanceClosedMonths, FinanceCostDirectory,
+    FinanceExpensePaymentDirectory, FinanceGrainDebtDirectory, FinanceHarvestClosingDirectory,
+    FinancePayrollDirectory, FinancePlantingExpenses, FinanceSalaryDirectory,
+    FinanceTicketLinkDirectory, FinanceUndoGuard, FiscalNoteDirectory,
     InventoryFinanceClosedHarvests, InventoryHarvestCatalog, InventoryManualExits,
     InventoryProductCatalog, InventoryStockDirectory, PartyAssistantCompanyDirectory,
     PartyAuthActorDirectory, PartyCompanyDirectory, PartyMemberDirectory, PartyMembershipDirectory,
@@ -304,6 +305,8 @@ fn api_routes(
     let memberships = Arc::new(PartyMembershipDirectory::new(pool.clone()));
     let products = Arc::new(InventoryProductCatalog::new(pool.clone()));
     let harvests = Arc::new(InventoryHarvestCatalog::new(pool.clone()));
+    let closed_months = Arc::new(FinanceClosedMonths::new(pool.clone()));
+    let closed_months_of_writes = Arc::new(FinanceClosedMonths::apart(&pool));
     let closed_harvests = Arc::new(InventoryFinanceClosedHarvests::new(pool.clone()));
     let grain_debt_finance = Arc::new(FinanceGrainDebtDirectory::new(pool.clone()));
 
@@ -374,6 +377,7 @@ fn api_routes(
                 Arc::new(FinanceHarvestClosingDirectory::new(pool.clone())),
                 Arc::new(WeighingCoveredTickets),
                 Arc::new(FinanceUndoGuard::new(pool.clone())),
+                closed_months_of_writes.clone(),
                 config.inventory_batch,
                 inventory::GrainDebtDirectories {
                     shareholders: grain_debt_finance.clone(),
@@ -400,6 +404,7 @@ fn api_routes(
                 gateways.scale_program.clone(),
                 closed_harvests.clone(),
                 Arc::new(InventoryManualExits::new(pool.clone())),
+                closed_months.clone(),
             ),
             weighing::COMPANY_KINDS,
         ))
@@ -411,6 +416,14 @@ fn api_routes(
                 harvests.clone(),
                 memberships.clone(),
                 closed_harvests,
+                closed_months,
+            ),
+            weighing::COMPANY_KINDS,
+        ))
+        .merge(company_kind::serving(
+            weighing::ticket_links_router(
+                pool.clone(),
+                Arc::new(FinanceTicketLinkDirectory::new(pool.clone())),
             ),
             weighing::COMPANY_KINDS,
         ))
@@ -584,6 +597,7 @@ fn api_routes(
                     fields: Arc::new(FarmingFieldDirectory::new(pool.clone())),
                     finance: Arc::new(FinancePayrollDirectory::new(pool.clone())),
                     storage: gateways.file_storage.clone(),
+                    closed_months: closed_months_of_writes,
                 },
                 staged.clone(),
             ),
@@ -643,6 +657,21 @@ fn api_routes(
             gateways.file_storage.clone(),
         ),
         finance::SHAREHOLDER_COMPANY_KINDS,
+    ));
+    let routes = routes.merge(company_kind::serving(
+        finance::withholdings_router(
+            pool.clone(),
+            partners.clone(),
+            products.clone(),
+            harvests.clone(),
+            Arc::new(WeighingTicketDirectory::new(pool.clone())),
+            Arc::new(InventoryStockDirectory::new(pool.clone())),
+            Arc::new(PartyMemberDirectory::new(pool.clone())),
+            Arc::new(FarmingPlantingDirectory::new(pool.clone())),
+            Arc::new(ProcurementPurchaseRequestDirectory::new(pool.clone())),
+            gateways.file_storage.clone(),
+        ),
+        finance::WITHHOLDING_COMPANY_KINDS,
     ));
 
     let routes = match &config.assistant {
@@ -748,6 +777,7 @@ pub fn build_internal(pool: PgPool, media: &MediaConfig) -> Result<Router, crate
 
 #[cfg(test)]
 mod tests {
+    mod accepted_before_the_close;
     mod cameras_wiring;
     mod dashboard_wiring;
     mod documents_app_integration;
@@ -785,6 +815,10 @@ mod tests {
     mod qa_payroll_pa1;
     mod qa_s5;
 
+    fn closed_months(pool: &sqlx::PgPool) -> Arc<dyn weighing::ClosedMonths> {
+        Arc::new(FinanceClosedMonths::new(pool.clone()))
+    }
+
     fn config(environment: Environment) -> Config {
         Config {
             assistant: None,
@@ -808,6 +842,7 @@ mod tests {
             awaiting_alert_mode: weighing::AwaitingAlertMode::Hourly,
             messaging: crate::config::Messaging::Log,
             certificate_key: [7; 32],
+            technical_supplier: fiscal::TechnicalSupplier::default(),
             file_storage: crate::config::FileStorageSettings::Local,
             scale_app_download_base_url: None,
             fiscal_retention_purge_enabled: false,
@@ -3391,7 +3426,7 @@ mod tests {
         let (_, _, after_the_purge) = api
             .call("GET", &uri, Some(&token), Some(&company), None)
             .await;
-        assert_eq!(after_the_purge["meta"]["total"], 3, "{after_the_purge}");
+        assert_eq!(after_the_purge["meta"]["total"], 4, "{after_the_purge}");
         let text = after_the_purge.to_string();
         for personal in [
             "João",
@@ -3405,7 +3440,15 @@ mod tests {
         }
         for record in after_the_purge["data"].as_array().unwrap() {
             assert!(record["anonymized_at"].is_string(), "{record}");
-            assert_eq!(record["actor_name"], "Dora");
+            if record["actor_kind"] == "system" {
+                assert_eq!(record["action"], "finance.partner_purged", "{record}");
+                assert!(
+                    record["before"].is_null() && record["after"].is_null(),
+                    "{record}"
+                );
+            } else {
+                assert_eq!(record["actor_name"], "Dora");
+            }
         }
         let (still_there, in_plain_text): (i64, i64) = sqlx::query_as(
             "SELECT
@@ -4324,7 +4367,7 @@ mod tests {
             assert_eq!(status, StatusCode::OK, "{answer}");
         }
         assert_eq!(
-            weighing::request_ticket_stock(api.pool.clone(), None)
+            weighing::request_ticket_stock(api.pool.clone(), closed_months(&api.pool), None)
                 .await
                 .unwrap(),
             1
@@ -4410,7 +4453,7 @@ mod tests {
             assert_eq!(status, StatusCode::OK, "{answer}");
         }
         assert_eq!(
-            weighing::request_ticket_stock(api.pool.clone(), None)
+            weighing::request_ticket_stock(api.pool.clone(), closed_months(&api.pool), None)
                 .await
                 .unwrap(),
             1
@@ -4643,9 +4686,13 @@ mod tests {
         }
 
         async fn to_stock(&self) {
-            weighing::request_ticket_stock(self.api.pool.clone(), None)
-                .await
-                .unwrap();
+            weighing::request_ticket_stock(
+                self.api.pool.clone(),
+                closed_months(&self.api.pool),
+                None,
+            )
+            .await
+            .unwrap();
             self.api.dispatcher.deliver_pending().await;
         }
 
@@ -4847,7 +4894,7 @@ mod tests {
             .call(
                 "POST",
                 &format!("/tickets/{maria_in}/revert"),
-                Some(json!({})),
+                Some(json!({ "reason": "Peso errado" })),
             )
             .await;
         assert_eq!(status, StatusCode::OK, "{reverting}");
@@ -4911,17 +4958,18 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(
-            weighing::request_ticket_stock(api.pool.clone(), None)
+            weighing::request_ticket_stock(api.pool.clone(), closed_months(&api.pool), None)
                 .await
                 .unwrap(),
             0
         );
 
-        let reposted = weighing::repost_due_tickets(api.pool.clone(), None)
-            .await
-            .unwrap();
+        let reposted =
+            weighing::repost_due_tickets(api.pool.clone(), closed_months(&api.pool), None)
+                .await
+                .unwrap();
         api.dispatcher.deliver_pending().await;
-        let again = weighing::repost_due_tickets(api.pool.clone(), None)
+        let again = weighing::repost_due_tickets(api.pool.clone(), closed_months(&api.pool), None)
             .await
             .unwrap();
         api.dispatcher.deliver_pending().await;
@@ -5988,6 +6036,90 @@ mod tests {
         assert_eq!(farm_body["error"]["code"], "not_found");
         assert_eq!(of_anonymous, StatusCode::UNAUTHORIZED);
         assert_eq!(write_of_farm, StatusCode::NOT_FOUND);
+    }
+
+    #[sqlx::test]
+    async fn the_withheld_taxes_exist_only_for_grain_merchants(pool: PgPool) {
+        let api = Running::start(pool.clone()).await;
+        let token = api.sign_up_and_log_in().await;
+        let grain_merchant = api.company_of(&token).await;
+        let (status, _, body) = api
+            .call(
+                "POST",
+                "/companies",
+                Some(&token),
+                None,
+                Some(json!({
+                    "name": "Fazenda Santa Rita",
+                    "document": "11.444.777/0001-61",
+                    "kind": "farm"
+                })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+        let farm = body["data"]["id"].as_str().unwrap().to_string();
+        let id = Uuid::now_v7();
+        sqlx::query(
+            "INSERT INTO finance.withholding_taxes
+             (id, company_id, name, rate, withheld_by_default, active, payee_id, due_day, created_at)
+             VALUES ($1, $2, 'Funrural', 163, true, true, $3, 20, now())",
+        )
+        .bind(id)
+        .bind(farm.parse::<Uuid>().unwrap())
+        .bind(Uuid::now_v7())
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        let (of_merchant, _, merchant_body) = api
+            .call(
+                "GET",
+                "/withholding-taxes",
+                Some(&token),
+                Some(&grain_merchant),
+                None,
+            )
+            .await;
+        let (of_anonymous, _, _) = api
+            .call("GET", "/withholding-taxes", None, None, None)
+            .await;
+        assert_eq!(of_merchant, StatusCode::OK, "{merchant_body}");
+        assert_eq!(of_anonymous, StatusCode::UNAUTHORIZED);
+
+        for (method, path) in [
+            ("GET", "/withholding-taxes".to_string()),
+            ("POST", "/withholding-taxes".to_string()),
+            ("GET", format!("/withholding-taxes/{id}")),
+            ("PATCH", format!("/withholding-taxes/{id}")),
+            ("DELETE", format!("/withholding-taxes/{id}")),
+            ("GET", format!("/producer-withholdings/{id}")),
+            ("PATCH", format!("/producer-withholdings/{id}")),
+            (
+                "GET",
+                "/purchase-withholdings?from=2026-03-01&to=2026-03-31".to_string(),
+            ),
+            ("GET", "/withholding-notices".to_string()),
+            (
+                "POST",
+                "/purchase-withholdings/recompute-competence".to_string(),
+            ),
+        ] {
+            let sent = matches!(method, "POST" | "PATCH").then(|| json!({}));
+            let (status, _, body) = api
+                .call(method, &path, Some(&token), Some(&farm), sent)
+                .await;
+            assert_eq!(status, StatusCode::NOT_FOUND, "{method} {path}: {body}");
+            assert_eq!(body["error"]["code"], "not_found", "{method} {path}");
+        }
+
+        let kept: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM finance.withholding_taxes WHERE id = $1 AND deleted_at IS NULL",
+        )
+        .bind(id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(kept, 1);
     }
 
     #[sqlx::test]
@@ -8983,7 +9115,8 @@ mod tests {
                     },
                     "series": 1,
                     "last_homologation_number": 0,
-                    "last_production_number": 0
+                    "last_production_number": 0,
+                    "payment_means": "15"
                 })),
             )
             .await;

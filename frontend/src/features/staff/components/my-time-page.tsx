@@ -108,7 +108,7 @@ function DayDetail({ day, open, onOpenChange }: { day: SheetDay | null; open: bo
                       Desconsiderada
                     </h3>
                     {disregarded.map((punch) => (
-                      <p key={punch.id} className="text-sm">
+                      <p key={punch.id} className="text-sm wrap-anywhere">
                         <s className="tabular-nums">{formatTime(punch.punched_at)}</s>{" "}
                         {`Motivo: ${disregardOf(punch)?.reason ?? ""}`}
                       </p>

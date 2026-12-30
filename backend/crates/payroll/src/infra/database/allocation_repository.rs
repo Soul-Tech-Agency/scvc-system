@@ -1,4 +1,5 @@
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
+use std::sync::Arc;
 
 use async_trait::async_trait;
 use chrono::{DateTime, NaiveDate, Utc};
@@ -8,17 +9,30 @@ use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
 use super::corrupt;
+use super::open_month::ensure_open;
+use crate::application::ports::closed_months::ClosedMonths;
+#[cfg(test)]
+use crate::application::ports::fakes::closed_months::FakeClosedMonths;
 use crate::application::repositories::traits::allocation_repository::AllocationRepository;
 use crate::enterprise::entities::allocation::{Allocation, AllocationSplit, Share};
 use crate::enterprise::value_objects::competence::Competence;
 
 pub struct PgAllocationRepository {
     pool: PgPool,
+    closed_months: Arc<dyn ClosedMonths>,
 }
 
 impl PgAllocationRepository {
-    pub fn new(pool: PgPool) -> Self {
-        Self { pool }
+    pub fn new(pool: PgPool, closed_months: Arc<dyn ClosedMonths>) -> Self {
+        Self {
+            pool,
+            closed_months,
+        }
+    }
+
+    #[cfg(test)]
+    pub fn with_open_months(pool: PgPool) -> Self {
+        Self::new(pool, Arc::new(FakeClosedMonths::default()))
     }
 }
 
@@ -157,6 +171,13 @@ impl AllocationRepository for PgAllocationRepository {
         action: &ActionPerformed,
     ) -> Result<(), RepositoryError> {
         let mut tx = self.pool.begin().await?;
+        let periods: BTreeSet<(Uuid, NaiveDate)> = allocations
+            .iter()
+            .map(|allocation| (allocation.company_id(), allocation.valid_from().first_day()))
+            .collect();
+        for (company_id, month) in periods {
+            ensure_open(&mut tx, self.closed_months.as_ref(), company_id, month).await?;
+        }
         for allocation in allocations {
             sqlx::query(
                 "UPDATE payroll.allocations SET superseded_at = $5
@@ -185,6 +206,13 @@ impl AllocationRepository for PgAllocationRepository {
         action: &ActionPerformed,
     ) -> Result<bool, RepositoryError> {
         let mut tx = self.pool.begin().await?;
+        ensure_open(
+            &mut tx,
+            self.closed_months.as_ref(),
+            company_id,
+            competence.first_day(),
+        )
+        .await?;
         let cleared = sqlx::query(
             "UPDATE payroll.allocations SET superseded_at = now()
              WHERE company_id = $1 AND employee_id = $2 AND scope = 'month' AND valid_from = $3

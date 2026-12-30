@@ -399,7 +399,7 @@ mod tests {
         })
         .await;
         let long = edit(UpdateObservationRequest {
-            text: Some("t".repeat(2_001)),
+            text: Some("t".repeat(10_001)),
             ..change(observation.id())
         })
         .await;

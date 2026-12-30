@@ -513,7 +513,7 @@ function ClosingView({ id }: { id: string }) {
             <Alert variant="warning" role="status">
               <TriangleAlert aria-hidden="true" />
               <AlertTitle>{HARVEST_CLOSING_TEXTS.reopenedTitle}</AlertTitle>
-              <AlertDescription>
+              <AlertDescription className="wrap-anywhere">
                 {`Reaberto em ${formatDate(data.reopened_at)} por ${nameOrExMember(data.reopened_by_name)}. Motivo: ${
                   data.reopen_reason ?? EMPTY_VALUE
                 }. Os números abaixo são os que ficaram guardados em ${formatDate(

@@ -3,6 +3,8 @@ pub mod attach_target;
 pub mod bank_statement;
 pub mod barter;
 pub mod board_price;
+#[cfg(test)]
+mod broker_bill_month_tests;
 pub mod brokerage;
 pub mod card;
 pub mod card_label;
@@ -17,10 +19,13 @@ pub mod contract_link;
 pub mod contracts_totals;
 pub mod document;
 pub mod employee_payment;
+pub mod encontro;
+pub mod encontro_list;
 pub mod expense_report;
 pub mod fixation;
 #[cfg(test)]
 pub(crate) mod fixtures;
+pub mod forget_encontro_reasons;
 pub mod freight;
 pub mod harvest_closing;
 pub mod harvest_position;
@@ -517,6 +522,7 @@ pub struct Labels {
     not_charged: HashMap<Uuid, Vec<NotChargedOfTitles>>,
     not_charged_shares: HashMap<(Uuid, i16), i64>,
     reversed_shares: HashMap<(Uuid, i16), i64>,
+    encontro_shares: HashMap<(Uuid, i16), i64>,
 }
 
 fn share_of(shares: &HashMap<(Uuid, i16), i64>, title_id: Uuid, number: Option<i16>) -> i64 {
@@ -551,6 +557,11 @@ impl Labels {
     /// loaded with [`not_charged_share`](Self::not_charged_share) and never part of it.
     pub fn reversed_share(&self, title_id: Uuid, number: Option<i16>) -> i64 {
         share_of(&self.reversed_shares, title_id, number)
+    }
+
+    /// What a live encontro settled of the title's installment (or of the whole title with `None`).
+    pub fn encontro_share(&self, title_id: Uuid, number: Option<i16>) -> i64 {
+        share_of(&self.encontro_shares, title_id, number)
     }
 
     /// Whether the producer is the seller of an open contract of the product; `None` when the
@@ -1070,6 +1081,7 @@ pub async fn load_labels(
             let key = (share.title_id, share.installment_number);
             labels.not_charged_shares.insert(key, share.amount);
             labels.reversed_shares.insert(key, share.reversed);
+            labels.encontro_shares.insert(key, share.encontro);
         }
     }
     let not_charged_ids = unique(ids.not_charged_titles);
@@ -1096,6 +1108,7 @@ pub async fn load_labels(
                     .push(NotChargedOfTitles {
                         offset: entry.offset.clone(),
                         settlements,
+                        commission_reversed: entry.commission_reversed,
                     });
             }
         }

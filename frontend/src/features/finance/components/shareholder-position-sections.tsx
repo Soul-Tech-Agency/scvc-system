@@ -20,6 +20,7 @@ import type {
   ShareholderPayableLine,
   ShareholderTitleLine,
 } from "../api/shareholder-positions";
+import { byEncontro } from "../lib/encontro-texts";
 import { SHAREHOLDER_TEXTS, grainLineName } from "../lib/shareholder-texts";
 import { NoPriceBadge } from "./shareholder-net";
 
@@ -168,6 +169,9 @@ export function CompanyOwesTable({
               </Pair>
               <Pair label={t.settled}>
                 <Money value={line.settled_amount} />
+                {line.encontro_amount ? (
+                  <span className="block text-muted-foreground">{byEncontro(line.encontro_amount)}</span>
+                ) : null}
               </Pair>
               <Pair label={t.open}>
                 <Money value={line.open_amount} className="font-medium" />
@@ -210,6 +214,7 @@ export function CompanyOwesTable({
               <TitleName description={line.description} sub={line.category_name ?? t.noCategory} href={href(line)} />
               <span className="text-sm text-muted-foreground lg:hidden">
                 {`Valor ${formatMoney(line.amount)} · pago ${formatMoney(line.settled_amount)}`}
+                {line.encontro_amount ? ` · ${byEncontro(line.encontro_amount)}` : null}
               </span>
             </TableCell>
             <TableCell className="text-right align-top">
@@ -220,6 +225,9 @@ export function CompanyOwesTable({
             </TableCell>
             <TableCell className="text-right align-top max-lg:hidden">
               <Money value={line.settled_amount} />
+              {line.encontro_amount ? (
+                <span className="block text-sm text-muted-foreground">{byEncontro(line.encontro_amount)}</span>
+              ) : null}
             </TableCell>
             <TableCell className="text-right align-top">
               <Money value={line.open_amount} className="font-medium" />

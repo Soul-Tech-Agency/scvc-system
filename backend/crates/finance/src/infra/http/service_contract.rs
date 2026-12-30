@@ -264,6 +264,9 @@ pub struct ServiceFiguresData {
     billed_grams: i64,
     billed_amount: i64,
     received: i64,
+    /// The part of `received` settled by an encontro de contas
+    #[schema(required = false)]
+    received_by_encontro: i64,
     open: i64,
     #[schema(required = true, example = "0.5")]
     progress: Option<String>,
@@ -401,6 +404,7 @@ impl ServiceContractData {
                 billed_grams: figures.billed_grams,
                 billed_amount: figures.billed_amount,
                 received: figures.received,
+                received_by_encontro: figures.received_by_encontro,
                 open: figures.open,
                 progress: figures
                     .progress

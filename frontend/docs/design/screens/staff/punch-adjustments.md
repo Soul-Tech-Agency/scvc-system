@@ -89,7 +89,7 @@ All are `Dialog`s (`sm:max-w-lg`, at most 4 fields), with the same reason field.
 |---|---|---|---|---|---|---|
 | Data | `DateInput` (7.5) | `dd/mm/aaaa` | yes | the sheet's day (or today from a row's "Incluir marcação" on today) | "Informe a data." · "Data inválida. Use dd/mm/aaaa." · "A data não pode ser no futuro." | part of `punched_at` |
 | Hora | text, `inputMode="numeric"`, mask `00:00`, `autocomplete="off"`, `max-w-32` | `HH:mm` | yes | empty; autofocus | "Informe a hora." · "Hora inválida. Use hh:mm." · from the API: `invalid` on `punched_at` ("O horário não pode ser no futuro nem fora do período de trabalho do funcionário.") | `punched_at` (the date and time in Brasília, to the minute, sent with the offset; built with `@date-fns/tz`) |
-| Motivo | `Textarea`, 2 rows, counter "0/200"; under it, "Não escreva sobre doença ou saúde." | none | yes | empty | "Informe o motivo do ajuste." (empty, or under 3 characters, as the API says) · "Use no máximo 200 caracteres." | `reason` |
+| Motivo | `Textarea`, 2 rows, no counter; under it, "Não escreva sobre doença ou saúde." | none | yes | empty | "Informe o motivo do ajuste." (empty, or under 3 characters, as the API says) · "Use no máximo 10.000 caracteres." | `reason` |
 
 Call: `POST /employees/{id}/time-punches` `{ punched_at, reason }` (`staff_time_punch_add`) → 201, or 200 when it was already saved. Toast: "Marcação incluída."
 

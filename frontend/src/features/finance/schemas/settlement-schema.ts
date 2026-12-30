@@ -20,7 +20,7 @@ export const SETTLEMENT_MESSAGES = {
   netOut: "O valor que sai da conta precisa ser maior que zero.",
   netIn: "O valor que entra na conta precisa ser maior que zero.",
   reason: "Explique os juros, a multa ou o desconto.",
-  reasonLong: "O motivo pode ter até 500 caracteres.",
+  reasonLong: "O motivo pode ter até 10.000 caracteres.",
 };
 
 export type SettlementFormInput = {
@@ -124,7 +124,7 @@ export function settlementFormSchema({
       const adjusted = (interest.success && (interest.data ?? 0) > 0) || (discount.success && (discount.data ?? 0) > 0);
       const reason = adjusted && asksReason(values.account) ? (values.reason ?? "").trim() : null;
       if (reason === "") add("reason", SETTLEMENT_MESSAGES.reason);
-      else if (reason !== null && reason.length > 500) add("reason", SETTLEMENT_MESSAGES.reasonLong);
+      else if (reason !== null && reason.length > 10_000) add("reason", SETTLEMENT_MESSAGES.reasonLong);
       if (failed || installment === null || !amount.success || !date.success) return z.NEVER;
       return {
         installment,

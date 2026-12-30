@@ -153,7 +153,7 @@ COR K6 (user, 2026-12-29). On a broker's payable, with `commission:read` and not
 
 **Broker's bill, buyer not paid (COR K4):** on a payable of origin `brokerage`, when the detail's `contract_sales_open_amount` is above zero, a warning under the dialog's title: "O comprador ainda não pagou: {R$} em aberto nas vendas do contrato. A comissão pode ser paga mesmo assim." It never blocks "Dar baixa". The server answers the value only with `sale:read`, and never for a purchase contract. "Pago com cartão de outra pessoa" shows the same warning.
 
-**Reason (CVR-18):** with "Juros e multa" or "Desconto" above zero, "Motivo dos juros ou do desconto" is required ("Explique os juros, a multa ou o desconto.", up to 500 characters). Not asked for another company's account. The account's page shows it under the baixa as "Motivo".
+**Reason (CVR-18):** with "Juros e multa" or "Desconto" above zero, "Motivo dos juros ou do desconto" is required ("Explique os juros, a multa ou o desconto.", no limit shown (10.000 at most)). Not asked for another company's account. The account's page shows it under the baixa as "Motivo".
 
 ## Sending again
 

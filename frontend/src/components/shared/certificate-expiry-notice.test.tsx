@@ -74,6 +74,7 @@ function profileWith(expiresAt: string | null): Profile {
     next_production_number: null,
     next_number_locked: false,
     next_production_number_locked: false,
+    payment_means: null,
     certificate: expiresAt ? { owner: "CEREALISTA BOA SAFRA", expires_at: expiresAt } : null,
     updated_at: "2026-10-10T11:00:00Z",
   };

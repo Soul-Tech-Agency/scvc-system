@@ -138,21 +138,11 @@ impl FakeStatementState {
             })
             .collect();
         month_closes.sort_by_key(|close| (close.month, close.closed_at, close.id));
-        let marks = self
-            .marks
-            .iter()
-            .filter(|mark| {
-                month_closes
-                    .iter()
-                    .any(|close| close.id == mark.month_close_id)
-            })
-            .cloned()
-            .collect();
         MonthsRecord {
             accounts,
             account_closes,
             month_closes,
-            marks,
+            marks: Vec::new(),
         }
     }
 }

@@ -12,10 +12,11 @@ import { parseExternalUrl } from "@/lib/external-url";
 import { DECIMAL_QUANTITY_MESSAGES } from "@/lib/units";
 import { isCalendarDate } from "@/lib/validators";
 
-import { TEXT_MAX } from "../lib/labels";
+import { LONG_TEXT_MAX, TEXT_MAX } from "../lib/labels";
 
 export const MESSAGES = {
   tooLong: "Use no máximo 200 caracteres.",
+  longTooLong: "Use no máximo 10.000 caracteres.",
   item: "Informe o item ou o serviço.",
   requestedBy: "Informe quem pediu.",
   invalidDate: "Data inválida. Use dd/mm/aaaa.",
@@ -33,15 +34,15 @@ export const MESSAGES = {
 
 const length = (text: string) => [...text.trim()].length;
 
-export function requiredText(message: string) {
+export function requiredText(message: string, max = TEXT_MAX) {
   return z.string().transform((raw, context) => {
     const value = raw.trim();
     if (value === "") {
       context.addIssue({ code: "custom", message, input: raw });
       return z.NEVER;
     }
-    if ([...value].length > TEXT_MAX) {
-      context.addIssue({ code: "custom", message: MESSAGES.tooLong, input: raw });
+    if ([...value].length > max) {
+      context.addIssue({ code: "custom", message: max === TEXT_MAX ? MESSAGES.tooLong : MESSAGES.longTooLong, input: raw });
       return z.NEVER;
     }
     return value;
@@ -50,7 +51,7 @@ export function requiredText(message: string) {
 
 export const optionalText = z
   .string()
-  .refine((text) => length(text) <= TEXT_MAX, MESSAGES.tooLong)
+  .refine((text) => length(text) <= LONG_TEXT_MAX, MESSAGES.longTooLong)
   .transform((text) => text.trim());
 
 export function pastDate(today: string, future: string, required?: string) {
@@ -118,7 +119,7 @@ const quoteFields = {
   service_unit_price: optionalMoneySchema({ positive: false }),
   freight: optionalMoneySchema({ positive: false }),
   quantity: ownQuantity,
-  notes: blankToNull,
+  notes: blankToNull.refine((notes) => notes === null || length(notes) <= LONG_TEXT_MAX, MESSAGES.longTooLong),
 };
 
 type QuoteFields = typeof quoteFields;

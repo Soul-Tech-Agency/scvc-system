@@ -53,6 +53,7 @@ describe("visibleNavigation", () => {
       "Compras de insumos",
       "Fretes",
       "Comissões",
+      "Encontros de contas",
       "Pagamentos a funcionários",
       "Categorias",
     ],
@@ -70,6 +71,7 @@ describe("visibleNavigation", () => {
       "Fretes",
       "Impostos retidos",
       "Comissões",
+      "Encontros de contas",
       "Pagamentos a funcionários",
       "Categorias",
       "Configurações",
@@ -152,6 +154,7 @@ describe("visibleNavigation", () => {
       ["/financeiro/fretes", "freight:read"],
       ["/financeiro/impostos-retidos", ["purchase:read", "withholding_tax:read"]],
       ["/financeiro/comissoes", "commission:read"],
+      ["/financeiro/encontros-de-contas", "settlement:read"],
       ["/financeiro/pagamentos-a-funcionarios", "employee_payment:read"],
       ["/financeiro/categorias", "category:read"],
       ["/financeiro/configuracoes", ["sale:read", "withdrawal:read"]],
@@ -159,7 +162,7 @@ describe("visibleNavigation", () => {
       ["/fiscal/regras", "tax_rule:read"],
       ["/fiscal/perfis", ["tax_profile:read", "partner_tax_profile:read"]],
       ["/fiscal/produtos", "product_tax:read"],
-      ["/fiscal/perfil", "owner"],
+      ["/fiscal/perfil", "fiscal_profile:read"],
       ["/tarefas/minhas", null],
       ["/tarefas", "task:read"],
       ["/tarefas/observacoes", "observation:read"],
@@ -265,10 +268,10 @@ describe("visibleNavigation", () => {
     ).toBeUndefined();
   });
 
-  it("never shows the fiscal profile to a restricted member, whatever they hold", () => {
+  it("shows the fiscal profile to a restricted member only with its permission", () => {
     const fiscal = visibleNavigation(
       "farm",
-      restricted("invoice:read", "tax_rule:read", "tax_profile:read", "product_tax:read", "owner"),
+      restricted("invoice:read", "tax_rule:read", "tax_profile:read", "product_tax:read"),
     ).find((section) => section.label === "Fiscal");
 
     expect(fiscal?.items.map((item) => item.label)).toEqual([

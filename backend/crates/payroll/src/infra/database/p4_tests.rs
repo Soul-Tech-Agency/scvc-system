@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use shared_kernel::period_lock::hold_periods;
 use shared_kernel::value_objects::CompanyKind;
 use shared_kernel::{Actor, RepositoryError, now};
 use sqlx::PgPool;
@@ -14,6 +15,7 @@ use super::rubric_repository::PgRubricRepository;
 use super::run_repository::PgRunRepository;
 use super::testing::{action, migrate};
 use crate::application::ports::fakes::FakeDirectories;
+use crate::application::ports::fakes::closed_months::FakeClosedMonths;
 use crate::application::repositories::traits::allocation_repository::AllocationRepository;
 use crate::application::repositories::traits::cost_center_repository::CostCenterRepository;
 use crate::application::repositories::traits::guide_repository::GuideRepository;
@@ -23,13 +25,14 @@ use crate::application::repositories::traits::run_repository::RunRepository;
 use crate::application::usecases::defaults::ensure::{
     EnsurePayrollDefaultsRequest, EnsurePayrollDefaultsUseCase,
 };
-use crate::application::usecases::fixtures::folha;
 use crate::application::usecases::fixtures::october::inputs_with;
+use crate::application::usecases::fixtures::{closed_month, folha};
 use crate::application::usecases::run::record::{RecordRunRequest, RecordRunUseCase};
 use crate::application::usecases::run::{ReportedTotalsInput, SnapshotSources};
 use crate::enterprise::entities::allocation::{Allocation, AllocationSplit, Share};
 use crate::enterprise::entities::guide::{Guide, LineInput, TitleInput};
 use crate::enterprise::entities::revenue_code::RevenueCode;
+use crate::enterprise::entities::run::RunVersion;
 use crate::enterprise::value_objects::competence::Competence;
 use crate::enterprise::value_objects::kinds::{
     AllocationOrigin, AllocationScope, GuideComponent, GuideKind, GuidePeriod, TitleRole,
@@ -67,7 +70,7 @@ async fn a_guide_relinks_a_title_with_another_role_in_one_save(pool: PgPool) {
     )
     .unwrap();
     codes.register(&code, &action(code.id())).await.unwrap();
-    let repository = PgGuideRepository::new(pool.clone());
+    let repository = PgGuideRepository::with_open_months(pool.clone());
     let title = Uuid::now_v7();
     let mut guide = Guide::new(
         company,
@@ -170,7 +173,7 @@ async fn allocations_supersede_by_key_and_a_month_override_is_cleared_once(pool:
         .await
         .unwrap();
     let admin = centers[0].id();
-    let repository = PgAllocationRepository::new(pool.clone());
+    let repository = PgAllocationRepository::with_open_months(pool.clone());
     let employee = Uuid::now_v7();
     let whole = |center| {
         Allocation::new(
@@ -255,8 +258,8 @@ async fn recording_a_run_snapshots_allocations_once_and_reads_it_back_by_month(p
     for (input, partner) in inputs.iter().zip(partners) {
         directories = directories.employee(company, input.employee_id, partner);
     }
-    let allocations = Arc::new(PgAllocationRepository::new(pool.clone()));
-    let runs = Arc::new(PgRunRepository::new(pool.clone()));
+    let allocations = Arc::new(PgAllocationRepository::with_open_months(pool.clone()));
+    let runs = Arc::new(PgRunRepository::with_open_months(pool.clone()));
     let usecase = RecordRunUseCase::new(
         runs.clone(),
         Arc::new(PgRubricRepository::new(pool.clone())),
@@ -342,7 +345,7 @@ async fn a_patch_stamps_whoever_saves_keeps_unchanged_lines_and_the_period_is_fr
     for code in [&terceiros, &inss] {
         codes.register(code, &action(code.id())).await.unwrap();
     }
-    let repository = PgGuideRepository::new(pool.clone());
+    let repository = PgGuideRepository::with_open_months(pool.clone());
     let (a, b) = (Uuid::now_v7(), Uuid::now_v7());
     let (first, second) = (Uuid::now_v7(), Uuid::now_v7());
     let december = Competence::of(2026, 12).unwrap();
@@ -467,8 +470,8 @@ async fn two_concurrent_sets_of_one_allocation_key_leave_one_live_and_answer_a_c
             now(),
         )
     };
-    let one = PgAllocationRepository::new(pool.clone());
-    let two = PgAllocationRepository::new(pool.clone());
+    let one = PgAllocationRepository::with_open_months(pool.clone());
+    let two = PgAllocationRepository::with_open_months(pool.clone());
     let (a, b) = (allocation(), allocation());
 
     let (first_action, second_action) = (action(employee), action(employee));
@@ -488,4 +491,182 @@ async fn two_concurrent_sets_of_one_allocation_key_leave_one_live_and_answer_a_c
         }
     }
     assert_eq!(one.list(company, Some(&[employee])).await.unwrap().len(), 1);
+}
+
+fn refused(result: Result<impl std::fmt::Debug, RepositoryError>) {
+    match result {
+        Err(RepositoryError::PeriodClosed { month, .. }) => {
+            assert_eq!(month, october().first_day());
+        }
+        other => panic!("expected a closed month, got {other:?}"),
+    }
+}
+
+async fn rows(pool: &PgPool, table: &'static str) -> i64 {
+    sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+        "SELECT count(*) FROM payroll.{table}"
+    )))
+    .fetch_one(pool)
+    .await
+    .unwrap()
+}
+
+#[sqlx::test(migrations = false)]
+async fn every_write_of_a_closed_month_is_refused_and_leaves_no_row(pool: PgPool) {
+    let (company, mut directories) = seeded(&pool).await;
+    let rubrics: Vec<_> = PgRubricRepository::new(pool.clone())
+        .list(company)
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|usage| usage.rubric)
+        .collect();
+    let (inputs, partners) = inputs_with(&rubrics);
+    for (input, partner) in inputs.iter().zip(partners) {
+        directories = directories.employee(company, input.employee_id, partner);
+    }
+    let months = Arc::new(FakeClosedMonths::default());
+    let runs = Arc::new(PgRunRepository::new(pool.clone(), months.clone()));
+    let guides = PgGuideRepository::new(pool.clone(), months.clone());
+    let allocations = Arc::new(PgAllocationRepository::new(pool.clone(), months.clone()));
+    let centers = Arc::new(PgCostCenterRepository::new(pool.clone()));
+    let admin = centers.list(company).await.unwrap()[0].id();
+    let employee = Uuid::now_v7();
+    let split = Allocation::new(
+        company,
+        employee,
+        AllocationScope::Month,
+        october(),
+        AllocationOrigin::User,
+        AllocationSplit::whole(admin),
+        Uuid::nil(),
+        now(),
+    );
+    let guide = Guide::new(
+        company,
+        october(),
+        GuideKind::DctfwebDarf,
+        GuidePeriod::Monthly,
+        &[TitleInput {
+            title_id: Uuid::now_v7(),
+            role: TitleRole::Personnel,
+        }],
+        &[],
+        Uuid::nil(),
+        now(),
+    )
+    .unwrap();
+    let usecase = RecordRunUseCase::new(
+        runs.clone(),
+        Arc::new(PgRubricRepository::new(pool.clone())),
+        Arc::new(directories),
+    )
+    .with_allocations(SnapshotSources {
+        allocations: allocations.clone(),
+        cost_centers: centers,
+    });
+    let request = || RecordRunRequest {
+        competence: october().first_day(),
+        run_type: "monthly".to_string(),
+        label: None,
+        reported: ReportedTotalsInput {
+            earnings: REPORTED_EARNINGS,
+            deductions: REPORTED_DEDUCTIONS,
+            net: REPORTED_NET,
+        },
+        employees: inputs.clone(),
+    };
+
+    months.close(company, october().first_day());
+    assert_eq!(
+        closed_month(
+            usecase
+                .handle(&folha(company), request())
+                .await
+                .map(|response| response.data)
+        ),
+        "2026-10-01"
+    );
+    refused(guides.add(&guide, &action(guide.id())).await);
+    refused(
+        allocations
+            .set(std::slice::from_ref(&split), &action(employee))
+            .await,
+    );
+    for table in ["runs", "run_versions", "guides", "allocations"] {
+        assert_eq!(rows(&pool, table).await, 0, "{table}");
+    }
+
+    months.reopen(company, october().first_day());
+    let run = usecase
+        .handle(&folha(company), request())
+        .await
+        .unwrap()
+        .data
+        .run;
+    guides.add(&guide, &action(guide.id())).await.unwrap();
+    allocations
+        .set(std::slice::from_ref(&split), &action(employee))
+        .await
+        .unwrap();
+
+    months.close(company, october().first_day());
+    let reversal = RunVersion::reversal(&run, 2, Some("Em dobro"), Uuid::nil(), now()).unwrap();
+    refused(runs.add_version(&reversal, &[], &action(run.id())).await);
+    refused(
+        guides
+            .save(1, &guide, Uuid::nil(), now(), &action(guide.id()))
+            .await,
+    );
+    refused(
+        allocations
+            .clear_month(company, employee, october(), &action(employee))
+            .await,
+    );
+    assert_eq!(rows(&pool, "run_versions").await, 1);
+
+    months.reopen(company, october().first_day());
+    runs.add_version(&reversal, &[], &action(run.id()))
+        .await
+        .unwrap();
+    let read_only = PgRunRepository::read_only(pool.clone());
+    assert!(matches!(
+        read_only
+            .add_version(&reversal, &[], &action(run.id()))
+            .await,
+        Err(RepositoryError::Unexpected(_))
+    ));
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_write_waits_for_the_close_in_progress_and_then_is_refused(pool: PgPool) {
+    let (company, _) = seeded(&pool).await;
+    let months = Arc::new(FakeClosedMonths::default());
+    let guides = PgGuideRepository::new(pool.clone(), months.clone());
+    let guide = Guide::new(
+        company,
+        october(),
+        GuideKind::DctfwebDarf,
+        GuidePeriod::Monthly,
+        &[TitleInput {
+            title_id: Uuid::now_v7(),
+            role: TitleRole::Personnel,
+        }],
+        &[],
+        Uuid::nil(),
+        now(),
+    )
+    .unwrap();
+    let mut closing = pool.begin().await.unwrap();
+    hold_periods(&mut closing, &[(company, october().first_day())])
+        .await
+        .unwrap();
+
+    let write = tokio::spawn(async move { guides.add(&guide, &action(guide.id())).await });
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    assert!(!write.is_finished());
+    months.close(company, october().first_day());
+    closing.commit().await.unwrap();
+
+    refused(write.await.unwrap());
 }

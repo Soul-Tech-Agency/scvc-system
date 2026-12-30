@@ -172,7 +172,7 @@ pub async fn get(
         (status = 403, description = "Missing `employee_payment:create` or `employee_payment:read` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such person in the company (`not_found`)", body = ErrorBody),
         (status = 409, description = "The lines changed since `version` was read, and nothing was saved (`conflict`)", body = ErrorBody),
-        (status = 422, description = "The person isn't an employee (`partner_not_employee`), a launched month would be left with less than one cent to pay (`salary_deductions_exceed`, the message names the month), or invalid data (`invalid`, with `field`: `first_month`, `lines`, `name`, `kind`, `amount`, `rate`, `notes`, `last_month`)", body = ErrorBody),
+        (status = 422, description = "The person isn't an employee (`partner_not_employee`), a launched month would be left with less than one cent to pay (`salary_deductions_exceed`, the message names the month), `first_month` or a month whose launched salary would change is closed in the financeiro (`period_closed`, nothing saved), or invalid data (`invalid`, with `field`: `first_month`, `lines`, `name`, `kind`, `amount`, `rate`, `notes`, `last_month`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]

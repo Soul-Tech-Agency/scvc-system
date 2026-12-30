@@ -909,3 +909,7 @@ Rejected: (b) the built behavior (unforced moves what fits, forced holds all); (
 2. The pt-BR text "Mantida no mês já pago" for `held_leaving_settled`, and the texts of the other outcomes and reasons, are listed for the screen spec (§4).
 3. The Leaving bullet of `withholdings.md` ("later, smaller ones may still pass") is replaced by all or none per month, in every mode (Q-6.1 (a)).
 4. The fragment (`0028-withholding-competence.openapi.yaml`) no longer names `withholding_month_emptied` in the route description nor keeps its `emptied` example (void since F-8). The outcome and pending-reason enums need no change.
+
+## Delta 7 (2026-12-28): a paid guide never changes without force
+
+The user decided: "a guide already paid, in full or in part, is never changed or reversed automatically", keeping the payment, showing the difference, and creating no credit or offset. It replaces Delta 6's leaving rule (§1 and §5) for live triggers and the unforced recompute: every purchase leaving a month with anything paid is held. Undoing a purchase and taking a tax off one no longer shrink such a guide either: the amount stays on it as `Reverted`. The recompute's answer adds `held_difference` per tax and month. The forced recompute keeps Delta 6's rule until the user says otherwise. Canonical text: `backend/crates/finance/docs/withholdings.md`.

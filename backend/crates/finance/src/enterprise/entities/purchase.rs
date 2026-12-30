@@ -5,11 +5,12 @@ use uuid::Uuid;
 use crate::enterprise::entities::withholding_tax::WithholdingTax;
 use crate::enterprise::value_objects::calendar::{date_of, today};
 use crate::enterprise::value_objects::commercial_status::CommercialStatus;
-use crate::enterprise::value_objects::competence::Competence;
+use crate::enterprise::value_objects::competence::{Competence, PendingReason};
 use crate::enterprise::value_objects::money::{cents, value_of};
 use crate::enterprise::value_objects::producer_note::ProducerNote;
 use crate::enterprise::value_objects::text::NAME;
 use crate::enterprise::value_objects::withholding_rate::{FULL_RATE, WithholdingRate};
+use crate::enterprise::value_objects::withholding_reason::WithholdingReason;
 use crate::enterprise::value_objects::withholding_status::WithholdingStatus;
 
 /// How far ahead of the server's clock a caller's may be.
@@ -216,6 +217,7 @@ pub struct Purchase {
     item: PurchaseItem,
     producer_note: Option<ProducerNote>,
     withholdings: Vec<PurchaseWithholding>,
+    withholding_reason: Option<String>,
     status: CommercialStatus,
     stock_movement_id: Option<Uuid>,
     rejection_code: Option<String>,
@@ -248,6 +250,7 @@ pub struct PurchaseRecord {
     pub item: PurchaseItem,
     pub producer_note: Option<ProducerNote>,
     pub withholdings: Vec<PurchaseWithholding>,
+    pub withholding_reason: Option<String>,
     pub status: CommercialStatus,
     pub stock_movement_id: Option<Uuid>,
     pub rejection_code: Option<String>,
@@ -326,6 +329,7 @@ impl Purchase {
             item: PurchaseItem::unpriced(draft.quantity),
             producer_note: None,
             withholdings: Vec::new(),
+            withholding_reason: None,
             status: CommercialStatus::Pending,
             stock_movement_id: None,
             rejection_code: None,
@@ -358,6 +362,7 @@ impl Purchase {
             item: record.item,
             producer_note: record.producer_note,
             withholdings: record.withholdings,
+            withholding_reason: record.withholding_reason,
             status: record.status,
             stock_movement_id: record.stock_movement_id,
             rejection_code: record.rejection_code,
@@ -459,11 +464,23 @@ impl Purchase {
         &self.withholdings
     }
 
+    /// Why a tax left this purchase, while it has the producer's note.
+    pub fn withholding_reason(&self) -> Option<&str> {
+        self.withholding_reason.as_deref()
+    }
+
+    pub fn explain_withholdings(&mut self, reason: &WithholdingReason) {
+        self.withholding_reason = Some(reason.as_str().to_string());
+    }
+
+    /// A tax taken off a live purchase and kept as `Reverted` is no longer taken from the producer.
     pub fn withheld_value(&self) -> Option<i64> {
         self.value()?;
+        let canceled = self.status == CommercialStatus::Canceled;
         Some(
             self.withholdings
                 .iter()
+                .filter(|withholding| canceled || withholding.status != WithholdingStatus::Reverted)
                 .filter_map(PurchaseWithholding::amount)
                 .sum(),
         )
@@ -483,23 +500,20 @@ impl Purchase {
         self.check_pending()
     }
 
-    /// Without the producer's note nothing is withheld, so the taxes it had leave it. `NoteToCome`
-    /// is only read in this release.
+    /// Without the producer's note nothing is withheld, so the taxes it had leave it and the
+    /// answer is their reason.
     pub fn answer_note(&mut self, note: ProducerNote) -> Result<(), DomainError> {
         self.check_open()?;
-        if note == ProducerNote::NoteToCome {
-            return Err(DomainError::Invalid {
-                field: "producer_note",
-                message: "Informe se a compra tem nota do produtor ou não.".to_string(),
-            });
-        }
         if note == ProducerNote::WithoutNote {
-            self.withholdings.clear();
+            self.withholdings
+                .retain(|withholding| withholding.status == WithholdingStatus::Reverted);
+            self.withholding_reason = None;
         }
         self.producer_note = Some(note);
         Ok(())
     }
 
+    /// A tax that comes in clears the reason one had left for.
     pub fn withhold(&mut self, taxes: &[WithholdingTax]) -> Result<(), DomainError> {
         self.check_open()?;
         if self.producer_note == Some(ProducerNote::WithoutNote) && !taxes.is_empty() {
@@ -514,20 +528,25 @@ impl Purchase {
             return Err(invalid_taxes("Um imposto foi informado mais de uma vez."));
         }
         let mut withholdings = Vec::with_capacity(taxes.len());
+        let mut gained = false;
         for tax in taxes {
             let kept = self
                 .withholdings
                 .iter()
                 .find(|withholding| withholding.tax_id == tax.id() && withholding.counts());
             match kept {
-                Some(kept) => withholdings.push(PurchaseWithholding {
-                    amount: None,
-                    status: WithholdingStatus::Withheld,
-                    ..kept.clone()
-                }),
+                Some(kept) => {
+                    gained |= kept.status == WithholdingStatus::Reverted;
+                    withholdings.push(PurchaseWithholding {
+                        amount: None,
+                        status: WithholdingStatus::Withheld,
+                        ..kept.clone()
+                    });
+                }
                 None => {
                     tax.check_withholdable()?;
                     withholdings.push(PurchaseWithholding::of(tax));
+                    gained = true;
                 }
             }
         }
@@ -540,9 +559,32 @@ impl Purchase {
                 "Os impostos retidos somam 100% ou mais do valor da compra.",
             ));
         }
+        withholdings.extend(
+            self.withholdings
+                .iter()
+                .filter(|withholding| {
+                    withholding.status == WithholdingStatus::Reverted
+                        && !ids.contains(&withholding.tax_id)
+                })
+                .cloned(),
+        );
         withholdings.sort_by(|a, b| (&a.name, a.tax_id).cmp(&(&b.name, b.tax_id)));
         self.withholdings = withholdings;
+        if gained {
+            self.withholding_reason = None;
+        }
         self.compute_withholdings()
+    }
+
+    /// The tax left the purchase, but its month's guide has something paid: the amount stays on that
+    /// guide, in sight, as `Reverted`.
+    pub fn keep_reverted(&mut self, withholding: &PurchaseWithholding) {
+        self.withholdings.push(PurchaseWithholding {
+            status: WithholdingStatus::Reverted,
+            ..withholding.clone()
+        });
+        self.withholdings
+            .sort_by(|a, b| (&a.name, a.tax_id).cmp(&(&b.name, b.tax_id)));
     }
 
     fn compute_withholdings(&mut self) -> Result<(), DomainError> {
@@ -562,6 +604,13 @@ impl Purchase {
             ));
         }
         Ok(())
+    }
+
+    /// Its month is closed: the withholdings stay in it until the owner's recompute.
+    pub fn hold_withholdings(&mut self) {
+        self.competence = self
+            .competence
+            .held(self.competence.month(), PendingReason::HeldPeriodClosed);
     }
 
     pub fn cancel_withholdings(&mut self, reverted: &[Uuid]) {
@@ -1227,20 +1276,6 @@ mod tests {
     }
 
     #[test]
-    fn a_note_still_to_come_is_read_and_never_taken_as_an_answer() {
-        let mut purchase = priced_at_60(100);
-
-        assert!(matches!(
-            purchase.answer_note(ProducerNote::NoteToCome),
-            Err(DomainError::Invalid {
-                field: "producer_note",
-                ..
-            })
-        ));
-        assert_eq!(purchase.producer_note(), None);
-    }
-
-    #[test]
     fn an_undone_purchase_takes_no_answer_about_the_note() {
         let mut purchase = priced_at_60(1);
         purchase.undo(false, None);
@@ -1262,6 +1297,7 @@ mod tests {
         let mut purchase = priced_at_60(500);
         purchase.withhold(&[funrural.clone(), senar]).unwrap();
 
+        purchase.undo(false, None);
         purchase.cancel_withholdings(&[funrural.id()]);
 
         let statuses: Vec<WithholdingStatus> = purchase
@@ -1274,6 +1310,45 @@ mod tests {
             [WithholdingStatus::Reverted, WithholdingStatus::Canceled]
         );
         assert_eq!(purchase.withheld_value(), Some(54_900));
+    }
+
+    #[test]
+    fn a_tax_kept_as_reverted_stays_through_the_changes_and_never_counts_in_the_net() {
+        let funrural = tax("Funrural", 163);
+        let senar = tax("Senar", 20);
+        let mut purchase = priced_at_60(500);
+        purchase.withhold(std::slice::from_ref(&funrural)).unwrap();
+        let taken_off = purchase.withholdings()[0].clone();
+        purchase.withhold(&[]).unwrap();
+
+        purchase.keep_reverted(&taken_off);
+        purchase.withhold(&[senar]).unwrap();
+
+        let rows: Vec<_> = purchase
+            .withholdings()
+            .iter()
+            .map(|withholding| (withholding.name(), withholding.status()))
+            .collect();
+        assert_eq!(
+            rows,
+            [
+                ("Funrural", WithholdingStatus::Reverted),
+                ("Senar", WithholdingStatus::Withheld)
+            ]
+        );
+        assert_eq!(purchase.withheld_value(), Some(6_000));
+
+        purchase.answer_note(ProducerNote::WithoutNote).unwrap();
+        assert_eq!(purchase.withholdings().len(), 1);
+        assert_eq!(purchase.net_value(), Some(3_000_000));
+
+        purchase.answer_note(ProducerNote::WithNote).unwrap();
+        purchase.withhold(&[funrural]).unwrap();
+        assert_eq!(
+            purchase.withholdings()[0].status(),
+            WithholdingStatus::Withheld
+        );
+        assert_eq!(purchase.withheld_value(), Some(48_900));
     }
 
     #[test]
@@ -1303,9 +1378,7 @@ mod tests {
 
     #[test]
     fn canceling_the_withholdings_clears_a_pending_competence() {
-        use crate::enterprise::value_objects::competence::{
-            CompetenceSource, PendingReason, Resolution,
-        };
+        use crate::enterprise::value_objects::competence::{CompetenceSource, Resolution};
 
         let mut purchase = priced_at_60(10);
         purchase.withhold(&[tax("Funrural", 163)]).unwrap();
@@ -1317,7 +1390,7 @@ mod tests {
         };
         let held = purchase
             .competence()
-            .held(&resolution, PendingReason::HeldLeavingSettled);
+            .held(resolution.month, PendingReason::HeldLeavingSettled);
         purchase.set_competence(held);
 
         purchase.cancel_withholdings(&[]);

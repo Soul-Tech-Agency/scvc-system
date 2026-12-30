@@ -4,6 +4,7 @@ use shared_kernel::events::ActionPerformed;
 use uuid::Uuid;
 
 use crate::enterprise::entities::title::Title;
+use crate::enterprise::value_objects::period_touch::PeriodTouch;
 
 /// What `FiscalNoteTitleLock::create` did.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -39,10 +40,12 @@ pub trait FiscalNoteTitleLock: Send {
     /// The live title of the note, read under the lock.
     async fn live_title(&mut self) -> Result<Option<Uuid>, RepositoryError>;
 
-    /// Writes the title with its installments and its audit, and commits.
+    /// Writes the title with its installments and its audit, and commits. `PeriodClosed` when one
+    /// of `periods` is a closed month, read under its key.
     async fn create(
         self: Box<Self>,
         title: &Title,
+        periods: &[PeriodTouch],
         action: &ActionPerformed,
     ) -> Result<TitleFromNote, RepositoryError>;
 }

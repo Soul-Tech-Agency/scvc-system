@@ -321,7 +321,7 @@ mod tests {
             .handle(
                 &world.owner(),
                 RegisterSectorRequest {
-                    what_to_look_at: Some("o".repeat(2_001)),
+                    what_to_look_at: Some("o".repeat(10_001)),
                     ..named("Oficina".to_string())
                 },
             )

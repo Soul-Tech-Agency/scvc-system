@@ -166,16 +166,16 @@ test.describe("Perfil fiscal with the keyboard only", () => {
     await expect(page.getByRole("button", { name: "Trocar certificado" })).toBeFocused();
   });
 
-  test("moves the notes to production from the keyboard and lands on the section's heading", async ({ page }) => {
+  test("takes the notes back to homologation from the keyboard and lands on the section's heading", async ({ page }) => {
     test.slow();
-    let profile = aFiscalProfile({ next_production_number: 1 });
+    let profile = aFiscalProfile({ environment: "production" });
     await open(
       page,
       "/fiscal/perfil",
       api({
         "GET /fiscal-profile": () => ({ status: 200, body: { data: profile } }),
         "POST /fiscal-profile/environment": () => {
-          profile = aFiscalProfile({ environment: "production" });
+          profile = aFiscalProfile();
           return { status: 200, body: { data: profile } };
         },
       }),
@@ -183,26 +183,22 @@ test.describe("Perfil fiscal with the keyboard only", () => {
     await waitForHydration(page);
 
     await skipToContent(page);
-    await tabTo(page, page.getByRole("button", { name: "Passar para produção" }));
+    await tabTo(page, page.getByRole("button", { name: "Voltar para homologação" }));
     await page.keyboard.press("Enter");
-    const dialog = page.getByRole("alertdialog", { name: "Passar a emitir notas com valor fiscal?" });
+    const dialog = page.getByRole("alertdialog", { name: "Voltar para homologação?" });
     await expect(dialog).toBeVisible();
-    const confirm = dialog.getByRole("button", { name: "Passar para produção" });
-    await expect(confirm).toBeDisabled();
-    await tabTo(page, dialog.getByRole("textbox", { name: "Para confirmar, digite PRODUÇÃO" }));
-    await page.keyboard.type("produção");
-    await expect(confirm).toBeEnabled();
+    await tabTo(page, dialog.getByRole("button", { name: "Voltar para homologação" }));
     await page.keyboard.press("Enter");
 
-    await expect(page.getByText("Ambiente alterado para produção.")).toBeVisible();
-    await expect(page.getByRole("heading", { name: "Situação: Cadastro completo", exact: true })).toBeVisible();
+    await expect(page.getByText("Ambiente alterado para homologação.")).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Situação: Pronto para emitir notas de teste", exact: true })).toBeVisible();
     await expect(page.getByRole("heading", { name: "Ambiente das notas" })).toBeFocused();
-    await expect(page.getByRole("status").filter({ hasText: "Ambiente: Produção." })).toHaveCount(1);
+    await expect(page.getByRole("status").filter({ hasText: "Ambiente: Homologação." })).toHaveCount(1);
   });
 
   test("shows a visible focus ring on every stop of the profile page", { tag: "@visual" }, async ({ page }) => {
     await open(page, "/fiscal/perfil");
-    await expect(page.getByRole("heading", { name: "Situação: Cadastro completo, em homologação" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Situação: Pronto para emitir notas de teste" })).toBeVisible();
     await waitForHydration(page);
 
     expect(await focusIndicatorProblems(page, 30)).toEqual([]);
@@ -396,6 +392,146 @@ test.describe("A note in motion", () => {
     await expect(more).toBeFocused();
   });
 
+  test("sends a correction letter with the keyboard only and lists it in force", { tag: "@visual" }, async ({ page }) => {
+    const text = "A transportadora correta é a Boa Viagem";
+    const letter = {
+      id: "letter-1",
+      sequence: 1,
+      status: "registered",
+      text,
+      sent_by: null,
+      sent_by_name: "Ana Souza",
+      sent_at: "2026-10-15T13:00:00Z",
+      code: "135",
+      message: "Evento registrado e vinculado a NF-e",
+      protocol: "141260000000088",
+      registered_at: "2026-10-15T13:00:02Z",
+      in_force: true,
+      late: false,
+    };
+    let current = authorized;
+    let body: unknown = null;
+    await open(
+      page,
+      "/fiscal/notas/n1",
+      api({
+        "GET /invoices/*": () => ({ status: 200, body: { data: current } }),
+        "POST /invoices/*/corrections": (request) => {
+          body = request.postDataJSON();
+          current = { ...authorized, corrections: [letter] };
+          return { status: 201, body: { data: letter } };
+        },
+      }),
+    );
+    await waitForHydration(page);
+
+    const more = page.getByRole("button", { name: "Mais ações" });
+    await skipToContent(page);
+    await tabTo(page, more);
+    await page.keyboard.press("Enter");
+    const item = page.getByRole("menuitem", { name: "Enviar carta de correção" });
+    await expect(item).toBeVisible();
+    await page.keyboard.press("e");
+    await expect(item).toBeFocused();
+    await page.keyboard.press("Enter");
+
+    const dialog = page.getByRole("dialog", { name: "Carta de correção da nota 12" });
+    await expect(dialog.getByRole("textbox", { name: "Texto da correção" })).toBeFocused();
+    await waitForAnimations(page);
+    expect(await wcagViolations(page)).toEqual([]);
+    expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
+    await page.keyboard.type(text);
+    await tabTo(page, dialog.getByRole("button", { name: "Enviar carta de correção" }));
+    await page.keyboard.press("Enter");
+
+    await expect(page.getByText("Carta de correção registrada.")).toBeVisible();
+    await expect(dialog).toBeHidden();
+    await expect(more).toBeFocused();
+    expect(body).toEqual({ text, expected_sequence: 1 });
+    await expect(page.getByRole("list", { name: "Cartas de correção" })).toContainText("em vigor");
+    expect(await wcagViolations(page)).toEqual([]);
+    expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
+  });
+
+  test("voids numbers with the keyboard only, after showing what goes to SEFAZ", { tag: "@visual" }, async ({ page }) => {
+    const reason = "Número pulado por falha na emissão";
+    const range = { environment: "production", series: 1, first_number: 14, last_number: 15, count: 2, reason };
+    const voiding = {
+      ...range,
+      id: "v1",
+      status: "registered",
+      late: false,
+      sent_by: null,
+      sent_by_name: "Ana Souza",
+      sent_at: "2026-10-15T13:00:00Z",
+      code: "102",
+      message: "Inutilização de número homologado",
+      protocol: "141260000000077",
+      registered_at: "2026-10-15T13:00:02Z",
+    };
+    let rows: unknown[] = [];
+    let body: unknown = null;
+    await open(
+      page,
+      "/fiscal/notas",
+      api({
+        "GET /number-voidings": () => ({ status: 200, body: pageOf(rows, 20) }),
+        "POST /number-voidings/preview": () => ({
+          status: 200,
+          body: {
+            data: {
+              ...range,
+              next_number: 20,
+              preview_sha256: "abc",
+              rejected_notes: [{ id: "n1", number: "14", sale_id: "s1", recipient_name: "João da Silva" }],
+            },
+          },
+        }),
+        "POST /number-voidings": (request) => {
+          body = request.postDataJSON();
+          rows = [voiding];
+          return { status: 201, body: { data: voiding } };
+        },
+      }),
+    );
+    await waitForHydration(page);
+    await page.getByRole("navigation", { name: "Notas fiscais" }).getByRole("link", { name: "Inutilizações" }).click();
+    await expect(page.getByText("Nenhuma inutilização ainda")).toBeVisible();
+    expect(await wcagViolations(page)).toEqual([]);
+
+    const opener = page.getByRole("button", { name: "Inutilizar números" });
+    await opener.focus();
+    await page.keyboard.press("Enter");
+    const dialog = page.getByRole("dialog");
+    await expect(dialog.getByRole("textbox", { name: "Primeiro número" })).toBeFocused();
+    await waitForAnimations(page);
+    expect(await wcagViolations(page)).toEqual([]);
+    expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
+    await page.keyboard.type("14");
+    await page.keyboard.press("Tab");
+    await page.keyboard.type("15");
+    await page.keyboard.press("Tab");
+    await page.keyboard.type(reason);
+    await tabTo(page, dialog.getByRole("button", { name: "Conferir" }));
+    await page.keyboard.press("Enter");
+
+    await expect(dialog.getByRole("heading", { name: "Confira antes de inutilizar" })).toBeVisible();
+    await expect(dialog.getByText("A inutilização é enviada à SEFAZ e não pode ser desfeita.")).toBeFocused();
+    await expect(dialog.getByRole("list", { name: "Notas rejeitadas que passam a Inutilizada" })).toContainText("João da Silva");
+    expect(body).toBeNull();
+    expect(await wcagViolations(page)).toEqual([]);
+    expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
+    await tabTo(page, dialog.getByRole("button", { name: "Inutilizar na SEFAZ" }));
+    await page.keyboard.press("Enter");
+
+    await expect(dialog).toBeHidden();
+    await expect(opener).toBeFocused();
+    expect(body).toEqual({ first_number: 14, last_number: 15, reason, preview_sha256: "abc" });
+    await expect(page.getByText("Protocolo 141260000000077").filter({ visible: true })).toBeVisible();
+    expect(await wcagViolations(page)).toEqual([]);
+    expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
+  });
+
   test("puts the focus on the status heading when the button that opened the cancel dialog is gone", async ({
     page,
   }) => {
@@ -492,20 +628,55 @@ test.describe("The lists with the keyboard only", () => {
     expect(await wcagViolations(page)).toEqual([]);
   });
 
-  test("keeps the new rule from being saved and says why", async ({ page }) => {
-    const calls = await open(page, "/fiscal/regras/nova");
+  test("registers a rule with the taxes of the accountant", async ({ page }) => {
+    test.slow();
+    let body: unknown = null;
+    await open(
+      page,
+      `/fiscal/regras/nova?operacao=sale&perfil=${cooperative.id}&destino=in_state`,
+      api({
+        "POST /tax-rules": (request) => {
+          body = request.postDataJSON();
+          return { status: 201, body: { data: aTaxRule() } };
+        },
+      }),
+    );
     await waitForHydration(page);
+    const pick = async (field: string, option: RegExp) => {
+      await page.getByRole("combobox", { name: field }).click();
+      await page.getByRole("option", { name: option }).click();
+    };
 
-    const nature = page.getByRole("textbox", { name: "Natureza da operação" });
-    await nature.fill("Venda de produção do estabelecimento");
+    await expect(page.getByRole("textbox", { name: "Nome da regra" })).toHaveValue("Venda a cooperativa dentro do estado");
+    await page.getByRole("textbox", { name: "Natureza da operação" }).fill("Venda de produção do estabelecimento");
     await page.getByRole("textbox", { name: "CFOP" }).fill("5101");
-    await nature.press("Enter");
+    await page.getByRole("button", { name: "Cadastrar regra" }).click();
+    await expect(page.getByText("Escolha o CST do ICMS.")).toBeVisible();
+    expect(body).toBeNull();
 
-    await expect(page.getByRole("button", { name: "Cadastrar regra" })).toBeDisabled();
-    await expect(
-      page.getByText("Os campos dos tributos ainda estão sendo definidos com o contador. Até lá, não é possível cadastrar uma regra."),
-    ).toBeVisible();
-    expect(calls.filter((call) => call === "POST /tax-rules")).toEqual([]);
+    await pick("CST do ICMS", /^51 · /);
+    await expect(page.getByText(/a nota sai só com o código 51 do ICMS/)).toBeVisible();
+    await pick("Origem da mercadoria", /^0 · /);
+    await pick("Modalidade da base de cálculo do ICMS", /^3 · /);
+    await page.getByRole("textbox", { name: "Alíquota do ICMS" }).fill("12");
+    await page.getByRole("textbox", { name: "Diferimento do ICMS" }).fill("100");
+    await pick("CST do PIS", /^01 · /);
+    await page.getByRole("textbox", { name: "Alíquota do PIS" }).fill("1,65");
+    await pick("CST da COFINS", /^06 · /);
+    expect(await wcagViolations(page)).toEqual([]);
+    await page.getByRole("button", { name: "Cadastrar regra" }).click();
+
+    await expect(page.getByText("Regra cadastrada.")).toBeVisible();
+    await expect(page).toHaveURL(/\/fiscal\/regras$/);
+    expect(body).toMatchObject({
+      profile_id: cooperative.id,
+      destination: "in_state",
+      taxes: {
+        icms: { cst: "51", origin: "0", base_mode: "3", rate: "12", deferral: "100" },
+        pis: { cst: "01", rate: "1.65" },
+        cofins: { cst: "06" },
+      },
+    });
   });
 
   test("lets the person pick a partner for the profile from the keyboard", async ({ page }) => {

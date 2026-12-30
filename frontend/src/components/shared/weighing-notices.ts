@@ -15,6 +15,7 @@ export const LINK_CODES_LABEL = "Vincular códigos";
 const REVIEW_NOTICE = "scale-review";
 const LINKS_NOTICE = "tickets-awaiting-links";
 const REJECTED_NOTICE = "tickets-rejected";
+const MONTH_NOTICE = "tickets-awaiting-month";
 const DUPLICATES_NOTICE = "tickets-possible-duplicates";
 
 function counted(count: number, one: string, many: string): string {
@@ -66,7 +67,7 @@ function codesPath(membership: Membership): string | null {
 }
 
 function ticketNotices(summary: ScaleReviewSummary, membership: Membership): AppNotice[] {
-  const { awaiting_links: awaiting, rejected, possible_duplicates: duplicates } = summary;
+  const { awaiting_links: awaiting, rejected, months_closed: waitingMonth, possible_duplicates: duplicates } = summary;
   const codes = codesPath(membership);
   const notices: AppNotice[] = [];
   if (awaiting > 0) {
@@ -88,6 +89,16 @@ function ticketNotices(summary: ScaleReviewSummary, membership: Membership): App
       detail: rejected === 1 ? "Precisa de correção" : "Precisam de correção",
       count: rejected,
       href: `${TICKETS_PATH}?situacao=rejected&periodo=todos`,
+    });
+  }
+  if (waitingMonth > 0) {
+    notices.push({
+      id: MONTH_NOTICE,
+      category: "tickets",
+      title: "Esperando o mês reabrir",
+      detail: counted(waitingMonth, "ticket entra sozinho depois", "tickets entram sozinhos depois"),
+      count: waitingMonth,
+      href: `${SCALE_REVIEW_HREF}?aba=mes-fechado`,
     });
   }
   if (duplicates > 0) {
@@ -126,6 +137,13 @@ function weighingSignals(summary: ScaleReviewSummary, readAt: number): NoticeSig
       tone: "notice",
       readAt,
       toastFor: REJECTED_NOTICE,
+    },
+    {
+      id: MONTH_NOTICE,
+      count: summary.months_closed > 0 ? 1 : 0,
+      tone: "notice",
+      readAt,
+      toastFor: MONTH_NOTICE,
     },
     {
       id: DUPLICATES_NOTICE,

@@ -287,6 +287,26 @@ export function anIssue(overrides: Partial<IssueData> = {}): IssueData {
   };
 }
 
+type InvoicePreviewData = components["schemas"]["InvoicePreviewData"];
+
+export function anInvoicePreview(overrides: Partial<InvoicePreviewData> = {}): InvoicePreviewData {
+  return {
+    operation: "issue",
+    sale_id: "01960000-0000-7000-8000-0000000000c2",
+    invoice_id: null,
+    environment: "homologation",
+    series: 1,
+    expected_number: 12,
+    buyer_name: "Empresa B",
+    tax_rule: { id: "01960000-0000-7000-8000-0000000000e2", name: "Venda dentro do estado" },
+    document: {},
+    notes: [],
+    vehicles: [],
+    document_sha256: "0".repeat(64),
+    ...overrides,
+  };
+}
+
 export function anInvoice(overrides: Partial<InvoiceDetailData> = {}): InvoiceDetailData {
   return {
     id: "01960000-0000-7000-8000-0000000000d9",
@@ -312,7 +332,9 @@ export function anInvoice(overrides: Partial<InvoiceDetailData> = {}): InvoiceDe
     signature: null,
     retained_until: null,
     retention_ended: null,
+    late_remark: null,
     duplicatas: null,
+    corrections: [],
     link_suggestion: null,
     protocol: null,
     purge_on_removal: false,

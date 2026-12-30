@@ -6,6 +6,7 @@ use super::title_json;
 use crate::application::repositories::traits::unit_of_work::Changes;
 use crate::application::usecases::document::link_json as document_link_json;
 use crate::application::usecases::paid_by_other::check_removable;
+use crate::application::usecases::period_lock::due_months;
 use crate::application::usecases::purchase_request_expense::title_changed;
 use crate::application::usecases::{Ports, Repositories, rule, shareholder};
 use crate::enterprise::entities::title::Title;
@@ -114,6 +115,7 @@ impl PurgeTitleUseCase {
         shareholder::audit_purged_marks(&self.repositories, actor, &title, &mut changes).await?;
         changes.purged_titles.push(title.clone());
         if !title.is_removed() {
+            changes.periods.extend(due_months(&title));
             changes.events.extend(title_changed(actor, &title, false));
         }
         self.repositories
@@ -131,8 +133,30 @@ mod tests {
     use shared_kernel::DomainError;
 
     use super::*;
-    use crate::application::usecases::fixtures::{Kit, assert_typed_text_is_personal};
+    use crate::application::usecases::fixtures::{Kit, assert_typed_text_is_personal, date};
     use crate::enterprise::value_objects::title_kind::TitleKind;
+
+    #[tokio::test]
+    async fn only_a_bill_already_removed_is_purged_in_a_closed_month() {
+        let kit = Kit::new();
+        let mut title = kit.manual_title(TitleKind::Payable, "2026-04-10", 1_000);
+        kit.store.close_month(kit.company_id, date("2026-04-01"));
+        let usecase = PurgeTitleUseCase::new(kit.repositories.clone(), kit.ports.clone());
+
+        assert!(matches!(
+            usecase
+                .handle(&kit.owner(), PurgeTitleRequest { id: title.id() })
+                .await,
+            Err(UseCaseError::PeriodClosed { month, .. }) if month == date("2026-04-01")
+        ));
+
+        title.remove();
+        kit.store_title(&title);
+        usecase
+            .handle(&kit.owner(), PurgeTitleRequest { id: title.id() })
+            .await
+            .unwrap();
+    }
 
     #[tokio::test]
     async fn the_owner_purges_a_manual_title_even_removed() {

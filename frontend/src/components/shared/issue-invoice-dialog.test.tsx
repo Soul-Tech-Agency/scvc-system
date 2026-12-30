@@ -1,13 +1,13 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
-import { Toaster } from "sonner";
-import { describe, expect, it, vi } from "vitest";
+import { toast, Toaster } from "sonner";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { companyKeys } from "@/lib/account/keys";
 import type { components } from "@/lib/api/schema";
 import { notify } from "@/lib/notify";
-import { aTicketFreight, anInvoice, anIssue, errorBody, pageOf } from "@/test/factories";
+import { aTicketFreight, anInvoice, anInvoicePreview, anIssue, errorBody, pageOf } from "@/test/factories";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { renderInCompany, restrictedTo } from "@/test/render";
@@ -82,6 +82,31 @@ function answerIssue(status: number, body: unknown) {
   return sent;
 }
 
+type PreviewVehicle = components["schemas"]["InvoicePreviewVehicle"];
+
+const ticketSale: IssueInvoiceSale = { ...sale, fromTicket: true, ticketId: "t1" };
+
+const tractor: PreviewVehicle = { role: "tractor", plate: "ABC1D23", uf: null, suggested_uf: "SP" };
+const trailer: PreviewVehicle = { role: "trailer", plate: "XYZ-9876", uf: null, suggested_uf: null };
+
+function answerPreview(vehicles: PreviewVehicle[]) {
+  server.use(
+    http.post("/invoices/issue/preview", ({ response }) =>
+      response(200).json({ data: anInvoicePreview({ vehicles }) }),
+    ),
+  );
+}
+
+function refusePreview(code: string, message: string) {
+  server.use(
+    http.post("/invoices/issue/preview", ({ response }) => response(422).json(errorBody(code, message))),
+  );
+}
+
+afterEach(() => {
+  toast.dismiss();
+});
+
 describe("IssueInvoiceDialog", () => {
   it("describes the sale, starts on the text, and says the system picks the rule", async () => {
     environment("production");
@@ -98,20 +123,104 @@ describe("IssueInvoiceDialog", () => {
     expect(dialog).toHaveTextContent(
       "O sistema escolhe a regra fiscal pelo tipo do cliente e pelo destino da venda. Você não precisa escolher.",
     );
+    expect(dialog).toHaveTextContent(
+      "As bases de cálculo do PIS, da COFINS, do IBS e da CBS ainda precisam ser confirmadas pelo contador.",
+    );
     expect(dialog).not.toHaveTextContent("Ambiente de homologação");
   });
 
-  it("warns an owner that the environment is homologation, and says the plate is not on the note", async () => {
+  it("warns an owner that the environment is homologation, and shows no plates when the note carries none", async () => {
     environment("homologation");
-    renderInCompany(<Host value={{ ...sale, fromTicket: true }} />);
+    answerPreview([]);
+    renderInCompany(<Host value={ticketSale} />);
 
     const dialog = await open();
     expect(
       await within(dialog).findByText("Ambiente de homologação: a nota é de teste e não tem valor fiscal."),
     ).toBeInTheDocument();
     expect(within(dialog).getByRole("textbox")).toHaveAccessibleDescription(
-      "Saem no corpo da nota, junto com o texto legal da regra fiscal. A placa do caminhão ainda não vai na nota.",
+      "Saem no corpo da nota, junto com o texto legal da regra fiscal.",
     );
+    await waitFor(() => expect(within(dialog).getByRole("button", { name: "Emitir nota" })).toBeEnabled());
+    expect(within(dialog).queryByRole("group", { name: "Placas do caminhão" })).not.toBeInTheDocument();
+  });
+
+  it("fills the state of a known plate, asks for the other one, and sends both", async () => {
+    environment("production");
+    answerPreview([tractor, trailer]);
+    const sent = answerIssue(201, { data: anInvoice() });
+    renderInCompany(<Host value={ticketSale} />);
+
+    const dialog = await open();
+    const known = await within(dialog).findByRole("combobox", { name: "UF da placa ABC1D23" });
+    expect(known).toHaveTextContent("SP");
+    expect(known).toHaveAccessibleDescription("UF da última nota com esta placa.");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Emitir nota" }));
+
+    const empty = within(dialog).getByRole("combobox", { name: "UF da placa XYZ-9876" });
+    await waitFor(() => expect(empty).toHaveFocus());
+    expect(empty).toHaveAccessibleDescription("Informe a UF da placa XYZ-9876.");
+    expect(dialog).toHaveTextContent("Falta informar a UF de 1 placa.");
+    expect(sent).toEqual([]);
+
+    await userEvent.click(empty);
+    await userEvent.click(await screen.findByRole("option", { name: "PR · Paraná" }));
+    expect(dialog).not.toHaveTextContent("Informe a UF da placa XYZ-9876.");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Emitir nota" }));
+
+    await waitFor(() =>
+      expect(sent).toEqual([
+        {
+          sale_id: "s1",
+          additional_info: null,
+          vehicles: [
+            { plate: "ABC1D23", uf: "SP" },
+            { plate: "XYZ-9876", uf: "PR" },
+          ],
+        },
+      ]),
+    );
+  });
+
+  it("links a plate that cannot go on the note to the ticket's correction", async () => {
+    const message = "A placa do ticket está em branco. Corrija o ticket antes de emitir a nota.";
+    environment("production");
+    refusePreview("vehicle_plate_invalid", message);
+    renderInCompany(<Host value={ticketSale} />);
+
+    const dialog = await open();
+    const alert = await within(dialog).findByRole("alert");
+    expect(alert).toHaveTextContent(message);
+    expect(within(alert).getByRole("link", { name: "Corrigir o ticket" })).toHaveAttribute(
+      "href",
+      "/balanca/tickets/t1/corrigir",
+    );
+    expect(within(alert).queryByRole("button", { name: "Tentar de novo" })).not.toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "Emitir nota" })).toBeDisabled();
+  });
+
+  it("tells a member who cannot correct tickets whom to ask about the plate", async () => {
+    refusePreview("vehicle_plate_invalid", "A placa AB12 não está no formato da nota (7 letras e números).");
+    renderInCompany(<Host value={ticketSale} />, { membership: restrictedTo("invoice:create") });
+
+    const alert = await within(await open()).findByRole("alert");
+    expect(alert).toHaveTextContent("Peça a quem corrige tickets para ajustar a placa.");
+    expect(within(alert).queryByRole("link")).not.toBeInTheDocument();
+  });
+
+  it("holds the issue while the plates cannot be read, and reads them again", async () => {
+    environment("production");
+    refusePreview("tax_rule_missing", "Não há regra fiscal para esta venda.");
+    renderInCompany(<Host value={ticketSale} />);
+
+    const dialog = await open();
+    const again = await within(dialog).findByRole("button", { name: "Tentar de novo" });
+    expect(within(dialog).getByRole("button", { name: "Emitir nota" })).toBeDisabled();
+    answerPreview([tractor]);
+    await userEvent.click(again);
+
+    expect(await within(dialog).findByRole("combobox", { name: "UF da placa ABC1D23" })).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "Emitir nota" })).toBeEnabled();
   });
 
   it("does not read the fiscal profile for a member who is not an owner", async () => {
@@ -292,12 +401,14 @@ describe("IssueInvoiceDialog", () => {
     const message = "Não é possível emitir NF-e: o transportador Transp. Alfa está sem CPF/CNPJ.";
     environment("production");
     answerIssue(422, errorBody("carrier_incomplete", message));
+    answerPreview([]);
     server.use(
       http.get("/freights", ({ response }) => response(200).json(pageOf([freight], 1))),
     );
     renderInCompany(<Host value={{ ...sale, fromTicket: true, ticketId: freight.ticket_id }} />);
 
     const dialog = await open();
+    await waitFor(() => expect(within(dialog).getByRole("button", { name: "Emitir nota" })).toBeEnabled());
     await userEvent.click(within(dialog).getByRole("button", { name: "Emitir nota" }));
 
     const alert = await within(dialog).findByRole("alert");

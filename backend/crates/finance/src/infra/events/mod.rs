@@ -3,6 +3,7 @@ mod fiscal_note_changed;
 mod harvest_surplus_recorded;
 mod harvest_surplus_rejected;
 mod movement_registered;
+mod partner_purged;
 mod purchase_rejected;
 mod scheduled_salary_amount_changed;
 mod scheduled_salary_launch_requested;
@@ -30,6 +31,7 @@ use crate::application::usecases::employee_payment::scheduled_salary::{
     CancelScheduledSalaryUseCase, ChangeScheduledSalaryAmountUseCase,
     RegisterScheduledSalaryUseCase,
 };
+use crate::application::usecases::forget_encontro_reasons::ForgetEncontroReasonsUseCase;
 use crate::application::usecases::harvest_closing::apply_surplus_result::ApplyHarvestSurplusResultUseCase;
 use crate::application::usecases::movement::apply::ApplyMovementUseCase;
 use crate::application::usecases::purchase::reject::RejectPurchaseUseCase;
@@ -41,6 +43,7 @@ use fiscal_note_changed::FiscalNoteChangedSubscriber;
 use harvest_surplus_recorded::HarvestSurplusRecordedSubscriber;
 use harvest_surplus_rejected::HarvestSurplusRejectedSubscriber;
 use movement_registered::MovementRegisteredSubscriber;
+use partner_purged::PartnerPurgedSubscriber;
 use purchase_rejected::PurchaseRejectedSubscriber;
 use scheduled_salary_amount_changed::EmployeeSalaryLaunchAmountChangedSubscriber;
 use scheduled_salary_launch_requested::EmployeeSalaryLaunchRequestedSubscriber;
@@ -93,6 +96,9 @@ pub fn subscribers(
         )),
         Arc::new(EmployeeSalaryLaunchAmountChangedSubscriber::new(
             ChangeScheduledSalaryAmountUseCase::new(repositories.clone()),
+        )),
+        Arc::new(PartnerPurgedSubscriber::new(
+            ForgetEncontroReasonsUseCase::new(repositories.clone()),
         )),
         Arc::new(CompanyPurgedSubscriber::new(
             PurgeCompanyFinanceUseCase::new(
@@ -177,6 +183,7 @@ mod tests {
                     "finance.EmployeeSalaryLaunchAmountChanged",
                     "EmployeeSalaryLaunchAmountChanged"
                 ),
+                ("finance.PartnerPurged", "PartnerPurged"),
                 ("finance.CompanyPurged", "CompanyPurged"),
             ]
         );

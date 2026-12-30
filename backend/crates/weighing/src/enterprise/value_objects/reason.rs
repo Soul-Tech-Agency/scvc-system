@@ -3,8 +3,6 @@ use shared_kernel::DomainError;
 const MIN_LENGTH: usize = 3;
 /// The most characters a reason takes. Never shown to who types; only the refusal says it.
 pub const REASON_MAX_CHARS: usize = 10_000;
-/// A correction's reason stays at 500 until every version that may come back reads a longer one.
-const CORRECTION_MAX_CHARS: usize = 500;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Reason(String);
@@ -22,16 +20,10 @@ fn allowed(character: char) -> bool {
 
 impl Reason {
     pub fn new(input: &str) -> Result<Self, DomainError> {
-        let reason = Self::stored(input)?;
-        if reason.0.chars().count() > CORRECTION_MAX_CHARS {
-            return Err(invalid(
-                "O motivo da correção deve ter no máximo 500 caracteres.",
-            ));
-        }
-        Ok(reason)
+        Self::stored(input)
     }
 
-    /// The reason of a correction already saved, also by a newer version with a longer text.
+    /// The reason of a correction already saved.
     pub fn stored(input: &str) -> Result<Self, DomainError> {
         Self::named(input, "motivo da correção")
     }
@@ -101,8 +93,8 @@ mod tests {
         assert!(Reason::new("abc").is_ok());
         assert!(Reason::new(&"é".repeat(500)).is_ok());
         assert_eq!(
-            message_of(&"a".repeat(501)),
-            "O motivo da correção deve ter no máximo 500 caracteres."
+            message_of(&"a".repeat(10_001)),
+            "O motivo da correção deve ter no máximo 10.000 caracteres."
         );
     }
 

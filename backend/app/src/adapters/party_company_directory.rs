@@ -30,6 +30,10 @@ impl inventory::CompanyDirectory for PartyCompanyDirectory {
         self.documents_of(ids).await
     }
 
+    async fn name(&self, company_id: Uuid) -> Result<Option<String>, UseCaseError> {
+        procurement::CompanyDirectory::name(self, company_id).await
+    }
+
     async fn kind(
         &self,
         company_id: Uuid,

@@ -720,6 +720,7 @@ fn only_the_catalog_s_writers_create_or_change_a_transaction() {
 fn every_catalog_writer_commits_through_the_period_lock() {
     for (file, guard) in [
         ("account/transfer.rs", "period_lock::commit("),
+        ("encontro.rs", "period_lock::commit("),
         ("card/pay_bill.rs", "period_lock::commit("),
         ("card/remove_payment.rs", "period_lock::commit("),
         ("account/register.rs", "period_lock::commit_opening("),
@@ -1166,7 +1167,7 @@ async fn a_closed_month_refuses_only_the_restored_account() {
 
     assert_eq!(
         message,
-        "O mês 10/2026 está fechado no financeiro. Para lançar ou corrigir nesse mês, o dono precisa reabrir o mês."
+        "O mês 10/2026 está fechado no financeiro. Para fazer esta alteração, o dono precisa reabrir o mês."
     );
     assert_eq!(
         (scope, month, account_id),

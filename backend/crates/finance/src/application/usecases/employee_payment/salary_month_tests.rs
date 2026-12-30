@@ -353,6 +353,14 @@ async fn a_launch_is_refused_while_another_automatic_salary_of_its_month_has_a_p
         }
     );
     assert_eq!(kit.store.state().employee_payments.len(), payments);
+    kit.store.close_month(kit.company_id, date("2026-10-01"));
+    assert_eq!(
+        launch(&kit, jose, "2026-10-01").await.unwrap(),
+        RegisterScheduledSalaryOutcome::Rejected {
+            code: "period_closed".to_string()
+        }
+    );
+    kit.store.seed(|state| state.month_closes.clear());
     launched(&kit, jose, "2026-11-01").await;
     launched(&kit, kit.employee("Maria"), "2026-10-01").await;
 }

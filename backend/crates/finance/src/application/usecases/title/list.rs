@@ -53,6 +53,7 @@ impl ListTitlesRequest {
             payroll: self.payroll,
             q: self.q.filter(|q| !q.trim().is_empty()),
             not_charged: self.not_charged == Some(true),
+            offsettable: false,
         })
     }
 }

@@ -77,7 +77,7 @@ Call: `POST /employees/{id}/time-sheets/{yyyy-mm}/close` `{ signed_on, confirm_l
 
 | Label | Type | Mask | Required | Default | Validation message | API field |
 |---|---|---|---|---|---|---|
-| Motivo | `Textarea`, 3 rows, counter "0/200" | none | yes | empty; autofocus | "Informe o motivo da reabertura." · "Use no máximo 200 caracteres." | `reason` |
+| Motivo | `Textarea`, 3 rows, no counter | none | yes | empty; autofocus | "Informe o motivo da reabertura." · "Use no máximo 10.000 caracteres." | `reason` |
 
 Call: `POST /employees/{id}/time-sheets/{yyyy-mm}/reopen` `{ reason }` (`staff_time_sheet_reopen`) → 200. The button is `default` (it is not a removal); pending "Reabrindo…"; toast "Mês reaberto."; the page reads the sheet again and its block turns into "aberta". The reason is a personal field in the audit and is shown only there.
 

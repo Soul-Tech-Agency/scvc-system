@@ -19,7 +19,7 @@ const everyNotice = (): Handlers => ({
   ...certificate("2020-01-10T12:00:00Z"),
   "GET /scale-reviews/summary": () => ({
     status: 200,
-    body: { data: { can_decide: true, removals: 3, changes: 1, reasons_pending: 2, awaiting_links: 12, rejected: 3 } },
+    body: { data: { can_decide: true, removals: 3, changes: 1, reasons_pending: 2, months_closed: 3, awaiting_links: 12, rejected: 3 } },
   }),
 });
 
@@ -28,18 +28,19 @@ const bellOf = (page: Page) => page.getByRole("banner").getByRole("button", { na
 test.describe("the bell of the header", () => {
   test("lists every notice in a card of its category and puts no band above the page", { tag: "@visual" }, async ({ page }) => {
     await openAs(page, "/balanca/tickets", everyNotice());
-    await expect(bellOf(page)).toHaveAccessibleName("Avisos: 5");
+    await expect(bellOf(page)).toHaveAccessibleName("Avisos: 6");
     await expect(page.getByText("Exclusões e alterações para revisar")).toHaveCount(0);
     await expectAccessible(page);
 
-    const notices = await openNotices(page, 5);
+    const notices = await openNotices(page, 6);
 
-    await expect(notices.getByRole("listitem")).toHaveCount(5);
+    await expect(notices.getByRole("listitem")).toHaveCount(6);
     await expect(notices).toContainText("Venceu em 10/01/2020. A companhia não pode emitir notas fiscais.");
     await expect(notices).toContainText("3 exclusões e 1 alteração");
     await expect(notices).toContainText("2 tickets esperam o motivo");
     await expect(notices).toContainText("Ainda não entraram no estoque");
     await expect(notices).toContainText("Precisam de correção");
+    await expect(notices).toContainText("3 tickets entram sozinhos depois");
     await waitForAnimations(page);
     await expectAccessible(page);
     if (isPhone(page)) {
@@ -95,7 +96,7 @@ test.describe("the bell of the header", () => {
     await page.evaluate(() => {
       document.documentElement.style.fontSize = "200%";
     });
-    const notices = await openNotices(page, 5);
+    const notices = await openNotices(page, 6);
     await waitForAnimations(page);
 
     for (const card of await notices.getByRole("listitem").all()) {
@@ -116,7 +117,7 @@ test.describe("the bell of the header", () => {
   test("works with the keyboard only and gives the focus back", async ({ page }) => {
     await openAs(page, "/balanca/tickets", everyNotice());
     const bell = bellOf(page);
-    await expect(bell).toHaveAccessibleName("Avisos: 5");
+    await expect(bell).toHaveAccessibleName("Avisos: 6");
     await bell.focus();
     await page.keyboard.press("Enter");
     const notices = page.getByRole("dialog", { name: "Avisos" });
@@ -135,25 +136,25 @@ test.describe("the bell of the header", () => {
 
   test("follows a notice to its screen, closes, and keeps the notice while its cause stays", async ({ page }) => {
     await openAs(page, "/balanca/tickets", everyNotice());
-    const notices = await openNotices(page, 5);
+    const notices = await openNotices(page, 6);
 
     await notices.getByRole("link", { name: /Excluídos sem motivo/ }).click();
 
     await expect(page).toHaveURL(/\/balanca\/revisao\?aba=exclusoes&mostrar=sem-motivo$/);
     await expect(notices).toHaveCount(0);
-    await expect(bellOf(page)).toHaveAccessibleName("Avisos: 5");
+    await expect(bellOf(page)).toHaveAccessibleName("Avisos: 6");
   });
 
   test("filters by category", { tag: "@visual" }, async ({ page }) => {
     await openAs(page, "/balanca/tickets", everyNotice());
-    const notices = await openNotices(page, 5);
+    const notices = await openNotices(page, 6);
     const filter = notices.getByRole("group", { name: "Filtrar por categoria" });
-    await expect(filter.getByRole("button")).toHaveText(["Todos 5", "Balança 2", "Tickets 2", "Notas 1"]);
+    await expect(filter.getByRole("button")).toHaveText(["Todos 6", "Balança 2", "Tickets 3", "Notas 1"]);
 
-    await filter.getByRole("button", { name: "Tickets 2" }).click();
+    await filter.getByRole("button", { name: "Tickets 3" }).click();
 
-    await expect(filter.getByRole("button", { name: "Tickets 2" })).toHaveAttribute("aria-pressed", "true");
-    await expect(notices.getByRole("listitem")).toHaveCount(2);
+    await expect(filter.getByRole("button", { name: "Tickets 3" })).toHaveAttribute("aria-pressed", "true");
+    await expect(notices.getByRole("listitem")).toHaveCount(3);
     await waitForAnimations(page);
     await expectAccessible(page);
   });
@@ -162,7 +163,7 @@ test.describe("the bell of the header", () => {
     page,
   }) => {
     await openAs(page, "/balanca/tickets?sentido=inbound&busca=ABC", everyNotice());
-    let notices = await openNotices(page, 5);
+    let notices = await openNotices(page, 6);
     await waitForAnimations(page);
     const card = notices.getByRole("listitem").filter({ hasText: "Aguardando vínculo" });
     const box = (await card.boundingBox())!;
@@ -174,7 +175,7 @@ test.describe("the bell of the header", () => {
     expect([query.get("direction"), query.get("search"), query.get("from")]).toEqual([null, null, null]);
     await expect(page.getByPlaceholder("Buscar por código, placa, nome ou documento")).toHaveValue("");
 
-    notices = await openNotices(page, 5);
+    notices = await openNotices(page, 6);
     await notices.getByRole("link", { name: "Vincular códigos" }).click();
     await expect(page).toHaveURL(/\/balanca\/codigos\/participantes/);
   });
@@ -188,7 +189,7 @@ test.describe("the bell of the header", () => {
         return { status: 200, body: { data: [], meta: { page: 1, per_page: 1, total: isCounted ? 2 : 0 } } };
       },
     });
-    const notices = await openNotices(page, 6);
+    const notices = await openNotices(page, 7);
     await waitForAnimations(page);
     await expectAccessible(page);
 
@@ -200,7 +201,7 @@ test.describe("the bell of the header", () => {
 
   test("leaves the focus in the dialog that the certificate notice opens", async ({ page }) => {
     await openAs(page, "/balanca/tickets", everyNotice());
-    const notices = await openNotices(page, 5);
+    const notices = await openNotices(page, 6);
 
     await notices.getByRole("link", { name: /Certificado digital/ }).click();
 
@@ -213,7 +214,7 @@ test.describe("the bell of the header", () => {
 
   test("is a target of 44 px on a phone, beside the user menu, and leaves room for the company", async ({ page }) => {
     await openAs(page, "/balanca/tickets", everyNotice());
-    await expect(bellOf(page)).toHaveAccessibleName("Avisos: 5");
+    await expect(bellOf(page)).toHaveAccessibleName("Avisos: 6");
     const bell = (await bellOf(page).boundingBox())!;
     const user = (await page.getByRole("banner").getByRole("button").last().boundingBox())!;
     const company = (await page.getByRole("banner").getByText(owner.name, { exact: true }).boundingBox())!;

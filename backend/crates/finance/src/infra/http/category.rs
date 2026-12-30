@@ -162,6 +162,9 @@ pub struct CategoryReportLineData {
     /// (ADR 0053)
     #[schema(example = 0)]
     paid_by_other: i64,
+    /// The part of `done` settled by an encontro de contas (ADR 0048 D10.3): no money moved
+    #[schema(example = 0)]
+    encontro_done: i64,
     /// "Estornado": what reversals took back in the period from its titles, in part or in full.
     /// `due` already leaves it out: show it, never deduct it from `due`
     #[schema(example = 0)]
@@ -426,6 +429,7 @@ pub async fn report(
                 done: line.done,
                 not_charged: line.not_charged,
                 paid_by_other: line.paid_by_other,
+                encontro_done: line.encontro_done,
                 reversed: line.reversed,
             })
             .collect(),

@@ -103,7 +103,9 @@ mod tests {
     use crate::application::usecases::allocation::set::{
         SetAllocationRequest, SetAllocationUseCase,
     };
-    use crate::application::usecases::fixtures::{World, folha, invalid_field, rule_code};
+    use crate::application::usecases::fixtures::{
+        World, closed_month, folha, invalid_field, rule_code,
+    };
     use crate::enterprise::entities::cost_center::CostCenter;
     use crate::enterprise::services::allocation::AllocationSource;
     use crate::enterprise::value_objects::kinds::CostCenterKind;
@@ -313,5 +315,39 @@ mod tests {
                 "payroll.allocation.set"
             ]
         );
+    }
+
+    #[tokio::test]
+    async fn a_split_of_a_closed_month_is_not_set_or_cleared_until_it_reopens() {
+        let setup = setup();
+        let company_id = setup.world.company_id;
+        let actor = folha(company_id);
+        let store = &setup.world.store;
+        let month = "2026-10-01".parse().unwrap();
+        let split = || request(&setup, "month", "2026-10-01", vec![(setup.field, 10_000)]);
+        let clears = ClearMonthAllocationUseCase::new(store.clone());
+        let clear = || ClearMonthAllocationRequest {
+            employee_id: setup.employee,
+            competence: month,
+        };
+
+        store.closed_months.close(company_id, month);
+        let refused = set(&setup).handle(&actor, split()).await;
+        assert_eq!(
+            closed_month(refused.map(|response| response.data)),
+            "2026-10-01"
+        );
+        store.closed_months.reopen(company_id, month);
+        set(&setup).handle(&actor, split()).await.unwrap();
+
+        store.closed_months.close(company_id, month);
+        let refused = clears.handle(&actor, clear()).await;
+        assert_eq!(closed_month(refused.map(|_| ())), "2026-10-01");
+        assert_eq!(
+            row(&setup, "2026-10-01").await.effective.source,
+            AllocationSource::Month
+        );
+        store.closed_months.reopen(company_id, month);
+        clears.handle(&actor, clear()).await.unwrap();
     }
 }

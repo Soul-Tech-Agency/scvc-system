@@ -88,6 +88,20 @@ pub struct SettingsBody {
     data: SettingsData,
 }
 
+#[derive(Debug, Serialize, ToSchema)]
+pub struct SettingsUpdateMeta {
+    /// The withdrawals this change left with no fee because their month is closed: after the
+    /// reopen, `PATCH /withdrawals/{id}` prices each one
+    #[schema(example = 0)]
+    withdrawals_in_closed_months: usize,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct SettingsUpdateBody {
+    data: SettingsData,
+    meta: SettingsUpdateMeta,
+}
+
 #[utoipa::path(
     get,
     path = "/finance/settings",
@@ -122,10 +136,10 @@ pub async fn get(
     security(("session" = [])),
     request_body(
         content = UpdateSettingsBody,
-        description = "Only the values that change; setting the drying and cleaning fee values the withdrawals waiting for one and creates their receivables; `shareholder_ids` is sent whole (`[]` empties it); `null` clears a payment term or the shortfall charge term (`shortfall_charge_term_business_days`, \"Prazo da cobrança de isenção\", business days added to the approval date to propose a waiver shortfall charge's due date; it moves no approved charge); `shareholder_withdrawals_fee_free` (\"Retiradas de sócios sem taxa\") is kept only for older clients and decides nothing: a sócio's new withdrawal never has a fee by default; `null` or absent leaves it unchanged"
+        description = "Only the values that change; setting the drying and cleaning fee values the withdrawals waiting for one, but the ones of a closed month, and creates their receivables; `shareholder_ids` is sent whole (`[]` empties it); `null` clears a payment term or the shortfall charge term (`shortfall_charge_term_business_days`, \"Prazo da cobrança de isenção\", business days added to the approval date to propose a waiver shortfall charge's due date; it moves no approved charge); `shareholder_withdrawals_fee_free` (\"Retiradas de sócios sem taxa\") is kept only for older clients and decides nothing: a sócio's new withdrawal never has a fee by default; `null` or absent leaves it unchanged"
     ),
     responses(
-        (status = 200, description = "The settings with the changes", body = SettingsBody),
+        (status = 200, description = "The settings with the changes, and in `meta` how many withdrawals stayed with no fee because their month is closed", body = SettingsUpdateBody),
         (status = 400, description = "Malformed request, an unknown field, or a `shareholder_withdrawals_fee_free` that isn't a boolean (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Only the owner (`forbidden`)", body = ErrorBody),
@@ -139,7 +153,7 @@ pub async fn update(
     State(finance): FinanceState,
     actor: Actor,
     ApiJson(body): ApiJson<UpdateSettingsBody>,
-) -> Result<Json<SettingsBody>, UseCaseError> {
+) -> Result<Json<SettingsUpdateBody>, UseCaseError> {
     let response = UpdateSettingsUseCase::new(finance.repositories.clone(), finance.ports.clone())
         .handle(
             &actor,
@@ -154,7 +168,10 @@ pub async fn update(
             },
         )
         .await?;
-    Ok(Json(SettingsBody {
+    Ok(Json(SettingsUpdateBody {
         data: SettingsData::new(&response.data, &response.shareholders),
+        meta: SettingsUpdateMeta {
+            withdrawals_in_closed_months: response.withdrawals_in_closed_months,
+        },
     }))
 }

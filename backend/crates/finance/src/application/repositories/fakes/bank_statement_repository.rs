@@ -10,7 +10,6 @@ use crate::application::repositories::traits::bank_statement_repository::{
     BankStatementRepository, CloseRecord, DroppedMatch, LiveMonthClose, MatchWrite, NewExclusion,
     NewMatch, PeriodRecord, Pick, StatementAccount, StatementWrite, SystemEntry,
 };
-use crate::application::repositories::traits::month_close_repository::MonthMarkEntry;
 use crate::enterprise::entities::account::BankDetails;
 use crate::enterprise::entities::bank_statement::{BankStatement, first_day, last_day};
 use crate::enterprise::statement::month_close::MonthCloseCause;
@@ -81,7 +80,6 @@ pub struct FakeStatementState {
     pub settings_versions: Vec<(Uuid, i64)>,
     pub month_closes: Vec<FakeMonthClose>,
     pub reopens: Vec<FakeReopen>,
-    pub marks: Vec<MonthMarkEntry>,
     pub events: Vec<shared_kernel::events::EventEnvelope>,
     pub before_write: Option<BeforeWrite>,
     pub after_write: Option<std::sync::Arc<AfterWrite>>,

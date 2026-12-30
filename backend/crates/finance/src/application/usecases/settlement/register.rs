@@ -11,6 +11,7 @@ use uuid::Uuid;
 use super::{card_race, label_ids, settlement_json};
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::card::used::{CardUse, UsedCard, with_card};
+use crate::application::usecases::commercial::payment_month;
 use crate::application::usecases::paid_by_other::is_payroll;
 use crate::application::usecases::period_lock;
 use crate::application::usecases::title::check_version;
@@ -226,6 +227,9 @@ impl RegisterSettlementUseCase {
         }
         changes.actions.push(action);
         changes.idempotency = attempt.map(|attempt| (attempt.clone(), settlement.id()));
+        changes
+            .periods
+            .extend(payment_month(&title, settlement.settled_on()));
         changes.titles.push(Stored::Changed(title));
         changes.settlements.push(Stored::New(settlement.clone()));
         changes.transactions.push(Stored::New(transaction));
@@ -335,10 +339,13 @@ mod tests {
 
     use super::*;
     use crate::application::usecases::fixtures::{Kit, PARTNER_NAMES, assert_text_is_absent, date};
+    use crate::enterprise::entities::title::{InstallmentDraft, Title, TitleDraft};
     use crate::enterprise::value_objects::calendar::{AFTER_TODAY, today};
     use crate::enterprise::value_objects::cash_direction::CashDirection;
     use crate::enterprise::value_objects::installment_status::InstallmentStatus;
+    use crate::enterprise::value_objects::period_touch::PeriodTouch;
     use crate::enterprise::value_objects::title_kind::TitleKind;
+    use crate::enterprise::value_objects::title_origin::TitleOrigin;
 
     fn request(title_id: Uuid, account_id: Uuid, amount: i64) -> RegisterSettlementRequest {
         RegisterSettlementRequest {
@@ -353,6 +360,39 @@ mod tests {
             interest: 50,
             discount: 20,
             settled_on: date("2026-04-12"),
+        }
+    }
+
+    #[test]
+    fn only_purchase_freight_and_funrural_payments_take_the_month_key() {
+        let kit = Kit::new();
+        let manual = kit.manual_title(TitleKind::Payable, "2026-04-10", 1_000);
+        let origins = [
+            TitleOrigin::Purchase(Uuid::now_v7()),
+            TitleOrigin::InputPurchase(Uuid::now_v7()),
+            TitleOrigin::Freight(Uuid::now_v7()),
+            TitleOrigin::MonthlyWithholding(Uuid::now_v7()),
+        ];
+
+        assert_eq!(payment_month(&manual, date("2026-04-12")), None);
+        for origin in origins {
+            let title = Title::new(TitleDraft {
+                company_id: kit.company_id,
+                kind: TitleKind::Payable,
+                partner_id: Some(kit.supplier),
+                description: "Conta",
+                category_id: kit.expense().id(),
+                origin,
+                installments: vec![InstallmentDraft {
+                    due_on: date("2026-04-10"),
+                    amount: 1_000,
+                }],
+            })
+            .unwrap();
+            assert_eq!(
+                payment_month(&title, date("2026-04-12")),
+                Some(PeriodTouch::month(kit.company_id, date("2026-04-01")))
+            );
         }
     }
 

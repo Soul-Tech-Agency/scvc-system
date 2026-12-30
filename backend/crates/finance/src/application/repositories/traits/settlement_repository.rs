@@ -1,4 +1,5 @@
 use async_trait::async_trait;
+use chrono::{DateTime, NaiveDate, Utc};
 use shared_kernel::{Page, PageRequest, RepositoryError};
 use uuid::Uuid;
 
@@ -27,6 +28,8 @@ pub struct ForgivenPayables {
 pub struct NotChargedOfTitles {
     pub offset: Offset,
     pub settlements: Vec<Settlement>,
+    /// The broker's commission was taken back with it.
+    pub commission_reversed: bool,
 }
 
 /// What settled one installment without money: `amount`, the live "Não cobrar" share
@@ -38,6 +41,79 @@ pub struct NotChargedShare {
     pub installment_number: i16,
     pub amount: i64,
     pub reversed: i64,
+    /// The live `encontro` share; never part of `amount`.
+    pub encontro: i64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PayableAuthor {
+    /// Who entered the payable also recorded the encontro.
+    Same,
+    Different,
+    /// Written before the author was recorded.
+    Unknown,
+    System,
+    Integration,
+}
+
+impl PayableAuthor {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Same => "same",
+            Self::Different => "different",
+            Self::Unknown => "unknown",
+            Self::System => "system",
+            Self::Integration => "integration",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum EncontroStatus {
+    Live,
+    Reversed,
+    #[default]
+    All,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct EncontroFilter {
+    pub period: DatePeriod,
+    pub partner_id: Option<Uuid>,
+    pub created_by: Option<Uuid>,
+    pub payable_created_by: Option<Uuid>,
+    pub payable_author: Option<PayableAuthor>,
+    pub status: EncontroStatus,
+    /// Leaves out every encontro with a payroll title on either side.
+    pub hide_payroll: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EncontroLineSide {
+    pub title_id: Uuid,
+    pub description: String,
+    pub installment_number: i16,
+}
+
+/// One "Encontro de contas", live or reversed, with its two accounts.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EncontroLine {
+    pub offset_id: Uuid,
+    pub settled_on: NaiveDate,
+    pub amount: i64,
+    pub reason: Option<String>,
+    pub partner_id: Option<Uuid>,
+    pub payable: EncontroLineSide,
+    pub receivable: EncontroLineSide,
+    pub created_by: Option<Uuid>,
+    pub created_at: DateTime<Utc>,
+    pub payable_created_by_kind: Option<String>,
+    /// The member, of a payable a user or the assistant entered.
+    pub payable_created_by: Option<Uuid>,
+    pub payable_created_at: DateTime<Utc>,
+    pub reversed_at: Option<DateTime<Utc>>,
+    pub reversed_by: Option<Uuid>,
+    pub reversal_reason: Option<String>,
 }
 
 #[async_trait]
@@ -70,6 +146,20 @@ pub trait SettlementRepository: Send + Sync {
         &self,
         company_id: Uuid,
         title_id: Uuid,
+    ) -> Result<bool, RepositoryError>;
+
+    /// Every settlement, reversed ones included, of the `encontro` offsets that touch the title.
+    async fn encontros_of_title(
+        &self,
+        company_id: Uuid,
+        title_id: Uuid,
+    ) -> Result<Vec<Settlement>, RepositoryError>;
+
+    /// Whether any of the titles has a live settlement of a live `encontro` offset.
+    async fn has_live_encontro(
+        &self,
+        company_id: Uuid,
+        title_ids: &[Uuid],
     ) -> Result<bool, RepositoryError>;
 
     /// #140 A11.2: whether any of the titles has a live settlement of a live `not_charged` or
@@ -127,4 +217,26 @@ pub trait SettlementRepository: Send + Sync {
         company_id: Uuid,
         sale_id: Uuid,
     ) -> Result<Vec<Offset>, RepositoryError>;
+
+    /// Newest first: `settled_on`, then `created_at`, then the id.
+    async fn encontros(
+        &self,
+        company_id: Uuid,
+        filter: &EncontroFilter,
+        limit: i64,
+        offset: i64,
+    ) -> Result<Vec<EncontroLine>, RepositoryError>;
+
+    async fn count_encontros(
+        &self,
+        company_id: Uuid,
+        filter: &EncontroFilter,
+    ) -> Result<i64, RepositoryError>;
+
+    /// The members who recorded an encontro or entered its payable.
+    async fn encontro_authors(
+        &self,
+        company_id: Uuid,
+        hide_payroll: bool,
+    ) -> Result<Vec<Uuid>, RepositoryError>;
 }

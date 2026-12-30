@@ -72,6 +72,7 @@ pub fn purchase_json(purchase: &Purchase) -> serde_json::Value {
             "value": item.value(),
         }],
         "producer_note": purchase.producer_note().map(|note| note.as_str()),
+        "withholding_reason": purchase.withholding_reason(),
         "withholdings": purchase
             .withholdings()
             .iter()

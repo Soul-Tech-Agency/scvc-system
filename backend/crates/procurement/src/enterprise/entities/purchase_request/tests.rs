@@ -1206,7 +1206,7 @@ fn an_update_validates_every_field_like_the_registration() {
             Some("A data do pedido não pode ser futura."),
         ),
         (
-            |changes| changes.notes = Some(Some("a".repeat(201))),
+            |changes| changes.notes = Some(Some("a".repeat(10_001))),
             "notes",
             None,
         ),

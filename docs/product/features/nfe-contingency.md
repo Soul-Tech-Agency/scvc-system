@@ -6,7 +6,7 @@ Rules today: [fiscal, Issuing engine](../../../backend/crates/fiscal/docs/issuin
 
 ## Problem
 
-When SEFAZ-SP is down, the note stays "Processando" and the truck waits at the gate with no DANFE. Today the system only retries every 5 minutes; nobody is told that the problem is SEFAZ, not the data, and there is no other way to get the load out legally. The law gives contingency modes for this; which one the company uses is the accountant's answer.
+When the SEFAZ of Paraná, the issuing state, is down, the note stays "Processando" and the truck waits at the gate with no DANFE. Today the system only retries every 5 minutes; nobody is told that the problem is SEFAZ, not the data, and there is no other way to get the load out legally. The law gives contingency modes for this; which one the company uses is the accountant's answer.
 
 Who has it: the office clerk with a truck waiting; the owner, who decides to enter contingency and answers to the accountant.
 
@@ -14,8 +14,8 @@ Who has it: the office clerk with a truck waiting; the owner, who decides to ent
 
 | Mode (`tpEmis`) | How it works | What it needs from the system |
 |---|---|---|
-| SVC-AN (6), SVC-RS (7) | SEFAZ activates a virtual authorizer; the note is sent online there and authorized as usual. For SP, SVC-AN | another URL, `tpEmis`, `dhCont`, `xJust`; only while SEFAZ has activated it |
-| EPEC (4) | an advance event registered at the national environment; the DANFE prints on plain paper; the note goes to SEFAZ-SP later, within SEFAZ's deadline | a new event, the DANFE with the contingency mark, the later transmission and its tracking |
+| SVC-AN (6), SVC-RS (7) | SEFAZ activates a virtual authorizer; the note is sent online there and authorized as usual. For Paraná, SVC-RS | another URL, `tpEmis`, `dhCont`, `xJust`; only while SEFAZ has activated it |
+| EPEC (4) | an advance event registered at the national environment; the DANFE prints on plain paper; the note goes to the SEFAZ of Paraná later, within SEFAZ's deadline | a new event, the DANFE with the contingency mark, the later transmission and its tracking |
 | FS-DA (5) | the DANFE printed on security paper (formulário de segurança) bought by the company; the note goes later | the paper forms, their control, the later transmission |
 
 The series 900 to 999 belonged to the old SCAN contingency and 890 to 899 to the NF-e avulsa; both are reserved by SEFAZ, so the company's system **never** issues on 890 to 999, in contingency or not (user, 2026-12-17, Q-26 (nfe); [fiscal, Series and last number start empty](../../../backend/crates/fiscal/docs/profile-and-certificate.md#series-and-last-number-start-empty)). Every mode above uses a series of 0 to 889.
@@ -42,7 +42,7 @@ Slice 1 changes no state. Slice 2 (proposal, pending A-6 (nfe)):
 |---|---|---|
 | issued, awaiting SEFAZ (EPEC, FS-DA) | "Em contingência: aguardando envio à SEFAZ" | the DANFE printed with the contingency mark; the load may leave per the mode's rules |
 | sent after the return | as today (`Authorized`, `Rejected`, `Denied`) | a rejection after the load left needs the accountant's procedure (A-7 (nfe)) |
-| SVC-authorized | `Authorized`, "Autorizada em contingência (SVC-AN)" | none beyond the mark |
+| SVC-authorized | `Authorized`, "Autorizada em contingência (SVC-RS)" | none beyond the mark |
 
 ## Acceptance criteria
 
@@ -58,7 +58,7 @@ Slice 1 changes no state. Slice 2 (proposal, pending A-6 (nfe)):
 
 Who enters and how is decided (Q-7 (nfe), 2026-12-16); the mode's flow (AC-7, AC-8) is a proposal so the accountant's answer can be checked against it. Nothing here is built before A-6 and A-7 (nfe).
 
-- **AC-6** Given a member who is an owner or has `invoice:create` (Q-7 (nfe): the truck is waiting and the owner may be away), when he chooses "Entrar em contingência" with a reason of 15 to 256 characters (the NF-e's `xJust`), then the company enters the mode of A-6 (nfe) from that moment (`dhCont`), and the banner shows. With SVC-AN, entering is refused while SEFAZ hasn't activated the SVC: "A SEFAZ ainda não ativou a contingência (SVC-AN). Tente de novo em alguns minutos." The system never enters by itself: when AC-3's conditions hold, the notes screen suggests "Entrar em contingência" to whoever may do it.
+- **AC-6** Given a member who is an owner or has `invoice:create` (Q-7 (nfe): the truck is waiting and the owner may be away), when he chooses "Entrar em contingência" with a reason of 15 to 256 characters (the NF-e's `xJust`), then the company enters the mode of A-6 (nfe) from that moment (`dhCont`), and the banner shows. With SVC-RS, entering is refused while SEFAZ hasn't activated the SVC: "A SEFAZ ainda não ativou a contingência (SVC-RS). Tente de novo em alguns minutos." The system never enters by itself: when AC-3's conditions hold, the notes screen suggests "Entrar em contingência" to whoever may do it.
 - **AC-7** Given the company in contingency, when a note is issued, then it carries `tpEmis`, `dhCont`, and `xJust` and follows the mode's flow; its number comes from the same series (whether a separate series is needed is A-6 (nfe), now the user's); any series used is 0 to 889, never 890 to 999 (Q-26 (nfe)).
 - **AC-8** Given a note left `Processing` from before the contingency, when the same sale needs a note in contingency, then the system follows the accountant's procedure (A-7 (nfe)); the proposal: the old note is queried when SEFAZ returns, cancelled if it was authorized, and its number voided (#17) if SEFAZ doesn't have it.
 - **AC-9** The company leaves contingency by itself when SEFAZ is back (AC-2 "Disponível" on two checks in a row), or earlier by "Sair da contingência" with the same permission (Q-7 (nfe)); leaving by itself is audited with actor `System`. The notes still awaiting SEFAZ are sent by the 5-minute check.

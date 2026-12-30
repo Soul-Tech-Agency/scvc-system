@@ -292,6 +292,10 @@ pub struct FiscalNote {
     pub issued_on: Option<chrono::NaiveDate>,
     /// The startup snapshot: competence is only marked, no money moves (Delta 2 §6).
     pub replay: bool,
+    /// Only for the month close mark; not stored in the projection.
+    pub number: Option<i64>,
+    /// A test note never marks a month.
+    pub homologation: bool,
     pub request_id: Option<uuid::Uuid>,
 }
 

@@ -14,6 +14,7 @@ use crate::application::usecases::commercial::{
     NEGOTIATION_ENFORCED, allocation_title_origins, fixation_titles, reversed_amounts,
 };
 use crate::application::usecases::not_charged::origin_guard::NOT_CHARGED_LIVE;
+use crate::application::usecases::period_lock;
 use crate::application::usecases::reversal::reversals_json;
 use crate::application::usecases::{
     Labels, Ports, Repositories, invalid, load_labels, require_partner,
@@ -21,6 +22,7 @@ use crate::application::usecases::{
 use crate::enterprise::entities::sale::{RemainderPricing, Sale};
 use crate::enterprise::entities::title::Title;
 use crate::enterprise::value_objects::allocation::AllocationChange;
+use crate::enterprise::value_objects::period_touch::PeriodTouch;
 
 pub struct UpdateSaleRequest {
     pub id: Uuid,
@@ -120,6 +122,8 @@ impl UpdateSaleUseCase {
         let ends_split = ends_split(&stored, &request);
         let mut unsettled = None;
         if ends_split {
+            let month = PeriodTouch::month(stored.company_id(), stored.sold_on());
+            period_lock::refuse_closed(&self.repositories, &[month]).await?;
             unsettled = Some(self.check_not_locked(actor, &stored, &request).await?);
         }
         let redoes_split = ends_split || changes_split_buyer(&stored, &request);
@@ -224,7 +228,7 @@ impl UpdateSaleUseCase {
         );
         write_books(&books, &mut changes);
         changes.unsettled_titles = unsettled;
-        self.repositories.unit_of_work.commit(changes).await?;
+        period_lock::commit(&self.repositories, changes).await?;
 
         self.respond(actor, sale).await
     }
@@ -350,6 +354,32 @@ mod tests {
             confirm_end_allocations: None,
             confirm_over_contract: None,
         }
+    }
+
+    #[tokio::test]
+    async fn the_price_and_the_buyer_of_a_sale_of_a_closed_month_do_not_change() {
+        let kit = Kit::new();
+        let sale = kit.sale(kit.buyer, 100, "2026-03-10T15:00:00Z");
+        kit.store.close_month(kit.company_id, date("2026-03-01"));
+        let usecase = UpdateSaleUseCase::new(kit.repositories.clone(), kit.ports.clone());
+
+        for change in [
+            UpdateSaleRequest {
+                price_per_sack: Some(6_500),
+                ..request(sale.id())
+            },
+            UpdateSaleRequest {
+                buyer_id: Some(kit.supplier),
+                ..request(sale.id())
+            },
+        ] {
+            assert!(matches!(
+                usecase.handle(&kit.owner(), change).await,
+                Err(UseCaseError::PeriodClosed { month, .. }) if month == date("2026-03-01")
+            ));
+        }
+        assert!(kit.store.titles().is_empty());
+        assert_eq!(kit.store.state().sales, [sale]);
     }
 
     #[tokio::test]

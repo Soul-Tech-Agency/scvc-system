@@ -73,7 +73,7 @@ Phone (360 px): one column; the two weights stacked, each with its unit, 44 px; 
 | Código do ticket (opcional) | `Input`, text, max 200 characters, `autocomplete="off"`, `inputMode="text"`; helper "O número que está no ticket da cerealista." | no | empty | "Use no máximo 200 caracteres." | `ticket_code` |
 | Peso líquido | `QuantityInput` with the unit `Select` "kg" (default) or "sc"; up to 3 decimals in kg, 2 in sc (7.2); helper "Antes dos descontos." | yes | empty | "Informe o peso." · "O peso deve ser maior que zero." · "Use até 3 casas decimais." (2 for sc) · "Quantidade grande demais. Confira o número." | `net_grams` (grams) |
 | Peso final | `QuantityInput` as above; helper "Depois dos descontos. É por ele que contamos as sacas." | yes | empty | "Informe o peso." · "O peso deve ser maior que zero." · "O peso final não pode passar do peso líquido." (also the API's message) | `final_grams` (grams) |
-| Observações (opcional) | `Textarea`, 2 rows, up to 200 characters | no | empty | "Use no máximo 200 caracteres." | `notes` |
+| Observações (opcional) | `Textarea`, 2 rows, no limit shown (10.000 at most) | no | empty | "Use no máximo 10.000 caracteres." | `notes` |
 
 - **"Escolher ticket da cerealista"** (`outline` button under "Código do ticket", in both forms) opens the dialog of "The ticket dialog" below. With a ticket chosen, the text "Ticket da cerealista: {cerealista} · ticket {código} · {data} · líquido {peso} · final {peso}" and the button "Tirar a ligação com o ticket", which keeps the date, the code, and the weights and puts focus on "Código do ticket". "Adicionar outra carga" clears it.
 - **The conversion is exact:** kg × 1.000 = g; sc × 60.000 = g (2 decimals keep it whole).

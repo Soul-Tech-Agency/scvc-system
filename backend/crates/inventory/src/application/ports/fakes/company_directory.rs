@@ -39,6 +39,13 @@ impl CompanyDirectory for FakeCompanyDirectory {
             .collect())
     }
 
+    async fn name(&self, company_id: Uuid) -> Result<Option<String>, UseCaseError> {
+        Ok(self
+            .documents
+            .get(&company_id)
+            .map(|document| format!("Empresa {}", document.as_str())))
+    }
+
     async fn kind(&self, company_id: Uuid) -> Result<Option<CompanyKind>, UseCaseError> {
         Ok(Some(if self.farms.contains(&company_id) {
             CompanyKind::Farm

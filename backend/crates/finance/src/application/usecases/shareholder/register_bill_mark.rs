@@ -19,6 +19,8 @@ pub const OWN_PAYABLE: &str = "Esta conta é a pagar ao próprio sócio: ela já
 pub const UNPAID: &str = "Esta conta ainda não foi paga.";
 pub const CLOSED: &str = "Contas não são mais marcadas como pagas em nome do sócio. Registre o pagamento feito pelo sócio e abata o valor da dívida dele.";
 
+pub const HAS_ENCONTRO: &str = "Esta conta está em um encontro de contas e não pode ser marcada como paga em nome do sócio. Estorne o encontro antes.";
+
 pub struct RegisterShareholderBillMarkRequest {
     pub title_id: Uuid,
     pub partner_id: Uuid,
@@ -149,6 +151,14 @@ impl RegisterShareholderBillMarkUseCase {
         }
         if title.partner_id() == Some(request.partner_id) {
             return Err(rule("shareholder_bill_own_payable", OWN_PAYABLE));
+        }
+        if self
+            .repositories
+            .settlements
+            .has_live_encontro(company_id, &[title.id()])
+            .await?
+        {
+            return Err(rule("shareholder_bill_has_offset", HAS_ENCONTRO));
         }
         let paid = self
             .repositories

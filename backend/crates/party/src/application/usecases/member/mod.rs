@@ -223,6 +223,51 @@ mod tests {
     }
 
     #[test]
+    fn only_an_owner_grants_the_fiscal_changes_and_the_fiscal_profile() {
+        let company = company_owned_by(uuid::Uuid::now_v7());
+        let owner = owner_of(&company, uuid::Uuid::now_v7());
+
+        for code in [
+            "tax_rule:create",
+            "tax_rule:update",
+            "tax_rule:delete",
+            "fiscal_profile:read",
+            "product_tax:update",
+            "tax_profile:create",
+            "tax_profile:update",
+            "tax_profile:delete",
+            "partner_tax_profile:update",
+            "withholding_tax:create",
+            "withholding_tax:update",
+            "withholding_tax:delete",
+        ] {
+            let catalog = [code, "member:update"];
+            let granted = BTreeSet::from([Permission::new(code, &catalog).unwrap()]);
+            let holder = restricted_in(&company, uuid::Uuid::now_v7(), &catalog);
+
+            assert!(
+                matches!(
+                    ensure_can_grant(&holder, granted.iter()),
+                    Err(UseCaseError::ForbiddenBecause { permission, message })
+                        if permission == code && message == OWNER_GRANT_ONLY
+                ),
+                "{code}"
+            );
+            assert!(ensure_can_grant(&owner, granted.iter()).is_ok());
+        }
+    }
+
+    #[test]
+    fn reading_the_withheld_taxes_is_given_by_a_member_who_holds_it() {
+        let company = company_owned_by(uuid::Uuid::now_v7());
+        let catalog = ["withholding_tax:read", "member:update"];
+        let read = BTreeSet::from([Permission::new("withholding_tax:read", &catalog).unwrap()]);
+        let holder = restricted_in(&company, uuid::Uuid::now_v7(), &catalog);
+
+        assert!(ensure_can_grant(&holder, read.iter()).is_ok());
+    }
+
+    #[test]
     fn the_price_permission_is_given_by_an_owner_or_by_a_member_who_holds_it() {
         let company = company_owned_by(uuid::Uuid::now_v7());
         let catalog = ["price:negotiate"];

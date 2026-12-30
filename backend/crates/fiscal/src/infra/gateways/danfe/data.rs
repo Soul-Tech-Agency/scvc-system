@@ -120,6 +120,14 @@ pub fn decimal(value: &str, places: usize) -> String {
     }
 }
 
+/// Every decimal the note has, without the zeros at the end, and never fewer than two.
+fn unit_price(value: &str) -> String {
+    let decimals = value
+        .split_once('.')
+        .map_or(0, |(_, fraction)| fraction.trim_end_matches('0').len());
+    decimal(value, decimals.max(2))
+}
+
 pub fn document(value: &str) -> String {
     if !value.bytes().all(|byte| byte.is_ascii_digit()) {
         return value.to_string();
@@ -262,7 +270,7 @@ pub fn read(xml: &str) -> Result<DanfeData, String> {
                 cfop: field("CFOP"),
                 unit: field("uCom"),
                 quantity: decimal(&field("qCom"), 4),
-                unit_price: decimal(&field("vUnCom"), 2),
+                unit_price: unit_price(&field("vUnCom")),
                 total: decimal(&field("vProd"), 2),
                 icms_base: decimal(&icms_field(det, "vBC"), 2),
                 icms_value: decimal(&icms_field(det, "vICMS"), 2),
@@ -350,6 +358,7 @@ pub(crate) mod tests {
         assert_eq!(data.emitter.document, "11.222.333/0001-81");
         assert_eq!(data.recipient.document, "529.982.247-25");
         assert_eq!(data.items[0].quantity, "30.000,0000");
+        assert_eq!(data.items[0].unit_price, "2,00");
         assert_eq!(data.items[0].total, "60.000,00");
         assert_eq!(data.items[0].cst, "041");
         assert_eq!(data.totals.total, "60.000,00");
@@ -367,6 +376,15 @@ pub(crate) mod tests {
         assert_eq!(group_thousands("1000"), "1.000");
         assert_eq!(document("11222333000181"), "11.222.333/0001-81");
         assert_eq!(document("52998224725"), "529.982.247-25");
+    }
+
+    #[test]
+    fn the_unit_price_keeps_the_decimals_of_the_note() {
+        assert_eq!(unit_price("2.1666666667"), "2,1666666667");
+        assert_eq!(unit_price("2.0050000000"), "2,005");
+        assert_eq!(unit_price("2.0000000000"), "2,00");
+        assert_eq!(unit_price("2"), "2,00");
+        assert_eq!(unit_price(""), "");
     }
 
     #[test]

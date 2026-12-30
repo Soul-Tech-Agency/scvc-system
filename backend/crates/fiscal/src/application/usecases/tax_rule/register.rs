@@ -100,7 +100,7 @@ mod tests {
     use super::*;
     use crate::application::repositories::fakes::customer_tax_profile_repository::FakeCustomerTaxProfileRepository;
     use crate::application::repositories::fakes::tax_rule_repository::FakeTaxRuleRepository;
-    use crate::application::usecases::fixtures::{member, tax_profile, tax_rule};
+    use crate::application::usecases::fixtures::{member, tax_profile, tax_rule, taxes};
     use crate::enterprise::entities::customer_tax_profile::CustomerTaxProfile;
 
     fn request(profile_id: Uuid, ncm: Option<&str>, name: &str) -> RegisterTaxRuleRequest {
@@ -112,7 +112,7 @@ mod tests {
             ncm: ncm.map(str::to_string),
             nature: "Venda de produção do estabelecimento".to_string(),
             cfop: "5101".to_string(),
-            taxes: json!({ "from": "accountant" }),
+            taxes: taxes(),
             additional_info: None,
             valid_from: None,
         }
@@ -155,10 +155,7 @@ mod tests {
             .unwrap();
 
         assert_eq!(response.data.version().unwrap().cfop().as_str(), "5101");
-        assert_eq!(
-            response.data.version().unwrap().taxes(),
-            &json!({ "from": "accountant" })
-        );
+        assert_eq!(response.data.version().unwrap().taxes(), &taxes());
         assert_eq!(response.profile_names[&profile.id()], "Cooperativa");
         assert_eq!(repository.actions()[0].action, "fiscal.tax_rule.register");
     }
@@ -248,6 +245,13 @@ mod tests {
                     ..request(profile.id(), None, "C")
                 },
                 "destination",
+            ),
+            (
+                RegisterTaxRuleRequest {
+                    taxes: json!({ "icms": { "cst": "60", "origin": "0" } }),
+                    ..request(profile.id(), None, "F")
+                },
+                "taxes.icms.cst",
             ),
             (
                 RegisterTaxRuleRequest {

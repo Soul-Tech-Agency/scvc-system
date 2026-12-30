@@ -14,7 +14,7 @@ use uuid::Uuid;
 use super::common::Finance;
 use super::title::TitleDetailData;
 use crate::application::usecases::not_charged::preview::{
-    ClosedInstallment, NotChargedPreview, PreviewNotChargedUseCase,
+    ClosedInstallment, NotChargedPreview, PreviewNotChargedUseCase, PreviewedCommission,
 };
 use crate::application::usecases::not_charged::register::{
     RegisterNotChargedRequest, RegisterNotChargedUseCase,
@@ -52,6 +52,10 @@ pub struct NotChargedBody {
     /// The title's version the screen read
     #[schema(example = 7)]
     version: i64,
+    /// "Estornar a comissão também?": `true` takes the broker's commission of a sale's bill back,
+    /// whole; `false` or absent leaves it as it is
+    #[serde(default)]
+    reverse_commission: bool,
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -71,6 +75,10 @@ pub struct RegisterNotChargedBody {
     version: i64,
     /// The token of the preview just shown
     preview_token: String,
+    /// "Estornar a comissão também?": `true` takes the broker's commission of a sale's bill back,
+    /// whole; `false` or absent leaves it as it is
+    #[serde(default)]
+    reverse_commission: bool,
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -86,6 +94,9 @@ pub struct ReverseOffsetBody {
     /// The title's version
     #[schema(example = 8)]
     version: i64,
+    /// One of the offset's titles: the one `version` belongs to. Required for an encontro
+    #[serde(default)]
+    title_id: Option<Uuid>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -123,14 +134,67 @@ impl From<&ClosedInstallment> for NotChargedInstallmentData {
 }
 
 #[derive(Debug, Serialize, ToSchema)]
+pub struct NotChargedLiveCommissionData {
+    commission_id: Uuid,
+    #[schema(required = true, example = "Corretor Exemplo")]
+    broker_name: Option<String>,
+    /// Cents; `null` while it has no value
+    #[schema(required = true, example = 7_000)]
+    value: Option<i64>,
+    /// What the broker was already paid of it
+    #[schema(example = 0)]
+    paid: i64,
+}
+
+/// The bill owed to the broker, before and after the commission is taken back
+#[derive(Debug, Serialize, ToSchema)]
+pub struct NotChargedBrokerPayableData {
+    title_id: Uuid,
+    amount_before: i64,
+    amount_after: i64,
+    settled: i64,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
 pub struct NotChargedCommissionData {
-    /// Always false until slice N1d: a title with a live commission is refused
+    /// Whether the title is the bill of a sale with a live broker's commission: the screen then
+    /// asks "Estornar a comissão também?"
     present: bool,
-    commissions: Vec<serde_json::Value>,
+    commissions: Vec<NotChargedLiveCommissionData>,
+    /// `null` unless `reverse_commission` was sent
     #[schema(required = true)]
-    payable: Option<serde_json::Value>,
+    payable: Option<NotChargedBrokerPayableData>,
+    /// The part already paid, proposed as a debit of the broker; `null` when there is none or
+    /// `reverse_commission` was not sent. Nothing is collected from the broker
     #[schema(required = true)]
     broker_debit_proposed: Option<i64>,
+}
+
+impl From<PreviewedCommission> for NotChargedCommissionData {
+    fn from(commission: PreviewedCommission) -> Self {
+        Self {
+            present: !commission.commissions.is_empty(),
+            commissions: commission
+                .commissions
+                .into_iter()
+                .map(|(live, broker_name)| NotChargedLiveCommissionData {
+                    commission_id: live.id,
+                    broker_name,
+                    value: live.value,
+                    paid: live.paid,
+                })
+                .collect(),
+            payable: commission
+                .payable
+                .map(|payable| NotChargedBrokerPayableData {
+                    title_id: payable.title_id,
+                    amount_before: payable.amount_before,
+                    amount_after: payable.amount_after,
+                    settled: payable.settled,
+                }),
+            broker_debit_proposed: commission.broker_debit_proposed,
+        }
+    }
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -172,12 +236,7 @@ impl From<NotChargedPreview> for NotChargedPreviewData {
                 .collect(),
             settled_on: preview.settled_on,
             reason: preview.reason,
-            commission: NotChargedCommissionData {
-                present: false,
-                commissions: Vec::new(),
-                payable: None,
-                broker_debit_proposed: None,
-            },
+            commission: preview.commission.into(),
             preview_token: preview.preview_token,
         }
     }
@@ -202,13 +261,13 @@ pub struct NotChargedTitleBody {
     params(("id" = Uuid, Path, description = "The title's id")),
     request_body = NotChargedBody,
     responses(
-        (status = 200, description = "Writes nothing. The title, the amount not charged, what stays open, the installments it closes (oldest due date first), the reason as it will be stored, and the `preview_token` to send on the register (`null` on an assistant connection)", body = NotChargedPreviewBody),
+        (status = 200, description = "Writes nothing. The title, the amount not charged, what stays open, the installments it closes (oldest due date first), the reason as it will be stored, the broker's commission of a sale's bill (with `reverse_commission`, also what its reversal does to the broker's bill and the debit it proposes), and the `preview_token` to send on the register (`null` on an assistant connection)", body = NotChargedPreviewBody),
         (status = 400, description = "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Not an owner of the active company, or an integration key (`forbidden`); checked before the body is validated", body = ErrorBody),
         (status = 404, description = "No such title in the company, or it was removed (`not_found`)", body = ErrorBody),
         (status = 409, description = "The title changed since `version` (`conflict`)", body = ErrorBody),
-        (status = 422, description = "`invalid` on `reason`, `settled_on` (after today, or before the title's issue date) or `amount`; `not_charged_origin_excluded` (an employee's pay, a month's withheld tax or a payroll title); `offset_title_intercompany`; `not_charged_commission_pending` (a title with a live broker's commission); `settlement_exceeds_installment` (above what is open); `period_closed` (the month of its date is closed)", body = ErrorBody),
+        (status = 422, description = "`invalid` on `reason`, `settled_on` (after today, or before the title's issue date) or `amount`, or on `reverse_commission` (the title has no live commission of a sale); `not_charged_origin_excluded` (an employee's pay, a month's withheld tax or a payroll title); `offset_title_intercompany`; `not_charged_commission_pending` (a purchase's or a fixation's title with a live broker's commission); `settlement_exceeds_installment` (above what is open); `period_closed` (the month of its date is closed)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -239,6 +298,7 @@ pub async fn preview(
             settled_on: request.settled_on,
             reason: request.reason,
             version: request.version,
+            reverse_commission: request.reverse_commission,
         },
     )
     .await
@@ -264,7 +324,7 @@ pub async fn preview(
     request_body = RegisterNotChargedBody,
     responses(
         (status = 200, description = "The same `Idempotency-Key` and body again, whatever happened since to the title's version, what it owes or the preview's token: the title as it is now; nothing is saved", body = NotChargedTitleBody),
-        (status = 201, description = "One title, one request. One offset (`not_charged` on a receivable, `creditor_forgave` on a payable) and its settlements over the open installments, oldest due date first; no account and no transaction. The title as `finance_title_get` answers it", body = NotChargedTitleBody),
+        (status = 201, description = "One title, one request. One offset (`not_charged` on a receivable, `creditor_forgave` on a payable) and its settlements over the open installments, oldest due date first; no account and no transaction. With `reverse_commission`, in the same commit, the broker's commission is reversed whole, his bill shrinks down to what was paid, and the paid part is proposed as his debit. The title as `finance_title_get` answers it", body = NotChargedTitleBody),
         (status = 400, description = "Malformed request or `Idempotency-Key`, or an unknown field (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Not an owner of the active company, an integration key, or an assistant connection (`forbidden`); checked before the body is validated", body = ErrorBody),
@@ -302,6 +362,7 @@ pub async fn register(
                 settled_on: request.settled_on,
                 reason: request.reason,
                 version: request.version,
+                reverse_commission: request.reverse_commission,
             },
             preview_token: request.preview_token,
             retry,
@@ -333,13 +394,13 @@ pub async fn register(
     params(("id" = Uuid, Path, description = "The offset's id")),
     request_body = ReverseOffsetBody,
     responses(
-        (status = 200, description = "A \"Não cobrar\" (`not_charged` or `creditor_forgave`) reversed whole: its rows are kept, marked reversed with who and why, and the installments open again. The title as `finance_title_get` answers it", body = NotChargedTitleBody),
+        (status = 200, description = "A \"Não cobrar\" (`not_charged` or `creditor_forgave`) or an encontro (`encontro`, with `title_id`; both titles open again) reversed whole: its rows are kept, marked reversed with who and why, and the installments open again. The title as `finance_title_get` answers it", body = NotChargedTitleBody),
         (status = 400, description = "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Not an owner of the active company, an integration key, or an assistant connection (`forbidden`); checked before the body is validated", body = ErrorBody),
-        (status = 404, description = "No such \"Não cobrar\" in the company, or it was already reversed (`not_found`)", body = ErrorBody),
+        (status = 404, description = "No such \"Não cobrar\" or encontro in the company, or it was already reversed (`not_found`)", body = ErrorBody),
         (status = 409, description = "The title changed since `version` or at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "`invalid` on `reason` (10 to 200 characters, no control or invisible character); `offset_is_intercompany` (an `intercompany_not_charged` offset: reverse it through the pair between the companies); settled before the installment was marked to be paid back to a person (`installment_marked_for_reimbursement`); `period_closed` (the month of its date is closed)", body = ErrorBody),
+        (status = 422, description = "`invalid` on `reason` (10 to 200 characters, no control or invisible character) or on `title_id` (missing for an encontro, or not one of the offset's titles); `offset_is_intercompany` (an `intercompany_not_charged` offset: reverse it through the pair between the companies); settled before the installment was marked to be paid back to a person (`installment_marked_for_reimbursement`); `period_closed` (the month of its date is closed)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -358,6 +419,7 @@ pub async fn reverse(
     };
     let finance = &state.finance;
     match ReverseOffsetUseCase::new(finance.repositories.clone(), finance.ports.clone())
+        .for_title(request.title_id)
         .handle(
             &actor,
             ReverseOffsetRequest {
@@ -386,16 +448,17 @@ mod tests {
             r#""channel":"session""#,
             r#""assistant_connection_id":"0f000000-0000-4000-8000-000000000001""#,
             r#""title_ids":["0f000000-0000-4000-8000-000000000001"]"#,
-            r#""reverse_commission":false"#,
         ] {
             let text = format!(
                 r#"{{"amount":1,"settled_on":"2026-12-14","reason":"Combinado com o dono.","version":1,{extra}}}"#
             );
-            assert!(serde_json::from_str::<NotChargedBody>(&text).is_err());
+            let refused = serde_json::from_str::<NotChargedBody>(&text).unwrap_err();
+            assert!(refused.to_string().contains("unknown field"), "{refused}");
             let text = format!(
                 r#"{{"amount":1,"settled_on":"2026-12-14","reason":"Combinado com o dono.","version":1,"preview_token":"x",{extra}}}"#
             );
-            assert!(serde_json::from_str::<RegisterNotChargedBody>(&text).is_err());
+            let refused = serde_json::from_str::<RegisterNotChargedBody>(&text).unwrap_err();
+            assert!(refused.to_string().contains("unknown field"), "{refused}");
         }
         assert!(
             serde_json::from_str::<ReverseOffsetBody>(

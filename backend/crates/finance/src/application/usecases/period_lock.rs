@@ -7,6 +7,7 @@ use uuid::Uuid;
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::Repositories;
 use crate::application::usecases::card::check_bills;
+use crate::enterprise::entities::title::Title;
 use crate::enterprise::entities::transaction::Transaction;
 use crate::enterprise::value_objects::calendar::{first_of_month, format_month};
 use crate::enterprise::value_objects::period_touch::{ClosedPeriod, PeriodTouch, under_horizon};
@@ -53,7 +54,7 @@ pub fn refusal_of(
         }
         ClosedPeriod::Month { month } => refused(
             format!(
-                "O mês {} está fechado no financeiro. Para lançar ou corrigir nesse mês, o dono precisa reabrir o mês.",
+                "O mês {} está fechado no financeiro. Para fazer esta alteração, o dono precisa reabrir o mês.",
                 format_month(month)
             ),
             PeriodScope::Month,
@@ -151,6 +152,17 @@ pub async fn closed_months(
         .into_iter()
         .filter(|month| months.contains(month))
         .collect())
+}
+
+/// The months of the due dates of an account's installments without a settlement (user,
+/// 2026-12-29): what is paid is held by its payment's date.
+pub fn due_months(title: &Title) -> Vec<PeriodTouch> {
+    title
+        .installments()
+        .iter()
+        .filter(|installment| installment.settled() == 0)
+        .map(|installment| PeriodTouch::month(title.company_id(), installment.due_on()))
+        .collect()
 }
 
 /// ADR 0045 D3 layer 1: the first touched (account, month) under its account's closed horizon,
@@ -313,6 +325,34 @@ pub async fn check_month(
         .first()
     {
         Some(month) => Err(refusal_of(ClosedPeriod::Month { month: *month }, None, false).into()),
+        None => Ok(()),
+    }
+}
+
+/// An undo looks at the month before the money: a closed one answers `period_closed` even when the
+/// bill was paid. The commit checks the same months again, under their keys.
+pub async fn refuse_closed(
+    repositories: &Repositories,
+    months: &[PeriodTouch],
+) -> Result<(), UseCaseError> {
+    let touched = Changes {
+        periods: months.to_vec(),
+        ..Changes::default()
+    };
+    match first_closed_month(repositories, &touched).await? {
+        Some(month) => Err(refusal_of(ClosedPeriod::Month { month }, None, false).into()),
+        None => Ok(()),
+    }
+}
+
+/// `check_month` for a write that moves the stock: nothing is refused while the stock lock is off.
+pub async fn check_stock_month(
+    repositories: &Repositories,
+    company_id: Uuid,
+    date: NaiveDate,
+) -> Result<(), UseCaseError> {
+    match PeriodTouch::stock(company_id, date) {
+        Some(_) => check_month(repositories, company_id, date).await,
         None => Ok(()),
     }
 }

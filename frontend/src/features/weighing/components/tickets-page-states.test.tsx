@@ -25,6 +25,7 @@ import {
   anOwnExitTicket,
 } from "../test/factories";
 import {
+  confirmUndo,
   lastQuery,
   renderPage,
   serveParticipantAliases,
@@ -661,7 +662,7 @@ describe("TicketsPage states", () => {
       await userEvent.click(within(await openMenu("48213")).getByRole("menuitem", { name: "Desfazer lançamento" }));
       const dialog = await screen.findByRole("alertdialog", { name: "Desfazer o lançamento do ticket 48213?" });
       const before = { counts, lists };
-      await userEvent.click(within(dialog).getByRole("button", { name: "Desfazer lançamento" }));
+      await confirmUndo(dialog);
 
       await waitFor(() => expect(success).toHaveBeenCalledWith("Desfazendo o lançamento no estoque."));
       await waitFor(() => expect(lists).toBeGreaterThan(before.lists));
@@ -834,10 +835,10 @@ describe("TicketsPage states", () => {
     });
 
     it.each([
-      ["conferir_duplicado", { possible_duplicate: "true", do_not_post: null, stock_status: null }],
-      ["nao_lancado", { possible_duplicate: null, do_not_post: "true", stock_status: null }],
-      ["rejected", { possible_duplicate: "false", do_not_post: null, stock_status: "rejected" }],
-      ["skipped", { possible_duplicate: null, do_not_post: "false", stock_status: "skipped" }],
+      ["conferir_duplicado", { possible_duplicate: "true", awaiting_month: null, do_not_post: null, stock_status: null }],
+      ["nao_lancado", { possible_duplicate: null, awaiting_month: null, do_not_post: "true", stock_status: null }],
+      ["rejected", { possible_duplicate: "false", awaiting_month: "false", do_not_post: null, stock_status: "rejected" }],
+      ["skipped", { possible_duplicate: null, awaiting_month: null, do_not_post: "false", stock_status: "skipped" }],
     ])("sends the filter of %s", async (situacao, expected) => {
       const served = serveTickets(() => [undone]);
       renderPage(<TicketsPage />, { searchParams: `?situacao=${situacao}&periodo=todos` });
@@ -846,6 +847,7 @@ describe("TicketsPage states", () => {
       const query = lastQuery(served);
       expect({
         possible_duplicate: query.get("possible_duplicate"),
+        awaiting_month: query.get("awaiting_month"),
         do_not_post: query.get("do_not_post"),
         stock_status: query.get("stock_status"),
       }).toEqual(expected);

@@ -1,14 +1,16 @@
-use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
+use axum::{Extension, Json};
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 use shared_kernel::http::{ApiJson, ApiPath, ApiQuery, ErrorBody, IdempotentJson};
+use shared_kernel::value_objects::CompanyKind;
 use shared_kernel::{Actor, PageMeta, UseCaseError};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 use super::common::{ContractSummaryData, DeliveryCommissionData, FinanceState, TitleSummaryData};
+use super::contracts_totals::active_company_kind;
 use super::title::{InstallmentBody, inputs};
 use crate::application::usecases::Labels;
 use crate::application::usecases::purchase::get::{GetPurchaseRequest, GetPurchaseUseCase};
@@ -55,7 +57,7 @@ impl ContractPriceBody {
     }
 }
 
-/// Whether the purchase has the producer's note, issued or to be issued; without it nothing is withheld. `note_to_come` is only answered, never accepted, in this release
+/// Whether the purchase has the producer's note: already here, still to come, or none, which withholds nothing
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum ProducerNoteData {
@@ -103,6 +105,9 @@ pub struct RegisterPurchaseBody {
     contract: Option<ContractPriceBody>,
     producer_note: Option<ProducerNoteData>,
     withholding_tax_ids: Option<Vec<Uuid>>,
+    /// Why a tax is left out, at least 10 characters. Required when a tax the purchase would withhold is left out of `withholding_tax_ids`, except with `without_note`.
+    #[schema(example = "Produtor isento por liminar")]
+    withholding_reason: Option<String>,
     installments: Option<Vec<InstallmentBody>>,
     /// Required (`true`) to register a purchase that leaves the producer's balance below zero.
     #[serde(default)]
@@ -122,6 +127,9 @@ pub struct UpdatePurchaseBody {
     contract: Option<ContractPriceBody>,
     producer_note: Option<ProducerNoteData>,
     withholding_tax_ids: Option<Vec<Uuid>>,
+    /// Why a tax is left out, at least 10 characters. Required when a tax the purchase would withhold is left out of `withholding_tax_ids`, except with `without_note`.
+    #[schema(example = "Produtor isento por liminar")]
+    withholding_reason: Option<String>,
     installments: Option<Vec<InstallmentBody>>,
     /// Required (`true`) to price by a purchase contract with less left than the quantity
     #[serde(default)]
@@ -224,6 +232,9 @@ pub struct PurchaseData {
     #[schema(required = true)]
     value: Option<i64>,
     withholdings: Vec<PurchaseWithholdingData>,
+    /// Why a tax left it; `null` when none did, or when it has no producer's note
+    #[schema(required = true, example = "Produtor isento por liminar")]
+    withholding_reason: Option<String>,
     #[schema(required = true, example = 3_000_000)]
     gross_value: Option<i64>,
     #[schema(required = true, example = 48_900)]
@@ -334,6 +345,7 @@ impl PurchaseData {
                     status: withholding.status().as_str().to_string(),
                 })
                 .collect(),
+            withholding_reason: purchase.withholding_reason().map(str::to_string),
             gross_value: purchase.value(),
             withheld_value: purchase.withheld_value(),
             net_value: purchase.net_value(),
@@ -405,7 +417,7 @@ pub struct PurchaseListQuery {
     params(("Idempotency-Key" = Option<Uuid>, Header, description = "Optional: a UUID per purchase, sent again with every retry of the same request. For 7 days, the same key and body answer the purchase the first request saved, and save nothing")),
     request_body(
         content = RegisterPurchaseBody,
-        description = "A purchase of a producer's grain he has in the warehouse, priced by `spot_price` (the last lousa entry posted, whatever the date of the purchase, plus the typed premium; an entry named in `board_price_id` must be that one or one in effect at `purchased_at` or, without it, at some moment of `purchased_on`), by `contract` (an open purchase contract of the producer for the product and the purchase's harvest: its price, or the last lousa plus the contract's premium for one a fixar), with `price_per_sack` any price above zero typed in place of the lousa (not for a fixed-price contract, nor together with `premium`), or neither, to be priced later. `withholding_tax_ids` names the taxes withheld (possibly none); without it, the producer's: each active tax his setting withholds or, without a setting, withheld by default. `producer_note` answers whether the purchase has the producer's note, issued or to be issued: `without_note` withholds nothing, even without `withholding_tax_ids`, and refuses a tax named with it; `with_note`, `null` or absent, the taxes are chosen as above. `installments` only with a price, adding up to its net value (the value minus the taxes withheld)"
+        description = "A purchase of a producer's grain he has in the warehouse, priced by `spot_price` (the last lousa entry posted, whatever the date of the purchase, plus the typed premium; an entry named in `board_price_id` must be that one or one in effect at `purchased_at` or, without it, at some moment of `purchased_on`), by `contract` (an open purchase contract of the producer for the product and the purchase's harvest: its price, or the last lousa plus the contract's premium for one a fixar), with `price_per_sack` any price above zero typed in place of the lousa (not for a fixed-price contract, nor together with `premium`), or neither, to be priced later. `withholding_tax_ids` names the taxes withheld (possibly none); without it, the producer's: each active tax his setting withholds or, without a setting, withheld by default. A list that leaves one of those out needs `withholding_reason` (except with `without_note`, its own reason) and tells the owners in the bell. `producer_note` answers whether the purchase has the producer's note: with `with_note` (it is already here) or `note_to_come` the taxes are chosen as above; `without_note` withholds nothing, even without `withholding_tax_ids`, and refuses a tax named with it. Required when the company has an active withholding tax; in any other company, `null` or absent leaves it unanswered. A farm withholds nothing: the taxes it names are ignored, and it is asked for neither the answer nor the reason. `installments` only with a price, adding up to its net value (the value minus the taxes withheld)"
     ),
     responses(
         (status = 200, description = "The same `Idempotency-Key` and body again: the purchase the first request saved, as it is now, with `negative_balances` always empty; nothing is saved, and `inventory` moves no other grain. For a caller without `purchase:read`, the payable's fields and `stock_movement_id` are `null` and the competence is the one of the register", body = RegisteredPurchaseBody),
@@ -415,15 +427,17 @@ pub struct PurchaseListQuery {
         (status = 403, description = "Missing `purchase:create` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "The producer, the product, the harvest, the contract, the lousa entry, or a withholding tax doesn't exist in the company (`not_found`)", body = ErrorBody),
         (status = 409, description = "The contract, or a month's withheld-tax payable, changed at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "The purchase would leave the producer's balance of that harvest below zero and the body lacks `confirm_negative_balance: true` (`negative_balance_unconfirmed`), a product outside `Grain` (`product_not_grain`), a harvest of another crop (`harvest_crop_mismatch`), no lousa posted and no `price_per_sack` (`board_price_missing`), a named entry that is neither the last one nor in effect at `purchased_at` or, without it, that day (`board_price_not_in_effect`), a contract of another partner, product, or kind (`contract_mismatch`), of another harvest (`contract_harvest_mismatch`), or closed (`contract_closed`), an inactive or removed tax (`withholding_tax_inactive`), installments that don't add up to the net value (`installments_total_mismatch`), or invalid data (`invalid`, with `field`: a tax named twice or rates adding up to 100% or more, or any tax with `without_note`, on `withholding_tax_ids`); the `Idempotency-Key` already saved a purchase with another body, or one whose price, taxes withheld or `producer_note` changed since for a caller without `purchase:read` (`idempotency_key_reused`), or that purchase was canceled or reversed since (`idempotency_record_removed`)", body = ErrorBody),
+        (status = 422, description = "The purchase would leave the producer's balance of that harvest below zero and the body lacks `confirm_negative_balance: true` (`negative_balance_unconfirmed`), a product outside `Grain` (`product_not_grain`), a harvest of another crop (`harvest_crop_mismatch`), no lousa posted and no `price_per_sack` (`board_price_missing`), a named entry that is neither the last one nor in effect at `purchased_at` or, without it, that day (`board_price_not_in_effect`), a contract of another partner, product, or kind (`contract_mismatch`), of another harvest (`contract_harvest_mismatch`), or closed (`contract_closed`), an inactive or removed tax (`withholding_tax_inactive`), installments that don't add up to the net value (`installments_total_mismatch`), or invalid data (`invalid`, with `field`: a tax named twice or rates adding up to 100% or more, or any tax with `without_note`, on `withholding_tax_ids`; no answer in a company with an active withholding tax, on `producer_note`; a tax left out without a reason of at least 10 characters, on `withholding_reason`); the `Idempotency-Key` already saved a purchase with another body, or one whose price, taxes withheld or `producer_note` changed since for a caller without `purchase:read` (`idempotency_key_reused`), or that purchase was canceled or reversed since (`idempotency_record_removed`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
 pub async fn register(
     State(finance): FinanceState,
     actor: Actor,
+    company_kind: Option<Extension<CompanyKind>>,
     IdempotentJson(body, retry): IdempotentJson<RegisterPurchaseBody>,
 ) -> Result<(StatusCode, Json<RegisteredPurchaseBody>), UseCaseError> {
+    let farm = active_company_kind(company_kind)? == CompanyKind::Farm;
     let response =
         RegisterPurchaseUseCase::new(finance.repositories.clone(), finance.ports.clone())
             .confirming_over_contract(body.confirm_over_contract)
@@ -432,6 +446,7 @@ pub async fn register(
                 &actor,
                 RegisterPurchaseRequest {
                     retry,
+                    farm,
                     producer_id: body.producer_id,
                     product_id: body.product_id,
                     harvest_id: body.harvest_id,
@@ -442,6 +457,7 @@ pub async fn register(
                     contract: body.contract.map(ContractPriceBody::input),
                     producer_note: body.producer_note.map(ProducerNote::from),
                     withholding_tax_ids: body.withholding_tax_ids,
+                    withholding_reason: body.withholding_reason,
                     installments: body.installments.map(inputs),
                     confirm_negative_balance: body.confirm_negative_balance,
                 },
@@ -550,7 +566,7 @@ pub async fn get(
     params(("id" = Uuid, Path, description = "The purchase's id")),
     request_body(
         content = UpdatePurchaseBody,
-        description = "Prices a pending purchase: `spot_price` or `contract`, chosen as in `finance_purchase_register`; the purchase's own `purchased_at`, which never changes, only limits which entry may be named. `withholding_tax_ids` sets the purchase's whole new set of taxes withheld (a tax already on it keeps its copied name and rate, even if deactivated since; a tax newly added must be active and copies its current name and rate), while the purchase is pending or, once priced, while its payable has no settlement: the payable takes the new net value, keeping its due date when it has one installment; with several, `installments` must come in the same request, adding up to the new net value. `producer_note` changes the answer about the producer's note under the same conditions: `without_note` takes every tax off, `with_note` over `without_note` takes the producer's taxes unless `withholding_tax_ids` names them, and otherwise keeps the ones the purchase has; `null` or absent keeps the answer. `installments` only with `withholding_tax_ids`. Any other field answers 400"
+        description = "Prices a pending purchase: `spot_price` or `contract`, chosen as in `finance_purchase_register`; the purchase's own `purchased_at`, which never changes, only limits which entry may be named. `withholding_tax_ids` sets the purchase's whole new set of taxes withheld (a tax already on it keeps its copied name and rate, even if deactivated since; a tax newly added must be active and copies its current name and rate; in a farm none is added, a new one it names is ignored), while the purchase is pending or, once priced, while its payable has no settlement: the payable takes the new net value, keeping its due date when it has one installment; with several, `installments` must come in the same request, adding up to the new net value. `producer_note` changes the answer about the producer's note under the same conditions: `without_note` takes every tax off, `with_note` or `note_to_come` over `without_note` takes the producer's taxes unless `withholding_tax_ids` names them, and otherwise keeps the ones the purchase has; `null` or absent keeps the answer. A tax that leaves the purchase needs `withholding_reason`, which stays on it until a tax comes in, and tells the owners in the bell; `without_note` is its own reason and tells nobody, and a farm is not asked for one. `installments` only with `withholding_tax_ids`. Any other field answers 400"
     ),
     responses(
         (status = 200, description = "The purchase; once priced, its payable is generated or revalued, and each month's withheld-tax payable grows or shrinks by the difference; allocated to a contract with a broker, it earns his commission (`commission`, `null` for a caller without `commission:read`)", body = PurchaseBody),
@@ -566,9 +582,11 @@ pub async fn get(
 pub async fn update(
     State(finance): FinanceState,
     actor: Actor,
+    company_kind: Option<Extension<CompanyKind>>,
     ApiPath(id): ApiPath<Uuid>,
     ApiJson(body): ApiJson<UpdatePurchaseBody>,
 ) -> Result<Json<PurchaseBody>, UseCaseError> {
+    let farm = active_company_kind(company_kind)? == CompanyKind::Farm;
     let response = UpdatePurchaseUseCase::new(finance.repositories.clone(), finance.ports.clone())
         .confirming_over_contract(body.confirm_over_contract)
         .typing_price(body.price_per_sack)
@@ -576,10 +594,12 @@ pub async fn update(
             &actor,
             UpdatePurchaseRequest {
                 id,
+                farm,
                 spot_price: body.spot_price.map(SpotPriceBody::input),
                 contract: body.contract.map(ContractPriceBody::input),
                 producer_note: body.producer_note.map(ProducerNote::from),
                 withholding_tax_ids: body.withholding_tax_ids,
+                withholding_reason: body.withholding_reason,
                 installments: body.installments.map(inputs),
             },
         )

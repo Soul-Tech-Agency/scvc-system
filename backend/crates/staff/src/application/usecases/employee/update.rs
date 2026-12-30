@@ -819,7 +819,7 @@ mod tests {
             .handle(
                 &actor,
                 UpdateEmployeeRequest {
-                    notes: Some(Some("x".repeat(201))),
+                    notes: Some(Some("x".repeat(10_001))),
                     ..UpdateEmployeeRequest::new(world.jose.id())
                 },
             )

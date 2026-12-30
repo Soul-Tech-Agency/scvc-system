@@ -19,11 +19,13 @@ use crate::application::ports::fiscal_note_reader::{
 use crate::application::repositories::traits::fiscal_note_title_repository::{
     FiscalNoteTitleRepository, TitleFromNote,
 };
+use crate::application::usecases::period_lock::due_months;
 use crate::application::usecases::{
     Labels, Ports, Repositories, conflict, invalid, load_labels, rule,
 };
 use crate::enterprise::entities::category::Category;
 use crate::enterprise::entities::title::{Title, TitleDraft};
+use crate::enterprise::value_objects::period_touch::PeriodTouch;
 use crate::enterprise::value_objects::title_kind::TitleKind;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
 
@@ -410,7 +412,12 @@ impl CreateTitleFromFiscalNoteUseCase {
             .after(after)
             .personal_fields(["/description"])
             .subject_ids([partner_id]);
-        match lock.create(&title, &action).await? {
+        let mut periods = due_months(&title);
+        periods.push(PeriodTouch::month(
+            company_id,
+            note.recorded_month.unwrap_or(note.issued_on),
+        ));
+        match lock.create(&title, &periods, &action).await? {
             TitleFromNote::Created => {}
             TitleFromNote::Existing(existing) => return self.existing(actor, existing).await,
         }
@@ -653,6 +660,7 @@ mod tests {
                 invoice_id: Uuid::now_v7(),
                 number: "1234".to_string(),
                 issued_on: date("2026-11-01"),
+                recorded_month: None,
                 total: 300_000,
                 company_role: CompanyRole::Recipient,
                 partner_id: Some(self.kit.supplier),
@@ -844,6 +852,48 @@ mod tests {
             action.after.as_ref().unwrap()["fiscal_invoice_id"],
             serde_json::json!(note.invoice_id)
         );
+    }
+
+    #[tokio::test]
+    async fn neither_the_note_s_month_nor_an_installment_s_is_a_closed_one() {
+        let case = Case::new();
+        let owner = case.kit.owner();
+        let mut note = case.note();
+        note.issued_on = date("2026-10-20");
+        case.notes.insert(case.kit.company_id, note.clone());
+        let hash = case
+            .draft(&owner, note.invoice_id)
+            .await
+            .unwrap()
+            .draft_sha256;
+
+        for closed in ["2026-10-01", "2026-12-01"] {
+            case.kit.store.seed(|state| state.month_closes.clear());
+            case.kit
+                .store
+                .close_month(case.kit.company_id, date(closed));
+            let refused = case
+                .create(
+                    &owner,
+                    note.invoice_id,
+                    case.kit.expense().id(),
+                    hash.clone(),
+                )
+                .await;
+            assert!(matches!(
+                refused,
+                Err(UseCaseError::PeriodClosed { month, .. }) if month == date(closed)
+            ));
+        }
+        assert!(case.kit.store.live_titles().is_empty());
+
+        case.kit.store.seed(|state| state.month_closes.clear());
+        case.kit
+            .store
+            .close_month(case.kit.company_id, date("2026-10-01"));
+        note.recorded_month = Some(date("2026-11-01"));
+        case.notes.insert(case.kit.company_id, note.clone());
+        assert!(case.confirm(&owner, note.invoice_id).await.created);
     }
 
     #[tokio::test]

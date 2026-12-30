@@ -506,7 +506,7 @@ mod tests {
     fn the_texts_obey_the_technical_limits_and_name_their_field() {
         let joao = [Uuid::now_v7()];
         let long_title = "t".repeat(201);
-        let long_free = "d".repeat(2_001);
+        let long_free = "d".repeat(10_001);
 
         assert!(matches!(
             new_with(&long_title, None, None, &joao),

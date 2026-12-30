@@ -68,18 +68,21 @@ describe("weighing api", () => {
   });
 
   it("asks the stock to undo a launch", async () => {
+    let body: unknown = null;
     server.use(
-      http.post("/tickets/{id}/revert", ({ response }) =>
-        response(200).json({ data: aTicket({ stock_status: "reversal_requested" }) }),
-      ),
+      http.post("/tickets/{id}/revert", async ({ request, response }) => {
+        body = await request.json();
+        return response(200).json({ data: aTicket({ stock_status: "reversal_requested" }) });
+      }),
     );
     const { Wrapper, queryClient } = wrapper();
     const { result } = renderHook(() => useRevertTicket(), { wrapper: Wrapper });
 
-    await result.current.mutateAsync(TICKET_ID);
+    await result.current.mutateAsync({ id: TICKET_ID, reason: "Peso errado" });
     expect(queryClient.getQueryData<{ stock_status: string }>(ticketKeys.detail(TICKET_ID))?.stock_status).toBe(
       "reversal_requested",
     );
+    expect(body).toEqual({ reason: "Peso errado" });
   });
 
   it("refreshes the codes and the tickets after a link", async () => {

@@ -453,7 +453,7 @@ mod tests {
             world.detect_open_removal(id);
             world.store.update_ticket(id, |ticket| {
                 ticket
-                    .resolve_scale_removal(Vec::new(), None, Utc::now())
+                    .resolve_scale_removal(Vec::new(), &[], Utc::now())
                     .unwrap();
             });
         } else {

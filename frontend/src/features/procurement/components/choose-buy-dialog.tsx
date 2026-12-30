@@ -35,7 +35,7 @@ import {
   type Quote,
 } from "../api/purchase-requests";
 import { approvalFromLine } from "../lib/status-block";
-import { cheaperText, cheapestQuotes, joinNames, perUnit, requestSummary, TEXT_MAX } from "../lib/labels";
+import { cheaperText, cheapestQuotes, joinNames, perUnit, requestSummary, LONG_TEXT_MAX, TEXT_MAX } from "../lib/labels";
 import { useFrozenRequest } from "../lib/use-frozen-request";
 import { MESSAGES, pastDate } from "../schemas/procurement-schemas";
 import { BACK_LABEL, StaleAlert, useStaleError } from "./stale-alert";
@@ -78,7 +78,7 @@ function schemaFor(faceOf: (amount: NumberFieldValue) => BuyFace, reason: boolea
         if (!ok) context.addIssue({ code: "custom", message, path: [path] });
       };
       if (reason) check("reason", values.reason.trim() !== "", MESSAGES.reason);
-      if (reason) check("reason", [...values.reason.trim()].length <= TEXT_MAX, MESSAGES.tooLong);
+      if (reason) check("reason", [...values.reason.trim()].length <= LONG_TEXT_MAX, MESSAGES.longTooLong);
       if (isFree(face)) {
         check("store_name", values.store_name.trim() !== "", MESSAGES.store);
         check("store_name", [...values.store_name.trim()].length <= TEXT_MAX, MESSAGES.tooLong);
@@ -257,7 +257,6 @@ function BuyForm({
               {...field}
               aria-describedby={[controlProps["aria-describedby"], warningId].filter(Boolean).join(" ")}
               rows={2}
-              maxLength={TEXT_MAX}
               onKeyDown={(event) => {
                 if (event.key === "Enter") event.stopPropagation();
               }}

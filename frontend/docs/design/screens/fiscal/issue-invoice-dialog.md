@@ -81,12 +81,14 @@ The table lists the received notes linked to the operation (`GET /invoices?opera
 |                                                              |
 | O sistema escolhe a regra fiscal pelo tipo do cliente e pelo |
 | destino da venda. Você não precisa escolher.                 |
+| As bases de cálculo do PIS, da COFINS, do IBS e da CBS ainda |
+| precisam ser confirmadas pelo contador.                      |
 |                                                              |
 |                        [ Cancelar ] [ Emitir nota ]          |
 +--------------------------------------------------------------+
 ```
 
-`sm:max-w-lg`. The environment alert is drawn only for an owner, because only the owner can read the fiscal profile (Q53); for anyone else the environment shows on the note once it exists.
+`sm:max-w-lg`. The sentence about the bases stays until the accountant answers which ones to use (2026-12-29). The environment alert is drawn only for an owner, because only the owner can read the fiscal profile (Q53); for anyone else the environment shows on the note once it exists.
 
 The **result** of a note that SEFAZ rejected or denied replaces the dialog's content (a result the user must read, 6.4):
 
@@ -118,7 +120,7 @@ The **result** of a note that SEFAZ rejected or denied replaces the dialog's con
 
 The dialog has no other field: the sale is the one the dialog was opened from (`sale_id` or the sale in the route).
 
-**Delta #104 (plates on the NF-e; texts approved by the user 2026-12-16; not built; supersedes the earlier line "A placa do caminhão ainda não vai na nota.").** When the sale came from a ticket that has plates **and has a freight**, the dialog gets the block "Placas do caminhão" between "Informações adicionais" and the line about the tax rule. A sale without a ticket carries no plates (decided, Q-10/Q-11), and a sale without freight carries none until the accountant answers (decided, 20): in both cases there is no block and nothing else changes. One UF per plate (decided).
+**Delta #104 (plates on the NF-e; texts approved by the user 2026-12-16; in the dialog since 2026-12-29; supersedes the earlier line "A placa do caminhão ainda não vai na nota.").** When the sale came from a ticket that has plates **and has a freight**, the dialog gets the block "Placas do caminhão" between "Informações adicionais" and the line about the tax rule. A sale without a ticket carries no plates (decided, Q-10/Q-11), and a sale without freight carries none until the accountant answers (decided, 20): in both cases there is no block and nothing else changes. One UF per plate (decided).
 
 ```
 | Placas do caminhão                                           |

@@ -3,6 +3,9 @@ use chrono::Utc;
 use shared_kernel::RepositoryError;
 use shared_kernel::events::{ActionPerformed, EventEnvelope};
 use shared_kernel::idempotency::CLAIMED;
+use uuid::Uuid;
+
+use crate::enterprise::entities::offset::{Offset, OffsetRecord};
 
 use super::contract_repository::highest_sequence;
 use super::employee_payment_repository::{registered_salary_month, stored_lines};
@@ -1415,6 +1418,7 @@ impl UnitOfWork for FakeFinance {
             freights,
             withholding_taxes,
             withholding_taxes_read: _,
+            withholding_notices,
             producer_withholdings,
             cleared_producer_withholdings,
             monthly_withholdings: _,
@@ -1434,6 +1438,7 @@ impl UnitOfWork for FakeFinance {
             suggested_partner_numbers: _,
             service,
             shareholder,
+            forgotten_encontros,
             mut actions,
             events,
             inbox,
@@ -1476,6 +1481,7 @@ impl UnitOfWork for FakeFinance {
             }
         }
         apply_plain!(state.withholding_taxes, withholding_taxes);
+        state.withholding_notices.extend(withholding_notices);
         for setting in cleared_producer_withholdings
             .into_iter()
             .chain(producer_withholdings.iter().copied())
@@ -1765,6 +1771,48 @@ impl UnitOfWork for FakeFinance {
             Some(derived) => settled_salary_events(&state, derived, &settled),
             None => Vec::new(),
         };
+        if let Some((company_id, partner_id)) = forgotten_encontros {
+            let theirs: Vec<Uuid> = state
+                .settlements
+                .iter()
+                .filter(|settlement| settlement.company_id() == company_id)
+                .filter(|settlement| {
+                    state.titles.iter().any(|title| {
+                        title.id() == settlement.title_id()
+                            && title.partner_id() == Some(partner_id)
+                    })
+                })
+                .filter_map(|settlement| settlement.offset_id())
+                .collect();
+            for offset in state.offsets.iter_mut().filter(|offset| {
+                theirs.contains(&offset.id())
+                    && offset.purpose()
+                        == crate::enterprise::value_objects::offset_purpose::OffsetPurpose::Encontro
+            }) {
+                let forgotten =
+                    || crate::enterprise::entities::offset::FORGOTTEN_REASON.to_string();
+                let replaced = Offset::restore(OffsetRecord {
+                    id: offset.id(),
+                    company_id: offset.company_id(),
+                    purpose: offset.purpose(),
+                    contract_id: offset.contract_id(),
+                    sale_id: offset.sale_id(),
+                    amount: offset.amount(),
+                    settled_on: offset.settled_on(),
+                    created_at: offset.created_at(),
+                    deleted_at: offset.deleted_at(),
+                    reason: Some(forgotten()),
+                    created_by: offset.created_by(),
+                    reversed_by: offset.reversed_by(),
+                    reversal_reason: offset.reversal_reason().map(|_| forgotten()),
+                    intercompany_settlement_id: offset.intercompany_settlement_id(),
+                    reason_code: offset.reason_code(),
+                });
+                if let Ok(replaced) = replaced {
+                    *offset = replaced;
+                }
+            }
+        }
         state.actions.extend(actions);
         state.events.extend(events);
         state.events.extend(settled_events);

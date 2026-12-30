@@ -22,6 +22,7 @@ import {
   aTicketParticipant,
 } from "../test/factories";
 import {
+  confirmUndo,
   renderPage,
   serveDiscountAliases,
   serveParticipantAliases,
@@ -197,7 +198,7 @@ describe("TicketCorrectionPage situations", () => {
 
     const plate = await replaceText("Placa do cavalo (opcional)", "xyz9a99");
     await userEvent.click(screen.getByRole("button", { name: "Desfazer lançamento" }));
-    await userEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Desfazer lançamento" }));
+    await confirmUndo(await screen.findByRole("alertdialog"));
 
     expect(await screen.findByText("O estoque está respondendo")).toBeInTheDocument();
     expect(await screen.findByRole("textbox", { name: "Peso bruto" }, { timeout: 15_000 })).toHaveValue("32500");
@@ -352,10 +353,10 @@ describe("TicketCorrectionPage fields and messages", () => {
     await userEvent.type(screen.getByRole("textbox", { name: "Código do ticket" }), "9");
     const reason = screen.getByRole("textbox", { name: "Motivo da correção" });
     await userEvent.click(reason);
-    await userEvent.paste("x".repeat(501));
+    await userEvent.paste("x".repeat(10_001));
     await save();
 
-    expect(await screen.findByText("Use no máximo 500 caracteres.")).toBeInTheDocument();
+    expect(await screen.findByText("Use no máximo 10.000 caracteres.")).toBeInTheDocument();
   });
 
   it("does not send the plate when only its case or hyphens differ, and clears it with null", async () => {

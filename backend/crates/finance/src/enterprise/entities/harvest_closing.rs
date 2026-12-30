@@ -10,7 +10,7 @@ use crate::enterprise::value_objects::owner_group::OwnerGroup;
 use crate::enterprise::value_objects::surplus_status::SurplusStatus;
 
 const REASON_MIN: usize = 10;
-const REASON_MAX: usize = 500;
+const REASON_MAX: usize = 10_000;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct ClosingFigures {
@@ -502,7 +502,7 @@ pub(crate) mod tests {
     #[test]
     fn a_reason_needs_ten_to_five_hundred_characters_and_may_break_lines() {
         let mut closed = closing(Vec::new());
-        for reason in ["ab", "  Oito car ", &"a".repeat(501), "abc\u{0}"] {
+        for reason in ["ab", "  Oito car ", &"a".repeat(10_001), "abc\u{0}"] {
             assert!(matches!(
                 closed.reopen(Uuid::now_v7(), reason, may_15()),
                 Err(DomainError::Invalid {

@@ -18,6 +18,7 @@ use crate::application::ports::partner_directory::PartnerPaymentAccount;
 use crate::application::repositories::traits::title_repository::TitleAuthor;
 use crate::application::usecases::Labels;
 use crate::application::usecases::document::summary::{SettlementBlock, TitleDocumentsSummary};
+use crate::application::usecases::encontro::TitleEncontro;
 use crate::application::usecases::intercompany::both_sides::can_settle_both_sides;
 use crate::application::usecases::intercompany::not_charged::can_not_charge_pair;
 use crate::application::usecases::title::get::{GetTitleRequest, GetTitleUseCase, NamedAuthor};
@@ -114,6 +115,9 @@ pub struct InstallmentData {
     overdue: bool,
     /// Who paid it and will be paid back: `open` is owed to them (ADR 0053)
     reimbursement: Option<InstallmentReimbursementData>,
+    /// The part of `settled_money` settled by an encontro de contas
+    #[schema(required = false)]
+    encontro: i64,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -224,6 +228,9 @@ pub struct TitleData {
     settled_amount: i64,
     /// The live "Não cobrado" / "Perdoado pelo credor" (#140)
     not_charged_amount: i64,
+    /// The part of `settled_amount` settled by an encontro de contas
+    #[schema(required = false)]
+    encontro_amount: i64,
     /// "Estornado": what a reversal took back, in part or in full. `amount` = `settled_amount` +
     /// `not_charged_amount` + `reversed_amount` + `open_amount`
     reversed_amount: i64,
@@ -295,6 +302,7 @@ impl TitleData {
             amount: title.amount(),
             settled_amount: title.settled() - not_charged - reversed,
             not_charged_amount: not_charged,
+            encontro_amount: labels.encontro_share(title.id(), None),
             reversed_amount: reversed,
             open_amount: title.open_amount(),
             status: status.to_string(),
@@ -316,6 +324,7 @@ impl TitleData {
                         settled: installment.settled(),
                         settled_money: installment.settled() - not_charged - reversed,
                         not_charged,
+                        encontro: labels.encontro_share(title.id(), Some(installment.number())),
                         reversed,
                         open: installment.open(),
                         status: installment_status(installment, reversed).to_string(),
@@ -373,6 +382,8 @@ pub struct NotChargedData {
     created_at: DateTime<Utc>,
     #[schema(required = true)]
     reversed: Option<NotChargedReversalData>,
+    /// The broker's commission was reversed with it, and stays reversed when this is undone
+    commission_reversed: bool,
 }
 
 impl NotChargedData {
@@ -406,6 +417,7 @@ impl NotChargedData {
                         at,
                         reason: offset.reversal_reason().map(str::to_string),
                     }),
+                    commission_reversed: entry.commission_reversed,
                 }
             })
             .collect()
@@ -420,7 +432,7 @@ pub struct TitleDetailData {
     /// Every "Não cobrar" on the title, live and reversed, oldest first (#140)
     not_charged: Vec<NotChargedData>,
     /// Only in `GET /titles/{id}`: whether the caller may "Não cobrar" this title now (an owner, an
-    /// open title of an allowed origin, no broker's commission); the screen hides the action
+    /// open title of an allowed origin); the screen hides the action
     /// otherwise, the server still checks
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(value_type = Option<bool>)]
@@ -603,6 +615,68 @@ impl From<PartnerPaymentAccount> for TitlePaymentAccountData {
 }
 
 #[derive(Debug, Serialize, ToSchema)]
+pub struct TitleEncontroData {
+    offset_id: Uuid,
+    installment_number: i16,
+    amount: i64,
+    settled_on: NaiveDate,
+    #[schema(required = true)]
+    reason: Option<String>,
+    #[schema(required = true)]
+    counterpart: Option<TitleEncontroCounterpartData>,
+    #[schema(required = true)]
+    reversed: Option<TitleEncontroReversalData>,
+    /// The partner's data was erased: a reversal won't keep the typed reason
+    partner_purged: bool,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct TitleEncontroCounterpartData {
+    title_id: Uuid,
+    #[schema(example = "receivable")]
+    kind: &'static str,
+    /// `null` on a payroll title for who can't see it
+    #[schema(required = true)]
+    description: Option<String>,
+    installment_number: i16,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct TitleEncontroReversalData {
+    #[schema(required = true)]
+    by_name: Option<String>,
+    at: DateTime<Utc>,
+    #[schema(required = true)]
+    reason: Option<String>,
+}
+
+impl From<TitleEncontro> for TitleEncontroData {
+    fn from(encontro: TitleEncontro) -> Self {
+        Self {
+            offset_id: encontro.offset_id,
+            installment_number: encontro.installment_number,
+            amount: encontro.amount,
+            settled_on: encontro.settled_on,
+            reason: encontro.reason,
+            counterpart: encontro
+                .counterpart
+                .map(|other| TitleEncontroCounterpartData {
+                    title_id: other.title_id,
+                    kind: other.kind.as_str(),
+                    description: other.description,
+                    installment_number: other.installment_number,
+                }),
+            reversed: encontro.reversed.map(|reversal| TitleEncontroReversalData {
+                by_name: reversal.by_name,
+                at: reversal.at,
+                reason: reversal.reason,
+            }),
+            partner_purged: encontro.partner_purged,
+        }
+    }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
 pub struct TitleWithPaymentAccountData {
     #[serde(flatten)]
     title: TitleDetailData,
@@ -610,6 +684,11 @@ pub struct TitleWithPaymentAccountData {
     partner_payment_account: Option<TitlePaymentAccountData>,
     #[schema(required = true)]
     shareholder_mark: Option<TitleShareholderMarkData>,
+    /// Whether the caller may record an "Encontro de contas" from this title now; the server still
+    /// checks
+    can_encontro: bool,
+    /// Every "Encontro de contas" of the title, live and reversed, oldest first
+    encontros: Vec<TitleEncontroData>,
     /// Who created the title; absent on a payroll one for who lacks `payroll:read`
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(value_type = Option<TitleAuthorData>)]
@@ -915,6 +994,12 @@ pub async fn get(
                     marked_at: named.mark.marked_at(),
                 }),
             author: response.author.map(TitleAuthorData::from),
+            can_encontro: response.can_encontro,
+            encontros: response
+                .encontros
+                .into_iter()
+                .map(TitleEncontroData::from)
+                .collect(),
         },
     }))
 }

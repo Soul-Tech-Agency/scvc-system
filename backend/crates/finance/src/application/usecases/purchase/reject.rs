@@ -7,10 +7,13 @@ use super::purchase_json;
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::brokerage::{self, books_json, brokers, write_books};
 use crate::application::usecases::commercial::{title_of, undo_title};
+use crate::application::usecases::reversal::{caused_by_event, reversals_json};
 use crate::application::usecases::{Repositories, require_system, withholding};
 use crate::enterprise::entities::purchase::Purchase;
+use crate::enterprise::value_objects::calendar::today;
 use crate::enterprise::value_objects::commercial_status::CommercialStatus;
 use crate::enterprise::value_objects::commission_origin::CommissionOrigin;
+use crate::enterprise::value_objects::reversal_reason::ReversalReason;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
 
 pub struct RejectPurchaseRequest {
@@ -60,13 +63,20 @@ impl RejectPurchaseUseCase {
         )
         .await?;
         let title_id = title.as_ref().map(|title| title.id());
-        let kept = undo_title(title, &mut changes);
+        let cause = caused_by_event(
+            &self.repositories,
+            actor.company_id(),
+            ReversalReason::PurchaseRejected,
+            today(),
+        )
+        .await?;
+        let kept = undo_title(title, cause, &mut changes)?;
         let mut purchase = stored.clone();
         purchase.undo(kept, Some(&request.code));
         let months = if kept {
             Vec::new()
         } else {
-            withholding::cancel(&self.repositories, actor, &mut purchase).await?
+            withholding::cancel(&self.repositories, actor, &mut purchase, &mut changes).await?
         };
         let mut books = Vec::new();
         if purchase.status() == CommercialStatus::Canceled {
@@ -90,6 +100,7 @@ impl RejectPurchaseUseCase {
                     "purchase": purchase_json(&purchase),
                     "title_id": title_id,
                     "title_kept": kept,
+                    "reversals": reversals_json(&changes),
                     "withholding_months": withholding::months_json(&months),
                     "commissions": books_json(&books),
                 }))
@@ -120,6 +131,7 @@ mod tests {
     use crate::enterprise::entities::purchase::PurchaseDraft;
     use crate::enterprise::entities::title::{InstallmentDraft, Title, TitleDraft};
     use crate::enterprise::value_objects::commercial_status::CommercialStatus;
+    use crate::enterprise::value_objects::producer_note::ProducerNote;
     use crate::enterprise::value_objects::title_kind::TitleKind;
     use crate::enterprise::value_objects::withholding_status::WithholdingStatus;
 
@@ -166,7 +178,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_rejected_purchase_is_canceled_and_its_payable_removed() {
+    async fn a_rejected_purchase_is_canceled_and_its_payable_reversed() {
         let kit = Kit::new();
         let (purchase, _) = priced(&kit);
 
@@ -179,7 +191,12 @@ mod tests {
 
         assert_eq!(rejected.status(), CommercialStatus::Canceled);
         assert_eq!(rejected.rejection_code(), Some("insufficient_stock"));
-        assert!(kit.store.live_titles().is_empty());
+        assert!(kit.store.active_titles().is_empty());
+        assert!(kit.store.live_titles()[0].is_reversed());
+        assert_eq!(
+            kit.store.state().offsets[0].reason_code(),
+            Some(ReversalReason::PurchaseRejected)
+        );
         assert_eq!(kit.store.action_names(), ["finance.purchase.reject"]);
     }
 
@@ -258,6 +275,7 @@ mod tests {
             .handle(
                 &kit.owner(),
                 RegisterPurchaseRequest {
+                    farm: false,
                     retry: None,
                     confirm_negative_balance: false,
                     producer_id: kit.producer,
@@ -271,8 +289,9 @@ mod tests {
                         premium: None,
                     }),
                     contract: None,
-                    producer_note: None,
+                    producer_note: Some(ProducerNote::WithNote),
                     withholding_tax_ids: None,
+                    withholding_reason: None,
                     installments: None,
                 },
             )
@@ -347,6 +366,23 @@ mod tests {
         assert_eq!(kit.month_payables().len(), 1);
     }
 
+    #[tokio::test]
+    async fn a_guide_paid_in_part_is_not_shrunk_by_the_undo_and_the_withholding_is_reverted() {
+        let kit = withholding_kit();
+        withheld(&kit, "2026-03-10").await;
+        let second = withheld(&kit, "2026-03-25").await;
+        let mut month = kit.month_payables()[0].clone();
+        month.settle(1, 1_000).unwrap();
+        kit.store_title(&month);
+
+        let canceled = reject(&kit, &second).await;
+
+        assert_eq!(canceled.status(), CommercialStatus::Canceled);
+        assert_eq!(statuses(&canceled), [WithholdingStatus::Reverted]);
+        let month = &kit.month_payables()[0];
+        assert_eq!((month.amount(), month.settled()), (97_800, 1_000));
+    }
+
     fn split(month: &Title, first: i64, second: i64) -> Title {
         let mut month = month.clone();
         month
@@ -413,6 +449,7 @@ mod tests {
             .handle(
                 &kit.owner(),
                 RegisterPurchaseRequest {
+                    farm: false,
                     retry: None,
                     confirm_negative_balance: false,
                     producer_id: kit.producer,
@@ -423,8 +460,9 @@ mod tests {
                     purchased_at: None,
                     spot_price: None,
                     contract: None,
-                    producer_note: None,
+                    producer_note: Some(ProducerNote::WithNote),
                     withholding_tax_ids: None,
+                    withholding_reason: None,
                     installments: None,
                 },
             )
@@ -504,6 +542,7 @@ mod tests {
             .handle(
                 &kit.owner(),
                 RegisterPurchaseRequest {
+                    farm: false,
                     retry: None,
                     confirm_negative_balance: false,
                     producer_id: kit.producer,
@@ -517,8 +556,9 @@ mod tests {
                         contract_id: contract.id(),
                         board_price_id: None,
                     }),
-                    producer_note: None,
+                    producer_note: Some(ProducerNote::WithNote),
                     withholding_tax_ids: Some(Vec::new()),
+                    withholding_reason: Some("Produtor isento por liminar".to_string()),
                     installments: None,
                 },
             )
@@ -578,6 +618,7 @@ mod tests {
                     .handle(
                         &kit.owner(),
                         RegisterPurchaseRequest {
+                            farm: false,
                             retry: None,
                             confirm_negative_balance: false,
                             producer_id: kit.producer,
@@ -591,8 +632,9 @@ mod tests {
                                 contract_id: contract.id(),
                                 board_price_id: None,
                             }),
-                            producer_note: None,
+                            producer_note: Some(ProducerNote::WithNote),
                             withholding_tax_ids: Some(Vec::new()),
+                            withholding_reason: Some("Produtor isento por liminar".to_string()),
                             installments: None,
                         },
                     )

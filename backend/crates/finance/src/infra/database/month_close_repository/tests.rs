@@ -1,18 +1,19 @@
 use shared_kernel::Caller;
-use shared_kernel::events::ActionPerformed;
+use shared_kernel::events::{ActionPerformed, BalanceChange, MovementRegistered};
+use shared_kernel::value_objects::MovementKind;
 use sqlx::PgPool;
 
 use super::*;
-use crate::application::repositories::traits::company_data_repository::CompanyDataRepository;
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored, UnitOfWork};
-use crate::application::usecases::fixtures::{date, inbox};
+use crate::application::usecases::fixtures::{Kit, date, inbox, moment, sacks};
+use crate::application::usecases::movement::apply::{ApplyMovementRequest, ApplyMovementUseCase};
 use crate::enterprise::entities::account::Account;
 use crate::enterprise::entities::category::Category;
 use crate::enterprise::entities::transaction::{Transaction, TransactionDraft};
 use crate::enterprise::value_objects::cash_direction::CashDirection;
 use crate::enterprise::value_objects::category_kind::CategoryKind;
 use crate::enterprise::value_objects::transaction_origin::TransactionOrigin;
-use crate::infra::database::company_data_repository::PgCompanyDataRepository;
+use crate::infra::database::repositories;
 use crate::infra::database::testing::migrate;
 use crate::infra::database::unit_of_work::PgUnitOfWork;
 
@@ -95,6 +96,33 @@ async fn the_closed_months_are_the_live_month_closes_among_those_asked(pool: PgP
             .unwrap()
             .is_empty()
     );
+}
+
+#[sqlx::test(migrations = false)]
+async fn with_the_stock_lock_on_a_closed_month_is_answered(pool: PgPool) {
+    migrate(&pool).await;
+    let company_id = Uuid::now_v7();
+    let july = date("2026-07-01");
+    month_close(&pool, company_id, "2026-07-01").await;
+
+    let closed = closed_months_under(true, &pool, company_id, &[july])
+        .await
+        .unwrap();
+
+    assert_eq!(closed, BTreeSet::from([july]));
+}
+
+#[sqlx::test(migrations = false)]
+async fn with_the_stock_lock_off_no_closed_month_is_answered(pool: PgPool) {
+    migrate(&pool).await;
+    let company_id = Uuid::now_v7();
+    month_close(&pool, company_id, "2026-07-01").await;
+
+    let closed = closed_months_under(false, &pool, company_id, &[date("2026-07-01")])
+        .await
+        .unwrap();
+
+    assert!(closed.is_empty());
 }
 
 #[sqlx::test(migrations = false)]
@@ -188,55 +216,62 @@ async fn the_record_reads_the_live_accounts_their_settings_and_the_closes_of_the
 }
 
 #[sqlx::test(migrations = false)]
-async fn a_mark_the_next_release_writes_is_read_back_and_leaves_only_with_the_company(
+async fn a_ticket_that_left_before_the_close_still_brings_its_whole_sale_or_withdrawal(
     pool: PgPool,
 ) {
     migrate(&pool).await;
-    let (company_id, other) = (Uuid::now_v7(), Uuid::now_v7());
-    let mut closes = Vec::new();
-    for company in [company_id, other] {
-        let close = month_close(&pool, company, "2026-07-01").await;
-        closes.push(close);
-        sqlx::query(
-            "INSERT INTO finance.month_close_marks
-               (id, company_id, month_close_id, month, kind, invoice_id, invoice_number,
-                occurred_at)
-             VALUES ($1, $2, $3, '2026-07-01', 'sefaz_cancellation', $1, 12, now())",
-        )
-        .bind(Uuid::now_v7())
-        .bind(company)
-        .bind(close)
-        .execute(&pool)
-        .await
-        .unwrap();
+    let kit = Kit::new();
+    kit.settings(Some(350));
+    month_close(&pool, kit.company_id, "2026-07-01").await;
+    let usecase = ApplyMovementUseCase::new(repositories(&pool), kit.ports.clone());
+
+    for owner_id in [None, Some(kit.producer)] {
+        let exit = MovementRegistered {
+            origin: None,
+            grain_debt_action_id: None,
+            price_per_sack: None,
+            due_on: None,
+            residue_of_ticket_id: None,
+            reverses_transfer_purpose: None,
+            actor_user_id: None,
+            movement_id: Uuid::now_v7(),
+            company_id: kit.company_id,
+            product_id: kit.soybean.id,
+            category: "grain".to_string(),
+            kind: MovementKind::Exit,
+            transfer_purpose: None,
+            counterparty_id: owner_id.is_none().then_some(kit.buyer),
+            source_ticket_id: Some(Uuid::now_v7()),
+            input_purchase_id: None,
+            purchase_id: None,
+            reverses_id: None,
+            occurred_at: moment("2026-07-31T23:00:00-03:00"),
+            changes: vec![BalanceChange {
+                company_id: kit.company_id,
+                product_id: kit.soybean.id,
+                owner_id,
+                harvest_id: Some(kit.harvest.id),
+                delta: -sacks(300),
+            }],
+        };
+        usecase
+            .handle(
+                &kit.system(),
+                ApplyMovementRequest {
+                    movement: exit,
+                    inbox: inbox("finance.MovementRegistered"),
+                },
+            )
+            .await
+            .unwrap();
     }
 
-    let record = PgMonthCloseRepository::new(pool.clone())
-        .record(company_id, date("2026-07-01"))
-        .await
-        .unwrap();
-    let marks: Vec<_> = record
-        .live_marks()
-        .map(|mark| (mark.month_close_id, mark.month, mark.invoice_number))
-        .collect();
-    assert_eq!(marks, [(closes[0], date("2026-07-01"), Some(12))]);
-
-    let refused = sqlx::query("DELETE FROM finance.month_close_marks WHERE company_id = $1")
-        .bind(company_id)
-        .execute(&pool)
-        .await;
-    assert!(refused.is_err());
-    PgCompanyDataRepository::new(pool.clone())
-        .purge(
-            company_id,
-            &action(company_id),
-            &inbox("finance.CompanyPurged"),
-        )
-        .await
-        .unwrap();
-    let left: Vec<Uuid> = sqlx::query_scalar("SELECT company_id FROM finance.month_close_marks")
-        .fetch_all(&pool)
-        .await
-        .unwrap();
-    assert_eq!(left, [other]);
+    let written: Vec<(NaiveDate, i64)> = sqlx::query_as(
+        "SELECT sold_on, quantity FROM finance.sales
+         UNION ALL SELECT withdrawn_on, quantity FROM finance.withdrawals",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(written, [(date("2026-07-31"), sacks(300)); 2]);
 }

@@ -1,0 +1,99 @@
+use std::sync::Arc;
+
+use shared_kernel::{Actor, UseCaseError};
+use uuid::Uuid;
+
+use crate::application::ports::ticket_link_directory::TicketLinkDirectory;
+use crate::application::repositories::traits::ticket_repository::TicketRepository;
+use crate::enterprise::value_objects::ticket_link::TicketLink;
+
+pub struct ListTicketLinksRequest {
+    pub id: Uuid,
+}
+
+pub struct ListTicketLinksResponse {
+    pub data: Vec<TicketLink>,
+}
+
+pub struct ListTicketLinksUseCase {
+    ticket_repository: Arc<dyn TicketRepository>,
+    links: Arc<dyn TicketLinkDirectory>,
+}
+
+impl ListTicketLinksUseCase {
+    pub fn new(
+        ticket_repository: Arc<dyn TicketRepository>,
+        links: Arc<dyn TicketLinkDirectory>,
+    ) -> Self {
+        Self {
+            ticket_repository,
+            links,
+        }
+    }
+
+    pub async fn handle(
+        &self,
+        actor: &Actor,
+        request: ListTicketLinksRequest,
+    ) -> Result<ListTicketLinksResponse, UseCaseError> {
+        actor.require("ticket:read")?;
+        let company_id = actor.company_id();
+
+        let ticket = self
+            .ticket_repository
+            .find_by_id(company_id, request.id)
+            .await?
+            .ok_or(UseCaseError::NotFound("ticket"))?;
+        Ok(ListTicketLinksResponse {
+            data: self.links.links(company_id, ticket.id()).await?,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::application::ports::fakes::ticket_link_directory::FakeTicketLinkDirectory;
+    use crate::application::usecases::fixtures::{World, member, owner};
+    use crate::enterprise::value_objects::stock_status::StockStatus;
+    use crate::enterprise::value_objects::ticket_link::TicketLinkKind;
+
+    #[tokio::test]
+    async fn lists_what_is_linked_only_to_who_reads_tickets_of_the_company() {
+        let world = World::new().linked();
+        let ticket = world.ticket_in(StockStatus::Posted).await;
+        let links = Arc::new(FakeTicketLinkDirectory::default());
+        links.link(
+            world.company_id,
+            ticket.id(),
+            TicketLink {
+                kind: TicketLinkKind::Freight,
+                reference: Some("12".to_string()),
+                record_id: Some(Uuid::now_v7()),
+                detail: None,
+            },
+        );
+        let usecase = ListTicketLinksUseCase::new(world.store.clone(), links.clone());
+        let request = || ListTicketLinksRequest { id: ticket.id() };
+
+        assert!(matches!(
+            usecase
+                .handle(&member(world.company_id, &["ticket:update"]), request())
+                .await,
+            Err(UseCaseError::Forbidden("ticket:read"))
+        ));
+        assert!(matches!(
+            usecase.handle(&owner(Uuid::now_v7()), request()).await,
+            Err(UseCaseError::NotFound("ticket"))
+        ));
+        assert_eq!(links.calls(), 0);
+
+        let listed = usecase
+            .handle(&member(world.company_id, &["ticket:read"]), request())
+            .await
+            .unwrap()
+            .data;
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].kind, TicketLinkKind::Freight);
+    }
+}

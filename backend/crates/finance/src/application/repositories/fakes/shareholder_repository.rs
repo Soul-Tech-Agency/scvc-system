@@ -45,7 +45,7 @@ fn owed_to(title: &Title, partner_id: Uuid) -> Vec<&Installment> {
         .collect()
 }
 
-fn is_payroll(state: &State, title: &Title) -> bool {
+pub(super) fn is_payroll(state: &State, title: &Title) -> bool {
     matches!(title.origin(), TitleOrigin::EmployeePayment(_))
         || state
             .categories
@@ -112,6 +112,23 @@ fn title_line(state: &State, title: &Title, partner_id: Uuid) -> TitleLine {
             .min(),
         amount: sum(Installment::amount),
         settled_amount: sum(Installment::settled) - reversed,
+        encontro_amount: state
+            .settlements
+            .iter()
+            .filter(|settlement| settlement.title_id() == title.id() && !settlement.is_removed())
+            .filter(|settlement| {
+                owed.iter()
+                    .any(|each| each.number() == settlement.installment_number())
+            })
+            .filter(|settlement| {
+                state.offsets.iter().any(|offset| {
+                    settlement.offset_id() == Some(offset.id())
+                        && offset.purpose()
+                            == crate::enterprise::value_objects::offset_purpose::OffsetPurpose::Encontro
+                })
+            })
+            .map(|settlement| i128::from(settlement.amount()))
+            .sum(),
         reversed_amount: reversed,
         open_amount: sum(Installment::open),
         purchase,

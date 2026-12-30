@@ -117,7 +117,7 @@ Phone: full width at the bottom, with rounded top corners, fields at 44 px, "Dat
 
 | Label | Type and mask | Shown when | Default | Validation message | API field |
 |---|---|---|---|---|---|
-| Por que não escolheu o menor preço? | `Textarea`, 2 rows, max 200 characters (trimmed); helper "Escreva em poucas palavras. Fica guardado no pedido." | the request has two quotes or more, the quote's `lowest` is false, and the face has a quote and is not "loja aprovada" | empty; autofocus | "Informe por que não escolheu o menor preço." | `reason` |
+| Por que não escolheu o menor preço? | `Textarea`, 2 rows, no limit shown (10.000 at most) (trimmed); helper "Escreva em poucas palavras. Fica guardado no pedido." | the request has two quotes or more, the quote's `lowest` is false, and the face has a quote and is not "loja aprovada" | empty; autofocus | "Informe por que não escolheu o menor preço." | `reason` |
 | Loja | `NameInput` (suggestions from `GET /purchase-requests/store-names?search=`), max 200 characters. Placeholder "Ex.: Mercado Z" | the two "sem cotação" faces | empty; autofocus | "Informe a loja." | `store_name` |
 | Valor da compra | `MoneyInput` (7.1), above zero; helper "O valor de toda a compra, não o preço de uma unidade." | the two "sem cotação" faces | empty | "Informe o valor da compra." (empty or R$ 0,00) | `amount` (cents, above zero) |
 | Data da compra | `DateInput` (7.5) | "Marcar compra" in its three forms and "loja aprovada" | today in Brasília time | "Informe a data da compra." · "Data inválida. Use dd/mm/aaaa." · "A data da compra não pode ser futura." | `bought_on` |

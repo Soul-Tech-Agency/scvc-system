@@ -89,6 +89,8 @@ pub struct UpdateProfileBody {
     last_homologation_number: Option<i64>,
     #[schema(example = 1234, minimum = 0, maximum = 999_999_998)]
     last_production_number: Option<i64>,
+    #[schema(example = "15")]
+    payment_means: Option<String>,
 }
 
 #[derive(Debug, ToSchema)]
@@ -136,6 +138,8 @@ pub struct ProfileData {
     next_number: Option<i64>,
     #[schema(required = true, example = 1235)]
     next_production_number: Option<i64>,
+    #[schema(required = true, example = "15")]
+    payment_means: Option<String>,
     next_number_locked: bool,
     next_production_number_locked: bool,
     #[schema(required = true)]
@@ -167,6 +171,9 @@ fn body(profile: &FiscalProfile, document: &Document, locks: CounterLocks) -> Pr
             series: profile.series(),
             next_number: profile.next_number(),
             next_production_number: profile.next_production_number(),
+            payment_means: profile
+                .payment_means()
+                .map(|means| means.as_str().to_string()),
             next_number_locked: locks.homologation,
             next_production_number_locked: locks.production,
             certificate: profile.certificate().map(|certificate| CertificateData {
@@ -188,7 +195,7 @@ fn body(profile: &FiscalProfile, document: &Document, locks: CounterLocks) -> Pr
         (status = 200, description = "The company as issuer of notes, with its document (CNPJ or CPF) from party and only the owner and expiry of its A1 certificate; `next_number_locked` / `next_production_number_locked` say whether that environment's counter is controlled by the system (a note of that environment was issued)", body = ProfileBody),
         (status = 400, description = "No active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
-        (status = 403, description = "Only an owner reads it (`forbidden`)", body = ErrorBody),
+        (status = 403, description = "Missing `fiscal_profile:read` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "The profile was not set up yet (`not_found`)", body = ErrorBody),
         (status = 502, description = "party could not be read (`gateway_error`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
@@ -217,7 +224,7 @@ pub async fn get(
     security(("session" = [])),
     request_body(
         content = UpdateProfileBody,
-        description = "Only the fields that change; the first save creates the profile (in homologation) and needs every field but `trade_name`, `series`, `last_homologation_number`, and `last_production_number`, which start empty. `series` is 0 to 889. Each last number is the number of the last note issued in this series in that environment (0 to 999,999,998; 0 when none was issued); the profile stores it plus 1 as that environment's `next_number` / `next_production_number`. A `series` different from the stored one empties both counters, locked or not, and a last number sent with it sets its environment's counter. `trade_name: null` clears it. The environment and the certificate have their own routes, and any other field answers 400"
+        description = "Only the fields that change; the first save creates the profile (in homologation) and needs every field but `trade_name`, `series`, `last_homologation_number`, `last_production_number`, and `payment_means`, which start empty. `payment_means` is the NF-e code of the installments' payment means: 01 dinheiro, 02 cheque, 15 boleto, 16 depósito, 17 PIX dinâmico, 18 transferência, 20 PIX estático, or 90 sem pagamento. `series` is 0 to 889. Each last number is the number of the last note issued in this series in that environment (0 to 999,999,998; 0 when none was issued); the profile stores it plus 1 as that environment's `next_number` / `next_production_number`. A `series` different from the stored one empties both counters, locked or not, and a last number sent with it sets its environment's counter. `trade_name: null` clears it. The environment and the certificate have their own routes, and any other field answers 400"
     ),
     responses(
         (status = 200, description = "The profile with the changes", body = ProfileBody),
@@ -226,7 +233,7 @@ pub async fn get(
         (status = 403, description = "Only an owner changes it (`forbidden`)", body = ErrorBody),
         (status = 404, description = "The company was not found in party (`not_found`)", body = ErrorBody),
         (status = 409, description = "Changed at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "Invalid data (`invalid`, with `field`: `series` outside 0 to 889, a last number outside 0 to 999,999,998 or below a note of that environment and series), or an environment's counter changed, without a series change, after that environment's first issued note on the current series (`next_number_locked`)", body = ErrorBody),
+        (status = 422, description = "Invalid data (`invalid`, with `field`: `series` outside 0 to 889, `payment_means` outside its codes, a last number outside 0 to 999,999,998, below a note of that environment and series, or right before a voided number), or an environment's counter changed, without a series change, after that environment's first issued note on the current series (`next_number_locked`), or the address's state changed while a voiding waits for SEFAZ's answer (`voiding_pending`)", body = ErrorBody),
         (status = 502, description = "party could not be read (`gateway_error`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
@@ -249,6 +256,7 @@ pub async fn update(
                 series: body_in.series,
                 last_homologation_number: body_in.last_homologation_number,
                 last_production_number: body_in.last_production_number,
+                payment_means: body_in.payment_means,
             },
         )
         .await?;
@@ -357,7 +365,7 @@ pub async fn set_certificate(
         (status = 403, description = "Only an owner changes it (`forbidden`)", body = ErrorBody),
         (status = 404, description = "The profile was not set up yet (`not_found`)", body = ErrorBody),
         (status = 409, description = "Changed at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "An unknown environment (`invalid`), production without a valid certificate (`fiscal_profile_incomplete`), checked first, or production without its counter (`production_number_missing`)", body = ErrorBody),
+        (status = 422, description = "An unknown environment (`invalid`); a move to production while issuing there is closed (`production_issuing_closed`); or, for a profile already in production that asks for it again, no valid certificate (`fiscal_profile_incomplete`), checked first, or no production counter (`production_number_missing`)", body = ErrorBody),
         (status = 502, description = "party could not be read (`gateway_error`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )

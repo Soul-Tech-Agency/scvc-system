@@ -16,7 +16,7 @@ export const HARVEST_RECORD_MESSAGES = {
   weightMax: "O peso não pode passar de 100 toneladas.",
   finalAboveNet: "O peso final não pode passar do peso líquido.",
   ticketCode: "Use no máximo 200 caracteres.",
-  notes: "Use no máximo 200 caracteres.",
+  notes: "Use no máximo 10.000 caracteres.",
 };
 
 export const TICKET_CODE_MAX_LENGTH = 200;

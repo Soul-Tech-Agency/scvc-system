@@ -14,6 +14,7 @@ import {
 import { startsMessage } from "../lib/salary-change";
 
 export const TEXT_MAX_LENGTH = 200;
+const LONG_TEXT_MAX_LENGTH = 10_000;
 const REASON_MIN_LENGTH = 3;
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 
@@ -21,15 +22,15 @@ export function textLength(text: string): number {
   return [...text.trim()].length;
 }
 
-function limitedText(requiredMessage: string | null, minLength = 1) {
+function limitedText(requiredMessage: string | null, minLength = 1, max = LONG_TEXT_MAX_LENGTH) {
   return z.string().transform((raw, context) => {
     const value = raw.trim();
     const length = textLength(value);
     const message =
       length === 0 || length < minLength
         ? requiredMessage
-        : length > TEXT_MAX_LENGTH
-          ? "Use no máximo 200 caracteres."
+        : length > max
+          ? `Use no máximo ${max.toLocaleString("pt-BR")} caracteres.`
           : null;
     if (length === 0 && requiredMessage === null) return null;
     if (message) {
@@ -112,7 +113,7 @@ export function employeeSchema({ dayLaborer, found }: { dayLaborer: boolean; fou
         ? z.string().nullable()
         : optionalPhoneSchema({ requiredMessage: "Confira o telefone. Exemplo: (14) 99999-9999." }),
       kind: z.enum(["registered", "contractor", "day_laborer"]),
-      job_title: limitedText("Informe a função.").pipe(z.string()),
+      job_title: limitedText("Informe a função.", 1, TEXT_MAX_LENGTH).pipe(z.string()),
       admitted_on: dateSchema({ requiredMessage: dayLaborer ? "Informe a data de início." : "Informe a data de admissão." }),
       notes: limitedText(null),
       ...salaryShape,
@@ -136,7 +137,7 @@ export function employeeEditSchema(options: {
   const dayLaborer = options.kind === "day_laborer";
   return z
     .object({
-      job_title: limitedText("Informe a função.").pipe(z.string()),
+      job_title: limitedText("Informe a função.", 1, TEXT_MAX_LENGTH).pipe(z.string()),
       admitted_on: dateSchema({ requiredMessage: dayLaborer ? "Informe a data de início." : "Informe a data de admissão." }),
       notes: limitedText(null),
       ...salaryShape,

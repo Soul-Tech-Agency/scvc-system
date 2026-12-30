@@ -6,6 +6,7 @@ use uuid::Uuid;
 use super::repeated::{NewTitle, repeated};
 use super::{InstallmentInput, TitleView, capped_installments, drafts, label_ids, title_json};
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
+use crate::application::usecases::period_lock::due_months;
 use crate::application::usecases::purchase_request_expense::{
     has_expense_refusal, refuse_payroll, require_bought, title_changed,
 };
@@ -135,6 +136,7 @@ impl RegisterTitleUseCase {
             .subject_ids(title.partner_id());
         let mut changes = Changes::audited(action);
         changes.idempotency = attempt.map(|attempt| (attempt.clone(), title.id()));
+        changes.periods.extend(due_months(&title));
         changes.titles.push(Stored::New(title.clone()));
         changes.events.extend(title_changed(actor, &title, true));
         self.repositories
@@ -218,6 +220,23 @@ mod tests {
             }
             other => panic!("expected the warning: {other:?}"),
         }
+    }
+
+    #[tokio::test]
+    async fn a_bill_with_an_installment_due_in_a_closed_month_is_not_registered() {
+        let kit = Kit::new();
+        kit.store.close_month(kit.company_id, date("2026-04-01"));
+
+        assert!(matches!(
+            RegisterTitleUseCase::new(kit.repositories.clone(), kit.ports.clone())
+                .handle(
+                    &kit.owner(),
+                    request("payable", kit.supplier, kit.expense().id()),
+                )
+                .await,
+            Err(UseCaseError::PeriodClosed { month, .. }) if month == date("2026-04-01")
+        ));
+        assert!(kit.store.titles().is_empty());
     }
 
     #[tokio::test]

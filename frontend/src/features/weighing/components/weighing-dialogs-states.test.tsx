@@ -76,9 +76,9 @@ describe("ThirdPartyDialog states", () => {
     expect(await within(dialog).findByText("Use pelo menos 3 caracteres.")).toBeInTheDocument();
     await userEvent.clear(reason);
     await userEvent.click(reason);
-    await userEvent.paste("x".repeat(501));
+    await userEvent.paste("x".repeat(10_001));
     await userEvent.click(within(dialog).getByRole("button", { name: "Marcar como avulsa" }));
-    expect(await within(dialog).findByText("Use no máximo 500 caracteres.")).toBeInTheDocument();
+    expect(await within(dialog).findByText("Use no máximo 10.000 caracteres.")).toBeInTheDocument();
   });
 
   it("takes Enter in the reason as a line break and does not send", async () => {

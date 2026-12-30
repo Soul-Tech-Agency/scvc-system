@@ -36,6 +36,7 @@ import {
   TO_BE_FIXED_LABEL,
   kindOfContract,
 } from "../lib/contracts";
+import { byEncontro } from "../lib/encontro-texts";
 import { ALLOCATION_STATUS_TEXTS, type AllocationStatus } from "../lib/sale-split";
 import { SHAREHOLDER_TEXTS, shareholderCase } from "../lib/shareholder-exemption";
 import { NOT_CHARGED_KIND_TEXTS, notChargedSeal, notChargedWordsOf } from "../lib/not-charged-texts";
@@ -91,7 +92,33 @@ export function TitleKindBadge({ kind }: { kind: TitleKind }) {
   );
 }
 
-export function TitleStatusBadge({ status, kind, origin }: { status: string; kind: TitleKind; origin?: string }) {
+export function TitleStatusBadge({
+  offsetAmount = 0,
+  ...props
+}: Parameters<typeof StatusOfTitle>[0] & { offsetAmount?: number }) {
+  if (props.offsetOnly || !offsetAmount) return <StatusOfTitle {...props} />;
+  return (
+    <>
+      <StatusOfTitle {...props} />
+      <span className="text-xs text-muted-foreground tabular-nums">{byEncontro(offsetAmount)}</span>
+    </>
+  );
+}
+
+function StatusOfTitle({
+  status,
+  kind,
+  origin,
+  offsetOnly = false,
+}: {
+  status: string;
+  kind: TitleKind;
+  origin?: string;
+  offsetOnly?: boolean;
+}) {
+  if (status === "settled" && offsetOnly) {
+    return <StatusBadge variant="success" icon={ArrowLeftRight} label="Compensada" />;
+  }
   if (status === "settled") {
     return <StatusBadge variant="success" icon={CircleCheck} label={TITLE_KIND_TEXTS[kind].settled} />;
   }
@@ -148,6 +175,8 @@ export function TitleBadges({
   reverted = false,
   notChargedAmount = 0,
   origin,
+  offsetOnly,
+  offsetAmount,
 }: {
   status: string;
   overdue: boolean;
@@ -155,10 +184,18 @@ export function TitleBadges({
   reverted?: boolean;
   notChargedAmount?: number;
   origin?: string;
+  offsetOnly?: boolean;
+  offsetAmount?: number;
 }) {
   return (
     <span className="flex flex-wrap items-center gap-1.5">
-      <TitleStatusBadge status={status} kind={kind} origin={origin} />
+      <TitleStatusBadge
+        status={status}
+        kind={kind}
+        origin={origin}
+        offsetOnly={offsetOnly}
+        offsetAmount={offsetAmount}
+      />
       {notChargedAmount > 0 && status !== "not_charged" ? (
         <StatusBadge
           variant="secondary"

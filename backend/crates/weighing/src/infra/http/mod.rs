@@ -19,11 +19,13 @@ use utoipa::openapi::{Ref, RefOr};
 use utoipa::{Modify, OpenApi};
 
 use crate::application::ports::closed_harvests::ClosedHarvests;
+use crate::application::ports::closed_months::ClosedMonths;
 use crate::application::ports::harvest_catalog::HarvestCatalog;
 use crate::application::ports::membership_directory::MembershipDirectory;
 use crate::application::ports::partner_directory::PartnerDirectory;
 use crate::application::ports::product_catalog::ProductCatalog;
 use crate::application::ports::scale_program_source::ScaleProgramSource;
+use crate::application::ports::ticket_link_directory::TicketLinkDirectory;
 use crate::application::repositories::traits::discount_alias_repository::DiscountAliasRepository;
 use crate::application::repositories::traits::open_ticket_repository::OpenTicketRepository;
 use crate::application::repositories::traits::participant_alias_repository::ParticipantAliasRepository;
@@ -57,6 +59,7 @@ use crate::application::usecases::ticket::decide_scale_change::{
 };
 use crate::application::usecases::ticket::get::GetTicketUseCase;
 use crate::application::usecases::ticket::keep_scale_removal::KeepScaleRemovalUseCase;
+use crate::application::usecases::ticket::links::ListTicketLinksUseCase;
 use crate::application::usecases::ticket::list::ListTicketsUseCase;
 use crate::application::usecases::ticket::mark_do_not_post::MarkDoNotPostUseCase;
 use crate::application::usecases::ticket::redo::RejectScaleRedoUseCase;
@@ -143,6 +146,7 @@ pub fn router(
     scale_program: Arc<dyn ScaleProgramSource>,
     closed_harvests: Arc<dyn ClosedHarvests>,
     manual_exits: Arc<dyn ManualExits>,
+    closed_months: Arc<dyn ClosedMonths>,
 ) -> Router {
     let sources = ticket_sources(
         &pool,
@@ -151,6 +155,7 @@ pub fn router(
         harvests,
         memberships.clone(),
         closed_harvests,
+        closed_months,
     );
     let scales: Arc<dyn ScaleRepository> = Arc::new(PgScaleRepository::new(pool.clone()));
     let tickets: Arc<dyn TicketRepository> =
@@ -329,6 +334,7 @@ pub fn manual_ticket_router(
     harvests: Arc<dyn HarvestCatalog>,
     memberships: Arc<dyn MembershipDirectory>,
     closed_harvests: Arc<dyn ClosedHarvests>,
+    closed_months: Arc<dyn ClosedMonths>,
 ) -> Router {
     let sources = ticket_sources(
         &pool,
@@ -337,6 +343,7 @@ pub fn manual_ticket_router(
         harvests,
         memberships,
         closed_harvests,
+        closed_months,
     );
     let tickets: Arc<dyn TicketRepository> = Arc::new(PgTicketRepository::new(pool));
     let usecases = manual_ticket::ManualTicketUseCases {
@@ -350,6 +357,14 @@ pub fn manual_ticket_router(
             post(manual_ticket::check_duplicates),
         )
         .with_state(Arc::new(usecases))
+}
+
+/// `GET /tickets/{id}/links`, on its own router because it needs the `TicketLinkDirectory` port.
+pub fn ticket_links_router(pool: PgPool, links: Arc<dyn TicketLinkDirectory>) -> Router {
+    let tickets: Arc<dyn TicketRepository> = Arc::new(PgTicketRepository::new(pool));
+    Router::new()
+        .route("/tickets/{id}/links", get(ticket::links))
+        .with_state(Arc::new(ListTicketLinksUseCase::new(tickets, links)))
 }
 
 #[derive(OpenApi)]
@@ -373,6 +388,7 @@ pub fn manual_ticket_router(
         ticket::purge,
         ticket::repost,
         ticket::revert,
+        ticket::links,
         ticket::covering_exits,
         ticket::mark_do_not_post,
         ticket::undo_do_not_post,
@@ -442,6 +458,7 @@ pub fn manual_ticket_router(
         ticket::CoveredTicketData,
         ticket::MarkDoNotPostBody,
         ticket::UndoDoNotPostBody,
+        ticket::RevertTicketBody,
         ticket::ApproveSingleDiscountBody,
         ticket::TicketSingleDiscountData,
         ticket::TicketSingleDiscountApprovalData,
@@ -474,6 +491,7 @@ pub fn manual_ticket_router(
         ticket::TitleRoleData,
         ticket::TicketLinkDetailData,
         ticket::TicketLinkData,
+        ticket::TicketLinkListBody,
         ticket::PresenceBody,
         ticket::ScaleRemovalReasonBody,
         ticket::ScaleReviewSummaryData,
@@ -543,6 +561,9 @@ mod tests {
     use crate::application::ports::product_catalog::CatalogProduct;
     use crate::application::ports::scale_program_source::ScaleProgramManifest;
     use crate::application::usecases::fixtures::World;
+    use crate::enterprise::value_objects::ticket_link::{
+        TicketLink, TicketLinkDetail, TicketLinkKind,
+    };
     use crate::infra::database::manual_exits::fakes::FakeManualExits;
     use crate::infra::database::testing::{migrate, published};
 
@@ -578,6 +599,7 @@ mod tests {
                     ),
                 ),
                 Arc::new(FakeManualExits::default()),
+                world.closed_months.clone(),
             )
             .merge(manual_ticket_router(
                 pool.clone(),
@@ -589,6 +611,7 @@ mod tests {
                     crate::application::ports::fakes::closed_harvests::FakeClosedHarvests::default(
                     ),
                 ),
+                world.closed_months.clone(),
             )),
             user_id: Uuid::now_v7(),
             world,
@@ -617,6 +640,7 @@ mod tests {
                     ),
                 ),
                 Arc::new(FakeManualExits::default()),
+                world.closed_months.clone(),
             ),
             user_id: Uuid::now_v7(),
             world,
@@ -829,6 +853,7 @@ mod tests {
                 crate::application::ports::fakes::closed_harvests::FakeClosedHarvests::default(),
             ),
             Arc::new(FakeManualExits::default()),
+            world.closed_months.clone(),
         );
         let mut request = Request::builder()
             .method(Method::GET)
@@ -1045,9 +1070,13 @@ mod tests {
         assert_eq!(created["data"]["scale_name"], "Balança da matriz");
         assert_eq!(created["data"]["scale_responsible_name"], "Ana Souza");
         api.link(&created).await;
-        crate::infra::jobs::request_ticket_stock(pool.clone(), None)
-            .await
-            .unwrap();
+        crate::infra::jobs::request_ticket_stock(
+            pool.clone(),
+            crate::infra::database::testing::open_months(),
+            None,
+        )
+        .await
+        .unwrap();
         let id = created["data"]["id"].as_str().unwrap();
 
         let (status, ticket) = api
@@ -1460,7 +1489,11 @@ mod tests {
             .owner(Method::GET, "/tickets?do_not_post=true", None)
             .await;
         let (covers, covered) = api
-            .owner(Method::POST, &format!("/tickets/{manual_id}/revert"), None)
+            .owner(
+                Method::POST,
+                &format!("/tickets/{manual_id}/revert"),
+                Some(json!({ "reason": "Peso errado" })),
+            )
             .await;
         let reason = json!({ "reason": "Era outra carga" });
         let (undone, answer) = api.owner(Method::POST, &undo, Some(reason.clone())).await;
@@ -1529,6 +1562,7 @@ mod tests {
                     ),
                 ),
                 exits.clone(),
+                api.world.closed_months.clone(),
             ),
             ..api
         };
@@ -1611,11 +1645,18 @@ mod tests {
         let scale = api.scale().await;
         let (_, first) = api.send(&scale["id"], api.ticket()).await;
         api.link(&first).await;
-        crate::infra::jobs::request_ticket_stock(pool.clone(), None)
-            .await
-            .unwrap();
+        crate::infra::jobs::request_ticket_stock(
+            pool.clone(),
+            crate::infra::database::testing::open_months(),
+            None,
+        )
+        .await
+        .unwrap();
         let id: Uuid = first["data"]["id"].as_str().unwrap().parse().unwrap();
-        let subscribers = crate::infra::events::subscribers(pool.clone());
+        let subscribers = crate::infra::events::subscribers(
+            pool.clone(),
+            crate::infra::database::testing::open_months(),
+        );
         let deliver = |event: EventEnvelope| {
             let subscriber = subscribers
                 .iter()
@@ -1649,8 +1690,15 @@ mod tests {
         let (not_repostable, _) = api
             .owner(Method::POST, &format!("{uri}/repost"), Some(json!({})))
             .await;
+        let (without_reason, why) = api
+            .owner(Method::POST, &format!("{uri}/revert"), Some(json!({})))
+            .await;
         let (reverted, reverting) = api
-            .owner(Method::POST, &format!("{uri}/revert"), None)
+            .owner(
+                Method::POST,
+                &format!("{uri}/revert"),
+                Some(json!({ "reason": "Peso errado" })),
+            )
             .await;
 
         assert_eq!(in_stock, StatusCode::UNPROCESSABLE_ENTITY);
@@ -1660,6 +1708,8 @@ mod tests {
             "Desfaça o lançamento do ticket no estoque antes de corrigir este campo."
         );
         assert_eq!(not_repostable, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(without_reason, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(why["error"]["field"], "reason");
         assert_eq!(reverted, StatusCode::OK);
         assert_eq!(reverting["data"]["stock_status"], "reversal_requested");
         assert_eq!(
@@ -1680,17 +1730,24 @@ mod tests {
         ticket["direction"] = json!("outbound");
         let (_, first) = api.send(&scale["id"], ticket).await;
         api.link(&first).await;
-        crate::infra::jobs::request_ticket_stock(pool.clone(), None)
-            .await
-            .unwrap();
+        crate::infra::jobs::request_ticket_stock(
+            pool.clone(),
+            crate::infra::database::testing::open_months(),
+            None,
+        )
+        .await
+        .unwrap();
         let id: Uuid = first["data"]["id"].as_str().unwrap().parse().unwrap();
         let mut other = api.ticket();
         other["external_id"] = json!("9002");
         api.send(&scale["id"], other).await;
-        let subscriber = crate::infra::events::subscribers(pool.clone())
-            .into_iter()
-            .find(|subscriber| subscriber.event_type() == "TicketStockPosted")
-            .unwrap();
+        let subscriber = crate::infra::events::subscribers(
+            pool.clone(),
+            crate::infra::database::testing::open_months(),
+        )
+        .into_iter()
+        .find(|subscriber| subscriber.event_type() == "TicketStockPosted")
+        .unwrap();
         subscriber
             .handle(&EventEnvelope::new(
                 &Caller::system(None),
@@ -2256,7 +2313,7 @@ mod tests {
                 assert!(operation["responses"]["500"].is_object(), "{method} {path}");
             }
         }
-        assert_eq!(ids.len(), 41);
+        assert_eq!(ids.len(), 42);
     }
 
     #[test]
@@ -2439,7 +2496,7 @@ mod tests {
                 "ticket:update",
                 Method::POST,
                 format!("/tickets/{ticket}/revert"),
-                None,
+                Some(json!({ "reason": "Peso errado" })),
             ),
             (
                 "participant_alias:read",
@@ -2723,7 +2780,11 @@ mod tests {
             (Method::GET, "/tickets".to_string(), None),
             (Method::GET, uri.clone(), None),
             (Method::DELETE, uri.clone(), None),
-            (Method::POST, format!("{uri}/revert"), None),
+            (
+                Method::POST,
+                format!("{uri}/revert"),
+                Some(json!({ "reason": "Peso errado" })),
+            ),
             (Method::POST, format!("{uri}/repost"), Some(json!({}))),
             (Method::GET, "/scales".to_string(), None),
             (
@@ -2742,7 +2803,7 @@ mod tests {
                 As::Key(&["ticket:update"]),
                 Method::POST,
                 &format!("{uri}/revert"),
-                None,
+                Some(json!({ "reason": "Peso errado" })),
             )
             .await;
         let (key_corrects, _) = api
@@ -2782,7 +2843,11 @@ mod tests {
                 Some(json!({ "reason": "Invasão" })),
             ),
             (Method::POST, format!("{ticket}/repost"), Some(json!({}))),
-            (Method::POST, format!("{ticket}/revert"), None),
+            (
+                Method::POST,
+                format!("{ticket}/revert"),
+                Some(json!({ "reason": "Invasão" })),
+            ),
             (
                 Method::PATCH,
                 scale.clone(),
@@ -3201,9 +3266,13 @@ mod tests {
 
         let (status, created) = api.send(&scale["id"], ticket).await;
         api.link(&created).await;
-        crate::infra::jobs::request_ticket_stock(pool.clone(), None)
-            .await
-            .unwrap();
+        crate::infra::jobs::request_ticket_stock(
+            pool.clone(),
+            crate::infra::database::testing::open_months(),
+            None,
+        )
+        .await
+        .unwrap();
         let id = created["data"]["id"].as_str().unwrap();
         let (_, fetched) = api
             .owner(Method::GET, &format!("/tickets/{id}"), None)
@@ -3557,6 +3626,48 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
+    async fn awaiting_month_keeps_or_leaves_out_the_tickets_of_a_closed_month(pool: PgPool) {
+        let api = api(&pool).await;
+        let scale = api.scale().await;
+        let waiting = send_ticket(&api, &scale, "9001").await;
+        let refused = send_ticket(&api, &scale, "9002").await;
+        let unlinked = send_ticket(&api, &scale, "9003").await;
+        for (id, rejection) in [
+            (&waiting, "period_closed"),
+            (&refused, "insufficient_stock"),
+        ] {
+            sqlx::query(
+                "UPDATE weighing.ticket_stock
+                 SET stock_status = 'rejected', stock_rejection = $2
+                 WHERE ticket_id = $1::uuid",
+            )
+            .bind(id.as_str())
+            .bind(rejection)
+            .execute(&pool)
+            .await
+            .unwrap();
+        }
+        let sorted = |ids: &[&String]| {
+            let mut ids: Vec<String> = ids.iter().map(|id| id.to_string()).collect();
+            ids.sort();
+            ids
+        };
+
+        for (query, expected) in [
+            ("", sorted(&[&waiting, &refused, &unlinked])),
+            ("awaiting_month=true", sorted(&[&waiting])),
+            ("awaiting_month=false", sorted(&[&refused, &unlinked])),
+            ("stock_status=rejected", sorted(&[&waiting, &refused])),
+            (
+                "stock_status=rejected&awaiting_month=false",
+                sorted(&[&refused]),
+            ),
+        ] {
+            assert_eq!(listed(&api, query).await, expected, "{query}");
+        }
+    }
+
+    #[sqlx::test(migrations = false)]
     async fn an_encoded_segment_reaches_the_route_with_its_decoded_id_and_never_another_route(
         pool: PgPool,
     ) {
@@ -3875,7 +3986,7 @@ mod tests {
             summary["data"],
             json!({
                 "removals": 1, "changes": 0, "reasons_pending": 1,
-                "awaiting_links": 2, "rejected": 0,
+                "months_closed": 0, "awaiting_links": 2, "rejected": 0,
                 "possible_duplicates": 0, "can_decide": false
             })
         );
@@ -3903,7 +4014,11 @@ mod tests {
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
         assert_eq!(patched["error"]["code"], "ticket_removed_at_scale");
         let (status, plain) = api
-            .owner(Method::POST, &format!("/tickets/{id}/revert"), None)
+            .owner(
+                Method::POST,
+                &format!("/tickets/{id}/revert"),
+                Some(json!({ "reason": "Peso errado" })),
+            )
             .await;
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
         assert_eq!(plain["error"]["code"], "ticket_removed_at_scale");
@@ -3963,7 +4078,7 @@ mod tests {
             summary["data"],
             json!({
                 "removals": 0, "changes": 0, "reasons_pending": 0,
-                "awaiting_links": 2, "rejected": 0,
+                "months_closed": 0, "awaiting_links": 2, "rejected": 0,
                 "possible_duplicates": 0, "can_decide": true
             })
         );
@@ -4019,6 +4134,7 @@ mod tests {
         crate::infra::jobs::resolve_scale_removals(
             pool.clone(),
             Arc::new(FakeTicketLinkDirectory::default()),
+            crate::infra::database::testing::open_months(),
             None,
         )
         .await
@@ -4028,6 +4144,54 @@ mod tests {
         assert!(removal["links_checked_at"].is_string(), "{removal}");
         assert!(change["links_checked_at"].is_string(), "{change}");
         assert_eq!(change["status"], "in_review");
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn what_is_linked_shows_its_amounts_only_with_title_read(pool: PgPool) {
+        let mut api = api(&pool).await;
+        let scale = api.scale().await;
+        let id = send_ticket(&api, &scale, "9001").await;
+        let links = Arc::new(FakeTicketLinkDirectory::default());
+        links.link(
+            api.world.company_id,
+            id.parse().unwrap(),
+            TicketLink {
+                kind: TicketLinkKind::Sale,
+                reference: None,
+                record_id: Some(Uuid::now_v7()),
+                detail: Some(TicketLinkDetail {
+                    title_id: Some(Uuid::now_v7()),
+                    title_amount_cents: Some(150_000),
+                    title_settled_cents: Some(50_000),
+                    ..TicketLinkDetail::default()
+                }),
+            },
+        );
+        api.router = ticket_links_router(pool, links);
+        let uri = format!("/tickets/{id}/links");
+
+        let (owner, all) = api.owner(Method::GET, &uri, None).await;
+        let (reader, bare) = api
+            .call(As::Member(&["ticket:read"]), Method::GET, &uri, None)
+            .await;
+        let (denied, _) = api
+            .call(As::Member(&["ticket:update"]), Method::GET, &uri, None)
+            .await;
+        let (stranger, _) = api.call(As::Stranger, Method::GET, &uri, None).await;
+
+        assert_eq!(owner, StatusCode::OK, "{all}");
+        assert_eq!(all["data"][0]["kind"], "sale");
+        assert_eq!(all["data"][0]["detail"]["title_amount_cents"], 150_000);
+        assert_eq!(all["data"][0]["detail"]["title_settled_cents"], 50_000);
+        assert_eq!(reader, StatusCode::OK, "{bare}");
+        assert_eq!(bare["data"][0]["kind"], "sale");
+        assert_eq!(bare["data"][0]["detail"]["title_amount_cents"], Value::Null);
+        assert_eq!(
+            bare["data"][0]["detail"]["title_settled_cents"],
+            Value::Null
+        );
+        assert_eq!(denied, StatusCode::FORBIDDEN);
+        assert_eq!(stranger, StatusCode::NOT_FOUND);
     }
 
     #[sqlx::test(migrations = false)]

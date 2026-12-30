@@ -1780,6 +1780,7 @@ mod purge_and_defaults {
     use crate::enterprise::entities::settlement::{Settlement, SettlementDraft};
     use crate::enterprise::entities::transaction::{Transaction, TransactionDraft};
     use crate::enterprise::entities::withdrawal::{Withdrawal, WithdrawalDraft};
+    use crate::enterprise::entities::withholding_notice::{WithholdingChange, WithholdingNotice};
     use crate::enterprise::entities::withholding_tax::{WithholdingTax, WithholdingTaxDraft};
     use crate::enterprise::value_objects::cash_direction::CashDirection;
     use crate::enterprise::value_objects::employee_payment_kind::EmployeePaymentKind;
@@ -1789,9 +1790,11 @@ mod purge_and_defaults {
     use crate::enterprise::value_objects::system_category::SystemCategory;
     use crate::enterprise::value_objects::transaction_origin::TransactionOrigin;
     use crate::enterprise::value_objects::withholding_rate::WithholdingRate;
+    use crate::enterprise::value_objects::withholding_reason::WithholdingReason;
     use crate::infra::database::company_data_repository::PgCompanyDataRepository;
 
-    const TABLES: [&str; 35] = [
+    const TABLES: [&str; 36] = [
+        "withholding_notices",
         "brokerages",
         "commissions",
         "withholding_taxes",
@@ -2229,6 +2232,15 @@ mod purge_and_defaults {
                 category_id: category(SystemCategory::WithheldTax),
             }),
         });
+        changes.withholding_notices.push(WithholdingNotice::new(
+            company_id,
+            &[funrural.name()],
+            WithholdingChange::TaxRemoved {
+                purchase_id: withheld.id(),
+                reason: WithholdingReason::parse("reason", "Produtor isento por liminar").unwrap(),
+            },
+            None,
+        ));
         changes.withholding_taxes.push(Stored::New(funrural));
         changes.purchases.push(Stored::New(withheld));
 
@@ -3378,6 +3390,7 @@ mod withholdings {
     use crate::enterprise::entities::withholding_tax::{WithholdingTax, WithholdingTaxDraft};
     use crate::enterprise::value_objects::category_kind::CategoryKind;
     use crate::enterprise::value_objects::installment_status::InstallmentStatus;
+    use crate::enterprise::value_objects::producer_note::ProducerNote;
     use crate::enterprise::value_objects::system_category::SystemCategory;
     use crate::enterprise::value_objects::withholding_rate::WithholdingRate;
     use crate::enterprise::value_objects::withholding_status::WithholdingStatus;
@@ -3431,6 +3444,7 @@ mod withholdings {
 
     fn purchase_request(pg: &Pg, purchased_on: &str, priced: bool) -> RegisterPurchaseRequest {
         RegisterPurchaseRequest {
+            farm: false,
             retry: None,
             confirm_negative_balance: false,
             producer_id: pg.kit.producer,
@@ -3444,8 +3458,9 @@ mod withholdings {
                 premium: None,
             }),
             contract: None,
-            producer_note: None,
+            producer_note: Some(ProducerNote::WithNote),
             withholding_tax_ids: None,
+            withholding_reason: None,
             installments: None,
         }
     }
@@ -3863,6 +3878,7 @@ mod withholdings {
                 UpdatePurchaseRequest {
                     id: second.id(),
                     withholding_tax_ids: Some(vec![]),
+                    withholding_reason: Some("Produtor isento por liminar".to_string()),
                     ..UpdatePurchaseRequest::default()
                 },
             )
@@ -3937,6 +3953,7 @@ mod withholdings {
                 UpdatePurchaseRequest {
                     id: purchase.id(),
                     withholding_tax_ids: Some(vec![funrural.id()]),
+                    withholding_reason: Some("Produtor isento por liminar".to_string()),
                     ..UpdatePurchaseRequest::default()
                 },
             )
@@ -8425,7 +8442,7 @@ mod barter {
             barter.contract.id(),
             delivered.id()
         )));
-        assert!(row.ends_with(";Compensação na troca;;;;;"));
+        assert!(row.ends_with(";Compensação na troca;;;;;;;;;;;;;"));
         let settlements = file("financeiro/baixas.csv");
         let rows: Vec<&str> = settlements
             .lines()

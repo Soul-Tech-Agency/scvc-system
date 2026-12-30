@@ -13,7 +13,7 @@ export const RUN_MESSAGES = {
   label: "Informe a identificação da folha.",
   totals: "Informe os três totais do contador.",
   reason: "Informe o motivo da correção.",
-  reasonLong: "Use no máximo 500 caracteres.",
+  reasonLong: "Use no máximo 10.000 caracteres.",
   employee: "Escolha o funcionário.",
   employeeRepeated: "Este funcionário já está na folha.",
   employees: "Adicione pelo menos um funcionário.",
@@ -28,7 +28,7 @@ export const RUN_MESSAGES = {
   lines: "Adicione pelo menos uma rubrica.",
 };
 
-export const REASON_MAX = 500;
+export const REASON_MAX = 10_000;
 export const JOB_TITLE_MAX = 60;
 export const LABELLED_TYPES: readonly RunType[] = ["vacation", "termination"];
 

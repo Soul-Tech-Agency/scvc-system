@@ -235,6 +235,11 @@ test.describe("Balança with the keyboard only", () => {
     await page.keyboard.press("Enter");
     const dialog = page.getByRole("alertdialog", { name: "Desfazer o lançamento do ticket 48213?" });
     await expect(dialog.getByRole("button", { name: "Cancelar" })).toBeFocused();
+    await expect(dialog.getByRole("button", { name: "Desfazer lançamento" })).toBeEnabled();
+    await page.keyboard.press("Shift+Tab");
+    await expect(dialog.getByRole("textbox", { name: "Motivo" })).toBeFocused();
+    await page.keyboard.type("Peso errado");
+    await page.keyboard.press("Tab");
     await page.keyboard.press("Tab");
     await expect(dialog.getByRole("button", { name: "Desfazer lançamento" })).toBeFocused();
     await page.keyboard.press("Enter");

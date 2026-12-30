@@ -390,7 +390,7 @@ mod tests {
     use super::*;
     use crate::application::ports::fakes::tax_rule_history::FakeTaxRuleHistory;
     use crate::application::repositories::fakes::tax_rule_repository::FakeTaxRuleRepository;
-    use crate::application::usecases::fixtures::{member, tax_rule};
+    use crate::application::usecases::fixtures::{member, tax_rule, taxes};
     use crate::enterprise::value_objects::destination::Destination;
 
     struct Setup {
@@ -421,7 +421,7 @@ mod tests {
             valid_from,
             nature: "Venda de produção do estabelecimento".to_string(),
             cfop: cfop.to_string(),
-            taxes: json!({ "cbs": "0.9" }),
+            taxes: taxes(),
             additional_info: None,
         }
     }

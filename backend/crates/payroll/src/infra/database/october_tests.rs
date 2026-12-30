@@ -92,7 +92,7 @@ impl Farm {
 
     fn record_usecase(&self) -> RecordRunUseCase {
         RecordRunUseCase::new(
-            Arc::new(PgRunRepository::new(self.pool.clone())),
+            Arc::new(PgRunRepository::with_open_months(self.pool.clone())),
             Arc::new(PgRubricRepository::new(self.pool.clone())),
             Arc::new(self.directories.clone()),
         )
@@ -122,17 +122,19 @@ impl Farm {
     }
 
     async fn reverse(&self, run_id: Uuid) {
-        ReverseRunUseCase::new(Arc::new(PgRunRepository::new(self.pool.clone())))
-            .handle(
-                &self.actor,
-                ReverseRunRequest {
-                    run_id,
-                    base_number: 1,
-                    reason: "Lançada em dobro".to_string(),
-                },
-            )
-            .await
-            .unwrap();
+        ReverseRunUseCase::new(Arc::new(PgRunRepository::with_open_months(
+            self.pool.clone(),
+        )))
+        .handle(
+            &self.actor,
+            ReverseRunRequest {
+                run_id,
+                base_number: 1,
+                reason: "Lançada em dobro".to_string(),
+            },
+        )
+        .await
+        .unwrap();
     }
 
     async fn profiles(&self) -> Vec<ChargeProfile> {
@@ -416,7 +418,7 @@ async fn the_monthly_history_leaves_out_the_months_of_void_runs(pool: PgPool) {
         .await;
     farm.reverse(september).await;
 
-    let history = PgRunRepository::new(farm.pool.clone())
+    let history = PgRunRepository::with_open_months(farm.pool.clone())
         .monthly_history(farm.company)
         .await
         .unwrap();
@@ -434,7 +436,7 @@ async fn the_list_gives_each_run_its_own_totals_page_by_page(pool: PgPool) {
         newest_first.insert(0, farm.record(competence, inputs, REPORTED_NET).await);
     }
     farm.reverse(newest_first[1]).await;
-    let repository = PgRunRepository::new(farm.pool.clone());
+    let repository = PgRunRepository::with_open_months(farm.pool.clone());
     let filter = RunFilter {
         from: None,
         to: None,
@@ -480,7 +482,7 @@ async fn a_correction_changes_the_derived_totals_and_keeps_both_versions(pool: P
     corrected[0].lines[1].amount += 5_000;
 
     CorrectRunUseCase::new(
-        Arc::new(PgRunRepository::new(farm.pool.clone())),
+        Arc::new(PgRunRepository::with_open_months(farm.pool.clone())),
         Arc::new(PgRubricRepository::new(farm.pool.clone())),
         Arc::new(farm.directories.clone()),
     )
@@ -505,7 +507,7 @@ async fn a_correction_changes_the_derived_totals_and_keeps_both_versions(pool: P
     assert_eq!(totals.number, 2);
     assert_eq!(totals.earnings, REPORTED_EARNINGS + 5_000);
     assert!(totals.totals_match);
-    let versions = PgRunRepository::new(farm.pool.clone())
+    let versions = PgRunRepository::with_open_months(farm.pool.clone())
         .versions(farm.company, run_id)
         .await
         .unwrap();
@@ -539,7 +541,7 @@ async fn the_repository_round_trips_a_version_and_its_lines(pool: PgPool) {
         )
         .await
         .unwrap();
-    let repository = PgRunRepository::new(farm.pool.clone());
+    let repository = PgRunRepository::with_open_months(farm.pool.clone());
 
     let mut stored = repository
         .versions(farm.company, response.data.run.id())

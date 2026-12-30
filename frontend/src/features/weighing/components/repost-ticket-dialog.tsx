@@ -91,6 +91,8 @@ function useBalances(ticket: Ticket, enabled: boolean): Map<string, number> {
   return balances;
 }
 
+const BLOCKING_CODES: readonly string[] = ["ticket_not_repostable", "old_ticket_in_review", "conflict"];
+
 type Problem = { kind: "blocking"; message: string } | null;
 
 export function RepostTicketDialog({
@@ -189,7 +191,7 @@ export function RepostTicketDialog({
         setDuplicate(error.message);
         return;
       }
-      if (isApiError(error) && (error.code === "ticket_not_repostable" || error.code === "conflict")) {
+      if (isApiError(error) && BLOCKING_CODES.includes(error.code)) {
         setProblem({ kind: "blocking", message: error.message });
         return;
       }

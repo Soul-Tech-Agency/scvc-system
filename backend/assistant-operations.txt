@@ -159,6 +159,7 @@ finance_category_register                  write      -        Cadastrar categor
 finance_category_remove                    write      soft     Remover categoria
 finance_category_report                    read       -        Relatório por categoria
 finance_category_update                    write      -        Atualizar categoria
+finance_changed_months                     closed     -        -
 finance_commission_get                     read       -        Consultar comissão
 finance_commission_list                    read       -        Listar comissões
 finance_contract_attachment_file           closed     -        -
@@ -239,6 +240,11 @@ finance_intercompany_settlement_reverse    closed     soft     Estornar não cob
 finance_month_close                        closed     -        -
 finance_month_reopen                       closed     -        -
 finance_offered_account_list               full_read  -        Listar contas oferecidas por outras companhias
+finance_offset_encontro_author_list        full_read  -        Listar autores de encontros
+finance_offset_encontro_candidates         closed     -        Ver contas para encontro de contas
+finance_offset_list                        full_read  -        Listar encontros de contas
+finance_offset_list_export                 closed     -        -
+finance_offset_register                    closed     -        Registrar encontro de contas
 finance_offset_reverse                     closed     soft     Estornar compensação ou não cobrado
 finance_partner_contract_attachment_file    closed     -        -
 finance_partner_contract_attachment_preview closed     -        -
@@ -357,6 +363,9 @@ finance_withholding_tax_remove             write      soft     Remover imposto r
 finance_withholding_tax_update             write      -        Atualizar imposto retido
 fiscal_invoice_attach                      closed     -        -
 fiscal_invoice_cancel                      write_s    soft     Cancelar nota fiscal
+fiscal_invoice_correct                     closed     -        Enviar carta de correção
+fiscal_invoice_correct_preview             closed     -        -
+fiscal_invoice_correction_download         closed     -        -
 fiscal_invoice_download                    closed     -        -
 fiscal_invoice_download_pdf                closed     -        -
 fiscal_invoice_get                         read       -        Consultar nota fiscal
@@ -379,6 +388,10 @@ fiscal_invoice_remove                      write      soft     Remover nota fisc
 fiscal_invoice_retry                       write_s    -        Reenviar nota fiscal rejeitada
 fiscal_invoice_retry_preview               full_read  -        Prévia do reenvio de nota fiscal rejeitada
 fiscal_invoice_update                      write      -        Atualizar nota fiscal
+fiscal_number_void                         closed     -        Inutilizar números de nota fiscal
+fiscal_number_void_preview                 closed     -        -
+fiscal_number_voiding_download             closed     -        -
+fiscal_number_voiding_list                 closed     -        -
 fiscal_partner_tax_profile_get             read       -        Consultar perfil fiscal do parceiro
 fiscal_partner_tax_profile_list            read       -        Listar perfis fiscais dos parceiros
 fiscal_partner_tax_profile_update          write      physical Atualizar perfil fiscal do parceiro
@@ -668,6 +681,7 @@ weighing_ticket_covering_exit_list         full_read  -        Listar saídas qu
 weighing_ticket_do_not_post                write_s    -        Marcar ticket como «Não lançar»
 weighing_ticket_do_not_post_undo           write_s    -        Desfazer o «Não lançar» do ticket
 weighing_ticket_get                        read       -        Consultar ticket de pesagem
+weighing_ticket_link_list                  full_read  -        Listar lançamentos ligados ao ticket
 weighing_ticket_list                       read       -        Listar tickets de pesagem
 weighing_ticket_purge                      purge      physical Excluir ticket de pesagem de vez
 weighing_ticket_register                   write      -        Cadastrar ticket de pesagem

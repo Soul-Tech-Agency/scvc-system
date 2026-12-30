@@ -48,7 +48,7 @@ pub struct QuoteData {
     quantity: Option<String>,
     #[schema(minimum = 0, example = 8_000)]
     freight: i64,
-    #[schema(required = true, max_length = 2_000)]
+    #[schema(required = true, max_length = 10_000)]
     notes: Option<String>,
     #[schema(example = 43_000)]
     total: i64,

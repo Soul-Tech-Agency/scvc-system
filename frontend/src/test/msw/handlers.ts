@@ -55,15 +55,17 @@ export const handlers = [
     response(200).json({ data: { incomplete: [], own_adjustments: [], own_closings: [] } }),
   ),
   http.get("/period-closes/reopened", ({ response }) => response(200).json({ data: [] })),
-  http.get("/withholding-notices", ({ response }) => response(200).json({ data: [] })),
+  http.get("/period-closes/changed", ({ response }) => response(200).json({ data: [] })),
   http.get("/movements/changes", ({ response }) => response(200).json({ data: [], total: 0 })),
+  http.get("/withholding-notices", ({ response }) => response(200).json({ data: [] })),
   http.get("/tickets", ({ response }) =>
     response(200).json({ data: [], meta: { page: 1, per_page: 20, total: 0 } }),
   ),
+  http.get("/tickets/{id}/links", ({ response }) => response(200).json({ data: [] })),
   http.get("/stock-balances", ({ response }) =>
     response(200).json({ data: [], meta: { page: 1, per_page: 20, total: 0 } }),
   ),
   http.get("/scale-reviews/summary", ({ response }) =>
-    response(200).json({ data: { removals: 0, changes: 0, reasons_pending: 0, awaiting_links: 0, rejected: 0, possible_duplicates: 0, can_decide: true } }),
+    response(200).json({ data: { removals: 0, changes: 0, reasons_pending: 0, months_closed: 0, awaiting_links: 0, rejected: 0, possible_duplicates: 0, can_decide: true } }),
   ),
 ];

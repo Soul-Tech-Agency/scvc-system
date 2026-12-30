@@ -60,7 +60,7 @@ pub mod transaction_repository;
 pub mod undo_hold;
 pub mod unit_of_work;
 pub mod withdrawal_repository;
-pub mod withholding_notices;
+mod withholding_notices;
 pub mod withholding_tax_repository;
 pub mod write_idempotency_repository;
 
@@ -225,6 +225,8 @@ mod dashboard_queries_tests;
 mod document_explain_tests;
 #[cfg(test)]
 pub(crate) mod document_tests;
+#[cfg(test)]
+mod encontro_tests;
 #[cfg(test)]
 mod expense_report_tests;
 #[cfg(test)]

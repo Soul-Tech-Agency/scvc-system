@@ -1,7 +1,9 @@
 use std::sync::Arc;
 
 use chrono::{Duration, Utc};
-use shared_kernel::events::{ScaleReviewKind, TicketScaleRemovalToReview, TicketStockRequested};
+use shared_kernel::events::{
+    ScaleReviewKind, TicketScaleRemovalToReview, TicketStockRequested, TicketStockReversalRequested,
+};
 use shared_kernel::{DomainError, UseCaseError};
 use uuid::Uuid;
 
@@ -581,7 +583,7 @@ async fn a_change_made_after_the_ticket_was_excluded_keeps_waiting() {
     bench.world.detect_open_removal(ticket.id());
     bench.world.store.update_ticket(ticket.id(), |ticket| {
         ticket
-            .resolve_scale_removal(Vec::new(), None, Utc::now())
+            .resolve_scale_removal(Vec::new(), &[], Utc::now())
             .unwrap();
     });
 
@@ -1354,7 +1356,7 @@ async fn a_ticket_excluded_at_the_scale_supersedes_its_change() {
     bench.world.detect_open_removal(ticket.id());
     bench.world.store.update_ticket(ticket.id(), |ticket| {
         ticket
-            .resolve_scale_removal(Vec::new(), None, Utc::now())
+            .resolve_scale_removal(Vec::new(), &[], Utc::now())
             .unwrap();
     });
 
@@ -2052,4 +2054,198 @@ async fn the_list_carries_the_open_pairs_of_its_page_and_get_keeps_the_rejected_
     assert_eq!(got.redos.len(), 1);
     assert_eq!(got.redos[0].redo.status(), RedoStatus::Rejected);
     assert_eq!(got.redos[0].redo.resolved_by_user_id(), person.user_id());
+}
+
+fn october() -> chrono::NaiveDate {
+    "2026-10-01".parse().unwrap()
+}
+
+impl Bench {
+    fn close(&self, month: chrono::NaiveDate) {
+        self.world.closed_months.close(self.world.company_id, month);
+    }
+
+    fn reopen(&self, month: chrono::NaiveDate) {
+        self.world
+            .closed_months
+            .reopen(self.world.company_id, month);
+    }
+
+    async fn corrected_in_a_closed_month(&self) -> Ticket {
+        let ticket = self.weight_change_held().await;
+        self.close(october());
+        self.resolve().await;
+        self.stored(&ticket)
+    }
+
+    fn assert_nothing_undone(&self, ticket: &Ticket) {
+        let stored = self.stored(ticket);
+        assert_eq!(stored.stock().status(), StockStatus::Posted);
+        assert_eq!(stored.gross_weight_kg(), ticket.gross_weight_kg());
+        assert!(self.reversals().is_empty());
+    }
+
+    fn reversals(&self) -> Vec<TicketStockReversalRequested> {
+        self.world.store.published()
+    }
+}
+
+#[tokio::test]
+async fn a_correction_in_a_closed_month_waits_for_a_person() {
+    for bench in [Bench::new(), Bench::switched_off()] {
+        let ticket = bench.corrected_in_a_closed_month().await;
+
+        bench.assert_nothing_undone(&ticket);
+        let change = ticket.pending_scale_change().unwrap();
+        assert_eq!(change.status(), ScaleChangeStatus::InReview);
+        assert_eq!(
+            change.reasons(),
+            [ReviewReason::AutoOff, ReviewReason::MonthClosed]
+        );
+        assert_eq!(change_notices(&bench, &ticket).len(), 1);
+
+        bench.reopen(october());
+        assert!(bench.resolve().await.is_empty());
+        bench.assert_nothing_undone(&ticket);
+    }
+}
+
+#[tokio::test]
+async fn another_companys_closed_month_is_no_reason_for_a_correction() {
+    let bench = Bench::new();
+    bench.world.closed_months.close(Uuid::now_v7(), october());
+    let ticket = bench.weight_change_held().await;
+
+    bench.resolve().await;
+
+    let stored = bench.stored(&ticket);
+    let change = stored.pending_scale_change().unwrap();
+    assert_eq!(change.reasons(), [ReviewReason::AutoOff]);
+}
+
+#[tokio::test]
+async fn a_newer_correction_takes_the_place_of_the_one_waiting_for_the_month() {
+    let bench = Bench::new();
+    let ticket = bench.corrected_in_a_closed_month().await;
+
+    let again = bench
+        .send(bench.version("e-3", |request| request.gross_weight_kg = 33_200))
+        .await;
+    assert_eq!(conflict(again), "ticket_in_stock");
+    bench.resolve().await;
+
+    bench.assert_nothing_undone(&ticket);
+    let stored = bench.stored(&ticket);
+    let waiting: Vec<_> = stored
+        .scale_changes()
+        .iter()
+        .filter(|change| !change.is_resolved())
+        .collect();
+    assert_eq!(waiting.len(), 1);
+    assert_eq!(
+        waiting[0].reasons(),
+        [ReviewReason::AutoOff, ReviewReason::MonthClosed]
+    );
+    assert_eq!(waiting[0].changes()[0].after, FieldValue::Kilograms(33_200));
+    assert_eq!(change_notices(&bench, &ticket).len(), 1);
+}
+
+#[tokio::test]
+async fn a_person_applies_the_correction_only_after_the_month_is_reopened() {
+    let bench = Bench::new();
+    let ticket = bench.corrected_in_a_closed_month().await;
+    let person = owner(bench.world.company_id);
+
+    let refused = bench
+        .decide(&person, &ticket, ScaleChangeDecision::Apply)
+        .await;
+    assert!(matches!(
+        refused,
+        Err(UseCaseError::PeriodClosed { month, .. }) if month == october()
+    ));
+    bench.assert_nothing_undone(&ticket);
+    assert_eq!(bench.stored(&ticket).version(), ticket.version());
+
+    bench.reopen(october());
+    let reverting = bench
+        .decide(&person, &ticket, ScaleChangeDecision::Apply)
+        .await
+        .unwrap();
+    assert_eq!(bench.reversals().len(), 1);
+    bench.answer(&reverting, StockResult::Reversed).await;
+
+    let applied = bench.stored(&ticket);
+    assert_ne!(applied.gross_weight_kg(), ticket.gross_weight_kg());
+    assert_eq!(applied.stock().status(), StockStatus::Requested);
+}
+
+#[tokio::test]
+async fn the_system_version_can_be_kept_while_the_month_is_closed() {
+    let bench = Bench::new();
+    let ticket = bench.corrected_in_a_closed_month().await;
+
+    bench
+        .decide(
+            &owner(bench.world.company_id),
+            &ticket,
+            ScaleChangeDecision::Decline,
+        )
+        .await
+        .unwrap();
+
+    bench.assert_nothing_undone(&ticket);
+    assert!(bench.stored(&ticket).pending_scale_change().is_none());
+}
+
+#[tokio::test]
+async fn a_correction_that_moves_the_ticket_to_a_closed_month_waits_too() {
+    let bench = Bench::new();
+    let ticket = bench.posted().await;
+    bench.close("2026-09-01".parse().unwrap());
+    let moved = bench
+        .send(bench.version("e-2", |request| {
+            request.first_weighing_at = moment("2026-09-30T20:00:00-03:00");
+            request.second_weighing_at = moment("2026-09-30T23:30:00-03:00");
+        }))
+        .await;
+    assert_eq!(conflict(moved), "ticket_in_stock");
+
+    bench.resolve().await;
+
+    bench.assert_nothing_undone(&ticket);
+    let stored = bench.stored(&ticket);
+    let reasons = stored.pending_scale_change().unwrap().reasons().to_vec();
+    assert!(reasons.contains(&ReviewReason::MonthClosed));
+}
+
+#[tokio::test]
+async fn the_links_are_shown_beside_the_closed_month() {
+    let bench = Bench::new();
+    let ticket = bench.weight_change_held().await;
+    bench.links.link(
+        ticket.company_id(),
+        ticket.id(),
+        TicketLink {
+            kind: TicketLinkKind::Freight,
+            reference: None,
+            record_id: Some(Uuid::now_v7()),
+            detail: None,
+        },
+    );
+    bench.close(october());
+
+    bench.resolve().await;
+
+    bench.assert_nothing_undone(&ticket);
+    let stored = bench.stored(&ticket);
+    let change = stored.pending_scale_change().unwrap();
+    assert_eq!(
+        change.reasons(),
+        [
+            ReviewReason::AutoOff,
+            ReviewReason::MonthClosed,
+            ReviewReason::Linked
+        ]
+    );
+    assert_eq!(change.links().len(), 1);
 }

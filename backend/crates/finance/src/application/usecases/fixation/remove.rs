@@ -6,10 +6,12 @@ use uuid::Uuid;
 use super::fixation_json;
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::brokerage::{
-    Book, books_json, brokers, contract_sale_delivery, move_deliveries, settle_books, write_books,
+    Book, bill_months, books_json, brokers, contract_sale_delivery, move_deliveries, settle_books,
+    write_books,
 };
 use crate::application::usecases::commercial::title_of;
 use crate::application::usecases::not_charged::origin_guard::settled_refusal;
+use crate::application::usecases::period_lock::refuse_closed;
 use crate::application::usecases::reversal::{asked_by, reverse_title};
 use crate::application::usecases::{Ports, Repositories};
 use crate::enterprise::entities::contract::Contract;
@@ -17,6 +19,7 @@ use crate::enterprise::entities::fixation::Fixation;
 use crate::enterprise::entities::sale::Sale;
 use crate::enterprise::entities::title::{Title, title_has_settlements};
 use crate::enterprise::value_objects::commission_rate::CommissionRate;
+use crate::enterprise::value_objects::period_touch::PeriodTouch;
 use crate::enterprise::value_objects::reopen_reason::ReopenReason;
 use crate::enterprise::value_objects::reversal_reason::ReversalReason;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
@@ -76,6 +79,17 @@ impl RemoveFixationUseCase {
             TitleOrigin::Fixation(fixation.id()),
         )
         .await?;
+        let mut months = vec![PeriodTouch::month(actor.company_id(), fixation.fixed_on())];
+        refuse_closed(&self.repositories, &months).await?;
+        let contract = self
+            .repositories
+            .contracts
+            .find(actor.company_id(), fixation.contract_id())
+            .await?;
+        let (sales, books) = match &contract {
+            Some(contract) if used > 0 => self.release_loads(actor, contract, &fixation).await?,
+            _ => (Vec::new(), Vec::new()),
+        };
         let title_ids: Vec<Uuid> = title.iter().map(|title| title.id()).collect();
         let reversed: i64 = self
             .repositories
@@ -108,16 +122,8 @@ impl RemoveFixationUseCase {
             return Err(crate::application::usecases::title::purge::title_has_offset_history());
         }
         let keeps_title = used > 0 || history;
-        let contract = self
-            .repositories
-            .contracts
-            .find(actor.company_id(), fixation.contract_id())
-            .await?;
-
-        let (sales, books) = match &contract {
-            Some(contract) if used > 0 => self.release_loads(actor, contract, &fixation).await?,
-            _ => (Vec::new(), Vec::new()),
-        };
+        months.extend(load_months(&sales));
+        months.extend(bill_months(&books));
         let mut after = json!({ "reason": reason.as_ref().map(ReopenReason::as_str) });
         if let Some(object) = after.as_object_mut() {
             if !sales.is_empty() {
@@ -151,7 +157,7 @@ impl RemoveFixationUseCase {
             {
                 let cause = asked_by(actor, ReversalReason::FixationReleased);
                 let part = Some((open, fixation.fixed_on()));
-                reverse_title(title, cause, sale.id(), part, &mut changes)?;
+                reverse_title(title, cause, Some(sale.id()), part, &mut changes)?;
             }
         } else if let Some(title) = title {
             crate::application::usecases::title::purge::audit_purged_links(
@@ -170,6 +176,7 @@ impl RemoveFixationUseCase {
             .await?;
             changes.purged_titles.push(title);
         }
+        changes.periods.extend(months);
         write_books(&books, &mut changes);
         changes.sales.extend(sales.into_iter().map(Stored::Changed));
         changes.deleted_fixations.push(fixation.clone());
@@ -222,6 +229,7 @@ impl RemoveFixationUseCase {
             }
             released.push(sale);
         }
+        refuse_closed(&self.repositories, &load_months(&released)).await?;
         if origins.is_empty() {
             return Ok((released, Vec::new()));
         }
@@ -247,14 +255,23 @@ impl RemoveFixationUseCase {
             }
         }
         settle_books(&mut books, &self.repositories, &self.ports, actor).await?;
+        refuse_closed(&self.repositories, &bill_months(&books)).await?;
         Ok((released, books))
     }
+}
+
+/// Sending a load back to waiting for its price changes the month it was sold in.
+fn load_months(sales: &[Sale]) -> Vec<PeriodTouch> {
+    sales
+        .iter()
+        .map(|sale| PeriodTouch::month(sale.company_id(), sale.sold_on()))
+        .collect()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::application::usecases::fixtures::{Kit, sacks};
+    use crate::application::usecases::fixtures::{Kit, date, sacks};
     use crate::application::usecases::sale::update::{UpdateSaleRequest, UpdateSaleUseCase};
     use crate::enterprise::value_objects::commercial_status::CommercialStatus;
     use crate::enterprise::value_objects::contract_kind::ContractKind;
@@ -270,6 +287,28 @@ mod tests {
             None,
             None,
         )
+    }
+
+    #[tokio::test]
+    async fn a_fixation_of_a_closed_month_is_not_deleted() {
+        let kit = Kit::new();
+        let contract = contract(&kit);
+        let fixation = kit.fixation(&contract, 100, 13_000, "2026-03-10");
+        kit.store.close_month(kit.company_id, date("2026-03-01"));
+
+        assert!(matches!(
+            RemoveFixationUseCase::new(kit.repositories.clone(), kit.ports.clone())
+                .handle(
+                    &kit.owner(),
+                    RemoveFixationRequest {
+                        id: fixation.id(),
+                        reason: None,
+                    },
+                )
+                .await,
+            Err(UseCaseError::PeriodClosed { month, .. }) if month == date("2026-03-01")
+        ));
+        assert_eq!(kit.store.state().fixations.len(), 1);
     }
 
     #[tokio::test]
@@ -356,6 +395,47 @@ mod tests {
         assert_eq!(state.sales[0].status(), CommercialStatus::Pending);
         assert_eq!(state.sales[0].unpriced_quantity(), sacks(50));
         assert!(state.titles.iter().all(|title| title.open_amount() == 0));
+    }
+
+    #[tokio::test]
+    async fn a_fixation_that_priced_a_load_of_a_closed_month_is_not_deleted() {
+        let kit = Kit::new();
+        let contract = contract(&kit);
+        let fixation = kit.fixation(&contract, 100, 13_000, "2026-03-10");
+        let sale = kit.sale(kit.buyer, 50, "2026-02-11T15:00:00Z");
+        UpdateSaleUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(
+                &kit.owner(),
+                UpdateSaleRequest {
+                    id: sale.id(),
+                    buyer_id: None,
+                    price_per_sack: None,
+                    contract_id: Some(contract.id()),
+                    due_on: None,
+                    version: None,
+                    confirm_end_allocations: None,
+                    confirm_over_contract: None,
+                },
+            )
+            .await
+            .unwrap();
+        kit.store.close_month(kit.company_id, date("2026-02-01"));
+
+        let refused = RemoveFixationUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(
+                &kit.owner(),
+                RemoveFixationRequest {
+                    id: fixation.id(),
+                    reason: None,
+                },
+            )
+            .await;
+
+        assert!(matches!(
+            refused,
+            Err(UseCaseError::PeriodClosed { month, .. }) if month == date("2026-02-01")
+        ));
+        assert_eq!(kit.store.state().fixations.len(), 1);
     }
 
     #[tokio::test]

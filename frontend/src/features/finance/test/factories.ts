@@ -441,6 +441,8 @@ export function aTitle(overrides: Partial<TitleDetailData> = {}): TitleDetailDat
     not_charged: [],
     purchase_request_id: null,
     purchase_request_number: null,
+    can_encontro: false,
+    encontros: [],
     ...overrides,
   };
 }
@@ -602,6 +604,7 @@ export function aTicket(overrides: Partial<TicketData> = {}): TicketData {
     scale_responsible_name: null,
     scale_responsible_user_id: null,
     second_weighing_at: "2026-10-14T13:00:00Z",
+    closed_month: null,
     stock_movement_id: null,
     stock_rejection: null,
     stock_rejection_title_id: null,
@@ -864,6 +867,7 @@ export function aPurchase(overrides: Partial<PurchaseData> = {}): PurchaseData {
     competence_source: "purchased_on",
     competence_pending_reason: null,
     competence_warnings: [],
+    withholding_reason: null,
     producer_note: null,
     ...overrides,
   };
