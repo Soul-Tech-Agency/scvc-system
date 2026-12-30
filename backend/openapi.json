@@ -45914,7 +45914,7 @@
             }
           },
           "409": {
-            "description": "The division changed since `expected_allocation_id` was read, or changed at the same time (`allocation_changed`)",
+            "description": "`expected_allocation_id` was sent and the division is another one now (`allocation_changed`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -82845,6 +82845,7 @@
           "source",
           "pending",
           "allocation_id",
+          "default_allocation_id",
           "lines"
         ],
         "properties": {
@@ -82854,7 +82855,15 @@
               "null"
             ],
             "format": "uuid",
-            "description": "The recorded division in effect, `null` when the cost goes by the sector or to\nAdministrativo. Send it back in `expected_allocation_id`."
+            "description": "The recorded division in effect, `null` when the cost goes by the sector or to\nAdministrativo. A `month` save sends it back in `expected_allocation_id`."
+          },
+          "default_allocation_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The default in effect, also in a month with a division of its own, or `null`. A `default`\nsave sends it back in `expected_allocation_id`."
           },
           "employee_id": {
             "type": "string",
@@ -119932,7 +119941,7 @@
           },
           "pending": {
             "type": "boolean",
-            "description": "Someone here has no sector nor division yet."
+            "description": "Someone here has no sector nor division, or a default with a removed sector."
           },
           "removed": {
             "type": "boolean",
@@ -120881,7 +120890,7 @@
               "null"
             ],
             "format": "uuid",
-            "description": "The `allocation_id` the list gave for this employee in the month `valid_from`, `null`\nincluded: with another one in effect now, 409. Without the field nothing is checked."
+            "description": "What the list of the month `valid_from` gave for this employee, `null` included:\n`default_allocation_id` for the scope `default`, `allocation_id` for `month`. With another\none now, 409. Without the field nothing is checked, and the last save wins."
           },
           "lines": {
             "type": "array",

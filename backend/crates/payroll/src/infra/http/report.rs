@@ -33,7 +33,7 @@ pub struct SectorCostData {
     amount: Option<i64>,
     /// The whole cost is one person's.
     single_person: bool,
-    /// Someone here has no sector nor division yet.
+    /// Someone here has no sector nor division, or a default with a removed sector.
     pending: bool,
 }
 

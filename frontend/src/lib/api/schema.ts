@@ -8366,9 +8366,15 @@ export interface components {
             /**
              * Format: uuid
              * @description The recorded division in effect, `null` when the cost goes by the sector or to
-             *     Administrativo. Send it back in `expected_allocation_id`.
+             *     Administrativo. A `month` save sends it back in `expected_allocation_id`.
              */
             allocation_id: string | null;
+            /**
+             * Format: uuid
+             * @description The default in effect, also in a month with a division of its own, or `null`. A `default`
+             *     save sends it back in `expected_allocation_id`.
+             */
+            default_allocation_id: string | null;
             /** Format: uuid */
             employee_id: string;
             employee_name: string | null;
@@ -21256,7 +21262,7 @@ export interface components {
             kind: string;
             /** @example Silo 3 */
             name: string;
-            /** @description Someone here has no sector nor division yet. */
+            /** @description Someone here has no sector nor division, or a default with a removed sector. */
             pending: boolean;
             /** @description The sector was removed after it had a cost. */
             removed: boolean;
@@ -21571,8 +21577,9 @@ export interface components {
         SetAllocationBody: {
             /**
              * Format: uuid
-             * @description The `allocation_id` the list gave for this employee in the month `valid_from`, `null`
-             *     included: with another one in effect now, 409. Without the field nothing is checked.
+             * @description What the list of the month `valid_from` gave for this employee, `null` included:
+             *     `default_allocation_id` for the scope `default`, `allocation_id` for `month`. With another
+             *     one now, 409. Without the field nothing is checked, and the last save wins.
              */
             expected_allocation_id?: string | null;
             lines: components["schemas"]["ShareData"][];
@@ -59289,7 +59296,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The division changed since `expected_allocation_id` was read, or changed at the same time (`allocation_changed`) */
+            /** @description `expected_allocation_id` was sent and the division is another one now (`allocation_changed`) */
             409: {
                 headers: {
                     [name: string]: unknown;

@@ -14,8 +14,9 @@ pub trait AllocationRepository: Send + Sync {
         employee_ids: Option<&[Uuid]>,
     ) -> Result<Vec<Allocation>, RepositoryError>;
 
-    /// With `expected`, each employee's recorded division in effect in the allocation's month must
-    /// still be that one (`Some(None)`: none), or it is a conflict on `allocations_key`.
+    /// With `expected`, what each allocation takes the place of must still be that division
+    /// (`Some(None)`: none), or it is a conflict on `allocations_key`: for a default, the default
+    /// in effect in its month; for a month, the division in effect in it.
     async fn set(
         &self,
         allocations: &[Allocation],

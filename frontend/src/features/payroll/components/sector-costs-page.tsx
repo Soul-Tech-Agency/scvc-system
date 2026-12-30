@@ -35,7 +35,7 @@ export const SECTOR_COSTS_TEXTS = {
       ? "Um setor tem uma pessoa só: o valor dele não aparece aqui e fica fora do total."
       : `${count} setores têm uma pessoa só: os valores deles não aparecem aqui e ficam fora do total.`,
   onePerson: "É o custo de uma pessoa só.",
-  pending: "Inclui o custo de quem está sem setor e sem rateio.",
+  pending: "Inclui o custo de quem está sem setor ou com rateio em setor removido.",
   estimated: "Parte dos encargos é estimada: ainda falta guia deste mês.",
   total: "Total",
   shownTotal: "Total dos setores mostrados",

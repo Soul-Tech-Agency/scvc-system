@@ -8,7 +8,7 @@ use uuid::Uuid;
 use crate::application::ports::employee_directory::EmployeeDirectory;
 use crate::application::repositories::traits::allocation_repository::AllocationRepository;
 use crate::application::repositories::traits::cost_center_repository::CostCenterRepository;
-use crate::application::usecases::allocation::administrative;
+use crate::application::usecases::allocation::{administrative, removed_by};
 use crate::application::usecases::charges::ChargeSources;
 use crate::application::usecases::figures::{Ledger, charges_of_month};
 use crate::application::usecases::{PAYROLL_READ, PAYROLL_SUMMARY_READ, require_any};
@@ -171,8 +171,17 @@ impl EmployerCostsUseCase {
             .allocations
             .list(company_id, Some(&ids))
             .await?;
-        let centers = self.sources.cost_centers.list(company_id).await?;
-        let live: Vec<Uuid> = centers.iter().map(|center| center.id()).collect();
+        let centers = self
+            .sources
+            .cost_centers
+            .list_with_removed(company_id)
+            .await?;
+        let live: Vec<Uuid> = centers
+            .iter()
+            .filter(|center| center.deleted_at().is_none())
+            .map(|center| center.id())
+            .collect();
+        let removed = removed_by(&centers, competence);
         let admin = administrative(&centers).unwrap_or_default();
         let fields: BTreeMap<Uuid, Option<Uuid>> = self
             .sources
@@ -194,7 +203,14 @@ impl EmployerCostsUseCase {
                 .copied()
                 .flatten()
                 .filter(|center| live.contains(center));
-            let split = effective(&allocations, cost.employee_id, competence, field, admin);
+            let split = effective(
+                &allocations,
+                cost.employee_id,
+                competence,
+                field,
+                admin,
+                &removed,
+            );
             for (center, amount) in allocate(cost.cost, &split.split) {
                 let entry = by_center.entry(center).or_default();
                 entry.amount += amount;
