@@ -7,6 +7,7 @@ use super::settlement_json;
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::barter::reverse_offset;
 use crate::application::usecases::card::{bill_touches, purchase_to_undo};
+use crate::application::usecases::commercial::payment_month;
 use crate::application::usecases::intercompany::settlement_of_refund;
 use crate::application::usecases::not_charged::reverse::offset_is_intercompany;
 use crate::application::usecases::paid_by_other::{check_reversal, settlement_paid_by_other};
@@ -150,6 +151,9 @@ impl RemoveSettlementUseCase {
         .personal_fields(["/reversal_reason"])
         .subject_ids(title.partner_id());
         let mut changes = Changes::audited(action);
+        changes
+            .periods
+            .extend(payment_month(&title, stored.settled_on()));
         changes.titles.push(Stored::Changed(title));
         changes
             .settlements

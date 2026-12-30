@@ -8,7 +8,7 @@ use uuid::Uuid;
 
 use super::require_owner_user;
 use crate::application::repositories::traits::month_close_repository::{
-    MonthCloseRepository, ReopenEntry,
+    MonthCloseRepository, MonthMarkEntry, ReopenEntry,
 };
 use crate::application::usecases::bank_statement::reconciliation::ReconciliationReader;
 
@@ -151,5 +151,32 @@ impl ListReopenedUseCase {
             })
             .collect();
         Ok(ListReopenedResponse { data })
+    }
+}
+
+/// Notes canceled at SEFAZ in the last 7 days, in months still closed, newest first.
+pub struct ListChangedUseCase {
+    months: Arc<dyn MonthCloseRepository>,
+}
+
+impl ListChangedUseCase {
+    pub fn new(months: Arc<dyn MonthCloseRepository>) -> Self {
+        Self { months }
+    }
+
+    pub async fn handle(&self, actor: &Actor) -> Result<Vec<MonthMarkEntry>, UseCaseError> {
+        require_owner_user(actor)?;
+        let record = self
+            .months
+            .record(actor.company_id(), NaiveDate::default())
+            .await?;
+        let since = shared_kernel::now() - TimeDelta::days(SHOWN_AFTER_CLOSED_AGAIN_DAYS);
+        let mut marks: Vec<MonthMarkEntry> = record
+            .live_marks()
+            .filter(|mark| mark.occurred_at > since)
+            .cloned()
+            .collect();
+        marks.sort_by_key(|mark| Reverse(mark.occurred_at));
+        Ok(marks)
     }
 }

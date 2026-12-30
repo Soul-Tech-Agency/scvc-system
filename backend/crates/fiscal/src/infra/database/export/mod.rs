@@ -456,6 +456,8 @@ struct InvoiceRow {
     canceled_at: Option<DateTime<Utc>>,
     created_at: DateTime<Utc>,
     deleted_at: Option<DateTime<Utc>>,
+    recorded_month: Option<NaiveDate>,
+    late_remark: Option<String>,
 }
 
 async fn invoices(
@@ -485,6 +487,8 @@ async fn invoices(
         "Cancelada em",
         "Criada em",
         "Removida em",
+        "Mês do lançamento",
+        "Observação do lançamento",
     ]);
     let mut after: Option<(DateTime<Utc>, Uuid)> = None;
     loop {
@@ -493,7 +497,7 @@ async fn invoices(
                     i.issuer_document, i.issuer_name, i.recipient_document, i.issued_on, i.total,
                     o.operation, o.operation_id, s.status, s.environment, s.tax_rule_id,
                     s.additional_info, c.reason, c.protocol, c.canceled_at, i.created_at,
-                    i.deleted_at
+                    i.deleted_at, i.recorded_month, i.late_remark
              FROM fiscal.invoices i
              LEFT JOIN fiscal.invoice_operations o ON o.invoice_id = i.id
              LEFT JOIN fiscal.issued_invoices s ON s.invoice_id = i.id
@@ -521,7 +525,7 @@ async fn invoices(
     csv.finish(INVOICES).map_err(corrupt)
 }
 
-fn invoice_row(csv: &mut CsvWriter<22>, row: InvoiceRow) -> Result<(), RepositoryError> {
+fn invoice_row(csv: &mut CsvWriter<24>, row: InvoiceRow) -> Result<(), RepositoryError> {
     let direction: InvoiceDirection = row.direction.parse().map_err(corrupt)?;
     let kind: InvoiceKind = row.kind.parse().map_err(corrupt)?;
     let operation = row
@@ -573,6 +577,8 @@ fn invoice_row(csv: &mut CsvWriter<22>, row: InvoiceRow) -> Result<(), Repositor
         row.canceled_at.map(CsvField::date_time).unwrap_or_default(),
         CsvField::date_time(row.created_at),
         row.deleted_at.map(CsvField::date_time).unwrap_or_default(),
+        row.recorded_month.map(CsvField::date).unwrap_or_default(),
+        row.late_remark.map(CsvField::text).unwrap_or_default(),
     ]);
     Ok(())
 }
@@ -1314,7 +1320,7 @@ mod tests {
                 "Id;Nome;Operação;Id do perfil fiscal;Destino;NCM;Natureza da operação;CFOP;Impostos;Informações complementares;Criada em;Removida em",
                 "Id;Id da regra;Vale a partir de;Natureza da operação;CFOP;Impostos;Informações complementares;Criada em;Removida em",
                 "Id do produto;NCM;Unidade",
-                "Id;Direção;Espécie;Chave de acesso;Número;Série;Documento do emitente;Nome do emitente;Documento do destinatário;Data de emissão;Valor total;Operação;Id da operação;Situação;Ambiente;Id da regra fiscal;Informações complementares;Motivo do cancelamento;Protocolo do cancelamento;Cancelada em;Criada em;Removida em",
+                "Id;Direção;Espécie;Chave de acesso;Número;Série;Documento do emitente;Nome do emitente;Documento do destinatário;Data de emissão;Valor total;Operação;Id da operação;Situação;Ambiente;Id da regra fiscal;Informações complementares;Motivo do cancelamento;Protocolo do cancelamento;Cancelada em;Criada em;Removida em;Mês do lançamento;Observação do lançamento",
                 "Id da nota;Respondida em;Etapa;Resultado;Código;Mensagem;Referência",
             ]
         );
@@ -1381,7 +1387,7 @@ mod tests {
         assert_eq!(
             notes[2],
             format!(
-                "{};Recebida;NF-e (modelo 55);{};77;;52998224725;João da Silva;;01/10/2026;21960,50;;;;;;;;;;15/10/2026 11:00;",
+                "{};Recebida;NF-e (modelo 55);{};77;;52998224725;João da Silva;;01/10/2026;21960,50;;;;;;;;;;15/10/2026 11:00;;;",
                 company.received_id, company.received_key
             )
         );
@@ -1708,7 +1714,7 @@ mod tests {
         assert_eq!(
             lines(&files, TABLES[6])[1],
             format!(
-                "{note};Recebida;Outra;;77;;52998224725;\"'=HIPERLINK(\"\"http://x\"\")\";;01/10/2026;21960,50;;;;;;;;;;15/10/2026 10:30;"
+                "{note};Recebida;Outra;;77;;52998224725;\"'=HIPERLINK(\"\"http://x\"\")\";;01/10/2026;21960,50;;;;;;;;;;15/10/2026 10:30;;;"
             )
         );
     }

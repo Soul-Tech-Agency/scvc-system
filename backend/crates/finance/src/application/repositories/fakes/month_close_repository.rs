@@ -142,6 +142,7 @@ impl FakeStatementState {
             accounts,
             account_closes,
             month_closes,
+            marks: Vec::new(),
         }
     }
 }

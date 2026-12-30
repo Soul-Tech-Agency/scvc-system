@@ -94,6 +94,7 @@ const PURGE_ORDER: [&str; 108] = [
     "DELETE FROM finance.bank_statements WHERE company_id = $1",
     "DELETE FROM finance.bank_statement_files WHERE company_id = $1",
     "DELETE FROM finance.account_close_settings WHERE company_id = $1",
+    "DELETE FROM finance.month_close_marks WHERE company_id = $1",
     "DELETE FROM finance.month_closes WHERE company_id = $1",
     "DELETE FROM finance.account_period_closes WHERE company_id = $1",
     "DELETE FROM finance.transaction_cards WHERE company_id = $1",

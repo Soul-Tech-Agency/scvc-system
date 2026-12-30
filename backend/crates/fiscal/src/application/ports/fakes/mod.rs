@@ -1,3 +1,4 @@
+pub mod closed_months;
 pub mod company_directory;
 pub mod document_directory;
 pub mod finance_directory;

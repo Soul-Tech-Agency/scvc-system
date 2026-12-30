@@ -145,8 +145,12 @@ pub fn import_deps(
     file_storage: Arc<dyn FileStorage>,
 ) -> ImportDeps {
     ImportDeps {
-        imports: Arc::new(PgImportRepository::new(pool.clone())),
-        invoices: Arc::new(PgInvoiceRepository::new(pool.clone())),
+        imports: Arc::new(
+            PgImportRepository::new(pool.clone()).with_closed_months(ports.closed_months.clone()),
+        ),
+        invoices: Arc::new(
+            PgInvoiceRepository::new(pool.clone()).with_closed_months(ports.closed_months.clone()),
+        ),
         storage: file_storage,
         reader: notes,
         companies: ports.companies.clone(),
@@ -195,7 +199,9 @@ fn import_router(deps: Arc<ImportDeps>) -> Router {
 pub fn issuing_deps(pool: &PgPool, ports: &FiscalPorts, engines: &Engines) -> IssuingDeps {
     IssuingDeps {
         profiles: Arc::new(PgFiscalProfileRepository::new(pool.clone())),
-        invoices: Arc::new(PgInvoiceRepository::new(pool.clone())),
+        invoices: Arc::new(
+            PgInvoiceRepository::new(pool.clone()).with_closed_months(ports.closed_months.clone()),
+        ),
         product_taxes: Arc::new(PgProductTaxRepository::new(pool.clone())),
         tax_profiles: Arc::new(PgCustomerTaxProfileRepository::new(pool.clone())),
         partner_tax_profiles: Arc::new(PgPartnerTaxProfileRepository::new(pool.clone())),
@@ -653,6 +659,9 @@ mod tests {
             documents: Arc::new(FakeDocumentDirectory::default()),
             members: Arc::new(FakeMemberDirectory::default()),
             keys: Arc::new(FakeIntegrationKeyDirectory::default()),
+            closed_months: Arc::new(
+                crate::application::ports::fakes::closed_months::FakeClosedMonths::default(),
+            ),
         };
         let engines = Engines {
             nfe: gateway,

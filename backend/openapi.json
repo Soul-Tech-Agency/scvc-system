@@ -46859,6 +46859,76 @@
         ]
       }
     },
+    "/period-closes/changed": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_changed_months",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Notes canceled at SEFAZ in the last 7 days whose month is still closed, newest first. Not paged",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangedMonthsBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "No active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Only an owner, signed in (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/period-closes/reopened": {
       "get": {
         "tags": [
@@ -81148,6 +81218,50 @@
           }
         }
       },
+      "ChangedMonthData": {
+        "type": "object",
+        "required": [
+          "month",
+          "invoice_id",
+          "invoice_number",
+          "occurred_at"
+        ],
+        "properties": {
+          "invoice_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "invoice_number": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "month": {
+            "type": "string",
+            "example": "2026-11"
+          },
+          "occurred_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "ChangedMonthsBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ChangedMonthData"
+            }
+          }
+        }
+      },
       "Channel": {
         "type": "string",
         "enum": [
@@ -93947,6 +94061,7 @@
           "source",
           "signature",
           "company_role",
+          "late_remark",
           "retained_until",
           "retention_ended",
           "created_at",
@@ -94014,6 +94129,13 @@
           "kind": {
             "type": "string",
             "example": "nfe"
+          },
+          "late_remark": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Set on a received note recorded after its month was closed"
           },
           "number": {
             "type": "string"

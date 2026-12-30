@@ -162,6 +162,7 @@ export function InvoiceFacts({ invoice }: { invoice: Invoice }) {
         label={DETAIL_TEXTS.date}
         value={<span className="tabular-nums">{formatCalendarDate(invoice.issued_on)}</span>}
       />
+      {invoice.late_remark ? <LabeledValue label="Observação" value={invoice.late_remark} /> : null}
       <LabeledValue
         label={DETAIL_TEXTS.issuer}
         value={<NameAndDocument name={invoice.issuer_name} document={invoice.issuer_document} />}

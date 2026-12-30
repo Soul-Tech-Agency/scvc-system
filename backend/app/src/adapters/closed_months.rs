@@ -66,6 +66,17 @@ impl inventory::ClosedMonths for FinanceClosedMonths {
     }
 }
 
+#[async_trait]
+impl fiscal::ClosedMonths for FinanceClosedMonths {
+    async fn closed(
+        &self,
+        company_id: Uuid,
+        months: &[NaiveDate],
+    ) -> Result<BTreeSet<NaiveDate>, RepositoryError> {
+        finance::find_closed_months(&self.pool, company_id, months).await
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use futures_util::future::join_all;

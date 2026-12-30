@@ -737,6 +737,8 @@ async fn sem_nota_fiscal_counts_an_issued_note_for_the_sale_and_an_imported_note
                 version,
                 issued_on: None,
                 replay: false,
+                number: None,
+                homologation: false,
             }
         };
 
@@ -1983,6 +1985,8 @@ async fn an_attach_racing_an_import_of_the_same_key_ends_linked(pool: PgPool) {
                             version: 1,
                             issued_on: None,
                             replay: false,
+                            number: None,
+                            homologation: false,
                         },
                     )
                     .await
@@ -3124,6 +3128,8 @@ async fn a_restricted_title_lists_its_fiscal_notes_without_their_keys(pool: PgPo
                 version: 1,
                 issued_on: None,
                 replay: false,
+                number: None,
+                homologation: false,
             },
         )
         .await
@@ -3164,6 +3170,8 @@ async fn a_purged_fiscal_note_is_a_tombstone_a_late_event_cannot_bring_back(pool
         version,
         issued_on: None,
         replay: false,
+        number: None,
+        homologation: false,
     };
     let attached = docs
         .attach(
@@ -3764,4 +3772,60 @@ async fn qa_colliding_documents_get_unique_case_insensitive_paths_matching_the_c
         paths.contains(&plain),
         "the unique name stays unsuffixed: {paths:?}"
     );
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_note_canceled_after_the_close_marks_the_month(pool: PgPool) {
+    let docs = Docs::new(&pool).await;
+    let project = ProjectFiscalNoteUseCase::new(docs.repositories.documents.clone());
+    sqlx::query(
+        "INSERT INTO finance.month_closes
+           (id, company_id, month, closed_by, closed_at, close_cause)
+         VALUES ($1, $2, DATE '2026-08-01', gen_random_uuid(), now(), 'manual')",
+    )
+    .bind(Uuid::now_v7())
+    .bind(docs.company_id())
+    .execute(&pool)
+    .await
+    .unwrap();
+    let invoice_id = Uuid::now_v7();
+    let event = |status: &str, version: i64| FiscalNoteChanged {
+        company_id: docs.company_id(),
+        invoice_id,
+        access_key: None,
+        direction: "issued".to_string(),
+        status: status.to_string(),
+        operation: None,
+        operation_id: None,
+        version,
+        issued_on: chrono::NaiveDate::from_ymd_opt(2026, 8, 10),
+        replay: false,
+        number: Some(42),
+        homologation: false,
+    };
+    for (status, version) in [("active", 1), ("inactive", 2), ("inactive", 3)] {
+        project
+            .handle(&docs.system(), &event(status, version))
+            .await
+            .unwrap();
+    }
+    let marks: Vec<Option<i64>> =
+        sqlx::query_scalar("SELECT invoice_number FROM finance.month_close_marks")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    assert_eq!(marks, vec![Some(42)]);
+    for (status, version) in [("active", 1), ("inactive", 2)] {
+        let test_note = FiscalNoteChanged {
+            invoice_id: Uuid::from_u128(7),
+            homologation: true,
+            ..event(status, version)
+        };
+        project.handle(&docs.system(), &test_note).await.unwrap();
+    }
+    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM finance.month_close_marks")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(count, 1);
 }

@@ -3,6 +3,7 @@ import { useContractNotices } from "@/components/shared/contract-notices";
 import { useDuplicateNotices, useNegativeStockNotices } from "@/components/shared/count-notices";
 import type { NoticeSource } from "@/components/shared/notice-source";
 import { usePurchaseNotices } from "@/components/shared/purchase-notices";
+import { useChangedMonthNotices } from "@/components/shared/changed-month-notices";
 import { useReopenNotices } from "@/components/shared/reopen-notices";
 import { useStockChangeNotices } from "@/components/shared/stock-change-notices";
 import { useTimeClockNotices } from "@/components/shared/time-clock-notices";
@@ -18,6 +19,7 @@ export function useNoticeSources(kind: CompanyKind, membership: Membership): Not
     useCertificateNotices(membership.role === "owner"),
     usePurchaseNotices(membership),
     useReopenNotices(membership),
+    useChangedMonthNotices(membership),
     useContractNotices(membership),
     useTimeClockNotices(membership),
     useStockChangeNotices(membership),

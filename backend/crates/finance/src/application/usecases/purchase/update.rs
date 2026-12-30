@@ -12,6 +12,7 @@ use crate::application::usecases::brokerage::{
 use crate::application::usecases::commercial::{
     check_net_total, check_over_purchase_contract, price_purchase, purchase_title, title_of,
 };
+use crate::application::usecases::period_lock;
 use crate::application::usecases::title::{InstallmentInput, capped_installments, drafts};
 use crate::application::usecases::withholding::{
     added, changed, choose_taxes, month_changes, months_json, name_paths, payees,
@@ -25,6 +26,7 @@ use crate::enterprise::entities::title::{InstallmentDraft, Title};
 use crate::enterprise::value_objects::calendar::today;
 use crate::enterprise::value_objects::commercial_status::CommercialStatus;
 use crate::enterprise::value_objects::competence::{Competence, Resolved};
+use crate::enterprise::value_objects::period_touch::PeriodTouch;
 use crate::enterprise::value_objects::producer_note::ProducerNote;
 use crate::enterprise::value_objects::system_category::SystemCategory;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
@@ -286,7 +288,11 @@ impl UpdatePurchaseUseCase {
                 changes.touched_contracts.push(contract);
             }
             write_books(&books, &mut changes);
-            self.repositories.unit_of_work.commit(changes).await?;
+            changes.periods.extend(
+                [stored.competence().month(), purchase.competence().month()]
+                    .map(|month| PeriodTouch::month(actor.company_id(), month)),
+            );
+            period_lock::commit(&self.repositories, changes).await?;
         }
 
         let labels = load_labels(

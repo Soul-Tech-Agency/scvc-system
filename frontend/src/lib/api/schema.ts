@@ -4757,6 +4757,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/period-closes/changed": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["finance_changed_months"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/period-closes/reopened": {
         parameters: {
             query?: never;
@@ -9210,6 +9226,19 @@ export interface components {
         };
         /** @enum {string} */
         Channel: "email" | "whatsapp";
+        ChangedMonthData: {
+            /** Format: uuid */
+            invoice_id: string;
+            /** Format: int64 */
+            invoice_number: number | null;
+            /** @example 2026-11 */
+            month: string;
+            /** Format: date-time */
+            occurred_at: string;
+        };
+        ChangedMonthsBody: {
+            data: components["schemas"]["ChangedMonthData"][];
+        };
         ChargeGrainDebtBody: {
             /** @example true */
             confirmed?: boolean;
@@ -13531,6 +13560,8 @@ export interface components {
             recipient_document: string | null;
             /** @example João da Silva */
             recipient_name: string | null;
+            /** @description Set on a received note recorded after its month was closed */
+            late_remark: string | null;
             /** Format: date */
             retained_until: string | null;
             retention_ended: boolean | null;
@@ -57679,6 +57710,65 @@ export interface operations {
                 };
             };
             503: components["responses"]["Timeout"];
+        };
+    };
+    finance_changed_months: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Notes canceled at SEFAZ in the last 7 days whose month is still closed, newest first. Not paged */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangedMonthsBody"];
+                };
+            };
+            /** @description No active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Only an owner, signed in (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
         };
     };
     finance_reopened_periods: {

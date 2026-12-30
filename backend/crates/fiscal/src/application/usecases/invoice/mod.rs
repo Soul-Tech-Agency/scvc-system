@@ -111,12 +111,17 @@ pub struct InvoiceLabels {
     pub recipients: HashMap<Uuid, String>,
     pub files: HashMap<Uuid, Vec<FileInfo>>,
     pub details: HashMap<Uuid, ReceivedDetails>,
+    pub late_remarks: HashMap<Uuid, String>,
 }
 
 impl InvoiceLabels {
     pub fn tax_rule(&self, invoice: &Invoice) -> Option<&str> {
         let id = invoice.issue()?.tax_rule_id;
         self.tax_rules.get(&id).map(String::as_str)
+    }
+
+    pub fn late_remark(&self, invoice: &Invoice) -> Option<&str> {
+        self.late_remarks.get(&invoice.id()).map(String::as_str)
     }
 
     pub fn recipient(&self, invoice: &Invoice) -> Option<&str> {
@@ -189,6 +194,7 @@ pub async fn load_labels(
         .map(Invoice::id)
         .collect();
     let details = sources.invoices.details(company_id, &received).await?;
+    let late_remarks = sources.invoices.late_remarks(company_id, &received).await?;
 
     let rule_ids = unique(
         invoices
@@ -244,6 +250,7 @@ pub async fn load_labels(
         recipients,
         files,
         details,
+        late_remarks,
     })
 }
 

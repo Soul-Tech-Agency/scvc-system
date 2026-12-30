@@ -228,6 +228,8 @@ impl Case {
                     version,
                     issued_on: issued_on.map(date),
                     replay,
+                    number: None,
+                    homologation: false,
                 },
             )
             .await

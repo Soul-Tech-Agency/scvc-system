@@ -19,6 +19,7 @@ use crate::enterprise::entities::withdrawal::Withdrawal;
 use crate::enterprise::value_objects::calendar::{end_of, format_date, start_of};
 use crate::enterprise::value_objects::commercial_status::CommercialStatus;
 use crate::enterprise::value_objects::contract_kind::ContractKind;
+use crate::enterprise::value_objects::period_touch::PeriodTouch;
 use crate::enterprise::value_objects::pricing::Pricing;
 use crate::enterprise::value_objects::title_kind::TitleKind;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
@@ -54,6 +55,18 @@ pub struct PaidFromInput {
     pub card_id: Option<Uuid>,
     pub installments: Option<i16>,
     pub settled_on: NaiveDate,
+}
+
+/// A closed month of the company locks a payment of a purchase or of a Funrural guide, whatever
+/// account it leaves (FEC-13).
+pub fn payment_month(title: &Title, settled_on: NaiveDate) -> Option<PeriodTouch> {
+    matches!(
+        title.origin(),
+        TitleOrigin::Purchase(_)
+            | TitleOrigin::InputPurchase(_)
+            | TitleOrigin::MonthlyWithholding(_)
+    )
+    .then(|| PeriodTouch::month(title.company_id(), settled_on))
 }
 
 /// Settles the whole title, and answers what the audit says of the card, `null` without one.
@@ -109,6 +122,9 @@ pub async fn settle_paid(
             .map_err(|error| of_paid_from(error.into()))?,
         None => serde_json::Value::Null,
     };
+    changes
+        .periods
+        .extend(payment_month(title, settlement.settled_on()));
     changes.transactions.push(Stored::New(transaction));
     changes.settlements.push(Stored::New(settlement));
     Ok(entered)

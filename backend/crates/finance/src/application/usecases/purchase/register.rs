@@ -339,6 +339,10 @@ impl RegisterPurchaseUseCase {
             actor.company_id(),
             purchase.purchased_on(),
         ));
+        changes.periods.push(PeriodTouch::month(
+            actor.company_id(),
+            purchase.competence().month(),
+        ));
         changes.events.push(EventEnvelope::new(
             actor,
             &PurchaseRegistered {

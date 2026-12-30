@@ -17,6 +17,7 @@ use crate::application::usecases::commercial::{
     FixationPool, check_sale_contract, fixation_titles, release_fixation_items, sale_title,
     sale_title_due_on,
 };
+use crate::application::usecases::period_lock;
 use crate::application::usecases::{
     Labels, Ports, Repositories, invalid, load_labels, product_name, require_partner,
     system_category,
@@ -252,7 +253,7 @@ impl UpdateSaleUseCase {
         }
         changes.sales.push(Stored::Changed(sale.clone()));
         write_books(&books, &mut changes);
-        self.repositories.unit_of_work.commit(changes).await?;
+        period_lock::commit(&self.repositories, changes).await?;
 
         self.respond(actor, sale, contract.as_ref()).await
     }

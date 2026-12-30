@@ -2457,6 +2457,35 @@ impl DocumentRepository for PgDocumentRepository {
         .bind(note.issued_on)
         .fetch_optional(&mut *tx)
         .await?;
+        let canceled = changed.is_some()
+            && !note.purged
+            && !note.replay
+            && !note.homologation
+            && !note.active
+            && before
+                .as_ref()
+                .is_some_and(|row| row.direction == "issued" && row.status == "active");
+        if canceled {
+            sqlx::query(
+                "INSERT INTO finance.month_close_marks
+                   (id, company_id, month_close_id, month, kind, invoice_id, invoice_number,
+                    occurred_at)
+                 SELECT $1, c.company_id, c.id, c.month, 'sefaz_cancellation', n.invoice_id, $4,
+                        now()
+                 FROM finance.fiscal_notes n
+                 JOIN finance.month_closes c
+                   ON c.company_id = n.company_id AND c.reopened_at IS NULL
+                  AND c.month = date_trunc('month', n.issued_on)::date
+                 WHERE n.invoice_id = $2 AND n.company_id = $3
+                 ON CONFLICT (month_close_id, invoice_id) DO NOTHING",
+            )
+            .bind(Uuid::now_v7())
+            .bind(note.invoice_id)
+            .bind(note.company_id)
+            .bind(note.number)
+            .execute(&mut *tx)
+            .await?;
+        }
         if changed.is_some() && note.purged {
             // DBA L-3: a purge is a tombstone (inactive, no key) by version, never a DELETE, so
             // a late older event cannot bring the note back.

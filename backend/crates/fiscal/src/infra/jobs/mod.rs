@@ -227,6 +227,9 @@ mod tests {
             documents: Arc::new(FakeDocumentDirectory::default()),
             members: Arc::new(FakeMemberDirectory::default()),
             keys: Arc::new(FakeIntegrationKeyDirectory::default()),
+            closed_months: Arc::new(
+                crate::application::ports::fakes::closed_months::FakeClosedMonths::default(),
+            ),
         };
         let engines = Engines {
             nfe: Arc::new(FakeNfeGateway::default()),

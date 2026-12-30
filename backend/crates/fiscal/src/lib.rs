@@ -7,6 +7,7 @@ use sqlx::{Acquire, Postgres};
 
 #[cfg(feature = "testing")]
 pub use application::gateways::fakes::nfe_gateway::FakeNfeGateway;
+pub use application::ports::closed_months::ClosedMonths;
 pub use application::ports::company_directory::CompanyDirectory;
 pub use application::ports::document_directory::{
     AttachedDocument, AttachedTitle, DocumentDirectory,

@@ -808,6 +808,7 @@ pub struct DocumentsApiDoc;
         period_month::close,
         period_month::reopen,
         period_month::reopened,
+        period_month::changed,
     ),
     components(schemas(
         statement::StatementUploadForm,
@@ -836,6 +837,8 @@ pub struct DocumentsApiDoc;
         period_close::AccountPeriodCloseBody,
         period_close::ReopenAccountPeriodBody,
         period_close::ReopenedMonthsBody,
+        period_month::ChangedMonthData,
+        period_month::ChangedMonthsBody,
         period_month::MonthSummaryData,
         period_month::MonthSummariesBody,
         period_month::MonthAccountRefData,

@@ -212,6 +212,7 @@ function NoteCell({ invoice }: { invoice: Invoice }) {
           </span>
         )}
       </span>
+      {invoice.late_remark ? <span className="text-muted-foreground whitespace-normal">{invoice.late_remark}</span> : null}
     </span>
   );
 }
@@ -535,6 +536,7 @@ function InvoicesList() {
                   {invoice.direction === "received" && !invoice.operation ? <NoOperationBadge /> : null}
                 </span>
                 {isIssued(invoice) ? <InvoiceSituation invoice={invoice} /> : null}
+                {invoice.late_remark ? <span className="text-muted-foreground">{invoice.late_remark}</span> : null}
               </div>
               <InvoiceRowActions invoice={invoice} onRemove={() => askRemove(invoice)} />
             </div>

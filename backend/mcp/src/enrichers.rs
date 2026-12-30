@@ -39,6 +39,8 @@ const IMPORT_CONFIRM: &str = "fiscal_invoice_import_confirm";
 pub const INVOICE_ISSUE: &str = "fiscal_invoice_issue";
 pub const INVOICE_RETRY: &str = "fiscal_invoice_retry";
 pub const INVOICE_CANCEL: &str = "fiscal_invoice_cancel";
+const INVOICE_UPDATE: &str = "fiscal_invoice_update";
+const INVOICE_REMOVE: &str = "fiscal_invoice_remove";
 const PURCHASE_REGISTER: &str = "finance_purchase_register";
 const PURCHASE_UPDATE: &str = "finance_purchase_update";
 const OVER_CONTRACT_FLAG: &str = "confirm_over_contract";
@@ -336,6 +338,22 @@ fn holds_card_number(text: &str) -> bool {
                         .any(|found| found)
                 })
         })
+}
+
+fn closed_month(months: &Value, month: &str) -> Option<Enriched> {
+    let closed = months
+        .as_array()?
+        .iter()
+        .any(|row| row["month"] == month && row["state"] == "closed");
+    let (year, number) = month.split_once('-')?;
+    let message = format!(
+        "O mês {number}/{year} está fechado no financeiro. Para lançar ou corrigir nesse mês, o dono precisa reabrir o mês."
+    );
+    closed.then(|| Enriched {
+        lines: vec![message.clone()],
+        blocked: Some(json!({ "code": "period_closed", "message": message, "hint": null })),
+        ..Enriched::default()
+    })
 }
 
 /// Whether the generic preview reads the record the write starts from. An
@@ -1161,6 +1179,7 @@ impl Assistant {
                     .await
             }
             INVOICE_CANCEL => Ok(Self::invoice_cancel(before, body)),
+            INVOICE_UPDATE | INVOICE_REMOVE => Ok(self.closed_note(identity, before, body).await),
             crate::attach::DOCUMENT_LINK => self.document_link(identity, path_args, body).await,
             PURCHASE_REGISTER => {
                 let mut enriched = self
@@ -1704,6 +1723,34 @@ impl Assistant {
         }
     }
 
+    /// A received note of a closed month is refused; a caller who cannot read the months
+    /// gets the refusal only at the write.
+    async fn closed_note(
+        &self,
+        identity: &Identity,
+        before: Option<&Value>,
+        body: &Value,
+    ) -> Enriched {
+        let Some(note) = before.filter(|note| note["direction"] == "received") else {
+            return Enriched::default();
+        };
+        for date in [note["issued_on"].as_str(), body["issued_on"].as_str()]
+            .into_iter()
+            .flatten()
+        {
+            let (Some(year), Some(month)) = (date.get(..4), date.get(..7)) else {
+                continue;
+            };
+            let path = format!("/period-closes/months?year={year}");
+            if let Ok(listed) = self.state.api.get_json(identity, &path).await
+                && let Some(refused) = closed_month(&listed["data"], month)
+            {
+                return refused;
+            }
+        }
+        Enriched::default()
+    }
+
     async fn cancel_purge(
         &self,
         identity: &Identity,
@@ -1824,6 +1871,19 @@ impl Assistant {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_closed_month_blocks_the_preview_of_a_note() {
+        let months = json!([
+            { "month": "2026-09", "state": "closed" },
+            { "month": "2026-10", "state": "reopened" },
+        ]);
+
+        let refused = closed_month(&months, "2026-09").unwrap();
+
+        assert_eq!(refused.blocked.unwrap()["code"], "period_closed");
+        assert!(closed_month(&months, "2026-10").is_none());
+    }
 
     #[test]
     fn a_full_card_number_is_refused_before_the_preview() {

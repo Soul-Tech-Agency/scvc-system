@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use async_trait::async_trait;
 use chrono::{DateTime, NaiveDate, Utc};
@@ -11,9 +12,12 @@ use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
 use super::import_repository::{keyed_notes, tombstone};
-use super::note_writes::{apply, caller_of, lock_title_link, note_changed};
+use super::note_writes::{
+    apply, caller_of, lock_title_link, mark_late, note_changed, refuse_closed,
+};
 use super::write_idempotency::{self, WRITE_IDEMPOTENCY};
 use super::{conflict, corrupt};
+use crate::application::ports::closed_months::ClosedMonths;
 use crate::application::repositories::traits::import_repository::{
     KeyedNote, NoteOutcome, NoteWrite, TitleGuard,
 };
@@ -263,11 +267,20 @@ pub(super) const HIGHEST_ISSUED_NUMBER: &str = "SELECT max(i.number::bigint)
 
 pub struct PgInvoiceRepository {
     pool: PgPool,
+    closed_months: Option<Arc<dyn ClosedMonths>>,
 }
 
 impl PgInvoiceRepository {
     pub fn new(pool: PgPool) -> Self {
-        Self { pool }
+        Self {
+            pool,
+            closed_months: None,
+        }
+    }
+
+    pub fn with_closed_months(mut self, closed_months: Arc<dyn ClosedMonths>) -> Self {
+        self.closed_months = Some(closed_months);
+        self
     }
 
     async fn store(
@@ -279,6 +292,14 @@ impl PgInvoiceRepository {
         action: &ActionPerformed,
     ) -> Result<(), RepositoryError> {
         let mut tx = self.pool.begin().await?;
+        refuse_closed(
+            &mut tx,
+            self.closed_months.as_deref(),
+            invoice.company_id(),
+            invoice.id(),
+            Some(invoice.issued_on()),
+        )
+        .await?;
         let locked: Option<Uuid> = sqlx::query_scalar(
             "SELECT id FROM fiscal.invoices
              WHERE id = $1 AND company_id = $2
@@ -830,6 +851,22 @@ impl InvoiceRepository for PgInvoiceRepository {
         self.assemble(rows).await
     }
 
+    async fn late_remarks(
+        &self,
+        company_id: Uuid,
+        ids: &[Uuid],
+    ) -> Result<HashMap<Uuid, String>, RepositoryError> {
+        let rows: Vec<(Uuid, String)> = sqlx::query_as(
+            "SELECT id, late_remark FROM fiscal.invoices
+             WHERE company_id = $1 AND id = ANY($2) AND late_remark IS NOT NULL",
+        )
+        .bind(company_id)
+        .bind(ids)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows.into_iter().collect())
+    }
+
     async fn details(
         &self,
         company_id: Uuid,
@@ -1048,6 +1085,14 @@ impl InvoiceRepository for PgInvoiceRepository {
             idempotency::claim(&mut tx, WRITE_IDEMPOTENCY, attempt, invoice.id()).await?;
         }
         insert_invoice(&mut tx, invoice).await?;
+        mark_late(
+            &mut tx,
+            self.closed_months.as_deref(),
+            invoice.company_id(),
+            invoice.id(),
+            invoice.issued_on(),
+        )
+        .await?;
         write_files(&mut tx, invoice.id(), files).await?;
         let event = note_changed(
             &mut tx,
@@ -1172,7 +1217,15 @@ impl InvoiceRepository for PgInvoiceRepository {
         if let Some((attempt, invoice_id)) = claim {
             idempotency::claim(&mut tx, WRITE_IDEMPOTENCY, attempt, invoice_id).await?;
         }
-        let applied = apply(&mut tx, &caller_of(first), company_id, write, Some(guard)).await?;
+        let applied = apply(
+            &mut tx,
+            &caller_of(first),
+            company_id,
+            write,
+            Some(guard),
+            self.closed_months.as_deref(),
+        )
+        .await?;
         let NoteOutcome::Written { .. } = applied.outcome else {
             return Ok(applied.outcome);
         };
@@ -1192,6 +1245,14 @@ impl InvoiceRepository for PgInvoiceRepository {
         guard: &dyn TitleGuard,
     ) -> Result<(), UseCaseError> {
         let mut tx = self.pool.begin().await.map_err(RepositoryError::from)?;
+        refuse_closed(
+            &mut tx,
+            self.closed_months.as_deref(),
+            invoice.company_id(),
+            invoice.id(),
+            None,
+        )
+        .await?;
         lock_title_link(&mut tx, invoice.id()).await?;
         if invoice.operation().is_some() && guard.holds_title(invoice.id()).await? {
             return Err(UseCaseError::Domain(shared_kernel::DomainError::Rule {
@@ -1233,6 +1294,14 @@ impl InvoiceRepository for PgInvoiceRepository {
         action: &ActionPerformed,
     ) -> Result<(), RepositoryError> {
         let mut tx = self.pool.begin().await?;
+        refuse_closed(
+            &mut tx,
+            self.closed_months.as_deref(),
+            invoice.company_id(),
+            invoice.id(),
+            None,
+        )
+        .await?;
         let locked: Option<Uuid> = sqlx::query_scalar(
             "SELECT id FROM fiscal.invoices
              WHERE id = $1 AND company_id = $2 AND direction = 'received'
@@ -1275,13 +1344,14 @@ impl InvoiceRepository for PgInvoiceRepository {
 
 #[cfg(test)]
 mod tests {
-    use chrono::TimeDelta;
+    use chrono::{Datelike, TimeDelta};
 
     use super::*;
     use crate::application::repositories::traits::customer_tax_profile_repository::CustomerTaxProfileRepository;
     use crate::application::repositories::traits::fiscal_profile_repository::{
         COUNTER_LOCKED_CONFLICT, CounterChanges, FiscalProfileRepository,
     };
+    use crate::application::repositories::traits::import_repository::{NoteWrite, TitleGuard};
     use crate::application::repositories::traits::tax_rule_repository::TaxRuleRepository;
     use crate::application::usecases::fixtures::{
         COMPANY_CNPJ, FARMER_CPF, access_key, date, document, ready_profile, received,
@@ -1355,6 +1425,144 @@ mod tests {
             reference: Some(reference.to_string()),
             answered_at: Utc::now(),
         }
+    }
+
+    struct NoTitle;
+
+    #[async_trait]
+    impl TitleGuard for NoTitle {
+        async fn holds_title(&self, _: Uuid) -> Result<bool, UseCaseError> {
+            Ok(false)
+        }
+    }
+
+    /// A note of 2026-10-01 registered while its month was open, and a repository that then
+    /// sees `month` closed.
+    async fn note_and_closed_repository(
+        pool: &PgPool,
+        month: &str,
+    ) -> (Invoice, PgInvoiceRepository) {
+        use crate::application::ports::fakes::closed_months::FakeClosedMonths;
+
+        migrate(pool).await;
+        let invoice = received(Uuid::now_v7(), None);
+        PgInvoiceRepository::new(pool.clone())
+            .register_received(&invoice, &[], &action(invoice.id()), None)
+            .await
+            .unwrap();
+        let closed = FakeClosedMonths([date(month)].into());
+        (
+            invoice,
+            PgInvoiceRepository::new(pool.clone()).with_closed_months(Arc::new(closed)),
+        )
+    }
+
+    fn is_closed(result: Result<(), RepositoryError>) -> bool {
+        matches!(result, Err(RepositoryError::PeriodClosed { .. }))
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_note_of_a_closed_month_is_not_updated(pool: PgPool) {
+        let (invoice, repository) = note_and_closed_repository(&pool, "2026-10-01").await;
+
+        let saved = repository
+            .save(&invoice, None, &[], &action(invoice.id()))
+            .await;
+
+        assert!(is_closed(saved));
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_note_of_a_closed_month_is_not_removed(pool: PgPool) {
+        let (mut invoice, repository) = note_and_closed_repository(&pool, "2026-10-01").await;
+        invoice.remove().unwrap();
+
+        let saved = repository
+            .save(&invoice, None, &[], &action(invoice.id()))
+            .await;
+
+        assert!(is_closed(saved));
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_note_is_not_moved_into_a_closed_month(pool: PgPool) {
+        let (mut invoice, repository) = note_and_closed_repository(&pool, "2026-09-01").await;
+        let mut data = received_data(1);
+        data.issued_on = date("2026-09-15");
+        invoice.retype(data).unwrap();
+
+        let saved = repository
+            .save(&invoice, None, &[], &action(invoice.id()))
+            .await;
+
+        assert!(is_closed(saved));
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_link_of_a_note_of_a_closed_month_is_not_saved(pool: PgPool) {
+        let (invoice, repository) = note_and_closed_repository(&pool, "2026-10-01").await;
+
+        let saved = repository
+            .save_link(&invoice, &action(invoice.id()), &NoTitle)
+            .await;
+
+        assert!(matches!(saved, Err(UseCaseError::PeriodClosed { .. })));
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_note_of_a_closed_month_is_not_purged(pool: PgPool) {
+        let (invoice, repository) = note_and_closed_repository(&pool, "2026-10-01").await;
+
+        let purged = repository.purge(&invoice, &action(invoice.id())).await;
+
+        assert!(is_closed(purged));
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn nothing_is_attached_or_restored_on_a_note_of_a_closed_month(pool: PgPool) {
+        let (invoice, repository) = note_and_closed_repository(&pool, "2026-10-01").await;
+        let write = NoteWrite::Change {
+            invoice_id: invoice.id(),
+            restore: false,
+            xml: None,
+            details: None,
+            pdf: None,
+            link: None,
+        };
+
+        let outcome = repository
+            .restore_received(
+                invoice.company_id(),
+                &write,
+                &NoTitle,
+                &[action(invoice.id())],
+                None,
+            )
+            .await;
+
+        assert!(matches!(outcome, Err(UseCaseError::PeriodClosed { .. })));
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_note_of_a_closed_month_is_accepted_late(pool: PgPool) {
+        use crate::application::ports::fakes::closed_months::FakeClosedMonths;
+
+        migrate(&pool).await;
+        let company_id = Uuid::now_v7();
+        let invoice = received(company_id, None);
+        let month = invoice.issued_on().with_day(1).unwrap();
+        let repository = PgInvoiceRepository::new(pool.clone())
+            .with_closed_months(Arc::new(FakeClosedMonths([month].into())));
+
+        repository
+            .register_received(&invoice, &[], &action(invoice.id()), None)
+            .await
+            .unwrap();
+        let remarks = repository
+            .late_remarks(company_id, &[invoice.id()])
+            .await
+            .unwrap();
+        assert!(remarks[&invoice.id()].ends_with("lançada depois do fechamento."));
     }
 
     #[sqlx::test(migrations = false)]

@@ -156,6 +156,14 @@ pub trait InvoiceRepository: Send + Sync {
         kind: FileKind,
     ) -> Result<Option<StoredFile>, RepositoryError>;
 
+    async fn late_remarks(
+        &self,
+        _company_id: Uuid,
+        _ids: &[Uuid],
+    ) -> Result<HashMap<Uuid, String>, RepositoryError> {
+        Ok(HashMap::new())
+    }
+
     async fn saved_by(&self, attempt: &Attempt) -> Result<Option<Stored>, RepositoryError>;
 
     async fn register_received(

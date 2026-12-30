@@ -7,6 +7,7 @@ use uuid::Uuid;
 
 use super::{card_race, check_card, label_ids, settlement_json};
 use crate::application::repositories::traits::unit_of_work::{CardMark, Changes, Stored};
+use crate::application::usecases::commercial::payment_month;
 use crate::application::usecases::intercompany::settlement_of_refund;
 use crate::application::usecases::not_charged::reverse::offset_is_intercompany;
 use crate::application::usecases::paid_by_other::{check_reversal, settlement_paid_by_other};
@@ -252,6 +253,11 @@ impl UpdateSettlementUseCase {
                 card_id,
             });
         }
+        changes.periods.extend(
+            [stored.settled_on(), settlement.settled_on()]
+                .into_iter()
+                .filter_map(|on| payment_month(&title, on)),
+        );
         changes.titles.push(Stored::Changed(title));
         changes
             .settlements

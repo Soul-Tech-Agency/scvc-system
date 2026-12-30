@@ -2227,3 +2227,66 @@ async fn qa_the_same_key_replays_inside_the_second_batch_without_touching_the_fi
     );
     assert_eq!(world.storage.keys().len(), 2);
 }
+
+#[sqlx::test(migrations = false)]
+async fn a_closed_month_takes_a_new_note_late_and_says_why_an_existing_one_is_skipped(
+    pool: PgPool,
+) {
+    use crate::application::ports::fakes::closed_months::FakeClosedMonths;
+
+    let (key, bytes) = received_xml(9);
+    let mut world = world_with(
+        &pool,
+        FakeNoteReader::default().verdict(key.as_str(), valid(), Some(DIGEST)),
+        FakeDocumentDirectory::default(),
+    )
+    .await;
+    let closed = FakeClosedMonths(["2026-10-01".parse().unwrap()].into());
+    Arc::get_mut(&mut world.deps).unwrap().imports =
+        Arc::new(PgImportRepository::new(pool.clone()).with_closed_months(Arc::new(closed)));
+    let id = world.batch().await;
+    let (_, pdf) = world
+        .upload(id, "danfe.pdf", b"%PDF-1.7 danfe".to_vec())
+        .await
+        .unwrap();
+    PatchImportFileUseCase::new(world.deps.clone())
+        .handle(
+            &world.actor,
+            PatchImportFileRequest {
+                id,
+                file_id: pdf["id"].as_str().unwrap().parse().unwrap(),
+                fields: PdfFieldsInput {
+                    access_key: Some(key.as_str().to_string()),
+                    number: Some("9".to_string()),
+                    issuer_document: Some(SUPPLIER_CNPJ.to_string()),
+                    issuer_name: Some("Agropecuária".to_string()),
+                    issued_on: Some("2026-10-01".parse().unwrap()),
+                    total: Some(150_000),
+                    ..PdfFieldsInput::default()
+                },
+            },
+        )
+        .await
+        .unwrap();
+    let summary = world.confirm(id, vec![import(&pdf["id"])]).await.unwrap();
+    assert_eq!(summary[0]["status"], "imported");
+    assert_eq!(
+        world
+            .scalar("SELECT count(*) FROM fiscal.invoices WHERE late_remark IS NOT NULL")
+            .await,
+        1
+    );
+
+    let next = world.batch().await;
+    let (_, row) = world.upload(next, "n.xml", bytes).await.unwrap();
+    let summary = world.confirm(next, vec![import(&row["id"])]).await.unwrap();
+
+    assert_eq!(summary[0]["status"], "skipped");
+    assert_eq!(summary[0]["result_code"], "month_closed");
+    assert!(
+        summary[0]["message"]
+            .as_str()
+            .unwrap()
+            .contains("fechado no financeiro")
+    );
+}

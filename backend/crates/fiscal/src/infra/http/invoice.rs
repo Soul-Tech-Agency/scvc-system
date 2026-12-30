@@ -319,6 +319,9 @@ pub struct InvoiceData {
     signature: Option<String>,
     #[schema(required = true, example = "recipient")]
     company_role: Option<String>,
+    /// Set on a received note recorded after its month was closed
+    #[schema(required = true)]
+    late_remark: Option<String>,
     #[schema(required = true)]
     retained_until: Option<NaiveDate>,
     #[schema(required = true)]
@@ -390,6 +393,7 @@ impl InvoiceData {
             source: labels.source(invoice).map(str::to_string),
             signature: labels.signature(invoice).map(str::to_string),
             company_role: labels.company_role(invoice).map(str::to_string),
+            late_remark: labels.late_remark(invoice).map(str::to_string),
             retained_until: labels.retained_until(invoice),
             retention_ended: labels.retention_ended(invoice),
             created_at: invoice.created_at(),

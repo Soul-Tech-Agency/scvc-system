@@ -154,6 +154,7 @@ pub fn fiscal_ports(pool: &PgPool) -> fiscal::FiscalPorts {
         documents: Arc::new(FinanceDocumentDirectory::new(pool.clone())),
         members: Arc::new(PartyMemberDirectory::new(pool.clone())),
         keys: Arc::new(AuthIntegrationKeyDirectory::new(pool.clone())),
+        closed_months: Arc::new(FinanceClosedMonths::apart(pool)),
     }
 }
 

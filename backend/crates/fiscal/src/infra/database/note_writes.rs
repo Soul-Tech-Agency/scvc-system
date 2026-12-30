@@ -1,14 +1,19 @@
-use chrono::{DateTime, NaiveDate, Utc};
+use std::collections::BTreeSet;
+
+use chrono::{DateTime, Datelike, NaiveDate, Utc};
 use shared_kernel::events::{ActionPerformed, EventEnvelope, FiscalNoteChanged};
 use shared_kernel::nfe::Duplicata;
+use shared_kernel::period_lock::share_periods;
 use shared_kernel::value_objects::Document;
-use shared_kernel::{Caller, RepositoryError, UseCaseError};
+use shared_kernel::{Caller, PeriodScope, RepositoryError, UseCaseError};
 use sqlx::PgConnection;
 use uuid::Uuid;
 
+use crate::application::ports::closed_months::ClosedMonths;
 use crate::application::repositories::traits::import_repository::{
     FilePlace, NoteDetails, NoteFile, NoteOutcome, NoteWrite, TitleGuard, XmlChange,
 };
+use crate::application::usecases::invoice::today_brasilia;
 use crate::enterprise::entities::invoice::ReceivedData;
 use crate::enterprise::value_objects::access_key::AccessKey;
 use crate::enterprise::value_objects::invoice::{FileKind, InvoiceOperation};
@@ -36,6 +41,94 @@ struct ChangedRow {
     operation: Option<String>,
     operation_id: Option<Uuid>,
     issued_on: NaiveDate,
+    number: Option<i64>,
+    homologation: bool,
+}
+
+fn first_of_month(date: NaiveDate) -> NaiveDate {
+    date.with_day(1).unwrap_or(date)
+}
+
+/// The month keys first (ADR 0045 D2), then the closes read under them.
+async fn closed_among(
+    conn: &mut PgConnection,
+    closed_months: Option<&dyn ClosedMonths>,
+    company_id: Uuid,
+    dates: &[NaiveDate],
+) -> Result<Option<NaiveDate>, RepositoryError> {
+    let Some(port) = closed_months else {
+        return Ok(None);
+    };
+    let months: Vec<NaiveDate> = dates
+        .iter()
+        .map(|date| first_of_month(*date))
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect();
+    let periods: Vec<(Uuid, NaiveDate)> = months.iter().map(|month| (company_id, *month)).collect();
+    share_periods(conn, &periods).await?;
+    Ok(port.closed(company_id, &months).await?.first().copied())
+}
+
+/// Refuses changing or removing a received note of a closed month, or moving one into it.
+pub async fn refuse_closed(
+    conn: &mut PgConnection,
+    closed_months: Option<&dyn ClosedMonths>,
+    company_id: Uuid,
+    invoice_id: Uuid,
+    new_date: Option<NaiveDate>,
+) -> Result<(), RepositoryError> {
+    let issued_on: Option<NaiveDate> = sqlx::query_scalar(
+        "SELECT issued_on FROM fiscal.invoices
+         WHERE id = $1 AND company_id = $2 AND direction = 'received'",
+    )
+    .bind(invoice_id)
+    .bind(company_id)
+    .fetch_optional(&mut *conn)
+    .await?;
+    let Some(issued_on) = issued_on else {
+        return Ok(());
+    };
+    let dates: Vec<NaiveDate> = std::iter::once(issued_on).chain(new_date).collect();
+    match closed_among(conn, closed_months, company_id, &dates).await? {
+        None => Ok(()),
+        Some(month) => Err(RepositoryError::PeriodClosed {
+            message: format!(
+                "O mês {} está fechado no financeiro. Para lançar ou corrigir nesse mês, o dono precisa reabrir o mês.",
+                month.format("%m/%Y")
+            ),
+            scope: PeriodScope::Month,
+            month,
+            account_id: None,
+        }),
+    }
+}
+
+/// A new received note of a closed month is accepted, recorded in the current month.
+pub async fn mark_late(
+    conn: &mut PgConnection,
+    closed_months: Option<&dyn ClosedMonths>,
+    company_id: Uuid,
+    invoice_id: Uuid,
+    issued_on: NaiveDate,
+) -> Result<(), RepositoryError> {
+    let Some(month) = closed_among(conn, closed_months, company_id, &[issued_on]).await? else {
+        return Ok(());
+    };
+    sqlx::query(
+        "UPDATE fiscal.invoices SET recorded_month = $3, late_remark = $4
+         WHERE id = $1 AND company_id = $2",
+    )
+    .bind(invoice_id)
+    .bind(company_id)
+    .bind(first_of_month(today_brasilia()))
+    .bind(format!(
+        "Nota de {} lançada depois do fechamento.",
+        month.format("%m/%Y")
+    ))
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
 }
 
 pub async fn note_changed(
@@ -54,7 +147,10 @@ pub async fn note_changed(
                    (SELECT o.operation FROM fiscal.invoice_operations o WHERE o.invoice_id = i.id),
                    (SELECT o.operation_id FROM fiscal.invoice_operations o
                     WHERE o.invoice_id = i.id),
-                   i.issued_on",
+                   i.issued_on,
+                   CASE WHEN i.number ~ '^[0-9]{1,18}$' THEN i.number::bigint END AS number,
+                   COALESCE((SELECT s.environment = 'homologation' FROM fiscal.issued_invoices s
+                             WHERE s.invoice_id = i.id), false) AS homologation",
     )
     .bind(invoice_id)
     .bind(company_id)
@@ -87,6 +183,8 @@ pub async fn note_changed(
             version: row.version,
             issued_on: Some(row.issued_on),
             replay,
+            number: row.number,
+            homologation: row.homologation,
         },
     ))
 }
@@ -329,8 +427,9 @@ pub async fn apply(
     company_id: Uuid,
     write: &NoteWrite,
     guard: Option<&dyn TitleGuard>,
+    closed_months: Option<&dyn ClosedMonths>,
 ) -> Result<Applied, UseCaseError> {
-    apply_write(conn, caller, company_id, write, guard).await
+    apply_write(conn, caller, company_id, write, guard, closed_months).await
 }
 
 async fn apply_write(
@@ -339,6 +438,7 @@ async fn apply_write(
     company_id: Uuid,
     write: &NoteWrite,
     guard: Option<&dyn TitleGuard>,
+    closed_months: Option<&dyn ClosedMonths>,
 ) -> Result<Applied, UseCaseError> {
     match write {
         NoteWrite::Create {
@@ -385,6 +485,14 @@ async fn apply_write(
                 Err(error) => return Err(RepositoryError::from(error).into()),
                 Ok(_) => {}
             }
+            mark_late(
+                conn,
+                closed_months,
+                company_id,
+                invoice.id(),
+                invoice.issued_on(),
+            )
+            .await?;
             insert_files(conn, invoice.id(), files).await?;
             upsert_details(conn, company_id, invoice.id(), details).await?;
             replace_duplicatas(conn, company_id, invoice.id(), duplicatas).await?;
@@ -405,6 +513,8 @@ async fn apply_write(
             pdf,
             link: operation,
         } => {
+            let new_date = xml.as_ref().map(|xml| xml.data.issued_on);
+            refuse_closed(conn, closed_months, company_id, *invoice_id, new_date).await?;
             let removed: Option<bool> = sqlx::query_scalar(
                 "SELECT deleted_at IS NOT NULL FROM fiscal.invoices
                  WHERE id = $1 AND company_id = $2 AND direction = 'received'

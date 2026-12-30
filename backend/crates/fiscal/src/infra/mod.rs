@@ -8,6 +8,7 @@ pub mod jobs;
 use std::sync::Arc;
 
 use crate::application::gateways::nfe_gateway::NfeGateway;
+use crate::application::ports::closed_months::ClosedMonths;
 use crate::application::ports::company_directory::CompanyDirectory;
 use crate::application::ports::document_directory::DocumentDirectory;
 use crate::application::ports::finance_directory::FinanceDirectory;
@@ -33,6 +34,7 @@ pub struct FiscalPorts {
     pub documents: Arc<dyn DocumentDirectory>,
     pub members: Arc<dyn MemberDirectory>,
     pub keys: Arc<dyn IntegrationKeyDirectory>,
+    pub closed_months: Arc<dyn ClosedMonths>,
 }
 
 #[derive(Clone)]

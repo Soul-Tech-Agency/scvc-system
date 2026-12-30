@@ -6,7 +6,7 @@ use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
 use crate::application::repositories::traits::month_close_repository::{
-    MonthAccount, MonthCloseRepository, MonthsRecord,
+    MonthAccount, MonthCloseRepository, MonthMarkEntry, MonthsRecord,
 };
 use crate::application::usecases::bank_statement::ACCOUNT_READ;
 use crate::application::usecases::bank_statement::reconciliation::{
@@ -82,6 +82,7 @@ pub enum HistoryKind {
     AccountReopened,
     MonthClosed,
     MonthReopened,
+    ChangedAfterClose,
 }
 
 impl HistoryKind {
@@ -91,6 +92,7 @@ impl HistoryKind {
             HistoryKind::AccountReopened => "account_reopened",
             HistoryKind::MonthClosed => "month_closed",
             HistoryKind::MonthReopened => "month_reopened",
+            HistoryKind::ChangedAfterClose => "changed_after_close",
         }
     }
 }
@@ -102,6 +104,7 @@ pub struct HistoryEntry {
     pub by_name: Option<String>,
     pub account_name: Option<String>,
     pub reason: Option<String>,
+    pub invoice_number: Option<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -109,6 +112,7 @@ pub struct MonthDetail {
     pub month: NaiveDate,
     pub state: MonthState,
     pub changed_after_close: bool,
+    pub marks: Vec<MonthMarkEntry>,
     pub closed_at: Option<DateTime<Utc>>,
     pub closed_by_name: Option<String>,
     pub stock_locked: bool,
@@ -201,7 +205,7 @@ impl ListMonthsUseCase {
             data.push(MonthSummary {
                 month,
                 state: month_state(&record, month),
-                changed_after_close: false,
+                changed_after_close: record.live_marks().any(|mark| mark.month == month),
                 required_accounts: required.len(),
                 closed_accounts: required.iter().filter(|id| closed.contains(id)).count(),
             });
@@ -382,6 +386,7 @@ impl MonthReader {
                 by_name: name(close.closed_by),
                 account_name: account_name.clone(),
                 reason: None,
+                invoice_number: None,
             });
             if let Some(reopen) = &close.reopen {
                 history.push(HistoryEntry {
@@ -390,6 +395,7 @@ impl MonthReader {
                     by_name: name(reopen.by),
                     account_name,
                     reason: reasons.then(|| reopen.reason.clone()),
+                    invoice_number: None,
                 });
             }
         }
@@ -400,6 +406,7 @@ impl MonthReader {
                 by_name: name(close.closed_by),
                 account_name: None,
                 reason: None,
+                invoice_number: None,
             });
             if let Some(reopen) = &close.reopen {
                 history.push(HistoryEntry {
@@ -408,15 +415,32 @@ impl MonthReader {
                     by_name: name(reopen.by),
                     account_name: None,
                     reason: reasons.then(|| reopen.reason.clone()),
+                    invoice_number: None,
                 });
             }
         }
+        for mark in record.marks.iter().filter(|mark| mark.month == month) {
+            history.push(HistoryEntry {
+                kind: HistoryKind::ChangedAfterClose,
+                at: mark.occurred_at,
+                by_name: None,
+                account_name: None,
+                reason: None,
+                invoice_number: mark.invoice_number,
+            });
+        }
         history.sort_by(|a, b| b.at.cmp(&a.at).then(a.kind.order().cmp(&b.kind.order())));
 
+        let marks: Vec<MonthMarkEntry> = record
+            .live_marks()
+            .filter(|mark| mark.month == month)
+            .cloned()
+            .collect();
         Ok(MonthDetail {
             month,
             state: month_state(&record, month),
-            changed_after_close: false,
+            changed_after_close: !marks.is_empty(),
+            marks,
             closed_at: live_month.map(|close| close.closed_at),
             closed_by_name: live_month.and_then(|close| name(close.closed_by)),
             stock_locked: STOCK_LOCK_ACTIVE,
@@ -434,6 +458,7 @@ impl HistoryKind {
             HistoryKind::MonthClosed => 1,
             HistoryKind::AccountReopened => 2,
             HistoryKind::AccountClosed => 3,
+            HistoryKind::ChangedAfterClose => 4,
         }
     }
 }
