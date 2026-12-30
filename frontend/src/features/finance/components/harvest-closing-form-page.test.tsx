@@ -561,8 +561,8 @@ describe("HarvestClosingFormPage", () => {
   });
 
   it.each([
-    [1, "1 ticket manual desta safra espera aprovação", /Ver o ticket.*abre em outra aba/],
-    [3, "3 tickets manuais desta safra esperam aprovação", /Ver os tickets.*abre em outra aba/],
+    [1, "1 ticket manual desta safra espera aprovação.*só pode ser aprovado se um dono reabrir a safra\\.$", /Ver o ticket.*abre em outra aba/],
+    [3, "3 tickets manuais desta safra esperam aprovação.*só podem ser aprovados se um dono reabrir a safra\\.$", /Ver os tickets.*abre em outra aba/],
   ])("says how many manual tickets wait for approval, without blocking (%i)", async (tickets_awaiting_approval, words, link) => {
     servePreview(() => aPreview({ tickets_awaiting_approval }));
     serveClosings(() => []);

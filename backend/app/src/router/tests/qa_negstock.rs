@@ -735,6 +735,77 @@ async fn qa_harvest_closing_with_a_negative_owner_keeps_it_as_history(pool: PgPo
     assert_eq!(world.position().await["owing_total"], 0);
 }
 
+/// Which grains, days and company the closing asks the scale about.
+#[sqlx::test]
+async fn qa_the_closing_counts_only_its_harvests_manual_tickets_waiting_for_approval(pool: PgPool) {
+    let api = Running::start(pool).await;
+    let world = NegativeStockWorld::new(&api).await;
+    let (status, _, second) = api
+        .call(
+            "POST",
+            "/companies",
+            Some(&world.token),
+            None,
+            Some(json!({ "name": "Cerealista Dois", "document": SECOND_COMPANY_DOCUMENT, "kind": "grain_merchant" })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{second}");
+    let company = second["data"]["id"].as_str().unwrap();
+    let other = NegativeStockWorld::in_company(&api, &world.token, company).await;
+    let now = chrono::Utc::now();
+    let day = |ago: i64| {
+        let brasilia = now.with_timezone(&chrono_tz::America::Sao_Paulo);
+        (brasilia.date_naive() - chrono::TimeDelta::days(ago)).to_string()
+    };
+    let corn = world
+        .created("/products", json!({ "name": "Milho", "category": "grain", "subcategory": "corn", "unit": "kilogram" }))
+        .await;
+    let previous = world
+        .created("/harvests", json!({ "name": "Soja anterior", "crop": "soybean", "starts_on": day(200), "ends_on": day(31) }))
+        .await;
+    let chosen = Some(&world.harvest);
+    for (at, product, harvest, days_ago) in [
+        (&world, &world.soy, chosen, 40),
+        (&world, &world.soy, None, 5),
+        (&world, &world.soy, Some(&previous), 5),
+        (&world, &world.soy, None, 40),
+        (&world, &corn, None, 5),
+        (&other, &other.soy, Some(&other.harvest), 5),
+        (&other, &other.soy, None, 5),
+    ] {
+        at.created(
+            "/manual-tickets",
+            json!({
+                "direction": "inbound",
+                "product_id": product,
+                "own_stock": true,
+                "gross_weight_kg": 45_000,
+                "tare_weight_kg": 15_000,
+                "second_weighing_at": (now - chrono::TimeDelta::days(days_ago)).to_rfc3339(),
+                "harvest_id": harvest,
+                "reason": "paper_ticket"
+            }),
+        )
+        .await;
+    }
+    for change in [
+        "UPDATE weighing.manual_tickets SET approval_required = true",
+        "UPDATE weighing.ticket_stock
+         SET stock_status = 'rejected', stock_rejection = 'awaiting_approval'",
+    ] {
+        sqlx::query(change).execute(&api.pool).await.unwrap();
+    }
+
+    let preview = world
+        .get(&format!(
+            "/harvest-closings/preview?harvest_id={}",
+            world.harvest
+        ))
+        .await;
+
+    assert_eq!(preview["data"]["tickets_awaiting_approval"], 2, "{preview}");
+}
+
 #[sqlx::test]
 async fn qa_two_companies_never_see_each_others_negatives_and_the_rollout_keeps_each_ticket_in_its_company(
     pool: PgPool,

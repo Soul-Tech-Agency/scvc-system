@@ -615,7 +615,7 @@ describe("MovementPage, estorno of a manual movement", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
-  it("invalidates the harvest costs, the planting costs and the closing preview after an estorno", async () => {
+  it("invalidates the harvest costs, the planting costs and the harvest closings after an estorno", async () => {
     serveMovement();
     serveReverse(() => ok());
     vi.spyOn(notify, "success").mockImplementation(() => 1);
@@ -630,7 +630,7 @@ describe("MovementPage, estorno of a manual movement", () => {
     const keys = invalidate.mock.calls.map(([filters]) => filters?.queryKey);
     expect(keys).toContainEqual(harvestCostKeys.all);
     expect(keys).toContainEqual(plantingCostKeys.all);
-    expect(keys).toContainEqual(harvestClosingKeys.previews());
+    expect(keys).toContainEqual(harvestClosingKeys.all);
   });
 
   it("shows no Estornar without movement:create and says who can", async () => {

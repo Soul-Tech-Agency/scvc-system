@@ -23833,8 +23833,6 @@ export interface components {
              * @description The bill it had paid
              */
             title_id: string;
-            /** @description The proofs of its undone returns, also without `transaction:read` */
-            undone_proof_ids: string[];
         };
         TitleCustomerCreditMoveData: {
             /** Format: int64 */

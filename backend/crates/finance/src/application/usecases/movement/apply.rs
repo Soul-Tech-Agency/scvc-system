@@ -971,7 +971,8 @@ mod tests {
         RegisterSettlementRequest, RegisterSettlementUseCase,
     };
     use crate::application::usecases::settlement::remove::{
-        RemoveSettlementRequest, RemoveSettlementUseCase,
+        CORRECTION_OF_UNDONE, CORRECTION_OF_UNDONE_LOAD, RemoveSettlementRequest,
+        RemoveSettlementUseCase,
     };
     use crate::application::usecases::undo_check::{UndoTargets, check_undo};
     use crate::enterprise::entities::input_purchase::{InputPurchaseDraft, InputPurchaseItem};
@@ -4262,7 +4263,7 @@ mod tests {
 
         #[tokio::test]
         async fn a_payment_is_not_corrected_while_an_undone_load_waits_in_the_bill() {
-            for count in [1, 2] {
+            for (count, refusal) in [(1, CORRECTION_OF_UNDONE), (2, CORRECTION_OF_UNDONE_LOAD)] {
                 let kit = Kit::new();
                 let loads = loads(&kit, count).await;
                 let bill = bill_of(&kit, TitleOrigin::Fixation(loads.fixation_id));
@@ -4293,7 +4294,7 @@ mod tests {
                         message,
                     })) => {
                         assert_eq!(code, "correction_of_undone_operation");
-                        assert!(message.starts_with("Uma carga desta conta foi desfeita"));
+                        assert_eq!(message, refusal);
                     }
                     other => panic!("expected a refusal, got {other:?}"),
                 }

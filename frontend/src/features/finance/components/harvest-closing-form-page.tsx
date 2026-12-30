@@ -92,7 +92,7 @@ export const HARVEST_CLOSING_FORM_TEXTS = {
   chooseEntryNegative:
     "Não entra na sobra nem no resultado. O saldo continua negativo até você lançar a entrada que faltou.",
   missingHelp:
-    "Você pode fechar assim: as cargas continuam recusadas e sem venda. Para elas virarem venda, registre a entrada que falta antes de fechar. Depois de fechar, registre a entrada e relance cada ticket; se a entrada ou a carga for um ticket manual, um dono precisa reabrir a safra antes.",
+    "Você pode fechar assim: as cargas continuam recusadas e sem venda. Para elas virarem venda, registre a entrada que falta antes de fechar. Depois de fechar, registre a entrada e relance cada ticket; se a entrada for uma compra ou um ticket manual, ou se a carga for um ticket manual, um dono precisa reabrir a safra antes.",
   leftOut: "Deixadas de fora: continuam recusadas e sem venda.",
   included: "Cargas incluídas",
   minusStock: "Menos o estoque da companhia na safra",
@@ -836,8 +836,8 @@ function ClosingForm({
         />
         <TicketsLeftOut
           count={preview.tickets_awaiting_approval}
-          one="ticket manual desta safra espera aprovação. Se você fechar agora, ele fica fora do fechamento."
-          many="tickets manuais desta safra esperam aprovação. Se você fechar agora, eles ficam fora do fechamento."
+          one="ticket manual desta safra espera aprovação. Se você fechar agora, ele fica fora do fechamento e só pode ser aprovado se um dono reabrir a safra."
+          many="tickets manuais desta safra esperam aprovação. Se você fechar agora, eles ficam fora do fechamento e só podem ser aprovados se um dono reabrir a safra."
           href={`${TICKETS_PATH}?situacao=esperando_aprovacao&periodo=todos`}
         />
         {preview.products.map((product) => (

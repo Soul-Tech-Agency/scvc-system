@@ -172,7 +172,8 @@ pub async fn allow_moves(
         && title.open_amount() > 0
         && !title.origin().is_intercompany()
         && !waits_only_for_its_payments(repositories, title).await?;
-    let can_return = require_person(actor, "settlement:delete").is_ok();
+    let can_return =
+        require_person(actor, "settlement:delete").is_ok() && actor.has("transaction:read");
     for credit in credits {
         let left = credit.line.balance() > 0;
         credit.can_use = left && can_use;
