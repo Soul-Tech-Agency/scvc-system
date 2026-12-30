@@ -33,6 +33,7 @@ macro_rules! filtered_titles {
             open_amount!(),
             ") AS open_amount,
                   SUM(i.settled) AS settled_amount,
+                  t.reversed_by_offset_id IS NOT NULL AS retired,
                   MIN(i.due_on) FILTER (WHERE ",
             is_open!(),
             ") AS next_due_on,
@@ -73,27 +74,30 @@ macro_rules! filtered_titles {
              AND ($11::uuid IS NULL OR t.planting_id = $11)
            GROUP BY t.id
          ), filtered AS (
-           SELECT * FROM summary
+           SELECT summary.* FROM summary
+           CROSS JOIN LATERAL (
+             SELECT COALESCE(SUM(s.amount) FILTER (WHERE o.purpose <> 'reversal'), 0)
+                      AS not_charged,
+                    COALESCE(SUM(s.amount) FILTER (WHERE o.purpose = 'reversal'), 0) AS reversed
+             FROM finance.settlements s
+             JOIN finance.offsets o ON o.id = s.offset_id AND o.company_id = s.company_id
+             WHERE $10::text IN ('settled', 'not_charged', 'reversed')
+               AND summary.open_amount = 0
+               AND s.company_id = $1 AND s.title_id = summary.id
+               AND s.deleted_at IS NULL AND o.deleted_at IS NULL
+               AND o.purpose IN ('not_charged', 'creditor_forgave', 'intercompany_not_charged',
+                                 'reversal')
+           ) apart
            WHERE due_in_period
              AND ($10::text IS NULL
                OR ($10 = 'open' AND open_amount > 0)
                OR ($10 = 'overdue' AND overdue_amount > 0)
-               OR ($10 = 'settled' AND open_amount = 0 AND NOT (settled_amount > 0
-                    AND settled_amount = (SELECT COALESCE(SUM(s.amount), 0)
-                      FROM finance.settlements s
-                      JOIN finance.offsets o ON o.id = s.offset_id AND o.company_id = s.company_id
-                      WHERE s.company_id = $1 AND s.title_id = summary.id
-                        AND s.deleted_at IS NULL AND o.deleted_at IS NULL
-                        AND o.purpose IN ('not_charged', 'creditor_forgave',
-                                          'intercompany_not_charged'))))
-               OR ($10 = 'not_charged' AND open_amount = 0 AND settled_amount > 0
-                    AND settled_amount = (SELECT COALESCE(SUM(s.amount), 0)
-                      FROM finance.settlements s
-                      JOIN finance.offsets o ON o.id = s.offset_id AND o.company_id = s.company_id
-                      WHERE s.company_id = $1 AND s.title_id = summary.id
-                        AND s.deleted_at IS NULL AND o.deleted_at IS NULL
-                        AND o.purpose IN ('not_charged', 'creditor_forgave',
-                                          'intercompany_not_charged'))))
+               OR ($10 = 'settled' AND open_amount = 0 AND NOT retired
+                    AND settled_amount > not_charged + reversed)
+               OR ($10 = 'not_charged' AND open_amount = 0 AND NOT retired AND not_charged > 0
+                    AND settled_amount = not_charged + reversed)
+               OR ($10 = 'reversed' AND open_amount = 0
+                    AND (retired OR (reversed > 0 AND settled_amount = reversed))))
          )"
         )
     };
@@ -335,6 +339,7 @@ pub(super) fn status_text(status: TitleStatusFilter) -> &'static str {
         TitleStatusFilter::Overdue => "overdue",
         TitleStatusFilter::Settled => "settled",
         TitleStatusFilter::NotCharged => "not_charged",
+        TitleStatusFilter::Reversed => "reversed",
     }
 }
 

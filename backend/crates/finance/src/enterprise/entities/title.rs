@@ -201,18 +201,35 @@ fn number(mut drafts: Vec<InstallmentDraft>) -> Result<Vec<Installment>, DomainE
 
 /// #140 A2.6 `TitleStatus::derive`, W-8 (a): a title closed only by "Não cobrar" (its live
 /// `not_charged`, `creditor_forgave` and `intercompany_not_charged` add up to everything settled)
-/// is `not_charged`; any other title keeps its installments' status.
-pub fn title_status(title: &Title, live_not_charged: i64) -> &'static str {
+/// is `not_charged`; any other title keeps its installments' status. `reversed` is the live
+/// reversed share, never settled money (ADR 0042 D2.R 1).
+pub fn title_status(title: &Title, live_not_charged: i64, reversed: i64) -> &'static str {
     if title.is_reversed() {
         "reversed"
+    } else if let Some(status) = only_reversed(title.settled(), title.open_amount(), reversed) {
+        status
     } else if live_not_charged > 0
-        && live_not_charged == title.settled()
+        && live_not_charged + reversed == title.settled()
         && title.open_amount() == 0
     {
         "not_charged"
     } else {
         title.status().as_str()
     }
+}
+
+/// The installment's status by the same rule: `reversed` is its own reversed share.
+pub fn installment_status(installment: &Installment, reversed: i64) -> &'static str {
+    only_reversed(installment.settled(), installment.open(), reversed)
+        .unwrap_or_else(|| installment.status().as_str())
+}
+
+fn only_reversed(settled: i64, open: i64, reversed: i64) -> Option<&'static str> {
+    (reversed > 0 && reversed == settled).then_some(if open == 0 {
+        "reversed"
+    } else {
+        InstallmentStatus::Open.as_str()
+    })
 }
 
 pub fn title_reversed() -> DomainError {
@@ -1768,9 +1785,9 @@ mod tests {
         let mut closed = title(TitleOrigin::Manual, vec![installment("2026-04-10", 1_000)]);
         closed.settle(1, 1_000).unwrap();
 
-        assert_eq!(title_status(&closed, 1_000), "not_charged");
-        assert_eq!(title_status(&closed, 400), "settled");
-        assert_eq!(title_status(&closed, 0), "settled");
+        assert_eq!(title_status(&closed, 1_000, 0), "not_charged");
+        assert_eq!(title_status(&closed, 400, 0), "settled");
+        assert_eq!(title_status(&closed, 0, 0), "settled");
     }
 
     #[test]
@@ -1778,8 +1795,35 @@ mod tests {
         let mut partial = title(TitleOrigin::Manual, vec![installment("2026-04-10", 1_000)]);
         partial.settle(1, 400).unwrap();
 
-        assert_eq!(title_status(&partial, 400), partial.status().as_str());
-        assert_ne!(title_status(&partial, 400), "not_charged");
+        assert_eq!(title_status(&partial, 400, 0), partial.status().as_str());
+        assert_ne!(title_status(&partial, 400, 0), "not_charged");
+    }
+
+    #[test]
+    fn a_title_reversed_in_part_is_open_until_money_settles_it() {
+        let mut fixation = title(
+            TitleOrigin::Fixation(Uuid::now_v7()),
+            vec![
+                installment("2026-04-10", 600),
+                installment("2026-05-10", 400),
+            ],
+        );
+        fixation.settle(1, 600).unwrap();
+
+        assert_eq!(title_status(&fixation, 0, 600), "open");
+        assert_eq!(
+            installment_status(&fixation.installments()[0], 600),
+            "reversed"
+        );
+        assert_eq!(installment_status(&fixation.installments()[1], 0), "open");
+
+        fixation.settle(2, 100).unwrap();
+        assert_eq!(title_status(&fixation, 0, 600), "partial");
+
+        fixation.settle(2, 300).unwrap();
+        assert_eq!(title_status(&fixation, 0, 600), "settled");
+        assert_eq!(title_status(&fixation, 400, 600), "not_charged");
+        assert_eq!(title_status(&fixation, 0, 1_000), "reversed");
     }
 
     fn code<T: std::fmt::Debug>(result: Result<T, DomainError>) -> &'static str {
@@ -1896,7 +1940,7 @@ mod tests {
         assert_eq!(planned.settlements.len(), 2);
         assert_eq!(title.reversed_by_offset_id(), Some(planned.offset.id()));
         assert_eq!(title.open_amount(), 0);
-        assert_eq!(title_status(&title, 0), "reversed");
+        assert_eq!(title_status(&title, 0, 0), "reversed");
     }
 
     #[test]

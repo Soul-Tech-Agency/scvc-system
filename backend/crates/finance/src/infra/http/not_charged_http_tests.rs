@@ -19,6 +19,8 @@ use crate::enterprise::value_objects::title_origin::TitleOrigin;
 use crate::infra::database::repositories;
 use crate::infra::database::testing::migrate;
 
+mod partial_reversal;
+
 const REASON: &str = "Combinado com o dono: este serviço não será cobrado.";
 
 struct Http {

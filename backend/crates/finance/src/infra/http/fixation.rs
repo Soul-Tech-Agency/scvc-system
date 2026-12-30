@@ -8,7 +8,7 @@ use shared_kernel::{Actor, PageMeta, UseCaseError};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
-use super::common::FinanceState;
+use super::common::{FinanceState, fixation_title_status};
 use crate::application::usecases::Labels;
 use crate::application::usecases::fixation::FixationView;
 use crate::application::usecases::fixation::get::{GetFixationRequest, GetFixationUseCase};
@@ -64,7 +64,8 @@ impl FixationData {
             free_quantity: fixation.quantity() - view.used_quantity,
             receivable_id: receivable.map(|title| title.id()),
             receivable_amount: receivable.map(|title| title.amount()),
-            receivable_status: receivable.map(|title| title.status().as_str().to_string()),
+            receivable_status: receivable
+                .map(|title| fixation_title_status(title, labels).to_string()),
             created_at: fixation.created_at(),
         }
     }

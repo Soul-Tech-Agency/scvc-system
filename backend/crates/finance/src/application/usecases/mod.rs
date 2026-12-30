@@ -135,7 +135,6 @@ use crate::enterprise::entities::settlement::Settlement;
 use crate::enterprise::entities::title::Title;
 use crate::enterprise::value_objects::card_kind::CardKind;
 use crate::enterprise::value_objects::commission_origin::CommissionOrigin;
-use crate::enterprise::value_objects::commission_status::CommissionStatus;
 use crate::enterprise::value_objects::offset_purpose::OffsetPurpose;
 use crate::enterprise::value_objects::system_category::SystemCategory;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
@@ -509,6 +508,17 @@ pub struct Labels {
     open_pairs: Option<std::collections::HashSet<(Uuid, Uuid)>>,
     not_charged: HashMap<Uuid, Vec<NotChargedOfTitles>>,
     not_charged_shares: HashMap<(Uuid, i16), i64>,
+    reversed_shares: HashMap<(Uuid, i16), i64>,
+}
+
+fn share_of(shares: &HashMap<(Uuid, i16), i64>, title_id: Uuid, number: Option<i16>) -> i64 {
+    shares
+        .iter()
+        .filter(|((title, installment), _)| {
+            *title == title_id && number.is_none_or(|number| *installment == number)
+        })
+        .map(|(_, amount)| amount)
+        .sum()
 }
 
 impl Labels {
@@ -526,13 +536,13 @@ impl Labels {
     /// The live "Não cobrar" share of the title's installment (or of the whole title with
     /// `None`); amounts only, loaded for every title the labels carry.
     pub fn not_charged_share(&self, title_id: Uuid, number: Option<i16>) -> i64 {
-        self.not_charged_shares
-            .iter()
-            .filter(|((title, installment), _)| {
-                *title == title_id && number.is_none_or(|number| *installment == number)
-            })
-            .map(|(_, amount)| amount)
-            .sum()
+        share_of(&self.not_charged_shares, title_id, number)
+    }
+
+    /// What a reversal took from the title's installment (or from the whole title with `None`);
+    /// loaded with [`not_charged_share`](Self::not_charged_share) and never part of it.
+    pub fn reversed_share(&self, title_id: Uuid, number: Option<i16>) -> i64 {
+        share_of(&self.reversed_shares, title_id, number)
     }
 
     /// Whether the producer is the seller of an open contract of the product; `None` when the
@@ -972,7 +982,7 @@ pub async fn load_labels(
             .await?;
         found.sort_by_key(|commission| {
             (
-                commission.status() != CommissionStatus::Canceled,
+                commission.status().is_active(),
                 commission.created_at(),
                 commission.id(),
             )
@@ -1035,13 +1045,15 @@ pub async fn load_labels(
     share_ids.extend(labels.titles.values().map(Title::id));
     let share_ids = unique(share_ids);
     if !share_ids.is_empty() {
-        labels.not_charged_shares = repositories
+        for share in repositories
             .settlements
             .not_charged_shares(company_id, &share_ids)
             .await?
-            .into_iter()
-            .map(|share| ((share.title_id, share.installment_number), share.amount))
-            .collect();
+        {
+            let key = (share.title_id, share.installment_number);
+            labels.not_charged_shares.insert(key, share.amount);
+            labels.reversed_shares.insert(key, share.reversed);
+        }
     }
     let not_charged_ids = unique(ids.not_charged_titles);
     if !not_charged_ids.is_empty() {

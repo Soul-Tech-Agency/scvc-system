@@ -130,36 +130,42 @@ impl SettlementRepository for FakeFinance {
         title_ids: &[Uuid],
     ) -> Result<Vec<NotChargedShare>, RepositoryError> {
         let state = self.state();
-        let mut shares: std::collections::BTreeMap<(Uuid, i16), i64> = Default::default();
+        let mut shares: std::collections::BTreeMap<(Uuid, i16), (i64, i64)> = Default::default();
         for settlement in state.settlements.iter().filter(|settlement| {
             settlement.company_id() == company_id
                 && title_ids.contains(&settlement.title_id())
                 && !settlement.is_removed()
-                && settlement.offset_id().is_some_and(|offset_id| {
-                    state.offsets.iter().any(|offset| {
-                        offset.id() == offset_id
-                            && offset.company_id() == company_id
-                            && !offset.is_removed()
-                            && matches!(
-                                offset.purpose(),
-                                OffsetPurpose::NotCharged
-                                    | OffsetPurpose::CreditorForgave
-                                    | OffsetPurpose::IntercompanyNotCharged
-                            )
-                    })
-                })
         }) {
-            *shares
-                .entry((settlement.title_id(), settlement.installment_number()))
-                .or_default() += settlement.amount();
+            let Some(offset) = state.offsets.iter().find(|offset| {
+                Some(offset.id()) == settlement.offset_id()
+                    && offset.company_id() == company_id
+                    && !offset.is_removed()
+            }) else {
+                continue;
+            };
+            let key = (settlement.title_id(), settlement.installment_number());
+            match offset.purpose() {
+                OffsetPurpose::NotCharged
+                | OffsetPurpose::CreditorForgave
+                | OffsetPurpose::IntercompanyNotCharged => {
+                    shares.entry(key).or_default().0 += settlement.amount();
+                }
+                OffsetPurpose::Reversal => {
+                    shares.entry(key).or_default().1 += settlement.amount();
+                }
+                _ => {}
+            }
         }
         Ok(shares
             .into_iter()
-            .map(|((title_id, installment_number), amount)| NotChargedShare {
-                title_id,
-                installment_number,
-                amount,
-            })
+            .map(
+                |((title_id, installment_number), (amount, reversed))| NotChargedShare {
+                    title_id,
+                    installment_number,
+                    amount,
+                    reversed,
+                },
+            )
             .collect())
     }
 

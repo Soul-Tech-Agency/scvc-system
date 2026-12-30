@@ -174,7 +174,7 @@ impl CategoryRepository for FakeFinance {
     ) -> Result<Vec<CategoryTotals>, RepositoryError> {
         let state = self.state();
         let within = |date: NaiveDate| date >= from && date <= to;
-        let mut totals: HashMap<Uuid, (i64, i64, i64, i64)> = HashMap::new();
+        let mut totals: HashMap<Uuid, (i64, i64, i64, i64, i64)> = HashMap::new();
         let not_charged = |settlement: &crate::enterprise::entities::settlement::Settlement| {
             settlement.offset_id().is_some_and(|offset_id| {
                 state
@@ -191,6 +191,12 @@ impl CategoryRepository for FakeFinance {
                     })
             })
         };
+        let is_reversal = |settlement: &crate::enterprise::entities::settlement::Settlement| {
+            state
+                .offsets
+                .iter()
+                .any(|offset| settlement.offset_id() == Some(offset.id()) && offset.is_reversal())
+        };
         for title in state
             .titles
             .iter()
@@ -200,20 +206,37 @@ impl CategoryRepository for FakeFinance {
                 .installments()
                 .iter()
                 .filter(|installment| !title.is_reversed() && within(installment.due_on()))
-                .map(|installment| installment.amount())
+                .map(|installment| {
+                    let reversed: i64 = state
+                        .settlements
+                        .iter()
+                        .filter(|settlement| {
+                            settlement.title_id() == title.id()
+                                && settlement.installment_number() == installment.number()
+                                && !settlement.is_removed()
+                                && is_reversal(settlement)
+                        })
+                        .map(|settlement| settlement.amount())
+                        .sum();
+                    installment.amount() - reversed
+                })
                 .sum();
             let settled = state.settlements.iter().filter(|settlement| {
                 settlement.title_id() == title.id()
                     && !settlement.is_removed()
                     && within(settlement.settled_on())
-                    && !state.offsets.iter().any(|offset| {
-                        settlement.offset_id() == Some(offset.id()) && offset.is_reversal()
-                    })
             });
-            let (waived, done): (Vec<_>, Vec<_>) =
-                settled.partition(|settlement| not_charged(settlement));
+            let (reversed, settled): (Vec<_>, Vec<_>) =
+                settled.partition(|settlement| is_reversal(settlement));
+            let (waived, done): (Vec<_>, Vec<_>) = settled
+                .into_iter()
+                .partition(|settlement| not_charged(settlement));
             let entry = totals.entry(title.category_id()).or_default();
             entry.0 += due;
+            entry.4 += reversed
+                .iter()
+                .map(|settlement| settlement.amount())
+                .sum::<i64>();
             entry.1 += done.iter().map(|settlement| settlement.net()).sum::<i64>();
             entry.3 += done
                 .iter()
@@ -250,7 +273,7 @@ impl CategoryRepository for FakeFinance {
         Ok(categories
             .into_iter()
             .map(|category| {
-                let (due, done, not_charged, paid_by_other) =
+                let (due, done, not_charged, paid_by_other, reversed) =
                     totals.get(&category.id()).copied().unwrap_or_default();
                 CategoryTotals {
                     category_id: category.id(),
@@ -258,6 +281,7 @@ impl CategoryRepository for FakeFinance {
                     done,
                     not_charged,
                     paid_by_other,
+                    reversed,
                 }
             })
             .collect())

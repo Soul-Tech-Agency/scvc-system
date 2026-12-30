@@ -287,7 +287,7 @@ test.describe("Contas a pagar and a receber: the lists", () => {
     await expect(page.getByText("Mostra as contas com alguma parcela que vence no período.")).toBeVisible();
     await page.keyboard.press("Escape");
     await filters.getByRole("combobox", { name: "Situação: Em aberto" }).click();
-    await expect(page.getByRole("option")).toHaveText(["Em aberto", "Vencidas", "Recebidas", "Todas"]);
+    await expect(page.getByRole("option")).toHaveText(["Em aberto", "Vencidas", "Recebidas", "Estornadas", "Todas"]);
     await page.keyboard.press("Escape");
     await expectAccessible(page);
   });

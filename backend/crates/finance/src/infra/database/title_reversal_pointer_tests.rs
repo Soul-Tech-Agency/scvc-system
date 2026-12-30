@@ -236,7 +236,7 @@ async fn a_full_reversal_retires_the_title_in_one_commit(pool: PgPool) {
 
     assert_eq!(title.reversed_by_offset_id(), Some(offset.id()));
     assert_eq!(title.open_amount(), 0);
-    assert_eq!(title_status(&title, 0), "reversed");
+    assert_eq!(title_status(&title, 0, 0), "reversed");
     let stored = repositories
         .settlements
         .offset(kit.company_id, offset.id())

@@ -105,7 +105,8 @@ export function TitleStatusBadge({ status, kind, origin }: { status: string; kin
     );
   }
   if (status === "reversed") return <StatusBadge variant="secondary" icon={Undo2} label="Estornado" />;
-  return <StatusBadge variant="outline" icon={CircleDashed} label="Em aberto" />;
+  if (status === "open") return <StatusBadge variant="outline" icon={CircleDashed} label="Em aberto" />;
+  return <StatusBadge variant="outline" icon={CircleHelp} label={status} />;
 }
 
 export function CommissionStatusBadge({ status }: { status: string }) {
@@ -113,6 +114,7 @@ export function CommissionStatusBadge({ status }: { status: string }) {
   if (status === "earned") return <StatusBadge variant="success" icon={CircleCheck} label="Ganha" />;
   if (status === "canceled") return <StatusBadge variant="outline" icon={Ban} label="Cancelada" />;
   if (status === "reverted") return <StatusBadge variant="secondary" icon={Undo2} label="Revertida" />;
+  if (status === "reversed") return <StatusBadge variant="outline" icon={Undo2} label="Estornada" />;
   return <StatusBadge variant="outline" icon={CircleHelp} label={status} />;
 }
 

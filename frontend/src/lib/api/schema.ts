@@ -8851,6 +8851,13 @@ export interface components {
              * @example 0
              */
             paid_by_other: number;
+            /**
+             * Format: int64
+             * @description "Estornado": what reversals took back in the period from its titles, in part or in full.
+             *     `due` already leaves it out: show it, never deduct it from `due`
+             * @example 0
+             */
+            reversed: number;
             system_key: string | null;
         };
         CategoryUpdateBody: {
@@ -12634,6 +12641,11 @@ export interface components {
             reimbursement?: components["schemas"]["InstallmentReimbursementData"] | null;
             /**
              * Format: int64
+             * @description The part of `settled` a reversal took back ("Estornado"): neither money nor "Não cobrado"
+             */
+            reversed: number;
+            /**
+             * Format: int64
              * @description Every live settlement, "Não cobrar" included (the stored truth; `open` = `amount` − `settled`)
              */
             settled: number;
@@ -12642,7 +12654,10 @@ export interface components {
              * @description The money part of `settled` (display)
              */
             settled_money: number;
-            /** @example open */
+            /**
+             * @description `open`, `partial`, `settled`, or `reversed` (closed only by a reversal)
+             * @example open
+             */
             status: string;
         };
         InstallmentReimbursementData: {
@@ -20518,13 +20533,19 @@ export interface components {
             purchase_request_number: string | null;
             /**
              * Format: int64
+             * @description "Estornado": what a reversal took back, in part or in full. `amount` = `settled_amount` +
+             *     `not_charged_amount` + `reversed_amount` + `open_amount`
+             */
+            reversed_amount: number;
+            /**
+             * Format: int64
              * @description What was settled with money (payments, inter-company, barter): every live settlement but
-             *     the "Não cobrar" ones
+             *     the "Não cobrar" ones and the reversed share
              */
             settled_amount: number;
             /**
              * @description `open`, `partial`, `settled`, `not_charged` (closed only by "Não cobrar", #140 W-8 (a)), or
-             *     `reversed` ("Estornado": closed for good by a reversal, ADR 0042 D2.R 1)
+             *     `reversed` ("Estornado": closed only by a reversal, ADR 0042 D2.R 1)
              * @example partial
              */
             status: string;
@@ -20608,7 +20629,15 @@ export interface components {
             open_amount: number;
             /** @example manual */
             origin: string;
-            /** Format: int64 */
+            /**
+             * Format: int64
+             * @description "Estornado": what a reversal took back; `amount` = settled + reversed + open
+             */
+            reversed_amount: number;
+            /**
+             * Format: int64
+             * @description Without what a reversal took back
+             */
             settled_amount: number;
             /** Format: uuid */
             title_id: string;
@@ -29453,7 +29482,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The brokers' commissions, latest `earned_on` first, then `created_at` and `id`; `from` and `to` are dates on `earned_on`; `status` is `pending` (a percentage waiting for its delivery's price), `earned`, `canceled`, or `reverted` (its delivery was undone after the broker's payable was paid, kept for the user to settle by hand). Each one carries its contract, its broker, its delivery (`origin` and `origin_id`: `purchase` or `sale` with its id, `sale_allocation` with the id of the sale's allocation to the contract, `null` for the `fixed` amount; `origin_sale_id` the sale of a `sale_allocation` commission, `null` otherwise), and its brokerage's `due_on` and payable (`title_id`, `title_status`), all three `null` while the brokerage has no date ("a pagar, sem data"). `meta.totals` sums the whole filtered set: `earned` (earned and reverted commissions), `without_due_date` (those of brokerages without a date), `open` and `settled` (those of brokerages with a date, the payable's payments counted against the oldest commissions first) */
+            /** @description The brokers' commissions, latest `earned_on` first, then `created_at` and `id`; `from` and `to` are dates on `earned_on`; `status` is `pending` (a percentage waiting for its delivery's price), `earned`, `canceled`, `reverted` (its delivery was undone after the broker's payable was paid, kept for the user to settle by hand), or `reversed` ("Estornada": taken back by a reversal, counted in no total). Each one carries its contract, its broker, its delivery (`origin` and `origin_id`: `purchase` or `sale` with its id, `sale_allocation` with the id of the sale's allocation to the contract, `null` for the `fixed` amount; `origin_sale_id` the sale of a `sale_allocation` commission, `null` otherwise), and its brokerage's `due_on` and payable (`title_id`, `title_status`), all three `null` while the brokerage has no date ("a pagar, sem data"). `meta.totals` sums the whole filtered set: `earned` (earned and reverted commissions), `without_due_date` (those of brokerages without a date), `open` and `settled` (those of brokerages with a date, the payable's payments counted against the oldest commissions first) */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -38650,7 +38679,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Every category not removed, by kind, then name: `due`, the installments of its titles due in the period; `done`, what was settled in the period on its titles (amount + interest − discount) plus its manual transactions in the period, never a "Não cobrar"; `not_charged`, the live "Não cobrado" and "Perdoado pelo credor" settled in the period on its titles; `paid_by_other`, the part of `done` paid with someone else's card and not paid back */
+            /** @description Every category not removed, by kind, then name: `due`, the installments of its titles due in the period, less what a reversal took from them; `done`, what was settled in the period on its titles (amount + interest − discount) plus its manual transactions in the period, never a "Não cobrar"; `not_charged`, the live "Não cobrado" and "Perdoado pelo credor" settled in the period on its titles; `paid_by_other`, the part of `done` paid with someone else's card and not paid back; `reversed`, what reversals took back in the period from its titles, already out of `due` */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -74008,7 +74037,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The company's titles not removed, by the next open due date (settled ones last), then latest first. `status`: `open` (anything left to settle, partial and overdue included), `overdue` (an open installment past its due date), `settled`, or `not_charged` (closed only by "Não cobrar", never in `settled`); `not_charged=true` keeps the titles with a live "Não cobrar"; `from` and `to` keep the titles with an installment due in the period; `origin` is `manual`, `purchase`, `sale`, `fixation`, `withdrawal`, `freight`, `input_purchase`, `brokerage`, `monthly_withholding`, or another origin a title answers; `origin=sale` also keeps the receivables of a sale's shares (`sale_allocation`). Each title carries `origin_sale_id`, the sale of a `sale_allocation` title (`null` for every other origin). `meta.totals` sums what is left to settle in the whole filtered set, and the overdue part of it */
+            /** @description The company's titles not removed, by the next open due date (settled ones last), then latest first. `status`: `open` (anything left to settle, partial and overdue included), `overdue` (an open installment past its due date), `settled`, `not_charged` (closed only by "Não cobrar", never in `settled`), or `reversed` ("Estornado": closed only by a reversal, in neither of the two); `not_charged=true` keeps the titles with a live "Não cobrar"; `from` and `to` keep the titles with an installment due in the period; `origin` is `manual`, `purchase`, `sale`, `fixation`, `withdrawal`, `freight`, `input_purchase`, `brokerage`, `monthly_withholding`, or another origin a title answers; `origin=sale` also keeps the receivables of a sale's shares (`sale_allocation`). Each title carries `origin_sale_id`, the sale of a `sale_allocation` title (`null` for every other origin). `meta.totals` sums what is left to settle in the whole filtered set, and the overdue part of it */
             200: {
                 headers: {
                     [name: string]: unknown;

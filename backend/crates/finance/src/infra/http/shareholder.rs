@@ -73,7 +73,10 @@ pub struct TitleLineData {
     #[schema(required = true)]
     next_due_on: Option<NaiveDate>,
     amount: i64,
+    /// Without what a reversal took back
     settled_amount: i64,
+    /// "Estornado": what a reversal took back; `amount` = settled + reversed + open
+    reversed_amount: i64,
     open_amount: i64,
 }
 
@@ -87,6 +90,7 @@ impl TitleLineData {
             next_due_on: line.next_due_on,
             amount: line.amount,
             settled_amount: line.settled_amount,
+            reversed_amount: line.reversed_amount,
             open_amount: line.open_amount,
         }
     }

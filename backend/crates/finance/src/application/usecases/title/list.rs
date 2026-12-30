@@ -127,7 +127,9 @@ mod tests {
 
     use super::*;
     use crate::application::usecases::fixtures::{Kit, date};
+    use crate::enterprise::entities::offset::ReversalDraft;
     use crate::enterprise::entities::title::{InstallmentDraft, TitleDraft};
+    use crate::enterprise::value_objects::reversal_reason::ReversalReason;
     use crate::enterprise::value_objects::title_kind::TitleKind;
     use crate::enterprise::value_objects::title_origin::TitleOrigin;
 
@@ -204,6 +206,60 @@ mod tests {
         assert_eq!(response.totals.open_amount, 2_500);
         assert_eq!(response.totals.overdue_amount, 1_000);
         assert!(partial.next_due_on().is_some());
+    }
+
+    #[tokio::test]
+    async fn a_reversed_title_has_its_own_filter_and_its_share_is_never_not_charged() {
+        let kit = Kit::new();
+        let mut title = Title::new(TitleDraft {
+            company_id: kit.company_id,
+            kind: TitleKind::Receivable,
+            partner_id: Some(kit.buyer),
+            description: "Fixação",
+            category_id: kit.income().id(),
+            origin: TitleOrigin::Fixation(Uuid::now_v7()),
+            installments: vec![InstallmentDraft {
+                due_on: date("2999-01-10"),
+                amount: 1_000,
+            }],
+        })
+        .unwrap();
+        let planned = title
+            .reverse(ReversalDraft {
+                settled_on: today(),
+                reason: ReversalReason::FixationReleased,
+                month_closed: false,
+                created_by: None,
+                sale_id: None,
+                amount: Some(1_000),
+            })
+            .unwrap();
+        kit.store.seed(|state| {
+            state.titles.push(title.clone());
+            state.offsets.push(planned.offset);
+            state.settlements.extend(planned.settlements);
+        });
+        let usecase = ListTitlesUseCase::new(kit.repositories.clone(), kit.ports.clone());
+
+        for (status, listed) in [("settled", 0), ("not_charged", 0), ("reversed", 1)] {
+            let response = usecase
+                .handle(
+                    &kit.member(&["title:read"]),
+                    ListTitlesRequest {
+                        status: Some(status.to_string()),
+                        ..request()
+                    },
+                )
+                .await
+                .unwrap();
+
+            assert_eq!(response.data.len(), listed, "{status}");
+            if listed == 1 {
+                let share = response.labels.reversed_share(title.id(), Some(1));
+                assert_eq!(share, 1_000);
+                assert_eq!(response.labels.not_charged_share(title.id(), None), 0);
+            }
+        }
     }
 
     #[tokio::test]

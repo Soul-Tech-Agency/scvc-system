@@ -88,7 +88,7 @@ export function commissionSentence({
   return `${earns} Ainda não há data de pagamento: ${waits}`;
 }
 
-export const COMMISSION_STATUSES = ["pending", "earned", "canceled", "reverted"] as const;
+export const COMMISSION_STATUSES = ["pending", "earned", "canceled", "reverted", "reversed"] as const;
 export type CommissionStatus = (typeof COMMISSION_STATUSES)[number];
 
 export function isCommissionStatus(value: unknown): value is CommissionStatus {
@@ -100,6 +100,7 @@ export const COMMISSION_STATUS_TEXTS: Readonly<Record<CommissionStatus, { badge:
   earned: { badge: "Ganha", filter: "Ganhas" },
   canceled: { badge: "Cancelada", filter: "Canceladas" },
   reverted: { badge: "Revertida", filter: "Revertidas" },
+  reversed: { badge: "Estornada", filter: "Estornadas" },
 };
 
 export const WITHOUT_DUE_DATE = "a pagar, sem data";

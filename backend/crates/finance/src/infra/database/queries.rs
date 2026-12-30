@@ -8,6 +8,7 @@ use uuid::Uuid;
 
 use super::document_repository::is_payroll_payment;
 use super::expense_refunds::{expense_refunds, refunded_by_category};
+use super::figure_rules::reversed_shares;
 use super::sale_repository::{SaleRow, assemble};
 use crate::application::queries::board_price::BoardPriceInEffect;
 use crate::application::queries::category::{CategoryExpense, CategorySummary};
@@ -285,9 +286,12 @@ pub async fn find_category_expenses(
         ", ",
         refunded_by_category!("$3", "$4"),
         ", due AS MATERIALIZED (
-           SELECT t.category_id, SUM(i.amount) AS amount
+           SELECT t.category_id, SUM(i.amount) - COALESCE(SUM(v.amount), 0) AS amount
            FROM finance.titles t
            JOIN finance.installments i ON i.title_id = t.id
+           LEFT JOIN ",
+        reversed_shares!(),
+        " v ON v.title_id = i.title_id AND v.installment_number = i.number
            WHERE t.company_id = $1 AND t.category_id = ANY($2) AND t.deleted_at IS NULL
              AND t.reversed_by_offset_id IS NULL AND i.due_on BETWEEN $3 AND $4
            GROUP BY t.category_id

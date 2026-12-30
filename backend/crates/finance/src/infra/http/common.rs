@@ -10,7 +10,7 @@ use uuid::Uuid;
 use crate::application::repositories::traits::card_repository::CardLabel;
 use crate::application::usecases::brokerage::{RateInput, RateValueInput};
 use crate::application::usecases::{Labels, Ports, Repositories};
-use crate::enterprise::entities::title::Title;
+use crate::enterprise::entities::title::{Title, title_status};
 use crate::enterprise::value_objects::calendar::today;
 use crate::enterprise::value_objects::commission_rate::CommissionRate;
 use crate::enterprise::value_objects::value_left::ValueLeft;
@@ -74,16 +74,15 @@ pub struct TitleSummaryData {
 }
 
 impl TitleSummaryData {
-    /// `live_not_charged`: the title's live "Não cobrar" sum, for its status (#140 W-8 (a)).
-    pub fn of(title: Option<&Title>, live_not_charged: i64) -> Self {
+    /// `live_not_charged` and `reversed`: the title's live "Não cobrar" and reversed sums, for its
+    /// status (#140 W-8 (a)).
+    pub fn of(title: Option<&Title>, live_not_charged: i64, reversed: i64) -> Self {
         Self {
             title_id: title.map(Title::id),
             title_description: title.map(|title| title.description().to_string()),
             title_amount: title.map(Title::amount),
-            title_status: title.map(|title| {
-                crate::enterprise::entities::title::title_status(title, live_not_charged)
-                    .to_string()
-            }),
+            title_status: title
+                .map(|title| title_status(title, live_not_charged, reversed).to_string()),
             title_overdue: title.map(|title| title.is_overdue(today())),
             title_next_due_on: title.and_then(Title::next_due_on),
             title_installments_count: title.map(|title| title.installments().len()),
@@ -96,8 +95,14 @@ impl TitleSummaryData {
         Self::of(
             title,
             title.map_or(0, |title| labels.not_charged_share(title.id(), None)),
+            title.map_or(0, |title| labels.reversed_share(title.id(), None)),
         )
     }
+}
+
+/// The status of a fixation's receivable: what a reversal took from it is not received money.
+pub fn fixation_title_status(title: &Title, labels: &Labels) -> &'static str {
+    title_status(title, 0, labels.reversed_share(title.id(), None))
 }
 
 #[derive(Debug, Serialize, ToSchema)]

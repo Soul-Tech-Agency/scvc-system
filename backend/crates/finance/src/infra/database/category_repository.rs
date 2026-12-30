@@ -7,7 +7,7 @@ use uuid::Uuid;
 
 use super::corrupt;
 use super::expense_refunds::{expense_refunds, refunded_by_category};
-use super::figure_rules::{is_charged, is_own_category, settled_amount};
+use super::figure_rules::{is_charged, is_own_category, reversed_shares, settled_amount};
 use crate::application::repositories::traits::category_repository::{
     CategoryRepository, CategoryTotals,
 };
@@ -308,15 +308,18 @@ impl CategoryRepository for PgCategoryRepository {
         from: NaiveDate,
         to: NaiveDate,
     ) -> Result<Vec<CategoryTotals>, RepositoryError> {
-        let rows: Vec<(Uuid, i64, i64, i64, i64)> = sqlx::query_as(concat!(
+        let rows: Vec<(Uuid, i64, i64, i64, i64, i64)> = sqlx::query_as(concat!(
             "WITH ",
             expense_refunds!(),
             ", ",
             refunded_by_category!("$2", "$3"),
             ", due AS MATERIALIZED (
-               SELECT t.category_id, SUM(i.amount) AS amount
+               SELECT t.category_id, SUM(i.amount) - COALESCE(SUM(v.amount), 0) AS amount
                FROM finance.titles t
                JOIN finance.installments i ON i.title_id = t.id
+               LEFT JOIN ",
+            reversed_shares!(),
+            " v ON v.title_id = i.title_id AND v.installment_number = i.number
                WHERE t.company_id = $1 AND t.deleted_at IS NULL
                  AND t.reversed_by_offset_id IS NULL AND i.due_on BETWEEN $2 AND $3
                GROUP BY t.category_id
@@ -330,7 +333,9 @@ impl CategoryRepository for PgCategoryRepository {
                         WHERE o.deleted_at IS NULL
                           AND o.purpose IN ('not_charged', 'creditor_forgave',
                                             'intercompany_not_charged')) AS not_charged,
-                      SUM(s.amount) FILTER (WHERE o.purpose = 'paid_by_other') AS paid_by_other
+                      SUM(s.amount) FILTER (WHERE o.purpose = 'paid_by_other') AS paid_by_other,
+                      SUM(s.amount) FILTER (
+                        WHERE o.deleted_at IS NULL AND o.purpose = 'reversal') AS reversed
                FROM finance.titles t
                JOIN finance.settlements s ON s.title_id = t.id
                LEFT JOIN finance.offsets o ON o.id = s.offset_id AND o.company_id = s.company_id
@@ -349,7 +354,8 @@ impl CategoryRepository for PgCategoryRepository {
                     (COALESCE(settled.amount, 0) + COALESCE(manual.amount, 0)
                      - COALESCE(refunded.amount, 0))::bigint AS done,
                     COALESCE(settled.not_charged, 0)::bigint AS not_charged,
-                    COALESCE(settled.paid_by_other, 0)::bigint AS paid_by_other
+                    COALESCE(settled.paid_by_other, 0)::bigint AS paid_by_other,
+                    COALESCE(settled.reversed, 0)::bigint AS reversed
              FROM finance.categories c
              LEFT JOIN due ON due.category_id = c.id
              LEFT JOIN settled ON settled.category_id = c.id
@@ -369,12 +375,13 @@ impl CategoryRepository for PgCategoryRepository {
         Ok(rows
             .into_iter()
             .map(
-                |(category_id, due, done, not_charged, paid_by_other)| CategoryTotals {
+                |(category_id, due, done, not_charged, paid_by_other, reversed)| CategoryTotals {
                     category_id,
                     due,
                     done,
                     not_charged,
                     paid_by_other,
+                    reversed,
                 },
             )
             .collect())
