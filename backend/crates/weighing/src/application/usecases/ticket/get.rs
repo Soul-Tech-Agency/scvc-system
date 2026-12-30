@@ -5,7 +5,7 @@ use uuid::Uuid;
 
 use super::{TicketLabels, TicketSources};
 use crate::application::repositories::traits::ticket_repository::{
-    PossibleDuplicate, RedoView, TicketRepository,
+    HeldTicket, PossibleDuplicate, RedoView, TicketRepository,
 };
 use crate::enterprise::entities::ticket::Ticket;
 
@@ -18,6 +18,7 @@ pub struct GetTicketResponse {
     pub labels: TicketLabels,
     pub redos: Vec<RedoView>,
     pub possible_duplicates: Vec<PossibleDuplicate>,
+    pub held: Vec<HeldTicket>,
 }
 
 pub struct GetTicketUseCase {
@@ -65,12 +66,17 @@ impl GetTicketUseCase {
             .ticket_repository
             .possible_duplicates(actor.company_id(), &[ticket.id()])
             .await?;
+        let held = self
+            .ticket_repository
+            .old_ones_in_review(actor.company_id(), &[ticket.id()])
+            .await?;
 
         Ok(GetTicketResponse {
             data: ticket,
             labels,
             redos,
             possible_duplicates,
+            held,
         })
     }
 }

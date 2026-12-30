@@ -29,6 +29,7 @@ import {
 } from "lucide-react";
 
 import { StatusBadge } from "@/components/shared/status-badge";
+import { useActiveCompany } from "@/lib/account/active-company-context";
 import { formatQuantity } from "@/lib/units";
 
 import {
@@ -355,9 +356,15 @@ export function CommercialStatusBadge({
   return <StatusBadge variant="outline" icon={CircleDashed} label={status} />;
 }
 
+export function WithdrawalStatusBadge({ status }: { status: string }) {
+  const isFarm = useActiveCompany()?.company.kind === "farm";
+  return isFarm ? <InputPurchaseStatusBadge status={status} /> : <CommercialStatusBadge status={status} record="withdrawal" />;
+}
+
 export function ShareholderBadge({ withdrawal }: { withdrawal: Pick<Withdrawal, "fee_exemption" | "charge"> }) {
+  const isFarm = useActiveCompany()?.company.kind === "farm";
   const kind = shareholderCase(withdrawal);
-  if (kind === null) return null;
+  if (isFarm || kind === null) return null;
   return kind === "manual" ? (
     <StatusBadge variant="outline" icon={PencilLine} label={SHAREHOLDER_TEXTS.manualBadge} />
   ) : (

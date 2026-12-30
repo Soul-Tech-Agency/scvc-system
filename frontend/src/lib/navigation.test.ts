@@ -33,7 +33,7 @@ describe("visibleNavigation", () => {
   ];
   const COMMERCIAL = [
     "Comercial",
-    ["Contratos", "Compras", "Vendas", "Posição da safra"],
+    ["Contratos", "Compras", "Vendas", "Retiradas", "Posição da safra"],
   ];
   const MERCHANT_COMMERCIAL = [
     "Comercial",
@@ -297,7 +297,7 @@ describe("visibleNavigation", () => {
       ["Companhia", ["Dados da companhia", "Assistentes conectados"]],
     ]);
     expect(labels(visibleNavigation("farm", restricted("withdrawal:read", "sale:read")))).toEqual([
-      ["Comercial", ["Vendas"]],
+      ["Comercial", ["Vendas", "Retiradas"]],
       ["Tarefas", ["Minhas tarefas"]],
       ["Companhia", ["Dados da companhia", "Assistentes conectados"]],
     ]);

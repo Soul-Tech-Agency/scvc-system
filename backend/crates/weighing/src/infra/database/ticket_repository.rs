@@ -30,10 +30,10 @@ use super::write_idempotency::{self, WRITE_IDEMPOTENCY};
 use super::{INBOX, corrupt, foreign_key_conflict, like_pattern, ticket_alerts};
 use crate::application::repositories::traits::ticket_repository::{
     Admission, Admit, AdmitManual, AlertBatch, ApprovalFilter, AutoReversalDigest, AwaitingScale,
-    CapNotice, CoveringExit, Decide, DecideMark, DueRemoval, Duplicates, ExitChoice, ManualChoices,
-    ManualSlot, NearestExits, PossibleDuplicate, PresenceVerdict, Recorded, RedoView, RedoWrite,
-    ReversalCap, ScaleEvent, ScaleReviewSummary, StockAnswer, TicketAliases, TicketFilter,
-    TicketKey, TicketRepository,
+    CapNotice, CoveringExit, Decide, DecideMark, DueRemoval, Duplicates, ExitChoice, HeldTicket,
+    ManualChoices, ManualSlot, NearestExits, PossibleDuplicate, PresenceVerdict, Recorded,
+    RedoView, RedoWrite, ReversalCap, ScaleEvent, ScaleReviewSummary, StockAnswer, TicketAliases,
+    TicketFilter, TicketKey, TicketRepository,
 };
 use crate::enterprise::entities::scale_change::{ScaleChange, ScaleChangeRecord};
 use crate::enterprise::entities::scale_redo::{ScaleRedo, ScaleRedoRecord};
@@ -3032,13 +3032,14 @@ impl TicketRepository for PgTicketRepository {
         &self,
         company_id: Uuid,
         ids: &[Uuid],
-    ) -> Result<Vec<(Uuid, String)>, RepositoryError> {
-        let rows: Vec<(Uuid, Option<String>)> = sqlx::query_as(concat!(
-            "SELECT t.id, (SELECT o.scale_code",
-            old_one_in_review!(),
-            " ORDER BY o.second_weighing_at, o.id LIMIT 1)
+    ) -> Result<Vec<HeldTicket>, RepositoryError> {
+        let rows: Vec<(Uuid, Uuid, String)> = sqlx::query_as(concat!(
+            "SELECT t.id, holder.id, holder.scale_code
              FROM weighing.ticket_stock k
              JOIN weighing.tickets t ON t.id = k.ticket_id
+             CROSS JOIN LATERAL (SELECT o.id, o.scale_code",
+            old_one_in_review!(),
+            " ORDER BY o.second_weighing_at, o.id LIMIT 1) holder
              WHERE (k.stock_status = 'rejected' AND k.stock_rejection = 'period_closed'
                     OR k.not_posted_at IS NOT NULL)
                AND t.deleted_at IS NULL AND t.company_id = $1 AND t.id = ANY($2)"
@@ -3049,7 +3050,11 @@ impl TicketRepository for PgTicketRepository {
         .await?;
         Ok(rows
             .into_iter()
-            .filter_map(|(id, old_code)| Some((id, old_code?)))
+            .map(|(ticket_id, old_id, old_code)| HeldTicket {
+                ticket_id,
+                old_id,
+                old_code,
+            })
             .collect())
     }
 

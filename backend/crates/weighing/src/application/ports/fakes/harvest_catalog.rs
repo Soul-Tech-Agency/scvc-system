@@ -1,9 +1,10 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Mutex;
 
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use shared_kernel::UseCaseError;
+use shared_kernel::value_objects::TicketStockKind;
 use uuid::Uuid;
 
 use crate::application::ports::closed_harvests::HarvestRef;
@@ -14,6 +15,7 @@ pub struct FakeHarvestCatalog {
     harvests: HashMap<(Uuid, Uuid), String>,
     by_date: Mutex<Option<Option<Uuid>>>,
     balances: HashMap<(Uuid, Uuid, Option<Uuid>), i64>,
+    applied: HashSet<Uuid>,
     balance_reads: Mutex<usize>,
 }
 
@@ -37,6 +39,12 @@ impl FakeHarvestCatalog {
     ) -> Self {
         self.balances
             .insert((company_id, product_id, owner_id), grams);
+        self
+    }
+
+    /// The company's own stock of the product leaves only to a buyer.
+    pub fn applying(mut self, product_id: Uuid) -> Self {
+        self.applied.insert(product_id);
         self
     }
 
@@ -99,6 +107,10 @@ impl HarvestCatalog for FakeHarvestCatalog {
                 let balance = LoadBalance {
                     quantity_grams: *self.balances.get(&key)?,
                     may_go_negative: load.owner_id.is_some(),
+                    application_required: self.applied.contains(&load.product_id)
+                        && load.kind == TicketStockKind::Exit
+                        && load.owner_id.is_none()
+                        && load.counterparty_id.is_none(),
                     harvests: harvests.clone(),
                 };
                 Some((load.ticket_id, balance))

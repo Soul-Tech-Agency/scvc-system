@@ -1905,11 +1905,22 @@ async fn each_refused_load_is_posted_or_refused_again_as_its_line_promised(pool:
             json!({ "name": "Quirera", "category": "other", "unit": "kilogram" }),
         )
         .await;
+    sqlx::query("UPDATE party.companies SET kind = 'farm'")
+        .execute(&api.pool)
+        .await
+        .unwrap();
+    let urea = world
+        .created(
+            "/products",
+            json!({ "name": "Ureia", "category": "fertilizer", "subcategory": "urea", "unit": "kilogram" }),
+        )
+        .await;
     for line in [
         json!({ "product_id": world.soy, "owner_id": joao, "harvest_id": older, "quantity": 3_000_000 }),
         json!({ "product_id": world.soy, "owner_id": joao, "harvest_id": world.harvest, "quantity": 2_000_000 }),
         json!({ "product_id": world.soy, "harvest_id": world.harvest, "quantity": 9_000_000 }),
         json!({ "product_id": residue, "quantity": 12_000_000, "cost": 1_200 }),
+        json!({ "product_id": urea, "quantity": 30_000_000, "cost": 9_000 }),
     ] {
         world
             .posted(json!({ "kind": "entry", "lines": [line] }))
@@ -1919,7 +1930,11 @@ async fn each_refused_load_is_posted_or_refused_again_as_its_line_promised(pool:
         .refused_before_the_rule("9701", 25_000, ("15", "João", &joao))
         .await;
     let mut own = Vec::new();
-    for (external_id, code, product) in [("9702", "3", &world.soy), ("9703", "9", &residue)] {
+    for (external_id, code, product) in [
+        ("9702", "3", &world.soy),
+        ("9703", "9", &residue),
+        ("9704", "10", &urea),
+    ] {
         let ticket = world
             .ticket_of(
                 external_id,
@@ -1958,7 +1973,7 @@ async fn each_refused_load_is_posted_or_refused_again_as_its_line_promised(pool:
             .collect::<Vec<_>>()
     };
     let every_harvest = [Value::Null, json!("Soja anterior"), json!("Soja atual")];
-    assert_eq!(listed["meta"]["total"], 3, "{listed}");
+    assert_eq!(listed["meta"]["total"], 4, "{listed}");
     assert_eq!(places(&beyond), every_harvest);
     assert_eq!(places(&own[0]), every_harvest);
     assert!(places(&own[1]).is_empty());
@@ -1966,11 +1981,13 @@ async fn each_refused_load_is_posted_or_refused_again_as_its_line_promised(pool:
         line(&own[0])["can_repost"],
         inventory::grain_ticket_may_go_negative(None)
     );
+    assert_eq!(line(&own[2])["repost_blocker"], "application_required");
 
     for (ticket, product, owner) in [
         (&beyond, &world.soy, Some(&joao)),
         (&own[0], &world.soy, None),
         (&own[1], &residue, None),
+        (&own[2], &urea, None),
     ] {
         let promised = line(ticket);
         let (status, answer) = world

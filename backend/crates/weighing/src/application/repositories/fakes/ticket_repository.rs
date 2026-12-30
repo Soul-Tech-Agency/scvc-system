@@ -15,10 +15,10 @@ use crate::application::repositories::traits::scale_repository::ScaleRepository;
 use crate::application::repositories::traits::ticket_repository::{
     Admission, Admit, AdmitManual, AlertBatch, AlertRequest, AlertSettlement, ApprovalFilter,
     AutoReversalDigest, AwaitingScale, CapNotice, CoveredTicket, CoveringExit, Decide, DecideMark,
-    DueAlert, DueRemoval, DueScale, DuplicateMatch, Duplicates, ExitChoice, ManualChoices,
-    ManualSlot, NearestExits, OriginFilter, PossibleDuplicate, PresenceVerdict, Recorded, RedoView,
-    RedoWrite, ReversalCap, ScaleEvent, ScaleReviewSummary, StockAnswer, TicketAliases,
-    TicketFilter, TicketKey, TicketRepository,
+    DueAlert, DueRemoval, DueScale, DuplicateMatch, Duplicates, ExitChoice, HeldTicket,
+    ManualChoices, ManualSlot, NearestExits, OriginFilter, PossibleDuplicate, PresenceVerdict,
+    Recorded, RedoView, RedoWrite, ReversalCap, ScaleEvent, ScaleReviewSummary, StockAnswer,
+    TicketAliases, TicketFilter, TicketKey, TicketRepository,
 };
 use crate::application::usecases::ticket::month_of;
 use crate::enterprise::entities::discount_alias::DiscountAlias;
@@ -1749,7 +1749,7 @@ impl TicketRepository for FakeStore {
         &self,
         company_id: Uuid,
         ids: &[Uuid],
-    ) -> Result<Vec<(Uuid, String)>, RepositoryError> {
+    ) -> Result<Vec<HeldTicket>, RepositoryError> {
         Ok(self
             .tickets()
             .iter()
@@ -1761,7 +1761,11 @@ impl TicketRepository for FakeStore {
             })
             .filter_map(|ticket| {
                 let old = self.old_one_in_review(ticket.id())?;
-                Some((ticket.id(), old.scale_code().to_string()))
+                Some(HeldTicket {
+                    ticket_id: ticket.id(),
+                    old_id: old.id(),
+                    old_code: old.scale_code().to_string(),
+                })
             })
             .collect())
     }

@@ -3615,6 +3615,28 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn the_residue_of_a_ticket_and_its_reversal_write_nothing() {
+        let kit = Kit::new();
+        let residue = MovementRegistered {
+            category: "animal_feed".to_string(),
+            residue_of_ticket_id: Some(Uuid::now_v7()),
+            ..movement(
+                &kit,
+                MovementKind::Entry,
+                None,
+                vec![change(&kit, None, sacks(10))],
+            )
+        };
+        let reversal = reversal_of(&residue);
+
+        for event in [residue, reversal] {
+            assert_eq!(apply(&kit, event).await.unwrap(), MovementOutcome::Ignored);
+        }
+        assert!(kit.store.titles().is_empty());
+        assert!(kit.store.actions().is_empty());
+    }
+
+    #[tokio::test]
     async fn a_debt_waived_transfer_writes_nothing() {
         let kit = Kit::new();
         let waiver = movement(

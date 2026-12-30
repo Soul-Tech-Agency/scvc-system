@@ -100,6 +100,10 @@ export function farFromBoardText(price: number, board: number): string | null {
   return `Preço ${Math.round(percent)}% ${side} da lousa (${formatMoney(board)} por saca). Confira antes de salvar.`;
 }
 
+export function boardOfDayText(soldOn: string, board: number): string {
+  return `Lousa de ${formatCalendarDate(soldOn)}: ${formatMoney(board)} por saca.`;
+}
+
 export function noContractText(buyer: string | null, harvest: string | null): string {
   return `Nenhum contrato aberto de ${buyer ?? REMOVED_PARTNER_LABEL} para a safra ${harvest ?? "Safra removida"}.`;
 }
@@ -228,6 +232,7 @@ function SalePriceForm({
     board !== null && typeof typed === "number" && typed > 0 ? farFromBoardText(typed, board) : null;
   const farFromBoard = mode === "typed" ? farText(price) : null;
   const [confirmedPrice, setConfirmedPrice] = useState<number | null>(null);
+  const suggestedPrice = useRef<number | null>(null);
   const terms = chosen ? termsOf(chosen) : null;
 
   const current = reread ?? sale;
@@ -244,6 +249,14 @@ function SalePriceForm({
     form.setFocus("buyer");
   }, [form]);
 
+  useEffect(() => {
+    if (mode !== "typed" || board === null || suggestedPrice.current !== null) return;
+    if (form.getValues("price") !== null) return;
+    suggestedPrice.current = board;
+    form.setValue("price", board);
+    form.clearErrors("price");
+  }, [mode, board, form]);
+
   const takeReread = useCallback(
     (fresh: Sale) => {
       const before = seen.current;
@@ -257,7 +270,8 @@ function SalePriceForm({
         return;
       }
       const values = form.getValues();
-      const next = rereadSaleValues(values, before, fresh);
+      const isSuggested = suggestedPrice.current !== null && values.price === suggestedPrice.current;
+      const next = rereadSaleValues(isSuggested ? { ...values, price: null } : values, before, fresh);
       seen.current = fresh;
       setReread(fresh);
       if (next.buyer !== values.buyer) {
@@ -265,7 +279,7 @@ function SalePriceForm({
         setBuyerName(fresh.buyer_name);
       }
       if (next.mode !== values.mode) form.setValue("mode", next.mode);
-      if (next.price !== values.price) form.setValue("price", next.price);
+      if (next.price !== values.price && !(isSuggested && next.price === null)) form.setValue("price", next.price);
       if (next.contract !== values.contract) form.setValue("contract", next.contract);
     },
     [form],
@@ -465,6 +479,7 @@ function SalePriceForm({
           control={form.control}
           name="price"
           label={SALE_PRICE_TEXTS.price}
+          description={board === null ? undefined : boardOfDayText(sale.sold_on, board)}
           render={({ field, controlProps }) => (
             <MoneyInput
               {...controlProps}

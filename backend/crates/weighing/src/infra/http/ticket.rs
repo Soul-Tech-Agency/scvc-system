@@ -17,7 +17,7 @@ use uuid::Uuid;
 use super::manual_ticket::ManualDiscountsBody;
 use super::{WeighingState, present};
 use crate::application::repositories::traits::ticket_repository::{
-    PossibleDuplicate, RedoView, ScaleReviewSummary,
+    HeldTicket, PossibleDuplicate, RedoView, ScaleReviewSummary,
 };
 use crate::application::usecases::ticket::approve_single_discount::ApproveSingleDiscountRequest;
 use crate::application::usecases::ticket::check_weight::CheckWeightRequest;
@@ -851,6 +851,24 @@ impl TicketPossibleDuplicateData {
 }
 
 #[derive(Debug, Serialize, ToSchema)]
+pub struct OldTicketInReviewData {
+    ticket_id: Uuid,
+    #[schema(example = "48213")]
+    scale_code: String,
+}
+
+impl OldTicketInReviewData {
+    fn of(ticket_id: Uuid, held: &[HeldTicket]) -> Option<Self> {
+        held.iter()
+            .find(|held| held.ticket_id == ticket_id)
+            .map(|held| Self {
+                ticket_id: held.old_id,
+                scale_code: held.old_code.clone(),
+            })
+    }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
 pub struct TicketResidueData {
     #[schema(example = "600")]
     weight_kg: String,
@@ -1484,6 +1502,10 @@ pub struct TicketData {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
     possible_duplicates: Option<Vec<TicketPossibleDuplicateData>>,
+    /// The ticket this one may redo, deleted at the scale, still in the stock and waiting for a person's review: until then this one stays out of the stock, with its month open too. Only in the reads (`GET`), on a ticket refused with `period_closed` or marked "Não lançar"; absent otherwise
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    old_ticket_in_review: Option<OldTicketInReviewData>,
     created_at: DateTime<Utc>,
     #[schema(required = true)]
     deleted_at: Option<DateTime<Utc>>,
@@ -1679,6 +1701,7 @@ impl TicketData {
             }),
             scale_redos: None,
             possible_duplicates: None,
+            old_ticket_in_review: None,
             created_at: ticket.created_at(),
             deleted_at: ticket.deleted_at(),
             removal: ticket.is_removed().then(|| TicketRemovalData {
@@ -1727,6 +1750,11 @@ pub struct TicketBody {
 impl TicketBody {
     fn with_possible_duplicates(mut self, ticket: &Ticket, found: &[PossibleDuplicate]) -> Self {
         self.data.possible_duplicates = Some(TicketPossibleDuplicateData::of(ticket.id(), found));
+        self
+    }
+
+    fn with_old_in_review(mut self, ticket: &Ticket, held: &[HeldTicket]) -> Self {
+        self.data.old_ticket_in_review = OldTicketInReviewData::of(ticket.id(), held);
         self
     }
 
@@ -2036,6 +2064,7 @@ pub async fn list(
                     ticket.id(),
                     &response.possible_duplicates,
                 ));
+                data.old_ticket_in_review = OldTicketInReviewData::of(ticket.id(), &response.held);
                 data
             })
             .collect(),
@@ -2088,7 +2117,7 @@ pub struct RefusedTicketListQuery {
     security(("session" = []), ("integration_key" = [])),
     params(RefusedTicketListQuery),
     responses(
-        (status = 200, description = "The tickets the stock refused (`ticket.stock_rejection`) and nobody removed, latest second weighing first (`second_weighing_at`, then `id`), each as in `GET /tickets` without `scale_redos`; the ones that wait for a person before going to the stock (`possible_duplicate`, `awaiting_approval`, `approval_refused`) and the ones whose deletion at the scale was accepted are left out. `ticket.closed_month` is set while the ticket's month is closed: sent again, it waits and is posted by itself once the month reopens. `balance_kg` is what the stock has today of the ticket's product and owner where the ticket would be posted: the harvest chosen for it, sem safra when a person chose so, the harvest of its date for an inbound ticket, and sem safra plus the harvests started by its date for an outbound one. `balance_after_kg` is that balance once only this ticket is posted, by its `final_weight_kg`. `balance_harvests` names where that balance is, in the order an exit takes it: sem safra (both fields `null`), then the oldest harvest; it is empty when the product isn't grain. The three are `null` unless the caller is an owner or has `stock_balance:read`, and while the product or the producer isn't linked, or the stock has nowhere to post the ticket. `can_repost` tells whether posting it now can work; when `false`, `repost_blocker` is why, as the code `POST /tickets/{id}/repost` or the stock would answer: `ticket_removed_at_scale` (its deletion at the scale waits for a person), `old_ticket_in_review` (it may redo a ticket deleted at the scale, which waits for a person), `possible_duplicate` (`ticket.possible_duplicates`), `insufficient_stock` (it takes more than a balance that can't go below zero), `product_not_found`, `product_unit_not_kilogram`, `owner_not_found` or `harvest_not_found`. A manual ticket of a closed harvest isn't checked here: `POST /tickets/{id}/repost` refuses it", body = RefusedTicketListBody),
+        (status = 200, description = "The tickets the stock refused (`ticket.stock_rejection`) and nobody removed, latest second weighing first (`second_weighing_at`, then `id`), each as in `GET /tickets` without `scale_redos`; the ones that wait for a person before going to the stock (`possible_duplicate`, `awaiting_approval`, `approval_refused`) and the ones whose deletion at the scale was accepted are left out. `ticket.closed_month` is set while the ticket's month is closed: sent again, it waits and is posted by itself once the month reopens. `balance_kg` is what the stock has today of the ticket's product and owner where the ticket would be posted: the harvest chosen for it, sem safra when a person chose so, the harvest of its date for an inbound ticket, and sem safra plus the harvests started by its date for an outbound one. `balance_after_kg` is that balance once only this ticket is posted, by its `final_weight_kg`. `balance_harvests` names where that balance is, in the order an exit takes it: sem safra (both fields `null`), then the oldest harvest; it is empty when the product isn't grain. The three are `null` unless the caller is an owner or has `stock_balance:read`, and while the product or the producer isn't linked, or the stock has nowhere to post the ticket. `can_repost` tells whether posting it now can work; when `false`, `repost_blocker` is why, as a code: `ticket_removed_at_scale` (its deletion at the scale waits for a person), `old_ticket_in_review` (it may redo a ticket deleted at the scale, `ticket.old_ticket_in_review`, which waits for a person), `possible_duplicate` (`ticket.possible_duplicates`), `awaiting_links` (the product or the producer isn't linked), `ticket_not_for_stock` (its product is marked as never going to the stock), `insufficient_stock` (it takes more than a balance that can't go below zero), `application_required` (a farm's own agrochemical or fertilizer without a buyer leaves only by a field application), `product_not_found`, `product_unit_not_kilogram`, `owner_not_found` or `harvest_not_found`. A manual ticket of a closed harvest isn't checked here: `POST /tickets/{id}/repost` refuses it", body = RefusedTicketListBody),
         (status = 400, description = "Malformed query (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `ticket:read` (`forbidden`)", body = ErrorBody),
@@ -2130,6 +2159,8 @@ pub async fn list_refused(
                     refused.ticket.id(),
                     &response.possible_duplicates,
                 ));
+                ticket.old_ticket_in_review =
+                    OldTicketInReviewData::of(refused.ticket.id(), &response.held);
                 let balance = refused.balance.as_ref();
                 RefusedTicketData {
                     ticket,
@@ -2182,7 +2213,8 @@ pub async fn get(
     Ok(Json(
         TicketBody::new(&response.data, &response.labels, &actor)
             .with_redos(&response.data, &response.redos, &response.labels)
-            .with_possible_duplicates(&response.data, &response.possible_duplicates),
+            .with_possible_duplicates(&response.data, &response.possible_duplicates)
+            .with_old_in_review(&response.data, &response.held),
     ))
 }
 

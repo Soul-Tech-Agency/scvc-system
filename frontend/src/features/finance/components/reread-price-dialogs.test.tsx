@@ -1,12 +1,13 @@
-import { configure, screen, waitFor, within } from "@testing-library/react";
+import { act, configure, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import { notify } from "@/lib/notify";
-import { aPartner, errorBody } from "@/test/factories";
+import { aPartner, errorBody, pageOf } from "@/test/factories";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
+import { restrictedTo } from "@/test/render";
 
 import type { Sale } from "../api/sales";
 import type { Withdrawal } from "../api/withdrawals";
@@ -151,13 +152,18 @@ describe("a pending sale changed by someone else", () => {
     return bodies;
   }
 
-  function show(onOpenChange = vi.fn()) {
+  function show(onOpenChange = vi.fn(), next = changed, options?: Parameters<typeof renderPage>[1]) {
     renderPage(
-      <Reading<Sale> first={opened} next={changed}>
+      <Reading<Sale> first={opened} next={next}>
         {(sale) => <SalePriceDialog open onOpenChange={onOpenChange} sale={sale} />}
       </Reading>,
+      options,
     );
     return onOpenChange;
+  }
+
+  async function priceField() {
+    return within(await screen.findByRole("dialog")).getByRole("textbox", { name: "Preço por saca" });
   }
 
   it("sends only the price when the buyer was not changed", async () => {
@@ -170,6 +176,83 @@ describe("a pending sale changed by someone else", () => {
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
     expect(bodies).toEqual([{ price_per_sack: 5_000 }]);
     expect(success).toHaveBeenLastCalledWith("Venda precificada.");
+  });
+
+  it("comes with the lousa of the sale's day written, and saves it when the person leaves it", async () => {
+    const bodies = serve(["ok"]);
+    const boards = serveBoardPrices(() => [aBoardPrice(), aBoardPrice({ id: "earlier", price_per_sack: 11_500 })]);
+    const onOpenChange = show();
+    const price = await priceField();
+    await waitFor(() => expect(price).toHaveValue("120,00"));
+    expect(price).toHaveAccessibleDescription(/^Lousa de 12\/03\/2026: R\$\s120,00 por saca\.$/);
+    expect(boards.queries.map((query) => query.get("in_effect_on"))).toEqual([opened.sold_on]);
+    await userEvent.click(screen.getByRole("button", { name: "Definir comprador e preço" }));
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
+    expect(bodies).toEqual([{ price_per_sack: 12_000 }]);
+  });
+
+  it("lets the person type over the lousa, and leaves empty what was emptied", async () => {
+    serve([]);
+    serveBoardPrices(() => [aBoardPrice()]);
+    show();
+    const price = await priceField();
+    await waitFor(() => expect(price).toHaveValue("120,00"));
+    await userEvent.type(price, "11800");
+    expect(price).toHaveValue("118,00");
+    await userEvent.clear(price);
+    await userEvent.click(screen.getByRole("radio", { name: "Contrato de venda" }));
+    await userEvent.click(screen.getByRole("radio", { name: "Preço digitado" }));
+    expect(await priceField()).toHaveValue("");
+  });
+
+  it("does not write over what was typed before the lousa arrived", async () => {
+    serve([]);
+    let arrive: () => void = () => undefined;
+    const onTheWay = new Promise<void>((resolve) => {
+      arrive = resolve;
+    });
+    server.use(
+      http.get("/board-prices", async ({ response }) => {
+        await onTheWay;
+        return response(200).json(pageOf([aBoardPrice()]));
+      }),
+    );
+    show();
+    const price = await priceField();
+    await userEvent.type(price, "11800");
+    arrive();
+    expect(await screen.findByText(/^Lousa de 12\/03\/2026/)).toBeInTheDocument();
+    expect(price).toHaveValue("118,00");
+  });
+
+  it.each([
+    ["when the product had no lousa that day", { product_id: "another" }, {}, 1],
+    ["without the permission to read the lousa", {}, { membership: restrictedTo("sale:read", "sale:update") }, 0],
+  ])("comes empty %s", async (_when, board, options, asked) => {
+    serve([]);
+    const boards = serveBoardPrices(() => [aBoardPrice(board)]);
+    show(vi.fn(), changed, options);
+    const price = await priceField();
+    await act(() => new Promise((resolve) => setTimeout(resolve, 300)));
+    expect(boards.queries).toHaveLength(asked);
+    expect(price).toHaveValue("");
+    expect(screen.queryByText(/^Lousa de/)).not.toBeInTheDocument();
+  });
+
+  it.each<[string, Partial<Sale>, string]>([
+    ["the price someone else set", { price_per_sack: 11_800 }, "118,00"],
+    ["the lousa, when only the buyer changed", { buyer_id: OTHER_BUYER, buyer_name: "Empresa C" }, "120,00"],
+  ])("shows, after a reread, %s in the price the person did not touch", async (_what, change, shown) => {
+    serve([]);
+    serveBoardPrices(() => [aBoardPrice()]);
+    show(vi.fn(), aSale({ ...opened, ...change }));
+    const price = await priceField();
+    await waitFor(() => expect(price).toHaveValue("120,00"));
+    await rereadBehind();
+    await waitFor(() =>
+      expect(screen.getByRole("combobox", { name: "Comprador" })).toHaveTextContent(change.buyer_name ?? "Empresa B"),
+    );
+    await waitFor(() => expect(price).toHaveValue(shown));
   });
 
   it("asks to confirm a price far from the lousa and then saves it", async () => {

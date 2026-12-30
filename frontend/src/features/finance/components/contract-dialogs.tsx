@@ -5,14 +5,19 @@ import { useId, useState } from "react";
 
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { DateInput } from "@/components/shared/date-input";
-import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
+import { FieldErrorMessage } from "@/components/shared/form-field";
+import { MoneyInput } from "@/components/shared/money-input";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Field, FieldContent, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
 import { useCan } from "@/lib/account/active-company-context";
-import { DATE_MESSAGES } from "@/lib/form-schemas";
+import { DATE_MESSAGES, type NumberFieldValue } from "@/lib/form-schemas";
 import { formatMoney } from "@/lib/formatters";
 import { notify } from "@/lib/notify";
+import { todayInBrasilia } from "@/lib/period";
 import { GRAMS_PER_SACA } from "@/lib/units";
 import { isCalendarDate } from "@/lib/validators";
 
+import { useBoardPricesInEffectNow } from "../api/board-prices";
 import { useRemoveContractLink } from "../api/contract-links";
 import {
   contractQueryOptions,
@@ -23,10 +28,12 @@ import {
   type Contract,
 } from "../api/contracts";
 import { useRemoveFixation, type Fixation } from "../api/fixations";
-import { contractInSentence } from "../lib/contracts";
+import { contractInSentence, kindOfContract, shortfallSuggestion } from "../lib/contracts";
 import { REMOVED_PARTNER_LABEL } from "../lib/labels";
 import { isNotFound } from "../lib/page-errors";
 import { titleHref } from "../lib/paths";
+import { PERIOD_CLOSED } from "../period-close/lib/errors";
+import { contractChargeSchema } from "../schemas/contract-charge-schema";
 import { SackAbbr, sacks } from "./contract-parts";
 import { TextLink } from "@/components/shared/text-link";
 
@@ -60,7 +67,19 @@ export function missingValueText(cents: number): string {
 }
 
 type ContractTarget = Pick<Contract, "id" | "kind" | "number" | "partner_name"> &
-  Partial<Pick<Contract, "brokerage" | "missing" | "missing_value" | "tolerated" | "within_tolerance" | "unpriced_delivered">>;
+  Partial<
+    Pick<
+      Contract,
+      | "brokerage"
+      | "missing"
+      | "missing_value"
+      | "price_per_sack"
+      | "product_id"
+      | "tolerated"
+      | "within_tolerance"
+      | "unpriced_delivered"
+    >
+  >;
 
 export function closeContractTitle(contract: ContractTarget): string {
   return `Encerrar ${contractInSentence(contract)}?`;
@@ -144,6 +163,107 @@ export function ReopenContractDialog({
   );
 }
 
+export const CHARGE_TEXTS = {
+  option: "Cobrar a diferença",
+  amount: "Valor da diferença",
+  dueOn: "Vencimento",
+  advances: "Adiantamentos já pagos não são descontados aqui.",
+  notCreated: "O contrato já estava encerrado e a cobrança não foi criada. Para cobrar, registre uma conta a receber.",
+};
+
+export function chargeCreatedText(amount: number): string {
+  return `Contrato encerrado. Cobrança de ${formatMoney(amount)} criada.`;
+}
+
+type TypedCharge = { on: boolean; amount?: NumberFieldValue; dueOn: string };
+
+function newCharge(): TypedCharge {
+  return { on: false, dueOn: todayInBrasilia() };
+}
+
+function ShortfallCharge({
+  producer,
+  account,
+  amount,
+  amountProblem,
+  dueProblem,
+  typed,
+  onChange,
+}: {
+  producer: string;
+  account: string | null;
+  amount: NumberFieldValue;
+  amountProblem: string | undefined;
+  dueProblem: string | undefined;
+  typed: TypedCharge;
+  onChange: (typed: TypedCharge) => void;
+}) {
+  const id = useId();
+  const amountInvalid = Boolean(amountProblem) && typed.amount !== undefined;
+  const dueInvalid = Boolean(dueProblem) && (typed.dueOn === "" || typed.dueOn.length >= 10);
+  return (
+    <div className="flex flex-col gap-4">
+      <Field orientation="horizontal" className="min-h-11">
+        <Checkbox
+          id={`${id}-on`}
+          checked={typed.on}
+          aria-describedby={`${id}-creates`}
+          onCheckedChange={(next) => onChange({ ...typed, on: next === true })}
+        />
+        <FieldContent>
+          <FieldLabel htmlFor={`${id}-on`}>{CHARGE_TEXTS.option}</FieldLabel>
+          <FieldDescription id={`${id}-creates`} className="wrap-anywhere">
+            {`Cria uma conta a receber de ${producer}.`}
+          </FieldDescription>
+        </FieldContent>
+      </Field>
+      {typed.on ? (
+        <>
+          <Field data-invalid={amountInvalid || undefined}>
+            <FieldLabel htmlFor={`${id}-amount`}>{CHARGE_TEXTS.amount}</FieldLabel>
+            <MoneyInput
+              id={`${id}-amount`}
+              value={amount}
+              aria-required
+              aria-invalid={amountInvalid || undefined}
+              aria-describedby={
+                [account ? `${id}-account` : null, amountProblem ? `${id}-amount-problem` : null].filter(Boolean).join(" ") ||
+                undefined
+              }
+              onChange={(next) => onChange({ ...typed, amount: next })}
+            />
+            {account ? (
+              <FieldDescription id={`${id}-account`} className="tabular-nums">
+                <SackAbbr text={account} />
+              </FieldDescription>
+            ) : null}
+            {amountProblem && !amountInvalid ? (
+              <FieldDescription id={`${id}-amount-problem`}>{amountProblem}</FieldDescription>
+            ) : null}
+            {amountProblem && amountInvalid ? (
+              <FieldErrorMessage id={`${id}-amount-problem`} message={amountProblem} />
+            ) : null}
+          </Field>
+          <Field data-invalid={dueInvalid || undefined}>
+            <FieldLabel htmlFor={`${id}-due`}>{CHARGE_TEXTS.dueOn}</FieldLabel>
+            <DateInput
+              id={`${id}-due`}
+              value={typed.dueOn}
+              aria-required
+              aria-invalid={dueInvalid || undefined}
+              aria-describedby={dueInvalid ? `${id}-due-problem` : undefined}
+              onChange={(next) => onChange({ ...typed, dueOn: next })}
+              className="sm:max-w-60"
+            />
+            {dueInvalid ? <FieldErrorMessage id={`${id}-due-problem`} message={dueProblem} /> : null}
+          </Field>
+          <p className="text-sm text-muted-foreground">{CHARGE_TEXTS.advances}</p>
+        </>
+      ) : null}
+    </div>
+  );
+}
+
 export function CloseContractDialog({
   target,
   open,
@@ -171,6 +291,22 @@ export function CloseContractDialog({
   const dueOn = open && typedDate.contract === target?.id ? typedDate.value.trim() : "";
   const invalidDate = asksDate && dueOn !== "" && !isCalendarDate(dueOn);
   const unpriced = now?.unpriced_delivered ?? 0;
+  const canCharge = useCan("title:create");
+  const canSeeBoardPrice = useCan("board_price:read");
+  const offersCharge = canCharge && now !== null && kindOfContract(now.kind) === "purchase" && missing !== sacks(0);
+  const board = useBoardPricesInEffectNow({ enabled: open && offersCharge && canSeeBoardPrice });
+  const boardPrice = board.data?.data.find((entry) => entry.product_id === now?.product_id)?.price_per_sack;
+  const suggestion = shortfallSuggestion(now?.missing ?? 0, now?.price_per_sack, boardPrice);
+  const [typedCharge, setTypedCharge] = useState(newCharge);
+  const [wasOpen, setWasOpen] = useState(open);
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    if (open) setTypedCharge(newCharge());
+  }
+  const amount = typedCharge.amount === undefined ? suggestion : typedCharge.amount;
+  const charge = contractChargeSchema.safeParse({ amount, due_on: typedCharge.dueOn });
+  const chargeProblem = (field: string) => charge.error?.issues.find((issue) => issue.path[0] === field)?.message;
+  const charging = offersCharge && typedCharge.on;
   return (
     <ConfirmDialog
       open={open && target !== null}
@@ -197,35 +333,56 @@ export function CloseContractDialog({
       confirmLabel={CONTRACT_DIALOG_TEXTS.closeConfirm}
       pendingLabel={CONTRACT_DIALOG_TEXTS.closePending}
       variant="default"
-      confirmDisabled={invalidDate}
+      confirmDisabled={invalidDate || (charging && !charge.success)}
       notice={
-        asksDate && target ? (
-          <Field data-invalid={(invalidDate && dueOn.length >= 10) || undefined}>
-            <FieldLabel htmlFor={dateId}>{CONTRACT_DIALOG_TEXTS.brokerDate}</FieldLabel>
-            <DateInput
-              id={dateId}
-              value={dueOn}
-              aria-describedby={`${dateId}-hint`}
-              aria-invalid={(invalidDate && dueOn.length >= 10) || undefined}
-              onChange={(value) => setTypedDate({ contract: target.id, value })}
-              className="sm:max-w-60"
+        <>
+          {asksDate && target ? (
+            <Field data-invalid={(invalidDate && dueOn.length >= 10) || undefined}>
+              <FieldLabel htmlFor={dateId}>{CONTRACT_DIALOG_TEXTS.brokerDate}</FieldLabel>
+              <DateInput
+                id={dateId}
+                value={dueOn}
+                aria-describedby={`${dateId}-hint`}
+                aria-invalid={(invalidDate && dueOn.length >= 10) || undefined}
+                onChange={(value) => setTypedDate({ contract: target.id, value })}
+                className="sm:max-w-60"
+              />
+              <FieldDescription id={`${dateId}-hint`}>{CONTRACT_DIALOG_TEXTS.brokerDateHint}</FieldDescription>
+              {invalidDate && dueOn.length >= 10 ? <FieldError>{DATE_MESSAGES.invalid}</FieldError> : null}
+            </Field>
+          ) : null}
+          {offersCharge ? (
+            <ShortfallCharge
+              producer={now.partner_name ?? REMOVED_PARTNER_LABEL}
+              account={
+                suggestion !== null && boardPrice !== undefined
+                  ? `${missing} × (${formatMoney(boardPrice)} da lousa − ${formatMoney(now.price_per_sack ?? 0)} do contrato)`
+                  : null
+              }
+              amount={amount}
+              amountProblem={chargeProblem("amount")}
+              dueProblem={chargeProblem("due_on")}
+              typed={typedCharge}
+              onChange={setTypedCharge}
             />
-            <FieldDescription id={`${dateId}-hint`}>{CONTRACT_DIALOG_TEXTS.brokerDateHint}</FieldDescription>
-            {invalidDate && dueOn.length >= 10 ? <FieldError>{DATE_MESSAGES.invalid}</FieldError> : null}
-          </Field>
-        ) : null
+          ) : null}
+        </>
       }
+      codes={["conflict", "contract_shortfall_unavailable", "invalid", PERIOD_CLOSED]}
       onConfirm={async () => {
         if (!target) return;
+        let closed: Contract;
         try {
           if (asksDate && dueOn !== "") await update.mutateAsync({ brokerage: { due_on: dueOn } });
-          await close.mutateAsync(target.id);
+          closed = await close.mutateAsync({ id: target.id, charge: charging ? charge.data : undefined });
         } catch (error) {
           if (!isNotFound(error)) throw error;
           onGone();
           return;
         }
-        notify.success(CONTRACT_DIALOG_TEXTS.closed);
+        if (closed.shortfall) notify.success(chargeCreatedText(closed.shortfall.amount));
+        else if (charging) notify.error(CHARGE_TEXTS.notCreated);
+        else notify.success(CONTRACT_DIALOG_TEXTS.closed);
         onDone();
       }}
       onCloseAutoFocus={onCloseAutoFocus}

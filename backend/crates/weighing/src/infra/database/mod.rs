@@ -150,8 +150,8 @@ pub(crate) mod testing {
         ScaleReviewSummary, StockAnswer, TicketAliases, TicketFilter, TicketKey, TicketRepository,
     };
     use crate::application::repositories::traits::ticket_repository::{
-        AdmitManual, CoveringExit, DecideMark, Duplicates, ExitChoice, ManualChoices, NearestExits,
-        PossibleDuplicate,
+        AdmitManual, CoveringExit, DecideMark, Duplicates, ExitChoice, HeldTicket, ManualChoices,
+        NearestExits, PossibleDuplicate,
     };
     use crate::application::usecases::fixtures::{World, integration};
     use crate::application::usecases::ticket::TicketSources;
@@ -686,7 +686,7 @@ pub(crate) mod testing {
             &self,
             company_id: Uuid,
             ids: &[Uuid],
-        ) -> Result<Vec<(Uuid, String)>, RepositoryError> {
+        ) -> Result<Vec<HeldTicket>, RepositoryError> {
             self.inner.old_ones_in_review(company_id, ids).await
         }
 

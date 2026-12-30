@@ -1,6 +1,6 @@
 # Retiradas
 
-**Route:** `/comercial/retiradas` · **Layout:** App · **Users:** the office clerk and the grain buyer (set the fee of the retiradas that wait, check what is charged), the owner or manager; read-only for anyone with only `withdrawal:read` · **Permission to open:** owner or `withdrawal:read`; the actions need `withdrawal:update` · **Company kinds:** grain merchant only (on a farm the page shows the "not available" state, 6.7, without calling the API; company-kinds.md)
+**Route:** `/comercial/retiradas` · **Layout:** App · **Users:** the office clerk and the grain buyer (set the fee of the retiradas that wait, check what is charged), the owner or manager; read-only for anyone with only `withdrawal:read` · **Permission to open:** owner or `withdrawal:read`; the actions need `withdrawal:update` · **Company kinds:** both; a farm sees it read-only, without the fee ("On a farm" below; company-kinds.md)
 
 Rules: `backend/crates/finance/docs/purchases-sales-withdrawals.md` (Withdrawal, Purchase and Sale usecases, The stock and the money), `backend/crates/finance/docs/board-price-and-settings.md` (Settings), `backend/crates/finance/docs/stock-and-pricing.md` (Applying a movement step 4 and 5, Titles). Contract: `src/infra/http/withdrawal.rs` (`finance_withdrawal_*`) and `settings.rs`. Patterns: `design-system.md` 6.1, 6.2, 6.9 (finance), 6.16 (attention strip), 7.1, 7.2, 7.4, 8.
 
@@ -46,6 +46,13 @@ Phone (360 px): the period and the situation inline; the other three filters ins
 **Sócios sem taxa (#123):** the badges **Sócio · sem taxa** and **Sócio · taxa manual** beside the situation, the filter "Sócio" (Sócios sem taxa, Sócios com taxa) and the read-only worklist "Sócios com taxa" with its column "Conta a receber" are in `shareholder-withdrawal-exemption.md`, section 3.
 
 **Contrato de sócio (#75):** the third line "Contrato de sócio {número}" in "Retirada" and the row menu items "Ligar a contrato de sócio", "Trocar o contrato de sócio" and "Desligar do contrato de sócio" are in `partner-contract-link.md`.
+
+**On a farm** (user, 2026-12-29): grain of another owner that left the farm's stock, and nothing about the fee. What changes:
+
+- the description is "Quando o grão de outro dono sai do estoque da fazenda, a saída aparece aqui.", and the empty list says the same plus "Escolha um período maior para ver mais.";
+- no attention strip, no columns "Taxa" and "Valor", no sócio badges, no filter "Sócio"; `GET /finance/settings` and the count of the waiting ones are not asked;
+- the situation is **Registrada** (`success`, `CircleCheck`), **Cancelada** (`outline`, `Ban`) or **Desfeita**; the filter "Situação" has Todas and Canceladas;
+- the row menu has only the links ("Ver retirada", "Ver conta a receber" when there is one, "Ver movimento", "Ver histórico").
 
 ## Components
 

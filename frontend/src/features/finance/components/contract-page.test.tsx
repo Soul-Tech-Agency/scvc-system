@@ -225,6 +225,37 @@ describe("ContractPage", () => {
     expect(within(menu).queryByRole("menuitem", { name: "Encerrar contrato" })).not.toBeInTheDocument();
   });
 
+  it("shows on a closed contract the difference that was charged, with a link to its bill when it can be read", async () => {
+    let titleId: string | null = TITLE_ID;
+    serveContract(() =>
+      aContract({
+        status: "closed",
+        closed_at: "2026-04-02T13:00:00Z",
+        shortfall: {
+          owed_by: "partner",
+          quantity: sacks(300),
+          contract_price: 11_000,
+          board_price: 12_500,
+          suggested_amount: 450_000,
+          amount: 450_000,
+          title_id: titleId,
+        },
+      }),
+    );
+    serveContractLinks(() => []);
+    servePurchases(() => []);
+    const { queryClient } = renderPage(<ContractPage id={CONTRACT_ID} />);
+
+    const link = await screen.findByRole("link", { name: "Ver a conta a receber" });
+    expect(link).toHaveAttribute("href", `/financeiro/contas-a-receber/${TITLE_ID}`);
+    expect(plain(section("O contrato"))).toContain("Cobrança da diferençaR$ 4.500,00");
+
+    titleId = null;
+    await queryClient.invalidateQueries();
+    await waitFor(() => expect(screen.queryByRole("link", { name: "Ver a conta a receber" })).not.toBeInTheDocument());
+    expect(plain(section("O contrato"))).toContain("Cobrança da diferençaR$ 4.500,00");
+  });
+
   it("lets the owner reopen a closed contract with a reason", async () => {
     const bodies: unknown[] = [];
     serveSaleContract({ ...saleContract, status: "closed", closed_at: "2026-04-02T13:00:00Z" });
