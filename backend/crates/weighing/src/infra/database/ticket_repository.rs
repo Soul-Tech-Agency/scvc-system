@@ -244,7 +244,10 @@ macro_rules! filter_tickets {
                   WHEN k.stock_status <> 'rejected' THEN 'none'
                   WHEN k.stock_rejection = 'awaiting_approval' THEN 'waiting'
                   WHEN k.stock_rejection = 'approval_refused' THEN 'refused'
-                  ELSE 'none' END = $37)"
+                  ELSE 'none' END = $37)
+            AND ($38::boolean IS NULL OR EXISTS (
+                  SELECT 1 FROM weighing.ticket_scale_removals r
+                  WHERE r.ticket_id = t.id AND r.status = 'excluded') = $38)"
         )
     };
 }
@@ -2253,6 +2256,7 @@ impl TicketRepository for PgTicketRepository {
             .bind(MANUAL_GROSS_CONFIRM_FROM_KG)
             .bind(&filter.discounted_product_ids)
             .bind(filter.manual_approval.map(ApprovalFilter::as_str))
+            .bind(filter.scale_excluded)
             .fetch_all(&mut *conn)
             .await?;
         let total: i64 = sqlx::query_scalar(count_sql)
@@ -2293,6 +2297,7 @@ impl TicketRepository for PgTicketRepository {
             .bind(MANUAL_GROSS_CONFIRM_FROM_KG)
             .bind(&filter.discounted_product_ids)
             .bind(filter.manual_approval.map(ApprovalFilter::as_str))
+            .bind(filter.scale_excluded)
             .fetch_one(&mut *conn)
             .await?;
         let items = hydrate(&mut conn, company_id, rows).await?;

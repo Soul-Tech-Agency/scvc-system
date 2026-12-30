@@ -191,13 +191,15 @@ impl UpdateTicketUseCase {
         ticket.ensure_not_held_by_scale_removal()?;
         let tractor_plate = match &request.tractor_plate {
             None => None,
-            Some(plate) if ticket.tractor_plate().is_some() => {
-                Some(Some(manual_tractor_plate(plate.as_deref())?))
+            Some(plate) => {
+                let plate = plate.as_deref();
+                let sent = Plate::parse("tractor_plate", plate.unwrap_or_default())?;
+                if sent.as_ref() == ticket.tractor_plate() {
+                    Some(sent)
+                } else {
+                    Some(Some(manual_tractor_plate(plate)?))
+                }
             }
-            Some(plate) => Some(Plate::parse(
-                "tractor_plate",
-                plate.as_deref().unwrap_or_default(),
-            )?),
         };
         let trailer_plates = request
             .trailer_plates
@@ -2461,44 +2463,51 @@ mod manual_tests {
     }
 
     #[tokio::test]
-    async fn a_correction_never_takes_the_plate_off_and_a_ticket_typed_without_one_is_corrected() {
-        let s = setup();
-        let ticket = s.manual(45_000).await;
-        let correction = |plate: Option<&str>| UpdateTicketRequest {
-            tractor_plate: Some(plate.map(str::to_string)),
-            source_document: Some(Some("000124".to_string())),
-            ..UpdateTicketRequest::new(ticket.id(), "Documento errado")
-        };
-        for blank in [None, Some(" - ")] {
+    async fn a_correction_never_leaves_a_worse_plate_and_old_tickets_are_still_corrected() {
+        for typed_before in [None, Some("SEM PLACA")] {
+            let s = setup();
+            let ticket = s.manual(45_000).await;
+            let correction = |plate: Option<&str>| UpdateTicketRequest {
+                tractor_plate: Some(plate.map(str::to_string)),
+                source_document: Some(Some("000124".to_string())),
+                ..UpdateTicketRequest::new(ticket.id(), "Documento errado")
+            };
+            for refused in [None, Some(" - "), Some("NAO TEM")] {
+                assert_eq!(
+                    invalid_field(s.correct(correction(refused)).await),
+                    "tractor_plate"
+                );
+            }
+
+            let old = Plate::parse("tractor_plate", typed_before.unwrap_or_default()).unwrap();
+            s.world.store.update_ticket(ticket.id(), |ticket| {
+                let changes = TicketChanges {
+                    tractor_plate: Some(old.clone()),
+                    ..TicketChanges::default()
+                };
+                let reason = Reason::new("Digitado antes da regra").unwrap();
+                ticket
+                    .correct_manual(Uuid::now_v7(), reason, changes, None, false)
+                    .unwrap();
+            });
             assert_eq!(
-                invalid_field(s.correct(correction(blank)).await),
+                invalid_field(s.correct(correction(Some("NAO TEM"))).await),
                 "tractor_plate"
             );
+            let corrected = s.correct(correction(typed_before)).await.unwrap();
+
+            assert_eq!(corrected.tractor_plate(), old.as_ref());
+            assert_eq!(
+                corrected
+                    .manual()
+                    .unwrap()
+                    .source_document
+                    .as_ref()
+                    .unwrap()
+                    .text(),
+                "000124"
+            );
         }
-
-        s.world.store.update_ticket(ticket.id(), |ticket| {
-            let without_plate = TicketChanges {
-                tractor_plate: Some(None),
-                ..TicketChanges::default()
-            };
-            let reason = Reason::new("Digitado antes da regra").unwrap();
-            ticket
-                .correct_manual(Uuid::now_v7(), reason, without_plate, None, false)
-                .unwrap();
-        });
-        let corrected = s.correct(correction(None)).await.unwrap();
-
-        assert!(corrected.tractor_plate().is_none());
-        assert_eq!(
-            corrected
-                .manual()
-                .unwrap()
-                .source_document
-                .as_ref()
-                .unwrap()
-                .text(),
-            "000124"
-        );
     }
 
     #[tokio::test]

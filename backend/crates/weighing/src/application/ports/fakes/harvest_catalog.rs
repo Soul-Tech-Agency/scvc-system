@@ -6,7 +6,8 @@ use chrono::{DateTime, Utc};
 use shared_kernel::UseCaseError;
 use uuid::Uuid;
 
-use crate::application::ports::harvest_catalog::{HarvestCatalog, TicketLoad};
+use crate::application::ports::closed_harvests::HarvestRef;
+use crate::application::ports::harvest_catalog::{HarvestCatalog, LoadBalance, TicketLoad};
 
 #[derive(Default)]
 pub struct FakeHarvestCatalog {
@@ -78,13 +79,29 @@ impl HarvestCatalog for FakeHarvestCatalog {
         &self,
         company_id: Uuid,
         loads: &[TicketLoad],
-    ) -> Result<HashMap<Uuid, i64>, UseCaseError> {
+    ) -> Result<HashMap<Uuid, LoadBalance>, UseCaseError> {
         *self.balance_reads.lock().unwrap() += 1;
+        let harvests = self
+            .harvests
+            .iter()
+            .filter(|((company, _), _)| *company == company_id)
+            .map(|((_, id), name)| {
+                Some(HarvestRef {
+                    id: *id,
+                    name: name.clone(),
+                })
+            });
+        let harvests: Vec<_> = std::iter::once(None).chain(harvests).collect();
         Ok(loads
             .iter()
             .filter_map(|load| {
                 let key = (company_id, load.product_id, load.owner_id);
-                Some((load.ticket_id, *self.balances.get(&key)?))
+                let balance = LoadBalance {
+                    quantity_grams: *self.balances.get(&key)?,
+                    may_go_negative: load.owner_id.is_some(),
+                    harvests: harvests.clone(),
+                };
+                Some((load.ticket_id, balance))
             })
             .collect())
     }

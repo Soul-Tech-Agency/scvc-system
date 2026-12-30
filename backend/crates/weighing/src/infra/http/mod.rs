@@ -532,6 +532,7 @@ pub fn ticket_links_router(pool: PgPool, links: Arc<dyn TicketLinkDirectory>) ->
         ticket::TicketData,
         ticket::TicketBody,
         ticket::TicketListBody,
+        ticket::BalanceHarvestData,
         ticket::RefusedTicketData,
         ticket::RefusedTicketListBody,
         participant_alias::UpdateParticipantAliasBody,
@@ -3898,6 +3899,8 @@ mod tests {
         let (invalid, why) = api
             .owner(Method::GET, "/tickets/refused?per_page=101", None)
             .await;
+        put_presence(&api, &scale, "9001", presence(false, 30)).await;
+        let (_, deleted) = api.owner(Method::GET, uri, None).await;
 
         assert_eq!(status, StatusCode::OK, "{by_owner}");
         assert_eq!(by_owner["meta"]["total"], 1);
@@ -3917,10 +3920,24 @@ mod tests {
         assert_eq!(refused["ticket"]["possible_duplicates"], json!([]));
         assert_eq!(refused["balance_kg"], "10000");
         assert_eq!(refused["balance_after_kg"], "-7460");
+        assert_eq!(
+            refused["balance_harvests"],
+            json!([
+                { "harvest_id": null, "harvest_name": null },
+                { "harvest_id": api.world.harvest, "harvest_name": "Soja 2025/26" }
+            ])
+        );
         assert_eq!(refused["can_repost"], true);
+        assert_eq!(refused["repost_blocker"], Value::Null);
+        assert_eq!(deleted["data"][0]["can_repost"], false);
+        assert_eq!(
+            deleted["data"][0]["repost_blocker"],
+            "ticket_removed_at_scale"
+        );
         assert_eq!(key, StatusCode::OK);
-        assert_eq!(by_key["data"][0]["balance_kg"], Value::Null);
-        assert_eq!(by_key["data"][0]["balance_after_kg"], Value::Null);
+        for hidden in ["balance_kg", "balance_after_kg", "balance_harvests"] {
+            assert_eq!(by_key["data"][0][hidden], Value::Null);
+        }
         assert_eq!(by_stock_reader["data"][0]["balance_after_kg"], "-7460");
         assert_eq!(denied, StatusCode::FORBIDDEN);
         assert_eq!(elsewhere["meta"]["total"], 0);
@@ -4671,7 +4688,9 @@ mod tests {
         null["tractor_plate"] = Value::Null;
         let mut blank = shortest();
         blank["tractor_plate"] = json!(" - ");
-        for body in [absent, null, blank] {
+        let mut words = shortest();
+        words["tractor_plate"] = json!("SEM PLACA");
+        for body in [absent, null, blank, words] {
             let (status, refused) = api.owner(Method::POST, "/manual-tickets", Some(body)).await;
             assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
             assert_eq!(refused["error"]["code"], "invalid");

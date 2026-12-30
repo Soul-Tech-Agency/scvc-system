@@ -401,6 +401,8 @@ pub struct TicketFilter {
     /// below zero (ADR 0013); `Some(false)`: only the others.
     pub negative_balance: Option<bool>,
     pub removed_at_scale: Option<bool>,
+    /// `Some(false)` leaves out the tickets whose deletion at the scale was accepted.
+    pub scale_excluded: Option<bool>,
     pub scale_review: Option<ScaleReview>,
     pub scale_kept: Option<bool>,
     pub scale_redo_target: Option<bool>,

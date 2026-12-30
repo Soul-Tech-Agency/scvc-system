@@ -11,6 +11,39 @@ pub struct InventoryHarvestCatalog {
     pool: PgPool,
 }
 
+#[derive(sqlx::FromRow)]
+struct LoadBalanceRow {
+    ticket_id: Uuid,
+    owner_id: Option<Uuid>,
+    grain: bool,
+    quantity: i64,
+    harvest_ids: Vec<Option<Uuid>>,
+    harvest_names: Vec<Option<String>>,
+}
+
+impl LoadBalanceRow {
+    fn into_balance(self) -> weighing::LoadBalance {
+        let harvests = self.harvest_ids.into_iter().zip(self.harvest_names);
+        weighing::LoadBalance {
+            quantity_grams: self.quantity,
+            may_go_negative: if self.grain {
+                inventory::grain_ticket_may_go_negative(self.owner_id)
+            } else {
+                self.owner_id.is_some()
+            },
+            harvests: harvests
+                .filter(|_| self.grain)
+                .map(|(id, name)| {
+                    Some(weighing::HarvestRef {
+                        id: id?,
+                        name: name?,
+                    })
+                })
+                .collect(),
+        }
+    }
+}
+
 impl InventoryHarvestCatalog {
     pub fn new(pool: PgPool) -> Self {
         Self { pool }
@@ -48,13 +81,14 @@ impl weighing::HarvestCatalog for InventoryHarvestCatalog {
         Ok(inventory::find_entry_harvest_at(&self.pool, company_id, product_id, at).await?)
     }
 
-    /// The balances `inventory`'s `PostTicketStockUseCase` would take from or add to: an exit left
-    /// to the stock may be split over the grain sem safra and every harvest started by its date.
+    /// The balances `inventory`'s `PostTicketStockUseCase` would take from or add to, and whether it
+    /// lets them go below zero: an exit left to the stock may be split over the grain sem safra and
+    /// every harvest started by its date.
     async fn balances(
         &self,
         company_id: Uuid,
         loads: &[weighing::TicketLoad],
-    ) -> Result<HashMap<Uuid, i64>, UseCaseError> {
+    ) -> Result<HashMap<Uuid, weighing::LoadBalance>, UseCaseError> {
         let tickets: Vec<Uuid> = loads.iter().map(|load| load.ticket_id).collect();
         let products: Vec<Uuid> = loads.iter().map(|load| load.product_id).collect();
         let owners: Vec<Option<Uuid>> = loads.iter().map(|load| load.owner_id).collect();
@@ -65,36 +99,53 @@ impl weighing::HarvestCatalog for InventoryHarvestCatalog {
             .map(|load| load.kind == TicketStockKind::Exit)
             .collect();
         let moments: Vec<DateTime<Utc>> = loads.iter().map(|load| load.occurred_at).collect();
-        let rows: Vec<(Uuid, i64)> = sqlx::query_as(
-            "SELECT l.ticket_id, COALESCE(sum(b.quantity), 0)::bigint
+        let rows: Vec<LoadBalanceRow> = sqlx::query_as(
+            "SELECT l.ticket_id, l.owner_id, w.grain,
+                    COALESCE(sum(b.quantity), 0)::bigint AS quantity,
+                    array_agg(place.id ORDER BY place.starts_on NULLS FIRST, place.id)
+                      AS harvest_ids,
+                    array_agg(place.name ORDER BY place.starts_on NULLS FIRST, place.id)
+                      AS harvest_names
              FROM UNNEST($2::uuid[], $3::uuid[], $4::uuid[], $5::uuid[], $6::boolean[],
                          $7::boolean[], $8::timestamptz[])
                AS l (ticket_id, product_id, owner_id, harvest_id, without_harvest, leaves,
                      occurred_at)
-             CROSS JOIN LATERAL (
-               SELECT (least(l.occurred_at, now()) AT TIME ZONE 'America/Sao_Paulo')::date AS day
-             ) w
              JOIN inventory.products p
                ON p.company_id = $1 AND p.id = l.product_id AND p.deleted_at IS NULL
               AND p.unit = 'kilogram'
+             CROSS JOIN LATERAL (
+               SELECT p.category = 'grain' AS grain,
+                      (least(l.occurred_at, now()) AT TIME ZONE 'America/Sao_Paulo')::date AS day
+             ) w
+             CROSS JOIN LATERAL (
+               SELECT CASE
+                        WHEN NOT w.grain THEN NULL
+                        WHEN l.harvest_id IS NOT NULL THEN l.harvest_id
+                        WHEN l.without_harvest OR l.leaves THEN NULL
+                        ELSE (
+                          SELECT h.id FROM inventory.harvests h
+                          WHERE h.company_id = $1 AND h.crop = p.subcategory
+                            AND h.deleted_at IS NULL AND w.day BETWEEN h.starts_on AND h.ends_on
+                          ORDER BY h.starts_on DESC, h.id DESC LIMIT 1)
+                      END AS harvest_id
+             ) c
+             CROSS JOIN LATERAL (
+               SELECT NULL::uuid AS id, NULL::text AS name, NULL::date AS starts_on
+               WHERE c.harvest_id IS NULL
+               UNION ALL
+               SELECT h.id, h.name, h.starts_on FROM inventory.harvests h
+               WHERE h.company_id = $1 AND h.crop = p.subcategory AND h.deleted_at IS NULL
+                 AND CASE
+                       WHEN c.harvest_id IS NOT NULL THEN h.id = c.harvest_id
+                       ELSE w.grain AND l.leaves AND NOT l.without_harvest
+                         AND h.starts_on <= w.day
+                     END
+             ) place
              LEFT JOIN inventory.stock_balances b
                ON b.company_id = $1 AND b.product_id = l.product_id
               AND b.owner_id IS NOT DISTINCT FROM l.owner_id
-              AND CASE
-                    WHEN p.category <> 'grain' THEN b.harvest_id IS NULL
-                    WHEN l.harvest_id IS NOT NULL THEN b.harvest_id = l.harvest_id
-                    WHEN l.without_harvest THEN b.harvest_id IS NULL
-                    WHEN l.leaves THEN b.harvest_id IS NULL OR b.harvest_id IN (
-                      SELECT h.id FROM inventory.harvests h
-                      WHERE h.company_id = $1 AND h.crop = p.subcategory
-                        AND h.deleted_at IS NULL AND h.starts_on <= w.day)
-                    ELSE b.harvest_id IS NOT DISTINCT FROM (
-                      SELECT h.id FROM inventory.harvests h
-                      WHERE h.company_id = $1 AND h.crop = p.subcategory
-                        AND h.deleted_at IS NULL AND w.day BETWEEN h.starts_on AND h.ends_on
-                      ORDER BY h.starts_on DESC, h.id DESC LIMIT 1)
-                  END
-             GROUP BY l.ticket_id",
+              AND b.harvest_id IS NOT DISTINCT FROM place.id
+             GROUP BY l.ticket_id, l.owner_id, w.grain",
         )
         .bind(company_id)
         .bind(&tickets)
@@ -107,7 +158,10 @@ impl weighing::HarvestCatalog for InventoryHarvestCatalog {
         .fetch_all(&self.pool)
         .await
         .map_err(RepositoryError::from)?;
-        Ok(rows.into_iter().collect())
+        Ok(rows
+            .into_iter()
+            .map(|row| (row.ticket_id, row.into_balance()))
+            .collect())
     }
 }
 
@@ -286,6 +340,7 @@ mod tests {
             "kilogram",
         )
         .await;
+        let corn = harvest_of(&pool, company_id, "Milho 2025/26", "corn").await;
         let residue = product_of(&pool, company_id, "Quirera", "other", None, "kilogram").await;
         let bags = product_of(&pool, company_id, "Sacaria", "other", None, "unit").await;
         let magno = Uuid::now_v7();
@@ -308,47 +363,64 @@ mod tests {
         let (january, may) = (at(2026, 1, 10, 12), at(2026, 5, 10, 12));
         let exit = |occurred_at| load(TicketStockKind::Exit, occurred_at);
         let entry = |occurred_at| load(TicketStockKind::Entry, occurred_at);
+        let (first, second) = (Some("Soja 2025/26"), Some("Soja 2026/27"));
         let expected = [
-            (exit(january), Some(21)),
-            (exit(may), Some(321)),
-            (exit(at(2025, 1, 10, 12)), Some(1)),
-            (entry(january), Some(20)),
-            (entry(may), Some(300)),
-            (entry(at(2025, 1, 10, 12)), Some(1)),
+            (exit(january), Some((21, vec![None, first]))),
+            (exit(may), Some((321, vec![None, first, second]))),
+            (exit(at(2025, 1, 10, 12)), Some((1, vec![None]))),
+            (entry(january), Some((20, vec![first]))),
+            (entry(may), Some((300, vec![second]))),
+            (entry(at(2025, 1, 10, 12)), Some((1, vec![None]))),
             (
                 weighing::TicketLoad {
                     harvest_id: Some(new),
                     ..exit(january)
                 },
-                Some(300),
+                Some((300, vec![second])),
+            ),
+            (
+                weighing::TicketLoad {
+                    harvest_id: Some(corn),
+                    ..exit(may)
+                },
+                None,
             ),
             (
                 weighing::TicketLoad {
                     without_harvest: true,
                     ..exit(may)
                 },
-                Some(1),
+                Some((1, vec![None])),
             ),
             (
                 weighing::TicketLoad {
                     owner_id: Some(magno),
                     ..exit(may)
                 },
-                Some(4_000),
+                Some((4_000, vec![None, first, second])),
             ),
             (
                 weighing::TicketLoad {
                     owner_id: Some(Uuid::now_v7()),
                     ..exit(may)
                 },
-                Some(0),
+                Some((0, vec![None, first, second])),
             ),
             (
                 weighing::TicketLoad {
                     product_id: residue,
+                    harvest_id: Some(old),
                     ..exit(may)
                 },
-                Some(50_000),
+                Some((50_000, Vec::new())),
+            ),
+            (
+                weighing::TicketLoad {
+                    product_id: residue,
+                    owner_id: Some(magno),
+                    ..exit(may)
+                },
+                Some((0, Vec::new())),
             ),
             (
                 weighing::TicketLoad {
@@ -367,8 +439,21 @@ mod tests {
             .await
             .unwrap();
 
-        for (load, balance) in &expected {
-            assert_eq!(balances.get(&load.ticket_id), balance.as_ref(), "{load:?}");
+        for (load, expected) in &expected {
+            let balance = balances.get(&load.ticket_id);
+            let found = balance.map(|balance| {
+                let names = balance.harvests.iter();
+                let names = names.map(|harvest| Some(harvest.as_ref()?.name.as_str()));
+                (balance.quantity_grams, names.collect::<Vec<_>>())
+            });
+            assert_eq!(&found, expected, "{load:?}");
+            let grain = load.product_id == soybean;
+            assert!(
+                balance.is_none_or(|balance| balance.may_go_negative
+                    == (load.owner_id.is_some()
+                        || grain && inventory::grain_ticket_may_go_negative(None))),
+                "{load:?}"
+            );
         }
         assert!(elsewhere.is_empty());
     }

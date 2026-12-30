@@ -9054,6 +9054,12 @@ export interface components {
              */
             used_last_24h: number;
         };
+        BalanceHarvestData: {
+            /** Format: uuid */
+            harvest_id: string | null;
+            /** @example Soja 2025/26 */
+            harvest_name: string | null;
+        };
         BalancesData: {
             /**
              * Format: date
@@ -18976,9 +18982,12 @@ export interface components {
         RefusedTicketData: {
             /** @example -7460 */
             balance_after_kg: string | null;
+            balance_harvests: components["schemas"]["BalanceHarvestData"][] | null;
             /** @example 10000 */
             balance_kg: string | null;
             can_repost: boolean;
+            /** @example insufficient_stock */
+            repost_blocker: string | null;
             ticket: components["schemas"]["TicketData"];
         };
         RefusedTicketListBody: {
@@ -52658,7 +52667,7 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        /** @description A ticket typed by a person, with no scale. The product and partners come from the company's registries. The producer is `partners.producer` or `own_stock: true`, never both and never neither; `broker`, `employee`, and `supplier` are not roles here (400). `tractor_plate` is required. `first_weighing_at` absent is the second weighing's. `reason` is optional: `scale_down`, `other_scale`, `paper_ticket`, or `other`; absent or `null`, the ticket keeps `other` with the text "Não informado". `reason_text` only with `other`, at least 10 characters, technical ceiling of 10.000, one line. `source_document` is optional, up to 60 characters, with at least one letter or digit. `manual_discounts`, on an entry only: the percentage of each kind, 0 to 100 with up to 3 decimal places; the kilograms are worked out as the scale's. At most 5 trailer plates. From 60.000 kg of gross weight, `weight_confirmed: true` is required; above 100.000 kg it is refused */
+        /** @description A ticket typed by a person, with no scale. The product and partners come from the company's registries. The producer is `partners.producer` or `own_stock: true`, never both and never neither; `broker`, `employee`, and `supplier` are not roles here (400). `tractor_plate` is required, with at least one digit. `first_weighing_at` absent is the second weighing's. `reason` is optional: `scale_down`, `other_scale`, `paper_ticket`, or `other`; absent or `null`, the ticket keeps `other` with the text "Não informado". `reason_text` only with `other`, at least 10 characters, technical ceiling of 10.000, one line. `source_document` is optional, up to 60 characters, with at least one letter or digit. `manual_discounts`, on an entry only: the percentage of each kind, 0 to 100 with up to 3 decimal places; the kilograms are worked out as the scale's. At most 5 trailer plates. From 60.000 kg of gross weight, `weight_confirmed: true` is required; above 100.000 kg it is refused */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["RegisterManualTicketBody"];
@@ -81503,7 +81512,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The tickets the stock refused (`ticket.stock_rejection`) and nobody removed, latest second weighing first (`second_weighing_at`, then `id`), each as in `GET /tickets`; the ones that wait for a person before going to the stock (`possible_duplicate`, `awaiting_approval`, `approval_refused`) are left out. `ticket.closed_month` is set while the ticket's month is closed: sent again, it waits and is posted by itself once the month reopens. `balance_kg` is what the stock has today of the ticket's product and owner where the ticket would be posted: the harvest chosen for it, sem safra when a person chose so, the harvest of its date for an inbound ticket, and sem safra plus the harvests started by its date for an outbound one. `balance_after_kg` is that balance once only this ticket is posted, by its `final_weight_kg`. Both are `null` unless the caller is an owner or has `stock_balance:read`, and while the product or the producer isn't linked, or the product isn't measured in kilograms. `can_repost` tells whether `POST /tickets/{id}/repost` takes it as it is: `false` while it is deleted at the scale, waits for the review of a ticket deleted at the scale, or may be a duplicate (`ticket.possible_duplicates`); a manual ticket of a closed harvest is still refused there */
+            /** @description The tickets the stock refused (`ticket.stock_rejection`) and nobody removed, latest second weighing first (`second_weighing_at`, then `id`), each as in `GET /tickets` without `scale_redos`; the ones that wait for a person before going to the stock (`possible_duplicate`, `awaiting_approval`, `approval_refused`) and the ones whose deletion at the scale was accepted are left out. `ticket.closed_month` is set while the ticket's month is closed: sent again, it waits and is posted by itself once the month reopens. `balance_kg` is what the stock has today of the ticket's product and owner where the ticket would be posted: the harvest chosen for it, sem safra when a person chose so, the harvest of its date for an inbound ticket, and sem safra plus the harvests started by its date for an outbound one. `balance_after_kg` is that balance once only this ticket is posted, by its `final_weight_kg`. `balance_harvests` names where that balance is, in the order an exit takes it: sem safra (both fields `null`), then the oldest harvest; it is empty when the product isn't grain. The three are `null` unless the caller is an owner or has `stock_balance:read`, and while the product or the producer isn't linked, or the stock has nowhere to post the ticket. `can_repost` tells whether posting it now can work; when `false`, `repost_blocker` is why, as the code `POST /tickets/{id}/repost` or the stock would answer: `ticket_removed_at_scale` (its deletion at the scale waits for a person), `old_ticket_in_review` (it may redo a ticket deleted at the scale, which waits for a person), `possible_duplicate` (`ticket.possible_duplicates`), `insufficient_stock` (it takes more than a balance that can't go below zero), `product_not_found`, `product_unit_not_kilogram`, `owner_not_found` or `harvest_not_found`. A manual ticket of a closed harvest isn't checked here: `POST /tickets/{id}/repost` refuses it */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -81822,7 +81831,7 @@ export interface operations {
             };
             cookie?: never;
         };
-        /** @description A correction: `reason` (3 to 10,000 characters) and only the fields that change. `product`, each role in `participants`, and each discount take an alias id of the ticket's scale (`null` removes the product or the participant); `discounts` is the whole new list, each `weight_kg` with up to 3 decimal places, as a number or a string. `tractor_plate` `null` clears it, except on a manual ticket that has one (`invalid`); `trailer_plates` is the whole new list. A manual ticket takes registry ids instead: `product_id`, `partners` (each role a partner id or `null`; the producer or `own_stock: true`, never both), `source_document` (`null` clears it), at most 5 trailer plates, and `manual_discounts`: the whole new list by percentage, the kilograms worked out by the system, as they are again when the weights change. On any ticket, `weight_confirmed: true` when the gross weight changes to 60.000 kg or more (above 100.000 kg it is refused); on a manual ticket `scale_code`, `third_party`, `product`, `participants`, and `discounts` are `invalid`, and on a scale ticket the manual fields are `invalid`. Any other field answers 400 */
+        /** @description A correction: `reason` (3 to 10,000 characters) and only the fields that change. `product`, each role in `participants`, and each discount take an alias id of the ticket's scale (`null` removes the product or the participant); `discounts` is the whole new list, each `weight_kg` with up to 3 decimal places, as a number or a string. `tractor_plate` `null` clears it, except on a manual ticket that has one, where a new plate has at least one digit (`invalid`); `trailer_plates` is the whole new list. A manual ticket takes registry ids instead: `product_id`, `partners` (each role a partner id or `null`; the producer or `own_stock: true`, never both), `source_document` (`null` clears it), at most 5 trailer plates, and `manual_discounts`: the whole new list by percentage, the kilograms worked out by the system, as they are again when the weights change. On any ticket, `weight_confirmed: true` when the gross weight changes to 60.000 kg or more (above 100.000 kg it is refused); on a manual ticket `scale_code`, `third_party`, `product`, `participants`, and `discounts` are `invalid`, and on a scale ticket the manual fields are `invalid`. Any other field answers 400 */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["UpdateTicketBody"];

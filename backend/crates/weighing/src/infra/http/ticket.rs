@@ -2044,13 +2044,25 @@ pub async fn list(
 }
 
 #[derive(Debug, Serialize, ToSchema)]
+pub struct BalanceHarvestData {
+    #[schema(required = true)]
+    harvest_id: Option<Uuid>,
+    #[schema(required = true, example = "Soja 2025/26")]
+    harvest_name: Option<String>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
 pub struct RefusedTicketData {
     ticket: TicketData,
     #[schema(required = true, example = "10000")]
     balance_kg: Option<String>,
     #[schema(required = true, example = "-7460")]
     balance_after_kg: Option<String>,
+    #[schema(required = true)]
+    balance_harvests: Option<Vec<BalanceHarvestData>>,
     can_repost: bool,
+    #[schema(required = true, example = "insufficient_stock")]
+    repost_blocker: Option<&'static str>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -2076,7 +2088,7 @@ pub struct RefusedTicketListQuery {
     security(("session" = []), ("integration_key" = [])),
     params(RefusedTicketListQuery),
     responses(
-        (status = 200, description = "The tickets the stock refused (`ticket.stock_rejection`) and nobody removed, latest second weighing first (`second_weighing_at`, then `id`), each as in `GET /tickets`; the ones that wait for a person before going to the stock (`possible_duplicate`, `awaiting_approval`, `approval_refused`) are left out. `ticket.closed_month` is set while the ticket's month is closed: sent again, it waits and is posted by itself once the month reopens. `balance_kg` is what the stock has today of the ticket's product and owner where the ticket would be posted: the harvest chosen for it, sem safra when a person chose so, the harvest of its date for an inbound ticket, and sem safra plus the harvests started by its date for an outbound one. `balance_after_kg` is that balance once only this ticket is posted, by its `final_weight_kg`. Both are `null` unless the caller is an owner or has `stock_balance:read`, and while the product or the producer isn't linked, or the product isn't measured in kilograms. `can_repost` tells whether `POST /tickets/{id}/repost` takes it as it is: `false` while it is deleted at the scale, waits for the review of a ticket deleted at the scale, or may be a duplicate (`ticket.possible_duplicates`); a manual ticket of a closed harvest is still refused there", body = RefusedTicketListBody),
+        (status = 200, description = "The tickets the stock refused (`ticket.stock_rejection`) and nobody removed, latest second weighing first (`second_weighing_at`, then `id`), each as in `GET /tickets` without `scale_redos`; the ones that wait for a person before going to the stock (`possible_duplicate`, `awaiting_approval`, `approval_refused`) and the ones whose deletion at the scale was accepted are left out. `ticket.closed_month` is set while the ticket's month is closed: sent again, it waits and is posted by itself once the month reopens. `balance_kg` is what the stock has today of the ticket's product and owner where the ticket would be posted: the harvest chosen for it, sem safra when a person chose so, the harvest of its date for an inbound ticket, and sem safra plus the harvests started by its date for an outbound one. `balance_after_kg` is that balance once only this ticket is posted, by its `final_weight_kg`. `balance_harvests` names where that balance is, in the order an exit takes it: sem safra (both fields `null`), then the oldest harvest; it is empty when the product isn't grain. The three are `null` unless the caller is an owner or has `stock_balance:read`, and while the product or the producer isn't linked, or the stock has nowhere to post the ticket. `can_repost` tells whether posting it now can work; when `false`, `repost_blocker` is why, as the code `POST /tickets/{id}/repost` or the stock would answer: `ticket_removed_at_scale` (its deletion at the scale waits for a person), `old_ticket_in_review` (it may redo a ticket deleted at the scale, which waits for a person), `possible_duplicate` (`ticket.possible_duplicates`), `insufficient_stock` (it takes more than a balance that can't go below zero), `product_not_found`, `product_unit_not_kilogram`, `owner_not_found` or `harvest_not_found`. A manual ticket of a closed harvest isn't checked here: `POST /tickets/{id}/repost` refuses it", body = RefusedTicketListBody),
         (status = 400, description = "Malformed query (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `ticket:read` (`forbidden`)", body = ErrorBody),
@@ -2118,15 +2130,23 @@ pub async fn list_refused(
                     refused.ticket.id(),
                     &response.possible_duplicates,
                 ));
+                let balance = refused.balance.as_ref();
                 RefusedTicketData {
                     ticket,
-                    balance_kg: refused
-                        .balance
-                        .map(|balance| kilograms(balance.today).to_string()),
-                    balance_after_kg: refused
-                        .balance
-                        .map(|balance| kilograms(balance.after).to_string()),
-                    can_repost: refused.can_repost,
+                    balance_kg: balance.map(|balance| kilograms(balance.today).to_string()),
+                    balance_after_kg: balance.map(|balance| kilograms(balance.after).to_string()),
+                    balance_harvests: balance.map(|balance| {
+                        balance
+                            .harvests
+                            .iter()
+                            .map(|harvest| BalanceHarvestData {
+                                harvest_id: harvest.as_ref().map(|harvest| harvest.id),
+                                harvest_name: harvest.as_ref().map(|harvest| harvest.name.clone()),
+                            })
+                            .collect()
+                    }),
+                    can_repost: refused.repost_blocker.is_none(),
+                    repost_blocker: refused.repost_blocker,
                 }
             })
             .collect(),
@@ -2175,7 +2195,7 @@ pub async fn get(
     params(("id" = Uuid, Path, description = "The ticket's id")),
     request_body(
         content = UpdateTicketBody,
-        description = "A correction: `reason` (3 to 10,000 characters) and only the fields that change. `product`, each role in `participants`, and each discount take an alias id of the ticket's scale (`null` removes the product or the participant); `discounts` is the whole new list, each `weight_kg` with up to 3 decimal places, as a number or a string. `tractor_plate` `null` clears it, except on a manual ticket that has one (`invalid`); `trailer_plates` is the whole new list. A manual ticket takes registry ids instead: `product_id`, `partners` (each role a partner id or `null`; the producer or `own_stock: true`, never both), `source_document` (`null` clears it), at most 5 trailer plates, and `manual_discounts`: the whole new list by percentage, the kilograms worked out by the system, as they are again when the weights change. On any ticket, `weight_confirmed: true` when the gross weight changes to 60.000 kg or more (above 100.000 kg it is refused); on a manual ticket `scale_code`, `third_party`, `product`, `participants`, and `discounts` are `invalid`, and on a scale ticket the manual fields are `invalid`. Any other field answers 400"
+        description = "A correction: `reason` (3 to 10,000 characters) and only the fields that change. `product`, each role in `participants`, and each discount take an alias id of the ticket's scale (`null` removes the product or the participant); `discounts` is the whole new list, each `weight_kg` with up to 3 decimal places, as a number or a string. `tractor_plate` `null` clears it, except on a manual ticket that has one, where a new plate has at least one digit (`invalid`); `trailer_plates` is the whole new list. A manual ticket takes registry ids instead: `product_id`, `partners` (each role a partner id or `null`; the producer or `own_stock: true`, never both), `source_document` (`null` clears it), at most 5 trailer plates, and `manual_discounts`: the whole new list by percentage, the kilograms worked out by the system, as they are again when the weights change. On any ticket, `weight_confirmed: true` when the gross weight changes to 60.000 kg or more (above 100.000 kg it is refused); on a manual ticket `scale_code`, `third_party`, `product`, `participants`, and `discounts` are `invalid`, and on a scale ticket the manual fields are `invalid`. Any other field answers 400"
     ),
     responses(
         (status = 200, description = "The corrected ticket, with the new correction. After a change to a field that moves the stock, a ticket marked `third_party` is `skipped`; a `skipped` or `awaiting_links` one goes through the stock check again (it may become `requested`); a `rejected` or `reverted` one keeps its status", body = TicketBody),

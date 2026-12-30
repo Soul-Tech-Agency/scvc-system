@@ -2,15 +2,16 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use shared_kernel::value_objects::TicketStockKind;
-use shared_kernel::{Actor, PageMeta, PageRequest, UseCaseError};
+use shared_kernel::{Actor, DomainError, PageMeta, PageRequest, UseCaseError};
 use uuid::Uuid;
 
 use super::{TicketLabels, TicketSources, sees_balance_quantity};
-use crate::application::ports::harvest_catalog::TicketLoad;
+use crate::application::ports::closed_harvests::HarvestRef;
+use crate::application::ports::harvest_catalog::{LoadBalance, TicketLoad};
 use crate::application::repositories::traits::ticket_repository::{
     ApprovalFilter, PossibleDuplicate, TicketFilter, TicketRepository,
 };
-use crate::enterprise::entities::ticket::{StockRequest, Ticket};
+use crate::enterprise::entities::ticket::{POSSIBLE_DUPLICATE, StockRequest, Ticket};
 use crate::enterprise::value_objects::stock_status::StockStatus;
 
 pub struct ListRefusedTicketsRequest {
@@ -19,16 +20,25 @@ pub struct ListRefusedTicketsRequest {
 }
 
 /// The balance a ticket would move, in grams: today, and once only that ticket is posted.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BalanceChange {
     pub today: i64,
     pub after: i64,
+    pub harvests: Vec<Option<HarvestRef>>,
 }
 
 pub struct RefusedTicket {
     pub ticket: Ticket,
     pub balance: Option<BalanceChange>,
-    pub can_repost: bool,
+    /// Why it would be refused if sent again now, as a code; `None` when it can be posted.
+    pub repost_blocker: Option<&'static str>,
+}
+
+/// What posting a ticket alone would do to the balance, and the code of the stock's refusal.
+#[derive(Default)]
+struct Posting {
+    balance: Option<BalanceChange>,
+    refusal: Option<&'static str>,
 }
 
 pub struct ListRefusedTicketsResponse {
@@ -64,6 +74,7 @@ impl ListRefusedTicketsUseCase {
             stock_status: Some(StockStatus::Rejected),
             possible_duplicate: Some(false),
             manual_approval: Some(ApprovalFilter::Clear),
+            scale_excluded: Some(false),
             ..TicketFilter::default()
         };
 
@@ -85,23 +96,27 @@ impl ListRefusedTicketsUseCase {
             .ticket_repository
             .possible_duplicates(company_id, &ids)
             .await?;
-        let balances = if sees_balance_quantity(actor) {
-            self.balances(company_id, &references, &labels).await?
-        } else {
-            HashMap::new()
-        };
+        let mut postings = self.postings(company_id, &references, &labels).await?;
+        let shows_balance = sees_balance_quantity(actor);
 
         let data = tickets
             .items
             .into_iter()
-            .map(|ticket| RefusedTicket {
-                balance: balances.get(&ticket.id()).copied(),
-                can_repost: ticket.ensure_repostable().is_ok()
-                    && !held.contains(&ticket.id())
-                    && !possible_duplicates
-                        .iter()
-                        .any(|found| found.ticket_id == ticket.id()),
-                ticket,
+            .map(|ticket| {
+                let posting = postings.remove(&ticket.id()).unwrap_or_default();
+                let duplicate = possible_duplicates
+                    .iter()
+                    .any(|found| found.ticket_id == ticket.id());
+                RefusedTicket {
+                    balance: posting.balance.filter(|_| shows_balance),
+                    repost_blocker: match ticket.ensure_repostable() {
+                        Err(DomainError::Rule { code, .. }) => Some(code),
+                        _ if held.contains(&ticket.id()) => Some("old_ticket_in_review"),
+                        _ if duplicate => Some(POSSIBLE_DUPLICATE),
+                        _ => posting.refusal,
+                    },
+                    ticket,
+                }
             })
             .collect();
         Ok(ListRefusedTicketsResponse {
@@ -112,12 +127,12 @@ impl ListRefusedTicketsUseCase {
         })
     }
 
-    async fn balances(
+    async fn postings(
         &self,
         company_id: Uuid,
         tickets: &[&Ticket],
         labels: &TicketLabels,
-    ) -> Result<HashMap<Uuid, BalanceChange>, UseCaseError> {
+    ) -> Result<HashMap<Uuid, Posting>, UseCaseError> {
         let requests: Vec<(&Ticket, StockRequest)> = tickets
             .iter()
             .filter_map(|ticket| {
@@ -137,26 +152,72 @@ impl ListRefusedTicketsUseCase {
                 occurred_at: request.occurred_at,
             })
             .collect();
-        let today = self.sources.harvests.balances(company_id, &loads).await?;
+        let mut balances = self.sources.harvests.balances(company_id, &loads).await?;
         Ok(requests
             .iter()
-            .filter_map(|(ticket, request)| {
-                let today = *today.get(&ticket.id())?;
-                let after = match request.kind {
-                    TicketStockKind::Entry => today + request.quantity_grams,
-                    TicketStockKind::Exit => today - request.quantity_grams,
+            .map(|(ticket, request)| {
+                let found = balances.remove(&ticket.id());
+                let posting = Posting {
+                    refusal: stock_refusal(request, labels, found.as_ref()),
+                    balance: found.map(|found| BalanceChange {
+                        today: found.quantity_grams,
+                        after: match request.kind {
+                            TicketStockKind::Entry => found.quantity_grams + request.quantity_grams,
+                            TicketStockKind::Exit => found.quantity_grams - request.quantity_grams,
+                        },
+                        harvests: found.harvests,
+                    }),
                 };
-                Some((ticket.id(), BalanceChange { today, after }))
+                (ticket.id(), posting)
             })
             .collect())
     }
 }
 
+/// The code `inventory`'s `PostTicketStockUseCase` would refuse the load with, in its order. A
+/// closed month is left out: the ticket waits for it and is sent again by itself.
+fn stock_refusal(
+    request: &StockRequest,
+    labels: &TicketLabels,
+    balance: Option<&LoadBalance>,
+) -> Option<&'static str> {
+    let Some(product) = labels.product(request.product_id) else {
+        return Some("product_not_found");
+    };
+    if !product.measured_in_kilograms {
+        return Some("product_unit_not_kilogram");
+    }
+    if request
+        .owner_id
+        .is_some_and(|owner_id| labels.partner_name(owner_id).is_none())
+    {
+        return Some("owner_not_found");
+    }
+    let Some(balance) = balance else {
+        return Some("harvest_not_found");
+    };
+    (request.kind == TicketStockKind::Exit
+        && !balance.may_go_negative
+        && balance.quantity_grams < request.quantity_grams)
+        .then_some("insufficient_stock")
+}
+
 #[cfg(test)]
 mod tests {
+    use shared_kernel::value_objects::PartnerType;
+
     use super::*;
+    use crate::application::ports::fakes::harvest_catalog::FakeHarvestCatalog;
+    use crate::application::ports::fakes::partner_directory::FakePartnerDirectory;
+    use crate::application::ports::fakes::product_catalog::FakeProductCatalog;
+    use crate::application::ports::product_catalog::CatalogProduct;
     use crate::application::usecases::fixtures::{World, member, owner};
     use crate::application::usecases::ticket::register::RegisterTicketRequest;
+    use crate::application::usecases::ticket::repost::{RepostTicketRequest, RepostTicketUseCase};
+    use crate::application::usecases::ticket::revert_scale_removal::{
+        RevertScaleRemovalRequest, RevertScaleRemovalUseCase,
+    };
+    use crate::enterprise::entities::participant_alias::ParticipantLink;
 
     fn usecase(world: &World) -> ListRefusedTicketsUseCase {
         ListRefusedTicketsUseCase::new(world.store.clone(), world.sources())
@@ -193,6 +254,22 @@ mod tests {
             .unwrap()
     }
 
+    async fn repost_refusal(world: &World, id: Uuid) -> Option<&'static str> {
+        let request = RepostTicketRequest {
+            id,
+            harvest_id: None,
+            post_anyway: false,
+        };
+        let answer = RepostTicketUseCase::new(world.store.clone(), world.sources())
+            .handle(&owner(world.company_id), request)
+            .await;
+        match answer {
+            Ok(_) => None,
+            Err(UseCaseError::Domain(DomainError::Rule { code, .. })) => Some(code),
+            Err(other) => panic!("{other:?}"),
+        }
+    }
+
     #[tokio::test]
     async fn shows_the_balance_today_and_after_each_ticket_alone_and_posts_nothing() {
         let world = World::new().linked();
@@ -218,27 +295,27 @@ mod tests {
             .await
             .unwrap();
 
+        let harvest = HarvestRef {
+            id: world.harvest,
+            name: "Soja 2025/26".to_string(),
+        };
         assert_eq!(listed.meta.total, 2);
-        assert_eq!(
-            of(&listed, entry).balance,
-            Some(BalanceChange {
-                today: 10_000_000,
-                after: 27_460_000,
-            })
-        );
-        assert_eq!(
-            of(&listed, exit).balance,
-            Some(BalanceChange {
-                today: 10_000_000,
-                after: -7_460_000,
-            })
-        );
+        for (id, after) in [(entry, 27_460_000), (exit, -7_460_000)] {
+            assert_eq!(
+                of(&listed, id).balance,
+                Some(BalanceChange {
+                    today: 10_000_000,
+                    after,
+                    harvests: vec![None, Some(harvest.clone())],
+                })
+            );
+        }
         assert!(world.store.actions().is_empty());
         assert!(world.store.events().is_empty());
     }
 
     #[tokio::test]
-    async fn asks_for_the_balances_once_a_page_and_never_for_who_does_not_read_them() {
+    async fn asks_for_the_balances_once_a_page_and_hides_them_from_who_does_not_read_them() {
         let world = World::new().linked();
         for external_id in ["9001", "9002", "9003"] {
             refused(
@@ -263,14 +340,14 @@ mod tests {
             .unwrap();
         assert_eq!(hidden.data.len(), 3);
         assert!(hidden.data.iter().all(|refused| refused.balance.is_none()));
-        assert_eq!(harvests.balance_reads(), 0);
+        assert_eq!(harvests.balance_reads(), 1);
 
         let shown = usecase
             .handle(&owner(world.company_id), page())
             .await
             .unwrap();
         assert!(shown.data.iter().all(|refused| refused.balance.is_some()));
-        assert_eq!(harvests.balance_reads(), 1);
+        assert_eq!(harvests.balance_reads(), 2);
     }
 
     #[tokio::test]
@@ -301,6 +378,25 @@ mod tests {
         world
             .import_request(weighed(&world, "9006", "outbound"))
             .await;
+        let deleted = refused(
+            &world,
+            weighed(&world, "9007", "outbound"),
+            "insufficient_stock",
+        )
+        .await;
+        world.detect_removal(deleted);
+        RevertScaleRemovalUseCase::new(world.store.clone(), world.sources())
+            .handle(
+                &owner(world.company_id),
+                RevertScaleRemovalRequest {
+                    id: deleted,
+                    reason: Some("test".to_string()),
+                    note: None,
+                    redo_ticket_id: None,
+                },
+            )
+            .await
+            .unwrap();
 
         let listed = usecase(&world)
             .handle(&owner(world.company_id), page())
@@ -365,11 +461,115 @@ mod tests {
             .unwrap();
 
         assert_eq!(listed.meta.total, 4);
-        for id in [redo, deleted, duplicate] {
-            assert!(!of(&listed, id).can_repost);
-        }
-        assert!(of(&listed, free).can_repost);
         assert_eq!(listed.possible_duplicates.len(), 1);
         assert_eq!(listed.possible_duplicates[0].other_id, marked);
+        for (id, blocker) in [
+            (redo, Some("old_ticket_in_review")),
+            (deleted, Some("ticket_removed_at_scale")),
+            (duplicate, Some("possible_duplicate")),
+            (free, None),
+        ] {
+            assert_eq!(of(&listed, id).repost_blocker, blocker);
+            assert_eq!(repost_refusal(&world, id).await, blocker);
+        }
+    }
+
+    #[tokio::test]
+    async fn an_own_exit_is_blocked_only_while_the_balance_does_not_cover_it() {
+        for (grams, blocker) in [(17_459_999, Some("insufficient_stock")), (17_460_000, None)] {
+            let world = World::new().linked();
+            let producer = world.alias_of(PartnerType::Producer, "15");
+            world
+                .store
+                .update_participant_alias(producer.id(), |alias| {
+                    alias.relink(ParticipantLink::OwnStock).unwrap()
+                });
+            let exit = refused(
+                &world,
+                weighed(&world, "9001", "outbound"),
+                "insufficient_stock",
+            )
+            .await;
+            let entry = refused(
+                &world,
+                weighed(&world, "9002", "inbound"),
+                "harvest_not_found",
+            )
+            .await;
+            let harvests = world
+                .harvests()
+                .holding(world.company_id, world.soybean, None, grams);
+            let sources = TicketSources {
+                harvests: Arc::new(harvests),
+                ..world.sources()
+            };
+
+            let listed = ListRefusedTicketsUseCase::new(world.store.clone(), sources)
+                .handle(&member(world.company_id, &["ticket:read"]), page())
+                .await
+                .unwrap();
+
+            assert_eq!(of(&listed, exit).repost_blocker, blocker, "{grams}");
+            assert!(of(&listed, exit).balance.is_none());
+            assert_eq!(of(&listed, entry).repost_blocker, None);
+        }
+    }
+
+    #[tokio::test]
+    async fn says_what_the_stock_would_no_longer_find() {
+        let world = World::new().linked();
+        let id = refused(
+            &world,
+            weighed(&world, "9001", "inbound"),
+            "harvest_not_found",
+        )
+        .await;
+        let in_bags = CatalogProduct {
+            id: world.soybean,
+            name: "Soja".to_string(),
+            measured_in_kilograms: false,
+            category: "grain".to_string(),
+            subcategory: Some("soybean".to_string()),
+            unit: "bag".to_string(),
+        };
+        let in_bags = FakeProductCatalog::default().with(world.company_id, in_bags);
+        let cases = [
+            (
+                TicketSources {
+                    products: Arc::new(FakeProductCatalog::default()),
+                    ..world.sources()
+                },
+                "product_not_found",
+            ),
+            (
+                TicketSources {
+                    products: Arc::new(in_bags),
+                    ..world.sources()
+                },
+                "product_unit_not_kilogram",
+            ),
+            (
+                TicketSources {
+                    partners: Arc::new(FakePartnerDirectory::default()),
+                    ..world.sources()
+                },
+                "owner_not_found",
+            ),
+            (
+                TicketSources {
+                    harvests: Arc::new(FakeHarvestCatalog::default()),
+                    ..world.sources()
+                },
+                "harvest_not_found",
+            ),
+        ];
+
+        for (sources, blocker) in cases {
+            let listed = ListRefusedTicketsUseCase::new(world.store.clone(), sources)
+                .handle(&owner(world.company_id), page())
+                .await
+                .unwrap();
+            assert_eq!(of(&listed, id).repost_blocker, Some(blocker));
+        }
     }
 }

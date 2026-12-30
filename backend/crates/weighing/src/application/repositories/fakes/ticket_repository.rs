@@ -359,6 +359,12 @@ impl FakeStore {
                     .is_some_and(|removal| removal.status() == ScaleRemovalStatus::Kept)
                     == wanted
             })
+            && filter.scale_excluded.is_none_or(|wanted| {
+                ticket
+                    .pending_scale_removal()
+                    .is_some_and(|removal| removal.status() == ScaleRemovalStatus::Excluded)
+                    == wanted
+            })
             && filter
                 .scale_redo_target
                 .is_none_or(|wanted| !ticket.held_by_scale_removal() == wanted)

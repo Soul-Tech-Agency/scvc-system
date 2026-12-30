@@ -632,6 +632,29 @@ async fn the_list_filters_find_each_scale_state_once_and_the_review_oldest_first
             .unwrap()
             == ScaleReviewSummary::default()
     );
+
+    RevertScaleRemovalUseCase::new(pg.tickets(), pg.sources())
+        .handle(
+            &owner(pg.company_id()),
+            RevertScaleRemovalRequest {
+                id: newer.id(),
+                reason: None,
+                note: None,
+                redo_ticket_id: None,
+            },
+        )
+        .await
+        .unwrap();
+    for (excluded, expected) in [
+        (true, vec![newer.id()]),
+        (false, vec![older.id(), kept.id(), back.id(), clean.id()]),
+    ] {
+        let filter = TicketFilter {
+            scale_excluded: Some(excluded),
+            ..TicketFilter::default()
+        };
+        assert_eq!(sorted(ids(&pg, filter).await), sorted(expected));
+    }
 }
 
 #[sqlx::test(migrations = false)]

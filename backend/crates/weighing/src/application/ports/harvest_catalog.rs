@@ -6,6 +6,8 @@ use shared_kernel::UseCaseError;
 use shared_kernel::value_objects::TicketStockKind;
 use uuid::Uuid;
 
+use crate::application::ports::closed_harvests::HarvestRef;
+
 /// The load of a ticket that is out of the stock, as it would be sent now.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TicketLoad {
@@ -16,6 +18,17 @@ pub struct TicketLoad {
     pub harvest_id: Option<Uuid>,
     pub without_harvest: bool,
     pub occurred_at: DateTime<Utc>,
+}
+
+/// What the stock has today where `inventory` would post a load.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LoadBalance {
+    pub quantity_grams: i64,
+    /// Whether the load may take more than that.
+    pub may_go_negative: bool,
+    /// Where it is, in the order an exit takes it: sem safra (`None`), then the oldest harvest.
+    /// Empty when the product isn't grain.
+    pub harvests: Vec<Option<HarvestRef>>,
 }
 
 #[async_trait]
@@ -40,12 +53,12 @@ pub trait HarvestCatalog: Send + Sync {
         Ok(None)
     }
 
-    /// What the stock has today, in grams, where `inventory` would post each load, in one read
-    /// for all of them, by ticket. A load whose product is gone or is not measured in kilograms
-    /// has no answer.
+    /// What the stock has today where `inventory` would post each load, in one read for all of
+    /// them, by ticket. A load whose product is gone or is not measured in kilograms, or whose
+    /// chosen harvest is gone or of another crop, has no answer.
     async fn balances(
         &self,
         company_id: Uuid,
         loads: &[TicketLoad],
-    ) -> Result<HashMap<Uuid, i64>, UseCaseError>;
+    ) -> Result<HashMap<Uuid, LoadBalance>, UseCaseError>;
 }
