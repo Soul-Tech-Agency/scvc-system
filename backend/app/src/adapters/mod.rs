@@ -1,4 +1,5 @@
 mod audit_company_data;
+mod audit_payment_account_changes;
 mod audit_stock_changes;
 mod audit_tax_rule_history;
 mod auth_integration_key_directory;
@@ -74,6 +75,7 @@ use std::sync::Arc;
 use sqlx::PgPool;
 
 pub use audit_company_data::AuditCompanyData;
+pub use audit_payment_account_changes::AuditPaymentAccountChanges;
 pub use audit_stock_changes::AuditStockChanges;
 pub use audit_tax_rule_history::AuditTaxRuleHistory;
 pub use auth_integration_key_directory::AuthIntegrationKeyDirectory;

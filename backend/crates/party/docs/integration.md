@@ -8,11 +8,12 @@
 
 ## Ports
 
-Reads this module needs from other modules (see Queries between modules in `backend/docs/events-and-queries.md`). `PartnerPurgeGuard` holds both, for the partner `purge` (ADR 0058).
+Reads this module needs from other modules (see Queries between modules in `backend/docs/events-and-queries.md`). `PartnerPurgeGuard` holds the first and the last, for the partner `purge` (ADR 0058).
 
 | Port | Methods | `app` implements it with |
 |---|---|---|
 | `StockDirectory` | `has_partner_balance(company_id, partner_id)`: the partner has a balance other than 0, of any product and harvest | `inventory::has_partner_balance` |
+| `PaymentAccountChangeDirectory` | `changed_since(company_id, since, limit)`: the payment accounts registered or changed, newest first, who did each, and how many there are; never the key, the account, or the holder | `AuditPaymentAccountChanges`, over `audit::changes_by_others` |
 | `FinanceDirectory` | `partner_open_items(company_id, partner_id)`: `title` and `contract`, whether he has an open one | `finance::find_partner_open_items` |
 
 ## Public queries
@@ -63,7 +64,7 @@ Read-only queries this module offers to other modules and to `app` (see Queries 
 | `CompanyExportRequested` | when a scheduled purge starts | `purge_request_id`, `company_id`, `company_name`, `requested_by`, `owner_ids: Vec<Uuid>` | `data_export` (builds the .zip) |
 | `CompanyPurged` | after company `purge` | `company_id` | `weighing`, `inventory`, `finance`, `fiscal`, `procurement`, `staff`, and `auth` (purge the company's data) and `audit` (clears the company's change records) |
 | `PartnerPurged` | after partner `purge` | `partner_id`, `company_id` | `weighing` (unlinks aliases), `staff` (clears an employee's texts, keeps his records, deletes his photos), `inventory` (replaces the reasons of his grain-debt waivers), and `audit` (anonymizes) |
-| `PartnerPaymentAccountChanged` | after a payment account's `register`, and its `update` when anything changes (see `docs/payment-accounts.md`) | `company_id`, `company_name`, `partner_id`, `partner_name`, `account_id`, `method` (as stored), `change` (`added` or `updated`), `primary` (whether it is the primary after the change), `changed_by: Option<Uuid>` (the user; `None` for an integration key) | `notification` (tells the owners) |
+| `PartnerPaymentAccountChanged` | after a payment account's `register`, and its `update` when anything changes (see `docs/payment-accounts.md`) | `company_id`, `company_name`, `partner_id`, `partner_name`, `account_id`, `method` (as stored), `change` (`added` or `updated`), `primary` (whether it is the primary after the change), `changed_by: Option<Uuid>` (the user; `None` for an integration key) | `notification` (only records it; the bell tells the owners) |
 
 **Ended memberships** (ADR 0030 D8): every transaction that ends a membership publishes one `MemberRemoved` per membership it ends, in that same transaction. The event is built from the transition from active to ended, never from the rows a `DELETE` returns:
 

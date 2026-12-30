@@ -45638,6 +45638,89 @@
         ]
       }
     },
+    "/payment-account-changes": {
+      "get": {
+        "tags": [
+          "party"
+        ],
+        "operationId": "party_payment_account_change_list",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The partners' payment accounts added or changed in the last 7 days, by anyone, at most the 20 newest, and how many there are, without the key or the account. Not paged",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentAccountChangeListBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "No active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Only an owner, signed in (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "The audit could not be read (`gateway_error`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/payroll/allocations": {
       "get": {
         "tags": [
@@ -107819,6 +107902,91 @@
         "properties": {
           "data": {
             "$ref": "#/components/schemas/PaymentAccountData"
+          }
+        }
+      },
+      "PaymentAccountChangeData": {
+        "type": "object",
+        "required": [
+          "account_id",
+          "partner_id",
+          "partner_name",
+          "partner_removed",
+          "method",
+          "added",
+          "changed_by_name",
+          "by_integration",
+          "by_you",
+          "changed_at"
+        ],
+        "properties": {
+          "account_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "added": {
+            "type": "boolean",
+            "description": "A new account; false for a change of one already registered"
+          },
+          "by_integration": {
+            "type": "boolean",
+            "description": "Changed by an integration key"
+          },
+          "by_you": {
+            "type": "boolean",
+            "description": "Changed by who is asking"
+          },
+          "changed_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "changed_by_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Null for an integration key and for who left the company"
+          },
+          "method": {
+            "$ref": "#/components/schemas/PartnerPaymentMethod"
+          },
+          "partner_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "partner_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Null when the partner was purged",
+            "example": "João da Silva"
+          },
+          "partner_removed": {
+            "type": "boolean",
+            "description": "Removed or purged"
+          }
+        }
+      },
+      "PaymentAccountChangeListBody": {
+        "type": "object",
+        "required": [
+          "data",
+          "total"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PaymentAccountChangeData"
+            },
+            "description": "Newest first"
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many there are in the period, shown here or not",
+            "example": 23
           }
         }
       },

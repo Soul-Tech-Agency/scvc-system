@@ -7,6 +7,10 @@ use sqlx::{Acquire, Postgres};
 
 pub use application::ports::finance_directory::{FinanceDirectory, PartnerOpenItems};
 pub use application::ports::partner_purge_guard::PartnerPurgeGuard;
+pub use application::ports::payment_account_change_directory::{
+    PAYMENT_ACCOUNT_REGISTER_ACTION, PAYMENT_ACCOUNT_UPDATE_ACTION, PaymentAccountChange,
+    PaymentAccountChangeDirectory,
+};
 pub use application::ports::stock_directory::StockDirectory;
 pub use application::queries::company::{AssistantCompany, CompanyLinkSummary, CompanySummary};
 pub use application::queries::member::{MemberContact, MemberName, MembershipSummary};
@@ -16,6 +20,7 @@ pub use application::queries::partner::{
 pub use application::queries::payment_account::PaymentAccountSummary;
 pub use application::queries::user::{UserContact, UserSummary};
 pub use enterprise::value_objects::contact::Contact;
+pub use enterprise::value_objects::payment_account::method::PaymentMethod;
 pub use infra::database::export::export_company;
 pub use infra::database::queries::{
     count_owners, find_assistant_companies, find_companies, find_company_document,

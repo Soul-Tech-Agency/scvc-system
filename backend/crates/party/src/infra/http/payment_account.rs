@@ -4,7 +4,7 @@ use axum::http::StatusCode;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use shared_kernel::http::{ApiJson, ApiPath, ApiQuery, ErrorBody};
-use shared_kernel::{Actor, PageMeta, UseCaseError};
+use shared_kernel::{Actor, CallerKind, PageMeta, UseCaseError};
 use utoipa::ToSchema;
 use uuid::Uuid;
 
@@ -585,4 +585,76 @@ mod tests {
             "savings"
         );
     }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct PaymentAccountChangeData {
+    account_id: Uuid,
+    partner_id: Uuid,
+    /// Null when the partner was purged
+    #[schema(required = true, example = "João da Silva")]
+    partner_name: Option<String>,
+    /// Removed or purged
+    partner_removed: bool,
+    method: PartnerPaymentMethod,
+    /// A new account; false for a change of one already registered
+    added: bool,
+    /// Null for an integration key and for who left the company
+    #[schema(required = true)]
+    changed_by_name: Option<String>,
+    /// Changed by an integration key
+    by_integration: bool,
+    /// Changed by who is asking
+    by_you: bool,
+    changed_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct PaymentAccountChangeListBody {
+    /// Newest first
+    data: Vec<PaymentAccountChangeData>,
+    /// How many there are in the period, shown here or not
+    #[schema(example = 23)]
+    total: i64,
+}
+
+#[utoipa::path(
+    get,
+    path = "/payment-account-changes",
+    operation_id = "party_payment_account_change_list",
+    tag = "party",
+    security(("session" = [])),
+    responses(
+        (status = 200, description = "The partners' payment accounts added or changed in the last 7 days, by anyone, at most the 20 newest, and how many there are, without the key or the account. Not paged", body = PaymentAccountChangeListBody),
+        (status = 400, description = "No active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Only an owner, signed in (`forbidden`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+        (status = 502, description = "The audit could not be read (`gateway_error`)", body = ErrorBody),
+    )
+)]
+pub async fn changes(
+    State(usecases): PartyState,
+    actor: Actor,
+) -> Result<Json<PaymentAccountChangeListBody>, UseCaseError> {
+    let response = usecases.list_payment_account_changes.handle(&actor).await?;
+    Ok(Json(PaymentAccountChangeListBody {
+        data: response
+            .data
+            .into_iter()
+            .map(|named| PaymentAccountChangeData {
+                account_id: named.change.account_id,
+                partner_id: named.change.partner_id,
+                partner_removed: named.partner.as_ref().is_none_or(|partner| partner.removed),
+                partner_name: named.partner.map(|partner| partner.name),
+                method: named.change.method.into(),
+                added: named.change.added,
+                changed_by_name: named.changed_by_name,
+                by_integration: matches!(named.change.changed_by, CallerKind::Integration(_)),
+                by_you: named.by_you,
+                changed_at: named.change.changed_at,
+            })
+            .collect(),
+        total: response.total,
+    }))
 }
