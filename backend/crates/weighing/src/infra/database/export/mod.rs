@@ -146,6 +146,9 @@ struct TicketRow {
     posted_anyway_for: Option<String>,
     removal_reason: Option<String>,
     removed_by_user_id: Option<Uuid>,
+    single_discount_approved_at: Option<DateTime<Utc>>,
+    single_discount_approved_by_user_id: Option<Uuid>,
+    single_discount_reason: Option<String>,
 }
 
 const MANUAL_SCALE: &str = "Ticket manual";
@@ -169,7 +172,8 @@ async fn tickets(
                 m.source_document, m.created_by_user_id, k.not_posted_at,
                 k.not_posted_by_user_id, k.not_posted_reason, k.covered_by, k.covered_by_id,
                 k.covered_quantity_grams, k.posted_anyway_for, t.removal_reason,
-                t.removed_by_user_id
+                t.removed_by_user_id, t.single_discount_approved_at,
+                t.single_discount_approved_by_user_id, t.single_discount_reason
          FROM weighing.tickets t
          JOIN weighing.ticket_stock k ON k.ticket_id = t.id
          LEFT JOIN weighing.ticket_products p ON p.ticket_id = t.id
@@ -222,6 +226,9 @@ async fn tickets(
         "Lançado mesmo assim para",
         "Motivo da remoção",
         "Removido por",
+        "Desconto único conferido em",
+        "Desconto único conferido por",
+        "Motivo do desconto único",
     ]);
     for row in rows {
         let direction: Direction = row.direction.parse().map_err(corrupt)?;
@@ -305,6 +312,15 @@ async fn tickets(
             row.removal_reason.map(CsvField::text).unwrap_or_default(),
             row.removed_by_user_id
                 .map(CsvField::uuid)
+                .unwrap_or_default(),
+            row.single_discount_approved_at
+                .map(CsvField::date_time)
+                .unwrap_or_default(),
+            row.single_discount_approved_by_user_id
+                .map(CsvField::uuid)
+                .unwrap_or_default(),
+            row.single_discount_reason
+                .map(CsvField::text)
                 .unwrap_or_default(),
         ]);
     }
@@ -1619,36 +1635,38 @@ mod tests {
                  Motivo do ticket manual;Nº do documento de origem;Lançado por;\
                  Marcado «Não lançar» em;Marcado «Não lançar» por;Motivo de não lançar;\
                  Coberto por;Id da saída que cobre;Quantidade coberta (kg);\
-                 Lançado mesmo assim para;Motivo da remoção;Removido por"
+                 Lançado mesmo assim para;Motivo da remoção;Removido por;\
+                 Desconto único conferido em;Desconto único conferido por;\
+                 Motivo do desconto único"
                     .to_string(),
                 format!(
                     "{};{m};1001;48213;Entrada;03/03/2026 08:41;03/03/2026 09:12;32500;14500;\
                      18000;540,5;17459,5;17459,5;ABC1D23;DEF2G34, HIJ3K45;{};SOJA;Não;No estoque;\
-                     {};;{};;Sim;03/03/2026 09:13;;Balança;;;;;;;;;;;;;",
+                     {};;{};;Sim;03/03/2026 09:13;;Balança;;;;;;;;;;;;;;;;",
                     s.posted, s.soy, s.movement, s.harvest
                 ),
                 format!(
                     "{};{m};1002;48214;Saída;04/03/2026 23:10;04/03/2026 23:30;22000;10000;\
                      12000;0;12000;;;;;;Sim;Fora do estoque;;;;;Sim;04/03/2026 23:31;;\
-                     Balança;;;;;;;;;;;;;",
+                     Balança;;;;;;;;;;;;;;;;",
                     s.third
                 ),
                 format!(
                     "{};{m};1003;48215;Saída;06/03/2026 09:00;06/03/2026 09:30;45000;15000;\
                      30000;0;30000;30000;GHI3H45;;{};SOJA;Não;Recusado pelo estoque;;\
-                     Saldo insuficiente;;;Não;06/03/2026 09:31;;Balança;;;;;;;;;;;;;",
+                     Saldo insuficiente;;;Não;06/03/2026 09:31;;Balança;;;;;;;;;;;;;;;;",
                     s.rejected, s.soy
                 ),
                 format!(
                     "{};{m};1004;48216;Entrada;07/03/2026 09:00;07/03/2026 09:20;30000;14000;\
                      16000;0;16000;;;;{};SOJA;Não;Lançamento desfeito;;;;;Não;07/03/2026 09:21;\
-                     08/03/2026 09:00;Balança;;;;;;;;;;;;;",
+                     08/03/2026 09:00;Balança;;;;;;;;;;;;;;;;",
                     s.reverted, s.soy
                 ),
                 format!(
                     "{};{m};1005;48217;Entrada;09/03/2026 09:00;09/03/2026 09:40;40000;12000;\
                      28000;0;28000;;;;{};;Não;Aguardando vínculo;;;;10/03/2026 10:00;Sim;\
-                     09/03/2026 09:41;;Balança;;;;;;;;;;;;;",
+                     09/03/2026 09:41;;Balança;;;;;;;;;;;;;;;;",
                     s.awaiting, s.nameless_product
                 ),
             ])

@@ -1905,16 +1905,27 @@ mod tests {
                 shared_kernel::AssistantReach::Member,
                 Uuid::now_v7(),
             );
-            let key = Actor::integration(
-                None,
-                Uuid::now_v7(),
-                kit.company_id,
-                ["contract:update".to_string()].into(),
-            );
+            let key = |permissions: &[&str]| {
+                Actor::integration(
+                    None,
+                    Uuid::now_v7(),
+                    kit.company_id,
+                    permissions.iter().map(ToString::to_string).collect(),
+                )
+            };
 
             for (actor, keeps, wanted) in [
                 (kit.owner(), None, LEFTOVER_REQUIRED),
-                (key, None, LEFTOVER_REQUIRED),
+                (
+                    key(&["contract:update", "title:read", "commission:read"]),
+                    None,
+                    LEFTOVER_REQUIRED,
+                ),
+                (
+                    key(&["contract:update"]),
+                    Some(50_000),
+                    LEFTOVER_NEEDS_BILLS,
+                ),
                 (assistant, None, LEFTOVER_ON_SCREEN),
                 (kit.member(&["contract:update"]), None, LEFTOVER_NEEDS_BILLS),
                 (
@@ -1965,8 +1976,8 @@ mod tests {
                     ..BrokerageInput::default()
                 });
 
-                let kept =
-                    change_keeping(&kit, &kit.owner(), &contract, patch.clone(), Some(1_000));
+                let owner = kit.owner();
+                let kept = change_keeping(&kit, &owner, &contract, patch.clone(), Some(1_000));
                 assert!(kept.await.is_err());
                 change(&kit, &contract, patch).await.unwrap();
 

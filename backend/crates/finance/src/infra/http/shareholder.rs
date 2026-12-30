@@ -594,7 +594,7 @@ pub async fn set_reference_price(
     security(("session" = [])),
     request_body(
         content = BillMarkBody,
-        description = "Marks an existing company payable as paid on the sócio's behalf (\"Pago em nome do sócio\"). The title, its settlements and every report stay unchanged"
+        description = "No longer offered: always refused. The marks that exist stay and can be unmarked"
     ),
     responses(
         (status = 201, description = "The mark", body = BillMarkResponseBody),
@@ -603,7 +603,7 @@ pub async fn set_reference_price(
         (status = 403, description = "Neither an owner nor holding `shareholder_account:read`, `shareholder_account:post` and `title:read` together (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such title in the company, or it was removed (`not_found`); or the company is not a grain merchant (`not_found`)", body = ErrorBody),
         (status = 409, description = "The title is already marked for a sócio (`shareholder_bill_already_marked`)", body = ErrorBody),
-        (status = 422, description = "In this order: not a current sócio (`not_a_shareholder`); not a payable, or a tax month's or an inter-company payable (`shareholder_bill_not_payable`); a salary (`shareholder_bill_salary`); a payable to the sócio himself (`shareholder_bill_own_payable`); nothing paid on it (`shareholder_bill_unpaid`)", body = ErrorBody),
+        (status = 422, description = "New marks are no longer made: every well formed request of who may mark answers `shareholder_bill_mark_closed`. The codes that follow are not reached: not a current sócio (`not_a_shareholder`); not a payable, or a tax month's or an inter-company payable (`shareholder_bill_not_payable`); a salary (`shareholder_bill_salary`); a payable to the sócio himself (`shareholder_bill_own_payable`); nothing paid on it (`shareholder_bill_unpaid`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]

@@ -66,7 +66,7 @@ impl RejectPurchaseUseCase {
         let months = if kept {
             Vec::new()
         } else {
-            withholding::cancel(&self.repositories, actor, &mut purchase).await?
+            withholding::cancel(&self.repositories, actor, &mut purchase, &mut changes).await?
         };
         let mut books = Vec::new();
         if purchase.status() == CommercialStatus::Canceled {

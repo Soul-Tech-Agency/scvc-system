@@ -16,7 +16,8 @@ pub struct EmployeeSalaryLaunchRequested {
     pub category_id: Uuid,
 }
 
-/// `staff` asks `finance` to cancel a launch. `reason`: `terminated` or `removed`.
+/// `staff` asks `finance` to cancel a launch. `reason`: `terminated`, `removed`
+/// or `stopped`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct EmployeeSalaryLaunchWithdrawn {
     pub company_id: Uuid,
@@ -32,7 +33,8 @@ pub struct ScheduledSalaryRegistered {
     pub title_id: Uuid,
 }
 
-/// `code`: `partner_not_employee`, `not_found`, `category_kind_mismatch`, `invalid` or
+/// `code`: `partner_not_employee`, `not_found`, `category_kind_mismatch`, `invalid`,
+/// `period_closed` (the reference month is closed in finance; staff asks again every day) or
 /// `paid_by_hand` (a registered manual Salário of that month exists; staff withdraws the month).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ScheduledSalaryRejected {
@@ -47,7 +49,7 @@ pub struct ScheduledSalaryCanceled {
     pub launch_id: Uuid,
 }
 
-/// `code`: `title_has_settlements`.
+/// `code`: `title_has_settlements` or `period_closed`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ScheduledSalaryCancelRefused {
     pub company_id: Uuid,
@@ -95,7 +97,8 @@ pub struct ScheduledSalaryAmountChanged {
     pub amount: i64,
 }
 
-/// `code`: `title_has_settlements`, `payment_canceled` or `not_found`; nothing changed.
+/// `code`: `title_has_settlements`, `payment_canceled`, `period_closed` or `not_found`; nothing
+/// changed.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ScheduledSalaryAmountChangeRefused {
     pub company_id: Uuid,

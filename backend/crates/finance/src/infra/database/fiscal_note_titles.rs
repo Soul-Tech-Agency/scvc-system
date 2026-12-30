@@ -1,12 +1,17 @@
 //! Titles made from a fiscal note's duplicatas, and what fiscal reads of finance for received
 //! notes (ADR 0018 Decisions 7 and 9, Amendment 1 M3, Amendment 2 L5/L6).
+use std::collections::BTreeSet;
+
 use async_trait::async_trait;
+use chrono::NaiveDate;
 use shared_kernel::events::ActionPerformed;
 use shared_kernel::nfe::CompanyRole;
+use shared_kernel::period_lock::share_periods;
 use shared_kernel::{RepositoryError, outbox};
 use sqlx::{PgConnection, PgPool, Postgres, Transaction};
 use uuid::Uuid;
 
+use super::competence::closed_among;
 use super::title_repository::PgTitleRepository;
 use super::unit_of_work::write_title;
 use crate::application::queries::fiscal_note::{
@@ -18,7 +23,9 @@ use crate::application::repositories::traits::fiscal_note_title_repository::{
 };
 use crate::application::repositories::traits::title_repository::TitleRepository;
 use crate::application::repositories::traits::unit_of_work::Stored;
+use crate::application::usecases::period_lock::refusal_of;
 use crate::enterprise::entities::title::Title;
+use crate::enterprise::value_objects::period_touch::{ClosedPeriod, PeriodTouch};
 
 /// The unique index that keeps one live title per note (M2).
 pub const TITLES_FISCAL_INVOICE_KEY: &str = "titles_fiscal_invoice_key";
@@ -102,6 +109,7 @@ impl FiscalNoteTitleLock for PgFiscalNoteTitleLock {
     async fn create(
         self: Box<Self>,
         title: &Title,
+        periods: &[PeriodTouch],
         action: &ActionPerformed,
     ) -> Result<TitleFromNote, RepositoryError> {
         let Self {
@@ -110,7 +118,18 @@ impl FiscalNoteTitleLock for PgFiscalNoteTitleLock {
             company_id,
             invoice_id,
         } = *self;
-        match write_title(&mut tx, &Stored::New(title.clone()), Some(action.actor)).await {
+        let months: BTreeSet<NaiveDate> = periods.iter().map(|touch| touch.month).collect();
+        let keys: Vec<(Uuid, NaiveDate)> =
+            months.iter().map(|month| (company_id, *month)).collect();
+        share_periods(&mut tx, &keys).await?;
+        if let Some(month) = closed_among(&mut tx, company_id, &months).await?.first() {
+            return Err(refusal_of(
+                ClosedPeriod::Month { month: *month },
+                None,
+                false,
+            ));
+        }
+        match write_title(&mut tx, &Stored::New(title.clone()), Some(action)).await {
             Ok(()) => {}
             // L5: a concurrent create won; answer its title, never a second one.
             Err(RepositoryError::Conflict(constraint))
@@ -151,7 +170,7 @@ fn kind_of(text: &str) -> Result<OperationKind, RepositoryError> {
     }
 }
 
-fn label(kind: OperationKind, date: chrono::NaiveDate, description: Option<String>) -> String {
+fn label(kind: OperationKind, date: NaiveDate, description: Option<String>) -> String {
     let day = date.format("%d/%m/%Y");
     match kind {
         OperationKind::Purchase => format!("Compra de {day}"),
@@ -184,8 +203,8 @@ pub async fn find_matching_operations(
     let partners: Vec<Uuid> = queries.iter().map(|query| query.partner_id).collect();
     let totals: Vec<i64> = queries.iter().map(|query| query.total).collect();
     let roles: Vec<&str> = queries.iter().map(|query| role_text(query.role)).collect();
-    let dates: Vec<chrono::NaiveDate> = queries.iter().map(|query| query.issued_on).collect();
-    let rows: Vec<(i64, String, Uuid, chrono::NaiveDate, Option<String>)> = sqlx::query_as(
+    let dates: Vec<NaiveDate> = queries.iter().map(|query| query.issued_on).collect();
+    let rows: Vec<(i64, String, Uuid, NaiveDate, Option<String>)> = sqlx::query_as(
         "WITH q AS (
            SELECT q.n - 1 AS query, q.partner_id, q.total, q.role, q.issued_on
            FROM unnest($2::uuid[], $3::bigint[], $4::text[], $5::date[]) WITH ORDINALITY

@@ -84,9 +84,9 @@ The API gives no total of the period (no `meta.totals` on this list): the header
 
 | Item | Visible when | What it does |
 |---|---|---|
-| Editar | owner or `transaction:update`. Disabled with the second line "Vem de uma baixa: edite a baixa na conta." for a baixa's lançamento | goes to `/financeiro/lancamentos/{id}/editar` (`transaction-edit.md`); a transfer's side opens the whole transfer |
+| Editar | owner or `transaction:update`. Disabled with the second line "Vem de uma baixa: corrija a baixa na conta." for a baixa's lançamento | goes to `/financeiro/lancamentos/{id}/editar` (`transaction-edit.md`); a transfer's side opens the whole transfer |
 | Ver a conta | the origin is a baixa and the member may read it | goes to the conta's page |
-| Editar a baixa | the origin is a baixa, owner or `settlement:update`, and the item gives the baixa's id | goes to the conta's page with `?baixa={settlement_id}`, which opens `settlement-edit-dialog.md` |
+| Corrigir a baixa | the origin is a baixa, owner or `settlement:delete` with `settlement:create`, and the item gives the baixa's id | goes to the conta's page with `?baixa={settlement_id}`, which starts `settlement-edit-dialog.md` |
 | Ver o extrato de {conta} | the origin is a transfer | sets `conta` to the other account |
 | Ver histórico | owner or `change_record:read` | goes to `/auditoria/alteracoes?entidade=transaction&registro={id}` |
 | Remover | owner or `transaction:delete`; separated by a `Separator`, `text-destructive`. Disabled with the second line "Vem de uma baixa: estorne a baixa na conta." for a baixa's lançamento | the confirmation below |

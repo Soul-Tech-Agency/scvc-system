@@ -14,6 +14,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useCan } from "@/lib/account/active-company-context";
 import { formatCalendarDate } from "@/lib/formatters";
+import { currentMonthInBrasilia } from "@/lib/month";
 import { todayInBrasilia } from "@/lib/period";
 
 import { pendingAmountOf } from "../api/salary-change";
@@ -24,7 +25,9 @@ import { editEmployeeHref, nameOf, paymentsHref } from "../lib/labels";
 import { useSalaryAccess } from "../lib/salary-access";
 import { pendingAmountSpoken, pendingAmountText, paymentsOfMonthHref } from "../lib/salary-change";
 import { amountCanChange, dueRuleText, editedText, monthText, orderLaunches, overdueSummary, salaryIsSet, situationOf, workedDaysText, type LaunchSituation } from "../lib/salary";
+import { canResume, isStoppedOnwards, stopText } from "../lib/salary-stops";
 import { LaunchAmountDialog } from "./launch-amount-dialog";
+import { ResumeSalaryDialog, StopSalaryDialog } from "./salary-stop-dialogs";
 
 const BADGES: Record<LaunchSituation["kind"], { label: string; variant: StatusBadgeVariant; icon: LucideIcon }> = {
   pending: { label: "Lançando", variant: "info", icon: Clock },
@@ -140,11 +143,15 @@ export function SalaryLaunchesSection({ employee, canEdit }: { employee: Employe
   const canSeePayments = useCan("employee_payment:read");
   const { canSet } = useSalaryAccess();
   const [editing, setEditing] = useState<SalaryLaunch | null>(null);
+  const [changing, setChanging] = useState<"stop" | "resume" | null>(null);
   const [today] = useState(() => todayInBrasilia());
+  const [currentMonth] = useState(() => currentMonthInBrasilia());
   const rows = orderLaunches(launches.data?.data ?? []);
   const terminated = employee.terminated_on !== null;
   const summary = overdueSummary(rows, today);
   const hasSalary = salaryIsSet(employee);
+  const stops = launches.data?.stops ?? [];
+  const canStop = canSet && hasSalary && !terminated && launches.data !== undefined;
 
   return (
     <div className="flex flex-col gap-3">
@@ -158,10 +165,29 @@ export function SalaryLaunchesSection({ employee, canEdit }: { employee: Employe
         ) : (
           <span />
         )}
-        <Button asChild variant="outline" className="max-sm:w-full">
-          <Link href={paymentsHref(employee.partner_id)}>Ver pagamentos</Link>
-        </Button>
+        <div className="flex flex-wrap gap-2 max-sm:w-full max-sm:flex-col">
+          {canStop && canResume(stops, currentMonth) ? (
+            <Button type="button" variant="outline" onClick={() => setChanging("resume")}>
+              Voltar a lançar
+            </Button>
+          ) : null}
+          {canStop && !isStoppedOnwards(stops) ? (
+            <Button type="button" variant="outline" onClick={() => setChanging("stop")}>
+              Parar de lançar
+            </Button>
+          ) : null}
+          <Button asChild variant="outline">
+            <Link href={paymentsHref(employee.partner_id)}>Ver pagamentos</Link>
+          </Button>
+        </div>
       </div>
+      {stops.length > 0 ? (
+        <ul className="flex flex-col gap-1">
+          {stops.map((stop) => (
+            <li key={stop.first_month}>{stopText(stop)}</li>
+          ))}
+        </ul>
+      ) : null}
       {employee.salary_informed_paid_month ? (
         <p className="text-sm text-muted-foreground">
           {`${monthText(employee.salary_informed_paid_month)}: informado como pago`}
@@ -183,7 +209,9 @@ export function SalaryLaunchesSection({ employee, canEdit }: { employee: Employe
       ) : launches.error ? (
         <ErrorAlert message="Não foi possível carregar o salário lançado." onRetry={() => void launches.refetch()} />
       ) : rows.length === 0 ? (
-        hasSalary ? (
+        hasSalary && isStoppedOnwards(stops) ? (
+          <p>Nenhum mês lançado: o salário está parado.</p>
+        ) : hasSalary ? (
           <div className="flex flex-col items-start gap-2">
             <p>Os meses ainda serão lançados. Isso leva alguns instantes.</p>
             <Button type="button" variant="outline" onClick={() => void launches.refetch()}>
@@ -282,6 +310,15 @@ export function SalaryLaunchesSection({ employee, canEdit }: { employee: Employe
           </ul>
         </>
       )}
+      {changing === "stop" ? (
+        <StopSalaryDialog
+          employee={employee}
+          launches={rows}
+          hasOlderLaunches={(launches.data?.meta.total ?? 0) > rows.length}
+          onClose={() => setChanging(null)}
+        />
+      ) : null}
+      {changing === "resume" ? <ResumeSalaryDialog employee={employee} onClose={() => setChanging(null)} /> : null}
       {editing ? <LaunchAmountDialog employee={employee} launch={editing} onClose={() => setEditing(null)} /> : null}
       {terminated && employee.terminated_on ? (
         <p className="text-sm text-muted-foreground">

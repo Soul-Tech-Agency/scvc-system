@@ -434,6 +434,68 @@ async fn a_closed_month_holds_the_note_the_document_and_the_forced_recompute(poo
 }
 
 #[sqlx::test(migrations = false)]
+async fn a_purchase_undone_in_a_closed_month_leaves_it_by_the_recompute_after_the_reopen(
+    pool: PgPool,
+) {
+    let case = Case::new(&pool).await;
+    let kept = case.purchase("2026-10-28").await;
+    let undone = case.purchase("2026-10-29").await;
+    sqlx::query(
+        "INSERT INTO finance.month_closes
+           (id, company_id, month, closed_by, closed_at, close_cause)
+         VALUES (gen_random_uuid(), $1, $2, gen_random_uuid(), now(), 'manual')",
+    )
+    .bind(case.docs.company_id())
+    .bind(month("2026-10-01"))
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    RejectPurchaseUseCase::new(case.docs.repositories.clone())
+        .handle(
+            &Actor::system(None, case.docs.company_id()),
+            RejectPurchaseRequest {
+                purchase_id: undone.id(),
+                code: "insufficient_stock".to_string(),
+                inbox: inbox("finance.PurchaseRejected"),
+            },
+        )
+        .await
+        .unwrap();
+
+    let pending = case.stored(&undone).await.competence().pending().unwrap();
+    assert_eq!(pending.month(), month("2026-10-01"));
+    assert_eq!(pending.reason().as_str(), "held_period_closed");
+    assert_eq!(case.amount("2026-10-01").await, 2 * FUNRURAL);
+
+    sqlx::query(
+        "UPDATE finance.month_closes
+         SET reopened_by = gen_random_uuid(), reopened_at = now(),
+             reopen_reason = 'Compra desfeita depois', reopen_cause = 'month_reopen'
+         WHERE company_id = $1",
+    )
+    .bind(case.docs.company_id())
+    .execute(&pool)
+    .await
+    .unwrap();
+    let Recomputed::Planned(planned) = case
+        .mover()
+        .dry_run(&case.plan_request(false))
+        .await
+        .unwrap()
+    else {
+        panic!("expected a plan");
+    };
+    case.apply(false, &planned.digest).await;
+
+    let stored = case.stored(&undone).await;
+    assert_eq!(stored.competence().pending(), None);
+    assert_eq!(stored.withholdings()[0].status().as_str(), "canceled");
+    assert_eq!(case.amount("2026-10-01").await, FUNRURAL);
+    assert_eq!(case.stored(&kept).await.competence().pending(), None);
+}
+
+#[sqlx::test(migrations = false)]
 async fn an_old_event_without_an_issue_date_keeps_the_stored_one(pool: PgPool) {
     let case = Case::new(&pool).await;
     let purchase = case.purchase("2026-09-28").await;

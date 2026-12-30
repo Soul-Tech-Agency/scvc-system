@@ -39,6 +39,7 @@ Aggregate: loaded and saved with its items, with a `version`.
 | applied_area_m2 | `i64` | greater than 0 and at most the plantio's `planted_area_m2`; starts as the plantio's |
 | area_per_pump_m2 | `Option<i64>` | the area one bomba covers ("Q/bomba"), greater than 0; typed in alqueires or hectares and kept in m² |
 | operation | `Option<FieldOperation>` | |
+| machine_id | `Option<Uuid>` | the machine that did it (`docs/machines.md`), active when the application is registered; it changes no cost. The applications registered before the field have none |
 | notes | `Option<String>` | |
 | items | `Vec<ApplicationItem>` | 1 to 50, each product at most once |
 | stock_status | `StockStatus` | see The stock |
@@ -82,7 +83,7 @@ Example (their sheet): Talhão A in Soja 2025/26 with 100 alqueires paulistas (2
 
 ## Routes
 
-- `POST /field-applications` takes `planting_id`, `started_on`, `ended_on`, `applied_area_m2`, `area_per_pump_m2`, `operation`, `notes`, and `items` (`product_id`, `dose_per_area`, `dose_area_unit`, `quantity`). An `invalid` error on an item names its field as `items.<index>.<field>`.
+- `POST /field-applications` takes `planting_id`, `started_on`, `ended_on`, `applied_area_m2`, `area_per_pump_m2`, `operation`, `machine_id`, `notes`, and `items` (`product_id`, `dose_per_area`, `dose_area_unit`, `quantity`). An `invalid` error on an item names its field as `items.<index>.<field>`.
 - An application carries its plantio's `field_name`, `property_name`, and `harvest_name`, `stock_status`, `stock_rejection`, `rejected_product_id` and its name, `pumps`, and each item's product names and unit, `dose_per_pump`, `movement_id`, and `cost`.
 - `POST /field-applications/{id}/resend` and `/cancel` have no body and answer the application.
 
@@ -100,7 +101,7 @@ Example (their sheet): Talhão A in Soja 2025/26 with 100 alqueires paulistas (2
 | `application_canceled` | 422 | Esta aplicação já foi cancelada. | `cancel` of a `Canceled` application |
 | `field_removed` | 422 | Este talhão foi removido. | `register` on a plantio of a removed talhão |
 
-`invalid` messages: a `Grain` product "Escolha um insumo do estoque da fazenda." (`items.<index>.product_id`); a product twice "Este produto já está na aplicação."; an end before the start "A data final não pode ser antes da inicial."; a date in the future "A data não pode ser no futuro."; an applied area above the plantio's "A área aplicada não pode passar da área plantada."; no items "Informe ao menos um produto.".
+`invalid` messages: a `Grain` product "Escolha um insumo do estoque da fazenda." (`items.<index>.product_id`); a product twice "Este produto já está na aplicação."; an inactive machine "Esta máquina está desativada. Escolha outra." (`machine_id`; one the company doesn't have is a 404); an end before the start "A data final não pode ser antes da inicial."; a date in the future "A data não pode ser no futuro."; an applied area above the plantio's "A área aplicada não pode passar da área plantada."; no items "Informe ao menos um produto.".
 
 The screen shows a `Rejected` application's code in words: `insufficient_stock` "Saldo insuficiente de {produto} no estoque.", `product_not_found` "O produto {produto} não está mais no estoque.", `product_is_grain` "Grão não entra em aplicação.", `harvest_not_found` "A safra do plantio foi removida.", `invalid` "O estoque recusou a quantidade.", and any other code "O estoque recusou a aplicação. Código: {código}".
 
@@ -110,6 +111,6 @@ A cancellation `inventory` refused (`FieldApplicationReversalRejected`) puts the
 
 | Table | Description |
 |---|---|
-| `farming.applications` | applications; with `version`; `CHECK` constraints tying `stock_rejection` to `rejected`/`posted` and the dates (`ended_on >= started_on`); indexes on `(company_id, started_on)` and `planting_id` |
+| `farming.applications` | applications; with `version`; `CHECK` constraints tying `stock_rejection` to `rejected`/`posted` and the dates (`ended_on >= started_on`); indexes on `(company_id, started_on)`, `planting_id`, and `machine_id` |
 | `farming.application_items` | the items, in the order typed (`position`); primary key `(application_id, product_id)`; `CHECK (dose_per_area > 0)`, `CHECK (quantity > 0)`; `movement_id` and `cost` set together; index on `product_id` |
 | `farming.write_idempotency` | the `Idempotency-Key`s of its registers (see `crates/shared_kernel/docs/register-retries.md`) |

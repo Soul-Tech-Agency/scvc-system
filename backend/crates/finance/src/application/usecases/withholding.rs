@@ -6,15 +6,17 @@ use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
 use super::commercial::title_of;
+use super::period_lock::closed_months;
 use super::{Repositories, invalid, rule, system_category};
 use crate::application::repositories::traits::unit_of_work::{
-    MonthPayable, MonthlyWithholdingChange,
+    Changes, MonthPayable, MonthlyWithholdingChange,
 };
 use crate::enterprise::entities::monthly_withholding::{MonthlyWithholding, describe};
 use crate::enterprise::entities::purchase::Purchase;
 use crate::enterprise::entities::title::Title;
 use crate::enterprise::entities::withholding_tax::WithholdingTax;
 use crate::enterprise::value_objects::calendar::{first_of_month, format_month};
+use crate::enterprise::value_objects::period_touch::PeriodTouch;
 use crate::enterprise::value_objects::system_category::SystemCategory;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
 use crate::enterprise::value_objects::withholding_status::WithholdingStatus;
@@ -149,11 +151,28 @@ pub async fn changed(
         .collect())
 }
 
+/// Takes an undone purchase's withholdings out of their month. The stock already undid it, so
+/// nothing is refused here: in a closed month they stay where they are and the purchase waits, in
+/// sight, for the owner's recompute after the reopen.
 pub async fn cancel(
     repositories: &Repositories,
     actor: &Actor,
     purchase: &mut Purchase,
+    changes: &mut Changes,
 ) -> Result<Vec<MonthlyWithholdingChange>, UseCaseError> {
+    if counted(purchase).values().any(|amount| *amount > 0) {
+        let month = purchase.competence().month();
+        if !closed_months(repositories, purchase.company_id(), &[month])
+            .await?
+            .is_empty()
+        {
+            purchase.hold_withholdings();
+            return Ok(Vec::new());
+        }
+        changes
+            .periods
+            .push(PeriodTouch::month(purchase.company_id(), month));
+    }
     let mut reverted = Vec::new();
     let mut deltas = Vec::new();
     for (tax_id, amount) in counted(purchase) {

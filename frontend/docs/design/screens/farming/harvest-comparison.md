@@ -88,7 +88,7 @@ A section after the notes, `h2` "Fora dos talhões", for whoever opens the page 
 | "Usado na safra, fora dos talhões" | `used_outside_fields`; with the products applied, it is the cost Safras shows |
 | "Despesas gerais do período" | `general_expenses` |
 
-Below them: "Estes valores não entram no custo por área nem no custo por saca. As despesas gerais são as contas a pagar e as saídas sem talhão, com data dentro da safra. Outra safra no mesmo período mostra as mesmas despesas." The section is not shown in the empty states. Its texts are proposals.
+Below them: "Estes valores não entram no custo por área nem no custo por saca. As despesas gerais são as contas a pagar e as saídas sem talhão, com data dentro da safra. Outra safra no mesmo período mostra as mesmas despesas. Uma entrada no estoque com custo e a conta dela digitada à parte contam nas duas linhas." The section is not shown in the empty states. Its texts are proposals.
 
 With `payroll_hidden`, a line after the notes of the table says "Sem os gastos com pessoal: você não tem permissão para ver." (the dashboard's text).
 

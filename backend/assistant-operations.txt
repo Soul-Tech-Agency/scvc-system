@@ -88,6 +88,7 @@ farming_field_purge                        purge      physical Excluir talhão d
 farming_field_register                     write      -        Cadastrar talhão
 farming_field_remove                       write      soft     Remover talhão
 farming_field_update                       write      -        Atualizar talhão
+farming_grain_merchant_ticket_list         closed     -        -
 farming_harvest_comparison                 read       -        Comparar colheitas
 farming_harvest_record_get                 read       -        Consultar registro de colheita
 farming_harvest_record_list                read       -        Listar registros de colheita
@@ -95,6 +96,9 @@ farming_harvest_record_purge               purge      physical Excluir registro 
 farming_harvest_record_register            write      -        Cadastrar registro de colheita
 farming_harvest_record_remove              write      soft     Remover registro de colheita
 farming_harvest_record_update              write      -        Atualizar registro de colheita
+farming_machine_list                       read       -        Listar máquinas
+farming_machine_register                   write      -        Cadastrar máquina
+farming_machine_update                     write      -        Atualizar máquina
 farming_planting_costs                     read       -        Consultar custos do plantio
 farming_planting_get                       read       -        Consultar plantio
 farming_planting_list                      read       -        Listar plantios
@@ -193,9 +197,11 @@ finance_document_version_file              closed     -        -
 finance_document_versions                  closed     -        -
 finance_document_xml_preview               closed     -        -
 finance_employee_payment_cancel            closed     soft     Cancelar pagamento de funcionário
+finance_employee_payment_deduct_advances   closed     -        Descontar vale do salário do mês
 finance_employee_payment_get               closed     -        Consultar pagamento de funcionário
 finance_employee_payment_list              closed     -        Listar pagamentos de funcionários
 finance_employee_payment_register          closed     -        Cadastrar pagamento de funcionário
+finance_employee_payment_set_salary_lines  closed     -        Acréscimos e descontos do salário do mês
 finance_employee_payment_summary           closed     -        Resumo dos pagamentos de funcionários
 finance_expense_report_get                 read       -        Relatório de gastos
 finance_fixation_get                       read       -        Consultar fixação
@@ -218,6 +224,10 @@ finance_input_purchase_alike               closed     -        -
 finance_input_purchase_get                 read       -        Consultar compra de insumos
 finance_input_purchase_list                read       -        Listar compras de insumos
 finance_input_purchase_register            write      -        Cadastrar compra de insumos
+finance_intercompany_both_sides_register   closed     -        Baixar acerto nas duas companhias
+finance_intercompany_both_sides_reverse    closed     soft     Estornar acerto baixado nas duas companhias
+finance_intercompany_both_sides_terms      closed     -        Dados para baixar acerto nas duas companhias
+finance_intercompany_differing_list        closed     -        Listar acertos com valores diferentes
 finance_intercompany_payment_get           read       -        Ver pagamento com conta de outra companhia
 finance_intercompany_payment_list          read       -        Listar pagamentos com conta de outra companhia
 finance_intercompany_payment_register      closed     -        Pagar com conta de outra companhia
@@ -297,7 +307,7 @@ finance_settlement_list                    read       -        Listar baixas
 finance_settlement_documents               read       -        Listar documentos da baixa
 finance_settlement_register                write_s    -        Dar baixa
 finance_settlement_remove                  write_s    soft     Estornar baixa
-finance_settlement_update                  write_s    -        Corrigir baixa
+finance_settlement_update                  closed     -        Corrigir baixa
 finance_shareholder_bill_mark_register     closed     -        Marcar conta paga em nome do sócio
 finance_shareholder_bill_mark_unmark       closed     soft     Desmarcar conta paga em nome do sócio
 finance_shareholder_position_get           full_read  -        Consultar posição do sócio
@@ -325,7 +335,7 @@ finance_transaction_get                    read       -        Consultar lançam
 finance_transaction_list                   read       -        Listar lançamentos
 finance_transaction_register               write      -        Cadastrar lançamento
 finance_transaction_remove                 write      soft     Remover lançamento
-finance_transaction_update                 write_s    -        Corrigir lançamento
+finance_transaction_update                 closed     -        Corrigir lançamento
 finance_waiver_shortfall_charge_approve    write      -        Aprovar cobrança de isenção excedida
 finance_waiver_shortfall_charge_dismiss    write      -        Dispensar cobrança de isenção excedida
 finance_waiver_shortfall_charge_get        read       -        Consultar cobrança de isenção excedida
@@ -567,6 +577,8 @@ staff_employee_register                    closed     -        Cadastrar funcion
 staff_employee_remove                      closed     soft     Remover funcionário
 staff_employee_salary_launch_edit_amount   closed     -        Alterar valor do salário do mês
 staff_employee_salary_launches             closed     -        -
+staff_employee_salary_launches_resume      closed     -        Voltar a lançar salário
+staff_employee_salary_launches_stop        closed     -        Parar de lançar salário
 staff_employee_salary_preview              closed     -        -
 staff_employee_terminate                   closed     -        Desligar funcionário
 staff_employee_update                      closed     -        Atualizar funcionário
@@ -627,6 +639,8 @@ weighing_discount_alias_list               read       -        Listar apelidos d
 weighing_discount_alias_update             write      -        Atualizar apelido de desconto
 weighing_manual_ticket_duplicate_check     full_read  -        Verificar possível ticket duplicado
 weighing_manual_ticket_register            closed     -        Criar ticket manual
+weighing_open_ticket_list                  full_read  -        Listar tickets em andamento na balança
+weighing_open_ticket_report                closed     -        -
 weighing_participant_alias_get             read       -        Consultar apelido de participante
 weighing_participant_alias_list            read       -        Listar apelidos de participantes
 weighing_participant_alias_update          write      -        Atualizar apelido de participante
@@ -660,4 +674,5 @@ weighing_ticket_scale_change_decline       write      -        Manter a versão 
 weighing_ticket_scale_removal_keep         write      -        Manter no sistema o ticket excluído na balança
 weighing_ticket_scale_removal_reason_set   write      -        Informar o motivo da exclusão na balança
 weighing_ticket_scale_removal_revert       write      soft     Estornar do estoque o ticket excluído na balança
+weighing_ticket_single_discount_approve    closed     -        -
 weighing_ticket_update                     write      -        Atualizar ticket de pesagem

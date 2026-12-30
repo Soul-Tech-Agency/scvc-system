@@ -168,9 +168,6 @@ async fn march_writes(api: &Api, account: &Value, other: &Value) -> Vec<(Method,
     let corrected = api
         .created("/transactions", light(account, &energy, "2026-03-10"))
         .await;
-    let moved = api
-        .created("/transactions", light(account, &energy, "2026-03-10"))
-        .await;
     let undone = api
         .created("/transactions", light(account, &energy, "2026-03-10"))
         .await;
@@ -198,12 +195,7 @@ async fn march_writes(api: &Api, account: &Value, other: &Value) -> Vec<(Method,
         (
             Method::PATCH,
             format!("/transactions/{}", id(&corrected)),
-            json!({ "version": 0, "amount": 1_500 }),
-        ),
-        (
-            Method::PATCH,
-            format!("/transactions/{}", id(&moved)),
-            json!({ "version": 0, "occurred_on": "2026-04-02" }),
+            json!({ "version": 0, "description": "Luz do galpão" }),
         ),
         (
             Method::DELETE,
@@ -215,15 +207,10 @@ async fn march_writes(api: &Api, account: &Value, other: &Value) -> Vec<(Method,
         (
             Method::PATCH,
             outgoing.clone(),
-            json!({ "version": 0, "amount": 1_500 }),
+            json!({ "version": 0, "description": "Retirada" }),
         ),
         (Method::DELETE, outgoing, Value::Null),
         (Method::POST, "/settlements".into(), settle(2_000)),
-        (
-            Method::PATCH,
-            settlement.clone(),
-            json!({ "amount": 1_500 }),
-        ),
         (Method::DELETE, settlement, reversal().unwrap()),
     ]
 }

@@ -13,7 +13,6 @@ import { TICKETS_PATH, ticketHref } from "../lib/labels";
 
 const SHOWN = 5;
 
-/** The tickets already in the stock that keep the link the code has now (BAL-21). */
 export function LinkLeftBehind({
   kind,
   aliasId,

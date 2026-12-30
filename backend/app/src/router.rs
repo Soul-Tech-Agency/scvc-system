@@ -18,10 +18,11 @@ use utoipa_scalar::{Scalar, Servable};
 
 use crate::adapters::{
     AuditStockChanges, AuditTaxRuleHistory, DashboardCatalogOptions, DashboardEvaluationSources,
-    DashboardSavedCards, FarmingFieldDirectory, FarmingPlantingDirectory, FinanceClosedMonths,
-    FinanceCostDirectory, FinanceExpensePaymentDirectory, FinanceGrainDebtDirectory,
-    FinanceHarvestClosingDirectory, FinancePayrollDirectory, FinancePlantingExpenses,
-    FinanceSalaryDirectory, FinanceTicketLinkDirectory, FinanceUndoGuard, FiscalNoteDirectory,
+    DashboardSavedCards, FarmingFieldDirectory, FarmingGrainMerchantTickets,
+    FarmingPlantingDirectory, FinanceClosedMonths, FinanceCostDirectory,
+    FinanceExpensePaymentDirectory, FinanceGrainDebtDirectory, FinanceHarvestClosingDirectory,
+    FinancePayrollDirectory, FinancePlantingExpenses, FinanceSalaryDirectory,
+    FinanceTicketLinkDirectory, FinanceUndoGuard, FiscalNoteDirectory,
     InventoryFinanceClosedHarvests, InventoryHarvestCatalog, InventoryManualExits,
     InventoryProductCatalog, InventoryStockDirectory, PartyAssistantCompanyDirectory,
     PartyAuthActorDirectory, PartyCompanyDirectory, PartyMemberDirectory, PartyMembershipDirectory,
@@ -578,6 +579,7 @@ fn api_routes(
                     products: Arc::new(InventoryProductCatalog::new(pool.clone())),
                     stock: Arc::new(InventoryStockDirectory::new(pool.clone())),
                     partners: partners.clone(),
+                    tickets: Arc::new(FarmingGrainMerchantTickets::new(pool.clone())),
                 },
             ),
             farming::COMPANY_KINDS,
@@ -1396,6 +1398,7 @@ mod tests {
         assert!(catalog.contains(&"stock_balance:read"));
         assert!(catalog.contains(&"ticket:create"));
         assert!(catalog.contains(&"sale:update"));
+        assert!(catalog.contains(&"price:negotiate"));
         assert!(catalog.contains(&"invoice:create"));
         assert!(catalog.contains(&"payroll:read"));
         assert!(catalog.contains(&"payroll_summary:read"));
@@ -8152,13 +8155,13 @@ mod tests {
             .await;
             settlements.push(settlement["data"]["id"].as_str().unwrap().to_string());
         }
-        let correction = json!({ "settled_on": "2026-11-06" });
+        let reversal = json!({ "reason": "Lançada em duplicidade." });
 
         for settlement in &settlements[..2] {
             let path = format!("/settlements/{settlement}");
             for (method, body) in [
-                ("PATCH", correction.clone()),
-                ("DELETE", json!({ "reason": "Lançada em duplicidade." })),
+                ("PATCH", json!({ "settled_on": "2026-11-06" })),
+                ("DELETE", reversal.clone()),
             ] {
                 let (status, answer) =
                     confirmed_send(&api, &access, method, &path, body.clone()).await;
@@ -8169,9 +8172,9 @@ mod tests {
         let (status, answer) = confirmed_send(
             &api,
             &access,
-            "PATCH",
+            "DELETE",
             &format!("/settlements/{}", settlements[2]),
-            correction,
+            reversal,
         )
         .await;
         assert_eq!(status, StatusCode::OK, "{answer}");
@@ -11315,6 +11318,41 @@ mod tests {
             .await;
         assert_eq!(status, StatusCode::OK, "{screen}");
         assert!(screen.get("period_balances").is_none(), "{screen}");
+    }
+
+    #[sqlx::test]
+    async fn the_assistant_is_told_to_hide_a_plantio_s_manual_payroll_entry(pool: PgPool) {
+        let Connected {
+            api,
+            session,
+            company,
+            access,
+        } = connect_assistant_with(pool, "read").await;
+        payroll_expense_in_march(&api, &session, &company).await;
+        let planting = Uuid::now_v7();
+        sqlx::query("UPDATE finance.transactions SET planting_id = $1")
+            .bind(planting)
+            .execute(&api.pool)
+            .await
+            .unwrap();
+
+        let path = format!("/transactions?planting_id={planting}");
+        let (status, listed) = mcp_get(&api.router, &path, &access, Some(MCP_SECRET)).await;
+        assert_eq!(status, StatusCode::OK, "{listed}");
+        let (status, employees) = mcp_get(
+            &api.router,
+            "/assistant/employees",
+            &access,
+            Some(MCP_SECRET),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{employees}");
+
+        assert_eq!(listed["data"].as_array().unwrap().len(), 1, "{listed}");
+        assert_eq!(
+            employees["payroll_record_ids"],
+            json!([listed["data"][0]["id"]])
+        );
     }
 
     /// QA [Backend] of #111 AC-3: only the assistant's token gets the new generic text; the same

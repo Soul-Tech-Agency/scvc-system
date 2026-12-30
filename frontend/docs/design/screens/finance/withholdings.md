@@ -145,6 +145,7 @@ As the module documents it (`withholdings.md`, Routes; Q118, answered by the doc
 | Month with a conta, overdue | the same sentence and the badge of the conta with the mark Vencida (a word and an icon) |
 | Month without a conta (`title_id` null) | "Competência 11/2026" only: plain text, no link, no badge, no dash. The row menu has no "Ver a conta do mês" |
 | Pending competence (`competence_pending` not null) | "Competência 11/2026" (and the sentence and badge, when the month has a conta) and under it a small `outline` badge with the `Clock` icon: "Passa para 12/2026". The `Tooltip` (also reachable by focus and by tap on the phone, where the sentence is printed under the badge): "As notas fiscais indicam a competência 12/2026, mas esta compra ainda não foi movida para lá." |
+| Undone after its month closed (`competence_pending` equal to `competence`) | the same badge says "Compra desfeita"; the `Tooltip`: "Esta compra foi desfeita depois que o mês 11/2026 fechou, e o valor continua na conta do mês. Para tirar, o dono precisa reabrir o mês e pedir o recálculo." (*proposed*) |
 | Line under the table, when a pending exists in the page | "Passa para {mm/aaaa}: a nota fiscal indica outro mês, mas o valor ainda não foi movido para ele." (no action: Q-W3) |
 | Error | `Alert` destructive with the API's message and "Tentar de novo" |
 | No permission | `ForbiddenState` |

@@ -223,6 +223,31 @@ mod tests {
     }
 
     #[test]
+    fn the_price_permission_is_given_by_an_owner_or_by_a_member_who_holds_it() {
+        let company = company_owned_by(uuid::Uuid::now_v7());
+        let catalog = ["price:negotiate"];
+        let negotiate = BTreeSet::from([Permission::new("price:negotiate", &catalog).unwrap()]);
+        let owner = owner_of(&company, uuid::Uuid::now_v7());
+        let holder = restricted_in(
+            &company,
+            uuid::Uuid::now_v7(),
+            &["price:negotiate", "member:update"],
+        );
+        let buyer = restricted_in(
+            &company,
+            uuid::Uuid::now_v7(),
+            &["purchase:create", "harvest_closing:create", "member:update"],
+        );
+
+        assert!(ensure_can_grant(&owner, negotiate.iter()).is_ok());
+        assert!(ensure_can_grant(&holder, negotiate.iter()).is_ok());
+        assert!(matches!(
+            ensure_can_grant(&buyer, negotiate.iter()),
+            Err(UseCaseError::Forbidden("permission"))
+        ));
+    }
+
+    #[test]
     fn a_permission_held_through_an_implication_counts_as_held_one_way() {
         let company = company_owned_by(uuid::Uuid::now_v7());
         let catalog = ["camera:read", "camera:watch", "member:update"];

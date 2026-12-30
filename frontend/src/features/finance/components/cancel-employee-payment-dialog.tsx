@@ -14,6 +14,8 @@ import { TextLink } from "@/components/shared/text-link";
 export const CANCEL_EMPLOYEE_PAYMENT_TEXTS = {
   description:
     "O pagamento fica como Cancelado e a conta a pagar dele é removida. Se a conta já tem baixa, estorne a baixa antes.",
+  advance:
+    "Se este vale foi descontado do salário do mês, o valor volta para o salário. Se o salário já tem pagamento, ele não muda.",
   confirm: "Cancelar pagamento",
   pending: "Cancelando…",
   dismiss: "Voltar",
@@ -61,7 +63,11 @@ export function CancelEmployeePaymentDialog({
       open={open && target !== null}
       onOpenChange={onOpenChange}
       title={target ? cancelPaymentTitle(target) : ""}
-      description={CANCEL_EMPLOYEE_PAYMENT_TEXTS.description}
+      description={
+        target?.kind === "advance"
+          ? `${CANCEL_EMPLOYEE_PAYMENT_TEXTS.description} ${CANCEL_EMPLOYEE_PAYMENT_TEXTS.advance}`
+          : CANCEL_EMPLOYEE_PAYMENT_TEXTS.description
+      }
       confirmLabel={CANCEL_EMPLOYEE_PAYMENT_TEXTS.confirm}
       pendingLabel={CANCEL_EMPLOYEE_PAYMENT_TEXTS.pending}
       cancelLabel={CANCEL_EMPLOYEE_PAYMENT_TEXTS.dismiss}

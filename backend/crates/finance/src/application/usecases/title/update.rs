@@ -223,11 +223,9 @@ impl UpdateTitleUseCase {
                     })
                     .collect();
             }
-            if title.origin() == TitleOrigin::Manual {
-                changes
-                    .periods
-                    .extend(changed_due_months(&stored, &title, reclassified));
-            }
+            changes
+                .periods
+                .extend(changed_due_months(&stored, &title, reclassified));
             changes.titles.push(Stored::Changed(title.clone()));
             if title.amount() != stored.amount() {
                 changes.events.extend(title_changed(actor, &title, true));
@@ -424,6 +422,35 @@ mod tests {
         ] {
             usecase.handle(&kit.owner(), free).await.unwrap();
         }
+    }
+
+    #[tokio::test]
+    async fn the_due_date_of_a_generated_bill_does_not_leave_or_enter_a_closed_month() {
+        let kit = Kit::new();
+        kit.freight(true);
+        let title = kit.store.live_titles()[0].clone();
+        let usecase = UpdateTitleUseCase::new(kit.repositories.clone(), kit.ports.clone());
+        let due = |day: &str| UpdateTitleRequest {
+            installments: Some(vec![InstallmentInput {
+                due_on: date(day),
+                amount: 80_000,
+            }]),
+            ..request(title.id())
+        };
+
+        for closed in ["2026-04-01", "2026-05-01"] {
+            kit.store.seed(|state| state.month_closes.clear());
+            kit.store.close_month(kit.company_id, date(closed));
+            assert!(matches!(
+                usecase.handle(&kit.owner(), due("2026-05-10")).await,
+                Err(UseCaseError::PeriodClosed { month, .. }) if month == date(closed)
+            ));
+        }
+        kit.store.seed(|state| state.month_closes.clear());
+        usecase
+            .handle(&kit.owner(), due("2026-05-10"))
+            .await
+            .unwrap();
     }
 
     #[tokio::test]

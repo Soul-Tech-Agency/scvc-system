@@ -154,7 +154,7 @@ pub async fn test_connections(
     drop(form);
     let server = parsed.source.server();
     let database_name = parsed.source.database.clone();
-    let source = scale_shell::sources::source_for(&parsed, password);
+    let source = scale_shell::sources::source_for(&parsed, password, Utc::now());
     let emit = |side: &'static str, result: CheckResult| {
         let _ = app.emit(
             "test-line",

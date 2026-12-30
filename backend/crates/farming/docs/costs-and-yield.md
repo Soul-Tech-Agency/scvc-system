@@ -38,7 +38,7 @@ The harvest comparison carries three amounts of the safra that change no other f
 
 ## Payroll
 
-An expense in a payroll category is left out of the list and of every total, before any sum, for who lacks `payroll:read` (the owner has it), in the plantio's costs and in the comparison. `payroll_hidden`: true when the person lacks `payroll:read`, whether or not there is any payroll expense. `general_expenses` never has payroll, for anyone, so the difference between two readers is never a salary of no talhão. The check that a plantio is unused still counts every expense.
+An expense in a payroll category is left out of the list and of every total, before any sum, for who lacks `payroll:read` (the owner has it) and for the assistant, whatever the member may, in the plantio's costs and in the comparison. `payroll_hidden`: true when the person lacks `payroll:read` or asks through the assistant, whether or not there is any payroll expense. `general_expenses` never has payroll, for anyone, so the difference between two readers is never a salary of no talhão. The check that a plantio is unused still counts every expense.
 
 ## Usecases
 

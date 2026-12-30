@@ -6,14 +6,13 @@ import { MoneyInput } from "@/components/shared/money-input";
 import { Checkbox } from "@/components/ui/checkbox";
 import { formatCalendarDate, formatMoney } from "@/lib/formatters";
 
-import { useCommissions } from "../api/commissions";
+import { useBrokerageCommissions } from "../api/commissions";
 
 export const PICKER_TEXTS = {
   legend: "Comissões pagas (opcional)",
   hint: "Sem marcar nenhuma, o pagamento vale para as mais antigas.",
 };
 
-/** The amount typed for each marked commission, by id. */
 export type CommissionMarks = Record<string, number | null | undefined>;
 
 export function markedPayments(marks: CommissionMarks) {
@@ -32,8 +31,8 @@ export function CommissionPicker({
   onChange: (marks: CommissionMarks) => void;
 }) {
   const id = useId();
-  const list = useCommissions({ brokerage_id: brokerageId, per_page: 100 });
-  const rows = (list.data?.data ?? []).filter((row) => (row.open_amount ?? 0) > 0).reverse();
+  const list = useBrokerageCommissions(brokerageId);
+  const rows = (list.data ?? []).filter((row) => (row.open_amount ?? 0) > 0).reverse();
   if (rows.length === 0) return null;
 
   return (

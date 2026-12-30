@@ -181,14 +181,11 @@ impl Competence {
         }
     }
 
-    pub fn held(&self, resolution: &Resolution, reason: PendingReason) -> Self {
+    pub fn held(&self, month: NaiveDate, reason: PendingReason) -> Self {
         Self {
             month: self.month,
             source: self.source,
-            pending: Some(PendingCompetence {
-                month: resolution.month,
-                reason,
-            }),
+            pending: Some(PendingCompetence { month, reason }),
             warnings: self.warnings.clone(),
         }
     }

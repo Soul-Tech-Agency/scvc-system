@@ -1288,20 +1288,8 @@ async fn editing_a_not_charged_settlement_is_refused_with_its_own_text() {
     let settlement_id = kit.store.state().settlements[0].id();
     let commits = kit.store.commits();
 
-    let refused = UpdateSettlementUseCase::new(kit.repositories.clone(), kit.ports.clone())
-        .handle(
-            &owner,
-            UpdateSettlementRequest {
-                card_id: None,
-                id: settlement_id,
-                version: None,
-                account_id: None,
-                amount: Some(1_000),
-                interest: None,
-                discount: None,
-                settled_on: None,
-            },
-        )
+    let refused = UpdateSettlementUseCase::new(kit.repositories.clone())
+        .handle(&owner, UpdateSettlementRequest { id: settlement_id })
         .await;
 
     match refused {
@@ -1786,7 +1774,13 @@ async fn removing_a_fixation_whose_receivable_not_charged_was_reversed_is_refuse
     let commits = kit.store.commits();
 
     let removed = RemoveFixationUseCase::new(kit.repositories.clone())
-        .handle(&owner, RemoveFixationRequest { id: fixation.id() })
+        .handle(
+            &owner,
+            RemoveFixationRequest {
+                id: fixation.id(),
+                reason: None,
+            },
+        )
         .await
         .map(|_| ());
 

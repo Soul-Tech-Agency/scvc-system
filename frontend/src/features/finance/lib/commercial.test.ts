@@ -83,6 +83,10 @@ describe("purchase texts", () => {
       "Lousa de R$ 120,00 (desde 08:00 de 10/03/2026) mais adicional do contrato de R$ 1,00",
     );
 
+    const typed = aPurchase({ contract_pricing: "to_be_fixed", spot_price: SPOT });
+    expect(plain(purchasePriceSource(typed))).toBe("Preço digitado (lousa R$ 59,00)");
+    expect(plain(purchasePriceOrigin(typed))).toBe("Preço digitado (lousa de R$ 59,00, desde 08:00 de 09/03/2026)");
+
     const pending = aPurchase({
       status: "pending",
       items: [

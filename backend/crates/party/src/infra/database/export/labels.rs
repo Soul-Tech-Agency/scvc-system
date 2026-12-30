@@ -7,7 +7,7 @@ use crate::enterprise::value_objects::payment_account::bank_account::BankAccount
 use crate::enterprise::value_objects::payment_account::method::PaymentMethod;
 use crate::enterprise::value_objects::payment_account::pix_key::PixKeyType;
 
-const RESOURCES: [(&str, &str); 39] = [
+const RESOURCES: [(&str, &str); 40] = [
     ("company", "Dados da companhia"),
     ("member", "Membros"),
     ("partner", "Parceiros"),
@@ -40,6 +40,7 @@ const RESOURCES: [(&str, &str); 39] = [
     ("purchase", "Compras de grão"),
     ("sale", "Vendas"),
     ("board_price", "Lousa"),
+    ("price", "Preço"),
     ("freight", "Fretes"),
     ("withdrawal", "Retiradas"),
     ("input_purchase", "Compras de insumos"),
@@ -227,6 +228,7 @@ fn action_word<'a>(resource: &str, action: &'a str) -> &'a str {
         (_, "delete") => "Remover",
         (_, "use") => "Usar",
         (_, "post") => "Lançar",
+        (_, "negotiate") => "Negociar",
         _ => action,
     }
 }
@@ -391,6 +393,17 @@ mod tests {
                 &codes(&["shareholder_account:post", "shareholder_account:read"])
             ),
             "Conta corrente de sócios: Ver, Lançar"
+        );
+    }
+
+    #[test]
+    fn the_price_permission_reads_in_words_after_the_lousa() {
+        assert_eq!(
+            permissions(
+                Role::Restricted,
+                &codes(&["price:negotiate", "freight:read", "board_price:read"])
+            ),
+            "Lousa: Ver; Preço: Negociar; Fretes: Ver"
         );
     }
 

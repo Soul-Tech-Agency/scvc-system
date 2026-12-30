@@ -341,6 +341,21 @@ describe("TitleEditPage", () => {
     });
   });
 
+  it.each([
+    ["links to the operation", ["input_purchase:read"], true],
+    ["says it without the link to who cannot open the operation", [], false],
+  ])("a generated conta %s", async (_name, extra, linked) => {
+    setup();
+    serveTitle(() => aTitle({ origin: "input_purchase", origin_id: "i1" }));
+    renderPage(<TitleEditPage id={TITLE_ID} kind="payable" />, {
+      membership: restrictedTo("title:read", "title:update", "category:read", ...extra),
+    });
+    expect(await screen.findByText(/^Esta conta vem de uma compra de insumos\./)).toBeInTheDocument();
+    const link = screen.queryByRole("link", { name: "Ver a compra de insumos" });
+    if (linked) expect(link).toHaveAttribute("href", "/financeiro/compras-de-insumos/i1");
+    else expect(link).not.toBeInTheDocument();
+  });
+
   it("asks to reload when the conta changed meanwhile", async () => {
     setup();
     serveTitle(() => aTitle());

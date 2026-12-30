@@ -1591,11 +1591,7 @@ async fn the_cost_of_a_field_never_carries_payroll_to_who_cannot_read_it() {
             "15.00",
             vec![Note::PayrollHidden],
         ),
-        (
-            &["field_cost:read", "payroll:read"][..],
-            "105.00",
-            vec![],
-        ),
+        (&["field_cost:read", "payroll:read"][..], "105.00", vec![]),
     ] {
         let chart = evaluated(&world, &world.member(permissions), card)
             .await

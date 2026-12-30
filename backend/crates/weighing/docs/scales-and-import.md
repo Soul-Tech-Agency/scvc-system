@@ -64,6 +64,16 @@ User decisions of 2026-12-03, which **reverse** those of 2026-10-29 (the system 
 | Deleted and redone *(automatic part ended)* | the new ticket is linked to the old one: automatically on a strong match (setting the system-only reason code `redone`, shown as "Refeito no ticket {código}", not one a person picks; ADR 0008 §R10), suggested otherwise; the old ticket's links are re-attached by a person |
 | Past tickets | a read-only comparison lists them first; nothing is reversed in production without the user's OK, and then all go to review |
 
+## Tickets in progress (user, 2026-12-29, BAL-01; server built, the scale app and the screen not)
+
+A truck the scale has not finished, shown with what the scale knows so far. It lives in its own table, `weighing.open_tickets`, a mirror of the scale: never a `Ticket`, so it never reaches the stock, a total, an export, an alias or a link.
+
+- `PUT /scales/{id}/open-tickets` `{ tickets }` (`weighing_open_ticket_report`, `ticket:create`): the scale's whole list now, at most 200. It takes the place of the last one in one transaction, so a ticket that ended or was deleted at the scale is left out, and `[]` empties it. An invalid value, a repeated `external_id` or a longer list is 422 and the last list stays. 404 for a scale of another company or removed.
+- Each one has its `external_id` (the id `POST /tickets` will send) and `situation`: `weighing`, or `awaiting_final_weight` (weighed twice and held by the app until the final weight). `scale_code`, `direction`, the names, `tractor_plate`, the weights (0 is one not taken yet) and `first_weighing_at` are optional.
+- `GET /open-tickets` (`weighing_open_ticket_list`, `ticket:read`; `scale_id`, `page`, `per_page`): the company's, the oldest first weighing first, each with `reported_at`, so a list the scale stopped updating is seen as old. A ticket already registered with the same scale and `external_id`, and a removed scale's, are left out.
+- A scale app that sends nothing changes nothing: its list is empty.
+- No audit record and no event: it is rewritten at every report and nothing is decided on it.
+
 ## Usecases
 
 ### Scale
@@ -104,4 +114,5 @@ The Windows installer of the scale app that the scales screen offers, read from 
 | Table | Description |
 |---|---|
 | `weighing.scales` | scales; unique `(company_id, name)` among those not removed |
+| `weighing.open_tickets` | the tickets each scale has not finished (Tickets in progress): primary key `(scale_id, external_id)`, `ON DELETE CASCADE` with the scale; not exported |
 | `weighing.scale_events` | the `event_id`s each scale applied (201, or 200 updated or unchanged): primary key `(scale_id, event_id)`, the `ticket_id` it reached (`ON DELETE CASCADE`, so purging the ticket frees them; index on `ticket_id`), the send's `fingerprint` (to answer `event_id_reused`), and `received_at`; written in the same transaction as the ticket; not exported |

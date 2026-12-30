@@ -14,8 +14,8 @@ use crate::application::usecases::brokerage::{
     write_books,
 };
 use crate::application::usecases::commercial::{
-    FixationPool, check_sale_contract, fixation_titles, release_fixation_items, sale_title,
-    sale_title_due_on,
+    FixationPool, NEGOTIATION_ENFORCED, check_sale_contract, fixation_titles,
+    release_fixation_items, sale_title, sale_title_due_on,
 };
 use crate::application::usecases::period_lock;
 use crate::application::usecases::{
@@ -63,6 +63,9 @@ impl UpdateSaleUseCase {
         request: UpdateSaleRequest,
     ) -> Result<UpdateSaleResponse, UseCaseError> {
         actor.require("sale:update")?;
+        if NEGOTIATION_ENFORCED && request.price_per_sack.is_some() {
+            actor.require("price:negotiate")?;
+        }
         request
             .price_per_sack
             .map(|price| capped_money("price_per_sack", price))

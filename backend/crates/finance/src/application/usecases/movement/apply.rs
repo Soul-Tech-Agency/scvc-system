@@ -21,7 +21,7 @@ use crate::application::usecases::purchase_request_expense::input_purchase_chang
 use crate::application::usecases::sale::sale_json;
 use crate::application::usecases::shortfall_charge::{WaiverDelta, level_contracts, return_waiver};
 use crate::application::usecases::withdrawal::partner_contract_link::link_action;
-use crate::application::usecases::withdrawal::withdrawal_json;
+use crate::application::usecases::withdrawal::{of_the_same_ticket, withdrawal_json};
 use crate::application::usecases::{
     Ports, Repositories, product_name, require_system, rule, system_category, withholding,
 };
@@ -326,7 +326,8 @@ impl ApplyMovementUseCase {
                     && withdrawal.charged_quantity() > 0
                     && let Some(fee) = settings.drying_cleaning_fee_per_sack()
                 {
-                    withdrawal.charge_fee(fee)?;
+                    let others = of_the_same_ticket(&self.repositories, &withdrawal).await?;
+                    withdrawal.charge_load_fee(fee, &others)?;
                     let category = system_category(
                         &self.repositories,
                         actor,
@@ -410,7 +411,7 @@ impl ApplyMovementUseCase {
                 .in_effect_at(
                     actor.company_id(),
                     movement.product_id,
-                    movement.occurred_at,
+                    shared_kernel::now(),
                 )
                 .await?;
             let settings = self.repositories.settings.get(actor.company_id()).await?;
@@ -481,7 +482,7 @@ impl ApplyMovementUseCase {
             let months = if kept {
                 Vec::new()
             } else {
-                withholding::cancel(&self.repositories, actor, &mut purchase).await?
+                withholding::cancel(&self.repositories, actor, &mut purchase, changes).await?
             };
             let books = self
                 .undo_commission(
@@ -1078,6 +1079,35 @@ mod tests {
         let title = &kit.store.live_titles()[0];
         assert_eq!(title.amount(), 105_000);
         assert_eq!(title.installments()[0].due_on(), date("2026-03-10"));
+    }
+
+    #[tokio::test]
+    async fn a_load_over_two_harvests_is_charged_as_a_single_withdrawal() {
+        let kit = Kit::new();
+        kit.settings(Some(100));
+        let ticket_id = Uuid::now_v7();
+        let part = |ticket_id| MovementRegistered {
+            source_ticket_id: Some(ticket_id),
+            ..movement(
+                &kit,
+                MovementKind::Exit,
+                None,
+                vec![change(&kit, Some(kit.producer), -30_300)],
+            )
+        };
+
+        apply(&kit, part(ticket_id)).await.unwrap();
+        apply(&kit, part(ticket_id)).await.unwrap();
+        apply(&kit, part(Uuid::now_v7())).await.unwrap();
+
+        let mut amounts: Vec<i64> = kit
+            .store
+            .live_titles()
+            .iter()
+            .map(|title| title.amount())
+            .collect();
+        amounts.sort_unstable();
+        assert_eq!(amounts, [50, 51, 51]);
     }
 
     async fn service_contract(kit: &Kit, measured_sacks: i64) -> Uuid {
@@ -2033,7 +2063,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_sale_transfer_to_a_producer_takes_the_lousa_of_its_moment_plus_the_markup() {
+    async fn a_sale_transfer_to_a_producer_takes_the_last_lousa_plus_the_markup() {
         let kit = Kit::new();
         kit.board_price(kit.soybean.id, "2026-03-10T11:00:00Z", 12_000);
         kit.board_price(kit.soybean.id, "2026-03-10T17:00:00Z", 12_150);
@@ -2051,9 +2081,9 @@ mod tests {
 
         let sale = kit.store.state().sales[0].clone();
         assert_eq!(sale.buyer_id(), Some(kit.producer));
-        assert_eq!(sale.items()[0].price_per_sack(), Some(13_000));
+        assert_eq!(sale.items()[0].price_per_sack(), Some(13_150));
         assert_eq!(sale.status(), CommercialStatus::Priced);
-        assert_eq!(kit.store.live_titles()[0].amount(), 130_000);
+        assert_eq!(kit.store.live_titles()[0].amount(), 131_500);
     }
 
     fn typed_sale(kit: &Kit, price: i64) -> MovementRegistered {
@@ -2676,6 +2706,34 @@ mod tests {
         assert_eq!(stored.withholdings()[0].amount(), Some(48_900));
         assert_eq!(kit.month_payables()[0].amount(), 48_900);
         assert_eq!(kit.payable_of(purchase.id()).amount(), 2_951_100);
+    }
+
+    #[tokio::test]
+    async fn a_purchase_undone_after_its_month_closed_keeps_the_funrural_there_and_shows_it_waits()
+    {
+        use crate::enterprise::value_objects::competence::PendingReason;
+        use crate::enterprise::value_objects::withholding_status::WithholdingStatus;
+
+        let kit = withholding_kit();
+        let purchase = withheld_purchase(&kit, "2026-03-10").await;
+        kit.store.close_month(kit.company_id, date("2026-03-01"));
+
+        apply(&kit, reversal_of(&purchase_transfer(&kit, &purchase)))
+            .await
+            .unwrap();
+
+        let stored = kit.store.state().purchases[0].clone();
+        assert_eq!(stored.status(), CommercialStatus::Canceled);
+        assert_eq!(
+            stored.withholdings()[0].status(),
+            WithholdingStatus::Withheld
+        );
+        let pending = stored.competence().pending().unwrap();
+        assert_eq!(
+            (pending.month(), pending.reason()),
+            (date("2026-03-01"), PendingReason::HeldPeriodClosed)
+        );
+        assert_eq!(kit.month_payables()[0].amount(), 48_900);
     }
 
     #[tokio::test]

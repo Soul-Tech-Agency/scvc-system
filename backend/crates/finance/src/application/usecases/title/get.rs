@@ -5,9 +5,12 @@ use std::collections::HashMap;
 
 use super::{TitleView, label_ids};
 use crate::application::ports::partner_directory::PartnerPaymentAccount;
+use crate::application::repositories::traits::title_repository::TitleAuthor;
+use crate::application::usecases::document::sees_payroll;
 use crate::application::usecases::document::summary::{
     SettlementBlock, TitleDocumentsSummary, settlement_blocks, title_summaries,
 };
+use crate::application::usecases::paid_by_other::is_payroll;
 use crate::application::usecases::shareholder;
 use crate::application::usecases::{Labels, Ports, Repositories, load_labels};
 use crate::enterprise::entities::shareholder_bill_mark::ShareholderBillMark;
@@ -27,6 +30,8 @@ pub struct GetTitleResponse {
     pub documents: Option<TitleDocumentsSummary>,
     pub settlement_documents: HashMap<Uuid, Option<SettlementBlock>>,
     pub shareholder_mark: Option<TitleShareholderMark>,
+    /// `None` on a payroll title for who lacks `payroll:read`.
+    pub author: Option<NamedAuthor>,
     /// #140 A11.10: whether the caller may "Não cobrar" this title now.
     pub can_not_charge: bool,
     /// On a broker's payable of a sale contract, for who reads sales: what the buyers still owe.
@@ -37,6 +42,13 @@ pub struct GetTitleResponse {
 pub struct TitleShareholderMark {
     pub mark: ShareholderBillMark,
     pub partner_name: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NamedAuthor {
+    pub author: Option<TitleAuthor>,
+    /// `None` also when the member was removed.
+    pub name: Option<String>,
 }
 
 pub struct GetTitleUseCase {
@@ -131,6 +143,12 @@ impl GetTitleUseCase {
             None
         };
 
+        let author = if sees_payroll(actor) || !self.may_be_payroll(actor, &title).await? {
+            Some(self.author(actor.company_id(), title.id()).await?)
+        } else {
+            None
+        };
+
         let can_not_charge = crate::application::usecases::not_charged::can_not_charge(
             &self.repositories,
             actor,
@@ -155,7 +173,53 @@ impl GetTitleUseCase {
             documents,
             settlement_documents,
             shareholder_mark,
+            author,
         })
+    }
+
+    /// A bill between companies, or its refund, is as payroll as the payment it came from; one
+    /// that may be of payroll counts as such.
+    async fn may_be_payroll(&self, actor: &Actor, title: &Title) -> Result<bool, UseCaseError> {
+        if is_payroll(&self.repositories, actor, title).await? {
+            return Ok(true);
+        }
+        let company_id = actor.company_id();
+        Ok(match title.origin() {
+            TitleOrigin::IntercompanyPayable(id) | TitleOrigin::IntercompanyReceivable(id) => {
+                self.repositories
+                    .sharing
+                    .intercompany_payment(company_id, id)
+                    .await?
+                    .and_then(|payment| payment.payroll())
+                    != Some(false)
+            }
+            TitleOrigin::IntercompanyRefundPayable(id)
+            | TitleOrigin::IntercompanyRefundReceivable(id) => self
+                .repositories
+                .sharing
+                .intercompany_refund(company_id, id)
+                .await?
+                .is_none_or(|refund| refund.payroll),
+            _ => false,
+        })
+    }
+
+    async fn author(&self, company_id: Uuid, title_id: Uuid) -> Result<NamedAuthor, UseCaseError> {
+        let author = self
+            .repositories
+            .titles
+            .author(company_id, title_id)
+            .await?;
+        let name = match author {
+            Some(TitleAuthor::User(id) | TitleAuthor::Assistant(id)) => self
+                .ports
+                .members
+                .company_names(company_id, &[id])
+                .await?
+                .remove(&id),
+            Some(TitleAuthor::Integration) | None => None,
+        };
+        Ok(NamedAuthor { author, name })
     }
 
     /// `None` for a purchase contract: nobody buys from it.
@@ -221,6 +285,9 @@ mod tests {
     use super::*;
     use crate::application::ports::partner_directory::PartnerPix;
     use crate::application::usecases::fixtures::{Kit, date};
+    use crate::enterprise::entities::intercompany_payment::{
+        ExpenseSide, IntercompanyPayment, IntercompanyPaymentData, PaymentSnapshots,
+    };
     use crate::enterprise::entities::title::{InstallmentDraft, TitleDraft};
     use crate::enterprise::value_objects::commission_rate::CommissionRate;
     use crate::enterprise::value_objects::payment_modality::PaymentModality;
@@ -358,6 +425,83 @@ mod tests {
         .await;
 
         assert_eq!(response.partner_payment_account, Some(pix()));
+    }
+
+    #[tokio::test]
+    async fn names_who_asked_the_assistant_and_leaves_a_removed_member_unnamed() {
+        let kit = Kit::new();
+        let title = title(&kit);
+        let (member, removed) = (Uuid::now_v7(), Uuid::now_v7());
+        kit.members.set(kit.company_id, member, "Maria");
+
+        for (author, name) in [
+            (TitleAuthor::Assistant(member), Some("Maria".to_string())),
+            (TitleAuthor::User(removed), None),
+        ] {
+            kit.store.seed(|state| {
+                state.title_authors.insert(title.id(), author);
+            });
+            assert_eq!(
+                get_as(&kit, &kit.owner(), &title).await.author,
+                Some(NamedAuthor {
+                    author: Some(author),
+                    name
+                })
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn hides_the_author_of_a_bill_between_companies_of_a_payroll_payment() {
+        let kit = Kit::new();
+        let clerk = kit.member(&["title:read"]);
+        for (payroll, hidden) in [(Some(true), true), (None, true), (Some(false), false)] {
+            let payment_id = Uuid::now_v7();
+            let title = Title::new(TitleDraft {
+                company_id: kit.company_id,
+                kind: TitleKind::Payable,
+                partner_id: None,
+                description: "Acerto",
+                category_id: kit.expense().id(),
+                origin: TitleOrigin::IntercompanyPayable(payment_id),
+                installments: vec![InstallmentDraft {
+                    due_on: date("2026-04-10"),
+                    amount: 1_000,
+                }],
+            })
+            .unwrap();
+            let payment = IntercompanyPayment::new(IntercompanyPaymentData {
+                id: payment_id,
+                link_id: None,
+                expense: Some(ExpenseSide {
+                    company_id: kit.company_id,
+                    settlement_id: Uuid::now_v7(),
+                    payable_title_id: title.id(),
+                }),
+                account: None,
+                snapshots: PaymentSnapshots {
+                    expense_company_name: "Cerealista".to_string(),
+                    account_company_name: "Fazenda".to_string(),
+                    account_name: "Conta".to_string(),
+                    description: "Acerto".to_string(),
+                },
+                net_amount: 1_000,
+                settled_on: date("2026-04-10"),
+                payroll,
+                created_by: Uuid::now_v7(),
+                created_at: chrono::Utc::now(),
+                reversal: None,
+            });
+            kit.store.seed(|state| {
+                state.titles.push(title.clone());
+                state.intercompany_payments.push(payment.clone());
+            });
+
+            let author = get_as(&kit, &clerk, &title).await.author;
+
+            assert_eq!(author.is_none(), hidden, "{payroll:?}");
+            assert!(get_as(&kit, &kit.owner(), &title).await.author.is_some());
+        }
     }
 
     #[tokio::test]

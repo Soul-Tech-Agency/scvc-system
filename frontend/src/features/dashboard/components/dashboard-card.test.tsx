@@ -112,6 +112,13 @@ describe("DashboardCard", () => {
     expect(region).toHaveTextContent("Atenção: este card combina unidades diferentes (R$ e sc).");
   });
 
+  it("says that the payroll amounts are not in the value", () => {
+    const region = show({ value: "10.00", warnings: [{ code: "payroll_hidden", units: [] }] });
+    expect(region).toHaveTextContent("10,00");
+    expect(region).toHaveTextContent("Sem os gastos com pessoal: você não tem permissão para ver.");
+    expect(region).not.toHaveTextContent("unidades diferentes");
+  });
+
   it("does not show a number it cannot keep exact", () => {
     expect(show({ value: "90071992547409.92" })).toHaveTextContent(
       /Valor muito grande.*Valor exato: R\$\s90\.071\.992\.547\.409,92\./,

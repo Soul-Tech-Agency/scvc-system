@@ -40,7 +40,7 @@ pub struct PlantingCostsData {
     applications_total: i64,
     #[schema(example = 1_200_000)]
     expenses_total: i64,
-    /// The person can't read payroll: its expenses are in no figure, whether or not there are any.
+    /// Payroll is in no figure for this reader (no `payroll:read`, or the assistant).
     payroll_hidden: bool,
     #[serde(flatten)]
     figures: PlantingFiguresData,
@@ -189,7 +189,7 @@ pub struct HarvestComparisonData {
     /// The expenses dated in the safra that are of no plantio, never payroll. In no other figure.
     #[schema(example = 23_000)]
     general_expenses: i64,
-    /// The person can't read payroll: its expenses are in no figure, whether or not there are any.
+    /// Payroll is in no figure for this reader (no `payroll:read`, or the assistant).
     payroll_hidden: bool,
 }
 

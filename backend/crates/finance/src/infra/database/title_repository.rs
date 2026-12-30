@@ -9,7 +9,7 @@ use uuid::Uuid;
 use super::corrupt;
 use super::figure_rules::{is_open, is_past_due, open_amount};
 use crate::application::repositories::traits::title_repository::{
-    Presence, TitleFilter, TitlePage, TitleRepository, TitleStatusFilter,
+    Presence, TitleAuthor, TitleFilter, TitlePage, TitleRepository, TitleStatusFilter,
 };
 use crate::enterprise::entities::title::{Installment, Reimbursement, Title, TitleRecord};
 use crate::enterprise::value_objects::title_kind::TitleKind;
@@ -365,6 +365,29 @@ pub(super) async fn titles_by_id(
 
 #[async_trait]
 impl TitleRepository for PgTitleRepository {
+    async fn author(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+    ) -> Result<Option<TitleAuthor>, RepositoryError> {
+        let row: Option<(Option<String>, Option<Uuid>)> = sqlx::query_as(
+            "SELECT created_by_kind, created_by FROM finance.titles
+             WHERE company_id = $1 AND id = $2",
+        )
+        .bind(company_id)
+        .bind(id)
+        .fetch_optional(&self.pool)
+        .await?;
+        Ok(match row {
+            Some((Some(kind), Some(user))) if kind == "user" => Some(TitleAuthor::User(user)),
+            Some((Some(kind), Some(user))) if kind == "assistant" => {
+                Some(TitleAuthor::Assistant(user))
+            }
+            Some((Some(kind), _)) if kind == "integration" => Some(TitleAuthor::Integration),
+            _ => None,
+        })
+    }
+
     async fn find(&self, company_id: Uuid, id: Uuid) -> Result<Option<Title>, RepositoryError> {
         self.load(
             concat!(

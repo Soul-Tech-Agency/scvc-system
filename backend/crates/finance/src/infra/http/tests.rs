@@ -1194,14 +1194,13 @@ async fn a_purchase_fixation_takes_the_lousa_of_its_moment_and_keeps_it(pool: Pg
             })),
         )
         .await;
-    let (missing, missing_code) = api
-        .error(
-            Method::POST,
+    let earlier = api
+        .created(
             "/purchases",
-            Some(json!({
+            json!({
                 "producer_id": api.producer, "product_id": api.soybean, "harvest_id": api.harvest,
                 "quantity": SACK, "purchased_on": "2026-03-01", "spot_price": {}
-            })),
+            }),
         )
         .await;
 
@@ -1232,10 +1231,7 @@ async fn a_purchase_fixation_takes_the_lousa_of_its_moment_and_keeps_it(pool: Pg
             "negative_balance_unconfirmed"
         )
     );
-    assert_eq!(
-        (missing, missing_code.as_str()),
-        (StatusCode::UNPROCESSABLE_ENTITY, "board_price_missing")
-    );
+    assert_eq!(earlier["items"][0]["price_per_sack"], 13_000);
     assert!(
         outbox_types(&pool)
             .await
@@ -1268,10 +1264,10 @@ async fn a_purchase_takes_its_moment_and_its_price_never_follows_a_later_entry(p
         800 * SACK,
     );
     let lousa = |effective_at: &str, price: i64| json!({ "product_id": api.soybean, "effective_at": effective_at, "price_per_sack": price });
-    let morning = api
-        .created("/board-prices", lousa("2026-03-10T08:00:00-03:00", 12_000))
+    api.created("/board-prices", lousa("2026-03-10T08:00:00-03:00", 12_000))
         .await;
-    api.created("/board-prices", lousa("2026-03-10T14:00:00-03:00", 12_150))
+    let last = api
+        .created("/board-prices", lousa("2026-03-10T14:00:00-03:00", 12_150))
         .await;
     let body = |purchased_at: Value| {
         json!({
@@ -1292,7 +1288,7 @@ async fn a_purchase_takes_its_moment_and_its_price_never_follows_a_later_entry(p
     unpriced.as_object_mut().unwrap().remove("spot_price");
     let waiting = api.created("/purchases", unpriced).await;
 
-    assert_eq!(eleven["items"][0]["price_per_sack"], 12_100);
+    assert_eq!(eleven["items"][0]["price_per_sack"], 12_250);
     assert_eq!(eleven["purchased_on"], "2026-03-10");
     assert_eq!(eleven["purchased_at"], "2026-03-10T14:00:00Z");
     assert_eq!(two["items"][0]["price_per_sack"], 12_250);
@@ -1338,8 +1334,7 @@ async fn a_purchase_takes_its_moment_and_its_price_never_follows_a_later_entry(p
         );
     }
 
-    let ten = api
-        .created("/board-prices", lousa("2026-03-10T10:00:00-03:00", 12_500))
+    api.created("/board-prices", lousa("2026-03-10T10:00:00-03:00", 12_500))
         .await;
     let priced = api
         .ok(
@@ -1348,13 +1343,13 @@ async fn a_purchase_takes_its_moment_and_its_price_never_follows_a_later_entry(p
             Some(json!({ "spot_price": { "premium": 100 } })),
         )
         .await;
-    assert_eq!(priced["data"]["items"][0]["board_price_id"], ten["id"]);
+    assert_eq!(priced["data"]["items"][0]["board_price_id"], last["id"]);
     assert_eq!(priced["data"]["purchased_at"], "2026-03-10T14:00:00Z");
     let kept = api
         .ok(Method::GET, &format!("/purchases/{}", id(&eleven)), None)
         .await;
-    assert_eq!(kept["data"]["items"][0]["price_per_sack"], 12_100);
-    assert_eq!(kept["data"]["items"][0]["board_price_id"], morning["id"]);
+    assert_eq!(kept["data"]["items"][0]["price_per_sack"], 12_250);
+    assert_eq!(kept["data"]["items"][0]["board_price_id"], last["id"]);
     let listed = api.ok(Method::GET, "/purchases", None).await;
     assert_eq!(listed["meta"]["total"], count);
     let moments: Vec<bool> = listed["data"]
@@ -2380,6 +2375,7 @@ fn every_operation_documents_the_responses_it_can_give() {
                 && path != "/titles/{id}/not-charged/preview"
                 && path != "/intercompany-settlements/preview"
                 && path != "/intercompany-settlements/{id}/reverse"
+                && path != "/intercompany-settlements/both-sides/{id}/reverse"
                 && path != "/card-accounts/preview"
                 && path != "/offsets/{id}/reverse"
                 && !path.ends_with("/recompute-competence")
@@ -2425,6 +2421,7 @@ fn every_operation_documents_the_responses_it_can_give() {
                 && path != "/partner-contracts/seller-balance"
                 && path != "/sharing-links"
                 && path != "/offered-accounts"
+                && path != "/intercompany-settlements/differing"
             {
                 assert!(statuses.contains(&"422"), "{context} lacks 422");
             }
@@ -2481,6 +2478,7 @@ fn every_operation_documents_the_responses_it_can_give() {
                     "/titles/{id}/paid-by-other",
                     "/titles/{id}/not-charged",
                     "/intercompany-settlements",
+                    "/intercompany-settlements/both-sides",
                 ]
                 .contains(&path.as_str())
                     && method == "post"
@@ -7945,7 +7943,7 @@ mod qa_s1c {
 }
 
 #[sqlx::test(migrations = false)]
-async fn a_settlement_is_corrected_in_place_through_patch(pool: PgPool) {
+async fn a_settlement_is_no_longer_corrected_and_is_reversed_and_registered_again(pool: PgPool) {
     let api = api(&pool).await;
     let brasil = api
         .created(
@@ -7981,86 +7979,52 @@ async fn a_settlement_is_corrected_in_place_through_patch(pool: PgPool) {
         .await;
     let uri = format!("/settlements/{}", id(&settlement));
 
-    for unknown in [
-        json!({ "version": 1, "title_id": title["id"] }),
-        json!({ "version": 1, "installment_number": 2 }),
-    ] {
-        let (status, code) = api.error(Method::PATCH, &uri, Some(unknown)).await;
-        assert_eq!(
-            (status, code.as_str()),
-            (StatusCode::BAD_REQUEST, "bad_request")
-        );
-    }
+    let old_screen = json!({
+        "version": 1, "amount": 50_000, "interest": 0, "discount": 0,
+        "settled_on": "2026-10-03", "account_id": sicredi["id"], "card_id": null
+    });
     let (status, _) = api
         .call(
             Some(&["settlement:create", "settlement:delete", "settlement:read"]),
             Method::PATCH,
             &uri,
-            Some(json!({ "amount": 50_000 })),
+            Some(old_screen.clone()),
         )
         .await;
     assert_eq!(status, StatusCode::FORBIDDEN);
-    let (status, code) = api
-        .error(
-            Method::PATCH,
-            &uri,
-            Some(json!({ "version": 0, "amount": 50_000 })),
-        )
-        .await;
-    assert_eq!((status, code.as_str()), (StatusCode::CONFLICT, "conflict"));
-    let (status, code) = api
-        .error(Method::PATCH, &uri, Some(json!({ "amount": 52_000 })))
-        .await;
+    for body in [old_screen, json!({ "amount": 48_000 }), json!({})] {
+        let (status, body) = api.owner(Method::PATCH, &uri, Some(body)).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(
+            body["error"],
+            json!({
+                "code": "settlement_edit_ended",
+                "message": "A baixa não é mais corrigida. Estorne com o motivo e registre outra."
+            })
+        );
+    }
+    let unknown = format!("/settlements/{}", Uuid::now_v7());
     assert_eq!(
-        (status, code.as_str()),
-        (
-            StatusCode::UNPROCESSABLE_ENTITY,
-            "settlement_exceeds_installment"
-        )
+        api.error(Method::PATCH, &unknown, Some(json!({}))).await,
+        (StatusCode::NOT_FOUND, "not_found".to_string())
     );
-    let (status, code) = api
-        .error(
-            Method::PATCH,
-            &format!("/settlements/{}", Uuid::now_v7()),
-            Some(json!({ "amount": 1 })),
-        )
-        .await;
-    assert_eq!(
-        (status, code.as_str()),
-        (StatusCode::NOT_FOUND, "not_found")
-    );
+    let kept = api.ok(Method::GET, &uri, None).await;
+    assert_eq!(kept["data"]["amount"], 48_000);
 
-    let corrected = api
-        .ok(
-            Method::PATCH,
-            &uri,
-            Some(json!({
-                "version": 1, "amount": 50_000, "settled_on": "2026-10-03", "account_id": sicredi["id"]
-            })),
-        )
-        .await;
-    let detail = api
-        .ok(Method::GET, &format!("/titles/{}", id(&title)), None)
-        .await;
-    let accounts = api.ok(Method::GET, "/accounts", None).await;
-
-    assert_eq!(corrected["data"]["id"], settlement["id"]);
-    assert_eq!(corrected["data"]["account_name"], "Sicredi PJ");
-    assert_eq!(corrected["data"]["net"], 50_000);
-    assert_eq!(corrected["data"]["settled_on"], "2026-10-03");
-    assert_eq!(detail["data"]["status"], "settled");
-    assert_eq!(detail["data"]["version"], 2);
-    let balance = |name: &str| {
-        accounts["data"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|account| account["name"] == name)
-            .unwrap()["balance"]
-            .clone()
-    };
-    assert_eq!(balance("Banco do Brasil PF"), 0);
-    assert_eq!(balance("Sicredi PJ"), -50_000);
+    api.ok(Method::DELETE, &uri, reversal()).await;
+    let title_uri = format!("/titles/{}", id(&title));
+    let open = api.ok(Method::GET, &title_uri, None).await;
+    assert_eq!(open["data"]["installments"][0]["open"], 50_000);
+    api.created(
+        "/settlements",
+        json!({
+            "title_id": title["id"], "installment_number": 1, "account_id": sicredi["id"],
+            "amount": 50_000, "settled_on": "2026-10-03"
+        }),
+    )
+    .await;
+    let settled = api.ok(Method::GET, &title_uri, None).await;
+    assert_eq!(settled["data"]["status"], "settled");
 }
 
 #[sqlx::test(migrations = false)]
@@ -8209,31 +8173,38 @@ async fn a_transaction_and_a_transfer_are_corrected_in_place_through_patch(pool:
         )
         .await;
     assert_eq!(status, StatusCode::FORBIDDEN);
-    let (status, body) = api
-        .owner(
-            Method::PATCH,
-            &uri,
-            Some(json!({ "version": 0, "direction": "in" })),
-        )
-        .await;
-    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
-    assert_eq!(body["error"]["field"], "direction");
+    for money in [
+        json!({ "version": 0, "direction": "in" }),
+        json!({ "version": 0, "amount": 58_000, "description": "Conserto" }),
+        json!({ "version": 0, "occurred_on": "2026-10-12" }),
+        json!({ "version": 0, "account_id": caixa["id"] }),
+    ] {
+        let (status, body) = api.owner(Method::PATCH, &uri, Some(money)).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(
+            body["error"],
+            json!({
+                "code": "transaction_edit_ended",
+                "message": "Conta, valor, data e entrada ou saída de um lançamento não são mais corrigidos. Remova o lançamento e registre outro."
+            })
+        );
+    }
 
     let corrected = api
         .ok(
             Method::PATCH,
             &uri,
             Some(json!({
-                "version": 0, "amount": 58_000, "occurred_on": "2026-10-12",
-                "description": "Conserto do secador", "category_id": repair, "account_id": caixa["id"]
+                "version": 0, "amount": 85_000, "occurred_on": "2026-10-10",
+                "description": "Conserto do secador", "category_id": repair, "account_id": sicredi["id"]
             })),
         )
         .await;
     assert_eq!(corrected["data"]["id"], light["id"]);
     assert_eq!(corrected["data"]["version"], 1);
-    assert_eq!(corrected["data"]["account_name"], "Caixa");
+    assert_eq!(corrected["data"]["account_name"], "Sicredi PJ");
     assert_eq!(corrected["data"]["category_name"], "Manutenção");
-    assert_eq!(corrected["data"]["balance_after"], -58_000);
+    assert_eq!(corrected["data"]["balance_after"], 15_000);
     let (status, code) = api
         .error(
             Method::PATCH,
@@ -8258,15 +8229,15 @@ async fn a_transaction_and_a_transfer_are_corrected_in_place_through_patch(pool:
         )
         .await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
-    assert_eq!(body["error"]["field"], "to_account_id");
+    assert_eq!(body["error"]["code"], "transaction_edit_ended");
     let side = api
         .ok(
             Method::PATCH,
             &format!("/transactions/{incoming}"),
-            Some(json!({ "version": 0, "amount": 45_000, "description": "Retirada" })),
+            Some(json!({ "version": 0, "amount": 50_000, "description": "Retirada" })),
         )
         .await;
-    assert_eq!(side["data"]["amount"], 45_000);
+    assert_eq!(side["data"]["description"], "Retirada");
     assert_eq!(side["data"]["counterpart_account_name"], "Sicredi PJ");
     assert_eq!(side["data"]["version"], 1);
     let accounts = api.ok(Method::GET, "/accounts", None).await;
@@ -8279,8 +8250,8 @@ async fn a_transaction_and_a_transfer_are_corrected_in_place_through_patch(pool:
             .unwrap()["balance"]
             .clone()
     };
-    assert_eq!(balance("Sicredi PJ"), 100_000 - 45_000);
-    assert_eq!(balance("Caixa"), -58_000 + 45_000);
+    assert_eq!(balance("Sicredi PJ"), 100_000 - 85_000 - 50_000);
+    assert_eq!(balance("Caixa"), 50_000);
 }
 
 #[path = "card_account_qa_tests.rs"]
@@ -8483,6 +8454,24 @@ async fn a_shareholders_withdrawal_is_fee_free_listed_by_its_mark_and_by_shareho
     }
 }
 
+async fn seeded_mark(api: &Api, title: &str) -> String {
+    let id = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO finance.shareholder_bill_marks
+           (id, company_id, title_id, partner_id, marked_by, marked_at)
+         VALUES ($1, $2, $3::uuid, $4, $5, now())",
+    )
+    .bind(id)
+    .bind(api.company_id)
+    .bind(title)
+    .bind(api.producer)
+    .bind(api.user_id)
+    .execute(&api.pool)
+    .await
+    .unwrap();
+    id.to_string()
+}
+
 struct ShareholderCase {
     api: Api,
     title: String,
@@ -8538,11 +8527,7 @@ async fn shareholder_case(pool: &PgPool) -> ShareholderCase {
 #[sqlx::test(migrations = false)]
 async fn the_position_uses_the_personnel_description_without_payroll_read(pool: PgPool) {
     let ShareholderCase { api, title } = shareholder_case(&pool).await;
-    api.created(
-        "/shareholder-bill-marks",
-        json!({ "title_id": title, "partner_id": api.producer }),
-    )
-    .await;
+    seeded_mark(&api, &title).await;
     for (category, description, due_on) in [
         ("Energia", "Conta dele", "2026-05-10"),
         ("Impostos", "Guia dele", "2026-05-11"),
@@ -8605,12 +8590,7 @@ async fn the_shareholder_routes_price_mark_read_and_unmark_end_to_end(pool: PgPo
             json!({ "partner_id": api.producer, "product_id": api.soybean, "price_per_sack": 6_000 }),
         )
         .await;
-    let mark = api
-        .created(
-            "/shareholder-bill-marks",
-            json!({ "title_id": title, "partner_id": api.producer }),
-        )
-        .await;
+    let mark = seeded_mark(&api, &title).await;
     let again = api
         .error(
             Method::POST,
@@ -8630,10 +8610,7 @@ async fn the_shareholder_routes_price_mark_read_and_unmark_end_to_end(pool: PgPo
     let unmarked = api
         .ok(
             Method::POST,
-            &format!(
-                "/shareholder-bill-marks/{}/unmark",
-                mark["id"].as_str().unwrap()
-            ),
+            &format!("/shareholder-bill-marks/{mark}/unmark"),
             Some(json!({ "reason": "Engano" })),
         )
         .await;
@@ -8648,14 +8625,11 @@ async fn the_shareholder_routes_price_mark_read_and_unmark_end_to_end(pool: PgPo
 
     assert_eq!(price["price_per_sack"], 6_000);
     assert_eq!(price["set_by_name"], "Lauro");
-    assert_eq!(mark["partner_name"], "João da Silva");
-    assert_eq!(mark["marked_by_name"], "Lauro");
-    assert_eq!(mark["unmarked_at"], Value::Null);
     assert_eq!(
         again,
         (
-            StatusCode::CONFLICT,
-            "shareholder_bill_already_marked".to_string()
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "shareholder_bill_mark_closed".to_string()
         )
     );
     assert_eq!(list["data"].as_array().unwrap().len(), 1);
@@ -8675,7 +8649,7 @@ async fn the_shareholder_routes_price_mark_read_and_unmark_end_to_end(pool: PgPo
     assert_eq!(owes["grain_debts"]["items"][0]["reference_value"], 18_000);
     assert_eq!(owes["grain_debts"]["total_value"], 18_000);
     assert_eq!(detail["data"]["net"]["amount"], -48_000);
-    assert_eq!(title_detail["data"]["shareholder_mark"]["id"], mark["id"]);
+    assert_eq!(title_detail["data"]["shareholder_mark"]["id"], mark);
     assert_eq!(
         title_detail["data"]["shareholder_mark"]["partner_name"],
         "João da Silva"
@@ -8773,7 +8747,7 @@ async fn the_shareholder_routes_refuse_a_member_without_the_permissions(pool: Pg
             Some(mark_body.clone()),
         )
         .await;
-    let mark_id = marker.1["data"]["id"].as_str().unwrap().to_string();
+    let mark_id = seeded_mark(&api, &title).await;
     let unmark_path = format!("/shareholder-bill-marks/{mark_id}/unmark");
     let unmark_reader = api
         .call(
@@ -8812,7 +8786,7 @@ async fn the_shareholder_routes_refuse_a_member_without_the_permissions(pool: Pg
     assert_eq!(no_title_read.0, StatusCode::FORBIDDEN);
     assert_eq!(no_read.0, StatusCode::FORBIDDEN);
     assert_eq!(title_reader.1["data"]["shareholder_mark"], Value::Null);
-    assert_eq!(marker.0, StatusCode::CREATED, "{}", marker.1);
+    assert_eq!(marker.0, StatusCode::UNPROCESSABLE_ENTITY, "{}", marker.1);
     assert_eq!(unmark_reader.0, StatusCode::FORBIDDEN);
     assert_eq!(reader_title.1["data"]["shareholder_mark"]["id"], mark_id);
     assert_eq!(title_only.1["data"]["shareholder_mark"], Value::Null);
@@ -8885,16 +8859,12 @@ async fn the_shareholder_routes_answer_the_documented_errors(pool: PgPool) {
         (
             post(
                 "/shareholder-bill-marks",
-                json!({ "title_id": title, "partner_id": api.buyer }),
+                json!({ "title_id": title, "partner_id": api.producer }),
             ),
-            (StatusCode::UNPROCESSABLE_ENTITY, "not_a_shareholder"),
-        ),
-        (
-            post(
-                "/shareholder-bill-marks",
-                json!({ "title_id": Uuid::now_v7(), "partner_id": api.producer }),
+            (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "shareholder_bill_mark_closed",
             ),
-            (StatusCode::NOT_FOUND, "not_found"),
         ),
         (
             post(
@@ -8948,12 +8918,7 @@ async fn the_shareholder_routes_answer_the_documented_errors(pool: PgPool) {
 #[sqlx::test(migrations = false)]
 async fn a_live_mark_refuses_the_title_purge_over_http_and_keeps_the_title(pool: PgPool) {
     let ShareholderCase { api, title } = shareholder_case(&pool).await;
-    let mark = api
-        .created(
-            "/shareholder-bill-marks",
-            json!({ "title_id": title, "partner_id": api.producer }),
-        )
-        .await;
+    let mark = seeded_mark(&api, &title).await;
     let purge = format!("/titles/{title}/purge");
     let listed = api.ok(Method::GET, "/settlements", None).await;
     let settlement = id(&listed["data"][0]);
@@ -8971,10 +8936,7 @@ async fn a_live_mark_refuses_the_title_purge_over_http_and_keeps_the_title(pool:
         .await;
     api.ok(
         Method::POST,
-        &format!(
-            "/shareholder-bill-marks/{}/unmark",
-            mark["id"].as_str().unwrap()
-        ),
+        &format!("/shareholder-bill-marks/{mark}/unmark"),
         Some(json!({ "reason": "Engano" })),
     )
     .await;
@@ -8994,16 +8956,8 @@ async fn a_live_mark_refuses_the_title_purge_over_http_and_keeps_the_title(pool:
 #[sqlx::test(migrations = false)]
 async fn unmarking_over_http_needs_a_reason_and_leaves_the_mark_live(pool: PgPool) {
     let ShareholderCase { api, title } = shareholder_case(&pool).await;
-    let mark = api
-        .created(
-            "/shareholder-bill-marks",
-            json!({ "title_id": title, "partner_id": api.producer }),
-        )
-        .await;
-    let uri = format!(
-        "/shareholder-bill-marks/{}/unmark",
-        mark["id"].as_str().unwrap()
-    );
+    let mark = seeded_mark(&api, &title).await;
+    let uri = format!("/shareholder-bill-marks/{mark}/unmark");
     let too_long = "x".repeat(201);
 
     let blank = api

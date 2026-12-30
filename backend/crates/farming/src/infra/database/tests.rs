@@ -6,6 +6,7 @@ use uuid::Uuid;
 use super::company_data_repository::PgCompanyDataRepository;
 use super::field_repository::PgFieldRepository;
 use super::harvest_record_repository::PgHarvestRecordRepository;
+use super::machine_repository::PgMachineRepository;
 use super::planting_repository::PgPlantingRepository;
 use super::property_repository::PgPropertyRepository;
 use super::testing::migrate;
@@ -15,14 +16,19 @@ use crate::application::repositories::traits::field_repository::FieldRepository;
 use crate::application::repositories::traits::harvest_record_repository::{
     HarvestRecordFilter, HarvestRecordRepository, HarvestTotals,
 };
+use crate::application::repositories::traits::machine_repository::{
+    MachineFilter, MachineRepository,
+};
 use crate::application::repositories::traits::planting_repository::PlantingRepository;
 use crate::application::repositories::traits::property_repository::PropertyRepository;
 use crate::enterprise::entities::field::Field;
 use crate::enterprise::entities::harvest_record::{
-    HarvestRecord, NewHarvestRecord, StoredHarvestRecord,
+    HarvestRecord, LinkedTicket, NewHarvestRecord, StoredHarvestRecord,
 };
+use crate::enterprise::entities::machine::Machine;
 use crate::enterprise::entities::planting::{NewPlanting, Planting};
 use crate::enterprise::entities::property::Property;
+use crate::enterprise::value_objects::machine_kind::MachineKind;
 use crate::infra::database::dashboard_queries::{
     find_harvested_by_month, find_planting_costs, find_planting_yields,
 };
@@ -368,6 +374,18 @@ async fn exports_the_lavoura_folder_with_areas_in_hectares_and_nothing_without_f
         .await
         .unwrap();
 
+    let machine = Machine::new(
+        s.company_id,
+        "Caminhão",
+        MachineKind::Truck,
+        Some("ABC1D23"),
+    )
+    .unwrap();
+    PgMachineRepository::new(pool.clone())
+        .register(&machine, &action(s.company_id, machine.id()))
+        .await
+        .unwrap();
+
     let files = export_company(&pool, s.company_id).await.unwrap();
     let none = export_company(&pool, Uuid::now_v7()).await.unwrap();
 
@@ -380,7 +398,8 @@ async fn exports_the_lavoura_folder_with_areas_in_hectares_and_nothing_without_f
             "lavoura/plantios.csv",
             "lavoura/aplicacoes.csv",
             "lavoura/itens_das_aplicacoes.csv",
-            "lavoura/colheitas.csv"
+            "lavoura/colheitas.csv",
+            "lavoura/maquinas.csv"
         ]
     );
     let text = |index: usize| String::from_utf8_lossy(files[index].bytes()).to_string();
@@ -407,14 +426,99 @@ async fn exports_the_lavoura_folder_with_areas_in_hectares_and_nothing_without_f
     )));
     assert!(text(5).contains(
         "Id;Id do plantio;Data da colheita;Peso líquido (kg);Peso final (kg);Id do destino;\
-         Código do ticket;Observação;Criada em;Removida em"
+         Código do ticket;Observação;Criada em;Removida em;Id do ticket na cerealista"
     ));
     assert!(text(5).contains(&format!(
         "{};{};10/03/2026;30000,5;28500;;T-1;Úmida;",
         record.id(),
         s.planting.id()
     )));
+    assert!(text(6).contains("Id;Nome;Tipo;Placa ou número de série;Ativa;Criada em"));
+    assert!(text(6).contains(&format!("{};Caminhão;Caminhão;ABC1D23;Sim;", machine.id())));
     assert!(none.is_empty());
+}
+
+#[sqlx::test(migrations = false)]
+async fn machines_are_filtered_versioned_and_keep_their_name_in_any_case(pool: PgPool) {
+    migrate(&pool).await;
+    let company_id = Uuid::now_v7();
+    let machines = PgMachineRepository::new(pool.clone());
+    let tractor = Machine::new(company_id, "Trator azul", MachineKind::Tractor, None).unwrap();
+    let truck = Machine::new(company_id, "Caminhão", MachineKind::Truck, Some("ABC1D23")).unwrap();
+    let elsewhere =
+        Machine::new(Uuid::now_v7(), "Trator azul", MachineKind::Tractor, None).unwrap();
+    for machine in [&tractor, &truck, &elsewhere] {
+        machines
+            .register(machine, &action(machine.company_id(), machine.id()))
+            .await
+            .unwrap();
+    }
+    let mut sold = truck.clone();
+    sold.set_active(false);
+    machines
+        .save(&sold, &action(company_id, sold.id()))
+        .await
+        .unwrap();
+
+    let listed = async |search: Option<&str>, active: Option<bool>| {
+        let filter = MachineFilter {
+            search: search.map(str::to_string),
+            active,
+        };
+        let page = machines
+            .list(
+                company_id,
+                &filter,
+                &shared_kernel::PageRequest::new(None, None).unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(page.total, page.items.len() as i64);
+        page.items.iter().map(Machine::id).collect::<Vec<_>>()
+    };
+    assert_eq!(listed(None, None).await, [truck.id(), tractor.id()]);
+    assert_eq!(listed(None, Some(true)).await, [tractor.id()]);
+    assert_eq!(listed(Some("abc1"), None).await, [truck.id()]);
+    assert!(matches!(
+        machines.save(&sold, &action(company_id, sold.id())).await,
+        Err(RepositoryError::Conflict(_))
+    ));
+    let stored = machines.find(company_id, truck.id()).await.unwrap();
+    assert_eq!(
+        stored.map(|machine| (machine.is_active(), machine.version())),
+        Some((false, 1))
+    );
+    assert_eq!(
+        machines.find(company_id, elsewhere.id()).await.unwrap(),
+        None
+    );
+
+    for (name, except, taken) in [
+        ("TRATOR AZUL", None, true),
+        ("Trator azul", Some(tractor.id()), false),
+        ("caminhão", None, true),
+        ("Grade", None, false),
+    ] {
+        assert_eq!(
+            machines.name_taken(company_id, name, except).await.unwrap(),
+            taken,
+            "{name}"
+        );
+    }
+    let insert = |name: &str, kind: &str| {
+        format!(
+            "INSERT INTO farming.machines (id, company_id, name, kind, created_at)
+             VALUES (gen_random_uuid(), '{company_id}', '{name}', '{kind}', now())"
+        )
+    };
+    assert_eq!(
+        refused_by(&pool, &insert("trator AZUL", "tractor")).await,
+        "machines_name_key"
+    );
+    assert_eq!(
+        refused_by(&pool, &insert("Grade", "plow")).await,
+        "machines_kind_check"
+    );
 }
 
 fn harvest_record(s: &Seed, net_grams: i64, final_grams: i64) -> HarvestRecord {
@@ -708,7 +812,7 @@ async fn a_repeated_ticket_code_is_found_ignoring_case_and_spaces_only_in_the_co
         .unwrap();
     let id_of = async |company_id: Uuid, code: &str, except: Uuid| {
         records
-            .find_by_ticket_code(company_id, code, except)
+            .find_by_ticket(company_id, code, None, except)
             .await
             .unwrap()
             .map(|found| found.id())
@@ -732,6 +836,59 @@ async fn a_repeated_ticket_code_is_found_ignoring_case_and_spaces_only_in_the_co
 }
 
 #[sqlx::test(migrations = false)]
+async fn the_ticket_of_the_grain_merchant_is_kept_changed_and_cleared(pool: PgPool) {
+    migrate(&pool).await;
+    let s = seed(&pool).await;
+    let records = PgHarvestRecordRepository::new(pool.clone());
+    let ticket = LinkedTicket {
+        company_id: Uuid::now_v7(),
+        id: Uuid::now_v7(),
+        code: "4521".to_string(),
+        weighed_on: "2026-03-09".parse().unwrap(),
+        net_grams: 30_000,
+        final_grams: 29_000,
+    };
+    let mut record = harvest_record(&s, 1_000, 900);
+    record.link_ticket(Some(ticket.clone()));
+    records
+        .register(&record, &action(s.company_id, record.id()), None)
+        .await
+        .unwrap();
+    let stored = async || {
+        records
+            .find(s.company_id, record.id())
+            .await
+            .unwrap()
+            .unwrap()
+    };
+    let linked = async |company_id: Uuid| {
+        records
+            .linked_tickets(company_id, &[ticket.id, Uuid::now_v7()])
+            .await
+            .unwrap()
+    };
+
+    let mut kept = stored().await;
+    let repeated = records
+        .find_by_ticket(s.company_id, "outro", Some(ticket.id), Uuid::now_v7())
+        .await
+        .unwrap();
+    let (own, elsewhere) = (linked(s.company_id).await, linked(Uuid::now_v7()).await);
+    assert_eq!(kept.ticket(), Some(&ticket));
+    kept.link_ticket(None);
+    records
+        .save(&kept, &action(s.company_id, kept.id()))
+        .await
+        .unwrap();
+
+    assert_eq!(repeated.map(|found| found.id()), Some(record.id()));
+    assert_eq!(own, [ticket.id]);
+    assert!(elsewhere.is_empty());
+    assert_eq!(stored().await.ticket(), None);
+    assert!(linked(s.company_id).await.is_empty());
+}
+
+#[sqlx::test(migrations = false)]
 async fn huge_weights_do_not_break_the_totals(pool: PgPool) {
     migrate(&pool).await;
     let s = seed(&pool).await;
@@ -746,6 +903,7 @@ async fn huge_weights_do_not_break_the_totals(pool: PgPool) {
             final_grams: i64::MAX - 1,
             destination_id: None,
             ticket_code: None,
+            ticket: None,
             notes: None,
             version: 0,
             created_at: chrono::Utc::now(),

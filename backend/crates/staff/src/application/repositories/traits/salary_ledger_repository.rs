@@ -8,6 +8,7 @@ use crate::enterprise::entities::employee::Employee;
 use crate::enterprise::entities::salary_launch::SalaryLaunch;
 use crate::enterprise::services::salary_ledger::{LedgerCommand, LedgerEffects};
 use crate::enterprise::value_objects::month::Month;
+use crate::enterprise::value_objects::salary_stops::SalaryStops;
 
 /// How a purge finds the employee's ledger (E1-M2).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -96,6 +97,13 @@ pub trait SalaryLedgerRepository: Send + Sync {
         employee_id: Uuid,
         page: &PageRequest,
     ) -> Result<Page<SalaryLaunch>, RepositoryError>;
+
+    /// The months the employee's launches are stopped for (FOL F7).
+    async fn stops(
+        &self,
+        company_id: Uuid,
+        employee_id: Uuid,
+    ) -> Result<SalaryStops, RepositoryError>;
 
     /// The months that hold their key (every status but `withdrawn`).
     async fn held_months(

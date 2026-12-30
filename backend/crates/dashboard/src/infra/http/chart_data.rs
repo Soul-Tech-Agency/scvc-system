@@ -678,6 +678,7 @@ impl From<&ChartValue> for DashboardChartValueData {
                     id: value.id,
                     state: state.clone(),
                     harvests: Vec::new(),
+                    payroll_hidden: false,
                 })
                     .into(),
                 chart: None,

@@ -98,7 +98,10 @@ mod tests {
         let reverted = usecase(&world)
             .handle(
                 &member(world.company_id, &["ticket:update"]),
-                RevertTicketRequest { id: ticket.id() },
+                RevertTicketRequest {
+                    id: ticket.id(),
+                    reason: "Peso errado".to_string(),
+                },
             )
             .await
             .unwrap()
@@ -160,7 +163,10 @@ mod tests {
             usecase(&world)
                 .handle(
                     &owner(world.company_id),
-                    RevertTicketRequest { id: ticket.id() }
+                    RevertTicketRequest {
+                        id: ticket.id(),
+                        reason: "Peso errado".to_string(),
+                    }
                 )
                 .await,
             Err(UseCaseError::Domain(DomainError::Rule {
@@ -180,7 +186,10 @@ mod tests {
             usecase(&world)
                 .handle(
                     &member(world.company_id, &["ticket:read"]),
-                    RevertTicketRequest { id: ticket.id() }
+                    RevertTicketRequest {
+                        id: ticket.id(),
+                        reason: "Peso errado".to_string(),
+                    }
                 )
                 .await,
             Err(UseCaseError::Forbidden("ticket:update"))
@@ -189,7 +198,10 @@ mod tests {
             usecase(&world)
                 .handle(
                     &owner(Uuid::now_v7()),
-                    RevertTicketRequest { id: ticket.id() }
+                    RevertTicketRequest {
+                        id: ticket.id(),
+                        reason: "Peso errado".to_string(),
+                    }
                 )
                 .await,
             Err(UseCaseError::NotFound("ticket"))
@@ -206,7 +218,10 @@ mod tests {
             usecase(&world)
                 .handle(
                     &owner(world.company_id),
-                    RevertTicketRequest { id: ticket.id() }
+                    RevertTicketRequest {
+                        id: ticket.id(),
+                        reason: "Peso errado".to_string(),
+                    }
                 )
                 .await,
             Err(UseCaseError::Domain(DomainError::Rule {

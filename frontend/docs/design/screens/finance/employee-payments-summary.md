@@ -19,8 +19,8 @@ Desktop:
 | Resumo dos pagamentos a funcionários                                         |
 | Quanto cada funcionário custou por mês e o peso de cada tipo de pagamento.   |
 |                                                                              |
-| Pagamentos   Resumo                                                          |
-|              -------                                                         |
+| Pagamentos   Salários do mês   Resumo                                        |
+|                                -------                                       |
 | [ Meses: Últimos 6 meses v ]                                                 |
 |                                                                              |
 | Por funcionário                                                              |
@@ -44,8 +44,8 @@ Desktop:
 | | Total do mês         R$ 5.600  R$ 5.600  R$ 6.200  R$ 5.600  R$ 6.200  R$ 29.200 | |
 | +--------------------------------------------------------------------------+ |
 |                                                                              |
-| Só entram os pagamentos registrados, pelo mês a que se referem. Nada é       |
-| calculado nem descontado.                                                    |
+| Só entram os pagamentos registrados, pelo mês a que se referem. O salário    |
+| entra já sem o vale, que tem a própria linha.                                |
 +------------------------------------------------------------------------------+
 ```
 

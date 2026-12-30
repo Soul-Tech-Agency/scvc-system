@@ -43,6 +43,8 @@ pub struct NoteForTitle {
     /// The note's number (`nNF`), for the default description.
     pub number: String,
     pub issued_on: NaiveDate,
+    /// The month a late note was recorded in, instead of its own, which was closed.
+    pub recorded_month: Option<NaiveDate>,
     /// The note's total in cents.
     pub total: i64,
     /// `Recipient` makes a payable, `Issuer` a receivable.

@@ -64,7 +64,7 @@ describe("purchaseFormSchema", () => {
       date: "A data não pode ser no futuro.",
     });
     expect(issues(schema.safeParse(input({ boardPrice: null, premium: null })))).toEqual({
-      boardPrice: "Lance a lousa ou mude a data ou a hora.",
+      boardPrice: "Lance a lousa ou digite o preço.",
       premium: "Informe o adicional. Use R$ 0,00 se não houver.",
     });
     expect(issues(schema.safeParse(input({ pricing: "contract", contract: null })))).toEqual({
@@ -72,7 +72,7 @@ describe("purchaseFormSchema", () => {
     });
     expect(
       issues(schema.safeParse(input({ pricing: "contract", contract: CONTRACT_ID, contractPricing: "to_be_fixed", boardPrice: null }))),
-    ).toEqual({ boardPrice: "Lance a lousa ou mude a data ou a hora." });
+    ).toEqual({ boardPrice: "Lance a lousa ou digite o preço." });
   });
 
   it("asks for the time and refuses an invalid or a future one", () => {

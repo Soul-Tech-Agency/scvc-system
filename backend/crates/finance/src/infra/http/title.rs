@@ -14,10 +14,12 @@ use super::common::{FinanceState, present};
 use super::intercompany_not_charged::{OwnerDirectoryHandle, Owners};
 use super::settlement::SettlementData;
 use crate::application::ports::partner_directory::PartnerPaymentAccount;
+use crate::application::repositories::traits::title_repository::TitleAuthor;
 use crate::application::usecases::Labels;
 use crate::application::usecases::document::summary::{SettlementBlock, TitleDocumentsSummary};
+use crate::application::usecases::intercompany::both_sides::can_settle_both_sides;
 use crate::application::usecases::intercompany::not_charged::can_not_charge_pair;
-use crate::application::usecases::title::get::{GetTitleRequest, GetTitleUseCase};
+use crate::application::usecases::title::get::{GetTitleRequest, GetTitleUseCase, NamedAuthor};
 use crate::application::usecases::title::list::{
     ListTitlesRequest, ListTitlesUseCase, TitleTotals,
 };
@@ -428,6 +430,12 @@ pub struct TitleDetailData {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(value_type = Option<bool>)]
     can_not_charge_pair: Option<bool>,
+    /// Only in `GET /titles/{id}`: whether the caller may pay this inter-company title now in both
+    /// companies at once (`settlement:create` and `account:read` in both, an open title); the
+    /// server still checks
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(value_type = Option<bool>)]
+    can_settle_both_sides: Option<bool>,
 }
 
 impl TitleDetailData {
@@ -441,11 +449,17 @@ impl TitleDetailData {
         self
     }
 
+    fn with_can_settle_both_sides(mut self, can: bool) -> Self {
+        self.can_settle_both_sides = Some(can);
+        self
+    }
+
     pub(super) fn new(view: &TitleView, labels: &Labels) -> Self {
         Self {
             not_charged: NotChargedData::of(view.title.id(), labels),
             can_not_charge: None,
             can_not_charge_pair: None,
+            can_settle_both_sides: None,
             title: TitleData::new(&view.title, labels),
             settlements: view
                 .settlements
@@ -595,6 +609,10 @@ pub struct TitleWithPaymentAccountData {
     partner_payment_account: Option<TitlePaymentAccountData>,
     #[schema(required = true)]
     shareholder_mark: Option<TitleShareholderMarkData>,
+    /// Who created the title; absent on a payroll one for who lacks `payroll:read`
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(value_type = Option<TitleAuthorData>)]
+    author: Option<TitleAuthorData>,
     /// Only on a broker's payable of a sale contract, for who has `sale:read`: what the buyers of
     /// the contract's sales still owe, in cents
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -612,6 +630,32 @@ pub struct TitleShareholderMarkData {
     #[schema(required = true, example = "Magno Antônio Moreira Lemos")]
     partner_name: Option<String>,
     marked_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+#[schema(as = TitleAuthor)]
+pub struct TitleAuthorData {
+    /// `user`, `assistant`, `integration`, or `unknown` (written before this, or by the system)
+    #[schema(example = "assistant")]
+    kind: &'static str,
+    /// The member, or who asked the assistant; `null` when not a current member of this company,
+    /// or for the other kinds
+    #[schema(required = true, example = "João")]
+    name: Option<String>,
+}
+
+impl From<NamedAuthor> for TitleAuthorData {
+    fn from(named: NamedAuthor) -> Self {
+        Self {
+            kind: match named.author {
+                Some(TitleAuthor::User(_)) => "user",
+                Some(TitleAuthor::Assistant(_)) => "assistant",
+                Some(TitleAuthor::Integration) => "integration",
+                None => "unknown",
+            },
+            name: named.name,
+        }
+    }
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -838,24 +882,23 @@ pub async fn get(
     let response = GetTitleUseCase::new(finance.repositories.clone(), finance.ports.clone())
         .handle(&actor, GetTitleRequest { id })
         .await?;
-    let can_not_charge_pair = match owners {
+    let (can_not_charge_pair, can_settle_both_sides) = match owners {
         Some(Extension(OwnerDirectoryHandle(owners))) => {
-            can_not_charge_pair(
-                &finance.repositories,
-                owners.as_ref(),
-                &actor,
-                &response.data.title,
+            let (repositories, title) = (&finance.repositories, &response.data.title);
+            (
+                can_not_charge_pair(repositories, owners.as_ref(), &actor, title).await?,
+                can_settle_both_sides(repositories, owners.as_ref(), &actor, title).await?,
             )
-            .await?
         }
-        None => false,
+        None => (false, false),
     };
     Ok(Json(TitleWithPaymentAccountBody {
         data: TitleWithPaymentAccountData {
             title: TitleDetailData::new(&response.data, &response.labels)
                 .with_documents(response.documents.as_ref(), &response.settlement_documents)
                 .with_can_not_charge(response.can_not_charge)
-                .with_can_not_charge_pair(can_not_charge_pair),
+                .with_can_not_charge_pair(can_not_charge_pair)
+                .with_can_settle_both_sides(can_settle_both_sides),
             contract_sales_open_amount: response.contract_sales_open_amount,
             partner_payment_account: response
                 .partner_payment_account
@@ -868,6 +911,7 @@ pub async fn get(
                     partner_name: named.partner_name,
                     marked_at: named.mark.marked_at(),
                 }),
+            author: response.author.map(TitleAuthorData::from),
         },
     }))
 }

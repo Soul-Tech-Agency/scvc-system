@@ -44,6 +44,20 @@ pub const TICKET_CODE: TextRules = TextRules {
     too_long: "O código do ticket deve ter no máximo 200 caracteres.",
 };
 
+pub const MACHINE_NAME: TextRules = TextRules {
+    field: "name",
+    missing: "Informe o nome da máquina.",
+    invalid: "O nome da máquina tem caracteres inválidos.",
+    too_long: "O nome da máquina deve ter no máximo 200 caracteres.",
+};
+
+pub const MACHINE_IDENTIFICATION: TextRules = TextRules {
+    field: "identification",
+    missing: "Informe a placa ou o número de série.",
+    invalid: "A placa ou número de série tem caracteres inválidos.",
+    too_long: "A placa ou número de série deve ter no máximo 200 caracteres.",
+};
+
 pub const SEARCH: TextRules = TextRules {
     field: "search",
     missing: "Informe o que buscar.",

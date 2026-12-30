@@ -6,7 +6,7 @@ Rules: `backend/crates/farming/docs/harvest-records.md` (HarvestRecord, Usecases
 
 ## Purpose
 
-The record of what each talhão harvested, **one record per load** (or one record for a total). The farm's grain is weighed at the cerealista, which is another company the farm cannot read, so the farm types the loads here from the tickets it files per talhão (the date, the cerealista's ticket code, the peso líquido and the peso final, and where it went).
+The record of what each talhão harvested, **one record per load** (or one record for a total). The farm's grain is weighed at the cerealista, which is another company, so the farm types the loads here from the tickets it files per talhão (the date, the cerealista's ticket code, the peso líquido and the peso final, and where it went).
 
 A colheita **never moves the stock**: the farm's grain is at the cerealista, as the farm's balance there. This page says so under its title, so nobody looks for the grain in the stock after typing it. The productivity (sacas per hectare or per alqueire) and the cost per saca of each talhão are worked out from these records, by the **peso final** (after the moisture and impurity discounts), with the peso líquido beside it (F10); they are shown on the talhão's plantio (`planting.md`) and in the safra's comparison (`harvest-comparison.md`).
 
@@ -35,7 +35,7 @@ Desktop:
 +------------------------------------------------------------------------------------------------------+
 ```
 
-The first column carries the date as the link to `/lavoura/colheitas/{id}` and, under it in `text-muted-foreground`, "ticket {código}" (nothing when the record has none). The "Final" cell carries the kilograms and, under them in `text-muted-foreground`, the sacas, in the style of the stock screens (7.2, "Grain in two units").
+The first column carries the date as the link to `/lavoura/colheitas/{id}` and, under it in `text-muted-foreground`, "ticket {código}" (nothing when the record has none). A `Badge` warning under it says "Ticket corrigido pela cerealista" or "Ticket não está mais na cerealista" when `ticket.state` is `changed` or `gone`; the phone row has it too. The "Final" cell carries the kilograms and, under them in `text-muted-foreground`, the sacas, in the style of the stock screens (7.2, "Grain in two units").
 
 Phone (360 px): the search and "Safra" inline, the other filters inside a "Filtros" sheet. Each load is a list item:
 
@@ -135,4 +135,4 @@ The menu button is named "Ações da colheita de {data} do {talhão}".
 
 - The list shows no totals: the API paginates and gives none, and a page's sum would mislead. The plantio's page (`planting.md`) has the sums of the net and final weights of the whole plantio.
 - `ticket_code` is a filter of the API (`backend/crates/farming/docs/harvest-records.md`, Usecases); whether it matches the whole code or a part is not said, so the search is written as a whole-code search. If it is a partial match, the helper becomes "Digite parte do código." and the debounce comes back.
-- The colheita read from the cerealista's tickets is a backlog idea; nothing here anticipates it.
+- None about the cerealista's ticket: it is chosen in the form (`harvest-record-form.md`, "The ticket dialog").

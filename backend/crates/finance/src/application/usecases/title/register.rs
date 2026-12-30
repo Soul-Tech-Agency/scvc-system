@@ -311,7 +311,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_payroll_bill_found_is_not_named_without_payroll_read() {
+    async fn a_payroll_bill_warns_only_who_reads_payroll() {
         let kit = Kit::new();
         let mut payroll =
             Category::new(kit.company_id, "Folha da fazenda", CategoryKind::Expense).unwrap();
@@ -325,11 +325,6 @@ mod tests {
             .unwrap();
         let same = || request("payable", kit.supplier, kit.expense().id());
 
-        let hidden = repeated_ones(
-            usecase
-                .handle(&kit.member(&["title:create", "title:read"]), same())
-                .await,
-        );
         let shown = repeated_ones(
             usecase
                 .handle(
@@ -338,10 +333,21 @@ mod tests {
                 )
                 .await,
         );
-
-        assert_eq!(hidden[0].id, None);
-        assert_eq!(hidden[0].description, None);
         assert_eq!(shown[0].description.as_deref(), Some("Energia de março"));
+        assert_eq!(kit.store.live_titles().len(), 1);
+
+        usecase
+            .handle(&kit.member(&["title:create"]), same())
+            .await
+            .unwrap();
+        assert_eq!(kit.store.live_titles().len(), 2);
+
+        let ordinary = repeated_ones(
+            usecase
+                .handle(&kit.member(&["title:create", "title:read"]), same())
+                .await,
+        );
+        assert_eq!(ordinary.len(), 1);
     }
 
     fn keyed(kit: &Kit, key: Uuid, body: char) -> RegisterTitleRequest {

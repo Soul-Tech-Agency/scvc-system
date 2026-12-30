@@ -96,7 +96,7 @@ Entries defined by the employee-pay specs (backlog #37); the group Financeiro se
 
 | Group | Label | Route | Icon | Visible when |
 |---|---|---|---|---|
-| Financeiro | Pagamentos a funcionários | `/financeiro/pagamentos-a-funcionarios` (the page has a `SectionNav` named "Pagamentos a funcionários": "Pagamentos" and "Resumo", `/financeiro/pagamentos-a-funcionarios/resumo`) | `WalletCards` | `employee_payment:read` |
+| Financeiro | Pagamentos a funcionários | `/financeiro/pagamentos-a-funcionarios` (the page has a `SectionNav` named "Pagamentos a funcionários": "Pagamentos", "Salários do mês", `/financeiro/pagamentos-a-funcionarios/salarios`, and "Resumo", `/financeiro/pagamentos-a-funcionarios/resumo`) | `WalletCards` | `employee_payment:read` |
 
 Since 2026-12-29 the entry is shown only to who has `shareholder_account:read` and no `partner:read`; everyone else reaches the list from the header of Parceiros. For those members the entry is also the active one on `/parceiros/{id}/posicao`. Entry defined by the sócio position spec (#128 S0, `screens/finance/shareholder-position.md`); **`grain_merchant` only**, after "Categorias" and before "Configurações". The detail `/financeiro/posicao-de-socios/{partner_id}` keeps it active (`alsoActiveFor`):
 
@@ -161,6 +161,7 @@ Entries defined by the farming specs (backlog #39); the group serves farms only,
 | Lavoura | Colheitas | `/lavoura/colheitas` | `Wheat` | `field_harvest:read` |
 | Lavoura | Comparação da safra | `/lavoura/comparacao` | `GitCompareArrows` | `field_cost:read` |
 | Lavoura | Talhões | `/lavoura/talhoes` | `LandPlot` | `field:read` |
+| Lavoura | Máquinas | `/lavoura/maquinas` | `Tractor` | `field:read` |
 
 "Talhões" and "Propriedades" (`/lavoura/propriedades`) are joined by a `SectionNav` named "Páginas de talhões e propriedades". The plantio's page (`/lavoura/plantios/{id}`) is not a menu entry: it is reached from the comparison, the talhão's page, and the lists.
 

@@ -7,9 +7,11 @@ use super::withdrawal_json;
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::Repositories;
 use crate::application::usecases::commercial::title_of;
+use crate::application::usecases::period_lock::due_months;
 use crate::application::usecases::shortfall_charge::return_waiver;
 use crate::enterprise::entities::title::title_has_settlements;
 use crate::enterprise::entities::withdrawal::Withdrawal;
+use crate::enterprise::value_objects::period_touch::PeriodTouch;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
 use crate::enterprise::value_objects::waiver_shortfall::LevelingCause;
 
@@ -78,7 +80,12 @@ impl CancelWithdrawalUseCase {
             }))
             .subject_ids([withdrawal.producer_id()]),
         );
+        changes.periods.push(PeriodTouch::month(
+            withdrawal.company_id(),
+            withdrawal.withdrawn_on(),
+        ));
         if let Some(mut title) = title {
+            changes.periods.extend(due_months(&title));
             title.remove();
             changes.titles.push(Stored::Changed(title));
         }
@@ -105,7 +112,7 @@ mod tests {
     use shared_kernel::DomainError;
 
     use super::*;
-    use crate::application::usecases::fixtures::Kit;
+    use crate::application::usecases::fixtures::{Kit, date};
     use crate::application::usecases::withdrawal::update::{
         UpdateWithdrawalRequest, UpdateWithdrawalUseCase,
     };
@@ -157,6 +164,25 @@ mod tests {
                 code: "withdrawal_undone",
                 ..
             }))
+        ));
+    }
+
+    #[tokio::test]
+    async fn a_withdrawal_of_a_closed_month_is_not_canceled() {
+        let kit = Kit::new();
+        let withdrawal = kit.withdrawal(300, "2026-03-10T15:00:00Z");
+        kit.store.close_month(kit.company_id, date("2026-03-01"));
+
+        assert!(matches!(
+            CancelWithdrawalUseCase::new(kit.repositories.clone())
+                .handle(
+                    &kit.owner(),
+                    CancelWithdrawalRequest {
+                        id: withdrawal.id()
+                    }
+                )
+                .await,
+            Err(UseCaseError::PeriodClosed { month, .. }) if month == date("2026-03-01")
         ));
     }
 

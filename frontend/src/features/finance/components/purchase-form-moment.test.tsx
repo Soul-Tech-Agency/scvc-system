@@ -111,9 +111,9 @@ describe("Registrar compra: the moment of the purchase", () => {
     expect(dateBox()).toHaveValue("10/03/2026");
     expect(timeBox()).toHaveValue("15:30");
     expect(timeBox()).toBeRequired();
-    expect(timeBox()).toHaveAccessibleDescription("Vale a lousa deste horário.");
+    expect(timeBox()).toHaveAccessibleDescription("A compra usa a última lousa lançada.");
     await fill();
-    expect(await boardPriceLine()).toBe("Lousa usada: R$ 121,50 · em vigor às 15:30 de 10/03/2026");
+    expect(await boardPriceLine()).toBe("Lousa usada: R$ 121,50 · desde 14:00 de 10/03/2026");
     vi.setSystemTime(NOW + 17_250);
     await submit();
     await waitFor(() => expect(bodies).toHaveLength(1));
@@ -131,7 +131,7 @@ describe("Registrar compra: the moment of the purchase", () => {
     renderPage(<PurchaseFormPage />);
     await waitFor(() => expect(timeBox()).toHaveValue("15:32"));
     await fill();
-    expect(await boardPriceLine()).toBe("Lousa usada: R$ 123,00 · em vigor às 15:32 de 10/03/2026");
+    expect(await boardPriceLine()).toBe("Lousa usada: R$ 123,00 · desde 15:31 de 10/03/2026");
     await submit();
     await waitFor(() => expect(world.bodies).toHaveLength(1));
     expect(world.bodies[0]).toMatchObject({
@@ -164,7 +164,7 @@ describe("Registrar compra: the moment of the purchase", () => {
     vi.setSystemTime(Date.parse("2026-03-11T00:00:10.000-03:00"));
     await waitFor(() => expect(dateBox()).toHaveValue("11/03/2026"));
     expect(timeBox()).toHaveValue("00:00");
-    expect(await boardPriceLine()).toBe("Lousa usada: R$ 121,50 · em vigor às 00:00 de 11/03/2026");
+    expect(await boardPriceLine()).toBe("Lousa usada: R$ 121,50 · desde 14:00 de 10/03/2026");
     await submit();
     await waitFor(() => expect(bodies).toHaveLength(1));
     expect(bodies[0]).toMatchObject({
@@ -181,13 +181,13 @@ describe("Registrar compra: the moment of the purchase", () => {
     const retry = await screen.findByText("Não foi possível carregar. Tentar de novo.");
     await submit();
     expect(await screen.findByText("A lousa ainda não foi carregada.")).toBeInTheDocument();
-    expect(screen.queryByText("Lance a lousa ou mude a data ou a hora.")).not.toBeInTheDocument();
+    expect(screen.queryByText("Lance a lousa ou digite o preço.")).not.toBeInTheDocument();
     expect(world.bodies).toHaveLength(0);
 
     world.prices = [];
     serveBoardPrices(() => world.prices);
     await userEvent.click(retry);
-    expect(await screen.findByText("Lance a lousa ou mude a data ou a hora.")).toBeInTheDocument();
+    expect(await screen.findByText("Lance a lousa ou digite o preço.")).toBeInTheDocument();
     expect(screen.queryByText("A lousa ainda não foi carregada.")).not.toBeInTheDocument();
   });
 
@@ -198,11 +198,9 @@ describe("Registrar compra: the moment of the purchase", () => {
     await boardPriceLine();
     await retype(dateBox(), "09/03/2026");
     expect(timeBox()).toHaveValue("");
-    expect(await screen.findByText("Informe a data e a hora para ver a lousa.")).toBeInTheDocument();
     await submit();
     expect(await screen.findByText("Informe a hora da compra.")).toBeInTheDocument();
     await waitFor(() => expect(timeBox()).toHaveFocus());
-    expect(screen.queryByText("Lance a lousa ou mude a data ou a hora.")).not.toBeInTheDocument();
     expect(bodies).toHaveLength(0);
 
     await retype(dateBox(), "10/03/2026");
@@ -229,22 +227,6 @@ describe("Registrar compra: the moment of the purchase", () => {
     await userEvent.clear(dateBox());
     expect(timeBox()).toHaveValue("");
     expect(dateBox()).toHaveValue("");
-    expect(screen.getByText("Informe a data e a hora para ver a lousa.")).toBeInTheDocument();
-  });
-
-  it("warns when no lousa was in effect at the time typed (AC-15)", async () => {
-    const { bodies } = setup();
-    renderPage(<PurchaseFormPage />);
-    await fill();
-    await retype(timeBox(), "07:00");
-    expect(await screen.findByText("Não há lousa de Soja em vigor nesse momento.")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Lançar lousa" })).toBeInTheDocument();
-    await submit();
-    expect(await screen.findByText("Lance a lousa ou mude a data ou a hora.")).toBeInTheDocument();
-    expect(bodies).toHaveLength(0);
-    await retype(timeBox(), "11:00");
-    expect(await boardPriceLine()).toContain("R$ 120,00 · em vigor às 11:00");
-    expect(screen.queryByText("Lance a lousa ou mude a data ou a hora.")).not.toBeInTheDocument();
   });
 
   it("reads the lousas again when the one sent is not in effect, and waits for a new try (AC-15)", async () => {
@@ -274,10 +256,9 @@ describe("Registrar compra: the moment of the purchase", () => {
     await submit();
     expect(await screen.findByText(/^Não recebemos a resposta do servidor/)).toBeInTheDocument();
     vi.setSystemTime(NOW + 600_000);
-    world.prices = [newest, afternoon, morning];
     await act(() => queryClient.invalidateQueries({ queryKey: boardPriceKeys.all }));
     expect(timeBox()).toHaveValue("15:30");
-    expect(await boardPriceLine()).toContain("R$ 121,50 · em vigor às 15:30");
+    expect(await boardPriceLine()).toContain("R$ 121,50 · desde 14:00");
     await submit();
     await waitFor(() => expect(router.push).toHaveBeenCalled());
     expect(world.bodies).toHaveLength(2);
@@ -306,13 +287,13 @@ describe("Registrar compra: the moment of the purchase", () => {
     await submit();
     await screen.findByText(/^Não recebemos a resposta do servidor/);
     await retype(timeBox(), "11:00");
-    expect(await boardPriceLine()).toContain("R$ 120,00 · em vigor às 11:00");
+    expect(await boardPriceLine()).toContain("R$ 121,50 · desde 14:00");
     await submit();
     await waitFor(() => expect(world.bodies).toHaveLength(2));
     expect(world.bodies[1]).toMatchObject({
       purchased_on: "2026-03-10",
       purchased_at: "2026-03-10T11:00:00-03:00",
-      spot_price: { board_price_id: "bp-morning" },
+      spot_price: { board_price_id: "bp-afternoon" },
     });
   });
 

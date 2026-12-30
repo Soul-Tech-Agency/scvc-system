@@ -9,6 +9,7 @@ import {
   monthWithholdingsPath,
   ratesReachWhole,
   sameTaxes,
+  undoneHeldHint,
   withholdingBreakdown,
   withholdingCountText,
   withholdingLabel,
@@ -65,6 +66,9 @@ describe("withholdings lib", () => {
     expect(pendingCompetenceText("2026-12-01")).toBe("Passa para 12/2026");
     expect(pendingCompetenceHint("2026-12-01")).toBe(
       "As notas fiscais indicam a competência 12/2026, mas esta compra ainda não foi movida para lá.",
+    );
+    expect(undoneHeldHint("2026-12-01")).toBe(
+      "Esta compra foi desfeita depois que o mês 12/2026 fechou, e o valor continua na conta do mês. Para tirar, o dono precisa reabrir o mês e pedir o recálculo.",
     );
   });
 

@@ -214,7 +214,7 @@ describe("an account paid with a credit card", () => {
       "href",
       `/financeiro/contas-a-pagar/faturas/${CARD_BILL_ID}`,
     );
-    expect(screen.queryByRole("button", { name: /Editar a baixa/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Corrigir a baixa/ })).not.toBeInTheDocument();
   });
 
   it("shows why the purchase can't be reversed", async () => {

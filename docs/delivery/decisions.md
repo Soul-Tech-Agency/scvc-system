@@ -1700,10 +1700,15 @@ The whole request, with rules and acceptance examples, is in [improvement-round-
 - **Without `input_purchase:read`, only whether there is one** (security review, 2026-12-29): no count, so nobody learns supplier by supplier what the company buys.
 - Canonical doc: `backend/crates/finance/docs/planting-expenses.md`.
 
+## 2026-12-29: plantios that together pass the talhão's area (FAZ-01)
+
+- **Warn, never refuse.** Adding or editing a plantio warns when the talhão's plantios of safras that share dates add up to more than its area. Two plantios of the same safra in one talhão stay refused.
+- Canonical doc: `backend/crates/farming/docs/fields-and-plantings.md`.
+
 ## 2026-12-29: general expenses and what was used outside the talhões (FAZ-P3)
 
 - **On lines of their own.** The comparison of the safra shows the products used outside the talhões and the general expenses of the period, and they enter neither the cost per area nor the cost per saca.
-- **Payroll never shows to who cannot read it**, not by subtraction either: without `payroll:read` it is out of the plantio's costs, of the comparison and of the dashboard's cost per hectare before any sum, with a notice. The general expenses never have it.
+- **Payroll never shows to who cannot read it**, not by subtraction either: without `payroll:read` it is out of the plantio's costs, of the comparison and of the dashboard's cost per hectare before any sum, with a notice. The assistant never gets it, not even the owner's. The general expenses never have it.
 - Canonical docs: `backend/crates/farming/docs/costs-and-yield.md`, `backend/crates/finance/docs/planting-expenses.md`.
 
 ## 2026-12-29: the freight of an input purchase is part of its cost (FAZ-27, FAZ-P4)
@@ -1730,7 +1735,7 @@ The whole request, with rules and acceptance examples, is in [improvement-round-
 ## 2026-12-29: the impurity mark, and the owner's own assistant in a correction
 
 - **Impurity mark (EST E12a).** A discount code of the scale can be marked "É impureza", never together with "É umidade". No ticket changes, and the mark moves no stock yet: the residue entry waits for the answer about undoing a ticket whose residue was already sold.
-- **The owner's own assistant** may register a correction between a partner and the company, with a reason, after the preview and the owner's confirmation. A member's assistant and an integration key may not.
+- **The owner's own assistant, on a connection with full access,** may register a correction between a partner and the company, with a reason, after the preview and the owner's confirmation. This is our reading of EST-P8, not yet confirmed by the user. On a limited connection it may not, nor may a member's assistant or an integration key.
 - Canonical docs: `backend/crates/weighing/docs/linking.md` and `backend/crates/inventory/docs/movements.md` (Who registers what).
 
 ## 2026-12-29: a closed month locks the stock (user)
@@ -1739,10 +1744,8 @@ The whole request, with rules and acceptance examples, is in [improvement-round-
 - **An undo takes the original day,** not today, so it is refused while that month is closed. Example: a ticket of 05/03 undone on 10/04 goes back on 05/03; with March closed it is refused until the owner reopens March. Replaces "dated now" of 2026-12-26. Undos already made keep their date.
 - **A load is never lost.** A ticket of a closed month waits in "Mês fechado", in sight, and enters by itself when the month is reopened.
 - **What still went through in a closed month** (the price of a grain purchase, Funrural, offsets of the barter for inputs and notas fiscais) is locked since the same day: see the next section.
-- **Not built yet:** the mandatory reason to undo a ticket.
-- **What still goes through in a closed month:** the price of a grain purchase, Funrural, offsets of the barter for inputs and notas fiscais. The payroll left this list the same day: its runs, imports, guides and allocations are refused in a closed month (`backend/crates/payroll/docs/period-close.md`). The refusal speaks only of the refused change, the month's screens name these parts, and the lock is published only when all of them are built.
 - **Undoing a ticket** asks for a reason, lists what is linked and asks "Eu concordo" (BAL-29, BAL-30, BAL-P2; `backend/crates/weighing/docs/stock.md`).
-- **Not built yet:** undoing a ticket whose money was received, with the proof that it went back, and the late nota fiscal recorded in the current month with a remark.
+- **Not built yet:** undoing a ticket whose money was received, with the proof that it went back.
 - Canonical docs: `backend/crates/inventory/docs/period-close.md` and `backend/crates/weighing/docs/stock.md`.
 
 ## 2026-12-29: a closed month locks everything of its finance (user)
@@ -1750,6 +1753,23 @@ The whole request, with rules and acceptance examples, is in [improvement-round-
 - **Rule.** "Quando um mês fica fechado, tudo relacionado ao financeiro daquele mês precisa ficar travado." Each write is refused by its own month: purchases, sales, lousa, fixations, freights, service statements, bills without a payment, commissions, notas fiscais, Funrural and payroll.
 - **What comes by itself waits, in sight:** a Funrural move is held ("Mês fechado") and a load stays without a price until the owner reopens the month.
 - **A late nota fiscal** enters in the current month with a remark; that month locks it from then on.
-- **Paying a salary** is not locked by its competência: the account's own close holds the money.
+- **Paying a salary** is not locked by its competência: the account's own close holds the money. A new salary of the month, or a change in one, is: typed by a person it is refused, asked by the automatic salary it waits for the reopen.
+- **Also locked:** the due date of a bill made by an operation, a withdrawal's fee and its cancellation, removing a contract with a commission of the month, and the bill made from a nota fiscal.
+- **A purchase undone in the instant its month closes** keeps its Funrural there, in sight ("Compra desfeita"), until the owner reopens the month and asks for the recompute.
 - **Open with the user (FEC-Q1):** the month of the Funrural of a late nota fiscal. Until the answer, nothing moves.
 - Canonical doc: `backend/crates/finance/docs/period-close.md`.
+
+## 2026-12-29: the farm's machines (FAZ-32, user)
+
+- **A register** in "Lavoura", with the name, the type, an optional plate or serial number, and active or not. A machine is deactivated, never deleted.
+- It uses the talhões' permissions (`field:*`), as the propriedades do.
+- An application may name the machine that did it, chosen when it is registered. The talhão's cost does not change, and the earlier applications stay without one.
+- The expenses per machine and the tie with the payroll's cost center are not built.
+- Canonical doc: `backend/crates/farming/docs/machines.md`.
+
+## 2026-12-29: the colheita from the cerealista's ticket (FAZ-20, user)
+
+- In "Registrar colheita", a farm linked to a cerealista can pick one of its own tickets there: it fills the date, the code, and the weights, and nothing is saved before the person confirms.
+- The person needs access to both companies (`ticket:read` in the cerealista). Integration keys and the assistant are refused. Only the farm's own tickets are read, without other producers, prices, or drivers.
+- A ticket already in another colheita asks for a confirmation, and its weight may be split between talhões. A ticket corrected later only marks the colheita.
+- Canonical doc: `backend/crates/farming/docs/harvest-records.md`.

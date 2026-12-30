@@ -23,6 +23,7 @@ mod harvest_closing;
 mod harvest_position;
 mod input_purchase;
 mod intercompany;
+mod intercompany_both_sides;
 mod intercompany_not_charged;
 mod not_charged;
 mod paid_by_other;
@@ -365,6 +366,14 @@ pub fn router(
         .route(
             "/employee-payments/{id}/cancel",
             post(employee_payment::cancel),
+        )
+        .route(
+            "/employee-payments/{id}/deduct-advances",
+            post(employee_payment::deduct_advances),
+        )
+        .route(
+            "/employee-payments/{id}/salary-lines",
+            put(employee_payment::set_salary_lines),
         )
         .route("/freights", post(freight::register).get(freight::list))
         .route(
@@ -925,6 +934,10 @@ pub struct StatementsApiDoc;
         intercompany_not_charged::preview,
         intercompany_not_charged::register,
         intercompany_not_charged::reverse,
+        intercompany_both_sides::register,
+        intercompany_both_sides::terms,
+        intercompany_both_sides::reverse,
+        intercompany_both_sides::differing,
         title::list,
         title::get,
         title::update,
@@ -1047,6 +1060,8 @@ pub struct StatementsApiDoc;
         employee_payment::summary,
         employee_payment::get,
         employee_payment::cancel,
+        employee_payment::deduct_advances,
+        employee_payment::set_salary_lines,
         freight::register,
         freight::list,
         freight::get,
@@ -1225,7 +1240,6 @@ pub struct StatementsApiDoc;
         title::RemovedTitleBody,
         settlement::RegisterSettlementBody,
         settlement::RemoveSettlementBody,
-        settlement::UpdateSettlementBody,
         settlement::SettlementBillData,
         settlement::SettlementData,
         settlement::SettlementOffsetData,
@@ -1411,6 +1425,9 @@ pub struct StatementsApiDoc;
         employee_payment::RegisterEmployeePaymentBody,
         employee_payment::EmployeePaymentData,
         employee_payment::EmployeePaymentBody,
+        employee_payment::SalaryLineData,
+        employee_payment::SalaryLineBody,
+        employee_payment::SetSalaryLinesBody,
         employee_payment::RegisteredEmployeePaymentBody,
         employee_payment::SalaryDuplicateData,
         employee_payment::SalaryDuplicateOutcomeData,
@@ -1495,6 +1512,15 @@ pub struct StatementsApiDoc;
         intercompany_not_charged::IntercompanySettlementReversalData,
         intercompany_not_charged::IntercompanySettlementData,
         intercompany_not_charged::IntercompanySettlementBody,
+        intercompany_both_sides::SettleBothSidesBody,
+        intercompany_both_sides::SettledBothSidesData,
+        intercompany_both_sides::SettledBothSidesBody,
+        intercompany_both_sides::ReverseBothSidesBody,
+        intercompany_both_sides::OtherCompanyAccountData,
+        intercompany_both_sides::BothSidesTermsData,
+        intercompany_both_sides::BothSidesTermsBody,
+        intercompany_both_sides::DifferingBalanceData,
+        intercompany_both_sides::DifferingBalanceListBody,
         attach_targets::AttachTargetsData,
         attach_targets::AttachTargetData,
         attach_targets::AttachLabelData,

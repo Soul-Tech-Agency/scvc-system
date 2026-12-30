@@ -314,7 +314,7 @@ describe("SalePage", () => {
     renderPage(<SalePage id={SALE_ID} />);
     expect(await screen.findByText("O preço: não havia lousa de Soja em vigor naquele momento.")).toBeInTheDocument();
     expect(
-      screen.getByText("Se o preço é a lousa, lance a lousa de Soja para aquele horário: a venda é precificada sozinha."),
+      screen.getByText('Informe o preço em "Definir comprador e preço". Uma lousa de Soja lançada agora não precifica esta venda.'),
     ).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Lançar lousa" }));
     expect(await screen.findByRole("dialog", { name: "Lançar lousa" })).toBeInTheDocument();

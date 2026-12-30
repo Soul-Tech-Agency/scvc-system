@@ -17,6 +17,8 @@ The price per saca a grain debt is valued at, typed by the owner (E-1, AC-25a). 
 
 ### ShareholderBillMark
 
+**No new marks (SOC-12, SOC-14):** `POST /shareholder-bill-marks` answers 422 `shareholder_bill_mark_closed`, "Contas não são mais marcadas como pagas em nome do sócio. Registre o pagamento feito pelo sócio e abata o valor da dívida dele.". The assistant never offered it (`closed` in `backend/assistant-operations.txt`). Old marks count as before and "Desmarcar" works; no row changes. What follows describes the marks that exist.
+
 "Pago em nome do sócio" (E-10, AC-26a): an existing company payable, already paid, marked as paid on the sócio's behalf. The title itself never changes.
 
 | Field | Type | Rules |

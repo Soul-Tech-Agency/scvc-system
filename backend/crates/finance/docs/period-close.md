@@ -48,7 +48,7 @@ Dates are Brasília dates (America/Sao_Paulo). Money in cents.
 - **Automatic match (Q-1):** same direction and amount, dated within 3 days of the line, and the **only** candidate; a transaction takes at most one automatic match. Two or more candidates: none matched, they are suggested.
 - **Manual match (Q-2, Q-29 (fech.)):** by the owner or `bank_statement:reconcile`: one line to one transaction, one line to several transactions, or several lines to one transaction. Lines and transactions may have different signs (a bank estorno, for example): the **signed** totals (`In` +, `Out` −) must be equal, otherwise "Os valores não batem: extrato {valor}, sistema {valor}." (*proposed*). Records who and when. Groups are never matched automatically.
 - **Unmatch:** "Desfazer conciliação" while (account, M) is open.
-- **Changes:** a matched transaction corrected (amount, date, account), removed, or whose settlement is reversed, while (account, M) is open, loses its match; both sides return to the lists.
+- **Changes:** a matched transaction removed, or whose settlement is reversed, while (account, M) is open, loses its match; both sides return to the lists.
 - **The lists:** "Conciliados", "No extrato, falta no sistema", "No sistema, falta no extrato", each with count and signed total; "Saldo do extrato em {dd/mm/aaaa}", "Saldo do sistema em {dd/mm/aaaa}" and "Diferença" for M's last day. The system balance is `opening_balance` plus the live transactions up to M's last day, as `balance_after` computes it (`docs/accounts-and-transactions.md`).
 - **"Lançar" (slice 4, Q-2b):** opens the new manual transaction prefilled (date, direction, amount, memo as description); saving is the normal `register` (category required) and the line matches it.
 - **"Marcar como conferida"** (designer Q-D3): not now (user, 2026-12-15).
@@ -111,7 +111,7 @@ On a locked (account, date), every write that would create, change, or remove a 
 
 **Removed and restored accounts (user, 2026-12-25).** On a removed account, or one with `restored_at` set, every write of the list above that touches a transaction (a title's category or planting included) is also refused when its month, stored or new, is a closed month of the account's company, even without an account close: 422 `period_closed` with `scope = month` and the month text (a title: "Reabra o mês…"; an intercompany payment or reversal: the text below, with the account's company). A transfer is refused when either side is such an account. `restored_at` is set by every restore and never cleared: a second restore moves it, and an account removed again stays under the rule. An account close, when there is one, answers first. An account never removed is untouched, except an intercompany payment, which the month of either company refuses (Intercompany, below). In any month, an entry of a removed account is undone only after the account is restored (`docs/accounts-and-transactions.md`, Undoing on a removed account); a closed month answers first. Restoring stays free: it writes no transaction. So do a statement's upload, replace, typed balance, match, unmatch and exclusion: they write only the statement's own tables and move no money, and only an account close refuses them. Built in `period_lock::first_closed` (`AccountRepository::ever_removed_among`) and in `PgUnitOfWork::lock_periods`, under the month keys; no trigger checks it. Tests: `infra/http/removed_account_tests.rs`, `a_removed_or_restored_account_pays_and_reverses_nothing_in_a_closed_month_of_its_company`, `the_unit_of_work_refuses_a_closed_month_only_on_a_restored_account`, `a_closed_month_refuses_only_the_restored_account`, `the_unit_of_work_undoes_nothing_on_a_removed_account`, `an_entry_of_a_removed_account_is_not_undone_and_a_closed_month_answers_first`.
 
-**Stays free (AC-17, Q-22 (fech.)):** reading; attaching a comprovante or document to a settlement or title (a nota fiscal document that would move a Funrural competence: see Funrural); a title's description; contracts, except their commissions; the cancellation of a withdrawal without a settlement; anything on an open date.
+**Stays free (AC-17, Q-22 (fech.)):** reading; attaching a comprovante or document to a settlement or title (a nota fiscal document that would move a Funrural competence: see Funrural); a title's description; contracts, except their commissions; anything on an open date.
 
 ### How the lock is built (slice 1, S1-C1)
 
@@ -136,13 +136,14 @@ Every writer of `finance.transactions` and `finance.accounts`, with its rule. Te
 | Writer | Rule | Refusal test |
 |---|---|---|
 | Manual transaction `register` | locked on its date | `a_manual_transaction_on_a_closed_month_is_refused_with_the_account_text`, `a_manual_transaction_before_the_first_closed_month_is_refused_too` |
-| Manual transaction `update` | locked on the stored and the new date and account | `moving_a_manual_transaction_into_a_closed_month_is_refused`, `moving_a_manual_transaction_out_of_a_closed_month_is_refused`, `changing_the_amount_of_a_manual_transaction_in_a_closed_month_is_refused` |
+| Manual transaction `update` | locked on its date and account | `changing_the_category_of_a_manual_transaction_in_a_closed_month_is_refused` |
 | Manual transaction `remove` | locked | `removing_a_manual_transaction_in_a_closed_month_is_refused` |
 | Transfer `register` | locked when either side's account is locked for the date | `a_transfer_into_a_closed_account_is_refused` |
 | Transfer `update` (both sides) | locked, either side | `correcting_a_transfer_with_a_closed_side_is_refused` |
 | Transfer `remove` (both sides) | locked, either side | `removing_a_transfer_with_a_closed_side_is_refused` |
 | Settlement `register` | locked on `settled_on` | `a_settlement_on_a_closed_month_is_refused_and_leaves_the_title_open` |
-| Settlement `update` | locked on the stored and the new position | `correcting_a_settlement_into_a_closed_month_is_refused` |
+| Balance between two companies paid on both sides | locked on `settled_on`, by each account and by the month of both companies | `a_closed_month_in_either_company_or_a_wrong_account_leaves_both_as_they_were` |
+| Settlement `update` | never writes (`settlement_edit_ended`) | `settlement/update.rs` |
 | Settlement `remove` (estorno) | locked | `the_estorno_of_a_settlement_in_a_closed_month_is_refused` |
 | Input purchase `register` paid at registration (`settle_paid`) | locked | `an_input_purchase_paid_from_a_closed_month_is_refused` |
 | Employee payment `register` paid at registration (`settle_paid`) | locked | `an_employee_payment_paid_from_a_closed_month_is_refused` |
@@ -223,12 +224,17 @@ Also built: the stock (slice 2b, The stock, below), the payroll (`crates/payroll
 | Fixation `remove` | `fixed_on` | `a_fixation_of_a_closed_month_is_not_deleted` |
 | Freight `register`, `update`, `remove` | the due dates of its bill, old and new; a freight without a bill is free | `a_freight_due_in_a_closed_month_is_not_registered`, `a_freight_does_not_leave_or_enter_a_closed_month`, `a_freight_due_in_a_closed_month_is_not_removed` |
 | Service statement `register`, `reverse` | `issued_on` | `a_statement_of_a_closed_month_is_not_registered`, `a_statement_of_a_closed_month_is_not_reversed` |
+| Withdrawal `update` (its fee) and `cancel` | `withdrawn_on`, and the due dates of its bill | `the_fee_of_a_withdrawal_of_a_closed_month_does_not_change`, `a_withdrawal_of_a_closed_month_is_not_canceled` |
 | A bill typed by hand: `register`, `remove`, `purge` of a live one | the due dates of its installments without a settlement | `a_bill_with_an_installment_due_in_a_closed_month_is_not_registered`, `a_bill_due_in_a_closed_month_is_not_removed`, `only_a_bill_already_removed_is_purged_in_a_closed_month` |
-| The same bill's `update` | the due dates of the installments it changes; of all of them with its category, planting or partner; its description is free | `a_closed_month_locks_its_installments_and_the_classification_of_a_bill` |
-| Contract `update` that values, moves or deletes a broker's commission | the commission's `earned_on` | `a_new_rate_never_values_again_a_commission_of_a_closed_month` |
+| Any bill's `update`, typed by hand or made by an operation (freight, purchase, sale…) | the due dates of the installments it changes; of all of them with its category, planting or partner; its description is free | `a_closed_month_locks_its_installments_and_the_classification_of_a_bill`, `the_due_date_of_a_generated_bill_does_not_leave_or_enter_a_closed_month` |
+| The bill made from a nota fiscal (`POST /titles/from-fiscal-note`, asked by a person) | the note's month (`recorded_month` of a late one, else `issued_on`) and its installments' due dates; checked in its own transaction, not in the unit of work | `neither_the_note_s_month_nor_an_installment_s_is_a_closed_one`, `a_title_of_a_closed_month_is_not_written` |
+| Contract `update` that values, moves or deletes a broker's commission, and contract `remove` | the commission's `earned_on` | `a_new_rate_never_values_again_a_commission_of_a_closed_month`, `a_contract_with_a_commission_of_a_closed_month_is_not_removed` |
+| A salary (`kind = salary`) typed or canceled; the additions and deductions of an automatic one; "Descontar"; an advance registered or canceled when it changes that salary | the salary's `reference_month`; paying it is free | `a_salary_of_a_closed_month_is_not_registered_nor_canceled`, `the_salary_of_a_closed_month_keeps_its_lines_and_its_advances`, `an_advance_is_not_deducted_from_the_salary_of_a_closed_month` |
+| The automatic salary asked by `staff` (events: launch, new amount, withdrawal) | the salary's `reference_month`; never an error: answered `period_closed`. The launch is asked again every day and enters after the reopen; the amount and the salary stay as they are | `a_closed_month_answers_the_launch_and_its_withdrawal_until_it_is_reopened` |
+| Paying and undoing on both sides between companies (`both_sides`, `reverse_both_sides`) | the payment's date, in either company | `infra/http/intercompany_tests/not_charged/both_sides.rs` |
 | A tax setting's change over the payables' due dates | each payable's month; a closed one keeps its date and counts in `months_kept` | `a_tax_setting_change_keeps_the_dates_of_a_closed_month` |
 
-Free: an employee's payment and scheduled salary (the account's own close holds the money), the bill made from a nota fiscal (`title/from_fiscal_note.rs`, an event), contracts except their commissions, charge profiles, provisions and the accountant's PDF. Not built: the #126 offset, which does not exist yet.
+Free: paying a salary of a closed month (open with the user; the account's own close holds the money), an employee's payment of another kind (the same question), contracts except their commissions, charge profiles, provisions and the accountant's PDF. Not built: the #126 offset, which does not exist yet.
 
 ### What the rule locks
 
@@ -253,7 +259,7 @@ Built. While M is closed:
 
 - a purchase `register`, or the `update` that prices one, whose competence is M: `period_closed`;
 - a purchase `update` that changes its taxes when its competence is M: `period_closed`;
-- the undo of a purchase whose competence is M: `period_closed`; reopen first. `check_undo` refuses it and `hold_undo` asks again under the month's key inside the stock's transaction, whatever day the grain has. A month closed after that commit and before the stock's event is processed still loses the Funrural: the event is never refused;
+- the undo of a purchase whose competence is M: `period_closed`; reopen first. `check_undo` refuses it and `hold_undo` asks again under the month's key inside the stock's transaction, whatever day the grain has. A month closed after that commit and before the stock's event is processed: the event is never refused, the purchase is undone and its Funrural stays in M, in sight, with `competence_pending` = M and `held_period_closed`. After the reopen the owner's recompute takes it out (`docs/withholdings.md`). The same when the stock refuses a purchase (`PurchaseRejected`);
 - a competence move into or out of M, from a live trigger, the startup replay, or the owner's recompute (forced or not), is never applied: the purchase is held with `competence_pending_reason` `held_period_closed`, "Mês fechado" (*proposed*). After the reopen it is applied only when the owner runs the recompute; a reopen never recomputes by itself.
 
 A late NF of a closed month enters without a reopen (`crates/fiscal/docs/period-close.md`). **Open with the user (FEC-Q1):** the month of its Funrural. Until the answer nothing is moved: linked to a purchase, its move is held as above.

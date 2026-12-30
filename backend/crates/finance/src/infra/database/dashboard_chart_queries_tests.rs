@@ -1137,7 +1137,7 @@ async fn interest_and_discounts_are_a_figure_and_stay_in_the_category_of_the_bil
 
     let totals = async |company_id: Uuid, from: &str, until: &str| {
         let mut conn = pool.acquire().await.unwrap();
-        find_interest_and_discounts(&mut conn, company_id, date(from), date(until))
+        find_interest_and_discounts(&mut conn, company_id, date(from), date(until), false)
             .await
             .unwrap()
     };
@@ -1164,6 +1164,46 @@ async fn interest_and_discounts_are_a_figure_and_stay_in_the_category_of_the_bil
     );
     assert_eq!(another, InterestAndDiscountTotals::default());
     assert_eq!(paid(&in_report.unwrap(), false), 81_600);
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_interest_of_payroll_is_only_for_who_reads_payroll(pool: PgPool) {
+    migrate(&pool).await;
+    let company_id = Uuid::now_v7();
+    let bank = account(&pool, company_id, "Banco", 0, "2026-01-01").await;
+    let energy = new_category(&pool, company_id, "Energia", CategoryKind::Expense).await;
+    let payroll = new_category(&pool, company_id, "Folha", CategoryKind::Expense).await;
+    let mark = format!("UPDATE finance.categories SET is_payroll = true WHERE id = '{payroll}'");
+    run(&pool, &mark).await;
+    let installments = [("2026-03-10", 80_000, 80_000)];
+    for (category_id, interest, discount) in [(energy, 1_600, 30), (payroll, 9_000, 400)] {
+        let bill = title(&pool, company_id, "payable", category_id, &installments).await;
+        let amounts = (80_000, interest, discount);
+        pay_with(&pool, (company_id, bank), bill, amounts, "2026-03-10").await;
+    }
+    let salary = title(&pool, company_id, "payable", energy, &installments).await;
+    let own = (company_id, bank);
+    pay_with(&pool, own, salary, (80_000, 70, 5), "2026-03-10").await;
+    run(
+        &pool,
+        &format!(
+            "UPDATE finance.titles SET origin = 'employee_payment', origin_id = gen_random_uuid()
+             WHERE id = '{salary}'"
+        ),
+    )
+    .await;
+
+    let paid = async |with_payroll: bool| {
+        let mut conn = pool.acquire().await.unwrap();
+        let (from, until) = (date("2026-03-01"), date("2026-04-01"));
+        let found = find_interest_and_discounts(&mut conn, company_id, from, until, with_payroll)
+            .await
+            .unwrap();
+        (found.interest_paid, found.discount_obtained)
+    };
+
+    assert_eq!(paid(false).await, (1_600, 30));
+    assert_eq!(paid(true).await, (10_670, 435));
 }
 
 #[sqlx::test(migrations = false)]
@@ -1832,6 +1872,17 @@ async fn the_totals_of_the_plantings_equal_their_listed_expenses(pool: PgPool) {
         ),
     )
     .await;
+    let wages = new_category(&pool, kit.company_id, "Salários", CategoryKind::Expense).await;
+    run(
+        &pool,
+        &format!(
+            "UPDATE finance.categories SET is_payroll = true WHERE id = '{wages}';
+             UPDATE finance.transactions SET category_id = '{wages}'
+             WHERE planting_id = '{two}' AND origin = 'manual' AND company_id = '{}'",
+            kit.company_id
+        ),
+    )
+    .await;
     let mut conn = pool.acquire().await.unwrap();
 
     let found = find_totals_of_plantings(&mut conn, kit.company_id, &plantings, true)
@@ -1850,6 +1901,9 @@ async fn the_totals_of_the_plantings_equal_their_listed_expenses(pool: PgPool) {
         .await
         .unwrap()
     {
+        if expense.planting_id == two && expense.kind == "transaction" {
+            assert!(expense.payroll);
+        }
         *listed.entry(expense.planting_id).or_default() += expense.amount;
         if !expense.payroll {
             *readable.entry(expense.planting_id).or_default() += expense.amount;
@@ -1905,7 +1959,14 @@ async fn the_general_expenses_are_the_periods_own_without_a_plantio_payroll_or_i
     payable(grain, 1).await;
     entry(&pool, (company_id, bank), "in", 1, "2025-12-01", energy).await;
     transfer(&pool, company_id, bank, cash, 1, "2025-12-01").await;
-    title(&pool, company_id, "receivable", energy, &[("2026-01-10", 1, 0)]).await;
+    title(
+        &pool,
+        company_id,
+        "receivable",
+        energy,
+        &[("2026-01-10", 1, 0)],
+    )
+    .await;
     let (planted, removed, pay_slip) = (
         payable(energy, 1).await,
         payable(energy, 1).await,
@@ -1917,6 +1978,10 @@ async fn the_general_expenses_are_the_periods_own_without_a_plantio_payroll_or_i
         payable(energy, 30_000).await,
         payable(energy, 1).await,
     );
+    let half_paid = [("2026-01-10", 700, 500), ("2026-05-10", 900, 900)];
+    let forgiven = [("2026-01-10", 700, 700), ("2026-05-10", 900, 900)];
+    let undone_freight = title(&pool, company_id, "payable", energy, &forgiven).await;
+    let undone_inputs = title(&pool, company_id, "payable", energy, &half_paid).await;
     run(
         &pool,
         &format!(
@@ -1925,19 +1990,25 @@ async fn the_general_expenses_are_the_periods_own_without_a_plantio_payroll_or_i
              UPDATE finance.titles SET origin = 'employee_payment', origin_id = gen_random_uuid()
              WHERE id = '{pay_slip}';
              UPDATE finance.titles SET origin = 'input_purchase', origin_id = gen_random_uuid()
-             WHERE id = '{inputs}';
+             WHERE id IN ('{inputs}', '{undone_inputs}');
              UPDATE finance.titles SET origin = 'freight', origin_id = gen_random_uuid()
-             WHERE id IN ('{freight}', '{own_freight}');
+             WHERE id IN ('{freight}', '{own_freight}', '{undone_freight}');
              INSERT INTO finance.freights
                (id, company_id, carrier_id, terms, company_pays, created_at)
              SELECT origin_id, company_id, gen_random_uuid(), 'fob', true, now()
-             FROM finance.titles WHERE id = '{freight}';
+             FROM finance.titles WHERE id IN ('{freight}', '{undone_freight}');
              INSERT INTO finance.input_purchases
                (id, company_id, supplier_id, purchased_on, category_id, status, created_at,
                 freight_value, freight_id)
              SELECT gen_random_uuid(), company_id, gen_random_uuid(), '2026-01-05', category_id,
-                    'registered', now(), 1, origin_id
-             FROM finance.titles WHERE id = '{freight}';
+                    CASE WHEN id = '{freight}' THEN 'registered' ELSE 'canceled' END, now(), 1,
+                    origin_id
+             FROM finance.titles WHERE id IN ('{freight}', '{undone_freight}');
+             INSERT INTO finance.input_purchases
+               (id, company_id, supplier_id, purchased_on, category_id, status, created_at)
+             SELECT origin_id, company_id, gen_random_uuid(), '2026-01-05', category_id,
+                    CASE WHEN id = '{inputs}' THEN 'registered' ELSE 'reverted' END, now()
+             FROM finance.titles WHERE id IN ('{inputs}', '{undone_inputs}');
              INSERT INTO finance.shareholder_bill_marks
                (id, company_id, title_id, partner_id, marked_by, marked_at)
              VALUES (gen_random_uuid(), '{company_id}', '{marked}', gen_random_uuid(),
@@ -1949,6 +2020,42 @@ async fn the_general_expenses_are_the_periods_own_without_a_plantio_payroll_or_i
         ),
     )
     .await;
+    run(
+        &pool,
+        "DO $$ DECLARE name text; BEGIN
+           FOR name IN SELECT conname FROM pg_constraint
+             WHERE conrelid = 'finance.offsets'::regclass AND contype = 'c'
+           LOOP EXECUTE format('ALTER TABLE finance.offsets DROP CONSTRAINT %I', name);
+           END LOOP; END $$",
+    )
+    .await;
+    for (purpose, amount, undone_at) in [
+        ("creditor_forgave", 110, "NULL"),
+        ("not_charged", 50, "NULL"),
+        ("intercompany_not_charged", 30, "NULL"),
+        ("reversal", 10, "NULL"),
+        ("creditor_forgave", 300, "now()"),
+    ] {
+        run(
+            &pool,
+            &format!(
+                "SET session_replication_role = replica;
+                 WITH offset_row AS (
+                   INSERT INTO finance.offsets
+                     (id, company_id, amount, settled_on, created_at, deleted_at, purpose)
+                   VALUES (gen_random_uuid(), '{company_id}', {amount}, '2026-01-20', now(),
+                           {undone_at}, '{purpose}')
+                   RETURNING id)
+                 INSERT INTO finance.settlements
+                   (id, company_id, title_id, installment_number, amount, interest, discount,
+                    settled_on, created_at, deleted_at, kind, offset_id)
+                 SELECT gen_random_uuid(), '{company_id}', '{undone_freight}', 1, {amount}, 0, 0,
+                        '2026-01-20', now(), {undone_at}, 'offset', id FROM offset_row;
+                 SET session_replication_role = origin;"
+            ),
+        )
+        .await;
+    }
     let (from, to) = (date("2025-09-01"), date("2026-04-30"));
 
     let found = find_general_expenses(&pool, company_id, from, to)
@@ -1958,7 +2065,7 @@ async fn the_general_expenses_are_the_periods_own_without_a_plantio_payroll_or_i
         .await
         .unwrap();
 
-    assert_eq!(found, 100 + 200 + 4_000 + 30_000 - 1_000);
+    assert_eq!(found, 100 + 200 + 4_000 + 30_000 - 1_000 + 500 + 500);
     assert_eq!(elsewhere, 0);
 }
 

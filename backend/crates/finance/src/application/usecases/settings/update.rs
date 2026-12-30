@@ -12,6 +12,7 @@ use crate::application::usecases::commercial::withdrawal_title;
 use crate::application::usecases::withdrawal::withdrawal_json;
 use crate::application::usecases::{Ports, Repositories, system_category};
 use crate::enterprise::entities::settings::Settings;
+use crate::enterprise::entities::withdrawal::Withdrawal;
 use crate::enterprise::value_objects::system_category::SystemCategory;
 
 const MAX_SHAREHOLDERS: usize = 50;
@@ -158,9 +159,10 @@ impl UpdateSettingsUseCase {
                     .into_iter()
                     .map(|product| (product.id, product.name))
                     .collect();
+                let mut priced: Vec<Withdrawal> = Vec::new();
                 for stored in pending {
                     let mut withdrawal = stored.clone();
-                    withdrawal.charge_fee(fee)?;
+                    withdrawal.charge_load_fee(fee, &priced)?;
                     let title = withdrawal_title(
                         &withdrawal,
                         names.get(&withdrawal.product_id()).map(String::as_str),
@@ -183,6 +185,7 @@ impl UpdateSettingsUseCase {
                     if let Some(title) = title {
                         changes.titles.push(Stored::New(title));
                     }
+                    priced.push(withdrawal.clone());
                     changes.withdrawals.push(Stored::Changed(withdrawal));
                 }
             }
@@ -203,7 +206,7 @@ impl UpdateSettingsUseCase {
 mod tests {
     use super::*;
     use crate::application::usecases::fixtures::{Kit, moment, sacks};
-    use crate::enterprise::entities::withdrawal::{Withdrawal, WithdrawalDraft};
+    use crate::enterprise::entities::withdrawal::WithdrawalDraft;
     use crate::enterprise::value_objects::commercial_status::CommercialStatus;
     use crate::enterprise::value_objects::title_origin::TitleOrigin;
 

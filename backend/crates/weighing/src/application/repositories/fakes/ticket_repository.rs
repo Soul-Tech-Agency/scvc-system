@@ -31,6 +31,7 @@ use crate::enterprise::value_objects::awaiting_alert::{
     AlertContext, AlertReason, AlertStatus, Placement, catch_up_due, catch_up_summary_gap_start,
     ceiling_window_start, place,
 };
+use crate::enterprise::value_objects::deletion_reason::DeletionReasonCode;
 use crate::enterprise::value_objects::direction::Direction;
 use crate::enterprise::value_objects::plate::Plate;
 use crate::enterprise::value_objects::scale_review::{
@@ -324,6 +325,9 @@ impl FakeStore {
             && filter
                 .do_not_post
                 .is_none_or(|wanted| ticket.stock().do_not_post() == wanted)
+            && filter
+                .single_discount_waiting
+                .is_none_or(|wanted| ticket.single_discount_waits() == wanted)
             && filter
                 .possible_duplicate
                 .is_none_or(|wanted| ticket.waits_as_possible_duplicate() == wanted)
@@ -913,17 +917,26 @@ impl TicketRepository for FakeStore {
             .into_iter()
             .filter(|ticket| ticket.company_id() == company_id && ticket.load_key().is_some())
             .partition(Ticket::is_removed);
-        let matched = |ticket: &Ticket| {
+        let matched = |ticket: &Ticket, manual: &Ticket| {
             let same_load = |other: &&Ticket| other.load_key() == ticket.load_key();
             let duplicates = removed
                 .iter()
                 .filter(same_load)
                 .filter(|other| other.manual().is_none() && other.waits_as_possible_duplicate())
+                .filter(|other| other.deleted_at() > Some(manual.created_at()))
+                .filter(|other| {
+                    other.pending_scale_removal().is_none_or(|removal| {
+                        removal
+                            .reason()
+                            .is_some_and(|reason| reason.code() == DeletionReasonCode::Duplicate)
+                    })
+                })
                 .count();
             let typed = compared
                 .iter()
                 .filter(same_load)
                 .filter(|other| other.manual().is_some() && other.stock().status().in_stock())
+                .filter(|other| other.created_at() >= manual.created_at())
                 .count();
             ticket.manual().is_none() && duplicates >= typed
         };
@@ -951,7 +964,7 @@ impl TicketRepository for FakeStore {
                                         | StockStatus::ReversalRequested
                                 ) && other.stock().status().in_stock()
                                     && !dismissed(ticket)
-                                    && !matched(ticket);
+                                    && !matched(ticket, other);
                             }
                         }
                         let (unmarked, wanted) = if ticket.stock().do_not_post() {

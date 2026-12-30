@@ -607,23 +607,24 @@ async fn plan_locked(
     for purchase in &locked.purchases {
         let (fiscal, documents) = found.remove(&purchase.id).unwrap_or_default();
         let resolved = resolve(purchase.purchased_on, today, &fiscal, &documents);
+        let undone_held = purchase.canceled && !purchase.counted.is_empty();
+        let target = resolved
+            .resolution()
+            .map(|resolution| resolution.month)
+            .filter(|_| !undone_held);
         ignored.extend(resolved.ignored().iter().map(|note| (purchase.id, *note)));
-        if let Resolved::Known(resolution) = &resolved
-            && !locked.months.contains(&resolution.month)
-        {
+        if target.is_some_and(|month| !locked.months.contains(&month)) {
             stale.push(purchase.id);
             continue;
         }
-        if let Some(resolution) = resolved.resolution() {
+        if target.is_some() || undone_held {
             for (tax_id, _) in &purchase.counted {
                 keys.insert((*tax_id, purchase.competence.month()));
-                keys.insert((*tax_id, resolution.month));
+                keys.extend(target.map(|month| (*tax_id, month)));
             }
         }
         let period_closed = locked.closed.contains(&purchase.competence.month())
-            || resolved
-                .resolution()
-                .is_some_and(|resolution| locked.closed.contains(&resolution.month));
+            || target.is_some_and(|month| locked.closed.contains(&month));
         inputs.push(PlanPurchase {
             id: purchase.id,
             producer_id: purchase.producer_id,
@@ -773,14 +774,12 @@ async fn write(
     let mut created: HashMap<(Uuid, NaiveDate), MonthlyWithholding> = HashMap::new();
     let mut per_item: BTreeMap<Uuid, Vec<MonthlyWithholdingChange>> = BTreeMap::new();
     for item in &moving {
-        let Some(target) = item.resolved else {
-            continue;
-        };
         for (tax_id, amount) in &item.amounts {
             let tax = taxes
                 .get(tax_id)
                 .ok_or_else(|| conflict("withholding_taxes"))?;
-            for (month, delta) in [(item.competence, -amount), (target, *amount)] {
+            let entering = item.resolved.map(|month| (month, *amount));
+            for (month, delta) in std::iter::once((item.competence, -amount)).chain(entering) {
                 let row = match created.get(&(*tax_id, month)) {
                     Some(row) => *row,
                     None => {
@@ -835,6 +834,20 @@ async fn write(
         if updated.rows_affected() != 1 {
             return Err(conflict("purchases"));
         }
+    }
+    let undone: Vec<Uuid> = moving
+        .iter()
+        .filter(|item| item.resolved.is_none())
+        .map(|item| item.purchase_id)
+        .collect();
+    if !undone.is_empty() {
+        sqlx::query(
+            "UPDATE finance.purchase_withholdings SET status = 'canceled'
+             WHERE purchase_id = ANY($1) AND status = 'withheld'",
+        )
+        .bind(&undone)
+        .execute(&mut *conn)
+        .await?;
     }
     let changes: Vec<MonthlyWithholdingChange> = per_item.values().flatten().cloned().collect();
     apply_months(conn, &changes, audit.forced).await?;

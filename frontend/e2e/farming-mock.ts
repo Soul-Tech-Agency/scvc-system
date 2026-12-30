@@ -5,6 +5,7 @@ import { signedIn, type Handlers } from "./support/mock-api";
 
 type PropertyData = components["schemas"]["PropertyData"];
 type FieldData = components["schemas"]["FieldData"];
+type MachineData = components["schemas"]["MachineData"];
 type PlantingData = components["schemas"]["PlantingData"];
 type ApplicationData = components["schemas"]["ApplicationData"];
 type PlantingCostsData = components["schemas"]["PlantingCostsData"];
@@ -26,6 +27,15 @@ export const parauna: PropertyData = {
   name: "Paraúna",
   created_at: "2025-09-01T12:00:00Z",
   deleted_at: null,
+};
+
+const truck: MachineData = {
+  id: "01960000-0000-7000-8000-000000000b31",
+  name: "Caminhão",
+  kind: "truck",
+  identification: "ABC1D23",
+  active: true,
+  created_at: "2026-01-10T12:00:00Z",
 };
 
 export const fieldA: FieldData = {
@@ -95,6 +105,8 @@ export const application: ApplicationData = {
   area_per_pump_m2: 242_000,
   pumps: 1_000,
   operation: "spraying",
+  machine_id: truck.id,
+  machine_name: truck.name,
   notes: null,
   stock_status: "posted",
   stock_rejection: null,
@@ -165,6 +177,7 @@ const harvestRecord = {
   destination_id: null,
   destination_name: null,
   ticket_code: "48213",
+  ticket: null,
   notes: null,
   created_at: "2026-04-02T21:42:00Z",
   deleted_at: null,
@@ -220,6 +233,7 @@ export function farming(
     ...signedIn({ companies }),
     "GET /properties": () => ({ status: 200, body: pageOf([parauna], 20) }),
     "GET /properties/*": (_, [id]) => one([parauna], id),
+    "GET /machines": () => ({ status: 200, body: pageOf([truck], 20) }),
     "GET /fields": () => ({ status: 200, body: pageOf([fieldA], 20) }),
     "GET /fields/*": (_, [id]) => one([fieldA], id),
     "GET /plantings": () => ({ status: 200, body: pageOf([planting], 20) }),
@@ -231,6 +245,7 @@ export function farming(
         : { status: 200, body: pageOf(applications, 20) },
     "GET /field-applications/*": (_, [id]) => one(applications, id),
     "GET /harvest-records": () => ({ status: 200, body: pageOf([harvestRecord], 20) }),
+    "GET /harvest-records/grain-merchant-tickets": () => ({ status: 200, body: { data: [] } }),
     "GET /harvest-records/*": (_, [id]) => one([harvestRecord], id),
     "GET /farming/reports/harvest": () => ({ status: 200, body: { data: comparison } }),
     "GET /harvests": () => ({ status: 200, body: pageOf([soy], 20) }),

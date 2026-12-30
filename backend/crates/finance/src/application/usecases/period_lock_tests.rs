@@ -27,9 +27,6 @@ use crate::application::usecases::settlement::register::{
 use crate::application::usecases::settlement::remove::{
     RemoveSettlementRequest, RemoveSettlementUseCase,
 };
-use crate::application::usecases::settlement::update::{
-    UpdateSettlementRequest, UpdateSettlementUseCase,
-};
 use crate::application::usecases::title::update::{UpdateTitleRequest, UpdateTitleUseCase};
 use crate::application::usecases::transaction::register::{
     RegisterTransactionRequest, RegisterTransactionUseCase,
@@ -299,26 +296,7 @@ async fn the_permission_is_checked_before_the_lock() {
 }
 
 #[tokio::test]
-async fn moving_a_manual_transaction_into_a_closed_month_is_refused() {
-    let locked = Locked::new();
-    let open = locked
-        .kit
-        .manual_transaction(&locked.cash, CashDirection::Out, 5_000, "2026-11-10");
-    locked.close(&locked.cash, "2026-10-01");
-
-    let refused = locked
-        .update(UpdateTransactionRequest {
-            occurred_on: Some(date("2026-10-20")),
-            ..locked.update_request(open.id(), open.version())
-        })
-        .await;
-
-    assert_eq!(refused_text(refused), LOCKED_TEXT);
-    assert_eq!(locked.commits(), 0);
-}
-
-#[tokio::test]
-async fn moving_a_manual_transaction_out_of_a_closed_month_is_refused() {
+async fn changing_the_category_of_a_manual_transaction_in_a_closed_month_is_refused() {
     let locked = Locked::new();
     let closed =
         locked
@@ -328,33 +306,13 @@ async fn moving_a_manual_transaction_out_of_a_closed_month_is_refused() {
 
     let refused = locked
         .update(UpdateTransactionRequest {
-            occurred_on: Some(date("2026-11-10")),
+            category_id: Some(locked.kit.category("Manutenção").id()),
             ..locked.update_request(closed.id(), closed.version())
         })
         .await;
 
     assert_eq!(refused_text(refused), LOCKED_TEXT);
-    assert_eq!(locked.commits(), 0);
-}
-
-#[tokio::test]
-async fn changing_the_amount_of_a_manual_transaction_in_a_closed_month_is_refused() {
-    let locked = Locked::new();
-    let closed =
-        locked
-            .kit
-            .manual_transaction(&locked.cash, CashDirection::Out, 5_000, "2026-10-10");
-    locked.close(&locked.cash, "2026-10-01");
-
-    let refused = locked
-        .update(UpdateTransactionRequest {
-            amount: Some(6_000),
-            ..locked.update_request(closed.id(), closed.version())
-        })
-        .await;
-
-    assert_eq!(refused_text(refused), LOCKED_TEXT);
-    assert_eq!(locked.kit.store.state().transactions[0].amount(), 5_000);
+    assert_eq!(locked.kit.store.state().transactions[0], closed);
 }
 
 #[tokio::test]
@@ -402,7 +360,7 @@ async fn correcting_a_transfer_with_a_closed_side_is_refused() {
 
     let refused = locked
         .update(UpdateTransactionRequest {
-            amount: Some(2_000),
+            description: Some("Outro texto".to_string()),
             ..locked.update_request(outgoing, version)
         })
         .await;
@@ -449,37 +407,6 @@ async fn a_settlement_on_a_closed_month_is_refused_and_leaves_the_title_open() {
     let state = locked.kit.store.state();
     assert!(state.settlements.is_empty());
     assert!(!state.titles[0].has_settlements());
-}
-
-#[tokio::test]
-async fn correcting_a_settlement_into_a_closed_month_is_refused() {
-    let locked = Locked::new();
-    let title = locked.title();
-    let settlement = locked.settle(&title, "2026-11-10").await.unwrap();
-    locked.close(&locked.cash, "2026-10-01");
-
-    let refused =
-        UpdateSettlementUseCase::new(locked.kit.repositories.clone(), locked.kit.ports.clone())
-            .handle(
-                &locked.owner(),
-                UpdateSettlementRequest {
-                    card_id: None,
-                    id: settlement.id(),
-                    version: None,
-                    account_id: None,
-                    amount: None,
-                    interest: None,
-                    discount: None,
-                    settled_on: Some(date("2026-10-30")),
-                },
-            )
-            .await;
-
-    assert_eq!(refused_text(refused), LOCKED_TEXT);
-    assert_eq!(
-        locked.kit.store.state().settlements[0].settled_on(),
-        date("2026-11-10")
-    );
 }
 
 #[tokio::test]
@@ -804,7 +731,6 @@ fn every_catalog_writer_commits_through_the_period_lock() {
         ("intercompany/remove_refund.rs", "counterparties.check("),
         ("settlement/register.rs", "period_lock::commit("),
         ("settlement/remove.rs", "period_lock::commit("),
-        ("settlement/update.rs", "period_lock::commit("),
         ("title/update.rs", "period_lock::commit("),
         ("transaction/register.rs", "period_lock::commit("),
         ("transaction/remove.rs", "period_lock::commit("),
@@ -821,37 +747,6 @@ fn every_catalog_writer_commits_through_the_period_lock() {
             "{file} commits around the period lock"
         );
     }
-}
-
-#[tokio::test]
-async fn correcting_a_settlement_out_of_a_closed_month_is_refused() {
-    let locked = Locked::new();
-    let title = locked.title();
-    let settlement = locked.settle(&title, "2026-10-10").await.unwrap();
-    locked.close(&locked.cash, "2026-10-01");
-
-    let refused =
-        UpdateSettlementUseCase::new(locked.kit.repositories.clone(), locked.kit.ports.clone())
-            .handle(
-                &locked.owner(),
-                UpdateSettlementRequest {
-                    card_id: None,
-                    id: settlement.id(),
-                    version: None,
-                    account_id: None,
-                    amount: None,
-                    interest: None,
-                    discount: None,
-                    settled_on: Some(date("2026-11-10")),
-                },
-            )
-            .await;
-
-    assert_eq!(refused_text(refused), LOCKED_TEXT);
-    assert_eq!(
-        locked.kit.store.state().settlements[0].settled_on(),
-        date("2026-10-10")
-    );
 }
 
 fn register_account_request(opening_on: &str) -> RegisterAccountRequest {

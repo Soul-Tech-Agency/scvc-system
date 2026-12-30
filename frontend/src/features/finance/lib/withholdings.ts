@@ -87,6 +87,12 @@ export function pendingCompetenceHint(competence: string): string {
   return `As notas fiscais indicam a competência ${monthText(competence)}, mas esta compra ainda não foi movida para lá.`;
 }
 
+export const UNDONE_HELD_TEXT = "Compra desfeita";
+
+export function undoneHeldHint(competence: string): string {
+  return `Esta compra foi desfeita depois que o mês ${monthText(competence)} fechou, e o valor continua na conta do mês. Para tirar, o dono precisa reabrir o mês e pedir o recálculo.`;
+}
+
 export function monthsRedoneText(recalculated: number, kept: number): string {
   const redone =
     recalculated === 0

@@ -110,7 +110,7 @@ async fn every_port_call_is_one_statement_on_the_snapshot_and_keeps_its_timeout(
         from: NaiveDate::from_ymd_opt(2026, 7, 1).unwrap(),
         until: NaiveDate::from_ymd_opt(2027, 1, 1).unwrap(),
     };
-    assert_one_statement!(snapshot, interest_and_discounts(window));
+    assert_one_statement!(snapshot, interest_and_discounts(window, false));
     assert_one_statement!(snapshot, account_balances());
     assert_one_statement!(snapshot, open_by_due(today, window.until));
 }

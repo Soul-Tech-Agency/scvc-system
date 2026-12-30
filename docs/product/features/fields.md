@@ -112,7 +112,7 @@ Texts in quotes are pt-BR; the designer may adjust the screens' wording, not the
 
 - **AC-29** Permissions: `field:*` (propriedades, talhões, plantios), `field_application:create` (register, resend), `:read`, `:delete` (cancel), `field_harvest:*`, and `field_cost:read` (costs and the comparison); a member without them gets 403 ([permissions](../../../backend/crates/farming/CLAUDE.md#this-modules-permissions)).
 - **AC-30** Every change is audited; applications' and colheitas' notes are personal fields; a colheita's destination is its subject ([Audit](../../../backend/crates/farming/docs/integration.md#audit)).
-- **AC-31** The data export adds `lavoura/` (`propriedades.csv`, `talhoes.csv`, `plantios.csv`, `aplicacoes.csv`, `itens_das_aplicacoes.csv`, `colheitas.csv`); `estoque/safras.csv` gains the type, `financeiro/titulos.csv` and `lancamentos.csv` the plantio; the company purge deletes `farming`'s data ([Public queries](../../../backend/crates/farming/docs/integration.md#public-queries)).
+- **AC-31** The data export adds `lavoura/` (`propriedades.csv`, `talhoes.csv`, `plantios.csv`, `aplicacoes.csv`, `itens_das_aplicacoes.csv`, `colheitas.csv`, `maquinas.csv`); `estoque/safras.csv` gains the type, `financeiro/titulos.csv` and `lancamentos.csv` the plantio; the company purge deletes `farming`'s data ([Public queries](../../../backend/crates/farming/docs/integration.md#public-queries)).
 - **AC-32** Given production data at release, then nothing existing changes: the existing safras have no type and keep their rule, movements keep no application, and payables and lançamentos no plantio ([production data](../../../backend/docs/production-data.md)).
 
 ## Out of scope

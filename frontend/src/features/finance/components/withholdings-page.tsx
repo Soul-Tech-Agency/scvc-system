@@ -36,10 +36,12 @@ import { isForbidden } from "../lib/page-errors";
 import { REMOVED_PRODUCT_LABEL } from "../lib/labels";
 import { WITHHOLDING_PATHS, purchasePath, titleHref } from "../lib/paths";
 import {
+  UNDONE_HELD_TEXT,
   competenceText,
   monthText,
   pendingCompetenceHint,
   pendingCompetenceText,
+  undoneHeldHint,
   withholdingCountText,
   withholdingLabel,
 } from "../lib/withholdings";
@@ -115,15 +117,15 @@ type FilterValues = {
   situacao: StatusFilter | null;
 };
 
-function PendingMark({ month, phone }: { month: string; phone: boolean }) {
-  const hint = pendingCompetenceHint(month);
+function PendingMark({ month, undone, phone }: { month: string; undone: boolean; phone: boolean }) {
+  const hint = undone ? undoneHeldHint(month) : pendingCompetenceHint(month);
   return (
     <span className="flex flex-col items-start gap-1">
       <Tooltip>
         <TooltipTrigger asChild>
           <Badge variant="outline" tabIndex={0}>
             <Clock aria-hidden="true" data-icon="inline-start" />
-            {pendingCompetenceText(month)}
+            {undone ? UNDONE_HELD_TEXT : pendingCompetenceText(month)}
           </Badge>
         </TooltipTrigger>
         <TooltipContent className="max-w-xs">{hint}</TooltipContent>
@@ -168,7 +170,13 @@ function MonthGuide({ row, today, phone = false }: { row: WithheldAmount; today:
           <TitleBadges status={row.title_status} overdue={overdue} kind="payable" />
         ) : null}
       </span>
-      {row.competence_pending ? <PendingMark month={row.competence_pending} phone={phone} /> : null}
+      {row.competence_pending ? (
+        <PendingMark
+          month={row.competence_pending}
+          undone={row.competence_pending === row.competence}
+          phone={phone}
+        />
+      ) : null}
     </span>
   );
 }
@@ -523,7 +531,11 @@ function WithholdingsList() {
   const totals = data?.meta.totals ?? [];
   const reverted = totals.some((line) => line.reverted > 0);
   const pendingMonths = [
-    ...new Set((data?.data ?? []).flatMap((row) => (row.competence_pending ? [row.competence_pending] : []))),
+    ...new Set(
+      (data?.data ?? []).flatMap((row) =>
+        row.competence_pending && row.competence_pending !== row.competence ? [row.competence_pending] : [],
+      ),
+    ),
   ];
   const status =
     announce && data && !withholdings.isFetching && total !== undefined ? withholdingCountText(total) : "";

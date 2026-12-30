@@ -93,6 +93,9 @@ pub struct RegisterPurchaseBody {
     /// The moment it was agreed, with an offset: of `purchased_on` in Brasília and not in the future; up to 5 minutes ahead of the server it is saved as the server's now, whose day `purchased_on` must be. Without it, the time is unknown.
     #[schema(example = "2026-03-10T11:00:00-03:00")]
     purchased_at: Option<DateTime<Utc>>,
+    /// The price typed in place of the lousa plus the premium; with `spot_price` or a contract to be fixed
+    #[schema(example = 11_800)]
+    price_per_sack: Option<i64>,
     spot_price: Option<SpotPriceBody>,
     contract: Option<ContractPriceBody>,
     producer_note: Option<ProducerNoteData>,
@@ -109,6 +112,9 @@ pub struct RegisterPurchaseBody {
 #[derive(Debug, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct UpdatePurchaseBody {
+    /// The price typed in place of the lousa plus the premium; with `spot_price` or a contract to be fixed
+    #[schema(example = 11_800)]
+    price_per_sack: Option<i64>,
     spot_price: Option<SpotPriceBody>,
     contract: Option<ContractPriceBody>,
     producer_note: Option<ProducerNoteData>,
@@ -283,14 +289,27 @@ impl PurchaseData {
             status: purchase.status().as_str().to_string(),
             stock_movement_id: purchase.stock_movement_id(),
             rejection_code: purchase.rejection_code().map(str::to_string),
-            spot_price: purchase.spot_price().map(|spot| SpotPriceData {
-                board_price_id: spot.board_price_id(),
-                board_price: spot.board_price(),
-                board_price_effective_at: labels
-                    .board_price(spot.board_price_id())
-                    .map(|entry| entry.effective_at()),
-                premium: spot.premium(),
-            }),
+            spot_price: purchase
+                .spot_price()
+                .map(|spot| SpotPriceData {
+                    board_price_id: spot.board_price_id(),
+                    board_price: spot.board_price(),
+                    board_price_effective_at: labels
+                        .board_price(spot.board_price_id())
+                        .map(|entry| entry.effective_at()),
+                    premium: spot.premium(),
+                })
+                .or_else(|| {
+                    let lousa = purchase.lousa_reference()?;
+                    Some(SpotPriceData {
+                        board_price_id: lousa.board_price_id,
+                        board_price: lousa.board_price,
+                        board_price_effective_at: labels
+                            .board_price(lousa.board_price_id)
+                            .map(|entry| entry.effective_at()),
+                        premium: item.price_per_sack()? - lousa.board_price,
+                    })
+                }),
             contract: ContractSummaryData::of(purchase.contract_id(), labels),
             items: vec![PurchaseItemData {
                 quantity: item.quantity(),
@@ -405,6 +424,7 @@ pub async fn register(
     let response =
         RegisterPurchaseUseCase::new(finance.repositories.clone(), finance.ports.clone())
             .confirming_over_contract(body.confirm_over_contract)
+            .typing_price(body.price_per_sack)
             .handle(
                 &actor,
                 RegisterPurchaseRequest {
@@ -548,6 +568,7 @@ pub async fn update(
 ) -> Result<Json<PurchaseBody>, UseCaseError> {
     let response = UpdatePurchaseUseCase::new(finance.repositories.clone(), finance.ports.clone())
         .confirming_over_contract(body.confirm_over_contract)
+        .typing_price(body.price_per_sack)
         .handle(
             &actor,
             UpdatePurchaseRequest {

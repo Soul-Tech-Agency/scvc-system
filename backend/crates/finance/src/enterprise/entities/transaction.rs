@@ -240,28 +240,6 @@ impl Transaction {
         *self = corrected;
         Ok(changed)
     }
-
-    pub fn follow_settlement(
-        &mut self,
-        account_id: Uuid,
-        amount: i64,
-        occurred_on: NaiveDate,
-    ) -> Result<bool, DomainError> {
-        if !matches!(self.origin, TransactionOrigin::Settlement(_)) {
-            return Err(DomainError::Invalid {
-                field: "origin",
-                message: "Este lançamento não é de uma baixa.".to_string(),
-            });
-        }
-        check_amount(amount)?;
-        let changed = self.account_id != account_id
-            || self.amount != amount
-            || self.occurred_on != occurred_on;
-        self.account_id = account_id;
-        self.amount = amount;
-        self.occurred_on = occurred_on;
-        Ok(changed)
-    }
 }
 
 #[cfg(test)]
@@ -311,36 +289,6 @@ mod tests {
 
         assert!(transaction.is_removed());
         assert_eq!(transaction.deleted_at(), first);
-    }
-
-    #[test]
-    fn a_settlement_transaction_follows_its_settlement_and_keeps_the_rest() {
-        let mut transaction = Transaction::new(TransactionDraft {
-            direction: CashDirection::In,
-            origin: TransactionOrigin::Settlement(Uuid::now_v7()),
-            ..draft(4_800_000, "Venda soja TX")
-        })
-        .unwrap();
-        let before = transaction.clone();
-        let account_id = Uuid::now_v7();
-
-        assert!(
-            transaction
-                .follow_settlement(account_id, 5_000_000, "2026-10-03".parse().unwrap())
-                .unwrap()
-        );
-        assert_eq!(transaction.id(), before.id());
-        assert_eq!(transaction.account_id(), account_id);
-        assert_eq!(transaction.amount(), 5_000_000);
-        assert_eq!(transaction.occurred_on(), "2026-10-03".parse().unwrap());
-        assert_eq!(transaction.direction(), CashDirection::In);
-        assert_eq!(transaction.description(), "Venda soja TX");
-        assert_eq!(transaction.origin(), before.origin());
-        assert!(
-            !transaction
-                .follow_settlement(account_id, 5_000_000, "2026-10-03".parse().unwrap())
-                .unwrap()
-        );
     }
 
     fn correction(amount: i64, description: &str) -> TransactionCorrection<'_> {
@@ -450,18 +398,6 @@ mod tests {
                 .correct_transfer_side(account_id, 1, "2026-10-11".parse().unwrap(), "x")
                 .is_err()
         );
-    }
-
-    #[test]
-    fn only_a_settlement_transaction_follows_a_settlement() {
-        let mut manual = Transaction::new(draft(1, "Luz")).unwrap();
-
-        assert!(
-            manual
-                .follow_settlement(Uuid::now_v7(), 2, "2026-03-10".parse().unwrap())
-                .is_err()
-        );
-        assert_eq!(manual.amount(), 1);
     }
 
     #[test]

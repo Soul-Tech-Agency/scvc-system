@@ -65,6 +65,7 @@ impl Case {
             invoice_id: Uuid::now_v7(),
             number: "77".to_string(),
             issued_on: date("2026-11-01"),
+            recorded_month: None,
             total: 200_000,
             company_role: CompanyRole::Recipient,
             partner_id: Some(self.docs.kit.supplier),
@@ -123,6 +124,7 @@ impl Case {
                         category_id,
                         description: None,
                         draft_sha256: hash,
+                        confirm_duplicate: false,
                     },
                 )
                 .await
@@ -287,6 +289,28 @@ async fn commit_title(case: &Case, change: Stored<Title>) {
 }
 
 #[sqlx::test(migrations = false)]
+async fn a_title_of_a_closed_month_is_not_written(pool: PgPool) {
+    let case = Case::new(&pool).await;
+    let note = case.note();
+    let hash = case.hash(note.invoice_id).await;
+    sqlx::query(
+        "INSERT INTO finance.month_closes
+           (id, company_id, month, closed_by, closed_at, close_cause)
+         VALUES (gen_random_uuid(), $1, '2026-12-01', gen_random_uuid(), now(), 'manual')",
+    )
+    .bind(case.company_id())
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    assert!(matches!(
+        case.create(note.invoice_id, hash).await,
+        Err(UseCaseError::PeriodClosed { month, .. }) if month == date("2026-12-01")
+    ));
+    assert_eq!(case.live_titles_of(note.invoice_id).await, 0);
+}
+
+#[sqlx::test(migrations = false)]
 async fn the_unique_index_answers_the_existing_title_and_a_removal_frees_the_note(pool: PgPool) {
     let case = Case::new(&pool).await;
     let invoice_id = Uuid::now_v7();
@@ -301,7 +325,7 @@ async fn the_unique_index_answers_the_existing_title_and_a_removal_frees_the_not
     second.name_fiscal_invoice(invoice_id).unwrap();
     let lock = titles.lock(case.company_id(), invoice_id).await.unwrap();
     assert_eq!(
-        lock.create(&second, &action).await.unwrap(),
+        lock.create(&second, &[], &action).await.unwrap(),
         TitleFromNote::Existing(first.id())
     );
     assert_eq!(case.live_titles_of(invoice_id).await, 1);
@@ -319,7 +343,7 @@ async fn the_unique_index_answers_the_existing_title_and_a_removal_frees_the_not
     );
     let lock = titles.lock(case.company_id(), invoice_id).await.unwrap();
     assert_eq!(
-        lock.create(&second, &action).await.unwrap(),
+        lock.create(&second, &[], &action).await.unwrap(),
         TitleFromNote::Created
     );
     assert_eq!(

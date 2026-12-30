@@ -159,14 +159,17 @@ The user's rule (2026-12-29): once a month is closed, everything of that month's
 - a grain purchase or an input purchase dated in it, its price, its taxes and its undoing, and the undoing of a purchase whose Funrural is in it (AC-21);
 - the price, the buyer, the load and the canceling of a sale dated in it; the lousa of a day of it; a fixation of a day of it, or that prices a sale of it;
 - a payment of a purchase, of a freight or of a Funrural guide dated in it, whatever the account;
-- a bill typed by hand and a freight's bill due in it, created, changed or removed without a payment; the bill's description stays free;
+- a bill typed by hand and a freight's bill due in it, created, changed or removed without a payment; the due date of any bill, into it or out of it; the bill's description stays free;
+- the bill made from a nota fiscal of it, or with an installment due in it; a late note counts in the month it was recorded in;
+- the fee of a withdrawal dated in it, and the withdrawal's cancellation;
+- a salary of that competência: typed, canceled, its additions, deductions and advances; paying it stays free;
 - a service statement issued in it, and its reversal;
-- a broker's commission earned in it, when the contract's brokerage changes;
+- a broker's commission earned in it, when the contract's brokerage changes or the contract is removed;
 - the due date of its Funrural guide, when the tax's settings change: the guide keeps its date;
 - a barter offset dated in it, and its reversal (AC-42);
 - the stock (slice 2b).
 
-A change that comes by itself is never lost: a Funrural move is held as "Mês fechado", a waiting load stays without a price, and a ticket stays in "Mês fechado", all in sight until the month is reopened.
+A change that comes by itself is never lost: a Funrural move is held as "Mês fechado", a waiting load stays without a price, a ticket stays in "Mês fechado", the automatic salary stays "Não lançado", and the Funrural of a purchase undone just after the close stays in the month ("Compra desfeita"), all in sight until the month is reopened.
 
 Other transactions, transfers, settlements and card entries are locked by the close of their **account** (slice 1), not by the month. That includes an employee's salary: paying it is held by the account's close. **Not built:** encontros de contas (AC-40).
 

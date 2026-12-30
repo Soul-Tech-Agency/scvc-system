@@ -958,6 +958,7 @@ impl RegisterMovementUseCase {
 #[cfg(test)]
 mod tests {
     use chrono::Duration;
+    use shared_kernel::AssistantReach;
     use shared_kernel::events::MovementRegistered;
 
     use super::*;
@@ -2546,7 +2547,16 @@ mod tests {
         let members_assistant =
             member(world.company_id, &[EVERY_MOVEMENT]).with_assistant_connection(Uuid::now_v7());
         let key = integration(world.company_id, &[EVERY_MOVEMENT]);
-        for refused in [members_assistant, key] {
+        let owners_limited_assistant = Actor::assistant(
+            None,
+            Uuid::now_v7(),
+            world.company_id,
+            false,
+            [EVERY_MOVEMENT.to_string()].into(),
+            AssistantReach::Only([EVERY_MOVEMENT.to_string()].into()),
+            Uuid::now_v7(),
+        );
+        for refused in [members_assistant, key, owners_limited_assistant] {
             assert!(matches!(
                 world.usecase.handle(&refused, correction()).await,
                 Err(UseCaseError::Forbidden("owner"))

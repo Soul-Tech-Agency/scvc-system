@@ -45,6 +45,7 @@ import { useCategoryChipName, usePlantingChipName } from "../lib/filter-names";
 import { hiddenChips, phoneChips } from "../lib/phone-chips";
 import { isForbidden } from "../lib/page-errors";
 import { FINANCE_PATHS, cardBillsPath, historyPath, titlePath, transactionEditPath } from "../lib/paths";
+import { REDO_TEXTS } from "../lib/settlement-redo";
 import { usePathname, useSearchParams } from "next/navigation";
 import { AccountSelect } from "./account-select";
 import { CategorySelect } from "./category-select";
@@ -82,9 +83,8 @@ export const TRANSACTIONS_TEXTS = {
   filteredDescription:
     "Nenhum lançamento corresponde ao período e aos filtros escolhidos. Confira o que você escolheu ou limpe os filtros.",
   fromSettlement: "Vem de uma baixa: estorne a baixa na conta.",
-  editSettlement: "Editar a baixa",
   edit: "Editar",
-  editFromSettlement: "Vem de uma baixa: edite a baixa na conta.",
+  editFromSettlement: "Vem de uma baixa: corrija a baixa na conta.",
   payableSettlement: "Baixa de conta a pagar",
   receivableSettlement: "Baixa de conta a receber",
   removedAccountInText: "uma conta removida",
@@ -236,7 +236,9 @@ function useTransactionActions(selectAccount: (id: string) => void) {
   const canSeeTitles = useCan("title:read");
   const canSeeHistory = useCan("change_record:read");
   const canDelete = useCan("transaction:delete");
-  const canEditSettlements = useCan("settlement:update");
+  const canReverse = useCan("settlement:delete");
+  const canSettle = useCan("settlement:create");
+  const canRedo = canReverse && canSettle;
   const canEditTransactions = useCan("transaction:update");
   const isOwner = useIsOwner();
   const pathname = usePathname();
@@ -261,7 +263,7 @@ function useTransactionActions(selectAccount: (id: string) => void) {
       ...(fromSettlement && titleHrefOf && canSeeTitles
         ? [{ kind: "link" as const, label: "Ver a conta", href: titleHrefOf }]
         : []),
-      ...(fromSettlement && canEditTransactions && !canEditSettlements
+      ...(fromSettlement && canEditTransactions && !canRedo
         ? [
             {
               kind: "select" as const,
@@ -271,11 +273,11 @@ function useTransactionActions(selectAccount: (id: string) => void) {
             },
           ]
         : []),
-      ...(transaction.origin === "settlement" && titleHrefOf && transaction.origin_id && canSeeTitles && canEditSettlements
+      ...(transaction.origin === "settlement" && titleHrefOf && transaction.origin_id && canSeeTitles && canRedo
         ? [
             {
               kind: "link" as const,
-              label: TRANSACTIONS_TEXTS.editSettlement,
+              label: REDO_TEXTS.action,
               href: `${titleHrefOf}?baixa=${transaction.origin_id}`,
             },
           ]

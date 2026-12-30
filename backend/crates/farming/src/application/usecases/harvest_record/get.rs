@@ -30,7 +30,7 @@ impl GetHarvestRecordUseCase {
         let record = self.deps.active(actor, request.id).await?;
 
         Ok(GetHarvestRecordResponse {
-            data: self.deps.one(actor.company_id(), record).await?,
+            data: self.deps.one(actor, record).await?,
         })
     }
 }

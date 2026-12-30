@@ -1,6 +1,5 @@
 use std::sync::Arc;
 
-use shared_kernel::value_objects::PAYROLL_READ;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
@@ -8,7 +7,9 @@ use crate::application::ports::finance_directory::{FinanceDirectory, PlantingExp
 use crate::application::repositories::traits::harvest_record_repository::HarvestRecordRepository;
 use crate::application::usecases::application::{ApplicationDeps, ApplicationDetails};
 use crate::application::usecases::figures::{Figures, checked};
-use crate::application::usecases::{Lookups, PlantingDetails, planting_details, readable_expenses};
+use crate::application::usecases::{
+    Lookups, PlantingDetails, planting_details, readable_expenses, sees_payroll,
+};
 
 pub struct PlantingCostsRequest {
     pub id: Uuid,
@@ -112,7 +113,7 @@ impl PlantingCostsUseCase {
                 expenses,
                 applications_total,
                 expenses_total,
-                payroll_hidden: !actor.has(PAYROLL_READ),
+                payroll_hidden: !sees_payroll(actor),
                 figures: Figures::new(planted_area_m2, total, harvested)?,
             },
         })
@@ -145,6 +146,7 @@ mod tests {
                 properties: world.store.clone(),
                 fields: world.store.clone(),
                 plantings: world.store.clone(),
+                machines: world.store.clone(),
                 applications: world.store.clone(),
                 harvests: world.harvests.clone(),
                 products: Arc::new(FakeProductCatalog::default()),
@@ -187,6 +189,7 @@ mod tests {
             applied_area_m2: None,
             area_per_pump_m2: None,
             operation: None,
+            machine: None,
             notes: None,
             items: &[NewItem {
                 product_id,
@@ -292,15 +295,19 @@ mod tests {
             .finance
             .add_payroll(world.company_id, planting.id(), 90_000);
 
-        for (permissions, total, listed, hidden) in [
-            (&["field_cost:read"][..], 1_000, 1, true),
-            (&["field_cost:read", "payroll:read"][..], 91_000, 2, false),
+        let reader = world.member(&["field_cost:read", "payroll:read"]);
+        let through_the_assistant =
+            |actor: &Actor| actor.clone().with_assistant_connection(Uuid::now_v7());
+
+        for (actor, total, listed, hidden) in [
+            (world.member(&["field_cost:read"]), 1_000, 1, true),
+            (through_the_assistant(&reader), 1_000, 1, true),
+            (through_the_assistant(&world.owner()), 1_000, 1, true),
+            (reader, 91_000, 2, false),
+            (world.owner(), 91_000, 2, false),
         ] {
             let costs = usecase(&world)
-                .handle(
-                    &world.member(permissions),
-                    PlantingCostsRequest { id: planting.id() },
-                )
+                .handle(&actor, PlantingCostsRequest { id: planting.id() })
                 .await
                 .unwrap()
                 .data;

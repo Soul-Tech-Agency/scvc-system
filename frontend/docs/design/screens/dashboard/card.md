@@ -154,6 +154,10 @@ The same state answers a **value** the screen does not fully know, on the panel 
 
 When `warnings` has `mixed_units`, the card shows, under the value and before the filters, a line with the icon `TriangleAlert` (`aria-hidden`) and the text **"Atenção: este card combina unidades diferentes (R$ e sc)."** in `text-sm`, color `warning-foreground` on the card's surface (the contrast of the `warning` text token, 6.9), never color alone. The value is shown without a unit (the API sends `unit: none`). The units are named `R$`, `sc`, `kg`, `t`, `R$/sc`, `R$/kg`, `R$/t`, "quantidade" (`count`), and the product's own label (for `product_unit`); three or more read "R$, sc e kg". The same sentence appears in the editor (`formula-bar.md`). It is a warning, not an error: the card still saves and still shows its value.
 
+## The payroll notice
+
+When `warnings` has `payroll_hidden` (interest paid and discounts obtained, for who has no payroll permission), the card shows, under the value, the text of the charts: **"Sem os gastos com pessoal: você não tem permissão para ver."** in `text-sm text-muted-foreground`. The value is of what the member may see.
+
 ## Card menu
 
 ⋯ `DropdownMenu`, `Button` `ghost` `icon` 36 px (44 px on a phone), `aria-label` "Ações do card {título}":

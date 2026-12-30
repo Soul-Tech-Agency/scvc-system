@@ -252,8 +252,12 @@ impl RegisterSettlementUseCase {
         if self.commissions.is_empty() {
             return Ok(Vec::new());
         }
-        let refused =
-            |reason: &str| UseCaseError::from(DomainError::invalid("commissions", reason));
+        let refused = |message: &str| {
+            UseCaseError::from(DomainError::Invalid {
+                field: "commissions",
+                message: message.into(),
+            })
+        };
         let TitleOrigin::Brokerage(brokerage_id) = title.origin() else {
             return Err(refused(
                 "Só a conta de um corretor tem comissões para marcar.",

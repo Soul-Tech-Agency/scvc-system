@@ -361,9 +361,15 @@ async fn the_accountant_is_offered_only_the_bills_of_a_payee_with_a_cnpj() {
     let company_id = bills.setup.world.company_id;
 
     let accountant = offered(&bills, &member(company_id, &["payroll_guide:manage"])).await;
+    let with_the_titles = offered(
+        &bills,
+        &member(company_id, &["payroll_guide:manage", "title:read"]),
+    )
+    .await;
     let mut reader = offered(&bills, &folha(company_id)).await;
 
     assert_eq!(accountant, [bills.agency]);
+    assert_eq!(with_the_titles, [bills.agency], "a CPF needs payroll:read");
     reader.retain(|id| *id != bills.setup.wrong);
     assert_eq!(reader.len(), 3);
     for id in [bills.agency, bills.person, bills.without_payee] {
@@ -450,15 +456,21 @@ async fn the_accountant_records_edits_and_removes_a_guide_alone() {
 #[tokio::test]
 async fn a_bill_the_accountant_is_not_offered_answers_as_a_missing_one() {
     let bills = bills();
-    let accountant = member(bills.setup.world.company_id, &["payroll_guide:manage"]);
+    let granted: [&[&str]; 2] = [
+        &["payroll_guide:manage"],
+        &["payroll_guide:manage", "title:read"],
+    ];
 
-    for title in [bills.person, bills.without_payee, Uuid::now_v7()] {
-        assert!(matches!(
-            record(&bills.setup)
-                .handle(&accountant, darf(&bills.setup, vec![(title, "personnel")]))
-                .await,
-            Err(shared_kernel::UseCaseError::NotFound("title"))
-        ));
+    for permissions in granted {
+        let accountant = member(bills.setup.world.company_id, permissions);
+        for title in [bills.person, bills.without_payee, Uuid::now_v7()] {
+            assert!(matches!(
+                record(&bills.setup)
+                    .handle(&accountant, darf(&bills.setup, vec![(title, "personnel")]))
+                    .await,
+                Err(shared_kernel::UseCaseError::NotFound("title"))
+            ));
+        }
     }
     assert!(bills.setup.world.store.action_names().is_empty());
 }

@@ -56,13 +56,13 @@ impl Assistant {
         let key = format!("{kind} {partner} {total} {first}");
         let query = [
             ("kind".to_owned(), kind.to_owned()),
-            ("partner_id".to_owned(), partner),
+            ("partner_id".to_owned(), partner.clone()),
             ("from".to_owned(), first.to_owned()),
             ("to".to_owned(), first.to_owned()),
             ("per_page".to_owned(), "100".to_owned()),
         ];
         let found = self
-            .same_size(identity, employees, &query, (total, first))
+            .same_size(identity, employees, &query, &partner, (total, first))
             .await;
         let in_batch = batch.new_titles.contains(&key);
         batch.new_titles.push(key);
@@ -83,11 +83,13 @@ impl Assistant {
         ))
     }
 
+    /// The list also brings the bills of others to be reimbursed to the partner: not the same bill.
     async fn same_size(
         &self,
         identity: &Identity,
         employees: &Employees,
         query: &[(String, String)],
+        partner: &str,
         wanted: (i64, &str),
     ) -> Result<Vec<String>, ToolFailure> {
         let mut listed = self
@@ -102,6 +104,10 @@ impl Assistant {
         Ok(titles
             .iter()
             .filter(|title| size(title) == Some(wanted) && title["status"] != "reversed")
+            .filter(|title| {
+                let of = title["partner_id"].as_str();
+                of.is_none_or(|of| of == partner)
+            })
             .take(SHOWN)
             .map(described)
             .collect())

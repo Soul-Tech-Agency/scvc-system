@@ -33,6 +33,7 @@ use crate::enterprise::value_objects::reason::Reason;
 use crate::enterprise::value_objects::scale_review::{
     EventActor, NOTICE_WINDOW, ReviewGates, ReviewReason, ScaleChangeStatus, ScaleRemovalStatus,
 };
+use crate::enterprise::value_objects::single_discount::SingleDiscountApproval;
 use crate::enterprise::value_objects::stock_status::StockStatus;
 use crate::enterprise::value_objects::text::{
     DISCOUNT_NAME, EXTERNAL_ID, PARTICIPANT_NAME, PRODUCT_NAME, SCALE_CODE,
@@ -580,6 +581,8 @@ pub struct TicketRecord {
     pub deleted_at: Option<DateTime<Utc>>,
     pub removal_reason: Option<String>,
     pub removed_by_user_id: Option<Uuid>,
+    pub warns_single_discount: bool,
+    pub single_discount_approval: Option<SingleDiscountApproval>,
     pub version: i32,
 }
 
@@ -634,6 +637,8 @@ pub struct Ticket {
     deleted_at: Option<DateTime<Utc>>,
     removal_reason: Option<String>,
     removed_by_user_id: Option<Uuid>,
+    warns_single_discount: bool,
+    single_discount_approval: Option<SingleDiscountApproval>,
     version: i32,
 }
 
@@ -650,11 +655,16 @@ struct Edited {
 }
 
 fn split_changes(ticket: &Ticket, changes: TicketChanges) -> (TicketChanges, TicketChanges) {
+    let (tractor_waits, trailers_wait) = (
+        ticket.keeps_plate("tractor_plate"),
+        ticket.keeps_plate("trailer_plates"),
+    );
+    let (tractor_plate, trailer_plates) = (changes.tractor_plate, changes.trailer_plates);
     let mut now = TicketChanges {
         scale_code: changes.scale_code,
         first_weighing_at: changes.first_weighing_at,
-        tractor_plate: changes.tractor_plate,
-        trailer_plates: changes.trailer_plates,
+        tractor_plate: tractor_plate.clone().filter(|_| !tractor_waits),
+        trailer_plates: trailer_plates.clone().filter(|_| !trailers_wait),
         ..TicketChanges::default()
     };
     let mut stock = TicketChanges {
@@ -662,6 +672,8 @@ fn split_changes(ticket: &Ticket, changes: TicketChanges) -> (TicketChanges, Tic
         tare_weight_kg: changes.tare_weight_kg,
         gross_weight_kg: changes.gross_weight_kg,
         second_weighing_at: changes.second_weighing_at,
+        tractor_plate: tractor_plate.filter(|_| tractor_waits),
+        trailer_plates: trailer_plates.filter(|_| trailers_wait),
         third_party: changes.third_party,
         ..TicketChanges::default()
     };
@@ -782,6 +794,8 @@ impl Ticket {
             deleted_at: None,
             removal_reason: None,
             removed_by_user_id: None,
+            warns_single_discount: true,
+            single_discount_approval: None,
             version: 0,
         })
     }
@@ -824,6 +838,8 @@ impl Ticket {
             deleted_at: record.deleted_at,
             removal_reason: record.removal_reason,
             removed_by_user_id: record.removed_by_user_id,
+            warns_single_discount: record.warns_single_discount,
+            single_discount_approval: record.single_discount_approval,
             version: record.version,
         })
     }
@@ -938,6 +954,51 @@ impl Ticket {
         &self.discounts
     }
 
+    /// `false` on a ticket registered before the warning existed.
+    pub fn warns_single_discount(&self) -> bool {
+        self.warns_single_discount
+    }
+
+    /// An inbound ticket with exactly one kind of discount above 0 kg.
+    pub fn has_single_discount(&self) -> bool {
+        self.warns_single_discount
+            && self.direction == Direction::Inbound
+            && self
+                .discounts
+                .iter()
+                .filter(|discount| discount.weight_grams() > 0)
+                .count()
+                == 1
+    }
+
+    pub fn single_discount_approval(&self) -> Option<&SingleDiscountApproval> {
+        self.single_discount_approval.as_ref()
+    }
+
+    pub fn single_discount_waits(&self) -> bool {
+        self.has_single_discount() && self.single_discount_approval.is_none()
+    }
+
+    pub fn approve_single_discount(
+        &mut self,
+        user_id: Uuid,
+        reason: Reason,
+        at: DateTime<Utc>,
+    ) -> Result<(), DomainError> {
+        if !self.single_discount_waits() {
+            return Err(rule(
+                "single_discount_not_waiting",
+                "Este ticket não tem desconto único para conferir.",
+            ));
+        }
+        self.single_discount_approval = Some(SingleDiscountApproval {
+            at: moment(at),
+            user_id,
+            reason: reason.as_str().to_string(),
+        });
+        Ok(())
+    }
+
     pub fn third_party(&self) -> bool {
         self.third_party
     }
@@ -976,6 +1037,15 @@ impl Ticket {
         self.corrections
             .iter()
             .any(|correction| correction.source == CorrectionSource::User)
+    }
+
+    /// A plate a person corrected on a ticket never posted: the scale's one waits for "Aceitar".
+    fn keeps_plate(&self, field: &str) -> bool {
+        !self.was_ever_posted()
+            && self.corrections.iter().any(|correction| {
+                correction.source == CorrectionSource::User
+                    && correction.fields.iter().any(|corrected| corrected == field)
+            })
     }
 
     pub fn scale_changes(&self) -> &[ScaleChange] {
@@ -2077,11 +2147,16 @@ impl Ticket {
         at: DateTime<Utc>,
     ) -> Result<Option<bool>, DomainError> {
         let edited = self.edit(changes)?;
-        if edited.moves
-            && (self.was_ever_posted()
-                || self.corrected_by_hand()
-                || self.pending_scale_change().is_some()
-                || edited.next.third_party != self.third_party)
+        let kept_plate = edited.changes.iter().any(|change| {
+            matches!(change.field.as_str(), "tractor_plate" | "trailer_plates")
+                && self.keeps_plate(&change.field)
+        });
+        if kept_plate
+            || edited.moves
+                && (self.was_ever_posted()
+                    || self.corrected_by_hand()
+                    || self.pending_scale_change().is_some()
+                    || edited.next.third_party != self.third_party)
         {
             return Err(rule("ticket_in_stock", IN_STOCK_RESEND));
         }
@@ -2237,6 +2312,9 @@ impl Ticket {
         {
             let stock = discount_weights(&discounts) != discount_weights(&next.discounts);
             let before = std::mem::replace(&mut next.discounts, discounts.clone());
+            if stock {
+                next.single_discount_approval = None;
+            }
             changed(
                 "discounts",
                 FieldValue::Discounts(before),

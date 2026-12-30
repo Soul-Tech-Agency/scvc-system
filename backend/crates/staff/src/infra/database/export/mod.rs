@@ -12,6 +12,7 @@ const ADJUSTMENTS: &str = "funcionarios/ajustes_de_ponto.csv";
 const CLOSINGS: &str = "funcionarios/meses_fechados.csv";
 const SALARY_LAUNCHES: &str = "funcionarios/salarios_lancados.csv";
 const SALARY_HISTORY: &str = "funcionarios/salarios_historico.csv";
+const SALARY_STOPS: &str = "funcionarios/salarios_parados.csv";
 
 pub async fn export_company(
     pool: &PgPool,
@@ -32,6 +33,7 @@ pub async fn export_company(
         closings(&mut tx, company_id).await?,
         salary_launches(&mut tx, company_id).await?,
         salary_history(&mut tx, company_id).await?,
+        salary_stops(&mut tx, company_id).await?,
     ];
     tx.commit().await?;
     Ok(files)
@@ -426,6 +428,36 @@ async fn salary_history(
     csv.finish(SALARY_HISTORY).map_err(corrupt)
 }
 
+/// The months a member stopped launching (FOL F7).
+async fn salary_stops(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+) -> Result<ExportEntry, RepositoryError> {
+    let rows: Vec<(Uuid, NaiveDate, Option<NaiveDate>, String)> = sqlx::query_as(
+        "SELECT employee_id, first_month, last_month, reason FROM staff.salary_stops
+         WHERE company_id = $1
+         ORDER BY employee_id, first_month",
+    )
+    .bind(company_id)
+    .fetch_all(&mut *conn)
+    .await?;
+    let mut csv = CsvWriter::new([
+        "Id do funcionário",
+        "Primeiro mês parado",
+        "Último mês parado",
+        "Motivo",
+    ]);
+    for (employee_id, first, last, reason) in rows {
+        csv.row([
+            CsvField::uuid(employee_id),
+            CsvField::text(month_label(first)),
+            CsvField::text(last.map(month_label).unwrap_or_default()),
+            CsvField::text(reason),
+        ]);
+    }
+    csv.finish(SALARY_STOPS).map_err(corrupt)
+}
+
 #[cfg(test)]
 mod tests {
     use sqlx::PgPool;
@@ -523,7 +555,8 @@ mod tests {
                 ADJUSTMENTS,
                 CLOSINGS,
                 SALARY_LAUNCHES,
-                SALARY_HISTORY
+                SALARY_HISTORY,
+                SALARY_STOPS
             ]
         );
         let employees_csv = text(&files[0]);

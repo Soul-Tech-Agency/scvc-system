@@ -12,6 +12,7 @@ const PLANTINGS: &str = "lavoura/plantios.csv";
 const APPLICATIONS: &str = "lavoura/aplicacoes.csv";
 const APPLICATION_ITEMS: &str = "lavoura/itens_das_aplicacoes.csv";
 const HARVEST_RECORDS: &str = "lavoura/colheitas.csv";
+const MACHINES: &str = "lavoura/maquinas.csv";
 
 pub async fn export_company(
     pool: &PgPool,
@@ -23,7 +24,8 @@ pub async fn export_company(
         .await?;
     let has_data: bool = sqlx::query_scalar(
         "SELECT EXISTS (SELECT 1 FROM farming.properties WHERE company_id = $1)
-             OR EXISTS (SELECT 1 FROM farming.fields WHERE company_id = $1)",
+             OR EXISTS (SELECT 1 FROM farming.fields WHERE company_id = $1)
+             OR EXISTS (SELECT 1 FROM farming.machines WHERE company_id = $1)",
     )
     .bind(company_id)
     .fetch_one(&mut *tx)
@@ -39,6 +41,7 @@ pub async fn export_company(
         applications(&mut tx, company_id).await?,
         application_items(&mut tx, company_id).await?,
         harvest_records(&mut tx, company_id).await?,
+        machines(&mut tx, company_id).await?,
     ];
     tx.commit().await?;
     Ok(files)
@@ -218,6 +221,7 @@ struct ApplicationRow {
     stock_status: String,
     stock_rejection: Option<String>,
     created_at: DateTime<Utc>,
+    machine_id: Option<Uuid>,
 }
 
 async fn applications(
@@ -226,7 +230,7 @@ async fn applications(
 ) -> Result<ExportEntry, RepositoryError> {
     let rows: Vec<ApplicationRow> = sqlx::query_as(
         "SELECT id, planting_id, started_on, ended_on, applied_area_m2, area_per_pump_m2,
-                operation, notes, stock_status, stock_rejection, created_at
+                operation, notes, stock_status, stock_rejection, created_at, machine_id
          FROM farming.applications WHERE company_id = $1 ORDER BY created_at, id",
     )
     .bind(company_id)
@@ -245,6 +249,7 @@ async fn applications(
         "Situação no estoque",
         "Código da recusa",
         "Criada em",
+        "Id da máquina",
     ]);
     for row in rows {
         csv.row([
@@ -262,6 +267,7 @@ async fn applications(
             CsvField::text(stock_status_label(&row.stock_status)),
             row.stock_rejection.map(CsvField::text).unwrap_or_default(),
             CsvField::date_time(row.created_at),
+            row.machine_id.map(CsvField::uuid).unwrap_or_default(),
         ]);
     }
     csv.finish(APPLICATIONS).map_err(corrupt)
@@ -328,6 +334,7 @@ struct HarvestRecordRow {
     notes: Option<String>,
     created_at: DateTime<Utc>,
     deleted_at: Option<DateTime<Utc>>,
+    ticket_id: Option<Uuid>,
 }
 
 async fn harvest_records(
@@ -336,7 +343,7 @@ async fn harvest_records(
 ) -> Result<ExportEntry, RepositoryError> {
     let rows: Vec<HarvestRecordRow> = sqlx::query_as(
         "SELECT id, planting_id, harvested_on, net_grams, final_grams, destination_id,
-                ticket_code, notes, created_at, deleted_at
+                ticket_code, notes, created_at, deleted_at, ticket_id
          FROM farming.harvest_records WHERE company_id = $1 ORDER BY created_at, id",
     )
     .bind(company_id)
@@ -354,6 +361,7 @@ async fn harvest_records(
         "Observação",
         "Criada em",
         "Removida em",
+        "Id do ticket na cerealista",
     ]);
     for row in rows {
         csv.row([
@@ -367,7 +375,63 @@ async fn harvest_records(
             row.notes.map(CsvField::text).unwrap_or_default(),
             CsvField::date_time(row.created_at),
             optional_time(row.deleted_at),
+            row.ticket_id.map(CsvField::uuid).unwrap_or_default(),
         ]);
     }
     csv.finish(HARVEST_RECORDS).map_err(corrupt)
+}
+
+fn machine_kind_label(kind: &str) -> &'static str {
+    match kind {
+        "tractor" => "Trator",
+        "harvester" => "Colheitadeira",
+        "sprayer" => "Pulverizador",
+        "planter" => "Plantadeira",
+        "truck" => "Caminhão",
+        "other" => "Outra",
+        _ => "",
+    }
+}
+
+#[derive(sqlx::FromRow)]
+struct MachineRow {
+    id: Uuid,
+    name: String,
+    kind: String,
+    identification: Option<String>,
+    active: bool,
+    created_at: DateTime<Utc>,
+}
+
+async fn machines(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+) -> Result<ExportEntry, RepositoryError> {
+    let rows: Vec<MachineRow> = sqlx::query_as(
+        "SELECT id, name, kind, identification, active, created_at FROM farming.machines
+         WHERE company_id = $1 ORDER BY created_at, id",
+    )
+    .bind(company_id)
+    .fetch_all(&mut *conn)
+    .await?;
+
+    let mut csv = CsvWriter::new([
+        "Id",
+        "Nome",
+        "Tipo",
+        "Placa ou número de série",
+        "Ativa",
+        "Criada em",
+    ]);
+    for row in rows {
+        csv.row([
+            CsvField::uuid(row.id),
+            CsvField::text(row.name),
+            CsvField::text(machine_kind_label(&row.kind)),
+            row.identification.map(CsvField::text).unwrap_or_default(),
+            CsvField::text(if row.active { "Sim" } else { "Não" }),
+            CsvField::date_time(row.created_at),
+        ]);
+    }
+    csv.finish(MACHINES).map_err(corrupt)
 }

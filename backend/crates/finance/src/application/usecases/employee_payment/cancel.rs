@@ -1,12 +1,16 @@
+use serde_json::json;
 use shared_kernel::events::ActionPerformed;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
 use super::employee_payment_json;
+use super::salary_advances::{Recompute, deducted_from, open_title, recompute};
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::{Labels, Repositories};
 use crate::enterprise::entities::employee_payment::EmployeePayment;
 use crate::enterprise::entities::title::title_has_settlements;
+use crate::enterprise::value_objects::employee_payment_kind::EmployeePaymentKind;
+use crate::enterprise::value_objects::period_touch::PeriodTouch;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
 
 pub struct CancelEmployeePaymentRequest {
@@ -70,6 +74,13 @@ impl CancelEmployeePaymentUseCase {
             title.remove();
             changes.titles.push(Stored::Changed(title));
         }
+        if payment.kind() == EmployeePaymentKind::Salary {
+            changes.periods.push(PeriodTouch::month(
+                payment.company_id(),
+                payment.reference_month(),
+            ));
+        }
+        self.give_back(actor, &mut payment, &mut changes).await?;
         changes
             .employee_payments
             .push(Stored::Changed(payment.clone()));
@@ -79,6 +90,58 @@ impl CancelEmployeePaymentUseCase {
             data: payment,
             labels: Labels::default(),
         })
+    }
+
+    /// FOL F1: a canceled advance goes back to the salary it came off, unless the salary has a
+    /// settlement, which never changes.
+    async fn give_back(
+        &self,
+        actor: &Actor,
+        advance: &mut EmployeePayment,
+        changes: &mut Changes,
+    ) -> Result<(), UseCaseError> {
+        let Some(deduction) = advance.deduction() else {
+            return Ok(());
+        };
+        let month = self
+            .repositories
+            .employee_payments
+            .registered_salary_month(
+                actor.company_id(),
+                advance.employee_id(),
+                advance.reference_month(),
+            )
+            .await?;
+        let Some(salary) = month
+            .iter()
+            .find(|payment| payment.id() == deduction.salary_id)
+        else {
+            return Ok(());
+        };
+        let Some(title) = open_title(&self.repositories, salary).await? else {
+            return Ok(());
+        };
+        changes.periods.push(PeriodTouch::month(
+            actor.company_id(),
+            salary.reference_month(),
+        ));
+        advance.undo_deduction();
+        let mut others = deducted_from(&month, salary.id());
+        others.retain(|other| other.id() != advance.id());
+        recompute(
+            actor,
+            Recompute {
+                salary,
+                title,
+                gross: salary.gross(),
+                advances: others,
+                added: None,
+                lines: None,
+                cause: json!({ "canceled_advance_id": advance.id() }),
+            },
+            changes,
+        )?;
+        Ok(())
     }
 }
 

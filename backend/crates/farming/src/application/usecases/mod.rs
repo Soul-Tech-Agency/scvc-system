@@ -6,6 +6,7 @@ pub mod figures;
 pub mod fixtures;
 pub mod harvest_comparison;
 pub mod harvest_record;
+pub mod machine;
 pub mod planting;
 pub mod planting_costs;
 pub mod property;
@@ -98,10 +99,15 @@ struct Lookups<'a> {
     harvests: &'a dyn HarvestCatalog,
 }
 
+/// The assistant never sees the payroll, whatever the member may (as `finance`'s documents).
+fn sees_payroll(actor: &Actor) -> bool {
+    actor.caller().assistant_connection_id().is_none() && actor.has(PAYROLL_READ)
+}
+
 /// The expenses `actor` may read: the totals are summed after it, so no subtraction gives the
 /// payroll back.
 fn readable_expenses(actor: &Actor, mut expenses: Vec<PlantingExpense>) -> Vec<PlantingExpense> {
-    let sees_payroll = actor.has(PAYROLL_READ);
+    let sees_payroll = sees_payroll(actor);
     expenses.retain(|expense| sees_payroll || !expense.payroll);
     expenses
 }

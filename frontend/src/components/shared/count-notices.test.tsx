@@ -34,10 +34,13 @@ const owing = (total: number) => ({
   meta: { page: 1, per_page: 100, total },
 });
 
-function serveCounts(duplicates: number, negatives: number) {
+function serveCounts(duplicates: number, negatives: number, singleDiscounts = 0) {
   const asked = { tickets: [] as string[], balances: [] as string[] };
   server.use(
     http.get("/tickets", ({ request, response }) => {
+      if (new URL(request.url).searchParams.has("single_discount_waiting")) {
+        return response(200).json(empty(singleDiscounts));
+      }
       asked.tickets.push(new URL(request.url).search);
       return response(200).json(empty(duplicates));
     }),
@@ -95,6 +98,17 @@ describe("the notices that count a list", () => {
       exclude_dismissed: "true",
       per_page: "100",
     });
+  });
+
+  it("lead to the tickets with a single discount that wait to be checked", async () => {
+    serveCounts(0, 0, 2);
+    renderBell();
+
+    await openBell("Avisos: 1");
+
+    expect(
+      screen.getByRole("link", { name: /^Tickets: ?Tickets com um só desconto, 2\. ?Confira se não faltou outro$/ }),
+    ).toHaveAttribute("href", "/balanca/tickets?desconto=conferir&periodo=todos");
   });
 
   it("say one in the singular", async () => {
