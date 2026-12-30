@@ -43,7 +43,7 @@ pub struct RegisterSettlementBody {
     #[schema(example = 1)]
     installment_number: i16,
     account_id: Uuid,
-    /// Paid with this card (ADR 0053): `account_id` must be the bank account a debit card debits now, or a credit card's own account
+    /// Paid with this card: `account_id` must be the bank account a debit card debits now, or a credit card's own account
     card_id: Option<Uuid>,
     /// On a credit card only: in how many bills a payment falls, one when absent. What a receivable brings enters one bill whole, as a credit
     #[schema(minimum = 1, maximum = 99, example = 3)]
@@ -59,7 +59,7 @@ pub struct RegisterSettlementBody {
     /// `settled_on` is the payment date: the day the money entered or left the account (PIX, bank transfer, boleto), as on the bank statement. It is never the invoice (NF-e) issue date nor the installment's due date. When the member has not given the payment date, ask for it; do not take it from a note. Tell the member, before the preview: "A data da baixa é a data do pagamento: o dia em que o dinheiro entrou ou saiu da conta (PIX, transferência, boleto), como no extrato do banco. Não é a data de emissão da nota nem o vencimento da parcela."
     #[schema(example = "2026-04-10")]
     settled_on: NaiveDate,
-    /// Why there is interest or a discount; up to 10,000 characters, only with one of them
+    /// Why there is interest or a discount; only with one of them
     adjustment_reason: Option<String>,
     /// On a broker's payable only: the commissions this payment settles. `amount` is their sum
     #[serde(default)]
@@ -447,7 +447,7 @@ pub async fn get(
         (status = 403, description = "Missing `settlement:delete` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such settlement in the company, or it was removed (`not_found`)", body = ErrorBody),
         (status = 409, description = "The title changed at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "`invalid` on `reason`: no reason, or only spaces; paid with another company's account (`settlement_intercompany`): reverse it with `DELETE /intercompany-payments/{id}`; paid with a credit card, on a bill that has a payment (`card_bill_has_payment`); settled before the installment was marked to be paid back to a person (`installment_marked_for_reimbursement`); in a closed month (`period_closed`); `invalid` on `account_id` (the account was removed: restore it before undoing)", body = ErrorBody),
+        (status = 422, description = "`invalid` on `reason`: no reason, or only spaces; paid with another company's account (`settlement_intercompany`): reverse it with `DELETE /intercompany-payments/{id}`; paid with a credit card, on a bill that has a payment (`card_bill_has_payment`); settled before the installment was marked to be paid back to a person (`installment_marked_for_reimbursement`); in a closed month (`period_closed`); `refund_proof_required`: a payment of a purchase, sale, withdrawal or fixation without the proof that the money came back (`POST /documents` with `refund=true`), or `refund_proof_is_payment_proof`: the file is the one of the payment; `invalid` on `account_id` (the account was removed: restore it before undoing)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]

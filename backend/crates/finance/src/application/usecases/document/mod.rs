@@ -300,7 +300,7 @@ pub fn document_json(
     satellite: Option<&Satellite>,
     version: &DocumentVersion,
 ) -> Value {
-    json!({
+    let mut state = json!({
         "id": document.id(),
         "type": document.doc_type().as_str(),
         "description": document.description(),
@@ -308,7 +308,11 @@ pub fn document_json(
         "file_name": file_name(document, satellite, version),
         "file": version_json(version),
         "fields": fields_json(satellite),
-    })
+    });
+    if document.is_refund() {
+        state["refund"] = json!(true);
+    }
+    state
 }
 
 /// Decision 7 `personal_fields`: the free texts and the CPF/CNPJ paths, marked uniformly.

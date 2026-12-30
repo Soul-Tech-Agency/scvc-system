@@ -14,8 +14,9 @@ use super::corrupt;
 use crate::application::repositories::traits::document_repository::{
     DocumentFilter, DocumentRepository, DocumentView, DuplicateMatch, DuplicateQuery,
     DuplicateReason, FiscalNote, Idempotency, IdempotencyCaller, KeyHolder, LinkView, LinkedNet,
-    NewDocument, PurgeAction, Saved, SettlementBrief, SettlementDocuments, SettlementLabel,
-    StoredIdempotency, TargetInfo, TargetLabel, TitleDocuments, Unlinked, Visibility,
+    NewDocument, PurgeAction, RefundProof, Saved, SettlementBrief, SettlementDocuments,
+    SettlementLabel, StoredIdempotency, TargetInfo, TargetLabel, TitleDocuments, Unlinked,
+    Visibility,
 };
 use crate::application::usecases::withholding_competence::{CompetenceAudit, CompetenceTrigger};
 use crate::enterprise::entities::document::{
@@ -66,6 +67,7 @@ struct DocumentRow {
     id: Uuid,
     company_id: Uuid,
     doc_type: String,
+    refund: bool,
     description: Option<String>,
     version: i64,
     created_by: Uuid,
@@ -80,6 +82,7 @@ impl DocumentRow {
             id: self.id,
             company_id: self.company_id,
             doc_type: self.doc_type.parse::<DocType>().map_err(corrupt)?,
+            refund: self.refund,
             description: self.description,
             version: self.version,
             created_by: self.created_by,
@@ -1155,12 +1158,12 @@ async fn locked_document(
     skip_locked: bool,
 ) -> Result<Option<Document>, RepositoryError> {
     let query = if skip_locked {
-        "SELECT id, company_id, doc_type, description, version, created_by, created_at,
+        "SELECT id, company_id, doc_type, refund, description, version, created_by, created_at,
                 updated_at, purged_at
          FROM finance.documents WHERE company_id = $1 AND id = $2 AND purged_at IS NULL
          FOR UPDATE SKIP LOCKED"
     } else {
-        "SELECT id, company_id, doc_type, description, version, created_by, created_at,
+        "SELECT id, company_id, doc_type, refund, description, version, created_by, created_at,
                 updated_at, purged_at
          FROM finance.documents WHERE company_id = $1 AND id = $2 FOR UPDATE"
     };
@@ -1228,7 +1231,7 @@ pub(super) async fn views_in(
         return Ok(Vec::new());
     }
     let documents = sqlx::query_as::<_, DocumentRow>(
-        "SELECT id, company_id, doc_type, description, version, created_by, created_at,
+        "SELECT id, company_id, doc_type, refund, description, version, created_by, created_at,
                 updated_at, purged_at
          FROM finance.documents WHERE company_id = $1 AND id = ANY($2)
          ORDER BY created_at, id",
@@ -1289,6 +1292,7 @@ pub(super) async fn views_in(
     for (document_id, settlement_id, net) in sqlx::query_as::<_, (Uuid, Uuid, i64)>(
         "SELECT l.document_id, s.id, (s.amount + s.interest - s.discount)::bigint
          FROM finance.document_links l
+         JOIN finance.documents d ON d.id = l.document_id AND NOT d.refund
          JOIN finance.settlements s ON s.id = l.settlement_id AND s.company_id = l.company_id
          WHERE l.company_id = $1 AND l.document_id = ANY($2) AND l.unlinked_at IS NULL
            AND l.doc_type IN ('comprovante', 'recibo')
@@ -1368,8 +1372,90 @@ impl PgDocumentRepository {
     }
 }
 
+/// The reversal's transaction: a proof that its use case read is still there, and stays until the
+/// commit. It never waits for who is unlinking it (`NOWAIT`), so it can't deadlock.
+pub(super) async fn hold_refund_proof(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+    settlement_id: Uuid,
+) -> Result<(), RepositoryError> {
+    let held: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT d.id FROM finance.documents d
+         JOIN finance.document_links l ON l.document_id = d.id AND l.company_id = d.company_id
+         WHERE d.company_id = $1 AND l.settlement_id = $2 AND l.unlinked_at IS NULL
+           AND d.refund AND d.purged_at IS NULL
+         ORDER BY d.id
+         FOR SHARE OF d NOWAIT",
+    )
+    .bind(company_id)
+    .bind(settlement_id)
+    .fetch_all(&mut *conn)
+    .await?;
+    if held.is_empty() {
+        return Err(super::conflict("document_links"));
+    }
+    Ok(())
+}
+
+/// Under the document's lock: a settlement was reversed on this proof.
+async fn proves_a_reversal(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+    document_id: Uuid,
+) -> Result<bool, RepositoryError> {
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS (
+           SELECT 1 FROM finance.document_links l
+           JOIN finance.settlements s ON s.id = l.settlement_id AND s.company_id = l.company_id
+           WHERE l.company_id = $1 AND l.document_id = $2 AND l.unlinked_at IS NULL
+             AND s.deleted_at IS NOT NULL)",
+    )
+    .bind(company_id)
+    .bind(document_id)
+    .fetch_one(&mut *conn)
+    .await?)
+}
+
 #[async_trait]
 impl DocumentRepository for PgDocumentRepository {
+    async fn refund_proof(
+        &self,
+        company_id: Uuid,
+        settlement_id: Uuid,
+    ) -> Result<RefundProof, RepositoryError> {
+        let proofs: Vec<(Uuid, bool)> = sqlx::query_as(
+            "SELECT d.id, EXISTS (
+               SELECT 1 FROM finance.document_links o
+               JOIN finance.documents p ON p.id = o.document_id AND NOT p.refund
+               JOIN finance.document_versions w ON w.document_id = o.document_id
+               WHERE o.company_id = $1 AND o.settlement_id = $2 AND w.sha256 = v.sha256)
+             FROM finance.document_links l
+             JOIN finance.documents d
+               ON d.id = l.document_id AND d.refund AND d.purged_at IS NULL
+             JOIN finance.document_versions v
+               ON v.document_id = d.id AND v.superseded_at IS NULL AND v.purged_at IS NULL
+             WHERE l.company_id = $1 AND l.settlement_id = $2 AND l.unlinked_at IS NULL
+             ORDER BY l.linked_at, l.id",
+        )
+        .bind(company_id)
+        .bind(settlement_id)
+        .fetch_all(&self.pool)
+        .await?;
+        if proofs.is_empty() {
+            return Ok(RefundProof::Missing);
+        }
+        let attached: Vec<Uuid> = proofs
+            .into_iter()
+            .filter(|(_, of_the_payment)| !of_the_payment)
+            .map(|(id, _)| id)
+            .collect();
+        Ok(if attached.is_empty() {
+            RefundProof::OfThePayment
+        } else {
+            RefundProof::Attached(attached)
+        })
+    }
+
     async fn targets(
         &self,
         company_id: Uuid,
@@ -1797,8 +1883,8 @@ impl DocumentRepository for PgDocumentRepository {
         sqlx::query(
             "INSERT INTO finance.documents
                (id, company_id, doc_type, description, version, created_by, created_at, updated_at,
-                description_search)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
+                description_search, refund)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
         )
         .bind(document.id())
         .bind(company_id)
@@ -1809,6 +1895,7 @@ impl DocumentRepository for PgDocumentRepository {
         .bind(document.created_at())
         .bind(document.updated_at())
         .bind(description_search(document))
+        .bind(document.is_refund())
         .execute(&mut *tx)
         .await?;
         insert_version(&mut tx, &new.version).await?;
@@ -1920,8 +2007,12 @@ impl DocumentRepository for PgDocumentRepository {
         )
         .await?;
         let updated = sqlx::query(
-            "UPDATE finance.document_links SET unlinked_by = $4, unlinked_at = $5
-             WHERE company_id = $1 AND document_id = $2 AND id = $3 AND unlinked_at IS NULL",
+            "UPDATE finance.document_links l SET unlinked_by = $4, unlinked_at = $5
+             WHERE l.company_id = $1 AND l.document_id = $2 AND l.id = $3 AND l.unlinked_at IS NULL
+               AND NOT EXISTS (
+                 SELECT 1 FROM finance.documents d
+                 JOIN finance.settlements s ON s.id = l.settlement_id AND s.company_id = $1
+                 WHERE d.id = l.document_id AND d.refund AND s.deleted_at IS NOT NULL)",
         )
         .bind(company_id)
         .bind(document_id)
@@ -2104,7 +2195,9 @@ impl DocumentRepository for PgDocumentRepository {
         {
             return Ok(Saved::Replayed(stored));
         }
-        if current.version() != expected_version {
+        if current.version() != expected_version
+            || (current.is_refund() && proves_a_reversal(&mut tx, company_id, current.id()).await?)
+        {
             return Ok(Saved::VersionChanged);
         }
         sqlx::query(
@@ -2254,7 +2347,7 @@ impl DocumentRepository for PgDocumentRepository {
                        SELECT 1 FROM finance.document_links l
                        JOIN finance.documents d ON d.id = l.document_id AND d.purged_at IS NULL
                        WHERE l.settlement_id = s.id AND l.unlinked_at IS NULL
-                         AND l.doc_type IN ('comprovante', 'recibo'))),
+                         AND l.doc_type IN ('comprovante', 'recibo') AND NOT d.refund)),
                     EXISTS (SELECT 1 FROM finance.document_links l
                             JOIN finance.restricted_documents r
                               ON r.document_id = l.document_id AND r.company_id = $1

@@ -37,6 +37,8 @@ fn write_error(error: sqlx::Error) -> RepositoryError {
 }
 
 #[cfg(test)]
+mod long_text_migration_tests;
+#[cfg(test)]
 pub(crate) mod testing {
     use shared_kernel::Caller;
     use shared_kernel::events::ActionPerformed;

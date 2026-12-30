@@ -7,6 +7,7 @@ import { TextLink } from "@/components/shared/text-link";
 import { useCan } from "@/lib/account/active-company-context";
 import { notify } from "@/lib/notify";
 
+import { REFUND_PROOF_CODES } from "../../documents/components/refund-proof";
 import { isNotFound } from "../../lib/page-errors";
 import { REVERSAL_REASON } from "../../lib/reversal-reason";
 import { PERIOD_CLOSED } from "../../period-close/lib/errors";
@@ -23,6 +24,7 @@ export type ReverseIntercompanyProps = {
   description: string;
   notice?: ReactNode;
   confirmDisabled?: boolean;
+  beforeReverse?: () => Promise<void>;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onReversed: () => void;
@@ -39,6 +41,7 @@ export function ReverseIntercompanyDialog({
   description,
   notice,
   confirmDisabled,
+  beforeReverse,
   open,
   onOpenChange,
   onReversed,
@@ -70,6 +73,7 @@ export function ReverseIntercompanyDialog({
         "intercompany_title_has_settlements",
         "installment_marked_for_reimbursement",
         PERIOD_CLOSED,
+        ...REFUND_PROOF_CODES,
         ...(expense
           ? ["account_not_offered", "card_unavailable_in_other_company"]
           : ["card_bill_has_payment", "card_removed"]),
@@ -82,6 +86,7 @@ export function ReverseIntercompanyDialog({
       reason={REVERSAL_REASON}
       onConfirm={async (reason) => {
         if (!paymentId) return;
+        await beforeReverse?.();
         try {
           await remove.mutateAsync({ id: paymentId, reason });
         } catch (error) {

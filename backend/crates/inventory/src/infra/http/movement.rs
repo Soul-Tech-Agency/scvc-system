@@ -141,8 +141,8 @@ pub struct ReverseMovementBody {
     #[serde(default)]
     #[schema(example = "Saída lançada por engano; o uso vai pelas aplicações no talhão.")]
     reason: Option<String>,
-    /// Only meaningful on a manual reversal: lets its partner lines leave a balance below zero
-    /// (ADR 0031 D1 `OnConfirmation`). Ignored for the company's own stock (never below zero) and
+    /// Only meaningful on a manual reversal: lets its partner lines leave a balance below zero.
+    /// Ignored for the company's own stock (never below zero) and
     /// for the other reversals. Not honoured for an integration key or an assistant.
     #[serde(default)]
     confirm_negative_balance: bool,

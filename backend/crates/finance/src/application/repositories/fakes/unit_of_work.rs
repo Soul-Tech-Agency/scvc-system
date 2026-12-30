@@ -1392,6 +1392,7 @@ impl UnitOfWork for FakeFinance {
             purged_title_links: _,
             purged_title_marks,
             settlements,
+            refund_proofs: _,
             offsets,
             board_prices,
             deleted_board_prices,

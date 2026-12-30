@@ -14,6 +14,7 @@ use super::{
 use shared_kernel::storage::FileStorage;
 
 use crate::application::repositories::traits::document_repository::{DocumentRepository, Saved};
+use crate::application::usecases::refund_proof;
 use crate::enterprise::entities::document::{Document, DocumentLink, DocumentVersion, LinkTarget};
 
 pub struct LinkDocumentUseCase {
@@ -37,8 +38,14 @@ impl LinkDocumentUseCase {
         if view.restricted {
             require_payroll(actor)?;
         }
-        let infos =
-            checked_targets(&self.documents, actor, view.document.doc_type(), &targets).await?;
+        let infos = checked_targets(
+            &self.documents,
+            actor,
+            view.document.doc_type(),
+            &targets,
+            view.document.is_refund(),
+        )
+        .await?;
         let links: Vec<DocumentLink> = targets
             .iter()
             .filter(|target| {
@@ -172,6 +179,7 @@ impl UnlinkDocumentUseCase {
             .find(|link| link.link.id == link_id)
             .cloned()
             .ok_or(UseCaseError::NotFound("document_link"))?;
+        refund_proof::refuse_kept(&view, Some(link_id))?;
         let infos = self
             .documents
             .repositories

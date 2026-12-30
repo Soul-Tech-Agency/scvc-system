@@ -199,6 +199,8 @@ export function DocumentItem({ document, context, onChanged }: { document: Finan
   const divergence = document.warnings.divergence;
   const duplicate = document.warnings.duplicates.length > 0;
   const summary = summaryOf(document.type, document.fields);
+  const typeLabel = document.refund ? DOCUMENT_TEXTS.refund : TYPE_LABELS[document.type];
+  const kept = document.refund === true && document.links.some((link) => link.settlement_reversed);
   const accessKey = typeof document.fields?.access_key === "string" ? document.fields.access_key : null;
   const unverified = document.signature !== undefined && document.signature !== null && document.signature !== "valid";
   const viewLabel = mode === "download" ? DOCUMENT_TEXTS.download : DOCUMENT_TEXTS.view;
@@ -228,12 +230,16 @@ export function DocumentItem({ document, context, onChanged }: { document: Finan
     ...(context.canChange
       ? ([
           { kind: "select", label: "Editar campos", onSelect: () => setEditing("edit") },
-          { kind: "select", label: "Substituir arquivo", onSelect: () => setEditing("replace") },
-          {
-            kind: "select",
-            label: `Desvincular ${unlinkPlace(context.unlinkTarget)}`,
-            onSelect: () => setUnlinking(true),
-          },
+          ...(kept
+            ? []
+            : [
+                { kind: "select", label: "Substituir arquivo", onSelect: () => setEditing("replace") },
+                {
+                  kind: "select",
+                  label: `Desvincular ${unlinkPlace(context.unlinkTarget)}`,
+                  onSelect: () => setUnlinking(true),
+                },
+              ]),
         ] as RowAction[])
       : []),
   ];
@@ -251,6 +257,7 @@ export function DocumentItem({ document, context, onChanged }: { document: Finan
             {`${formatFileSize(document.current_version.size_bytes)} · enviado em ${formatCalendarDate(document.current_version.uploaded_at.slice(0, 10))}`}
             {dateOfCapture ? ` · ${DOCUMENT_TEXTS.capturedAt} ${dateOfCapture}` : ""}
           </span>
+          {document.refund ? <span className="text-sm font-medium">{DOCUMENT_TEXTS.refund}</span> : null}
           {context.settlementLabel ? <span className="text-sm font-medium">{context.settlementLabel}</span> : null}
           {document.original_name && document.original_name !== document.file_name ? (
             <span className="text-xs text-muted-foreground wrap-anywhere">{`${DOCUMENT_TEXTS.downloadName}: ${document.file_name}`}</span>
@@ -264,13 +271,13 @@ export function DocumentItem({ document, context, onChanged }: { document: Finan
             variant="outline"
             size="sm"
             disabled={downloading}
-            aria-label={`${viewLabel} ${TYPE_LABELS[document.type]}, ${displayName(document)}`}
+            aria-label={`${viewLabel} ${typeLabel}, ${displayName(document)}`}
             className="max-sm:h-11 max-sm:flex-1"
             onClick={() => void open()}
           >
             {downloading ? VIEWER_TEXTS.downloading : viewLabel}
           </Button>
-          <RowActions label={`Ações do documento ${TYPE_LABELS[document.type]}, ${displayName(document)}`} actions={actions} />
+          <RowActions label={`Ações do documento ${typeLabel}, ${displayName(document)}`} actions={actions} />
         </div>
       </div>
       {summary ? <p className="text-sm tabular-nums text-muted-foreground wrap-anywhere">{summary}</p> : null}

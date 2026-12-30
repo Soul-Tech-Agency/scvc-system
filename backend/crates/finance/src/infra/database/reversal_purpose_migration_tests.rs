@@ -23,6 +23,7 @@ const BEFORE_PAIRS: &str = "20270107130000";
 const BEFORE_REVERSAL: &str = "20270108120100";
 const BEFORE_UNDONE: &str = "20270118100000";
 const BEFORE_REOPENED: &str = "20270207000000";
+const BEFORE_LONG_TEXTS: &str = "20270213000000";
 const ADD_UP: &str =
     include_str!("../../../migrations/20270108130000_add_offsets_reversal_purpose.up.sql");
 const ADD_DOWN: &str =
@@ -1188,4 +1189,23 @@ async fn the_reversal_of_a_reopened_contracts_charge_is_stored_and_holds_the_dow
     run(&mut tx, GUARD).await.unwrap();
     let held = run(&mut tx, REOPENED_DOWN).await.unwrap_err();
     assert!(held.contains("would lose their reason"), "{held}");
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_long_reasons_come_off_the_guard_before_the_earlier_downs(pool: PgPool) {
+    migrate(&pool).await;
+    let mut conn = pool.acquire().await.unwrap();
+    let wide = guard_md5(&mut conn).await;
+    run(&mut conn, GUARD).await.unwrap();
+
+    revert_after(&pool, BEFORE_LONG_TEXTS).await;
+    assert_ne!(guard_md5(&mut conn).await, wide);
+    run(&mut conn, GUARD).await.unwrap();
+    reapply_after(&pool, BEFORE_LONG_TEXTS).await;
+    revert_after(&pool, BEFORE_UNDONE).await;
+    assert_eq!(guard_md5(&mut conn).await.unwrap(), REVERSAL_MD5);
+
+    reapply_after(&pool, BEFORE_UNDONE).await;
+    assert_eq!(guard_md5(&mut conn).await, wide);
+    run(&mut conn, GUARD).await.unwrap();
 }

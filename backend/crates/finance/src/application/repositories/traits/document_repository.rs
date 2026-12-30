@@ -299,8 +299,23 @@ pub struct FiscalNote {
     pub request_id: Option<uuid::Uuid>,
 }
 
+/// What a settlement has of the proof that its money came back.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RefundProof {
+    Missing,
+    /// Every one has the bytes of a document of the payment itself.
+    OfThePayment,
+    Attached(Vec<Uuid>),
+}
+
 #[async_trait]
 pub trait DocumentRepository: Send + Sync {
+    async fn refund_proof(
+        &self,
+        company_id: Uuid,
+        settlement_id: Uuid,
+    ) -> Result<RefundProof, RepositoryError>;
+
     async fn targets(
         &self,
         company_id: Uuid,

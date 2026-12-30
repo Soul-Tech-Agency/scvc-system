@@ -182,6 +182,9 @@ pub struct TitleSettlementData {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(value_type = Option<bool>)]
     receipt_missing: Option<Option<bool>>,
+    /// Only in `GET /titles/{id}`, and only `true`: reversing this payment needs the proof that the money came back, and there is none yet. Send it with `POST /documents`, `refund=true`, before the reversal
+    #[serde(skip_serializing_if = "Option::is_none")]
+    refund_proof_required: Option<bool>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -481,6 +484,7 @@ impl TitleDetailData {
                     settlement: SettlementData::new(settlement, labels),
                     documents_count: None,
                     receipt_missing: None,
+                    refund_proof_required: None,
                 })
                 .collect(),
         }
@@ -496,6 +500,17 @@ impl TitleDetailData {
             let block = blocks.get(&settlement.settlement.id()).copied().flatten();
             settlement.documents_count = Some(block.map(|block| block.documents_count));
             settlement.receipt_missing = Some(block.map(|block| block.receipt_missing));
+        }
+        self
+    }
+}
+
+impl TitleDetailData {
+    fn with_refund_proofs_missing(mut self, missing: &[Uuid]) -> Self {
+        for settlement in &mut self.settlements {
+            settlement.refund_proof_required = missing
+                .contains(&settlement.settlement.id())
+                .then_some(true);
         }
         self
     }
@@ -978,6 +993,7 @@ pub async fn get(
         data: TitleWithPaymentAccountData {
             title: TitleDetailData::new(&response.data, &response.labels)
                 .with_documents(response.documents.as_ref(), &response.settlement_documents)
+                .with_refund_proofs_missing(&response.refund_proofs_missing)
                 .with_can_not_charge(response.can_not_charge)
                 .with_can_not_charge_pair(can_not_charge_pair)
                 .with_can_settle_both_sides(can_settle_both_sides),

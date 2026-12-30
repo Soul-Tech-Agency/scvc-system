@@ -67,6 +67,14 @@ pub struct LostDocumentAnswer(pub Arc<dyn DocumentRepository>);
 
 #[async_trait]
 impl DocumentRepository for LostDocumentAnswer {
+    async fn refund_proof(
+        &self,
+        company_id: Uuid,
+        settlement_id: Uuid,
+    ) -> Result<RefundProof, RepositoryError> {
+        self.0.refund_proof(company_id, settlement_id).await
+    }
+
     async fn targets(
         &self,
         company_id: Uuid,

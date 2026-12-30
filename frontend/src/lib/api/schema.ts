@@ -11249,6 +11249,8 @@ export interface components {
              * @example [{"target":"settlement","id":"0192f1c2-7a3b-7c4d-8e5f-60718293a4b5"}]
              */
             links: string;
+            /** @description `true`: a comprovante that the money of the linked settlements came back, sent before their reversal. Needs `settlement:delete` */
+            refund?: boolean | null;
             /**
              * @description `nota_fiscal`, `boleto`, `cupom`, `contrato`, `pedido`, `comprovante`, `recibo`, `outro`
              * @example comprovante
@@ -12135,6 +12137,8 @@ export interface components {
              * @description Owner only, else omitted
              */
             previous_versions_count?: number | null;
+            /** @description It proves that the money of a payment came back, not the payment ("Comprovante da devolução") */
+            refund: boolean;
             /**
              * @description A nota fiscal read from an XML: the stored verdict (`valid`, `valid_unchained`,
              *     `invalid`, `absent`); anything but `valid` shows "Assinatura não verificada"
@@ -16098,7 +16102,7 @@ export interface components {
             account_id: string;
             /**
              * Format: uuid
-             * @description Paid with this card (ADR 0053): `account_id` must be the bank account a debit card debits now, or a credit card's own account
+             * @description Paid with this card: `account_id` must be the bank account a debit card debits now, or a credit card's own account
              */
             card_id?: string | null;
             /**
@@ -19284,7 +19288,7 @@ export interface components {
         RegisterSettlementBody: {
             /** Format: uuid */
             account_id: string;
-            /** @description Why there is interest or a discount; up to 10,000 characters, only with one of them */
+            /** @description Why there is interest or a discount; only with one of them */
             adjustment_reason?: string | null;
             /**
              * Format: int64
@@ -19293,7 +19297,7 @@ export interface components {
             amount: number;
             /**
              * Format: uuid
-             * @description Paid with this card (ADR 0053): `account_id` must be the bank account a debit card debits now, or a credit card's own account
+             * @description Paid with this card: `account_id` must be the bank account a debit card debits now, or a credit card's own account
              */
             card_id?: string | null;
             /** @description On a broker's payable only: the commissions this payment settles. `amount` is their sum */
@@ -19502,7 +19506,7 @@ export interface components {
             amount: number;
             /**
              * Format: uuid
-             * @description Paid with this card (ADR 0053): `account_id` must be the bank account a debit card debits now, or a credit card's own account
+             * @description Paid with this card: `account_id` must be the bank account a debit card debits now, or a credit card's own account
              */
             card_id?: string | null;
             /** Format: uuid */
@@ -20113,8 +20117,8 @@ export interface components {
          */
         ReverseMovementBody: {
             /**
-             * @description Only meaningful on a manual reversal: lets its partner lines leave a balance below zero
-             *     (ADR 0031 D1 `OnConfirmation`). Ignored for the company's own stock (never below zero) and
+             * @description Only meaningful on a manual reversal: lets its partner lines leave a balance below zero.
+             *     Ignored for the company's own stock (never below zero) and
              *     for the other reversals. Not honoured for an integration key or an assistant.
              */
             confirm_negative_balance?: boolean;
@@ -23380,6 +23384,8 @@ export interface components {
             documents_count?: number | null;
             /** @description Only in `GET /titles/{id}`: an active payment with no receipt; `null` as above */
             receipt_missing?: boolean | null;
+            /** @description Only in `GET /titles/{id}`, and only `true`: reversing this payment needs the proof that the money came back, and there is none yet. Send it with `POST /documents`, `refund=true`, before the reversal */
+            refund_proof_required?: boolean | null;
         };
         /**
          * @description "Pago em nome do sócio" (ADR 0042 D8.4): the title's live mark, for an owner or a caller with
@@ -36657,7 +36663,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `invalid` (the file's type, size or content, both or neither of `file` and `upload_id`, a field, `links`), `upload_corrupt`, `attachment_limit`, `settlement_reversed`, `offset_has_no_payment`, `signature_not_verified` (resend with `confirm_unverified_signature=true`), or `idempotency_key_reused` */
+            /** @description `invalid` (the file's type, size or content, both or neither of `file` and `upload_id`, a field, `links`), `upload_corrupt`, `attachment_limit`, `settlement_reversed`, `offset_has_no_payment`, `signature_not_verified` (resend with `confirm_unverified_signature=true`), or `idempotency_key_reused`; with `refund=true`: `refund_proof_not_asked` (not a payment of a purchase, sale, withdrawal or fixation), `refund_proof_is_payment_proof` or `period_closed`; without it: `payment_proof_is_refund_proof` */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -37144,7 +37150,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `invalid` on `links`, `attachment_limit`, `settlement_reversed`, `offset_has_no_payment` */
+            /** @description `invalid` on `links`, `attachment_limit`, `settlement_reversed`, `offset_has_no_payment`, or `refund_proof_not_asked` */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -37220,6 +37226,15 @@ export interface operations {
             };
             /** @description No such document or visible link (`not_found`) */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The proof of the refund of a reversed payment (`refund_proof_kept`) */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -37394,7 +37409,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `invalid` on `file` (both or neither of `file` and `upload_id` included), `upload_corrupt`, `signature_not_verified`, or `idempotency_key_reused` */
+            /** @description `invalid` on `file` (both or neither of `file` and `upload_id` included), `upload_corrupt`, `signature_not_verified`, `idempotency_key_reused`, or `refund_proof_kept` (the proof of a reversed payment) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -47413,7 +47428,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `invalid` on `reason`: no reason, or only spaces; the other company was purged (`intercompany_payment_side_purged`); side expense only: the two companies no longer share an owner (`account_not_offered`); an inter-company title has a settlement (`intercompany_title_has_settlements`); a refund stands (`card_purchase_has_refund`); settled before the installment was marked to be paid back to a person (`installment_marked_for_reimbursement`); the month of the payment closed in the paying company or, unless it was paid with a credit card, in the account's company (`period_closed`); side expense: what the card refuses, whatever the reason (`card_unavailable_in_other_company`); side account: a bill with a payment (`card_bill_has_payment`) or the card removed (`card_removed`); `invalid` on `account_id` (the account was removed: restore it before undoing) */
+            /** @description `invalid` on `reason`: no reason, or only spaces; the other company was purged (`intercompany_payment_side_purged`); side expense only: the two companies no longer share an owner (`account_not_offered`); an inter-company title has a settlement (`intercompany_title_has_settlements`); a refund stands (`card_purchase_has_refund`); settled before the installment was marked to be paid back to a person (`installment_marked_for_reimbursement`); the month of the payment closed in the paying company or, unless it was paid with a credit card, in the account's company (`period_closed`); side expense: what the card refuses, whatever the reason (`card_unavailable_in_other_company`); side account: a bill with a payment (`card_bill_has_payment`) or the card removed (`card_removed`); `invalid` on `account_id` (the account was removed: restore it before undoing); `refund_proof_required`: the payment of a purchase, sale, withdrawal or fixation without the proof that the money came back, attached to the settlement in the paying company, or `refund_proof_is_payment_proof`: the file is the one of the payment */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -73930,7 +73945,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `invalid` on `reason`: no reason, or only spaces; paid with another company's account (`settlement_intercompany`): reverse it with `DELETE /intercompany-payments/{id}`; paid with a credit card, on a bill that has a payment (`card_bill_has_payment`); settled before the installment was marked to be paid back to a person (`installment_marked_for_reimbursement`); in a closed month (`period_closed`); `invalid` on `account_id` (the account was removed: restore it before undoing) */
+            /** @description `invalid` on `reason`: no reason, or only spaces; paid with another company's account (`settlement_intercompany`): reverse it with `DELETE /intercompany-payments/{id}`; paid with a credit card, on a bill that has a payment (`card_bill_has_payment`); settled before the installment was marked to be paid back to a person (`installment_marked_for_reimbursement`); in a closed month (`period_closed`); `refund_proof_required`: a payment of a purchase, sale, withdrawal or fixation without the proof that the money came back (`POST /documents` with `refund=true`), or `refund_proof_is_payment_proof`: the file is the one of the payment; `invalid` on `account_id` (the account was removed: restore it before undoing) */
             422: {
                 headers: {
                     [name: string]: unknown;

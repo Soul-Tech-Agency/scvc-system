@@ -166,7 +166,7 @@ impl EmployeePayment {
             days,
             due_on: record.due_on,
             category_id: record.category_id,
-            notes: NOTES.optional(record.notes.as_deref())?,
+            notes: NOTES.stored(record.notes.as_deref())?,
             origin: EmployeePaymentOrigin::restore(&record.origin, record.origin_id)?,
             status: record.status,
             version: record.version,
@@ -577,5 +577,41 @@ mod tests {
             .change_scheduled_salary_amount(15_000, &mut advances)
             .unwrap_err();
         assert_eq!(refused.to_string(), deductions_exceed(1).to_string());
+    }
+
+    #[test]
+    fn restores_long_notes_it_would_not_write() {
+        let saved =
+            EmployeePayment::new(draft(EmployeePaymentKind::Salary, None, 250_000)).unwrap();
+        let long = "é".repeat(10_000);
+
+        let restored = EmployeePayment::restore(EmployeePaymentRecord {
+            id: saved.id,
+            company_id: saved.company_id,
+            employee_id: saved.employee_id,
+            kind: saved.kind,
+            reference_month: saved.reference_month,
+            amount: saved.amount,
+            half_days: None,
+            due_on: saved.due_on,
+            category_id: saved.category_id,
+            notes: Some(long.clone()),
+            origin: "manual".to_string(),
+            origin_id: None,
+            status: saved.status,
+            version: saved.version,
+            created_at: saved.created_at,
+            gross_amount: saved.gross_amount,
+            deduction: saved.deduction,
+            lines: saved.lines.clone(),
+        })
+        .unwrap();
+
+        assert_eq!(restored.notes(), Some(long.as_str()));
+        let written = EmployeePaymentDraft {
+            notes: Some(&long),
+            ..draft(EmployeePaymentKind::Salary, None, 250_000)
+        };
+        assert!(EmployeePayment::new(written).is_err());
     }
 }

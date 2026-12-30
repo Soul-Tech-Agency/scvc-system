@@ -198,6 +198,7 @@ pub fn form(doc_type: DocType, links: &[LinkTarget]) -> CreateForm {
         confirm_unverified_signature: false,
         link_existing: false,
         upgrade_existing: false,
+        refund: false,
     }
 }
 

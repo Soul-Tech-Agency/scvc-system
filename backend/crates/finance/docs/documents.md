@@ -4,7 +4,7 @@ Typed documents (nota fiscal, boleto, cupom, contrato, pedido, comprovante, reci
 
 ## Entities
 
-- **`Document`** (`finance.documents`): id, company, `doc_type` (immutable), optional `description` (contrato, pedido, outro; ≤ 200), `version` (optimistic lock, bumped on edits and replaces), `created_by/at`, `updated_at`, `purged_at`. "Removed from the screens" is derived: a document with no **visible** link is hidden.
+- **`Document`** (`finance.documents`): id, company, `doc_type` (immutable), optional `description` (contrato, pedido, outro; ≤ 200), `version` (optimistic lock, bumped on edits and replaces), `created_by/at`, `updated_at`, `purged_at`. "Removed from the screens" is derived: a document with no **visible** link is hidden. `refund` marks the proof that the money of a reversed payment came back (below).
 - **`DocumentVersion`** (`finance.document_versions`): one stored file; `number` 1, 2, 3…; media `photo` (JPEG, PNG; 10 MB), `pdf` (20 MB) or `xml` (NF-e, 1 MB); `size_bytes`, `sha256`; `original_name` (the user's file name, personal free text, searchable through `original_name_search`) and a photo's `captured_at`; `superseded_by/at` on replace; `purged_at`, `objects_deleted_at`. The object key is `finance/<company_id>/<version_id>` (and `.preview` for a photo). Exactly one current version.
 - **`DocumentLink`** (`finance.document_links`): document → title or settlement, `linked_by/at`, `unlinked_by/at`. Append-only: an unlink sets `unlinked_*`; rows are deleted only by the company purge and the hard title purge.
 - **Satellites** (one per shape, `source` `manual`/`xml`/`digitable_line`/`extracted`): `document_invoices` (nota fiscal: access key, number, series, issuer and recipient CPF/CNPJ, issuer name, issue date, total, `fiscal_invoice_id`, `signature`, `content_digest`: the kernel's recomputed `infNFe` digest, set only when the digest check passed, never the file's claimed `DigestValue`), `document_boletos` (digitable line, due date, amount, beneficiary), `document_payment_proofs` (comprovante and recibo: paid on, amount > 0, bank, `transaction_id` upper-cased), `document_receipts` (cupom: date, amount, establishment, NFC-e key).
@@ -21,6 +21,15 @@ Typed documents (nota fiscal, boleto, cupom, contrato, pedido, comprovante, reci
 
 - **Visible**: not unlinked, the document not purged, the title (direct or the settlement's) not removed. A **reversed settlement stays visible** ("baixa estornada"), and so does an undone payment of a card bill (`card_bill_payment`, `docs/card-bills.md`), which has no title. Visible links drive the screens, "last link", the 10-per-target limit, retention and purge.
 - **Counting**: a visible title link, or a visible link to an active receipt-bearing settlement (not reversed, `kind IN ('payment', 'intercompany')`: ADR 0025 Delta 8, AC-36; a barter `offset` never counts). Counting links drive the indicators. "Active payment" below means such a settlement.
+
+## Proof of a refund ("Comprovante da devolução", user, 2026-12-29: CVR-30, CVR-P2, CON-27, BAL-30, FIS-09)
+
+A `comprovante` with `refund = true` (`POST /documents`, `refund=true`; only at the upload, never changed later) proves that the money of a settlement came back. It is attached to the live settlement **before** the reversal and stays on it, visible in "Documentos" of the account. The rule that asks for it is in `docs/titles-and-settlements.md` (Settlement, `remove`).
+
+- Who sends it: owner or `settlement:delete` (not `settlement:create`), only to settlements the rule covers, in open months (`refund_proof_not_asked`, `period_closed`).
+- It never counts as the payment's receipt: the views `document_counting_links`, `payment_proof_balances`, `titles_missing_receipt` and `titles_receipt_mismatch`, and `receipt_missing`, leave it out.
+- It is not the proof of the payment: a file with the bytes of any version of any other document ever linked to the settlement, unlinked ones included, doesn't count (`refund_proof_is_payment_proof`). A person who sends another picture of the same paper is not caught.
+- Once the settlement is reversed, the proof is neither unlinked nor replaced (`refund_proof_kept`), checked again under the document's lock.
 
 ## Indicators and filters (Decision 3)
 
@@ -47,6 +56,7 @@ Set-shaped views, never stored: `titles_missing_receipt`, `titles_missing_invoic
 | See a settlement's documents | owner or `settlement:read` |
 | Attach to an account | owner, `settlement:create` or `title:update` |
 | Attach to a settlement | owner or `settlement:create` |
+| Attach the proof of a refund | owner or `settlement:delete` |
 | Link, unlink, edit fields, replace | owner or `settlement:create` (and attach permission on each new target) |
 | Implicit link on upload, the same content as the holder (same content digest or same bytes) | the attach permission of each target (Erratum 1, AC-60) |
 | Prior versions | owner only |
@@ -85,7 +95,7 @@ Checked before the body: permissions, targets alive, a settlement not reversed (
 
 ## Export
 
-`financeiro/documentos/<tipo>/<file_name>` for the current version of every document not purged, `.../versoes/<file_name>` for prior versions, and `financeiro/documentos.csv` (every field, original name, capture date, status, duplicate flag), `financeiro/documentos_vinculos.csv` (every link, unlinked ones included, with "baixa estornada"), `financeiro/documentos_versoes.csv`.
+`financeiro/documentos/<tipo>/<file_name>` for the current version of every document not purged, `.../versoes/<file_name>` for prior versions, and `financeiro/documentos.csv` (every field, original name, capture date, status, duplicate flag, "Comprovante da devolução"), `financeiro/documentos_vinculos.csv` (every link, unlinked ones included, with "baixa estornada"), `financeiro/documentos_versoes.csv`.
 
 ## Audit
 
@@ -103,6 +113,10 @@ Checked before the body: permissions, targets alive, a settlement not reversed (
 | `attachment_limit` | 422 | the target already has 10 visible documents |
 | `settlement_reversed` | 422 | a new link to a reversed settlement |
 | `offset_has_no_payment` | 422 | a comprovante or recibo on a barter offset |
+| `refund_proof_not_asked` | 422 | the proof of a refund on another type or target, or on a settlement the rule doesn't cover |
+| `refund_proof_is_payment_proof` | 422 | the proof of a refund with the file of the payment |
+| `payment_proof_is_refund_proof` | 422 | a receipt with the file already there as the proof of the refund |
+| `refund_proof_kept` | 422 | unlinking or replacing the proof of a reversed settlement |
 | `field_read_from_file` | 422 | editing a field read from the XML or the boleto line |
 | `signature_not_verified` | 422 | an XML without a verified signature chain |
 | `idempotency_key_reused` | 422 | the same key with another request |
@@ -116,4 +130,4 @@ Checked before the body: permissions, targets alive, a settlement not reversed (
 
 ## Tables
 
-All in schema `finance`, each with `company_id` and company-scoped composite foreign keys (`(document_id, company_id, doc_type)`, `(title_id, company_id)`, `(settlement_id, company_id)`; `UNIQUE (id, company_id)` on titles and settlements), NO ACTION on titles and settlements: `documents`, `document_versions`, `document_links`, `document_invoices`, `document_boletos`, `document_payment_proofs`, `document_receipts`, `document_idempotency` (primary key `(company_id, caller_kind, caller_id, key)`, `caller_kind` `user` or `integration` from the actor: a key and a member may share an id, ADR 0018 G-7), `fiscal_notes`; `categories.is_payroll`; `contract_attachments.original_name`. Migration `20261105130000_add_documents`; its down refuses while any document, payroll category or kept original name exists.
+All in schema `finance`, each with `company_id` and company-scoped composite foreign keys (`(document_id, company_id, doc_type)`, `(title_id, company_id)`, `(settlement_id, company_id)`; `UNIQUE (id, company_id)` on titles and settlements), NO ACTION on titles and settlements: `documents`, `document_versions`, `document_links`, `document_invoices`, `document_boletos`, `document_payment_proofs`, `document_receipts`, `document_idempotency` (primary key `(company_id, caller_kind, caller_id, key)`, `caller_kind` `user` or `integration` from the actor: a key and a member may share an id, ADR 0018 G-7), `fiscal_notes`; `categories.is_payroll`; `contract_attachments.original_name`. Migration `20261105130000_add_documents`; its down refuses while any document, payroll category or kept original name exists. `documents.refund` (only true on a `comprovante`): migrations `20270215100000_add_documents_refund`, whose down refuses while a proof of a refund exists, and `20270215100100`.

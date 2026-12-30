@@ -1,0 +1,182 @@
+import { configure, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { HttpResponse, http as rawHttp } from "msw";
+import { useState } from "react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import { ReverseSettlementDialog } from "@/features/finance/components/settlement-dialog";
+import { aSettlement } from "@/features/finance/test/factories";
+import { giveReason, renderPage } from "@/features/finance/test/helpers";
+import { aDocument, URL_OF } from "@/test/finance-documents/factories";
+import { XhrOverFetch } from "@/test/finance-documents/xhr-over-fetch";
+import { errorBody } from "@/test/factories";
+import { http } from "@/test/msw/http";
+import { server } from "@/test/msw/server";
+
+vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
+vi.setConfig({ testTimeout: 60_000 });
+configure({ asyncUtilTimeout: 8_000 });
+
+const PDF = () => new File(["%PDF"], "devolucao.pdf", { type: "application/pdf" });
+
+let calls: string[];
+let keys: (string | null)[];
+let bodies: string[];
+
+beforeEach(() => {
+  vi.stubGlobal("XMLHttpRequest", XhrOverFetch);
+  calls = [];
+  keys = [];
+  bodies = [];
+  server.use(
+    rawHttp.get(URL_OF("/documents/duplicates"), () => HttpResponse.json({ duplicates: [], restricted_count: 0 })),
+    http.delete("/settlements/{id}", ({ response }) => {
+      calls.push("reverse");
+      return response(200).json({ data: aSettlement() });
+    }),
+  );
+});
+
+function answerUploads(answer: (attempt: number) => Response) {
+  server.use(
+    rawHttp.post(URL_OF("/documents"), async ({ request }) => {
+      calls.push("upload");
+      keys.push(request.headers.get("Idempotency-Key"));
+      bodies.push(await request.text());
+      return answer(keys.length) as HttpResponse<string>;
+    }),
+  );
+}
+
+const stored = () => HttpResponse.json({ data: aDocument({ id: "new", type: "comprovante", refund: true }) }, { status: 201 });
+const failed = (status: number, code: string, message: string, details = {}) =>
+  HttpResponse.json({ error: { code, message, field: null, ...details } }, { status });
+
+function Reverser({ required = true, onReversed }: { required?: boolean; onReversed?: () => void }) {
+  const [open, setOpen] = useState(true);
+  return (
+    <ReverseSettlementDialog
+      settlement={{ ...aSettlement({ settled_on: "2026-11-13" }), refund_proof_required: required || undefined }}
+      open={open}
+      onOpenChange={setOpen}
+      undone={false}
+      onReversed={onReversed ?? (() => undefined)}
+      onRefresh={() => undefined}
+    />
+  );
+}
+
+async function show(props: Parameters<typeof Reverser>[0] = {}) {
+  renderPage(<Reverser {...props} />);
+  return screen.findByRole("alertdialog", { name: "Estornar a baixa de 13/11/2026?" });
+}
+
+const field = (dialog: HTMLElement) => within(dialog).getByLabelText("Comprovante da devolução");
+const confirm = (dialog: HTMLElement) => userEvent.click(within(dialog).getByRole("button", { name: "Estornar baixa" }));
+
+async function choose(dialog: HTMLElement) {
+  await userEvent.upload(field(dialog), PDF());
+  await within(dialog).findByText("devolucao.pdf");
+}
+
+describe("the proof that the money came back", () => {
+  it("is not asked when the server doesn't ask for it", async () => {
+    const dialog = await show({ required: false });
+    expect(within(dialog).queryByLabelText("Comprovante da devolução")).not.toBeInTheDocument();
+    await giveReason();
+    await confirm(dialog);
+    await waitFor(() => expect(calls).toEqual(["reverse"]));
+  });
+
+  it("keeps the payment and takes the focus to the field when it is missing", async () => {
+    answerUploads(stored);
+    const dialog = await show();
+    await giveReason();
+    await confirm(dialog);
+
+    await waitFor(() => expect(field(dialog)).toHaveAccessibleDescription("Anexe o comprovante para continuar."));
+    expect(field(dialog)).toHaveFocus();
+    expect(field(dialog)).toBeInvalid();
+    expect(within(dialog).getByText("A baixa não foi estornada.")).toBeInTheDocument();
+    expect(calls).toEqual([]);
+  });
+
+  it("sends the file as the proof of the refund and then reverses, by keyboard", async () => {
+    answerUploads(stored);
+    const onReversed = vi.fn();
+    const dialog = await show({ onReversed });
+    await choose(dialog);
+    await giveReason();
+    await userEvent.tab();
+    await userEvent.tab();
+    expect(within(dialog).getByRole("button", { name: "Estornar baixa" })).toHaveFocus();
+    await userEvent.keyboard("{Enter}");
+
+    await waitFor(() => expect(onReversed).toHaveBeenCalledOnce());
+    expect(calls).toEqual(["upload", "reverse"]);
+    expect(bodies[0]).toMatch(/name="refund"\r\n\r\ntrue/);
+    expect(bodies[0]).toMatch(/name="type"\r\n\r\ncomprovante/);
+  });
+
+  it("sends the same key again after a failed upload and doesn't reverse before it", async () => {
+    answerUploads((attempt) => (attempt === 1 ? failed(500, "internal", "Falhou aqui.") : stored()));
+    const dialog = await show();
+    await choose(dialog);
+    await giveReason();
+    await confirm(dialog);
+    await waitFor(() => expect(field(dialog)).toHaveAccessibleDescription("Falhou aqui."));
+    expect(calls).toEqual(["upload"]);
+
+    await confirm(dialog);
+    await waitFor(() => expect(calls).toEqual(["upload", "upload", "reverse"]));
+    expect(keys[1]).toBe(keys[0]);
+  });
+
+  it("doesn't upload the file twice when only the reversal failed", async () => {
+    answerUploads(stored);
+    let attempts = 0;
+    server.use(
+      http.delete("/settlements/{id}", ({ response }) => {
+        attempts += 1;
+        calls.push("reverse");
+        return attempts === 1
+          ? response(422).json(errorBody("period_closed", "O mês está fechado."))
+          : response(200).json({ data: aSettlement() });
+      }),
+    );
+    const dialog = await show();
+    await choose(dialog);
+    await giveReason();
+    await confirm(dialog);
+    expect(await within(dialog).findByText("O mês está fechado.")).toBeInTheDocument();
+
+    await confirm(dialog);
+    await waitFor(() => expect(calls).toEqual(["upload", "reverse", "reverse"]));
+  });
+
+  it("shows the server's refusal of the payment's own proof under the field", async () => {
+    const refusal = "Este arquivo já é o comprovante do pagamento. Anexe o comprovante da devolução do dinheiro.";
+    answerUploads(() => failed(422, "refund_proof_is_payment_proof", refusal));
+    const dialog = await show();
+    await choose(dialog);
+    await giveReason();
+    await confirm(dialog);
+
+    await waitFor(() => expect(field(dialog)).toHaveAccessibleDescription(refusal));
+    expect(calls).toEqual(["upload"]);
+  });
+
+  it("asks to confirm a file already attached elsewhere", async () => {
+    answerUploads((attempt) => (attempt === 1 ? failed(409, "possible_duplicate", "Possível duplicidade.", { duplicates: [] }) : stored()));
+    const dialog = await show();
+    await choose(dialog);
+    await giveReason();
+    await confirm(dialog);
+    await waitFor(() => expect(field(dialog)).toHaveAccessibleDescription(/Este arquivo já está anexado em outro lugar/));
+
+    await confirm(dialog);
+    await waitFor(() => expect(calls).toEqual(["upload", "upload", "reverse"]));
+    expect(bodies[0]).not.toContain('name="confirm_duplicate"');
+    expect(bodies[1]).toContain('name="confirm_duplicate"');
+  });
+});

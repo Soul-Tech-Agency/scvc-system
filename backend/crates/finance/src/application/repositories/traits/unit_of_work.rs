@@ -382,6 +382,9 @@ pub struct Changes {
     /// live mark refuses the purge (`TITLE_HAS_SHAREHOLDER_MARK`), any other mark is a conflict.
     pub purged_title_marks: Vec<Uuid>,
     pub settlements: Vec<Stored<Settlement>>,
+    /// The company and the id of each settlement reversed on the proof that its money came back:
+    /// the commit holds that proof.
+    pub refund_proofs: Vec<(Uuid, Uuid)>,
     pub offsets: Vec<Stored<Offset>>,
     pub board_prices: Vec<BoardPrice>,
     pub deleted_board_prices: Vec<BoardPrice>,
